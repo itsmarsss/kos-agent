@@ -72,6 +72,7 @@ export {
   summarizeAction,
   type StepLine,
   type StepPiece,
+  PRESS_TIMES_MAX,
 } from "./format-action.js";
 
 export { formatDuration, waitWords } from "./duration.js";

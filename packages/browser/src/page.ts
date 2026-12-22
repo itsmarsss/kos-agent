@@ -1,9 +1,11 @@
 import { isDataUrl, urlFor } from "./address.js";
 import type { CdpEvent } from "./cdp.js";
+import { setControl } from "./controls.js";
+import { scrollToEnd, seconds, waitForChange, type CallArg, type PageHands, type Spot } from "./pagehands.js";
 import * as inpage from "./inpage.js";
 import { copyKey, parseKeys, type KeyPress } from "./keys.js";
 import { controlsOf, HIDDEN_VALUE, holdsValue, indexOf, INDEX_MAX, Refs, secretField, treeOf, type AxNode, type Control, type PageIndex, type RefNames } from "./snapshot.js";
-import { WAIT_FOR_MS, type Step } from "./steps.js";
+import { WAIT_FOR_MS, type DragEnd, type Step } from "./steps.js";
 import { boxesOf, pixelBoxes, steadyShot, type SecretBoxes } from "./boxes.js";
 import { ownFrames, partDom, type FrameInfo as TabFrame, type Reach } from "./frames.js";
 import { paintedJpeg } from "./paint.js";
@@ -50,11 +52,6 @@ export interface Session {
   frames?(): string[];
 }
 
-/** An element of the page: its backend node, and the part of the tab that holds it ("" for the tab's own session, else the frame of another process whose session does; frames.ts). */
-interface Spot {
-  node: number;
-  via: string;
-}
 
 /** An element as tainted fields are kept: a backend node is its process's own, so it is named with its part. */
 const keyOf = (spot: Spot): string => `${spot.via}/${spot.node}`;
@@ -181,6 +178,15 @@ const PROBE_MS = 3_000;
 const TYPING = ["type", "fill", "press"];
 /** A request the action started, open longer than this, is a long poll or a stream, and does not hold the quiet. */
 const STALE_REQUEST_MS = 3_000;
+/**
+ * A request whose response has begun holds the quiet only while more of it
+ * keeps coming: this long after its headers or its last piece with nothing
+ * further, it is a body the page is not reading (a report sent and
+ * forgotten, a beacon by fetch), and the page has had its answer.
+ */
+const BODY_QUIET_MS = 250;
+/** Responses to one address begun and open at once, at which the page is taken to leave them unread. */
+const UNREAD_OPEN = 3;
 /** One open from before the action holds it only this long from its start. */
 const EARLIER_STALE_MS = 1_000;
 /**
@@ -268,7 +274,6 @@ export class BrowserClock {
   }
 }
 
-type CallArg = { value: unknown } | { objectId: string };
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -452,7 +457,19 @@ export class Page {
   private readonly contexts = new Map<string, { id: number; uniqueId: string; origin: string }>();
   private loading = false;
   /** Requests the page's answer may wait on: when each started, and the address it went to, less its query. */
-  private readonly inflight = new Map<string, { at: number; pattern: string }>();
+  private readonly inflight = new Map<string, { at: number; pattern: string; heard?: number }>();
+  /** Addresses whose responses this document has been seen to leave unread (learnUnread); forgotten with the document. */
+  private readonly unread = new Set<string>();
+  /** When the document the tab holds came: what an earlier one asked for and left open says nothing of this one. */
+  private documentAt = -Infinity;
+  /**
+   * Set when a step ended with a response still coming, and kept until the
+   * page is next looked at: the document it was on, the requests that were
+   * open, and its clock when the page was last seen with them all still
+   * open. Once one of them has ended, that moment stands: what changed
+   * after it may be what the response brought.
+   */
+  private late: { loader: string; seen: number | undefined; open: Set<string>; landed: boolean } | undefined;
   /** Requests ended lately: when each started and ended, and its address, for giving the page time to show its answer. */
   private readonly ended: { at: number; pattern: string; end: number }[] = [];
   /** When the page last asked each address, and whether KOS was at work on the page then, for telling a poll from an answer. */
@@ -588,7 +605,9 @@ export class Page {
         const frame = p["frame"] as { id?: string; parentId?: string; url?: string } | undefined;
         if (frame?.id) this.forgetWorld(frame.id);
         if (frame?.id && !frame.parentId) {
-          // A new document: the frames of other processes it holds are read afresh.
+          // A new document: the frames of other processes it holds are read afresh, and what the last one left unread is not held against it.
+          this.unread.clear();
+          this.documentAt = this.now();
           this.vias.clear();
           this.holders.clear();
           this.mainFrame = frame.id;
@@ -631,6 +650,14 @@ export class Page {
         if (DATA.has(type) || (AWAITED.has(type) && siteOf(url) === this.site)) this.requested(String(p["requestId"]), url, p["wallTime"] ?? p["timestamp"]);
         break;
       }
+      // The response began, or more of it came: when anything of it was last heard.
+      case "Network.responseReceived":
+      case "Network.dataReceived": {
+        const request = this.inflight.get(String(p["requestId"]));
+        if (!request) return;
+        request.heard = this.now();
+        break;
+      }
       case "Network.webSocketFrameReceived":
         this.socketAt = this.now();
         break;
@@ -640,7 +667,9 @@ export class Page {
         const request = this.inflight.get(id);
         if (!request) break;
         this.inflight.delete(id);
-        this.ended.push({ ...request, end: this.now() });
+        // A later answer from an address has come whole while an earlier one, begun, is still open: the page did not read that one.
+        if (event.method === "Network.loadingFinished" && [...this.inflight.values()].some((r) => r.pattern === request.pattern && r.heard !== undefined && r.at < request.at && r.at >= this.documentAt)) this.leftUnread(request.pattern);
+        this.ended.push({ at: request.at, pattern: request.pattern, end: this.now() });
         if (this.ended.length > ENDED_MAX) this.ended.shift();
         break;
       }
@@ -800,6 +829,7 @@ export class Page {
     // Each look reads where the frames are afresh.
     this.vias.clear();
     this.holders.clear();
+    await this.lookedAt();
     const found = await this.found(this.mainFrame, "", scope ?? null, { left: FRAMES_MAX, local: new Map() });
     if (found) return { index: this.cleanIndex(indexOf(found.controls, found.total, this.refs)), unread: found.unread, ...(found.closed ? { closed: found.closed } : {}) };
     // No world of KOS's own on this tab (a KOS for Chrome from before there was one): the tree it was read from before.
@@ -812,6 +842,7 @@ export class Page {
   async tree(scope?: string): Promise<{ text: string; cut: boolean; refs: RefNames; unread: string[] }> {
     this.freshDocument();
     if (scope) this.refsOnly(`looking within ${scope}`);
+    await this.lookedAt();
     const { nodes, unread } = await this.nodes(scope);
     const tree = treeOf(nodes, this.refs);
     return { ...tree, text: this.clean(tree.text), refs: this.cleanRefs(tree.refs), unread };
@@ -948,19 +979,21 @@ export class Page {
    * One step on the page; what was done, in words. Once `signal` aborts, the
    * step ends where it is: a wait is woken, a command still out is no longer
    * waited for, and no further one is sent. It throws Stopped. `next` is
-   * the step to come in the same run, none at its end.
+   * the step to come in the same run, none at its end. `held` is what holds
+   * the run to where it may act (its site, its grant, pages kept off), asked
+   * again inside a step that acts more than once: why not to go on, if so.
    */
-  async step(step: Step, signal?: AbortSignal, next?: Step): Promise<string> {
+  async step(step: Step, signal?: AbortSignal, next?: Step, held?: () => Promise<string | undefined>): Promise<string> {
     this.stop = signal;
     try {
-      return await this.perform(step, next && TYPING.some((k) => k in next) ? 0 : TYPED_MS);
+      return await this.perform(step, next && TYPING.some((k) => k in next) ? 0 : TYPED_MS, held);
     } finally {
       this.stop = undefined;
     }
   }
 
   /** `typed` is the least time given the page after typing or a key. */
-  private async perform(step: Step, typed: number): Promise<string> {
+  private async perform(step: Step, typed: number, held?: () => Promise<string | undefined>): Promise<string> {
     await this.waitForOwner();
     if ("open" in step) {
       const went = await this.goto(step.open);
@@ -983,8 +1016,8 @@ export class Page {
       // A drag carries what it picks up, a secret's text among it.
       if (this.tainted()) throw new Error(`dragging is refused: ${TAINTED}`);
       const { from, to } = step.drag;
-      await this.acting(async () => this.drag(await this.element(from), from, await this.element(to), to));
-      return `dragged ${from} to ${to}`;
+      await this.acting(() => this.drag(from, to));
+      return `dragged ${endLabel(from)} to ${endLabel(to)}`;
     }
     if ("hover" in step) {
       const at = await this.point(await this.element(step.hover), step.hover);
@@ -1001,11 +1034,28 @@ export class Page {
       return `typed into ${step.type.target}`;
     }
     if ("press" in step) {
-      const press = parseKeys(step.press);
-      if (await this.keyRefused(press)) throw new Error(`${step.press} is refused: ${TAINTED}`);
-      await this.acting(() => this.key(press), typed);
-      return `pressed ${step.press}`;
+      const { key, times } = typeof step.press === "string" ? { key: step.press, times: 1 } : step.press;
+      const press = parseKeys(key);
+      if (await this.keyRefused(press)) throw new Error(`${key} is refused: ${TAINTED}`);
+      if (times === 1) {
+        await this.acting(() => this.key(press), typed);
+        return `pressed ${key}`;
+      }
+      // One at a time, each to the document the step began on: a press that sends the tab elsewhere is the last, and what holds the run is asked before each.
+      const loader = this.life.loader;
+      const elsewhere = (): boolean => this.life.loader !== loader || this.loading;
+      let pressed = 0;
+      let why: string | undefined;
+      await this.acting(async () => {
+        for (; pressed < times; pressed++) {
+          if (pressed > 0 && (elsewhere() || (why = await held?.()) !== undefined || elsewhere())) return;
+          await this.key(press);
+        }
+      }, typed);
+      if (why !== undefined) throw new Error(`${key} was pressed ${pressed} of ${times} times and no more. ${why}`);
+      return pressed < times ? `pressed ${key} ${pressed} of ${times} times: the page began to load another, so the rest were not pressed` : `pressed ${key} ${times} times`;
     }
+    if ("set" in step) return setControl(this.hands(), await this.element(step.set.target), step.set.target, step.set.value);
     if ("select" in step) {
       const picked = await this.choose(await this.element(step.select.target), step.select.target, step.select.values);
       return `picked ${picked.join(", ")} in ${step.select.target}`;
@@ -1017,6 +1067,7 @@ export class Page {
     }
     if ("scroll" in step) return this.scroll(step.scroll);
     if ("wait" in step) return this.wait(step.wait);
+    if ("read" in step) return this.read(step.read.scope);
     this.answer = step.dialog;
     return `will ${step.dialog.accept ? "accept" : "dismiss"} the next dialog`;
   }
@@ -1421,11 +1472,109 @@ export class Page {
    * and the page has had a moment to draw what a request the action started
    * brought, or the most worth waiting has gone: longer while a request the
    * action started is still coming, and long enough after one ends to draw
-   * it. A step that ends with one still open is said to have. `before` is
+   * it. A step that ends with one still open, or with a navigation not yet
+   * arrived, is said to have (`stepEnded`). `before` is
    * the document the action was done on, and `since` when; `navigated` says
    * a navigation was already waited for; `floor` is the least time given.
    */
   private async settle(before: string, since: number, navigated = false, floor = 0): Promise<void> {
+    await this.settling(before, since, navigated, floor);
+    await this.stepEnded(before, since);
+  }
+
+  /**
+   * What a step that has ended says of a page not done with it, and keeps
+   * for the next. A navigation begun and not yet arrived, or a response the
+   * step set off that has begun and not ended (and is not to an address
+   * this document leaves unread): the page may still be loading, and says
+   * so. With such a response open, when the page was last seen is kept
+   * until it is looked at again, so every ref aimed at after the page has
+   * changed is sent back for a fresh look (`element`).
+   */
+  private async stepEnded(before: string, since: number): Promise<void> {
+    const arriving = this.loading && this.life.loader === before && this.loadStarted >= since;
+    this.learnUnread();
+    const begun = this.begunOpen(since);
+    if ((arriving || begun.length) && !this.heard.some((n) => n.text === STILL_LOADING)) this.note(STILL_LOADING);
+    const held = this.late?.loader === this.life.loader ? this.late : undefined;
+    // One of the responses an earlier step left coming has ended since: what the page was seen as before it stands, whatever this step did.
+    const landed = held !== undefined && (held.landed || [...held.open].some((id) => !this.inflight.has(id)));
+    const open = new Set([...(held?.open ?? []), ...begun].filter((id) => this.inflight.has(id)));
+    if (!held && open.size === 0) {
+      this.late = undefined;
+      return;
+    }
+    this.late = { loader: this.life.loader, seen: landed ? held.seen : await this.pageClock(), open, landed };
+  }
+
+  /** The requests the action `since` set off whose response has begun and not ended, of addresses this document has not been seen to leave unread. */
+  private begunOpen(since: number): string[] {
+    const t = this.now();
+    return [...this.inflight].flatMap(([id, { at, pattern, heard }]) => (at >= since && heard !== undefined && t - at < STALE_REQUEST_MS && !this.unread.has(pattern) && !this.polled(pattern, since, t) ? [id] : []));
+  }
+
+  /**
+   * Addresses the page sends to and does not read the answer of, so one more
+   * such says nothing of loading: an address with several responses begun
+   * and left open at once. A body that is only slow ends, and is not this.
+   */
+  private learnUnread(): void {
+    const open = new Map<string, number>();
+    for (const { at, pattern, heard } of this.inflight.values()) if (heard !== undefined && at >= this.documentAt) open.set(pattern, (open.get(pattern) ?? 0) + 1);
+    for (const [pattern, count] of open) if (count >= UNREAD_OPEN) this.leftUnread(pattern);
+  }
+
+  private leftUnread(pattern: string): void {
+    this.unread.add(pattern);
+    if (this.unread.size > PATTERNS_MAX) this.unread.delete(this.unread.values().next().value!);
+  }
+
+  /** The main document's own clock, in KOS's world, as its changes are dated (inpage.domQuiet); nothing where it cannot be asked. */
+  private async pageClock(): Promise<number | undefined> {
+    const at = await this.probe<unknown>("performance.now()", PROBE_MS).catch((err: unknown) => {
+      if (err instanceof Stopped) throw err;
+      return undefined;
+    });
+    return typeof at === "number" ? at : undefined;
+  }
+
+  /**
+   * A look at a page whose last step ended with a response still coming.
+   * While one of those is still coming (and is not a stream: open under
+   * STALE_REQUEST_MS), the look is the new moment the page was seen, and its
+   * refs are held to it; with none, the look is of the page as it came to
+   * rest, and nothing is held any more.
+   */
+  private async lookedAt(): Promise<void> {
+    const late = this.late;
+    if (!late) return;
+    const t = this.now();
+    const open = new Set([...late.open].filter((id) => t - (this.inflight.get(id)?.at ?? -Infinity) < STALE_REQUEST_MS));
+    this.late = late.loader === this.life.loader && open.size > 0 ? { loader: late.loader, seen: await this.pageClock(), open, landed: false } : undefined;
+  }
+
+  /**
+   * Whether the page has changed since it was last seen, when a step ended
+   * with a response still coming and the page has not been looked at since:
+   * what a ref named then may be another thing now. Asked by every ref aimed
+   * at until the next look, not only the first.
+   */
+  private async changedSinceSeen(): Promise<boolean> {
+    const late = this.late;
+    if (!late) return false;
+    if (late.loader !== this.life.loader) {
+      this.late = undefined;
+      return false;
+    }
+    if (late.seen === undefined) return false;
+    const changed = await this.probe<unknown>(`(globalThis.kosChanged?.at ?? 0) > ${late.seen}`, PROBE_MS).catch((err: unknown) => {
+      if (err instanceof Stopped) throw err;
+      return false;
+    });
+    return changed === true;
+  }
+
+  private async settling(before: string, since: number, navigated: boolean, floor: number): Promise<void> {
     const moving = (): boolean => !navigated && (this.life.loader !== before || (this.loading && this.loadStarted >= since));
     let start = this.now();
     // An answer that lands as the busy wait runs out still has its time to be drawn, and its quiet after.
@@ -1459,7 +1608,8 @@ export class Page {
         if (drawing() > 0) grace = drawing();
         continue;
       }
-      await this.waitUntil(() => !this.requesting(since) || moving(), Math.max(0, end() - this.now()));
+      // Woken by what the tab says; a response gone quiet says nothing, so the wait is no longer than that takes.
+      await this.waitUntil(() => !this.requesting(since) || moving(), Math.max(0, Math.min(end() - this.now(), this.bodyQuietIn())));
       grace = Math.max(ANSWER_MS, drawing());
     }
   }
@@ -1468,11 +1618,15 @@ export class Page {
    * When a request the action `since` started last ended, as an answer the
    * page will draw: not a long one, and to an address the page had not
    * asked lately. One it had (a poll, a search asked again at each word) is
-   * waited out as before, with no time added to draw it. -Infinity if none.
+   * waited out as before, with no time added to draw it. One whose response
+   * began and then went quiet, its body unread, answered when it was last
+   * heard from. -Infinity if none.
    */
   private answered(since: number): number {
+    const t = this.now();
+    const unread = [...this.inflight.values()].flatMap(({ at, pattern, heard }) => (heard !== undefined && t - heard >= BODY_QUIET_MS ? [{ at, pattern, end: heard }] : []));
     let last = -Infinity;
-    for (const { at, pattern, end } of this.ended) {
+    for (const { at, pattern, end } of [...this.ended, ...unread]) {
       if (at < since || end - at >= STALE_REQUEST_MS || end <= last) continue;
       if (!(this.asked.get(pattern) ?? []).some((a) => a.at < at && at - a.at < POLL_WINDOW_MS)) last = end;
     }
@@ -1496,21 +1650,31 @@ export class Page {
    * `since` started ("started"), one from just before it (true), or none.
    * Not one open so long that it is a long poll or a stream, nor one to an
    * address the page asks again and again (a poll): told apart by age and
-   * repetition, not by whose site it is.
+   * repetition, not by whose site it is. Nor one whose response began and
+   * of which nothing more has come for a moment: the page is not reading it.
    */
   private requesting(since: number): "started" | boolean {
     const t = this.now();
     let open: "started" | boolean = false;
-    for (const [id, { at, pattern }] of this.inflight) {
+    for (const [id, { at, pattern, heard }] of this.inflight) {
       if (t - at > 60_000) {
         this.inflight.delete(id);
         continue;
       }
+      if (heard !== undefined && t - heard >= BODY_QUIET_MS) continue;
       if (t - at >= (at >= since ? STALE_REQUEST_MS : EARLIER_STALE_MS) || this.polled(pattern, since, t)) continue;
       if (at >= since) return "started";
       open = true;
     }
     return open;
+  }
+
+  /** How long until the first open response that has begun would count as gone quiet; Infinity with none begun. */
+  private bodyQuietIn(): number {
+    const t = this.now();
+    let due = Infinity;
+    for (const { heard } of this.inflight.values()) if (heard !== undefined && t - heard < BODY_QUIET_MS) due = Math.min(due, heard + BODY_QUIET_MS - t);
+    return due;
   }
 
   /** Whether the page asks an address again and again: while KOS was not at work on it, and since the action. */
@@ -1582,9 +1746,9 @@ export class Page {
    * drag and drop gets it from the drag Chrome would have started, which
    * synthetic pointer moves alone never start.
    */
-  private async drag(fromNode: Spot, from: string, toNode: Spot, to: string): Promise<void> {
-    const a = await this.reachable(fromNode, from);
-    const b = await this.point(toNode, to);
+  private async drag(from: DragEnd, to: DragEnd): Promise<void> {
+    const a = await this.dragEnd(from, true);
+    const b = await this.dragEnd(to, false);
     this.dragged = undefined;
     await this.send("Input.setInterceptDrags", { enabled: true }).catch(() => undefined);
     let held: { x: number; y: number } | undefined;
@@ -1652,6 +1816,7 @@ export class Page {
   }
 
   private async scroll(where: string): Promise<string> {
+    if (where === "top" || where === "bottom") return scrollToEnd(this.hands(), where);
     if (where === "up" || where === "down") {
       const view = await this.viewport();
       await this.mouse("mouseWheel", { x: view.width / 2, y: view.height / 2 }, { deltaX: 0, deltaY: (where === "down" ? 1 : -1) * Math.round(view.height * 0.8) });
@@ -1664,15 +1829,17 @@ export class Page {
   }
 
   private async wait(what: Extract<Step, { wait: unknown }>["wait"]): Promise<string> {
-    if (typeof what === "number") {
-      await this.pause(what);
-      return `waited ${what}ms`;
+    if (typeof what === "number") return waitForChange(this.hands(), what);
+    if ("sleep" in what) {
+      await this.pause(what.sleep);
+      return `waited ${what.sleep}ms`;
     }
     const [kind, value] = "text" in what ? (["text", what.text] as const) : "selector" in what ? (["selector", what.selector] as const) : (["gone", what.gone] as const);
     this.refsOnly(`waiting for ${kind === "selector" ? value : "words"}`);
     const check = `(${inpage.present.toString()})(${JSON.stringify(kind)}, ${JSON.stringify(value)})`;
     const limit = what.ms ?? WAIT_FOR_MS;
-    const end = this.now() + limit;
+    const began = this.now();
+    const end = began + limit;
     while (this.now() < end) {
       // Each probe bounded by what is left, so a page slow to answer does not carry the wait past its grant.
       // A probe that timed out is asked again; one that failed otherwise (no world of KOS's, a selector that will not parse) is said, not waited out.
@@ -1683,10 +1850,45 @@ export class Page {
         }
         throw err;
       });
-      if (there) return kind === "gone" ? `"${value}" went` : `"${value}" appeared`;
+      if (there) return `"${value}" ${kind === "gone" ? "went" : "appeared"} after ${seconds(this.now() - began)}`;
       await this.pause(200);
     }
     throw new Error(`waited ${limit / 1000}s and ${JSON.stringify(value)} ${kind === "gone" ? "is still there" : "never appeared"}`);
+  }
+
+  /**
+   * What the steps kept in modules of their own (controls.ts, pagehands.ts)
+   * do on the page: this page's own hands, lent for one step.
+   */
+  private hands(): PageHands {
+    return {
+      now: () => this.now(),
+      loader: () => this.life.loader,
+      own: async (spot, fn, args) => this.callIn((await this.spotOf(spot)).frame, spot.node, fn, args),
+      held: (spot) => (this.heldField(spot) ? TAINTED : undefined),
+      clean: (text) => this.clean(text),
+      quiet: async (ms) => void (await this.domQuiet(ms, ms + SETTLE_MAX_MS)),
+      key: (press, times) => this.key(press, times),
+      acting: (action, floor) => this.acting(action, floor),
+      pressAt: async (spot, label, x, y) => {
+        const place = await this.clearAt(spot, label, await this.placeOn(spot, label, x, y));
+        await this.all([this.mouseCall("mouseMoved", place), this.mouseCall("mousePressed", place, { button: "left", clickCount: 1 }), this.mouseCall("mouseReleased", place, { button: "left", clickCount: 1 })]);
+      },
+      wheel: async (deltaY) => {
+        const view = await this.viewport();
+        await this.mouse("mouseWheel", { x: view.width / 2, y: view.height / 2 }, { deltaX: 0, deltaY });
+      },
+      watch: async <T>(expression: string, timeoutMs: number): Promise<T | "blind" | undefined> =>
+        this.probe<T>(expression, timeoutMs).catch((err: unknown) => {
+          if (err instanceof Stopped) throw err;
+          if (!retryable(err)) return "blind" as const;
+          if (err instanceof Error && /context/i.test(err.message)) this.forgetWorld(this.mainFrame);
+          return undefined;
+        }),
+      pause: (ms) => this.pause(ms),
+      requesting: (since) => this.requesting(since) !== false,
+      untilQuiet: async (since, ms) => void (await this.waitUntil(() => !this.requesting(since), ms)),
+    };
   }
 
   // The parts.
@@ -1697,13 +1899,14 @@ export class Page {
     if (ref) {
       const spot = this.refs.nodeOf(ref[1]!);
       if (spot === undefined) throw new Error(`there is no @${ref[1]} on this page; refs come from the last look, and a new page has new ones`);
+      if (await this.changedSinceSeen()) throw new Error(`the page was still loading when it was last looked at and has changed since, so @${ref[1]} may not be what it was; look again and use the refs from that look`);
       return spot;
     }
     this.refsOnly(`aiming at ${target}`);
     const byText = textSelector(target);
-    const expression = byText ? `(${inpage.byText.toString()})(${JSON.stringify(byText.base)}, ${JSON.stringify(byText.text)})` : `document.querySelector(${JSON.stringify(target)})`;
+    const expression = byText ? `(${inpage.byText.toString()})(${JSON.stringify(byText.base)}, ${JSON.stringify(byText.text)}, ${String(byText.exact)})` : `document.querySelector(${JSON.stringify(target)})`;
     const found = await this.inProbe(expression, { objectGroup: GROUP }, EVAL_MS);
-    if (found["exceptionDetails"]) throw new Error(`${target} is not a selector I can use: ${this.thrown(found["exceptionDetails"])}`);
+    if (found["exceptionDetails"]) throw new Error(`${target} is not a selector I can use: ${this.thrown(found["exceptionDetails"])}. A target is a @ref from the last look, a CSS selector, or one by its words: text=Submit, button:has-text('Sub'), button:text-is('18')`);
     const objectId = (found["result"] as { objectId?: string } | undefined)?.objectId;
     if (!objectId) throw new Error(`nothing on the page matches ${target}`);
     return this.backendOf(objectId, "");
@@ -1895,17 +2098,52 @@ export class Page {
     return reached ? undefined : covering;
   }
 
-  /** Other places on an element to press, inside its edges: its quarters, then near its corners. */
-  private async spots(spot: Spot): Promise<{ x: number; y: number }[]> {
+  /** An element's box in the tab's viewport, as it is drawn now; undefined when it is not. */
+  private async box(spot: Spot): Promise<{ left: number; right: number; top: number; bottom: number } | undefined> {
     const got = await this.sendVia(spot.via, "DOM.getContentQuads", { backendNodeId: spot.node }).catch(() => ({}) as Record<string, unknown>);
     const quad = ((got["quads"] as number[][] | undefined) ?? [])[0];
-    if (!quad) return [];
+    if (!quad) return undefined;
     const from = (await this.chainTo(spot.via)).at(-1) ?? { x: 0, y: 0 };
     const xs = [quad[0]!, quad[2]!, quad[4]!, quad[6]!].map((x) => x + from.x);
     const ys = [quad[1]!, quad[3]!, quad[5]!, quad[7]!].map((y) => y + from.y);
-    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const at = (fx: number, fy: number): { x: number; y: number } => ({ x: left + (right - left) * fx, y: top + (bottom - top) * fy });
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  }
+
+  /** Other places on an element to press, inside its edges: its quarters, then near its corners. */
+  private async spots(spot: Spot): Promise<{ x: number; y: number }[]> {
+    const box = await this.box(spot);
+    if (!box) return [];
+    const at = (fx: number, fy: number): { x: number; y: number } => ({ x: box.left + (box.right - box.left) * fx, y: box.top + (box.bottom - box.top) * fy });
     return [at(0.25, 0.5), at(0.75, 0.5), at(0.5, 0.25), at(0.5, 0.75), at(0.1, 0.15), at(0.9, 0.15), at(0.1, 0.85), at(0.9, 0.85)];
+  }
+
+  /** A place on an element, as fractions of its box, brought into view first. */
+  private async placeOn(spot: Spot, label: string, x: number, y: number): Promise<{ x: number; y: number }> {
+    await this.sendVia(spot.via, "DOM.scrollIntoViewIfNeeded", { backendNodeId: spot.node }).catch(() => undefined);
+    const box = await this.box(spot);
+    if (!box) throw new Error(`${label} is not visible on the page (hidden, or inside something closed); open what holds it first`);
+    return { x: box.left + (box.right - box.left) * x, y: box.top + (box.bottom - box.top) * y };
+  }
+
+  /** A place on an element, when a press or a release there lands on it; refused, naming what is on top, when it would land on something else. */
+  private async clearAt(spot: Spot, label: string, at: { x: number; y: number }): Promise<{ x: number; y: number }> {
+    const over = await this.blocker(spot, at);
+    if (over) throw new Error(`${label} is covered there by ${this.clean(await this.call<string>(over, inpage.describe).catch(() => "something"))} @${this.refs.refOf(over.node, over.via)}; close or answer that first`);
+    return at;
+  }
+
+  /**
+   * Where a drag begins or ends: clear at both, as a click's place is. What
+   * is let go of over something else would be dropped on that, not on what
+   * the step named.
+   */
+  private async dragEnd(end: DragEnd, pressed: boolean): Promise<{ x: number; y: number }> {
+    if (typeof end === "string") {
+      const spot = await this.element(end);
+      return pressed ? this.reachable(spot, end) : this.clearAt(spot, end, await this.point(spot, end));
+    }
+    const spot = await this.element(end.target);
+    return this.clearAt(spot, end.target, await this.placeOn(spot, end.target, end.x, end.y));
   }
 
   private mouseCall(type: string, at: { x: number; y: number }, extra: Record<string, unknown> = {}): Call {
@@ -1916,8 +2154,8 @@ export class Page {
     await this.all([this.mouseCall(type, at, extra)]);
   }
 
-  /** A key, with what is held around it, as one run of events. */
-  private async key(press: KeyPress): Promise<void> {
+  /** A key, with what is held around it, as one run of events; `times` over, each a whole press. */
+  private async key(press: KeyPress, times = 1): Promise<void> {
     const calls: Call[] = [];
     const event = (params: Record<string, unknown>): void => void calls.push({ method: "Input.dispatchKeyEvent", params });
     let bits = 0;
@@ -1937,7 +2175,7 @@ export class Page {
       bits &= ~held.bit;
       event({ type: "keyUp", key: held.key, code: held.code, windowsVirtualKeyCode: held.keyCode, modifiers: bits });
     }
-    await this.all(calls);
+    await this.all(Array.from({ length: times }, () => calls).flat());
   }
 
   /** Commands in order (or side by side), in one round trip where the session can; to a part of the tab other than its own when `via` names one. */
@@ -2241,6 +2479,11 @@ export class Page {
   }
 }
 
+/** A drag's end as a step says it: its target, with the place on it when one was given. */
+function endLabel(end: DragEnd): string {
+  return typeof end === "string" ? end : `${end.target} (${end.x}, ${end.y})`;
+}
+
 /** Lists of values as one, each text once. */
 function merged(...lists: (readonly FilledValue[])[]): FilledValue[] {
   const out: FilledValue[] = [];
@@ -2262,13 +2505,20 @@ function urlKey(url: string): string {
   return url.split("#")[0] ?? "";
 }
 
+/** The longest target read as a selector by words. */
+const TEXT_SELECTOR_MAX = 300;
+
 /**
  * A selector by the words on the thing, as Playwright spells one and a model
- * writes one: `button:has-text('Submit')`, or `text=Submit` for anything.
+ * writes one: `button:has-text('Submit')` or `button:text('Submit')`, `text=Submit`
+ * for anything, and `button:text-is('18')` for the one whose words are exactly
+ * that (the 18th of a calendar, not the 180 beside it).
  */
-export function textSelector(target: string): { base: string; text: string } | undefined {
+export function textSelector(target: string): { base: string; text: string; exact: boolean } | undefined {
+  // Longer than any selector a person would write is not read as one: the patterns below would be slow over it.
+  if (target.length > TEXT_SELECTOR_MAX) return undefined;
   const plain = /^text=(["']?)(.+)\1$/.exec(target.trim());
-  if (plain) return { base: "", text: plain[2]! };
-  const has = /^(.*):has-text\((["'])(.+)\2\)$/.exec(target.trim());
-  return has ? { base: has[1]!.trim(), text: has[3]! } : undefined;
+  if (plain) return { base: "", text: plain[2]!, exact: false };
+  const has = /^(.*):(has-text|text|text-is)\((["'])(.+)\3\)$/.exec(target.trim());
+  return has ? { base: has[1]!.trim(), text: has[4]!, exact: has[2] === "text-is" } : undefined;
 }

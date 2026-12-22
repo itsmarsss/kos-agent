@@ -4,8 +4,11 @@
  * Each function here is sent to the tab as source text and run there, on an
  * element (`this`) or on the document, so each must stand alone: no imports,
  * no helpers from outside, nothing but the DOM. Kept apart from the engine so
- * that rule is easy to keep.
+ * that rule is easy to keep. (A type is no import: it is gone before the
+ * text is sent.)
  */
+
+import type { SetControl } from "./controls.js";
 
 /** The element text goes into: this one, the control a label is for, or the first field inside. */
 export function editableOf(this: Element): Element | null {
@@ -71,6 +74,35 @@ export function setValue(this: Element, value: string): string {
   return el.value;
 }
 
+/**
+ * What an element is to a step that sets its value: an input by its type, a
+ * slider the page draws (role=slider) by its range and where it stands, or
+ * neither; and why a person could not set it, when they could not. Run in
+ * KOS's own world, and checked again by the host (controls.checkedControl).
+ */
+export function controlOf(this: Element): SetControl {
+  const input = this instanceof HTMLInputElement ? this : undefined;
+  const slider = !input && this.getAttribute("role") === "slider";
+  if (!input && !slider) return { kind: "other" };
+  const on = (name: string): boolean => this.getAttribute(name) === "true";
+  const box = this.getBoundingClientRect();
+  const drawn = this.checkVisibility({ visibilityProperty: true }) && box.width > 0 && box.height > 0;
+  const off = (input ? input.disabled : on("aria-disabled")) ? ({ off: "disabled" } as const) : (input ? input.readOnly : on("aria-readonly")) ? ({ off: "read-only" } as const) : drawn ? {} : ({ off: "hidden" } as const);
+  if (input) return { kind: "input", type: input.type, ...off };
+  const num = (name: string, or: number | null): number | null => {
+    const raw = this.getAttribute(name);
+    const n = raw === null || raw.trim() === "" ? NaN : Number(raw);
+    return Number.isFinite(n) ? n : or;
+  };
+  return { kind: "slider", min: num("aria-valuemin", 0)!, max: num("aria-valuemax", 100)!, now: num("aria-valuenow", null), vertical: this.getAttribute("aria-orientation") === "vertical", ...off };
+}
+
+/** The keyboard put on an element, as a click on it would without the click; whether it took it. */
+export function focusOn(this: Element): boolean {
+  (this as HTMLElement).focus?.({ preventScroll: true });
+  return (this.getRootNode() as Document | ShadowRoot).activeElement === this;
+}
+
 /** Options of a <select> picked by value or by label; what was picked, or what there is. */
 export function selectOptions(this: Element, wanted: string[]): { picked?: string[]; error?: "not-select" | "no-option"; options?: string[] } {
   if (!(this instanceof HTMLSelectElement)) return { error: "not-select" };
@@ -133,16 +165,34 @@ export function centre(this: Element): void {
 /**
  * The element a text selector means: of those `base` names (anything, when
  * none), the innermost whose words hold the text, so "Submit" is the button
- * and not the form around it. Spelled as Playwright does, which is how a
- * model writes one: button:has-text('Submit'), text=Submit.
+ * and not the form around it; with `exact`, whose words are the text and no
+ * more. Spelled as Playwright does, which is how a model writes one:
+ * button:has-text('Submit'), text=Submit, button:text-is('18').
  */
-export function byText(base: string, text: string): Element | null {
+export function byText(base: string, text: string, exact = false): Element | null {
   const want = text.replace(/\s+/g, " ").trim().toLowerCase();
-  const holds = (el: Element): boolean => ((el as HTMLElement).innerText ?? el.textContent ?? "").replace(/\s+/g, " ").toLowerCase().includes(want);
+  const wordsOf = (el: Element): string => ((el as HTMLElement).innerText ?? el.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const holds = (el: Element): boolean => (exact ? wordsOf(el) === want : wordsOf(el).includes(want));
   const all = Array.from(document.querySelectorAll(base || "*")).filter(holds);
   const visible = all.filter((el) => (el as HTMLElement).offsetParent !== null || el.getClientRects().length > 0);
   const pool = visible.length ? visible : all;
   return pool.find((el) => !pool.some((other) => other !== el && el.contains(other))) ?? null;
+}
+
+/**
+ * How tall the page is, once it has grown past `before` or `maxMs` has gone:
+ * a list that loads more when its end comes into view grows a moment after.
+ */
+export function grownPast(before: number, maxMs: number): Promise<number> {
+  const height = (): number => document.documentElement.scrollHeight;
+  const start = performance.now();
+  return new Promise((resolve) => {
+    const check = (): void => {
+      if (height() > before || performance.now() - start >= maxMs) return resolve(height());
+      setTimeout(check, 50);
+    };
+    check();
+  });
 }
 
 /** Whether what a wait is for has come: text on the page, an element, or text gone. */
@@ -215,6 +265,53 @@ export function domQuiet(quietMs: number, graceMs: number, maxMs: number): Promi
       if (wait <= 0) return resolve(true);
       if (now - start >= maxMs) return resolve(false);
       setTimeout(check, Math.max(1, Math.min(wait, maxMs - (now - start))));
+    };
+    check();
+  });
+}
+
+/**
+ * Until the document has changed and then gone still, or `maxMs` has gone.
+ * Still is no change for `stillMs`, until the page has shown its pace: once
+ * it has changed three times since the wait began, half as long again as
+ * the longest pause between those changes, never under `minMs` nor over
+ * `stillMs`. So a counter that ticks is waited out to its end without a
+ * long wait after it, and a page that changed once or twice (a spinner,
+ * then an answer) is given the full time to change again. The time before
+ * the first change is no pause: the wait began part way through one. `from` is this document's clock
+ * when the wait began (null on a first call, which starts it), `already`
+ * that a change is known of (a new document): then only the stillness is
+ * waited for. Answers with the clock to hand back, whether it changed, and
+ * whether it is still now.
+ */
+export function changedThenStill(from: number | null, already: boolean, minMs: number, stillMs: number, maxMs: number): Promise<{ from: number; changed: boolean; still: boolean }> {
+  const g = globalThis as unknown as { kosChanges?: number[] };
+  let changes = g.kosChanges;
+  if (!changes) {
+    // When the document changed, of late: changes within a moment of each other are one.
+    const kept: number[] = [];
+    new MutationObserver(() => {
+      const now = performance.now();
+      if (kept.length && now - kept[kept.length - 1]! < 50) return;
+      kept.push(now);
+      if (kept.length > 40) kept.shift();
+    }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    changes = g.kosChanges = kept;
+  }
+  const seen = changes;
+  const start = performance.now();
+  const since = from ?? start;
+  return new Promise((resolve) => {
+    const check = (): void => {
+      const now = performance.now();
+      const times = seen.filter((t) => t > since);
+      const changed = already || times.length > 0;
+      const pauses = times.slice(1).map((t, i) => t - times[i]!);
+      const need = pauses.length < 2 ? stillMs : Math.min(stillMs, Math.max(minMs, 1.5 * Math.max(...pauses)));
+      const quiet = now - (times[times.length - 1] ?? since);
+      if (changed && quiet >= need) return resolve({ from: since, changed, still: true });
+      if (now - start >= maxMs) return resolve({ from: since, changed, still: quiet >= need });
+      setTimeout(check, Math.max(1, Math.min(changed ? need - quiet : 50, maxMs - (now - start))));
     };
     check();
   });

@@ -169,12 +169,17 @@ function openAsks(raw: unknown, scope: GrantScope, off: Set<string>): string | f
 /** Browser tools whose steps the page sees: what counts against a grant's cap. */
 export const GRANT_COUNTED = new Set(["browser.visit", "browser.act", "browser.new_tab"]);
 
+/** Whether a wait is for time alone, a number of milliseconds or a sleep: it names nothing on the page. */
+function timeWait(wait: unknown): boolean {
+  return typeof wait === "number" || (typeof wait === "object" && wait !== null && Object.keys(wait).length === 1 && typeof (wait as { sleep?: unknown }).sleep === "number");
+}
+
 /** Whether a browser call chooses something the page sees: anything but a look, a tab list, or an act of time waits alone. */
 export function grantChooses(tool: string, input: Record<string, unknown>): boolean {
   if (!GRANT_COUNTED.has(tool)) return false;
   if (tool !== "browser.act") return true;
   const list = Array.isArray(input["actions"]) ? input["actions"] : Array.isArray(input["steps"]) ? input["steps"] : [];
-  return list.some((step) => !(step && typeof step === "object" && typeof (step as { wait?: unknown }).wait === "number"));
+  return list.some((step) => !(step && typeof step === "object" && timeWait((step as { wait?: unknown }).wait)));
 }
 
 /** How many steps a browser call counts against a grant's cap: each step of an act, each address of a visit, one for anything else. */
@@ -207,14 +212,16 @@ function stepUnder(step: Record<string, unknown>, previous: string | undefined, 
   if (Object.keys(step).length !== 1) return { why: "does more than one thing in a step" };
   if (MOVES.has(kind) || kind === "open") return { step };
   // Moving about carries nothing only when it aims at what a look listed, or at no element at all.
-  if (kind === "scroll") return value === "up" || value === "down" || refOf(value) ? { step } : { why: "scrolls to a selector; under the grant a step aims at a ref from the last look" };
+  if (kind === "scroll") return value === "up" || value === "down" || value === "top" || value === "bottom" || refOf(value) ? { step } : { why: "scrolls to a selector; under the grant a step aims at a ref from the last look" };
   if (kind === "hover") return refOf(value) ? { step } : { why: "hovers a selector; under the grant a step aims at a ref from the last look" };
   if (kind === "wait") {
-    if (typeof value === "number") return { step };
+    if (timeWait(value)) return { step };
     const text = value && typeof value === "object" && typeof (value as { text?: unknown }).text === "string" ? (value as { text: string }).text : undefined;
     const search = text !== undefined ? approvedSearch(text, scope.searches) : undefined;
     return search ? { step: { wait: { text: search } } } : { why: "waits for words or a selector; under the grant only a time, or one of the searches you approved" };
   }
+  // The page's text as `then: "read"` gives it; a part named by a selector is not a ref from a look.
+  if (kind === "read") return value === true ? { step } : { why: "reads by a selector; under the grant a step aims at a ref from the last look" };
   if (kind === "dialog") return value === "dismiss" || (value && typeof value === "object" && (value as { accept?: unknown }).accept === false) ? { step } : { why: "answers a page's dialog" };
   if (kind === "press") {
     const key = typeof value === "string" ? value.trim() : "";
@@ -322,6 +329,8 @@ function readForm(form: TargetFacts["form"], hosts: readonly string[], frame: st
  */
 export function grantStep(step: Step, facts: TargetFacts | undefined, index: number, hosts: readonly string[], run: GrantRun): string | undefined {
   if ("press" in step) return step.press === "Enter" ? (run.searched === index - 1 ? undefined : "presses Enter other than right after a search was typed") : step.press === "Escape" ? undefined : "presses keys that can press a control";
+  // Setting a control or dragging is more than navigating, whatever it aims at.
+  if ("set" in step || "drag" in step) return "does more than navigate";
   if (!("click" in step || "check" in step || "uncheck" in step || "fill" in step || "type" in step || "select" in step)) return undefined;
   if (!facts) return "aims at something the page could not show";
   // The frame the target is in is the grant's too: a frame of another site inside a granted page is not.

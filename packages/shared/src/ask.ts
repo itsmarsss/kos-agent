@@ -346,6 +346,7 @@ const ACT_WORDS: Readonly<Record<string, string>> = {
   fill: "typing",
   type: "typing",
   press: "pressing keys",
+  set: "setting a control",
   select: "choosing an option",
   check: "ticking a box",
   uncheck: "unticking a box",
