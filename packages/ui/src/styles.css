@@ -8037,6 +8037,10 @@ img.ov-shape { object-fit: fill; }
 /* The accounts at the row's tail: a warn chip and where to act, or when they were read and Read again. */
 .cal-accounts { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; color: var(--muted); font-size: var(--text-sm); white-space: nowrap; }
 .cal-accounts .status-chip { max-width: 22rem; }
+/* Focused only by the page, as the card it held goes: no ring for a span nobody tabbed to. */
+.cal-accounts:focus { outline: none; }
+/* Read again while it reads or rests: drawn as off, still focusable. */
+:is(.cal-accounts, .cal-accounts-card) [aria-disabled="true"] { opacity: 0.4; cursor: default; }
 .cal-accounts .status-chip-word { overflow: hidden; text-overflow: ellipsis; }
 .cal-accounts-card { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 8px; }
 .cal-accounts-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; min-width: 0; }

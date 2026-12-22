@@ -188,7 +188,7 @@ describe("the calendar page", () => {
     const card = screen.getByRole("dialog", { name: /^About/ });
     expect(within(card).getByText("December 2026")).toBeTruthy();
     expect(card.querySelector("input")).toBeNull();
-    fireEvent.click(within(card).getByRole("gridcell", { name: /December 16, 2026/ }));
+    fireEvent.click(within(card).getByRole("button", { name: /December 16, 2026/ }));
     await waitFor(() => expect(calendar).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-12-14", to: "2026-12-21" }), expect.anything()));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement?.textContent).toMatch(/Dec 14\s*–\s*20, 2026/);
@@ -272,6 +272,23 @@ describe("each account's calendar", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
+  it("hands the focus from the card's Read again to the row's once the accounts read fine", async () => {
+    const stale = feed([], { [PERSONAL]: fresh("Personal", "blue"), [SCHOOL]: { ...fresh("School", "green", "microsoft"), stale: true } });
+    const calendar = vi.spyOn(api, "calendar").mockResolvedValue(stale);
+    let settle: (v: { accounts: Record<string, CalendarAccountStatus> }) => void = () => undefined;
+    vi.spyOn(api, "calendarRefresh").mockReturnValue(new Promise((r) => (settle = r)));
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "School may be out of date" }));
+    const inCard = within(screen.getByRole("dialog")).getByRole("button", { name: "Read your accounts again" });
+    inCard.focus();
+    fireEvent.click(inCard);
+    calendar.mockResolvedValue(feed([]));
+    settle({ accounts: {} });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Read your accounts again"));
+    expect(document.activeElement?.closest(".cal-accounts")).not.toBeNull();
+  });
+
   it("says how many accounts need a look, each one's sign-in lapsed said once, with where to sign in", async () => {
     vi.spyOn(api, "calendar").mockResolvedValue(
       feed([], { [PERSONAL]: { ...fresh("Google", "blue"), stale: true, signIn: true, error: "Google needs you to sign in again" }, [SCHOOL]: { ...fresh("School", "green", "microsoft"), stale: true, signIn: true } }),
@@ -309,7 +326,7 @@ describe("each account's calendar", () => {
     const again = screen.getByRole("button", { name: "Read your accounts again" }) as HTMLButtonElement;
     fireEvent.click(again);
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
-    await waitFor(() => expect((screen.getByRole("button", { name: "Read your accounts again" }) as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Read your accounts again" }).getAttribute("aria-disabled")).toBe("true"));
     expect(screen.getByRole("button", { name: "Read your accounts again" }).title).toBe("Read just now");
     fireEvent.click(screen.getByRole("button", { name: "Read your accounts again" }));
     expect(refresh).toHaveBeenCalledOnce();

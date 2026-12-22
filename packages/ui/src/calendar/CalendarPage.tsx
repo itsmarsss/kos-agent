@@ -636,13 +636,19 @@ export function AccountState({ notice, refreshing, resting, onRefresh }: { notic
     () => () => {
       if (!wasOpen.current) return;
       requestAnimationFrame(() => {
-        if (document.activeElement === document.body) document.querySelector<HTMLElement>(".page-bar-title-btn")?.focus();
+        // Only while the calendar is still the page: going elsewhere takes the focus with it.
+        if (document.activeElement === document.body && document.querySelector(".cal-page")) document.querySelector<HTMLElement>(".cal-page .page-bar-title-btn")?.focus();
       });
     },
     [],
   );
+  /** Reading, or resting after a read: said and refused, but still focusable, so the focus can land on it. */
+  const held = refreshing || resting;
+  const readNow = (): void => {
+    if (!held) onRefresh();
+  };
   const readAgain = (
-    <IconButton ref={again} label={refreshing ? "Reading your accounts" : "Read your accounts again"} title={resting ? "Read just now" : undefined} onClick={onRefresh} disabled={refreshing || resting}>
+    <IconButton ref={again} label={refreshing ? "Reading your accounts" : "Read your accounts again"} title={resting ? "Read just now" : undefined} onClick={readNow} aria-disabled={held}>
       <RetryIcon size={14} title="" />
     </IconButton>
   );
@@ -697,7 +703,7 @@ export function AccountState({ notice, refreshing, resting, onRefresh }: { notic
                       </li>
                     ))}
                   </ul>
-                  <button type="button" className="btn btn--sm" onClick={onRefresh} disabled={refreshing || resting}>
+                  <button type="button" className="btn btn--sm" onClick={readNow} aria-disabled={held} title={resting ? "Read just now" : undefined}>
                     {refreshing ? "Reading your accounts" : "Read your accounts again"}
                   </button>
                 </div>
