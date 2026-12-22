@@ -616,7 +616,7 @@ export function ChatsPage({
   }, []);
   // Open, the drawer holds the keys as a sheet does and gives them back as it shuts; Back shuts it rather than leaving the chat.
   const drawerOpen = narrow && hasView && listOpen && !agent;
-  useFocusTrap(drawerBox, drawerOpen, { onEscape: () => setListOpen(false) });
+  useFocusTrap(drawerBox, drawerOpen, { onEscape: () => setListOpen(false), fieldsWait: true });
   useBackCloses(drawerOpen, () => setListOpen(false));
   const viewRef = useRef<HTMLElement>(null);
   usePhoneStack(viewRef, narrow, hasView, (hash) => {
