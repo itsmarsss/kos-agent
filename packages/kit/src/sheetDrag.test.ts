@@ -107,6 +107,17 @@ describe("dragToShut", () => {
     expect(sheet.style.translate).toBe("");
   });
 
+  it("leaves a sheet that shuts where the finger let it, never snapping it back", async () => {
+    const { sheet, body } = sheetWith();
+    let stop = (): void => undefined;
+    stop = dragToShut(sheet, () => stop());
+    body.dispatchEvent(touch("touchstart", 100, 0));
+    body.dispatchEvent(touch("touchmove", 300, 100));
+    body.dispatchEvent(touch("touchend", 300, 120));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(sheet.style.translate).toBe("0 200px");
+  });
+
   it("puts back a sheet whose close did not take it away", async () => {
     const { sheet, body } = sheetWith();
     dragToShut(sheet, () => undefined);
@@ -114,7 +125,7 @@ describe("dragToShut", () => {
     body.dispatchEvent(touch("touchmove", 300, 100));
     body.dispatchEvent(touch("touchend", 300, 120));
     expect(sheet.style.translate).toBe("0 200px");
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 400));
     expect(sheet.style.translate).toBe("");
   });
 

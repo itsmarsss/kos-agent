@@ -39,14 +39,16 @@ function scrollersOf(from: Element | null, top: HTMLElement, win: Window): HTMLE
   return found;
 }
 
-/** Frames a sheet let go of to shut holds still before it is taken to have stayed: its exit moves it every frame. */
-const STAYED_FRAMES = 6;
+/** How long, in ms, a sheet let go of to shut may still be held before its close is taken as refused: a shut sheet lets go of the pull at once. */
+const REFUSED_MS = 300;
 
 /**
  * Lets a finger pull `sheet` down: from anywhere on it while every scroller
  * under the finger is at its top, never from a field. The sheet follows the finger
  * by its `translate` (free of the transform a sheet's own animation writes);
- * `onShut` runs as it is let go far or fast enough. Returns what stops it.
+ * `onShut` runs as it is let go far or fast enough, and the sheet's owner
+ * stops the pull as it shuts (the returned stop); one still pulling a
+ * moment on was not shut, and is put back.
  */
 export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window = window): () => void {
   let from: { x: number; y: number; scrollers: HTMLElement[] } | null = null;
@@ -54,6 +56,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window =
   let last = { y: 0, t: 0 };
   let speed = 0;
   let pulled = 0;
+  let stopped = false;
   const still = (): boolean => typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const down = (e: TouchEvent): void => {
@@ -94,28 +97,13 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window =
     if (!was) return;
     if (shutsOnRelease(pulled, speed, sheet.offsetHeight)) {
       onShut();
-      putBackIfStayed();
+      // A sheet whose close was refused (still held here a moment on) goes back; one on its way out is left to go from where the finger let it.
+      win.setTimeout(() => {
+        if (!stopped) settle(true);
+      }, REFUSED_MS);
       return;
     }
     settle(still());
-  };
-  /**
-   * A sheet that stays (its close was refused, or it hides rather than goes)
-   * is put back once it holds still; one on its way out is left to go from
-   * where the finger let it, never snapped back for a frame first.
-   */
-  const putBackIfStayed = (): void => {
-    let at = Number.NaN;
-    let steady = 0;
-    const look = (): void => {
-      if (!sheet.isConnected) return;
-      const top = sheet.getBoundingClientRect().top;
-      steady = top === at ? steady + 1 : 0;
-      at = top;
-      if (steady >= STAYED_FRAMES) settle(true);
-      else win.requestAnimationFrame(look);
-    };
-    win.requestAnimationFrame(look);
   };
   const settle = (now: boolean): void => {
     sheet.style.transition = now ? "none" : SETTLE;
@@ -133,6 +121,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window =
   sheet.addEventListener("touchcancel", up);
   sheet.addEventListener("transitionend", settled);
   return () => {
+    stopped = true;
     sheet.removeEventListener("touchstart", down);
     sheet.removeEventListener("touchmove", move);
     sheet.removeEventListener("touchend", up);
