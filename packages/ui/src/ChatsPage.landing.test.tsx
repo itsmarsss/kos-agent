@@ -90,3 +90,4 @@ describe("a chat's header line", () => {
     expect(chatLine({ kind: "chat", brief: null, projectSlug: null }, [])).toBeNull();
   });
 });
+

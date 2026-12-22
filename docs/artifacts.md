@@ -1122,6 +1122,10 @@ shown (its project, the viewer, full screen):
   that Close, Escape or a press outside closes; on a row the owner can edit
   there, only a press on its first column does, so the other cells still
   take typing.
+- Under a finger (`pointer: coarse`) a sheet's fields are at 16 px, so iOS
+  does not zoom in on one, and its tools, tabs, menu rows and buttons are
+  44 px high; a desk's pointer keeps the sizes above. On a phone the sheet
+  leaves room for the Ask bar under it, so only the grid scrolls.
 - KOS for iPhone frames an artifact with `data-surface="phone"` and
   `data-title` (the title its bar shows) on the page's root
   (`artifactFrame(..., { surface: "phone" })`, from `artifactView`). There
