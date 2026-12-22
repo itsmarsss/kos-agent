@@ -28,6 +28,12 @@ export interface InstantSetting<T> {
   widens?: (next: T, before: T) => boolean;
   /** Said when an Undo would widen and the control is no longer drawn to ask in: where to go to allow it. */
   gone?: string;
+  /** What is kept now, read from where it lives: an Undo from a toast whose control has since been drawn again reads it here, not its own last value. */
+  current?: () => T;
+  /** An Undo as its own change alone, put onto what is kept now (`kept`): undoing "added X" takes X away and nothing else. Left out, an Undo writes `before` whole, and only while nothing has changed since. */
+  undo?: (kept: T, before: T, after: T) => T;
+  /** A second widening while one waits for Allow: the two asked about together, rather than the first lost. */
+  merge?: (waiting: T, next: T, before: T) => T;
   /** A quieter line under the title: "Used from the next message". */
   note?: (kept: T) => string | undefined;
   /** Told what is kept now, after a change and after an undo, to carry it into the page's own state. */
@@ -54,7 +60,7 @@ interface Asked<T> {
   said?: ToastHandle;
 }
 
-export function useInstantSetting<T>({ value, save, words, note, onKept, same = Object.is, widens, gone }: InstantSetting<T>): InstantControl<T> {
+export function useInstantSetting<T>({ value, save, words, note, onKept, same = Object.is, widens, gone, current, undo, merge }: InstantSetting<T>): InstantControl<T> {
   const [shown, setShown] = useState(value);
   const [synced, setSynced] = useState(value);
   const [busy, setBusy] = useState(false);
@@ -83,17 +89,18 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
       mounted.current = false;
     };
   }, []);
-  // A new value from where it is kept replaces what is shown, unless a write of this hook's own is still on its way; a question asked over the old one is dropped.
+  // A new value from where it is kept replaces what is shown, unless a write of this hook's own is still on its way.
   if (!same(value, synced)) {
     setSynced(value);
-    ask(null);
     if (pending.current === 0) {
       setShown(value);
       kept.current = value;
     }
   }
-  const latest = useRef({ save, words, note, onKept, same, widens, gone });
-  latest.current = { save, words, note, onKept, same, widens, gone };
+  // A question asked over the value before is dropped once a new one comes.
+  useEffect(() => ask(null), [synced, ask]);
+  const latest = useRef({ save, words, note, onKept, same, widens, gone, current, undo, merge });
+  latest.current = { save, words, note, onKept, same, widens, gone, current, undo, merge };
 
   const write = useCallback((next: T, before: T, undoing: boolean, said?: ToastHandle): void => {
     const { save: store, words: say, note: line, onKept: tell } = latest.current;
@@ -135,11 +142,16 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
             label: "Undo",
             // Only while what it set is still what is kept: a change since is the owner's, and stays.
             run: () => {
-              if (!latest.current.same(kept.current, now)) return;
-              if (!latest.current.widens?.(before, now)) return write(before, now, true, handle);
+              const { current: read, undo: delta, same: eq, widens: wider, gone: away } = latest.current;
+              const base = read?.() ?? kept.current;
+              // Its own change alone onto what is kept now; without a way to, only while nothing has changed since.
+              if (!delta && !eq(base, now)) return;
+              const back = delta ? delta(base, before, now) : before;
+              if (eq(back, base)) return;
+              if (!wider?.(back, base)) return write(back, base, true, handle);
               // Putting back what widens is asked about too; with the control gone there is nowhere to ask, so nothing is written.
-              if (mounted.current) ask({ next: before, before: now, undoing: true, said: handle });
-              else toast.info(latest.current.gone ?? "Open it again to allow this.");
+              if (mounted.current) ask({ next: back, before: base, undoing: true, said: handle });
+              else toast.info(away ?? "Open it again to allow this.");
             },
           },
         });
@@ -160,17 +172,19 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
 
   const set = useCallback(
     (next: T): void => {
-      ask(null);
       const before = kept.current;
       if (latest.current.same(next, before)) {
         setShown(before);
         return;
       }
       if (latest.current.widens?.(next, before)) {
+        const waiting = askedRef.current;
+        const merged = waiting && !waiting.undoing && latest.current.merge ? latest.current.merge(waiting.next, next, before) : next;
         setShown(before);
-        ask({ next, before, undoing: false });
+        ask({ next: merged, before, undoing: false });
         return;
       }
+      ask(null);
       write(next, before, false);
     },
     [write, ask],
@@ -178,8 +192,13 @@ export function useInstantSetting<T>({ value, save, words, note, onKept, same = 
   /** The yes: written only while what is kept is what the question was asked over; anything since drops it. */
   const allow = useCallback((): void => {
     const a = askedRef.current;
+    if (!a) return;
     ask(null);
-    if (!a || !latest.current.same(kept.current, a.before)) return;
+    const base = latest.current.current?.() ?? kept.current;
+    if (!latest.current.same(base, a.before)) {
+      toast.info("Changed since you asked; nothing was allowed");
+      return;
+    }
     write(a.next, a.before, a.undoing, a.said);
   }, [write, ask]);
   const cancel = useCallback((): void => ask(null), [ask]);
