@@ -428,7 +428,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await until(() => false, 500);
     const page = new Page(session);
     expect(await page.read()).toContain("Buy");
-    expect(await page.step({ wait: { text: "Buy", ms: 5_000 } })).toBe('"Buy" appeared');
+    expect(await page.step({ wait: { text: "Buy", ms: 5_000 } })).toMatch(/^"Buy" appeared after \d\.\ds$/);
     expect(await page.targetFacts("#buy")).toMatchObject({ tag: "button", name: "Buy" });
     // A probe that cannot run says so: a selector that does not parse is not waited out as one that never matched.
     await expect(page.step({ wait: { selector: "#[", ms: 3_000 } })).rejects.toThrow(/not a valid selector|SyntaxError/);
@@ -452,7 +452,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await until(() => false, 500);
     const page = new Page(session);
     expect(await page.read("#words")).toContain("Some words");
-    expect(await page.step({ wait: { text: "Some words", ms: 5_000 } })).toBe('"Some words" appeared');
+    expect(await page.step({ wait: { text: "Some words", ms: 5_000 } })).toMatch(/^"Some words" appeared after \d\.\ds$/);
     expect(await page.targetFacts("#words")).toMatchObject({ tag: "p" });
     const seen = await call("cdp.send", { session: "s1", tab, method: "Runtime.evaluate", params: { expression: "JSON.stringify(window.seen)", returnByValue: true } });
     const caught = String((seen["result"] as { result: { value: string } }).result.value);
