@@ -67,16 +67,17 @@ export function AgendaList({
   const open = useRef(onOpen);
   open.current = onOpen;
   const press = useCallback((item: CalendarItem) => open.current(item), []);
+  const list = useRef<HTMLDivElement>(null);
   const unfold = useCallback((key: string, first: string | undefined) => {
     setOpened((was) => new Set(was).add(key));
     // The fold's row goes: the focus goes to the first row it held.
-    if (first) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(first)}"] [data-row-main]`)?.focus());
+    if (first) requestAnimationFrame(() => focusRow(list.current, first));
   }, []);
 
   if (loading && shown.length === 0) return <EmptyState loading variant="inline" />;
   if (shown.length === 0) return <EmptyState variant="inline">Nothing on these days.</EmptyState>;
   return (
-    <div className="cal-agenda">
+    <div ref={list} className="cal-agenda">
       {visible.map(({ day, count, entries }) => (
         <RowGroup key={day} title={day === today ? `Today, ${dayWords(day)}` : dayWords(day, "long")} count={count} label={dayWords(day, "long")}>
           {entries.flatMap((entry) =>
@@ -95,6 +96,12 @@ export function AgendaList({
       )}
     </div>
   );
+}
+
+/** A row of the list by its id, found among the list's own rows (an id may hold any character). */
+function focusRow(list: HTMLElement | null, id: string): void {
+  const row = [...(list?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === id);
+  row?.querySelector<HTMLElement>("[data-row-main]")?.focus();
 }
 
 interface AgendaRowProps {
