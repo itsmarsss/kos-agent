@@ -220,7 +220,9 @@ export function App(): React.ReactElement {
     const want = route.job.trim().toLowerCase();
     const job = crons.find((c) => c.name.toLowerCase() === want || String(c.id) === want);
     if (job) setEditingCron({ job, fromRoute: true });
-  }, [route, crons]);
+    // Gone (deleted, here or elsewhere) once the jobs are read: its drawer goes with it rather than edit what is not there.
+    else if (read.has("crons")) setEditingCron((e) => (e?.fromRoute ? null : e));
+  }, [route, crons, read]);
   // New schedule from the palette: the Schedule page with `?new` on its address.
   useCreateParam(() => setEditingCron({}), route.name === "crons");
   // Whether what the address names is there, for the pages that open one thing by its id or name.

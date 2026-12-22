@@ -284,3 +284,36 @@ describe("a question over a drawer", () => {
     stop();
   });
 });
+
+describe("a confirm inside a drawer the address opens", () => {
+  it("shuts the drawer through its address once confirmed, never back onto it", async () => {
+    await act(() => new Promise<void>((r) => setTimeout(r, 60)));
+    sessionStorage.clear();
+    history.replaceState(null, "", "#/home");
+    const stop = startHistory(window);
+    location.hash = "#/schedule";
+    await act(() => new Promise<void>((r) => setTimeout(r, 20)));
+    location.hash = "#/schedule/backup";
+    await act(() => new Promise<void>((r) => setTimeout(r, 20)));
+    function Deleting(): ReactElement {
+      const open = useHash() === "#/schedule/backup";
+      return (
+        <Drawer open={open} title="Backup" backCloses={false} onClose={() => closeTo("#/schedule")}>
+          <ConfirmButton label="Delete" text="It goes." onConfirm={() => closeTo("#/schedule")} />
+        </Drawer>
+      );
+    }
+    render(<Deleting />);
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
+    await act(() => new Promise<void>((r) => setTimeout(r, 120)));
+    expect(location.hash).toBe("#/schedule");
+    expect(screen.queryByRole("dialog", { name: "Backup" })).toBeNull();
+    history.back();
+    await act(() => new Promise<void>((r) => setTimeout(r, 60)));
+    expect(location.hash).toBe("#/home");
+    stop();
+  });
+});
