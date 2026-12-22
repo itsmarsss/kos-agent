@@ -35,6 +35,7 @@
    scrollers from carrying a swipe on into the page. */
 html, body { overscroll-behavior-y: none; }
 :root[data-scroll-lock] { overflow: hidden; }
+:root[data-scroll-lock="gutter"] { scrollbar-gutter: stable; }
 
 /* —— a sheet from a phone's foot (sheetDrag.ts) ——
    Rounded at its top, a grabber over its head, clear of the home

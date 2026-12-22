@@ -19,7 +19,8 @@ export function lockScroll(win: Window = window): () => void {
   const root = win.document.documentElement;
   if (holders === 0) {
     kept = { x: win.scrollX, y: win.scrollY };
-    root.dataset["scrollLock"] = "";
+    // A scrollbar that takes room of its own (always shown) keeps its room while held, or the page under the sheet jumps by its width.
+    root.dataset["scrollLock"] = win.innerWidth > root.clientWidth ? "gutter" : "";
   }
   holders += 1;
   let held = true;

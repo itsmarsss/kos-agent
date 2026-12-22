@@ -19,7 +19,7 @@ describe("the page's scroll lock", () => {
   it("holds the page while any holder does, and lets go with the last", () => {
     const drawer = lockScroll();
     const dialog = lockScroll();
-    expect(root().dataset["scrollLock"]).toBe("");
+    expect(scrollLocked()).toBe(true);
     dialog();
     // The drawer under the dialog is still open.
     expect(scrollLocked()).toBe(true);
@@ -47,6 +47,19 @@ describe("the page's scroll lock", () => {
     scrolledTo(900);
     release();
     expect(to).toHaveBeenCalledWith(0, 640);
+  });
+
+  it("keeps an always-shown scrollbar's room while held, so the page does not jump", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1015 });
+    Object.defineProperty(root(), "clientWidth", { configurable: true, value: 1000 });
+    const release = lockScroll();
+    expect(root().dataset["scrollLock"]).toBe("gutter");
+    release();
+    // A scrollbar drawn over the page (a phone's, a Mac's) takes none: nothing kept.
+    Object.defineProperty(root(), "clientWidth", { configurable: true, value: 1015 });
+    const over = lockScroll();
+    expect(root().dataset["scrollLock"]).toBe("");
+    over();
   });
 
   it("leaves a page that did not move alone", () => {
