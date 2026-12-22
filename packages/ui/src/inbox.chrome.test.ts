@@ -240,6 +240,18 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
         const tabs = (await rect(".inbox-filters .list-pages"))!;
         expect(bulk.bottom).toBeLessThanOrEqual(cell.bottom);
         expect(bulk.top).toBeGreaterThanOrEqual(tabs.bottom);
+        // Stuck under the page bar with a row passing under it, a press just under the bar is the row's, not a verb's.
+        await value(`(() => { const room = document.createElement("div"); room.style.height = "2400px"; document.querySelector(".inbox-filters").parentElement.append(room); return true; })()`);
+        await value(`scrollTo(0, document.querySelector('[data-row-id="ask:33"]').getBoundingClientRect().top + scrollY - ${Math.round(bulk.height)} - 60)`);
+        await pause(200);
+        const under = await value<{ deny: string; clear: string }>(`(() => {
+          const bar = document.querySelector(".list-bulk").getBoundingClientRect();
+          const at = (el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, bar.bottom + 3); return hit?.closest(".list-bulk") ? "bar" : hit?.closest(".list-row") ? "row" : String(hit?.className); };
+          return { deny: at(document.querySelector(".list-bulk-verbs button")), clear: at(document.querySelector('.list-bulk button[aria-label="Clear the choice"]')) };
+        })()`);
+        expect(under).toEqual({ deny: "row", clear: "row" });
+        await value("scrollTo(0, 0)");
+        await pause(100);
         await value(`document.querySelector('.list-bulk button[aria-label="Clear the choice"]').click(), true`);
         await until(`!document.querySelector(".list-bulk")`, "the choice cleared");
         expect(await value<number>(top)).toBe(before);

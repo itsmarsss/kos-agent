@@ -5537,6 +5537,8 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   .inbox-filters { --tabs-line: calc(var(--list-page-h, 26px) + 4px + var(--filter-row-gap, 8px)); }
   /* The bar fills the chips' line and adds nothing to the cell, so choosing never moves the list at any density: what a finger's controls overhang, they overhang. */
   .inbox-filters > .list-bulk { align-self: stretch; height: auto; min-height: 0; margin-top: calc(var(--tabs-line) - 4px); contain: size; }
+  /* Its verbs' finger boxes end at its edges: stuck, a row passes just under it, and a press there is the row's. */
+  .inbox-filters > .list-bulk { overflow: clip; }
   /* Stuck, the tabs go up under the page bar and the bar sits where it does on a desk. */
   .inbox-filters:has(> .list-bulk) { top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px - var(--tabs-line)); }
   /* The page scrolls, not a box inside it. */
