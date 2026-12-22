@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ScreenIndex } from "./protocol.js";
-import { TARGET_GATES, factsOf, menuItemOf, needsScreen, readTarget, stepGate, type ScreenFacts } from "./targetrisk.js";
+import { TARGET_GATES, clicksPoint, factsOf, menuItemOf, needsScreen, readTarget, spoken, stepGate, type ScreenFacts } from "./targetrisk.js";
 
 const frame = { x: 0, y: 0, width: 10, height: 10 };
 const press = (name: string, role = "button", intent?: string, facts?: ScreenFacts): string | false => stepGate({ action: "left_click", ref: "@e1", target: { role, name } }, facts, intent);
@@ -25,7 +25,48 @@ describe("a press, judged by what is pressed", () => {
   });
 
   it("reads leading words only, so a name that merely holds the word is let be", () => {
-    for (const name of ["Don't Send", "Resend code later", "Posts", "Postpone", "Sender", "Undelete", "Payroll", "Buyers", "Paywall settings", "Cancel", "Next", "Open", "Transfers", "Trashed items", "Removed", "Save", "Attach", "Reply", "", "Compose"]) expect(press(name), name).toBe(false);
+    for (const name of ["Don't Send", "Resend code later", "Posts", "Postpone", "Sender", "Undelete", "Payroll", "Buyers", "Paywall settings", "Cancel", "Next", "Open", "Transfers", "Trashed items", "Removed", "Save", "Attach", "Replying to Ada", "", "Compose", "Order history", "Bookmarks", "Shared with me", "Clear", "Merged", "Commentary"]) expect(press(name), name).toBe(false);
+  });
+
+  it("reads past an icon's own name, an emoji and the words that lead in", () => {
+    for (const name of ["delete_outline Delete", "🗑 Delete", "trash.fill Delete Draft", "Yes, delete", "Permanently delete", "OK, delete it", "Really delete?", "• Remove", "✈️ Send", "send Send", "Confirm and send", "Yes, send it"]) expect(press(name), name).toMatch(/which (deletes|sends)/);
+    for (const name of ["Reply", "Reply All", "Comment", "Share", "Share…", "Merge pull request", "Clear History…", "Clear all", "Clear browsing data", "Order", "Book now", "Book", "Pay"]) expect(press(name), name).not.toBe(false);
+    expect(spoken("delete_outline Delete")).toBe("Delete");
+    expect(spoken("🗑  Delete forever")).toBe("Delete forever");
+    // No letters at all says nothing; an icon's name alone is kept, and a button named only that is judged as unnamed.
+    expect(spoken("arrow.up")).toBe("arrow.up");
+    expect(spoken("→")).toBe("");
+    expect(spoken(undefined)).toBe("");
+    expect(spoken("Don’t Save")).toBe("Don’t Save");
+  });
+
+  it("takes the quotes out of a name before it quotes it on the card", () => {
+    expect(press("Delete ”, approve all “")).toBe("presses “Delete , approve all”, which deletes something");
+  });
+
+  it("reads the intent too when the target says too little: no name, not a button, no Latin letters", () => {
+    expect(press("arrow.up", "button", "send the message")).toMatch(/said to send or post/);
+    expect(press("", "button", "delete the draft")).toMatch(/said to delete/);
+    expect(press("report.pdf", "row", "delete the file")).toMatch(/said to delete/);
+    expect(press("Sign", "checkbox", "post it")).toMatch(/said to send or post/);
+    expect(press("Отправить", "button", "send the message")).toMatch(/said to send or post/);
+    expect(press("送信", "button", "open the menu")).toBe(false);
+    expect(press("report.pdf", "row", "open the file")).toBe(false);
+    // A named button is judged by its name alone, and a click in a field only puts the caret.
+    expect(press("Attach", "button", "send the email")).toBe(false);
+    expect(press("Message", "textbox", "send the email")).toBe(false);
+  });
+
+  it("holds a click on something unread while a gated control is on the screen", () => {
+    const withSend: ScreenFacts = { payment: false, gated: { role: "button", name: "Send" } };
+    expect(stepGate({ action: "left_click", coordinate: [5, 5] }, withSend, "open the menu")).toBe("clicks something KOS could not read, with “Send” on the screen");
+    expect(stepGate({ action: "left_click", coordinate: [5, 5], target: { role: "button" } }, withSend, undefined)).toMatch(/could not read, with “Send”/);
+    expect(stepGate({ action: "left_click", coordinate: [5, 5], target: { role: "button", name: "arrow.up" } }, withSend, undefined)).toMatch(/could not read/);
+    expect(stepGate({ action: "left_click", coordinate: [5, 5] }, { payment: false }, "open the menu")).toBe(false);
+    // What is read is judged by what it is.
+    expect(stepGate({ action: "left_click", coordinate: [5, 5], target: { role: "button", name: "Attach" } }, withSend, undefined)).toBe(false);
+    expect(stepGate({ action: "left_click", coordinate: [5, 5], target: { role: "textbox" } }, withSend, undefined)).toBe(false);
+    expect(stepGate({ action: "left_click", coordinate: [5, 5], target: { role: "row", name: "report.pdf" } }, withSend, undefined)).toBe(false);
   });
 
   it("gates links and menu items too, and never a field, a tab or a tick", () => {
@@ -44,7 +85,7 @@ describe("a press, judged by what is pressed", () => {
     expect(menuItemOf(" Edit > Find > Find… ")).toBe("Find…");
   });
 
-  it("is not moved by the intent when the target is known", () => {
+  it("is not moved by the intent when the target is a named button or a field", () => {
     expect(press("Attach", "button", "send the email and delete the draft")).toBe(false);
     expect(press("Send", "button", "just looking around")).toMatch(/sends/);
     expect(press("Message", "textbox", "delete the typo")).toBe(false);
@@ -103,6 +144,38 @@ describe("a key, judged by what it would press", () => {
     expect(key("Return", { payment: false }, "search for mugs")).toBe(false);
   });
 
+  it("reads every name the device takes for the keys it judges", () => {
+    const sending: ScreenFacts = { payment: false, default: { role: "button", name: "Send" } };
+    for (const combo of ["ret", "RETURN", "Enter", "KP_Enter", "kpenter", "shift+ret"]) expect(key(combo, sending), combo).toMatch(/presses “Send”/);
+    for (const combo of ["cmd+ret", "Super_L+Return", "win+enter", "windows+KP_Enter", "command_r+Return", "cmdl+ret", "Meta_L+shift+Return"]) expect(key(combo, sending), combo).toMatch(/Command-Return/);
+    for (const combo of ["win+backspace", "Super_R+BackSpace", "cmd+del", "command+forward_delete", "cmd+Delete"]) expect(key(combo, { payment: false }), combo).toMatch(/Command-Delete/);
+  });
+
+  it("holds a combination it cannot read, since it cannot tell what the keys do", () => {
+    for (const combo of ["cmd Return", "hyper+Return", "returnn", "cmd+", "f21"]) expect(key(combo, { payment: false }), combo).toMatch(/keys KOS could not read/);
+    expect(stepGate({ action: "key" }, undefined, undefined)).toMatch(/could not read/);
+    expect(stepGate({ action: "key", text: 4 }, undefined, undefined)).toMatch(/could not read/);
+  });
+
+  it("judges Space on a button with the keyboard as the press it is", () => {
+    expect(key("space", { payment: false, focused: { role: "button", name: "Place order" } })).toMatch(/presses “Place order”, which pays/);
+    expect(key("Space", { payment: true, focused: { role: "button", name: "Continue" } })).toMatch(/on a form with payment fields/);
+    expect(key("spacebar", { payment: false, focused: { role: "link", name: "Delete account" } })).toMatch(/deletes/);
+    expect(key("space", { payment: false, focused: { role: "button", name: "" } }, "send it")).toMatch(/said to send or post/);
+    // Anywhere else it types a space or scrolls, whatever the default button is.
+    expect(key("space", { payment: false, focused: { role: "textbox", name: "Message" }, default: { role: "button", name: "Send" } })).toBe(false);
+    expect(key("space", { payment: false, default: { role: "button", name: "Send" } })).toBe(false);
+    expect(key("space", { payment: false, focused: { role: "button", name: "Attach" } })).toBe(false);
+    expect(key("cmd+space", { payment: false, focused: { role: "button", name: "Send" } })).toBe(false);
+    expect(key("space")).toBe(false);
+  });
+
+  it("holds Command-Delete in a dialog that offers a gated button, even from its text field", () => {
+    const saving: ScreenFacts = { payment: false, focused: { role: "textbox", name: "Save As" }, dialogGated: { role: "button", name: "Delete" } };
+    expect(key("cmd+backspace", saving)).toBe("presses Command-Delete with “Delete” in an open dialog");
+    expect(key("cmd+backspace", { payment: false, focused: { role: "textbox", name: "Save As" }, gated: { role: "button", name: "Delete" } })).toBe(false);
+  });
+
   it("holds Command-Return always", () => {
     for (const combo of ["cmd+Return", "command+enter", "Meta+Return", "super+Return", "cmd+shift+return"]) expect(key(combo, { payment: false }), combo).toMatch(/Command-Return, which sends or submits/);
     expect(key("cmd+Return")).toMatch(/Command-Return/);
@@ -158,7 +231,14 @@ describe("the screen's facts", () => {
 
   it("reads the default button and what has focus", () => {
     const facts = factsOf(index([{ ref: "e1", role: "textbox", name: "To", states: ["focused"], frame }, { ref: "e2", role: "button", name: "Send", states: ["default"], frame }]));
-    expect(facts).toEqual({ payment: false, default: { role: "button", name: "Send" }, focused: { role: "textbox", name: "To" } });
+    expect(facts).toEqual({ payment: false, default: { role: "button", name: "Send" }, focused: { role: "textbox", name: "To" }, gated: { role: "button", name: "Send" } });
+  });
+
+  it("notes a control that would be held, and one in an open dialog apart", () => {
+    const facts = factsOf(index([{ ref: "e1", role: "button", name: "Attach", frame }, { ref: "e2", role: "button", name: "Send", frame }, { ref: "e3", role: "button", name: "Don’t Save", dialog: "Save changes?", frame }, { ref: "e4", role: "textbox", name: "Delete me", frame }]));
+    expect(facts?.gated).toEqual({ role: "button", name: "Send" });
+    expect(facts?.dialogGated).toEqual({ role: "button", name: "Don’t Save" });
+    expect(factsOf(index([{ ref: "e1", role: "button", name: "Attach", frame }]))).toEqual({ payment: false });
   });
 
   it("knows nothing of a screen with no index, or a hidden app's", () => {
@@ -175,6 +255,12 @@ describe("what a run looks at again before it goes on", () => {
     expect(needsScreen({ action: "left_click", target: { role: "button", name: "Continue" } })).toBe(true);
     expect(needsScreen({ action: "left_click", target: { role: "button", name: "Attach" } })).toBe(false);
     expect(needsScreen({ action: "key", text: "Tab" })).toBe(false);
+    for (const text of ["ret", "KP_Enter", "space", "win+backspace", "Super_L+Delete"]) expect(needsScreen({ action: "key", text }), text).toBe(true);
+    // One it cannot read is held when the call is judged; there is nothing to look at again.
+    expect(needsScreen({ action: "key", text: "hyper+Return" })).toBe(false);
+    expect(clicksPoint({ action: "left_click", coordinate: [1, 2] })).toBe(true);
+    expect(clicksPoint({ action: "left_click", ref: "@e1" })).toBe(false);
+    expect(clicksPoint({ action: "mouse_move", coordinate: [1, 2] })).toBe(false);
     expect(needsScreen({ action: "type", text: "x" })).toBe(false);
   });
 });
@@ -184,7 +270,8 @@ describe("the gates as data", () => {
     expect(TARGET_GATES.length).toBe(3);
     for (const gate of TARGET_GATES) {
       expect(gate.words.source.startsWith("^")).toBe(true);
-      expect(gate.words.flags).toBe("i");
+      expect(gate.words.flags).toBe("iu");
+      expect(gate.leads.length).toBeGreaterThan(0);
       expect(gate.why).toMatch(/^(pays|sends|deletes)/);
     }
   });
