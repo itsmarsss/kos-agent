@@ -177,7 +177,9 @@ export function TurnRecall({ recalled, kept, meter }: {
     leave();
     chip.current?.focus();
   };
-  useDismiss(open, close, { inside: [wrap, pop] });
+  // A phone's sheet shuts as a drawer does, by a tap on the dimmed page, its ×, Back or a pull, not by a swipe that only crossed the page.
+  const sheet = useSheetMode();
+  useDismiss(open, close, { inside: [wrap, pop], away: !sheet, scroll: !sheet });
 
   const facts = recalled.facts.length;
   const moments = recalled.events.length;
@@ -328,7 +330,7 @@ function RecallPanel({
 
   return (
     <>
-      <div className="recall-scrim" aria-hidden="true" />
+      <div className="recall-scrim" aria-hidden="true" onClick={onClose} />
       <div className={`kos-pop recall-pop${sheet ? " kos-sheet kos-sheet--rise" : ""}`} ref={pop} style={style} role="dialog" aria-modal={sheet || undefined} aria-labelledby={titleId} tabIndex={-1} onKeyDown={rove} onBlur={blurred}>
         <header className="recall-head">
           <div className="recall-head-top">
