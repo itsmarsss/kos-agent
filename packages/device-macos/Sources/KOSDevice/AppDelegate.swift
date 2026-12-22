@@ -189,6 +189,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   /// Opened again while it runs (Finder, Spotlight, `open`): the window, as Open in the menu gives it.
+  /// A macOS shortcut turned on, or another app's given up, since the talk key was bound shows the next time
+  /// KOS for Mac comes to the front: the key is asked for again.
+  func applicationDidBecomeActive(_ notification: Notification) {
+    guard !chat.voice.active else { return }
+    talkBound = false
+    bindTalkKey()
+  }
+
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     home.show()
     return true
