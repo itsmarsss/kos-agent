@@ -1,4 +1,4 @@
-import { type ChipOption, Chips, Count, EmptyState, Face, NavIcon, NotFound, PageBar, PlusIcon, Skeleton, When } from "@kos/kit";
+import { type ChipOption, Chips, Count, EmptyState, Face, NavIcon, NotFound, PageBar, PlusIcon, Skeleton, useSheetMode, When } from "@kos/kit";
 import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type HtmlPage, type PartAnchor, type WidgetOutline, timeWords } from "@kos/shared";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 
@@ -550,6 +550,8 @@ export function ArtifactViewer({
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Picked>();
   const [notesOpen, setNotesOpen] = useState(false);
+  /** The comments are a sheet with a Back entry of their own (a phone), not a panel beside the page. */
+  const notesSheet = useSheetMode();
   const [noteCount, setNoteCount] = useState(0);
   const asker = useRef<AskHandle>(null);
   const main = useRef<HTMLDivElement>(null);
@@ -599,7 +601,9 @@ export function ArtifactViewer({
   const leave = (): void => {
     if (!notesOpen) return onBack();
     setNotesOpen(false);
-    offOwnLayer(onBack);
+    // Beside the page the panel holds no entry: nothing to step off first.
+    if (notesSheet) offOwnLayer(onBack);
+    else onBack();
   };
   const restore = (version: number): Promise<void> =>
     settle()
