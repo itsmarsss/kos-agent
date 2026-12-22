@@ -188,4 +188,33 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Secrets"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 5`, "the list again");
   }, 60_000);
+
+  it("at 320, keeps the title and the vault's state whole in the bar, and a secret's switches inside the window", async () => {
+    await open(320, 700);
+    const title = await value<{ scroll: number; client: number }>(`(() => { const t = document.querySelector(".page-bar-title-text"); return { scroll: t.scrollWidth, client: t.clientWidth }; })()`);
+    expect(title.scroll, "the title is cut").toBeLessThanOrEqual(title.client);
+    expect(await value<string>(`document.querySelector(".page-bar .status-chip")?.textContent ?? ""`)).toBe("Open");
+    expect(await value<string>(`document.querySelector(".page-bar-acts > :last-child")?.getAttribute("aria-label") ?? ""`)).toBe("New secret");
+    await value(`${rowOf("Rogers Mill portal")}.querySelector("[data-row-main]").click()`);
+    await until(`!!document.querySelector(".list-pane--page .secret-switch")`, "the page");
+    const past = await value<number[]>(`[...document.querySelectorAll(".secret-switch [role=switch]")].map((s) => Math.ceil(s.getBoundingClientRect().right))`);
+    for (const right of past) expect(right).toBeLessThanOrEqual(320);
+    expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(320);
+  }, 60_000);
+
+  it("after a press on a row, shows the ring on the row j moves to", async () => {
+    await open(1280, 800);
+    const main = `${rowOf("Business Visa")}.querySelector("[data-row-main]")`;
+    const at = await value<{ x: number; y: number }>(`(() => { const r = ${main}.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    const there = await value<string>(`(() => { const el = document.elementFromPoint(${at.x}, ${at.y}); return el && ${main}.contains(el) ? "the row" : (el ? el.outerHTML.slice(0, 160) : "nothing"); })()`);
+    expect(there, `the press would land on ${there}`).toBe("the row");
+    for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await value(`document.activeElement.blur(), true`);
+    await key("Escape");
+    await until(`!document.querySelector(".list-pane")`, "the pane shut");
+    await key("j");
+    expect(await focusedRow()).toBe("rogers-mill-9xq1");
+    expect(await value<string>(`getComputedStyle(${rowOf("Rogers Mill portal")}).boxShadow`)).toContain("inset");
+  }, 60_000);
 });

@@ -180,7 +180,8 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const bar = (
     <PageBar
       title="Secrets"
-      {...(ready && secrets ? { count: all.length } : {})}
+      // On a phone the group's head counts them: the title and the vault's state keep the bar's room.
+      {...(ready && secrets && mode !== "page" ? { count: all.length } : {})}
       {...barState(status, unlocked, mode === "page")}
       detailsOpen={cardOpen}
       onDetailsOpen={setCardOpen}
