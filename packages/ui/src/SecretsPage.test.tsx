@@ -115,7 +115,8 @@ describe("the Secrets page", () => {
     page();
     const card = await screen.findByRole("dialog", { name: "About Secrets" });
     expect(screen.getByText("The vault is locked")).toBeTruthy();
-    expect(card.textContent).toMatch(/not masked word for word/);
+    expect(card.textContent).toMatch(/by matching their shape, not the exact text/);
+    expect(card.textContent).toContain("Names stay hidden while locked: they are encrypted with the vault.");
     expect((screen.getByRole("button", { name: "New secret" }) as HTMLButtonElement).disabled).toBe(true);
     expect(await screen.findByText("Example API")).toBeTruthy();
     expect(screen.queryByText("Rogers Mill portal")).toBeNull();
@@ -320,7 +321,7 @@ describe("the Secrets page", () => {
     expect(pw.placeholder).toBe("Unchanged");
     fireEvent.change(pw, { target: { value: "test-not-real-0002" } });
     fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("refused")).toBeTruthy();
+    expect(await screen.findByText("Refused")).toBeTruthy();
     expect(pw.value).toBe("test-not-real-0002");
     refuse = false;
     fireEvent.click(within(editor).getByRole("button", { name: "Save" }));
@@ -328,6 +329,36 @@ describe("the Secrets page", () => {
     expect(calls.filter((c) => c.method === "PATCH")[1]!.body).toEqual({ label: "Rogers Mill portal", values: { password: "test-not-real-0002" } });
     await toastSays("Saved Rogers Mill portal");
     expect(document.body.innerHTML).not.toContain("test-not-real-0002");
+  });
+
+  it("asks before an edit with something typed is let go, and keeps it on Keep editing", async () => {
+    serve("ready");
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Edit its label and values" }));
+    const editor = await screen.findByRole("complementary", { name: "Edit Rogers Mill portal" });
+    const pw = within(editor).getByLabelText(/^Password/) as HTMLInputElement;
+    fireEvent.change(pw, { target: { value: "test-not-real-0005" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Close" }));
+    const ask = await within(editor).findByRole("alertdialog", { name: "Discard the changes" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    expect(pw.value).toBe("test-not-real-0005");
+    // Another row is a step away too.
+    fireEvent.click(rowOf(within(screen.getByRole("list", { name: "In the vault" })).getByText("Wi-Fi at the shop")));
+    fireEvent.click(within(await within(editor).findByRole("alertdialog", { name: "Discard the changes" })).getByRole("button", { name: "Discard" }));
+    expect(await screen.findByRole("complementary", { name: "Wi-Fi at the shop" })).toBeTruthy();
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    expect(document.body.innerHTML).not.toContain("test-not-real-0005");
+  });
+
+  it("lets an edit with nothing typed go at once", async () => {
+    serve("ready");
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Edit its label and values" }));
+    const editor = await screen.findByRole("complementary", { name: "Edit Rogers Mill portal" });
+    fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("complementary", { name: "Rogers Mill portal" })).toBeTruthy();
   });
 
   it("saves a new API key's hosts with bearer, as its chips show", async () => {
@@ -456,7 +487,7 @@ describe("the Secrets page", () => {
     await waitFor(() => expect(document.activeElement).toBe(pass));
     fireEvent.change(pass, { target: { value: "wrong one" } });
     fireEvent.click(within(card).getByRole("button", { name: "Unlock" }));
-    expect(await within(card).findByText("refused")).toBeTruthy();
+    expect(await within(card).findByText("Refused")).toBeTruthy();
     expect(pass.value).toBe("wrong one");
     expect([pass.selectionStart, pass.selectionEnd]).toEqual([0, "wrong one".length]);
   });

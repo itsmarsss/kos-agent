@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MutableRefObject, type ReactElement } from "react";
 import { Chips, Countdown, DetailPane, EditIcon, EmptyState, Facts, Field, hintWords, IconButton, PaneSection, Pill, SecretField, toast, useInstantSetting, When, clearSecretValues, readSecretValues, takeSecretValues, type Tone } from "@kos/kit";
 import { checkName, type SecretFieldName, type SecretSummary, type SecretUse, type SecretUseRow, type VaultStatus } from "@kos/shared";
 
@@ -26,6 +26,12 @@ export interface SecretPaneProps {
   /** The host's answer to a change: the one state the row, the pane and the page read. */
   onChanged: (secret: SecretSummary) => void;
   onDeleted: (handle: string) => void;
+  /**
+   * Where the pane says whether leaving it loses something: the page asks it
+   * before it shuts the pane or opens another row. True takes the leaving
+   * over, to be done by `then` once the owner says to discard.
+   */
+  leaving: MutableRefObject<((then: () => void) => boolean) | null>;
 }
 
 /**
@@ -91,7 +97,8 @@ function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted
     >
       <PaneSection label="Values">
         <Facts facts={KINDS[secret.kind].fields.filter((f) => secret.fields.includes(f)).map((f) => ({ label: FIELD_LABEL[f], value: <span className="kos-mono">{keptWords(secret, f)}</span> }))} />
-        {!env && <Reveal secret={secret} status={status} />}
+        {/* Drawn again when the secret changes: an old refusal is not left under a change since. */}
+        {!env && <Reveal key={secret.updatedAt} secret={secret} status={status} />}
       </PaneSection>
       <div ref={where} className="secret-pane-where">
         <PaneSection label="Where KOS may use it">
@@ -124,10 +131,10 @@ function scrollInPane(el: HTMLElement | null): void {
   if (el.closest(".list-pane--page")) el.scrollIntoView?.({ block: "start" });
 }
 
-/** What a field holds, said safely: the hint for the main one, dots for the rest. */
+/** What a field holds, said safely: the hint for the main one, the row's eight dots for the rest. */
 function keptWords(secret: SecretSummary, field: SecretFieldName): string {
   if (field === "billing") return "An address is kept";
-  return field === secret.fields.find((f) => MAIN.has(f)) && secret.hint ? hintWords(secret.hint) : "••••";
+  return field === secret.fields.find((f) => MAIN.has(f)) && secret.hint ? hintWords(secret.hint) : "••••••••";
 }
 
 /** An env secret's places, as the env file sets them: read here. */
@@ -223,13 +230,37 @@ function InstantAsk({ secret, conversations, onChanged }: { secret: SecretSummar
 }
 
 /** Its label and values, changed in the pane's place: a blank value keeps what is kept. */
-function EditPane({ secret, taken, onClose, onChanged, onDone }: SecretPaneProps & { onDone: () => void }): ReactElement {
+function EditPane({ secret, taken, onClose, onChanged, onDone, leaving }: SecretPaneProps & { onDone: () => void }): ReactElement {
   const [label, setLabel] = useState(secret.label);
+  /** What waits on the owner's word to throw the changes away: shutting the pane, another row, Cancel. */
+  const [discarding, setDiscarding] = useState<(() => void) | null>(null);
+  const keep = useRef<HTMLButtonElement>(null);
   const [labelRefused, setLabelRefused] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const labelCheck = checkName(label, { noun: "secret", taken });
+  // Something typed that a step away would lose: a new label, or any value.
+  const dirty = (): boolean => label.trim() !== secret.label || (form.current !== null && Object.keys(readSecretValues(form.current)).length > 0);
+  const ask = (then: () => void): boolean => {
+    if (!dirty()) return false;
+    setDiscarding(() => then);
+    return true;
+  };
+  const latestAsk = useRef(ask);
+  latestAsk.current = ask;
+  useEffect(() => {
+    leaving.current = (then) => latestAsk.current(then);
+    return () => {
+      leaving.current = null;
+    };
+  }, [leaving]);
+  useEffect(() => {
+    if (discarding) keep.current?.focus();
+  }, [discarding]);
+  const cancel = (): void => {
+    if (!ask(onDone)) onDone();
+  };
   const labelError = labelRefused ?? labelCheck?.message ?? null;
   const submit = async (e?: FormEvent<HTMLFormElement>): Promise<void> => {
     e?.preventDefault();
@@ -263,7 +294,7 @@ function EditPane({ secret, taken, onClose, onChanged, onDone }: SecretPaneProps
       onClose={onClose}
       primary={
         <>
-          <button type="button" className="btn" onClick={onDone}>
+          <button type="button" className="btn" onClick={cancel}>
             Cancel
           </button>
           <button type="button" className="btn btn--primary" disabled={saving || labelCheck !== null} onClick={() => void submit()}>
@@ -286,6 +317,28 @@ function EditPane({ secret, taken, onClose, onChanged, onDone }: SecretPaneProps
           }
         }}
       >
+        {discarding && (
+          <div className="secret-allow" role="alertdialog" aria-label="Discard the changes">
+            <p className="secret-allow-words">Discard what you typed? The secret stays as it is kept.</p>
+            <div className="secret-allow-acts">
+              <button ref={keep} type="button" className="btn btn--sm" onClick={() => setDiscarding(null)}>
+                Keep editing
+              </button>
+              <button
+                type="button"
+                className="btn btn--sm btn--danger"
+                onClick={() => {
+                  const then = discarding;
+                  if (form.current) clearSecretValues(form.current);
+                  setDiscarding(null);
+                  then();
+                }}
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        )}
         <PaneSection>
           <Field label="Label" required error={labelError}>
             <input

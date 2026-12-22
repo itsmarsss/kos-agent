@@ -6,9 +6,11 @@ import {
   EmptyState,
   FilterBar,
   hintWords,
+  IconButton,
   ListLayout,
   listState,
   PageBar,
+  PlusIcon,
   readSecretValues,
   Row,
   RowGroup,
@@ -111,14 +113,23 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       (row ?? box)?.focus();
     });
   }, []);
+  /** The pane's say before it is left: an edit with something typed asks to discard it first. */
+  const leaving = useRef<((then: () => void) => boolean) | null>(null);
+  const leave = useCallback((then: () => void): void => {
+    if (!leaving.current?.(then)) then();
+  }, []);
   // Shut, the pane gives the focus back to its row; on a phone the row is tapped again, never focused for a keyboard that is not there.
   const close = useCallback((): void => {
-    if (shown !== null) {
-      setCurrent(shown);
-      if (mode !== "page") focusRow(shown);
-    }
-    setShown(null);
-  }, [shown, focusRow, mode]);
+    leave(() => {
+      if (shown !== null) {
+        setCurrent(shown);
+        if (mode !== "page") focusRow(shown);
+      }
+      setShown(null);
+    });
+  }, [shown, focusRow, mode, leave]);
+  /** Another row in the pane, once what is typed in this one is kept or let go. */
+  const show = useCallback((id: string | null): void => leave(() => setShown(id)), [leave]);
   useBackCloses(open !== undefined && mode !== "beside", close);
   // Filtered out, or gone (deleted, the vault locked), a row's pane shuts with it.
   useEffect(() => {
@@ -131,8 +142,8 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
     setCurrent,
     list,
     enabled: !(mode === "page" && open !== undefined),
-    onOpen: setShown,
-    onPreview: (id) => setShown((was) => (was === id ? null : id)),
+    onOpen: show,
+    onPreview: (id) => (id === shown ? close() : show(id)),
     onEscape: () => {
       if (shown === null) return false;
       close();
@@ -165,6 +176,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const env = rows.filter((s) => s.source === "env");
   const state = listState(secrets !== null, all.length, rows.length);
 
+  const notReady = status?.state === "locked" ? "New secret: unlock the vault first" : "New secret: set up the vault first";
   const bar = (
     <PageBar
       title="Secrets"
@@ -174,9 +186,16 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       onDetailsOpen={setCardOpen}
       search={{ value: query, onChange: setQuery, noun: "secrets", onEscape: () => focusRow(keyAt) }}
       primary={
-        <button type="button" className="btn btn--primary" disabled={!ready} {...(ready ? {} : { title: status?.state === "locked" ? "Unlock the vault first" : "Set up the vault first" })} onClick={() => setAdding(true)}>
-          New secret
-        </button>
+        // On a phone a + at the bar's end, so the title and the vault's state keep their room.
+        mode === "page" ? (
+          <IconButton label={ready ? "New secret" : notReady} disabled={!ready} onClick={() => setAdding(true)}>
+            <PlusIcon size={16} title="" />
+          </IconButton>
+        ) : (
+          <button type="button" className="btn btn--primary" disabled={!ready} {...(ready ? {} : { title: notReady })} onClick={() => setAdding(true)}>
+            New secret
+          </button>
+        )
       }
     />
   );
@@ -198,7 +217,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       onFocus={setCurrent}
       onOpen={(id) => {
         setCurrent(id);
-        setShown(id);
+        show(id);
       }}
     />
   );
@@ -221,6 +240,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
               onClose={close}
               onChanged={changed}
               onDeleted={deleted}
+              leaving={leaving}
             />
           )
         }
@@ -324,7 +344,7 @@ function barState(status: VaultStatus | null, onUnlocked: (s: VaultStatus) => vo
   return {
     status: { tone: "needs", word: short ? "Locked" : "Vault locked", opensDetails: true },
     details: {
-      about: "KOS cannot fill a password, card or key until it is open. Until then its values are not masked word for word in what KOS writes, only by their shape (a card number, a key).",
+      about: "KOS cannot fill a password, card or key until it is open. Until then KOS hides these values in what it writes by matching their shape, not the exact text. Names stay hidden while locked: they are encrypted with the vault.",
       facts: [{ label: "Opens", value: unlocksWords(status) }, elsewhere],
       children: <UnlockForm status={status} onDone={onUnlocked} />,
     },

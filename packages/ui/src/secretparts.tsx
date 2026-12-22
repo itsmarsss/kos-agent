@@ -78,7 +78,7 @@ export function ValueFields({ kind, kept, missing, seedFor }: { kind: SecretKind
           <Field label={FIELD_LABEL.billing} group {...(set("billing") ? { hint: "Leave it blank to keep the address. Parts you type replace those parts; the rest are kept." } : {})}>
             <div className="secret-billing">
               {BILLING_PARTS.map((p) => (
-                <SecretField key={p.key} label={p.label} name={`billing.${p.key}`} plain {...(set("billing") ? { placeholder: "Unchanged" } : {})} />
+                <SecretField key={p.key} label={p.label} name={`billing.${p.key}`} plain {...(kept ? { placeholder: "Unchanged" } : {})} />
               ))}
             </div>
           </Field>
