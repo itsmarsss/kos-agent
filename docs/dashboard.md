@@ -122,7 +122,9 @@ In a chat:
   blob", with Edit <blob> opening where they are set); KOS's own chat, its
   brief ("KOS's own"; its tools stay the owner's); a guest room, both,
   from the chat it stands beside ("Set by its room", with Its home chat
-  while that chat exists); Model (on an engine with models of its own, this chat's model
+  while that chat exists); a schedule's thread, its tools, from the job
+  on each run when the job was given a scope ("Set by its schedule", with
+  Its schedule); Model (on an engine with models of its own, this chat's model
   and how hard it thinks, over the default; on the API loop the one model
   every chat runs on, shown, with the way to Settings, Models, and a pick
   the chat still carries from an engine shown with Clear); Mode (Ask or
@@ -149,8 +151,10 @@ In a chat:
   surface (the composer's chips, `/mode`, a rename, a schedule), and by
   every end of Auto: with its task, by the clock, by Halt KOS, whichever
   process threw it and whether or not it was released before anything
-  read it. A save is held against the settings as they are when it
-  arrives, the mode read first. Written
+  read it (the switch counts its flips). A save is held against the
+  settings as they are when it arrives, the mode read first. While KOS is
+  halted Auto is refused, here and on the composer's chip ("KOS is halted.
+  Resume it, then set Auto."), rather than saved and then cleared. Written
   elsewhere while the sheet is open, they come in under the draft: what
   was not touched here follows them, what was stays, and the foot says so
   ("Changed elsewhere: Mode, Tools. Your changes are kept."). A save made

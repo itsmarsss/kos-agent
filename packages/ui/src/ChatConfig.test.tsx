@@ -395,6 +395,31 @@ describe("a chat's Configure sheet", () => {
     expect(sent).toEqual([{ id: "c:flour", expected: 6, change: { brief: "Mine", toolAllow: ["files", "search"] } }]);
   });
 
+  it("holds a schedule thread's tools as its schedule's, with the way to the schedule, and leaves its brief the owner's", async () => {
+    render(<Sheet chat={{ ...CHAT, id: "cron:7", title: "Invoice check", kind: "schedule", renamable: false, setBy: { by: "schedule", parts: ["tools"], schedule: "Invoice check" } }} />);
+    await ready();
+    expect(section("Tools").textContent).toContain("Set by its schedule");
+    expect((within(sheet()).getByRole("switch", { name: "The web" }) as HTMLButtonElement).closest("fieldset:disabled")).not.toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: "Reset the tools" })).toBeNull();
+    expect(brief().readOnly).toBe(false);
+    expect(section("Defaults").textContent).toContain("Set here: Brief");
+    expect(within(sheet()).getAllByRole("button", { name: "Its schedule" })).toHaveLength(1);
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Its schedule" }));
+    expect(window.location.hash).toBe("#/schedule/Invoice%20check");
+  });
+
+  it("says KOS is halted when Auto is refused for it, and keeps the draft", async () => {
+    answers.push({ status: 409, body: { error: "KOS is halted. Resume it, then set Auto.", reason: "refused", part: "mode" } });
+    render(<Sheet />);
+    await ready();
+    fireEvent.click(within(section("Mode")).getByRole("button", { name: "Auto" }));
+    fireEvent.click(save());
+    expect((await within(sheet()).findByRole("alert")).textContent).toBe("Nothing was saved. Mode: KOS is halted. Resume it, then set Auto.");
+    expect(screen.getByText("open")).toBeTruthy();
+    expect(note()).toBe("Mode: Auto · until off");
+    expect(save().textContent).toBe("Allow and save");
+  });
+
   it("takes in settings that differ at the same version: Auto ended by a halt is not set again under a plain Save", async () => {
     // Auto, until off, with sessions. The owner switches sessions off: narrower, a plain Save.
     const on = { ...CHAT, mode: { mode: "auto" as const, sessions: true } };

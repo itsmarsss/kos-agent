@@ -35,7 +35,7 @@ import { familiesOf, scopeAdds, scopeWords, ToolPicker, useTools } from "./ToolP
  * The same sheet for every kind of chat. The name is read-only where the
  * host says the thread cannot be renamed (`renamable`), and the brief or
  * the tools where the host sets them itself (`setBy`: a blob's file, KOS's
- * own brief, a guest room's home): shown as they are, held, with the way to
+ * own brief, a guest room's home, a schedule's job): shown as they are, held, with the way to
  * where a change to them holds, when there is one. The name is also
  * the page bar's Rename, and the model and mode the composer's chips, which
  * set theirs at once; here they wait for Save with the rest.
@@ -44,7 +44,7 @@ import { familiesOf, scopeAdds, scopeWords, ToolPicker, useTools } from "./ToolP
 const FORM_ID = "chat-config-form";
 
 /** What a section's head says where the host sets it, by who does. */
-const SET_BY_WORDS: Readonly<Record<ChatSetBy["by"], string>> = { blob: "Set by its blob", kos: "KOS's own", room: "Set by its room" };
+const SET_BY_WORDS: Readonly<Record<ChatSetBy["by"], string>> = { blob: "Set by its blob", kos: "KOS's own", room: "Set by its room", schedule: "Set by its schedule" };
 
 /** How long the summary rests before it is said: a name being typed is said once, not a letter at a time. */
 const SAY_AFTER_MS = 700;
@@ -135,9 +135,10 @@ export function ChatConfig({ open, conversation, current = true, onEditBlob, onS
   const renamable = conversation.renamable !== false;
   const blob = setBy?.blob;
   const home = setBy?.home;
-  /** Where a held part is really set, when there is such a place: the blob's editor, the room's home chat. Asked about a changed draft first. */
+  const schedule = setBy?.schedule;
+  /** Where a held part is really set, when there is such a place: the blob's editor, the room's home chat, the schedule's own sheet. Asked about a changed draft first. */
   const whereSet =
-    blob || home ? (
+    blob || home || schedule ? (
       <button
         type="button"
         className="link chatcfg-link"
@@ -145,11 +146,11 @@ export function ChatConfig({ open, conversation, current = true, onEditBlob, onS
           void leave(() => {
             shut();
             if (blob && onEditBlob) onEditBlob(blob);
-            else window.location.hash = blob ? hrefFor({ name: "blobs", blob }) : hrefFor({ name: "chats", id: home! });
+            else window.location.hash = blob ? hrefFor({ name: "blobs", blob }) : schedule ? hrefFor({ name: "crons", job: schedule }) : hrefFor({ name: "chats", id: home! });
           })
         }
       >
-        {blob ? `Edit ${slugWords(blob)}` : "Its home chat"}
+        {blob ? `Edit ${slugWords(blob)}` : schedule ? "Its schedule" : "Its home chat"}
       </button>
     ) : null;
 
