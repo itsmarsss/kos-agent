@@ -1255,7 +1255,8 @@ describe("a Chrome's side panel", () => {
     const { pair, logged } = setup({
       voice: {
         ready: () => true,
-        hear: async (given) => {
+        hear: async (given, signal) => {
+          expect(signal.aborted).toBe(false);
           heard.push({ bytes: given.bytes.byteLength, type: given.type });
           return "open the budget sheet";
         },

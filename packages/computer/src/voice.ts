@@ -18,8 +18,11 @@ export type VoiceMethod = "chat.voice" | "chat.heard";
 /** What the host gives a panel to hear with: whether a route is set and ready, and the route itself. */
 export interface PanelVoice {
   ready(): boolean;
-  hear(audio: SpeechAudio): Promise<string>;
+  hear(audio: SpeechAudio, signal: AbortSignal): Promise<string>;
 }
+
+/** How long a provider has to answer, under the 30 s a panel waits: a device is not left busy behind a call that hangs. */
+export const HEAR_MS = 25_000;
 
 const REFUSED = {
   off: "KOS has no speech to text set up.",
@@ -59,7 +62,7 @@ export class VoiceDesk {
     if (this.hearing.has(device)) return { call, error: REFUSED.busy };
     this.hearing.add(device);
     try {
-      return { call, text: await this.voice.hear(audio) };
+      return { call, text: await this.voice.hear(audio, AbortSignal.timeout(HEAR_MS)) };
     } catch {
       // The provider's own words may name a key or an address: the host's log has them, the device does not.
       return { call, error: REFUSED.failed };
