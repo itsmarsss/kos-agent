@@ -1035,10 +1035,7 @@ export class Page {
       if (why !== undefined) throw new Error(`${key} was pressed ${pressed} of ${times} times and no more. ${why}`);
       return pressed < times ? `pressed ${key} ${pressed} of ${times} times: the page began to load another, so the rest were not pressed` : `pressed ${key} ${times} times`;
     }
-    if ("set" in step) {
-      if (this.tainted()?.nodes.has(keyOf(await this.element(step.set.target)))) throw new Error(`setting ${step.set.target} is refused: ${TAINTED}`);
-      return setControl(this.hands(), await this.element(step.set.target), step.set.target, step.set.value);
-    }
+    if ("set" in step) return setControl(this.hands(), await this.element(step.set.target), step.set.target, step.set.value);
     if ("select" in step) {
       const picked = await this.choose(await this.element(step.select.target), step.select.target, step.select.values);
       return `picked ${picked.join(", ")} in ${step.select.target}`;
@@ -1745,11 +1742,14 @@ export class Page {
     return {
       now: () => this.now(),
       loader: () => this.life.loader,
-      call: (spot, fn, args) => this.call(spot, fn, args),
+      own: async (spot, fn, args) => this.callIn((await this.spotOf(spot)).frame, spot.node, fn, args),
+      held: (spot) => (this.heldField(spot) ? TAINTED : undefined),
+      clean: (text) => this.clean(text),
+      quiet: async (ms) => void (await this.domQuiet(ms, ms + SETTLE_MAX_MS)),
       key: (press, times) => this.key(press, times),
       acting: (action, floor) => this.acting(action, floor),
       pressAt: async (spot, label, x, y) => {
-        const place = await this.placeOn(spot, label, x, y);
+        const place = await this.clearAt(spot, label, await this.placeOn(spot, label, x, y));
         await this.all([this.mouseCall("mouseMoved", place), this.mouseCall("mousePressed", place, { button: "left", clickCount: 1 }), this.mouseCall("mouseReleased", place, { button: "left", clickCount: 1 })]);
       },
       wheel: async (deltaY) => {
@@ -2002,17 +2002,25 @@ export class Page {
     return { x: box.left + (box.right - box.left) * x, y: box.top + (box.bottom - box.top) * y };
   }
 
-  /** Where a drag begins or ends. Where it begins must be clear to press: what covers it there is named. */
+  /** A place on an element, when a press or a release there lands on it; refused, naming what is on top, when it would land on something else. */
+  private async clearAt(spot: Spot, label: string, at: { x: number; y: number }): Promise<{ x: number; y: number }> {
+    const over = await this.blocker(spot, at);
+    if (over) throw new Error(`${label} is covered there by ${this.clean(await this.call<string>(over, inpage.describe).catch(() => "something"))} @${this.refs.refOf(over.node, over.via)}; close or answer that first`);
+    return at;
+  }
+
+  /**
+   * Where a drag begins or ends: clear at both, as a click's place is. What
+   * is let go of over something else would be dropped on that, not on what
+   * the step named.
+   */
   private async dragEnd(end: DragEnd, pressed: boolean): Promise<{ x: number; y: number }> {
     if (typeof end === "string") {
       const spot = await this.element(end);
-      return pressed ? this.reachable(spot, end) : this.point(spot, end);
+      return pressed ? this.reachable(spot, end) : this.clearAt(spot, end, await this.point(spot, end));
     }
     const spot = await this.element(end.target);
-    const at = await this.placeOn(spot, end.target, end.x, end.y);
-    const over = pressed ? await this.blocker(spot, at) : undefined;
-    if (over) throw new Error(`${end.target} is covered there by ${this.clean(await this.call<string>(over, inpage.describe).catch(() => "something"))} @${this.refs.refOf(over.node, over.via)}; close or answer that first`);
-    return at;
+    return this.clearAt(spot, end.target, await this.placeOn(spot, end.target, end.x, end.y));
   }
 
   private mouseCall(type: string, at: { x: number; y: number }, extra: Record<string, unknown> = {}): Call {

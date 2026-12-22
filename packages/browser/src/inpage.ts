@@ -77,17 +77,24 @@ export function setValue(this: Element, value: string): string {
 /**
  * What an element is to a step that sets its value: an input by its type, a
  * slider the page draws (role=slider) by its range and where it stands, or
- * neither. Numbers only: nothing of the page's words comes back.
+ * neither; and why a person could not set it, when they could not. Run in
+ * KOS's own world, and checked again by the host (controls.checkedControl).
  */
 export function controlOf(this: Element): SetControl {
-  if (this instanceof HTMLInputElement) return { kind: "input", type: this.type };
-  if (this.getAttribute("role") !== "slider") return { kind: "other" };
+  const input = this instanceof HTMLInputElement ? this : undefined;
+  const slider = !input && this.getAttribute("role") === "slider";
+  if (!input && !slider) return { kind: "other" };
+  const on = (name: string): boolean => this.getAttribute(name) === "true";
+  const box = this.getBoundingClientRect();
+  const drawn = this.checkVisibility({ visibilityProperty: true }) && box.width > 0 && box.height > 0;
+  const off = (input ? input.disabled : on("aria-disabled")) ? ({ off: "disabled" } as const) : (input ? input.readOnly : on("aria-readonly")) ? ({ off: "read-only" } as const) : drawn ? {} : ({ off: "hidden" } as const);
+  if (input) return { kind: "input", type: input.type, ...off };
   const num = (name: string, or: number | null): number | null => {
     const raw = this.getAttribute(name);
     const n = raw === null || raw.trim() === "" ? NaN : Number(raw);
     return Number.isFinite(n) ? n : or;
   };
-  return { kind: "slider", min: num("aria-valuemin", 0)!, max: num("aria-valuemax", 100)!, now: num("aria-valuenow", null), vertical: this.getAttribute("aria-orientation") === "vertical" };
+  return { kind: "slider", min: num("aria-valuemin", 0)!, max: num("aria-valuemax", 100)!, now: num("aria-valuenow", null), vertical: this.getAttribute("aria-orientation") === "vertical", ...off };
 }
 
 /** The keyboard put on an element, as a click on it would without the click; whether it took it. */

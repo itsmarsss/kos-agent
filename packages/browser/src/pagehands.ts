@@ -23,13 +23,23 @@ export interface PageHands {
   now(): number;
   /** The document the tab holds, as its loader names it. */
   loader(): string;
-  /** A page-side function run on an element, its answer by value. */
-  call<T>(spot: Spot, fn: (this: Element, ...args: never[]) => unknown, args?: CallArg[]): Promise<T>;
+  /**
+   * A page-side function run on an element in KOS's own world of its frame,
+   * its answer by value: what it reads is the browser's, whatever the page's
+   * scripts have redefined in theirs.
+   */
+  own<T>(spot: Spot, fn: (this: Element, ...args: never[]) => unknown, args?: CallArg[]): Promise<T>;
+  /** Why an element is not to be written or read back, when it may hold a secret KOS filled; nothing when it does not. */
+  held(spot: Spot): string | undefined;
+  /** Text cleaned of every secret KOS filled or keeps. */
+  clean(text: string): string;
+  /** The page given `ms` to begin changing, then until its document has gone still for a moment. */
+  quiet(ms: number): Promise<void>;
   /** A key, `times` over. */
   key(press: KeyPress, times?: number): Promise<void>;
   /** An action, then the page given time to answer it. */
   acting(action: () => Promise<void>, floor?: number): Promise<void>;
-  /** A press and release on an element, at a place given as fractions of its box. */
+  /** A press and release on an element, at a place given as fractions of its box; refused, naming it, when something else is on top there. */
   pressAt(spot: Spot, label: string, x: number, y: number): Promise<void>;
   /** A turn of the wheel at the middle of the view. */
   wheel(deltaY: number): Promise<void>;
