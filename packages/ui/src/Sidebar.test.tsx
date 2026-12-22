@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 
@@ -149,5 +149,29 @@ describe("the sidebar", () => {
     const inbox = screen.getByRole("link", { name: /Inbox/ });
     expect(inbox.querySelector(".side-badge--dot")).not.toBeNull();
     expect(inbox.textContent).toContain("2 waiting");
+  });
+});
+
+describe("the menu drawer", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shuts, and lets the page go, when the window widens past a phone's", async () => {
+    let phone = true;
+    const heard = new Set<() => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return phone && query.includes("max-width");
+      },
+      media: query,
+      addEventListener: (_: string, fn: () => void) => heard.add(fn),
+      removeEventListener: (_: string, fn: () => void) => heard.delete(fn),
+    }));
+    show({ name: "crons" });
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeTruthy();
+    phone = false;
+    await act(async () => heard.forEach((fn) => fn()));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    expect(document.documentElement.hasAttribute("data-scroll-lock")).toBe(false);
   });
 });

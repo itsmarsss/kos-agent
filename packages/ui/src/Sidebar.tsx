@@ -5,7 +5,7 @@ import type { KosVersion, Status } from "./api.js";
 import { useEdgeFade } from "./edgefade.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import { hrefFor, NAV, NAV_SECTIONS, navActive, type NavSection, type Route } from "./routes.js";
-import { holdAcross, swipedShut, watchEdgeSwipe } from "./touch.js";
+import { holdAcross, PHONE, swipedShut, watchEdgeSwipe } from "./touch.js";
 import { commitDay, commitUrl } from "./version.js";
 
 /**
@@ -132,6 +132,16 @@ export function Sidebar({
   useEffect(() => watchEdgeSwipe(() => setOpen(true), () => drawer.current), [setOpen]);
   // Going somewhere closes the drawer; a route change is the signal.
   useEffect(() => setOpen(false), [route, setOpen]);
+  // And so does a window widened past a phone's: the sidebar is there, and the drawer's hold on the page and the keys goes with it.
+  useEffect(() => {
+    if (!open || typeof window.matchMedia !== "function") return undefined;
+    const phone = window.matchMedia(PHONE);
+    const widened = (): void => {
+      if (!phone.matches) setOpen(false);
+    };
+    phone.addEventListener?.("change", widened);
+    return () => phone.removeEventListener?.("change", widened);
+  }, [open, setOpen]);
   // Escape closes the drawer; its backdrop takes the press away.
   useDismiss(open, () => setOpen(false), { away: false, scroll: false, resize: false, escape: "dialog" });
   // Open, the drawer holds the keys as a sheet does, and gives them back to Menu as it shuts.
