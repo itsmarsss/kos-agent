@@ -23,7 +23,7 @@ let engine: "sdk" | "api";
 let modelsFail: boolean;
 let hold: Promise<void> | null;
 
-const settings = (over: Partial<ChatSettings> = {}): ChatSettings => ({ version: 5, title: CHAT.title, brief: CHAT.brief, toolAllow: CHAT.toolAllow, modelPick: null, mode: { mode: "ask" }, renamable: true, setByBlob: null, ...over });
+const settings = (over: Partial<ChatSettings> = {}): ChatSettings => ({ version: 5, title: CHAT.title, brief: CHAT.brief, toolAllow: CHAT.toolAllow, modelPick: null, mode: { mode: "ask" }, renamable: true, setBy: null, ...over });
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 beforeEach(() => {
@@ -225,22 +225,61 @@ describe("a chat's Configure sheet", () => {
     expect(save().getAttribute("aria-describedby")).toBe(why.id);
   });
 
-  it("shows the name read-only where the host will not rename the thread, and still saves the rest, the brief too", async () => {
-    render(<Sheet chat={{ ...CHAT, id: "orchestrator:owner", title: "KOS", kind: "orchestrator", brief: "You are KOS.", renamable: false }} />);
+  it("shows the name read-only where the host will not rename the thread, and still saves the rest", async () => {
+    render(<Sheet chat={{ ...CHAT, id: "project:bakery", title: "Bakery", kind: "project", renamable: false }} />);
     await ready();
     expect(name().readOnly).toBe(true);
     expect(section("Name").textContent).toContain("Fixed");
     expect(brief().readOnly).toBe(false);
-    fireEvent.change(brief(), { target: { value: "You are KOS. Be brief." } });
+    fireEvent.change(brief(), { target: { value: "Keep the orders." } });
     fireEvent.click(save());
     await screen.findByText("shut");
-    expect(sent).toEqual([{ id: "orchestrator:owner", expected: 4, change: { brief: "You are KOS. Be brief." } }]);
+    expect(sent).toEqual([{ id: "project:bakery", expected: 4, change: { brief: "Keep the orders." } }]);
+  });
+
+  it("holds the brief of KOS's own chat as KOS's own, with nowhere to send the owner, and leaves its tools the owner's", async () => {
+    render(<Sheet chat={{ ...CHAT, id: "orchestrator:owner", title: "KOS", kind: "orchestrator", brief: "You are KOS.", toolAllow: null, renamable: false, setBy: { by: "kos", parts: ["brief"] } }} />);
+    await ready();
+    expect(section("Brief").textContent).toContain("KOS's own");
+    expect(brief().readOnly).toBe(true);
+    expect(within(sheet()).queryByRole("button", { name: "Reset the brief" })).toBeNull();
+    expect(within(section("Brief")).queryByRole("button")).toBeNull();
+    expect(section("Defaults").textContent).toContain("All defaults");
+    // Its tools are not KOS's to set: switched here, and saved.
+    expect((within(sheet()).getByRole("switch", { name: "Run code" }) as HTMLButtonElement).closest("fieldset:disabled")).toBeNull();
+    fireEvent.click(within(sheet()).getByRole("switch", { name: "Run code" }));
+    expect(section("Defaults").textContent).toContain("Set here: Tools");
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Reset all" }));
+    expect(brief().value).toBe("You are KOS.");
+    fireEvent.click(within(sheet()).getByRole("switch", { name: "Run code" }));
+    fireEvent.click(save());
+    await screen.findByText("shut");
+    expect(sent).toEqual([{ id: "orchestrator:owner", expected: 4, change: { toolAllow: ["files", "http", "memory", "search"] } }]);
+  });
+
+  it("holds a guest room's brief and tools as its room's, with the way to its home chat while there is one", async () => {
+    const room = { ...CHAT, id: "room:9001", title: "#orders room", renamable: false };
+    render(<Sheet chat={{ ...room, setBy: { by: "room", parts: ["brief", "tools"], home: "c:home" } }} />);
+    await ready();
+    expect(section("Brief").textContent).toContain("Set by its room");
+    expect(section("Tools").textContent).toContain("Set by its room");
+    expect(brief().readOnly).toBe(true);
+    expect((within(sheet()).getByRole("switch", { name: "The web" }) as HTMLButtonElement).closest("fieldset:disabled")).not.toBeNull();
+    expect(within(sheet()).getAllByRole("button", { name: "Its home chat" })).toHaveLength(2);
+    fireEvent.click(within(sheet()).getAllByRole("button", { name: "Its home chat" })[0]!);
+    expect(window.location.hash).toBe("#/chats/c%3Ahome");
+    // Its home gone: held all the same, with no link to nowhere.
+    cleanup();
+    render(<Sheet chat={{ ...room, setBy: { by: "room", parts: ["brief", "tools"] } }} />);
+    await ready();
+    expect(within(sheet()).queryByRole("button", { name: "Its home chat" })).toBeNull();
+    expect(brief().readOnly).toBe(true);
   });
 
   it("shows a blob thread's brief and tools as its blob's: held, no Reset, the way to the blob, and the rest still saved", async () => {
     const onEditBlob = vi.fn();
     render(
-      <ChatConfig open conversation={{ ...CHAT, id: "agent:price-watch", title: "Price watch", kind: "agent", role: "price-watch", brief: "You watch one listing.", toolAllow: ["http"], renamable: false, setByBlob: "price-watch" }} onEditBlob={onEditBlob} onSaved={() => undefined} onClose={() => undefined} />,
+      <ChatConfig open conversation={{ ...CHAT, id: "agent:price-watch", title: "Price watch", kind: "agent", role: "price-watch", brief: "You watch one listing.", toolAllow: ["http"], renamable: false, setBy: { by: "blob", parts: ["brief", "tools"], blob: "price-watch" } }} onEditBlob={onEditBlob} onSaved={() => undefined} onClose={() => undefined} />,
     );
     await ready();
     expect(section("Brief").textContent).toContain("Set by its blob");
@@ -263,7 +302,7 @@ describe("a chat's Configure sheet", () => {
 
   it("opens the blob's editor from a blob thread's sheet, by both of its links", async () => {
     const onEditBlob = vi.fn();
-    render(<ChatConfig open conversation={{ ...CHAT, setByBlob: "price-watch" }} onEditBlob={onEditBlob} onSaved={() => undefined} onClose={() => undefined} />);
+    render(<ChatConfig open conversation={{ ...CHAT, setBy: { by: "blob", parts: ["brief", "tools"], blob: "price-watch" } }} onEditBlob={onEditBlob} onSaved={() => undefined} onClose={() => undefined} />);
     await ready();
     const links = within(sheet()).getAllByRole("button", { name: "Edit Price watch" });
     expect(links).toHaveLength(2);
@@ -354,6 +393,49 @@ describe("a chat's Configure sheet", () => {
     fireEvent.click(save());
     await screen.findByText("shut");
     expect(sent).toEqual([{ id: "c:flour", expected: 6, change: { brief: "Mine", toolAllow: ["files", "search"] } }]);
+  });
+
+  it("takes in settings that differ at the same version: Auto ended by a halt is not set again under a plain Save", async () => {
+    // Auto, until off, with sessions. The owner switches sessions off: narrower, a plain Save.
+    const on = { ...CHAT, mode: { mode: "auto" as const, sessions: true } };
+    const { rerender } = render(<Sheet chat={on} />);
+    await ready();
+    fireEvent.click(within(sheet()).getByRole("switch", { name: "Start sessions too" }));
+    expect(note()).toBe("Mode: Auto · until off, no sessions");
+    expect(save().textContent).toBe("Save");
+    // The list now says Ask, at the count the sheet already holds (a host that did not move it).
+    const { mode: _ended, ...ask } = on;
+    await act(async () => rerender(<Sheet chat={ask} />));
+    expect(within(sheet()).getByRole("status").textContent).toBe("Changed elsewhere: Mode. Your changes are kept.");
+    // The same draft now sets Auto over Ask: it says so, and asks.
+    expect(note()).toBe("Mode: Auto · until off");
+    expect(save().textContent).toBe("Allow and save");
+    fireEvent.click(save());
+    expect(sent).toEqual([]);
+  });
+
+  it("says a save was not made even when its newer settings were already taken in, and holds the next press a moment", async () => {
+    let land!: () => void;
+    hold = new Promise<void>((r) => (land = r));
+    const fresh = { title: "Flour, renamed", toolAllow: ["files"] };
+    answers.push({ status: 409, body: { error: "stale", reason: "stale", settings: settings({ version: 7, ...fresh }) } });
+    const { rerender } = render(<Sheet />);
+    await ready();
+    fireEvent.click(within(sheet()).getByRole("switch", { name: "The web" }));
+    fireEvent.click(save());
+    await waitFor(() => expect(save().textContent).toBe("Saving…"));
+    // The page's own read lands first, with the same settings the refusal will carry.
+    await act(async () => rerender(<Sheet chat={{ ...CHAT, ...fresh, settingsVersion: 7 }} />));
+    await act(async () => land());
+    await waitFor(() => expect(within(sheet()).getByRole("status").textContent).toBe("Not saved. Written elsewhere meanwhile."));
+    expect(save().textContent).toBe("Allow and save");
+    // The button came back reading Allow: a press right then does not count.
+    fireEvent.click(save());
+    expect(sent).toHaveLength(1);
+    await settle();
+    fireEvent.click(save());
+    await screen.findByText("shut");
+    expect(sent[1]).toEqual({ id: "c:flour", expected: 7, change: { toolAllow: ["files", "search"] } });
   });
 
   it("holds its fields and stays open while a save is on its way, and shuts when it lands", async () => {

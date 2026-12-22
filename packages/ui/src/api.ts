@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -1132,8 +1132,8 @@ export interface Conversation {
   settingsVersion?: number;
   /** Whether the host lets it be renamed; false for KOS's, a project's, a blob's or a schedule's own thread. */
   renamable?: boolean;
-  /** The blob whose file sets its brief and tools, while it runs as one: neither is this chat's to change. */
-  setByBlob?: string;
+  /** Who sets its brief or tools in the owner's place (its blob, KOS itself, its room's home): those parts are not this chat's to change. */
+  setBy?: ChatSetBy;
 }
 
 /** A change to a chat's settings the host did not make, none of it: why, about which part, and on a stale one the settings as they are. */

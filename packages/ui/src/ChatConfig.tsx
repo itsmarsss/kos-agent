@@ -1,5 +1,5 @@
 import { announce, ASK_SETTLE_MS, Chips, PaneSection, Pill, SettingRow, SheetFoot, Switch, toast } from "@kos/kit";
-import { AUTO_SESSIONS, AUTO_SPANS, errorWords, MODE_WORDS, slugWords, type ChatModeName, type ChatSettings } from "@kos/shared";
+import { AUTO_SESSIONS, AUTO_SPANS, errorWords, MODE_WORDS, slugWords, type ChatModeName, type ChatSetBy, type ChatSettings } from "@kos/shared";
 import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { api, ChatSettingsError, type Conversation } from "./api.js";
@@ -33,17 +33,18 @@ import { familiesOf, scopeAdds, scopeWords, ToolPicker, useTools } from "./ToolP
  * it. While a save is on its way the sheet stays, its fields held.
  *
  * The same sheet for every kind of chat. The name is read-only where the
- * host says the thread cannot be renamed (`renamable`), and the brief and
- * the tools where a blob's file sets them (`setByBlob`): shown as they are,
- * with the way to the blob, where a change to them holds. The name is also
+ * host says the thread cannot be renamed (`renamable`), and the brief or
+ * the tools where the host sets them itself (`setBy`: a blob's file, KOS's
+ * own brief, a guest room's home): shown as they are, held, with the way to
+ * where a change to them holds, when there is one. The name is also
  * the page bar's Rename, and the model and mode the composer's chips, which
  * set theirs at once; here they wait for Save with the rest.
  */
 
 const FORM_ID = "chat-config-form";
 
-/** What a section's head says where the chat's blob sets it. */
-const SET_BY_BLOB = "Set by its blob";
+/** What a section's head says where the host sets it, by who does. */
+const SET_BY_WORDS: Readonly<Record<ChatSetBy["by"], string>> = { blob: "Set by its blob", kos: "KOS's own", room: "Set by its room" };
 
 /** How long the summary rests before it is said: a name being typed is said once, not a letter at a time. */
 const SAY_AFTER_MS = 700;
@@ -123,39 +124,53 @@ export function ChatConfig({ open, conversation, current = true, onEditBlob, onS
   const say = { tools: (allow: string[] | null) => scopeWords(allow, families), adds: (was: string[] | null, next: string[] | null) => scopeAdds(was, next, families), model: (pick: ConfigDraft["model"]) => pickChangeWords(models, pick) };
   const held = heldWords(draft);
   const allows = widenings(base, draft, say, now).length > 0;
-  const blob = conversation.setByBlob;
-  /** The parts that are this chat's own to set: not what its blob's file sets. */
-  const own = (part: ConfigPart): boolean => !(blob && (part === "brief" || part === "tools"));
+  const setBy = conversation.setBy;
+  /** Whether the host sets this part itself, so it is shown held: a change to it here would not hold. */
+  const heldPart = (part: "brief" | "tools"): boolean => setBy?.parts.includes(part) === true;
+  /** The parts that are this chat's own to set. */
+  const own = (part: ConfigPart): boolean => !((part === "brief" || part === "tools") && heldPart(part));
   const off = offDefault(draft).filter(own);
   const summary = dirty ? changeWords(base, draft, say, now) : "";
   const label = saving ? "Saving…" : allows ? "Allow and save" : "Save";
   const renamable = conversation.renamable !== false;
-  /** Where a blob's brief and tools are really set: its editor, asked about a changed draft first. */
-  const editBlob = blob ? (
-    <button
-      type="button"
-      className="link chatcfg-link"
-      onClick={() =>
-        void leave(() => {
-          shut();
-          if (onEditBlob) onEditBlob(blob);
-          else window.location.hash = hrefFor({ name: "blobs", blob });
-        })
-      }
-    >
-      Edit {slugWords(blob)}
-    </button>
-  ) : null;
+  const blob = setBy?.blob;
+  const home = setBy?.home;
+  /** Where a held part is really set, when there is such a place: the blob's editor, the room's home chat. Asked about a changed draft first. */
+  const whereSet =
+    blob || home ? (
+      <button
+        type="button"
+        className="link chatcfg-link"
+        onClick={() =>
+          void leave(() => {
+            shut();
+            if (blob && onEditBlob) onEditBlob(blob);
+            else window.location.hash = blob ? hrefFor({ name: "blobs", blob }) : hrefFor({ name: "chats", id: home! });
+          })
+        }
+      >
+        {blob ? `Edit ${slugWords(blob)}` : "Its home chat"}
+      </button>
+    ) : null;
 
   /** The draft put over the settings as they are now, and what changed elsewhere said; `refused`, a save was just turned away as stale. */
   const takeIn = (fresh: ConfigDraft, freshVersion: number, refused = false): void => {
     const e = latestEdit.current;
-    if (!e || freshVersion <= e.version) return;
+    if (!e) return;
+    // A refused save is said, and the next press held a moment, whatever else: the read that brought its settings may have been taken in already.
+    if (refused) rebasedAt.current = Date.now();
+    // Older than what the draft is over: a read that was on its way. The same count with other settings is taken in too:
+    // the count is the host's word that nothing was written, not this sheet's reason to show what is no longer so.
+    const differs = changedParts(e.base, fresh).length > 0;
+    if (freshVersion < e.version || (freshVersion === e.version && !differs)) {
+      if (refused) setElsewhere("Not saved. Written elsewhere meanwhile.");
+      return;
+    }
     const next = rebase(e.base, e.draft, fresh);
     const kept = changedParts(fresh, next.draft).length > 0;
-    if (refused) setElsewhere(`Not saved. ${next.elsewhere.length ? elsewhereWords(next.elsewhere, kept) : "Written elsewhere meanwhile."}`);
-    else if (next.elsewhere.length) setElsewhere(elsewhereWords(next.elsewhere, kept));
-    if (refused || next.elsewhere.length) rebasedAt.current = Date.now();
+    if (refused) setElsewhere(`Not saved. ${differs ? elsewhereWords(next.elsewhere, kept) : "Written elsewhere meanwhile."}`);
+    else if (differs) setElsewhere(elsewhereWords(next.elsewhere, kept));
+    if (differs) rebasedAt.current = Date.now();
     setEdit({ base: fresh, version: freshVersion, draft: next.draft });
   };
   // The chat was written elsewhere (a mode set in the composer, a rename on another surface): what was not touched here follows it.
@@ -368,12 +383,12 @@ export function ChatConfig({ open, conversation, current = true, onEditBlob, onS
               action={
                 <>
                   {mark("brief")}
-                  <Now what="the brief" value={blob ? SET_BY_BLOB : wordsIn(draft.brief) ? `${wordsIn(draft.brief)} words` : "None"} onReset={blob ? undefined : reset("brief")} />
+                  <Now what="the brief" value={setBy && heldPart("brief") ? SET_BY_WORDS[setBy.by] : wordsIn(draft.brief) ? `${wordsIn(draft.brief)} words` : "None"} onReset={heldPart("brief") ? undefined : reset("brief")} />
                 </>
               }
             >
-              <textarea className="kos-input chatcfg-brief" aria-label="Brief" rows={5} value={draft.brief} readOnly={blob !== undefined} placeholder="Standing instructions for this chat" onChange={(e) => change({ brief: e.target.value })} />
-              {editBlob}
+              <textarea className="kos-input chatcfg-brief" aria-label="Brief" rows={5} value={draft.brief} readOnly={heldPart("brief")} placeholder="Standing instructions for this chat" onChange={(e) => change({ brief: e.target.value })} />
+              {heldPart("brief") && whereSet}
             </PaneSection>
 
             <PaneSection
@@ -381,21 +396,21 @@ export function ChatConfig({ open, conversation, current = true, onEditBlob, onS
               action={
                 <>
                   {mark("tools")}
-                  <Now what="the tools" value={blob ? SET_BY_BLOB : tools.tools ? scopeWords(draft.tools, families) : ""} onReset={blob ? undefined : reset("tools")} />
+                  <Now what="the tools" value={setBy && heldPart("tools") ? SET_BY_WORDS[setBy.by] : tools.tools ? scopeWords(draft.tools, families) : ""} onReset={heldPart("tools") ? undefined : reset("tools")} />
                 </>
               }
             >
-              {/* Shown as they are, and held: a blob's tools are switched in its own form. */}
-              <fieldset className="chatcfg-fields" disabled={blob !== undefined}>
+              {/* Shown as they are, and held, where the host sets them: a blob's are switched in its own form, a room's in its home. */}
+              <fieldset className="chatcfg-fields" disabled={heldPart("tools")}>
                 <ToolPicker read={tools} allow={draft.tools} onChange={(allow) => change({ tools: allow })} />
               </fieldset>
-              {editBlob}
+              {heldPart("tools") && whereSet}
             </PaneSection>
 
             <PaneSection label="Defaults">
               <div className="chatcfg-defaults">
                 <span className="chatcfg-defaults-words">{off.length ? `Set here: ${off.map((p) => PART_WORDS[p]).join(", ")}` : "All defaults"}</span>
-                <button type="button" className="btn btn--sm" disabled={off.length === 0} onClick={() => change({ ...resetParts(draft), ...(blob ? { brief: draft.brief, tools: draft.tools } : {}) })}>
+                <button type="button" className="btn btn--sm" disabled={off.length === 0} onClick={() => change({ ...resetParts(draft), ...(heldPart("brief") ? { brief: draft.brief } : {}), ...(heldPart("tools") ? { tools: draft.tools } : {}) })}>
                   Reset all
                 </button>
               </div>
