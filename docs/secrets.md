@@ -80,6 +80,8 @@ Record, sealed whole (metadata included):
   side panel beside the page, its card carrying the secret's block.
 - The hint never holds enough of a value to matter: a card's last four, a
   key's last four when it is longer than twelve, eight dots for a login.
+  An env file's secret and a key in Settings (`maskSecret`) keep the same
+  floor: twelve characters or fewer show none of themselves.
 
 ## Keys KOS runs on
 
@@ -302,7 +304,7 @@ locked, a locked vault with a device slot asks the Mac (`vault.unwrap`,
 [computer.md](computer.md)); the host's ephemeral key seals the answer, the
 host opens the slot with it, and the vault is open until the host stops. A
 Mac that is away or answers wrong leaves the vault locked: the status's
-`atLogin` says why (the Secrets page shows it above the passphrase box), and
+`atLogin` says why (the Secrets page's details card shows it above the passphrase box), and
 the host's log says it as `secrets: ...`. A change another process made
 (the CLI's rotate) seals the slot to a new ephemeral point; the host then
 asks the Mac again.
@@ -480,8 +482,8 @@ How a fill is asked about, by the secret's `policy.ask`:
   there then runs without asking, audited as approved by `grant`. A grant
   covers only a fill whose secret fields all go into password boxes: a
   card, a key or a note into a text box asks every time, and the card
-  offers no "always" for it. Grants are listed and taken back on the
-  Secrets page.
+  offers no "always" for it. Grants are listed and taken back in a
+  secret's pane on the Secrets page.
 
 No permission rule, session yes or chat Auto covers a secrets tool
 (`asksAlways`). An unattended turn is never asked for later: it fills
@@ -682,20 +684,20 @@ in `packages/shared/src/secrets.ts`.
 | `POST /api/secrets/devices/remove` | `{slot, passphrase}` | `VaultStatus`: the slot gone, the data key rotated |
 | `GET /api/secrets` | | `{secrets: SecretSummary[]}`, env `KOS_SECRET_*` as `source: "env"` |
 | `POST /api/secrets` | `{label, kind, values, use?, policy?}` | `{handle}` |
-| `PATCH /api/secrets/:handle` | `{label?, values?, use?, policy?}` | `SecretSummary`; an empty value is unchanged |
+| `PATCH /api/secrets/:handle` | `{label?, values?, use?, policy?, expected?}` | `SecretSummary`; an empty value is unchanged; 409 when `expected` is not the secret's `version` (changed since it was read), checked under the vault's file lock |
 | `DELETE /api/secrets/:handle` | | `{ok: true}`, the data key rotated |
 | `DELETE /api/secrets/:handle/grants/:origin` | | `SecretSummary` |
 | `GET /api/secrets/:handle/uses?limit=50` | | `{uses: SecretUseRow[]}` |
 | `POST /api/secrets/:handle/reveal` | `{field, passphrase?, label?}` | `{value}` |
-| `POST /api/secrets/rotate` | | `VaultStatus` |
+| `POST /api/secrets/rotate` | `{passphrase?}` | `VaultStatus`; a passphrase vault needs its passphrase |
 | `POST /api/secrets/wipe` | `{confirm: "wipe", passphrase?}` | `VaultStatus`; a passphrase vault needs its passphrase |
 
 Errors are `{error}`: 400 bad input or a failed step-up, 404 no such handle,
 409 the vault is locked, absent, refused or already there, 423 an env secret,
 429 past the reveal limit.
 
-Passphrase tries (`unlock`, `current` on the passphrase route, a reveal's
-or a wipe's passphrase) share one budget of 5 in ten minutes, wrong or
+Passphrase tries (`unlock`, `current` on the passphrase route, a reveal's,
+a wipe's or a key change's passphrase) share one budget of 5 in ten minutes, wrong or
 right; a wrong one is 400, past the
 limit 429. Both limits are kept in the workspace database (`secret_tries`,
 a kernel trust table), so a restart does not reset them, and every unlock,
@@ -718,6 +720,27 @@ Each use or refusal of a secret is a row in `secret_uses` in the workspace
 database (`id, secret_id, at, conversation_id, tool, surface, device_id,
 origin, frame_origin, app, fields, outcome, approval_id, decided_by`), never
 a value. It is a kernel trust table: no agent SQL reaches it.
+
+### The dashboard
+
+The Secrets page (`SecretsPage.tsx`) is a list page: the vault's state is
+the bar's chip (Vault open, Vault locked), and its details card says how
+the vault opens and, while it is locked, takes the passphrase; a locked
+first load opens the card. A row a secret shows its label, its hint, where
+it may be used and when it was last; a row opens its pane (`secretpane.tsx`):
+each field as its hint, Reveal behind the step-up, where it may be used and
+when KOS asks (one form, saved by Save, which reads Allow and save when the
+change lets KOS do more; a save from a stale read is refused and the pane
+says what changed), the remembered sites, the last uses, and Delete behind
+a confirm. Edit in the pane's head changes
+the label and values, blank meaning unchanged. A new secret is the sheet
+(`SecretSheet.tsx`), also opened from a secret request and the composer.
+While the vault is locked the list holds the env file's secrets alone: the
+vault's labels are encrypted with it, so no name is shown until it opens.
+
+The vault itself (how it opens, the key, the passphrase, unlock at login,
+Wipe) is Settings, Security (`settings/vault.tsx`), Wipe in its danger
+zone. Same routes and step-ups as before; only where they are reached moved.
 
 ### The dashboard and the clipboard
 

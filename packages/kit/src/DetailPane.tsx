@@ -163,7 +163,9 @@ export function DetailPane(props: DetailPaneProps): ReactElement {
   }, [mode, pushClose, props.onClose]);
 
   // As the page, its bar says the title, and the state when there is one: the head keeps the face and the line under it.
-  const head = (
+  // As the page with nothing of its own to say under the bar's title (no mark, no line), it draws no head at all, not an empty strip.
+  const bare = mode === "page" && !props.mark && !props.sub && !props.desc && !props.headActs && !(props.pill && !props.status);
+  const head = !bare && (
     <PaneHead mark={props.mark} title={mode === "page" ? "" : props.title} sub={props.sub} pill={mode === "page" && props.status ? undefined : props.pill} desc={props.desc} tools={props.headActs} {...(mode === "page" ? {} : { onClose: props.onClose })} />
   );
   const acts = mode !== "page" && (props.primary || props.actions) && (

@@ -64,8 +64,8 @@ import { barOf } from "../risk/beyondauto.js";
 import { fileTainted } from "../risk/untrusted.js";
 import { copyEntry, dispositionOf, listDirectory, makeDir, managedPath, readForText, readForView, readImage, readBytes, readPdf, renameEntry, type DirEntry } from "./files.js";
 import { listSites, listSitesFor, sitesBaseUrl, PROJECTS_DIR } from "../sites/server.js";
-import { costOf, parseRates, sumSpend, windowFor, RATES_KEY, type ModelTotal, type Rates, type SpendSummary } from "../ops/spend.js";
-import type { RunRecord } from "../ops/runs.js";
+import { parseRates, rateProblem, sumSpend, windowFor, RATES_KEY, type Rates, type SpendSummary } from "../ops/spend.js";
+import { spendWindow, type SpendWindow } from "../ops/spendwindow.js";
 import { isLooseOrigin, LOOSE_SPAN_MS, looseSteps, runSteps, SEARCH_BUDGET_MS, SEARCH_SCAN_MAX, timeline, TIMELINE_PAGE, timelineRuns, type RunTest, type TimelineStep } from "../ops/timeline.js";
 import type { CronJob } from "../cron/types.js";
 import type { FailingJob } from "../ops/health.js";
@@ -522,38 +522,46 @@ function projectMap(
 /** How many of a job's last runs its sheet lists. */
 const JOB_RUNS_SHOWN = 5;
 
-/** How many of a blob job's runs its spend is summed over. */
-const JOB_SPEND_RUNS = 200;
-
-/** What a job's runs have cost: over its life, and the last run on its own. */
+/** What a job's runs have cost: over its life (or a window), and the last run on its own. */
 interface JobSpend extends SpendSummary {
   /** Finished runs on record, whatever their outcome. */
   runs: number;
   last?: SpendSummary;
 }
 
+/** Past any instant usage is recorded at: a window's open end. */
+const NO_END = Number.MAX_SAFE_INTEGER;
+
 /**
- * What a job has cost, from its thread's usage: its runs over its life and
+ * What a job has cost, from its thread's usage, priced call by call
+ * (`sumSpend`): its runs over its life, or those started from `since`, and
  * the last run between its own start and end, so a self-prompt job and a
- * script job can be held side by side. A job that has run and made no
- * model call is the script job, and its zero calls are the saving.
+ * script job can be held side by side. A job that has run and made no model
+ * call is the script job, and its zero calls are the saving.
  */
-function jobSpend(kernel: Kernel, job: CronJob, rates: Rates): JobSpend | undefined {
+function jobSpend(kernel: Kernel, job: CronJob, rates: Rates, since = 0): JobSpend | undefined {
   const ref = String(job.id);
-  const runs = kernel.runs.countFinished("cron", ref);
+  const runs = kernel.runs.countFinished("cron", ref, since);
   if (runs === 0) return undefined;
   // A blob's job runs in the blob's own thread, which the owner talks in
   // too: there only the job's own runs count, each between its start and
-  // end. Read off the job's id alone, a blob's job read as no model turn.
+  // end, every one of them, in one query. Read off the job's id alone, a
+  // blob's job read as no model turn.
   const thread = kernel.jobPlace(job);
-  const windows = kernel.runs.finishedFor("cron", ref, JOB_SPEND_RUNS);
-  const within = (r: RunRecord): ModelTotal[] => kernel.spend.byModelFor(thread, r.startedAt, r.finishedAt ?? Number.MAX_SAFE_INTEGER);
-  const [last] = windows;
+  const own = thread === cronSessionId(job.id);
+  const all = kernel.spend.slices(since, NO_END, own ? { in: thread } : { in: thread, runs: { kind: "cron", ref, since } });
+  const [last] = kernel.runs.finishedFor("cron", ref, 1, since);
   return {
     runs,
-    ...sumSpend(thread === cronSessionId(job.id) ? kernel.spend.byModelFor(thread) : windows.flatMap(within), rates),
-    ...(last ? { last: sumSpend(within(last), rates) } : {}),
+    ...sumSpend(all, rates),
+    ...(last ? { last: sumSpend(kernel.spend.slices(last.startedAt, (last.finishedAt ?? NO_END - 1) + 1, { in: thread }), rates) } : {}),
   };
+}
+
+/** Home's spend card: the last seven days, as Usage reckons them. */
+function homeSpend(kernel: Kernel): { models: SpendWindow["models"]; byDay: SpendWindow["byDay"]; dates: string[]; zoneUnknown: boolean } {
+  const week = spendWindow(kernel.spend, parseRates(kernel.settings.get(RATES_KEY)), kernel.profile.timezone, 7);
+  return { models: week.models, byDay: week.byDay, dates: week.dates, zoneUnknown: week.zoneUnknown };
 }
 
 /** A script promoted whose files are as they were then: it runs without asking. */
@@ -3073,7 +3081,6 @@ export async function handleApiRequest(
 
   if (method === "GET" && path === "/api/home") {
     const now = Date.now();
-    const week = now - 7 * DAY_MS;
     const label = conversationLabeller(kernel);
     const threads = kernel.conversations.list(kernel.profile.ownerId).map(label);
     const health = kernel.health.report();
@@ -3101,12 +3108,8 @@ export async function handleApiRequest(
       chats: threads.filter((c) => c.kind === "chat").slice(0, 10),
       crons: kernel.crons.list(),
       upcoming: upcomingRuns(kernel, now),
-      spend: {
-        // Costed the same way the Spend page costs them, so the card and
-        // the page agree; it used to show tokens with no figure under them.
-        models: kernel.spend.byModel(week).map((m) => ({ ...m, cost: costOf(m, parseRates(kernel.settings.get(RATES_KEY))) })),
-        byDay: kernel.spend.byDay(week),
-      },
+      // The week as Usage reckons it, on the owner's clock and priced call by call, so the card and the page agree.
+      spend: homeSpend(kernel),
       memory: memoryReport(kernel),
       modules: modulesReport(kernel),
     });
@@ -3123,29 +3126,35 @@ export async function handleApiRequest(
 
   if (method === "GET" && path === "/api/spend") {
     const days = clampLimit(queryParams(req.url).get("days"), 30);
-    const since = Date.now() - days * 24 * 60 * 60 * 1000;
     const rates = parseRates(kernel.settings.get(RATES_KEY));
-    const models = kernel.spend.byModel(since).map((m) => ({
-      ...m,
-      // Undefined rather than zero when no rate is set: a model the owner has
-      // not priced has an unknown cost, which is not the same as a free one.
-      cost: costOf(m, rates),
-    }));
+    // Whole days on the owner's clock, today the last, priced call by call,
+    // so the days drawn add up to each model's figure and those to the headline.
+    const window = spendWindow(kernel.spend, rates, kernel.profile.timezone, days);
     return ok({
       days,
-      models,
-      byDay: kernel.spend.byDay(since),
-      // Per model per day, so a total in the table can be opened up into the
-      // days that made it. Costed here rather than in the browser: the rate
-      // lookup has a fallback in it and two copies of that rule would drift.
-      byModelDay: kernel.spend
-        .byModelDay(since)
-        .map((d) => ({ ...d, cost: costOf(d, rates) })),
+      dates: window.dates,
+      zoneUnknown: window.zoneUnknown,
+      models: window.models,
+      byModelDay: window.byModelDay,
+      spent: window.spent,
+      before: window.before,
+      // What each schedule and blob cost in the window, by the same reckoning
+      // as its own sheet, so the two never disagree.
+      byJob: kernel.crons.list().flatMap((job) => {
+        const spend = jobSpend(kernel, job, rates, window.since);
+        if (!spend) return [];
+        const { runs, calls, inputTokens, outputTokens, cost, unpricedCalls } = spend;
+        return [{ id: job.id, name: job.name, blob: Boolean(job.agent), runs, calls, inputTokens, outputTokens, unpricedCalls, ...(cost !== undefined ? { cost } : {}) }];
+      }),
       rates,
     });
   }
 
   if (method === "POST" && path === "/api/spend/rates") {
+    // Checked whole, as the pane checks each field: a rate out of bounds is
+    // refused, never dropped from the map, which replaces what is kept.
+    const wrong = rateProblem(body.rates, parseRates(kernel.settings.get(RATES_KEY)));
+    if (wrong) return { status: 400, body: { error: wrong } };
     const rates = parseRates(body.rates);
     kernel.settings.set(RATES_KEY, rates);
     return ok({ rates });

@@ -12,3 +12,13 @@ const FORMAT = /\p{Cf}/gu;
 export function showInvisible(text: string): string {
   return text.replace(FORMAT, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
 }
+
+/**
+ * Text with what changes how it reads without being seen taken out: controls,
+ * format characters (zero-width marks, the bidi overrides that turn "txt.exe"
+ * into "exe.txt", the byte-order mark) and the line and paragraph separators.
+ * For a name from outside drawn as a label, and an ask's words.
+ */
+export function withoutUnseen(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "");
+}

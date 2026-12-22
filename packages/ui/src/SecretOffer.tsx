@@ -100,7 +100,7 @@ export function SecretOffer({ draft, onDraft }: { draft: string; onDraft: (next:
         )
       )}
       {/* At the body: a composer can be a form itself (the landing's), and a form holds no form. */}
-      {createPortal(<SecretSheet open={open} mode={{ kind: "add", takeSeed: () => taken.current?.seed ?? null }} onClose={() => close(false)} onSaved={() => close(true)} />, document.body)}
+      {createPortal(<SecretSheet open={open} takeSeed={() => taken.current?.seed ?? null} onClose={() => close(false)} onSaved={() => close(true)} />, document.body)}
     </>
   );
 }

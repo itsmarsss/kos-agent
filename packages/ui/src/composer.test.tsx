@@ -131,7 +131,7 @@ describe("a secret in a draft", () => {
     rerender(<SecretOffer draft="my key is ok" onDraft={onDraft} />);
     fireEvent.change(screen.getByLabelText("Label", { exact: false }), { target: { value: "OpenAI" } });
     fireEvent.click(screen.getAllByText("Create").find((b) => b.closest(".sheet-foot"))!);
-    expect(await screen.findByText("the vault is locked")).toBeTruthy();
+    expect(await screen.findByText("The vault is locked")).toBeTruthy();
     fireEvent.click(screen.getByText("Cancel"));
     fireEvent.click(await screen.findByText("Put it back in the draft"));
     expect(onDraft).toHaveBeenLastCalledWith(draft);

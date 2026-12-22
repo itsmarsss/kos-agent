@@ -10,8 +10,9 @@ import { adoptLayer, dropLayer, layerLeft, onArrive, position, pushLayer, releas
  * its own close, the overlay takes its entry back with it, so the next Back
  * leaves the page as it would have.
  *
- * Only for what covers the page: a menu, a filter or a tab is not a place to
- * go back to.
+ * Only for what covers the page and holds the keys while it is up: a sheet,
+ * a drawer, the menu drawer, a question over a sheet. A dropdown, a filter
+ * or a tab is not a place to go back to.
  *
  * `keep`: the overlay has an address of its own (a run's page, `?run=`), so
  * left by a link while open (its chat), Back comes back to it: its entry is

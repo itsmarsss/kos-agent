@@ -7,7 +7,7 @@
  * tokens; each app loads it beside its own stylesheet.
  */
 
-export { arrive, card, ease, float, fromTop, hover, inPlace, listItem, pageArrive, pageMove, rise, spring, stagger } from "./motion.js";
+export { arrive, card, ease, float, fromFoot, fromTop, hover, inPlace, listItem, pageArrive, pageMove, rise, spring, stagger } from "./motion.js";
 export {
   AgentFaces,
   EYES,
@@ -39,11 +39,12 @@ export { Tex } from "./Tex.js";
 export { MessageTime, TAPPED_MS, TimeCard, TimeLine, Timed, useTimeReveal, useToday, type TimeRevealProps } from "./ChatTime.js";
 export { Tooltip, type TooltipAnchorProps, type TooltipProps } from "./Tooltip.js";
 export { Countdown, QuoteLine, quoteSource, Card, Chips, Collapse, Count, type CardProps, type ChipOption, DrawerRow, Elapsed, formatElapsed, IconButton, IconLink, Marked, Pill, PictureViewer, Section, StatusPill, Skeleton, StatusDot, StepPicture, StepTime, Switch, Tag, WorkingDots, type DotState, type IconButtonProps, type Tone } from "./kit.js";
+export { Figure } from "./Figure.js";
 export { EmptyState, listState, noMatchWords, type EmptyStateProps, type ListState } from "./EmptyState.js";
 export { When } from "./When.js";
 export { SheetFoot, SheetHead, type SheetFootProps } from "./Sheet.js";
 export { GroupHead, NotFound, PaneHead, SearchField } from "./PageParts.js";
-export { Crumbs, DetailsCard, NARROW_BAR, OverflowMenu, PageBar, PageBarShell, StatusChip, type Crumb, type OverflowItem, type PageBarProps, type PageDetails, type PageSearch, type StatusTone } from "./PageBar.js";
+export { Crumbs, DetailsCard, NARROW_BAR, OverflowMenu, PageBar, PageBarShell, StatusChip, useDetailsClose, type Crumb, type OverflowItem, type PageBarProps, type PageDetails, type PageSearch, type StatusTone } from "./PageBar.js";
 export { PlacePicker, type Place } from "./PlacePicker.js";
 export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type AskCardProps, type AskPress } from "./AskCard.js";
 export { useDismiss, type DismissOptions } from "./useDismiss.js";
@@ -54,13 +55,15 @@ export { announce, ANNOUNCE_GAP_MS, Announcer, type Politeness } from "./Announc
 export { clearToasts, toast, TOAST_ACTION_MS, toastDuration, TOAST_MS, ToastHost, toastWords, type ToastAction, type ToastHandle, type ToastLink, type ToastOptions, type ToastVariant } from "./Toast.js";
 export { restoreFocus, tabStops, useFocusTrap, type FocusTrapOptions } from "./useFocusTrap.js";
 export { openLayer, sheetOpen, type Layer } from "./layers.js";
+export { markChanged, useSheetDrag, useSheetMode } from "./sheetDrag.js";
 export { useSteadyPress } from "./useSteadyPress.js";
 export { COMPOSER_ROWS, grownHeight, useAutoGrow } from "./autogrow.js";
 export { overlayScroll, useOverlayScroll } from "./OverlayScroll.js";
 export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";
 export { DangerZone, ScopePill, SCOPE_WORDS, SettingRow, SettingsCard, StatusStrip, type ScopeKind, type SettingRowProps, type SettingsCardProps, type StatusFact } from "./Settings.js";
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";
-export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, useChoice, type Choice, type ListChoice, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
+export { MonthPicker, type MonthPickerProps } from "./MonthPicker.js";
+export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, useChoice, type Choice, type ListChoice, type ListToggles, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
 export { DetailPane, Facts, ListLayout, PANE_BESIDE_MIN, PANE_SHEET_MIN, PaneSection, paneModeOf, usePaneMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
 export { useListKeys, type ListKeys } from "./useListKeys.js";
 export * from "./icons.js";

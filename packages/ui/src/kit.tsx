@@ -4,6 +4,9 @@ import { AnimatePresence, m } from "motion/react";
 
 import { ease, useDismiss, useFocusTrap } from "@kos/kit";
 
+import { useBackCloses } from "./backcloses.js";
+import { offOwnLayer } from "./navhistory.js";
+
 /**
  * The small parts every page is built from, so they are built the same way.
  *
@@ -89,6 +92,8 @@ export function useAnchoredPop(
   pop: React.RefObject<HTMLDivElement | null>;
 } {
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  /** Over its button, where it went for want of room under it: the line it ends on, so its drawn height keeps it off the button. */
+  const over = useRef<number | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const open = at !== null;
@@ -101,6 +106,7 @@ export function useAnchoredPop(
     const box = (anchor?.current ?? wrap.current)?.getBoundingClientRect();
     if (!box) return;
     const below = box.bottom + 6 + size.height <= window.innerHeight;
+    over.current = below ? null : box.top - 6;
     setAt({
       top: below ? box.bottom + 6 : Math.max(8, box.top - 6 - size.height),
       left: Math.min(box.left, Math.max(8, window.innerWidth - size.width - 8)),
@@ -111,7 +117,7 @@ export function useAnchoredPop(
     const box = at && pop.current?.getBoundingClientRect();
     if (!at || !box) return;
     const left = Math.max(8, Math.min(at.left, window.innerWidth - box.width - 8));
-    const top = Math.max(8, Math.min(at.top, window.innerHeight - box.height - 8));
+    const top = Math.max(8, Math.min(over.current === null ? at.top : over.current - box.height, window.innerHeight - box.height - 8));
     if (left !== at.left || top !== at.top) setAt({ top, left });
   }, [at]);
   // It closes on a press outside it, on Escape, or when the page moves under it.
@@ -152,6 +158,8 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
   const textId = useId();
   // A modal choice while it is up: the keys stay in it, and go back to the button as it shuts.
   useFocusTrap(pop, at !== null, { onEscape: close });
+  // Over a drawer, one Back takes the question away and leaves the drawer.
+  useBackCloses(at !== null, close);
   return (
     <div className="confirm-wrap" ref={wrap}>
       <button ref={button} type="button" role={role} className={className} disabled={disabled} title={title ?? (icon ? label : undefined)} aria-label={icon ? label : undefined} aria-expanded={open} tabIndex={tabIndex} onClick={toggle}>
@@ -186,7 +194,8 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
                   className="btn btn--sm btn--danger"
                   onClick={() => {
                     close();
-                    onConfirm();
+                    // Once its own Back entry is gone (the drawer under it keeps its own): a confirm that leaves starts from the entry under the question's.
+                    offOwnLayer(onConfirm);
                   }}
                 >
                   {confirmLabel ?? label}

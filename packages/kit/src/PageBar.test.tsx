@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { PageBar, PageBarShell, StatusChip } from "./PageBar.js";
+import { createRef, type ReactElement } from "react";
+
+import { PageBar, PageBarShell, StatusChip, useDetailsClose } from "./PageBar.js";
 
 afterEach(cleanup);
 
@@ -92,6 +94,63 @@ describe("the details card", () => {
     fireEvent.click(screen.getByRole("button", { name: /Ingredient costs/ }), { detail: 1 });
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("is held open by the page when it says so, and tells it each way it shuts", () => {
+    const told = vi.fn();
+    const { rerender } = render(<PageBar title="Secrets" details={details} detailsOpen onDetailsOpen={told} />);
+    const title = screen.getByRole("button", { name: /Secrets/ });
+    expect(title.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "About Secrets" }), { key: "Escape" });
+    expect(told).toHaveBeenLastCalledWith(false);
+    // Still open until the page says otherwise: the page holds it.
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    rerender(<PageBar title="Secrets" details={details} detailsOpen={false} onDetailsOpen={told} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(title, { detail: 1 });
+    expect(told).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("puts the focus in the field the page marks to be typed into first", () => {
+    render(
+      <PageBar
+        title="Secrets"
+        details={{
+          ...details,
+          children: (
+            <form data-autofocus="">
+              <input aria-label="Passphrase" />
+            </form>
+          ),
+        }}
+        detailsOpen
+      />,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText("Passphrase"));
+  });
+
+  it("gives the focus to what in it asks for it, else to the card", () => {
+    render(<PageBar title="December 2026" details={{ children: <button type="button" data-autofocus>Dec 16</button> }} />);
+    fireEvent.click(screen.getByRole("button", { name: /December 2026/ }), { detail: 1 });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dec 16" }));
+  });
+
+  it("lets what it holds shut it, the focus going back to the title", () => {
+    function Pick(): ReactElement {
+      const close = useDetailsClose();
+      return (
+        <button type="button" onClick={close}>
+          Dec 14
+        </button>
+      );
+    }
+    render(<PageBar title="December 2026" details={{ children: <Pick /> }} />);
+    const title = screen.getByRole("button", { name: /December 2026/ });
+    fireEvent.click(title, { detail: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Dec 14" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(title);
   });
 
   it("is a plain title with no card to open when the page says nothing more", () => {
@@ -194,5 +253,22 @@ describe("the status chip", () => {
     rerender(<PageBar title="Weekend menu" status={{ tone: "editing", word: "Editing, unsaved" }} />);
     expect(screen.getByRole("status").textContent).toBe("Editing, unsaved");
     expect(screen.getByRole("status").className).toContain("status-chip--editing");
+  });
+});
+
+describe("what steers the title", () => {
+  it("sits right after the title, in the bar's where, not with the actions", () => {
+    render(<PageBar title="Dec 14 – 20" beside={<button type="button">Today</button>} actions={<button type="button">Week</button>} />);
+    const today = screen.getByRole("button", { name: "Today" });
+    expect(today.closest(".page-bar-where")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Week" }).closest(".page-bar-where")).toBeNull();
+  });
+});
+
+describe("a status chip that opens", () => {
+  it("hands its button to a ref, so a card can be set beside it and the focus come back to it", () => {
+    const ref = createRef<HTMLButtonElement>();
+    render(<StatusChip tone="warn" word="School needs a sign-in" onOpen={() => undefined} ref={ref} />);
+    expect(ref.current).toBe(screen.getByRole("button", { name: "School needs a sign-in" }));
   });
 });

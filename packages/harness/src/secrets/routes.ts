@@ -67,6 +67,7 @@ const VAULT_STATUS: Record<VaultError["code"], number> = {
   passphrase: 400,
   invalid: 400,
   "not-found": 404,
+  stale: 409,
 };
 
 function failed(err: unknown): ApiResponse {
@@ -131,9 +132,8 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
   }
 
   const summaryOf = (meta: SecretMeta, last: Map<string, number>): SecretSummary => {
-    const { version: _version, ...rest } = meta;
     const at = last.get(meta.handle);
-    return { ...rest, ...(at !== undefined ? { lastUsedAt: at } : {}), source: "vault" };
+    return { ...meta, ...(at !== undefined ? { lastUsedAt: at } : {}), source: "vault" };
   };
 
   const envSummary = (name: string, last: Map<string, number>): SecretSummary => {
@@ -254,6 +254,19 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
       if (method === "POST" && name === "passphrase") return passphrase(body);
       if (method === "POST" && name === "devices") return addDevice(body);
       if (method === "POST" && name === "rotate") {
+        // Re-sealing every secret is the owner's to say, as a wipe is: the passphrase where there is one, a try against the unlock budget.
+        // A vault that is not open has no key to change: said before a try is spent on it.
+        if (vault.status().state !== "ready") return fail(409, vault.status().problem ?? "the vault is not open");
+        if (vault.hasPassphrase()) {
+          if (!admitUnlock()) {
+            deps.audit({ tool: "secrets.rotate", args: { what: "data key" }, result: "refused: too many tries", isError: true });
+            return tooManyTries();
+          }
+          if (!(await vault.checkPassphrase(text(body.passphrase) ?? ""))) {
+            deps.audit({ tool: "secrets.rotate", args: { what: "data key" }, result: "refused: not the passphrase", isError: true });
+            return fail(400, "that is not the vault's passphrase");
+          }
+        }
         vault.rotateDataKey();
         deps.audit({ tool: "secrets.rotate", args: { what: "data key" }, result: "rotated", isError: false });
         return ok(status());
@@ -286,7 +299,9 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
           ...(body.use !== undefined ? { use: body.use } : {}),
           ...(body.policy !== undefined ? { policy: body.policy } : {}),
         };
-        const meta = vault.update(handle, patch);
+        if (body.expected !== undefined && !Number.isInteger(body.expected)) return fail(400, "expected is the version the change was made from, a whole number");
+        // A change made from what was read is refused once the secret has changed since, checked by the vault under its file lock.
+        const meta = vault.update(handle, patch, typeof body.expected === "number" ? body.expected : undefined);
         const changed = Object.keys((patch.values ?? {}) as object).filter((f) => (patch.values as Record<string, unknown>)[f] !== "" && (patch.values as Record<string, unknown>)[f] !== undefined);
         deps.audit({ tool: "secrets.write", args: { handle, fields: changed, label: patch.label !== undefined, use: patch.use !== undefined, policy: patch.policy !== undefined }, result: "saved", isError: false });
         return ok(summaryOf(meta, uses.lastUsed()));

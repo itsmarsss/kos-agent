@@ -8,6 +8,9 @@ import { Select } from "../Select.js";
 
 export type TaskKey = "reasoning" | "cheap" | "screen";
 
+/** The sheet's form, for its foot's Save: a draft in a form, which a pull down does not throw away (sheetDrag.ts). */
+const FORM_ID = "task-sheet-form";
+
 /** One task's model, edited in a sheet: provider, model, thinking and token limit, saved together. */
 export function TaskSheet({ task, setting, route, providers, efforts, models, names = {}, onClose, onSave }: { task: { key: TaskKey; label: string }; setting: TaskModelSetting; route: { provider: string; model: string } | undefined; providers: string[]; efforts: string[]; models: string[]; /** The provider's names for people, by id: each suggestion's label, its id the value typed. */ names?: Record<string, string>; onClose: () => void; onSave: (next: TaskModelSetting) => void }): ReactElement {
   const [draft, setDraft] = useState<TaskModelSetting>(setting);
@@ -22,9 +25,17 @@ export function TaskSheet({ task, setting, route, providers, efforts, models, na
       title={task.label}
       subtitle={route ? `In use now: ${providerWord(route.provider)}, ${route.model}` : "Left blank, each uses its provider's usual."}
       onClose={onClose}
-      footer={<SheetFoot onCancel={onClose} primary={<button type="button" className="btn btn--primary" onClick={() => onSave(draft)}>Save</button>} />}
+      footer={<SheetFoot onCancel={onClose} primary={<button type="submit" form={FORM_ID} className="btn btn--primary">Save</button>} />}
     >
-      <div className="task-sheet">
+      <form
+        id={FORM_ID}
+        className="task-sheet"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave(draft);
+        }}
+      >
         <SettingRow label="Provider" wide>
           <Select label="Provider" value={draft.provider ?? ""} options={[{ value: "", label: route ? `As now (${providerWord(route.provider)})` : "The usual one" }, ...providers.map((p) => ({ value: p, label: providerWord(p) }))]} onChange={(provider) => put({ provider })} />
         </SettingRow>
@@ -42,7 +53,7 @@ export function TaskSheet({ task, setting, route, providers, efforts, models, na
         <SettingRow label="Token limit" description="The most it may write in one answer." wide>
           <input className="kos-input setting-num" inputMode="numeric" aria-label="Token limit" placeholder="Usual" value={draft.maxTokens ?? ""} onChange={(e) => put({ maxTokens: e.target.value ? Number(e.target.value) : undefined })} />
         </SettingRow>
-      </div>
+      </form>
     </Drawer>
   );
 }

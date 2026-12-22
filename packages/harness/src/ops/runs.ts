@@ -221,19 +221,19 @@ export class RunsLog {
     return rows.map(toRecord);
   }
 
-  /** The finished runs of one thing, newest first: a job's, by its id. */
-  finishedFor(kind: string, ref: string, limit = 50): RunRecord[] {
+  /** The finished runs of one thing, newest first: a job's, by its id; `since`, those started from then. */
+  finishedFor(kind: string, ref: string, limit = 50, since = 0): RunRecord[] {
     const rows = this.db
-      .prepare(`SELECT * FROM runs_log WHERE kind = ? AND ref = ? AND status != 'running' ORDER BY id DESC LIMIT ?`)
-      .all(kind, ref, limit) as Row[];
+      .prepare(`SELECT * FROM runs_log WHERE kind = ? AND ref = ? AND status != 'running' AND started_at >= ? ORDER BY id DESC LIMIT ?`)
+      .all(kind, ref, since, limit) as Row[];
     return rows.map(toRecord);
   }
 
-  /** How many times one thing has finished running, whatever the outcome. */
-  countFinished(kind: string, ref: string): number {
+  /** How many times one thing has finished running, whatever the outcome; `since`, of runs started from then. */
+  countFinished(kind: string, ref: string, since = 0): number {
     const row = this.db
-      .prepare(`SELECT COUNT(*) AS n FROM runs_log WHERE kind = ? AND ref = ? AND status != 'running'`)
-      .get(kind, ref) as { n: number };
+      .prepare(`SELECT COUNT(*) AS n FROM runs_log WHERE kind = ? AND ref = ? AND status != 'running' AND started_at >= ?`)
+      .get(kind, ref, since) as { n: number };
     return row.n;
   }
 
