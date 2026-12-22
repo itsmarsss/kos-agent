@@ -574,7 +574,17 @@ with Show them) or greyed with a "Mac host only" pill, and what the compose
 file sets is read-only, "Set by the VM".
 
 What KOS spent is a page of its own, **Usage**, under the sidebar's System
-group: tokens by model and by day, and the rates they cost.
+group, drawn as an artifact's dashboard: a sentence, the figures, cost per
+day by model, then by model and by schedule or blob, over 7, 30 or 90 days
+on the owner's clock (their profile's time zone; UTC, and a note saying
+so, when none is set). Money is priced call by call, the one rule Usage, a
+job's sheet, Home's Spend card and the status tool share: what the
+provider said a call cost (a zero, as a stopped turn writes, is no figure),
+else the owner's rate for its model, else the call is unpriced, counted
+apart and named in a warning line with Set a rate, never counted as free.
+The rates are in the pane beside it: a price in and out per million tokens
+(0 to 1,000) and a context window, saved as typed, refused whole by the
+host when out of bounds, a rate taken off only by Remove.
 
 On a phone the tabs are a page with a line of state each, and a tab opens
 with a way back.
