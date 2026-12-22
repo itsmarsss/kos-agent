@@ -4,6 +4,7 @@ import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DetailPane, ListLayout } from "./DetailPane.js";
+import { openLayer } from "./layers.js";
 import { springCurve } from "./springCurve.js";
 
 /** Motion wanted or not; jsdom has no Element.animate, so a move ends as it starts and the stages are what is tested. */
@@ -120,6 +121,25 @@ describe("a row's page on a phone", () => {
     touch(container.querySelector(".list-pane--page")!, "touchstart", 200);
     document.removeEventListener("touchstart", heard);
     expect(heard).toHaveBeenCalledOnce();
+  });
+
+  it("is not pulled from the edge while a sheet is open over it", () => {
+    motion(false);
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    const onClosed = vi.fn();
+    const { container } = render(<Page onClosed={onClosed} />);
+    fireEvent.click(container.querySelector(".the-row")!);
+    const page = container.querySelector(".list-pane--page")!;
+    const sheet = openLayer(() => null);
+    act(() => {
+      touch(page, "touchstart", 6, 0);
+      touch(page, "touchmove", 60, 100);
+      touch(page, "touchmove", 300, 400);
+      touch(page, "touchend", 300, 420);
+    });
+    sheet.close();
+    expect(onClosed).not.toHaveBeenCalled();
+    expect(container.querySelector(".list-over.is-floating")).toBeNull();
   });
 });
 
