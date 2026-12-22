@@ -373,6 +373,12 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
       expect(await value("history.state.kosPos")).toBe(at - 1);
       await value("history.forward()");
       await until(`location.hash === ${JSON.stringify(shown)} && !!document.querySelector(".list-pane--beside")`, "the pane on Forward");
+      // Back again: the address says the plain list, and so does the page.
+      await value("history.back()");
+      await until(`location.hash === ${JSON.stringify(hash)} && !document.querySelector(".list-pane")`, "the list alone on Back");
+      await pause(300);
+      expect(await value("location.hash")).toBe(hash);
+      expect(await value("!!document.querySelector('.list-pane')")).toBe(false);
     }
   }, 60_000);
 });

@@ -146,6 +146,15 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
     include(openRun);
     setShown(id);
   }, [openRun, include]);
+  // Beside the list the address is the truth: Back onto the list's own entry (no `?run=`) shuts the run it showed.
+  const hadRun = useRef(openRun);
+  const modeNow = useRef(mode);
+  modeNow.current = mode;
+  useEffect(() => {
+    const had = hadRun.current;
+    hadRun.current = openRun;
+    if (openRun === undefined && had !== undefined && modeNow.current === "beside" && shownNow.current === String(had)) setShown(null);
+  }, [openRun]);
 
   const ctx = useMemo(() => runContext(crons, conversations, projects), [crons, conversations, projects]);
   const items = useMemo<Item[]>(

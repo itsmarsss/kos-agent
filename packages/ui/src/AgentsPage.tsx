@@ -172,6 +172,15 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   };
   const list = useRef<HTMLDivElement>(null);
   const mode = usePaneMode();
+  // Beside the list the address is the truth: Back onto the list's own entry (no `?open=`) shuts the pane it showed.
+  const hadParam = useRef(openParam);
+  const modeNow = useRef(mode);
+  modeNow.current = mode;
+  useEffect(() => {
+    const had = hadParam.current;
+    hadParam.current = openParam;
+    if (openParam === undefined && had !== undefined && modeNow.current === "beside") setShown(null);
+  }, [openParam]);
 
   const load = useCallback(async (): Promise<void> => {
     try {
