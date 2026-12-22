@@ -94,7 +94,7 @@ public final class Phone: ObservableObject {
     self.haptics = haptics
     self.preferences = preferences
     self.timing = timing
-    voice = VoiceModel(recognizer: recognizer, sleep: timing.sleep)
+    voice = VoiceModel(recognizer: recognizer, words: .phone, sleep: timing.sleep)
     artifacts = ArtifactShelf(sleep: timing.sleep)
     board = Board(haptics: haptics, sleep: timing.sleep)
     reader = ReplyReader(speaker: speaker, preferences: preferences)

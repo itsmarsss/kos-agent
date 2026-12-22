@@ -1,4 +1,5 @@
 import DeviceCore
+import DeviceKit
 import DeviceLink
 import Foundation
 import OSLog
@@ -21,11 +22,11 @@ extension Phone {
     let build = Build.stamped()
     #if os(iOS)
     return Phone(
-      vault: KeychainVault(service: "KOS for iPhone"), pairer: NetworkPairer(), recognizer: SystemSpeechRecognizer(), speaker: SystemSpeaker(),
+      vault: KeychainVault(service: "KOS for iPhone"), pairer: NetworkPairer(), recognizer: SystemSpeechRecognizer(words: .phone), speaker: SystemSpeaker(),
       haptics: SystemHaptics(), preferences: UserDefaults.standard, line: { Connection(log: log, app: app, build: build) }, notifier: SystemNotifier())
     #else
     return Phone(
-      vault: MemoryVault(), pairer: NetworkPairer(), recognizer: NoSpeech(), speaker: SystemSpeaker(), haptics: SystemHaptics(),
+      vault: MemoryVault(), pairer: NetworkPairer(), recognizer: NoSpeech.phone, speaker: SystemSpeaker(), haptics: SystemHaptics(),
       preferences: MemoryPreferences(), line: { Connection(log: log, app: app, build: build) }, name: "KOS for iPhone on a Mac")
     #endif
   }
