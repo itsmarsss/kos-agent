@@ -80,6 +80,8 @@ Record, sealed whole (metadata included):
   side panel beside the page, its card carrying the secret's block.
 - The hint never holds enough of a value to matter: a card's last four, a
   key's last four when it is longer than twelve, eight dots for a login.
+  An env file's secret and a key in Settings (`maskSecret`) keep the same
+  floor: twelve characters or fewer show none of themselves.
 
 ## Keys KOS runs on
 
