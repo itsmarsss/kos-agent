@@ -151,35 +151,30 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
     },
   });
 
-  /** The secrets as last read or answered, for a change sent after another and an Undo from a pane since shut. */
-  const held = useRef<SecretSummary[] | null>(null);
-  held.current = secrets;
-  const changed = useCallback((next: SecretSummary) => {
-    held.current = withSecret(held.current ?? [], next);
-    setSecrets((was) => withSecret(was ?? [], next));
-  }, []);
-  const read = useCallback((handle: string) => held.current?.find((s) => s.handle === handle), []);
+  const changed = useCallback((next: SecretSummary) => setSecrets((was) => withSecret(was ?? [], next)), []);
   /**
-   * One change at a time, each from the version the page holds once the one
-   * before it is answered. One refused as stale (the secret changed since,
-   * in another tab or by an approval) has the page read again and says so.
+   * A change made from the version it was made over. Refused as stale (the
+   * secret changed since, in another tab, the CLI, an approval's grant), the
+   * page reads the list again and hands the secret as it is now with the
+   * refusal, so the pane can say what changed and save again over it.
    */
-  const writes = useRef<Promise<unknown>>(Promise.resolve());
   const patch = useCallback(
-    async (handle: string, change: Parameters<typeof secretsApi.update>[1]): Promise<SecretSummary> => {
-      const sent = writes.current.then(() => secretsApi.update(handle, change, read(handle)?.version));
-      writes.current = sent.catch(() => undefined);
+    async (handle: string, change: Parameters<typeof secretsApi.update>[1], expected: number | undefined): Promise<SecretSummary> => {
       try {
-        const saved = await sent;
+        const saved = await secretsApi.update(handle, change, expected);
         changed(saved);
         return saved;
       } catch (err) {
-        if (!(err instanceof SecretsError) || err.status !== 409) throw err;
-        void refresh();
-        throw new Error(`${refusal(err)}. It is read again; nothing was changed.`);
+        if (err instanceof SecretsError && err.status === 409) {
+          const all = await secretsApi.list().catch(() => null);
+          if (all) setSecrets(all);
+          const fresh = all?.find((s) => s.handle === handle);
+          if (fresh) err.fresh = fresh;
+        }
+        throw err;
       }
     },
-    [read, changed, refresh],
+    [changed],
   );
   const deleted = useCallback(
     (handle: string) => {
@@ -270,7 +265,6 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
               onClose={close}
               onChanged={changed}
               patch={patch}
-              read={read}
               onDeleted={deleted}
               leaving={leaving}
             />

@@ -12,7 +12,7 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
  * fields stay in the field, Escape gives the focus back to the row; locked,
  * the bar's card is open on load inside the window with the passphrase; at
  * 390 the rows are 60 px inside the window with no column of verbs, and a
- * row opens as the page. No value is ever in the page. Skipped without Chrome.
+ * row opens as the page, where a widening waits for Allow and save. No value is ever in the page. Skipped without Chrome.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
@@ -200,6 +200,14 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     const past = await value<number[]>(`[...document.querySelectorAll(".secret-switch [role=switch]")].map((s) => Math.ceil(s.getBoundingClientRect().right))`);
     for (const right of past) expect(right).toBeLessThanOrEqual(320);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(320);
+    // A widening waits in the form: its save row in sight, Allow and save, nothing sent.
+    await value(`document.querySelector('.secret-switch [role=switch]').click()`);
+    await until(`!!document.querySelector(".secret-access-save")`, "the save row");
+    const row = (await rect(".secret-access-save"))!;
+    expect(row.right).toBeLessThanOrEqual(320);
+    expect(row.bottom).toBeLessThanOrEqual(await value<number>("innerHeight"));
+    expect(await value<string[]>(`[...document.querySelectorAll(".secret-access-save button")].map((b) => b.textContent)`)).toEqual(["Cancel", "Allow and save"]);
+    expect(await value<string[]>(`window.sent`)).toEqual([]);
   }, 60_000);
 
   it("after a press on a row, shows the ring on the row j moves to", async () => {

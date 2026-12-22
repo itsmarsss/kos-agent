@@ -7900,6 +7900,10 @@ img.ov-shape { object-fit: fill; }
 .secret-allow { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); }
 .secret-allow-words { margin: 0; color: var(--text); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }
 .secret-allow-acts { display: flex; justify-content: flex-end; gap: 8px; }
+/* Where and when, saved by its own Save: kept in sight at the pane's foot as the sections scroll. */
+.secret-access-save { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: 8px; margin: 0 var(--card-pad-x, 16px) 10px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--panel); box-shadow: var(--float); }
+.secret-access-save.is-wider { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.secret-access-save .secret-warn { margin: 0; }
 /* Opened on where it may be used, as the page on a phone: the section starts under the bar, not behind it. */
 .list-pane--page .secret-pane-where { scroll-margin-top: calc(var(--page-bar-h, 52px) + 8px); }
 .secret-reveal { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }

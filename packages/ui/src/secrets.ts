@@ -18,6 +18,8 @@ export interface SecretDraft {
 
 /** A refusal with its status, so a locked vault (409) or a spent try budget (429) can be told apart. */
 export class SecretsError extends Error {
+  /** On a refusal as stale (409), the secret as read again, for the page to say what changed and save over. */
+  fresh?: SecretSummary;
   constructor(
     message: string,
     readonly status: number,

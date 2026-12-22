@@ -197,12 +197,17 @@ describe("the Secrets page", () => {
     for (const f of document.querySelectorAll<HTMLInputElement>("[data-secret]")) expect(f.value).toBe("");
   });
 
-  it("asks before a new place, sends it on Allow, and names it in the row and the toast", async () => {
+  /** The pane's Where and When form: its save row, once something is changed. */
+  const saveRow = (pane: HTMLElement): HTMLElement => within(pane).getByRole("group", { name: "Save where and when" });
+  const patched = (): { method: string; path: string; body: unknown }[] => calls.filter((c) => c.method === "PATCH");
+
+  it("keeps a new place in the form until Allow and save, says what it changes, and names it after", async () => {
     let sent: unknown;
     serve("ready", {
+      "GET /api/secrets": () => ({ secrets: [{ ...login, version: 3 }, { ...wifi, version: 7 }, env] }),
       "PATCH /api/secrets/wifi-shop-2b2b": (_m, body) => {
         sent = body;
-        return { ...wifi, use: { ...wifi.use, apps: ["com.example.notes"] } };
+        return { ...wifi, version: 8, use: { ...wifi.use, apps: ["com.example.notes"] } };
       },
     });
     page();
@@ -210,182 +215,74 @@ describe("the Secrets page", () => {
     const add = within(pane).getByLabelText("Add to Mac apps");
     fireEvent.change(add, { target: { value: "com.example.notes" } });
     fireEvent.keyDown(add, { key: "Enter" });
-    const allow = await within(pane).findByRole("group", { name: "Allow this change" });
-    expect(allow.textContent).toContain("Wi-Fi at the shop may be used on com.example.notes");
-    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
-    fireEvent.click(within(allow).getByRole("button", { name: "Allow" }));
-    await waitFor(() => expect(sent).toEqual({ use: { web: { origins: [], frames: [] }, apps: ["com.example.notes"], http: { hosts: [] } } }));
+    fireEvent.click(within(pane).getByRole("switch", { name: "Use it when you're not there" }));
+    const row = saveRow(pane);
+    expect(row.textContent).toContain("Wi-Fi at the shop: may now be used on com.example.notes; may now be used when you're not there");
+    expect(patched()).toHaveLength(0);
+    // It lets KOS do more: the button says so.
+    expect(within(row).queryByRole("button", { name: "Save" })).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Allow and save" }));
+    await waitFor(() => expect(sent).toMatchObject({ use: { apps: ["com.example.notes"] }, policy: { unattended: true }, expected: 7 }));
+    await toastSays("Wi-Fi at the shop: may now be used on com.example.notes; may now be used when you're not there");
     await waitFor(() => expect(within(screen.getByRole("list", { name: "In the vault" })).getByText("Wi-Fi at the shop").closest("li")!.textContent).toContain("com.example.notes"));
-    await toastSays("Wi-Fi at the shop: may now be used on com.example.notes");
   });
 
-  it("drops a new place on Cancel, sending nothing", async () => {
+  it("saves a narrowing with a plain Save, and Cancel writes nothing and puts the form back", async () => {
+    serve("ready", {
+      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => ({ ...login, use: (body as { use: SecretSummary["use"] }).use }),
+    });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("button", { name: "Remove https://portal.example.com" }));
+    expect(saveRow(pane).textContent).toContain("Rogers Mill portal: no longer on portal.example.com");
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Cancel" }));
+    expect(within(within(pane).getByRole("region", { name: "Where KOS may use it" })).getByText("https://portal.example.com")).toBeTruthy();
+    expect(within(pane).queryByRole("group", { name: "Save where and when" })).toBeNull();
+    fireEvent.click(within(pane).getByRole("button", { name: "Every time" }));
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patched()).toHaveLength(1));
+    expect(patched()[0]!.body).toMatchObject({ policy: { ask: "always", grants: login.policy.grants } });
+  });
+
+  it("writes nothing of where or when without a Save: changes, a pane shut, another row", async () => {
     serve("ready");
     page();
-    const pane = await openRow("Wi-Fi at the shop");
-    const add = within(pane).getByLabelText("Add to Sites");
-    fireEvent.change(add, { target: { value: "https://other.example.com" } });
-    fireEvent.keyDown(add, { key: "Enter" });
-    fireEvent.click(within(await within(pane).findByRole("group", { name: "Allow this change" })).getByRole("button", { name: "Cancel" }));
-    expect(within(pane).queryByRole("group", { name: "Allow this change" })).toBeNull();
-    expect(within(pane).queryByText("https://other.example.com")).toBeNull();
-    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
-  });
-
-  it("drops a waiting Allow once a place is taken away, so it never writes back what was removed", async () => {
-    const bodies: { use: SecretSummary["use"] }[] = [];
-    serve("ready", {
-      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => {
-        bodies.push(body as { use: SecretSummary["use"] });
-        return { ...login, use: (body as { use: SecretSummary["use"] }).use };
-      },
-    });
-    page();
-    const pane = await openRow("Rogers Mill portal");
-    const add = within(pane).getByLabelText("Add to Sites");
-    fireEvent.change(add, { target: { value: "https://other.example.com" } });
-    fireEvent.keyDown(add, { key: "Enter" });
-    expect(await within(pane).findByRole("group", { name: "Allow this change" })).toBeTruthy();
-    fireEvent.click(within(pane).getByRole("button", { name: "Remove https://portal.example.com" }));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]!.use.web.origins).toEqual([]);
-    expect(within(pane).queryByRole("group", { name: "Allow this change" })).toBeNull();
-  });
-
-  it("drops a waiting Allow for unattended once when KOS asks is tightened", async () => {
-    const bodies: { policy: SecretSummary["policy"] }[] = [];
-    serve("ready", {
-      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => {
-        const b = body as { policy: SecretSummary["policy"] };
-        bodies.push(b);
-        return { ...login, policy: b.policy };
-      },
-    });
-    page();
     const pane = await openRow("Rogers Mill portal");
     fireEvent.click(within(pane).getByRole("switch", { name: "Use it when you're not there" }));
-    expect(await within(pane).findByRole("group", { name: "Allow this change" })).toBeTruthy();
-    fireEvent.click(within(pane).getByRole("button", { name: "Every time" }));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]!.policy).toMatchObject({ ask: "always", unattended: false });
-    expect(within(pane).queryByRole("group", { name: "Allow this change" })).toBeNull();
-  });
-
-  it("undoes an old toast's own change onto the secret as it is now, never putting back a place taken away since", async () => {
-    let now: SecretSummary = login;
-    const bodies: { use: SecretSummary["use"] }[] = [];
-    serve("ready", {
-      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => {
-        const b = body as { use: SecretSummary["use"] };
-        bodies.push(b);
-        now = { ...now, use: b.use };
-        return now;
-      },
-    });
-    page();
-    let pane = await openRow("Rogers Mill portal");
-    const add = within(pane).getByLabelText("Add to Sites");
-    fireEvent.change(add, { target: { value: "https://other.example.com" } });
-    fireEvent.keyDown(add, { key: "Enter" });
-    fireEvent.click(within(await within(pane).findByRole("group", { name: "Allow this change" })).getByRole("button", { name: "Allow" }));
-    await toastSays("Rogers Mill portal: may now be used on other.example.com");
-    // The pane shut and opened again; portal.example.com taken away there.
-    fireEvent.click(within(pane).getByRole("button", { name: "Close" }));
-    pane = await openRow("Rogers Mill portal");
-    fireEvent.click(within(pane).getByRole("button", { name: "Remove https://portal.example.com" }));
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    // The first toast's Undo takes other.example.com away, and nothing else: portal.example.com stays gone, unasked.
-    const first = screen.getByText("Rogers Mill portal: may now be used on other.example.com").closest(".kos-toast") as HTMLElement;
-    fireEvent.click(within(first).getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(bodies).toHaveLength(3));
-    expect(bodies[2]!.use.web.origins).toEqual([]);
-    expect(within(pane).queryByRole("group", { name: "Allow this change" })).toBeNull();
-  });
-
-  it("sends the version it read, and on a refusal as stale reads the list again and says nothing was changed", async () => {
-    serve("ready", {
-      "GET /api/secrets": () => ({ secrets: [{ ...login, version: 4 }, wifi, env] }),
-      "PATCH /api/secrets/rogers-mill-9xq1": () => {
-        throw new Error("409");
-      },
-    });
-    page();
-    const pane = await openRow("Rogers Mill portal");
-    fireEvent.click(within(pane).getByRole("button", { name: "Remove https://portal.example.com" }));
-    await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ expected: 4 }));
-    await toastSays("It is read again; nothing was changed.");
-    await waitFor(() => expect(calls.filter((c) => c.method === "GET" && c.path === "/api/secrets")).toHaveLength(2));
-  });
-
-  it("takes a place away at once, and asks before its Undo puts it back", async () => {
-    const bodies: unknown[] = [];
-    serve("ready", {
-      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => {
-        bodies.push(body);
-        return { ...login, use: (body as { use: SecretSummary["use"] }).use };
-      },
-    });
-    page();
-    const pane = await openRow("Rogers Mill portal");
-    fireEvent.click(within(pane).getByRole("button", { name: "Remove https://portal.example.com" }));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ use: { web: { origins: [], frames: [] }, apps: [], http: { hosts: [] } } });
-    await toastSays("Rogers Mill portal: no longer on portal.example.com");
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
-    const allow = await within(pane).findByRole("group", { name: "Allow this change" });
-    expect(bodies).toHaveLength(1);
-    fireEvent.click(within(allow).getByRole("button", { name: "Allow" }));
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toEqual({ use: login.use });
-    await toastSays("Put back: Rogers Mill portal: may now be used on portal.example.com");
-  });
-
-  it("asks before letting it be used when nobody is there, and turns that off at once with Undo", async () => {
-    const bodies: { policy: SecretSummary["policy"] }[] = [];
-    let unattended = false;
-    serve("ready", {
-      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => {
-        const b = body as { policy: SecretSummary["policy"] };
-        bodies.push(b);
-        unattended = b.policy.unattended;
-        return { ...login, policy: { ...login.policy, unattended } };
-      },
-    });
-    page();
-    const pane = await openRow("Rogers Mill portal");
-    fireEvent.click(within(pane).getByRole("switch", { name: "Use it when you're not there" }));
-    const allow = await within(pane).findByRole("group", { name: "Allow this change" });
-    expect(allow.textContent).toContain("may now be used when you're not there");
-    expect(bodies).toHaveLength(0);
-    fireEvent.click(within(allow).getByRole("button", { name: "Allow" }));
-    await waitFor(() => expect(bodies[0]?.policy.unattended).toBe(true));
-    // Sites remembered stay as they are.
-    expect(bodies[0]!.policy.grants).toEqual(login.policy.grants);
-    await toastSays("Rogers Mill portal: may now be used when you're not there");
-    fireEvent.click(within(pane).getByRole("switch", { name: "Use it when you're not there" }));
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]!.policy.unattended).toBe(false);
-    await toastSays("Rogers Mill portal: only when you're here");
-  });
-
-  it("asks before a looser ask, and tightens one at once", async () => {
-    const bodies: { policy: SecretSummary["policy"] }[] = [];
-    serve("ready", {
-      "PATCH /api/secrets/wifi-shop-2b2b": (_m, body) => {
-        const b = body as { policy: SecretSummary["policy"] };
-        bodies.push(b);
-        return { ...wifi, policy: b.policy };
-      },
-    });
-    page();
-    const pane = await openRow("Wi-Fi at the shop");
     fireEvent.click(within(pane).getByRole("button", { name: "Once per request" }));
-    fireEvent.click(within(await within(pane).findByRole("group", { name: "Allow this change" })).getByRole("button", { name: "Allow" }));
-    await waitFor(() => expect(bodies[0]?.policy.ask).toBe("turn"));
-    await toastSays("Wi-Fi at the shop: asks once per request");
+    fireEvent.click(within(pane).getByRole("button", { name: "Close" }));
+    const ask = await within(pane).findByRole("alertdialog", { name: "Discard the changes" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Rogers Mill portal" })).toBeNull());
+    expect(patched()).toHaveLength(0);
+  });
+
+  it("refused as stale, keeps the owner's changes, says what changed elsewhere, and saves again over it", async () => {
+    let refuse = true;
+    let version = 3;
+    const elsewhere = { ...login, version: 4, use: { ...login.use, apps: ["com.example.mail"] } };
+    serve("ready", {
+      "GET /api/secrets": () => ({ secrets: [refuse ? { ...login, version } : elsewhere, wifi, env] }),
+      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => {
+        if (refuse) {
+          refuse = false;
+          throw new Error("409");
+        }
+        version = 5;
+        return { ...elsewhere, version, policy: { ...elsewhere.policy, ...(body as { policy: object }).policy } };
+      },
+    });
+    page();
+    const pane = await openRow("Rogers Mill portal");
     fireEvent.click(within(pane).getByRole("button", { name: "Every time" }));
-    await waitFor(() => expect(bodies[1]?.policy.ask).toBe("always"));
-    expect(within(pane).queryByRole("group", { name: "Allow this change" })).toBeNull();
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
+    expect(await within(pane).findByText(/Changed elsewhere since you opened it: may now be used on com.example.mail/)).toBeTruthy();
+    expect(patched()[0]!.body).toMatchObject({ expected: 3 });
+    // The owner's change is still there, to save over the secret as it is now.
+    expect(within(pane).getByRole("button", { name: "Every time" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patched()).toHaveLength(2));
+    expect(patched()[1]!.body).toMatchObject({ expected: 4, use: { apps: ["com.example.mail"] }, policy: { ask: "always" } });
   });
 
   it("edits the values in the pane, sending only what was typed, and keeps it typed through a refused save", async () => {
