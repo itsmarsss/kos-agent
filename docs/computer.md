@@ -1145,6 +1145,12 @@ unavailable, with why. Three ways in:
 
 The words are the owner's message and nothing else: nothing is sent, and
 nothing acted on, until they have finished. The cross drops what was heard.
+A message is all they can be: a transcript that starts with a slash loses
+it, so no command of the chat's (`/approve`, `/mode`, `/halt`) can be
+spoken, and an approval, a session's ask and Auto are answered by a press,
+never by voice. A microphone hears the room, and what the computer plays;
+hands-free is off until turned on for that reason
+([security.md](security.md), Findings log, device voice).
 
 **Where the words are made.** On the Mac and the iPhone, by Apple's Speech
 framework, on the device where the language allows it

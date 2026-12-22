@@ -567,8 +567,8 @@ Events, besides `session.paused`, `session.resumed` and `session.ended`
 | `chat.models` | `{}`: asks for `chat.models` |
 | `chat.model` | `model`: KOS answers with it from now on, as the dashboard's picker sets it |
 | `chat.mentions` | `q`, `kind?`: asks what an @ can name |
-| `voice.ask` | `{}`: asks for `chat.voice` |
-| `voice.transcribe` | `call` (a number the answer repeats), `audio` (base64, at most 4 MiB decoded), `type` (its media type): a recording of the owner talking, one at a time for a device, given to KOS's speech to text route and kept nowhere. The words come back as `chat.heard` and start no turn: the panel sends them as `chat.send`, as it does typed ones |
+| `voice.ask` | `{}`: asks for `chat.voice`, which says no under the kill switch |
+| `voice.transcribe` | `call` (a number the answer repeats), `audio` (base64, at most 4 MiB decoded), `type` (its media type): a recording of the owner talking, one at a time for a device, given to KOS's speech to text route and kept nowhere; refused while KOS is halted, before any provider is asked. The words come back as `chat.heard` and start no turn: the panel sends them as `chat.send`, as it does typed ones |
 | `chat.mode` | `mode` (`ask` or `auto`), `until?` (epoch ms, or `task`: until the chat's running or next turn ends), `sessions?` (true: Auto also starts sessions a device leaves to KOS's approvals): sets the shown chat's mode, made now if there is none yet; anything else is ignored |
 | `chat.auto` | `on`: a device from before modes; ignored, since Auto now covers far more than that switch did |
 
