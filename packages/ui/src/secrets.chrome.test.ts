@@ -182,7 +182,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     const visa = await value<{ title: number; row: number }>(`(() => { const r = ${rowOf("Business Visa")}; return { title: r.querySelector(".list-row-title").getBoundingClientRect().width, row: r.getBoundingClientRect().width }; })()`);
     expect(visa.title).toBeGreaterThan(visa.row * 0.4);
     await value(`${rowOf("Rogers Mill portal")}.querySelector("[data-row-main]").click()`);
-    await until(`!!document.querySelector(".list-pane--page")`, "the page");
+    await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the page");
     expect(await value<string>(`document.querySelector(".list-pane--page .page-bar-title-text")?.textContent ?? ""`)).toBe("Rogers Mill portal");
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Secrets"]').click()`);
@@ -196,7 +196,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     expect(await value<string>(`document.querySelector(".page-bar .status-chip")?.textContent ?? ""`)).toBe("Open");
     expect(await value<string>(`document.querySelector(".page-bar-acts > :last-child")?.getAttribute("aria-label") ?? ""`)).toBe("New secret");
     await value(`${rowOf("Rogers Mill portal")}.querySelector("[data-row-main]").click()`);
-    await until(`!!document.querySelector(".list-pane--page .secret-switch")`, "the page");
+    await until(`!!document.querySelector(".list-pane--page .secret-switch") && !document.querySelector(".list-over.is-floating")`, "the page");
     const past = await value<number[]>(`[...document.querySelectorAll(".secret-switch [role=switch]")].map((s) => Math.ceil(s.getBoundingClientRect().right))`);
     for (const right of past) expect(right).toBeLessThanOrEqual(320);
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(320);
