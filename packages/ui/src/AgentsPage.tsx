@@ -41,6 +41,7 @@ import { lastRunFact, useRunNow } from "./blobparts.js";
 import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
 import { Drawer } from "./Drawer.js";
 import { ConfirmButton } from "./kit.js";
+import { closeTo, replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
 import { groupsOf } from "./ToolPicker.js";
@@ -125,6 +126,8 @@ export function rowTime(v: BlobView): number | null {
 let remembered: { agents: AgentInfo[]; invalid: InvalidAgent[] } | null = null;
 
 export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPageProps): ReactElement {
+  /** The new blob's drawer shut: back to the list's address, the entry it came from where it did. */
+  const shutNew = (): void => closeTo(hrefFor({ name: "blobs" }));
   const [agents, setAgents] = useState<AgentInfo[] | null>(remembered?.agents ?? null);
   const [invalid, setInvalid] = useState<InvalidAgent[]>(remembered?.invalid ?? []);
   const [error, setError] = useState<string | null>(null);
@@ -469,14 +472,15 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       </ListLayout>
 
       {/* A drawer, as the schedule editor has: the list stays beside it. */}
-      <Drawer open={open === "new"} title="New blob" subtitle="A helper that looks after one thing for you" wide backCloses={false} onClose={() => onOpen()}>
+      {/* Opened by its address (#/blobs/new): shut by going back to the list's, made in place of it, so Back never comes back to it. */}
+      <Drawer open={open === "new"} title="New blob" subtitle="A helper that looks after one thing for you" wide backCloses={false} onClose={shutNew}>
         <AgentEditor
           onSaved={(agent) => {
             toast.success(`Made ${titleOf(agent.name)}`);
             onChanged();
-            onOpen(agent.name);
+            replaceHash(hrefFor({ name: "blobs", blob: agent.name }));
           }}
-          onCancel={() => onOpen()}
+          onCancel={shutNew}
         />
       </Drawer>
       <Drawer open={editing !== null} title={editing ? `Edit ${titleOf(editing.name)}` : "Edit"} subtitle="What you save, it follows from its next run" wide onClose={() => setEditing(null)}>

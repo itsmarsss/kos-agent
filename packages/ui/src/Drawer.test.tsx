@@ -147,11 +147,11 @@ function ByAddress(): ReactElement {
   );
 }
 
-/** A new blob's drawer: its × goes to the list by a link (AgentsPage). */
+/** A new blob's drawer: its × goes back to the list's address (AgentsPage). */
 function NewBlob(): ReactElement {
   const open = useHash() === "#/blobs/new";
   return (
-    <Drawer open={open} title="New blob" backCloses={false} onClose={() => (location.hash = "#/blobs")}>
+    <Drawer open={open} title="New blob" backCloses={false} onClose={() => closeTo("#/blobs")}>
       <input aria-label="Name" />
     </Drawer>
   );
@@ -196,6 +196,19 @@ describe("a drawer the address opens", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await back();
     expect(location.hash).toBe("#/home");
+  });
+
+  it("shuts a new blob by its × onto the list it came from, so Back then leaves the list", async () => {
+    await visit("#/home", "#/blobs", "#/blobs/new");
+    render(<NewBlob />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await settle();
+    expect(location.hash).toBe("#/blobs");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await back();
+    expect(location.hash).toBe("#/home");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("goes back to the blobs from a new blob, and Back again leaves them", async () => {
