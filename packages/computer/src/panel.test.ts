@@ -1252,8 +1252,10 @@ describe("a Chrome's side panel", () => {
     expect(deaf.calls.at(-1)).toMatchObject({ method: "chat.heard", params: { call: 1, error: expect.stringContaining("no speech to text") } });
 
     const heard: { bytes: number; type: string }[] = [];
+    const halts = { on: false };
     const { pair, logged } = setup({
       voice: {
+        halted: () => halts.on,
         ready: () => true,
         hear: async (given, signal) => {
           expect(signal.aborted).toBe(false);
@@ -1273,6 +1275,15 @@ describe("a Chrome's side panel", () => {
     expect(logged.join("\n")).not.toContain("budget");
     // The words are the device's to send: hearing them starts no turn.
     expect(chrome.calls.some((c) => c.method === "chat.status")).toBe(false);
+    // Under the kill switch the device is told there is nothing to hear with, and a recording sent anyway reaches no provider.
+    halts.on = true;
+    chrome.event("voice.ask", {});
+    await flush();
+    expect(chrome.calls.at(-1)).toEqual({ method: "chat.voice", params: { transcribe: false } });
+    chrome.event("voice.transcribe", { call: 8, audio, type: "audio/webm" });
+    await flush();
+    expect(chrome.calls.at(-1)).toEqual({ method: "chat.heard", params: { call: 8, error: "KOS is halted by the kill switch." } });
+    expect(heard).toHaveLength(1);
   });
 
   it("keeps to its own chats, names what an @ can, and sets Auto before the first words", async () => {

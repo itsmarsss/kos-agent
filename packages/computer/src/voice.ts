@@ -17,6 +17,8 @@ export type VoiceMethod = "chat.voice" | "chat.heard";
 
 /** What the host gives a panel to hear with: whether a route is set and ready, and the route itself. */
 export interface PanelVoice {
+  /** The kill switch is on: nothing is heard, and no provider is asked. */
+  halted(): boolean;
   ready(): boolean;
   hear(audio: SpeechAudio, signal: AbortSignal): Promise<string>;
 }
@@ -25,6 +27,7 @@ export interface PanelVoice {
 export const HEAR_MS = 25_000;
 
 const REFUSED = {
+  halted: "KOS is halted by the kill switch.",
   off: "KOS has no speech to text set up.",
   bad: "That was not a recording.",
   tooLong: "That recording is too long.",
@@ -48,14 +51,16 @@ export class VoiceDesk {
 
   constructor(private readonly voice: PanelVoice | undefined) {}
 
+  /** Whether a recording sent now would be heard: a route is set and ready, and KOS is not halted. */
   ready(): boolean {
-    return this.voice?.ready() === true;
+    return this.voice !== undefined && !this.voice.halted() && this.voice.ready();
   }
 
   /** The answer to one `voice.transcribe`; nothing for one that names no call to answer. */
   async heard(device: string, data: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
     const call = data["call"];
     if (typeof call !== "number" || !Number.isInteger(call)) return undefined;
+    if (this.voice?.halted()) return { call, error: REFUSED.halted };
     if (!this.voice || !this.ready()) return { call, error: REFUSED.off };
     const audio = readRecording(data);
     if ("refused" in audio) return { call, error: audio.refused };
