@@ -63,8 +63,24 @@ describe("the vault in Settings, Security", () => {
     expect(screen.getByText("On its own when KOS starts")).toBeTruthy();
     expect(screen.getByText(/3 times since KOS started/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Change the key" }));
+    // Asked first: nothing is sent by the one press.
+    expect(calls.some((c) => c.path === "/api/secrets/rotate")).toBe(false);
+    fireEvent.submit(screen.getByRole("form", { name: "Change the key" }));
     await toastSays("Vault key changed");
     expect(changed).toHaveBeenCalled();
+  });
+
+  it("changes the key of a passphrase vault only with the passphrase", async () => {
+    answers["/api/secrets/rotate"] = () => ready({ slots: ["passphrase"] });
+    card(ready({ slots: ["passphrase"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Change the key" }));
+    const form = screen.getByRole("form", { name: "Change the key" }) as HTMLFormElement;
+    fireEvent.submit(form);
+    expect(await screen.findByText("Type the passphrase.")).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText(/^Passphrase/), { target: { value: "long and secret" } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/rotate")?.body).toEqual({ passphrase: "long and secret" }));
+    await toastSays("Vault key changed");
   });
 
   it("adds a passphrase only once it is typed the same twice, and clears it once sent", async () => {
@@ -99,8 +115,12 @@ describe("the vault in Settings, Security", () => {
     fireEvent.click(screen.getByRole("button", { name: "Wipe vault" }));
     const go = screen.getByRole("button", { name: "Wipe everything" }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Type wipe to confirm"), { target: { value: "wipe" } });
-    fireEvent.change(within(screen.getByRole("form", { name: "Wipe vault" })).getByLabelText(/^Passphrase/), { target: { value: "long and secret" } });
+    fireEvent.change(screen.getByLabelText("Type wipe"), { target: { value: "wipe" } });
+    // The word alone is not enough while there is a passphrase to type.
+    expect(go.disabled).toBe(true);
+    const pass = within(screen.getByRole("form", { name: "Wipe vault" })).getByLabelText(/^Passphrase/);
+    fireEvent.change(pass, { target: { value: "long and secret" } });
+    fireEvent.input(pass);
     expect(go.disabled).toBe(false);
     fireEvent.click(go);
     await waitFor(() => expect(calls.find((c) => c.path === "/api/secrets/wipe")?.body).toEqual({ confirm: "wipe", passphrase: "long and secret" }));
@@ -124,10 +144,12 @@ describe("the vault in Settings, Security", () => {
     };
     card(ready({ slots: ["passphrase"] }));
     fireEvent.click(screen.getByRole("button", { name: "Wipe vault" }));
-    fireEvent.change(screen.getByLabelText("Type wipe to confirm"), { target: { value: "wipe" } });
-    fireEvent.change(within(screen.getByRole("form", { name: "Wipe vault" })).getByLabelText(/^Passphrase/), { target: { value: "wrong" } });
+    fireEvent.change(screen.getByLabelText("Type wipe"), { target: { value: "wipe" } });
+    const pass = within(screen.getByRole("form", { name: "Wipe vault" })).getByLabelText(/^Passphrase/);
+    fireEvent.change(pass, { target: { value: "wrong" } });
+    fireEvent.input(pass);
     fireEvent.click(screen.getByRole("button", { name: "Wipe everything" }));
-    expect(await screen.findByText("that is not the vault's passphrase")).toBeTruthy();
+    expect(await screen.findByText("That is not the vault's passphrase")).toBeTruthy();
     expect(screen.getByRole("form", { name: "Wipe vault" })).toBeTruthy();
   });
 });

@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactElement, type ReactNode } from "react";
-import { Pill, SecretField, SettingRow, SettingsCard, takeSecretValues, toast } from "@kos/kit";
+import { Field, Pill, SecretField, SettingRow, SettingsCard, takeSecretValues, toast } from "@kos/kit";
 import type { VaultStatus } from "@kos/shared";
 
 import { hrefFor } from "../routes.js";
@@ -19,7 +19,7 @@ import { Row } from "./rows.js";
 
 const SECRETS = hrefFor({ name: "secrets" });
 
-type Open = "passphrase" | null;
+type Open = "passphrase" | "key" | null;
 
 export function vaultWord(vault: VaultStatus | null): string {
   return vault?.state === "locked" ? "Locked" : vault?.state === "ready" ? "Open" : "None yet";
@@ -79,19 +79,11 @@ function OpenVault({ vault, onChanged }: { vault: VaultStatus; onChanged: () => 
     setOpen((o) => (o === which ? null : which));
     step.setError(null);
   };
-  const [rotating, setRotating] = useState(false);
-  const rotate = (): void => {
-    setRotating(true);
-    void secretsApi
-      .rotate()
-      .then(
-        () => {
-          toast.success("Vault key changed", { description: "Every secret is under a fresh key." });
-          onChanged();
-        },
-        (err: unknown) => toast.error(refusal(err)),
-      )
-      .finally(() => setRotating(false));
+  /** A fresh key, asked first, with the passphrase where there is one, as a wipe takes it. */
+  const rotate = (form: HTMLFormElement): void => {
+    const { passphrase } = takeSecretValues(form);
+    if (hasPassphrase && !passphrase) return step.setError("Type the passphrase.");
+    void step.run(() => secretsApi.rotate(passphrase), "Vault key changed", "Every secret is re-sealed under a fresh key.").then(ran);
   };
   const ran = (ok: boolean): void => {
     if (ok) setOpen(null);
@@ -115,8 +107,31 @@ function OpenVault({ vault, onChanged }: { vault: VaultStatus; onChanged: () => 
     <>
       <SettingRow label="Opens" description={unlocksWords(vault)} />
       <SettingRow label="Hidden from what KOS writes" description={`${scrubbedWords(vault.scrubbed)}; each time one does, it is blanked out before anyone sees it or it is kept.`} />
-      <SettingRow label="Vault key" description="Encrypt every secret again under a fresh key; nothing else changes.">
-        <button type="button" className="btn btn--sm" disabled={rotating} onClick={rotate}>
+      <SettingRow
+        label="Vault key"
+        description="Encrypt every secret again under a fresh key; nothing else changes."
+        {...(open === "key"
+          ? {
+              below: (
+                <VaultForm
+                  label="Change the key"
+                  hint={`Change the key? Every secret is re-sealed under a fresh one.${hasPassphrase ? " Type the passphrase to say so." : ""}`}
+                  error={step.error}
+                  onSubmit={rotate}
+                  onCancel={() => setOpen(null)}
+                  acts={
+                    <button type="submit" className="btn btn--primary" disabled={step.busy}>
+                      Change the key
+                    </button>
+                  }
+                >
+                  {hasPassphrase && <SecretField label="Passphrase" name="passphrase" autoFocus />}
+                </VaultForm>
+              ),
+            }
+          : {})}
+      >
+        <button type="button" className="btn btn--sm" aria-expanded={open === "key"} onClick={() => toggle("key")}>
           Change the key
         </button>
       </SettingRow>
@@ -233,7 +248,10 @@ export function WipeRow({ vault, onChanged }: { vault: VaultStatus; onChanged: (
   const hasPassphrase = vault.slots.includes("passphrase");
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
+  /** Whether the passphrase field holds anything: its value stays in the field. */
+  const [passTyped, setPassTyped] = useState(false);
   const step = useVaultStep(onChanged);
+  const ready = typed === "wipe" && (!hasPassphrase || passTyped);
   return (
     <SettingRow
       label="Wipe the vault"
@@ -249,19 +267,26 @@ export function WipeRow({ vault, onChanged }: { vault: VaultStatus; onChanged: (
                 onSubmit={(form) => {
                   // Enter in a field submits past the disabled button: the word is checked here as well.
                   if (typed !== "wipe") return step.setError("Type wipe to confirm.");
+                  if (hasPassphrase && !passTyped) return step.setError("Type the passphrase.");
                   const { passphrase } = takeSecretValues(form);
-                  if (hasPassphrase && !passphrase) return step.setError("Type the passphrase.");
+                  setPassTyped(false);
                   void step.run(() => secretsApi.wipe(passphrase), "Vault wiped", "Every secret in it is gone.").then((ok) => ok && setOpen(false));
                 }}
                 onCancel={() => setOpen(false)}
                 acts={
-                  <button type="submit" className="btn btn--danger" disabled={typed !== "wipe" || step.busy}>
+                  <button type="submit" className="btn btn--danger" disabled={!ready || step.busy}>
                     Wipe everything
                   </button>
                 }
               >
-                <input className="kos-input kos-mono" aria-label="Type wipe to confirm" placeholder="wipe" value={typed} autoComplete="off" spellCheck={false} onChange={(e) => setTyped(e.target.value)} />
-                {hasPassphrase && <SecretField label="Passphrase" name="passphrase" />}
+                <Field label="Type wipe">
+                  <input className="kos-input kos-mono" placeholder="wipe" value={typed} autoComplete="off" spellCheck={false} onChange={(e) => setTyped(e.target.value)} />
+                </Field>
+                {hasPassphrase && (
+                  <div className="vault-form-field" onInput={(e) => setPassTyped((e.target as HTMLInputElement).value !== "")}>
+                    <SecretField label="Passphrase" name="passphrase" />
+                  </div>
+                )}
               </VaultForm>
             ),
           }
@@ -274,6 +299,7 @@ export function WipeRow({ vault, onChanged }: { vault: VaultStatus; onChanged: (
         onClick={() => {
           setOpen((o) => !o);
           setTyped("");
+          setPassTyped(false);
           step.setError(null);
         }}
       >

@@ -7908,6 +7908,7 @@ img.ov-shape { object-fit: fill; }
 .secret-gate-row { display: flex; align-items: flex-end; gap: 0.5rem; flex-wrap: wrap; }
 .secret-gate-row > .kos-field { flex: 1 1 12rem; max-width: 22rem; min-width: 0; }
 .secret-gate-row > .kos-input { flex: 0 1 14rem; min-width: 0; }
+.secret-gate-row > .vault-form-field { flex: 1 1 12rem; max-width: 22rem; min-width: 0; }
 /* A vault step under its row in Settings: what it does, its fields, Cancel and what it confirms. */
 .vault-form { display: flex; flex-direction: column; gap: 0.7rem; padding-top: 0.6rem; }
 .vault-form > .hint { margin: 0; line-height: 1.45; }
