@@ -45,8 +45,10 @@ document.documentElement.dataset.theme = "light";
 const answers = window.ANSWERS;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
-window.fetch = async (input) => {
+window.posted = [];
+window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
+  if (init?.method === "POST") window.posted.push(url.pathname + " " + init.body);
   const key = url.pathname + url.search;
   const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -287,6 +289,30 @@ for (const width of [375, 390]) {
       const back = await value<{ look: boolean; top: number }>(`({ look: !!document.querySelector(".preview"), top: document.querySelector(".finder-main").scrollTop })`);
       expect(back.look).toBe(false);
       expect(Math.abs(back.top - top)).toBeLessThan(2);
+    }, 60_000);
+
+    it("the drawer's copy of the list holds the only New project form and the only row menu", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".chats-toggle")`);
+      await tap(".chats-toggle");
+      await until(`!!document.querySelector('.chats-drawer [aria-label="New project"]')`);
+      await pause(400);
+      await tap('.chats-drawer [aria-label="New project"]');
+      await until(`!!document.querySelector("#new-project-form input")`);
+      expect(await value<number>(`document.querySelectorAll("#new-project-form").length`)).toBe(1);
+      await value(`(() => { const i = document.querySelector("#new-project-form input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "Garden"); i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+      await value(`(document.querySelector('button[form="new-project-form"]').click(), true)`);
+      await until(`window.posted.some((p) => p.startsWith("/api/projects/create") && p.includes("Garden"))`);
+      await value(`(document.querySelector(".modal-wrap .icon-btn, [aria-label='Close']")?.click(), true)`);
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".chats-toggle")`);
+      await tap(".chats-toggle");
+      await until(`!!document.querySelector(".chats-drawer .chats-more")`);
+      await pause(400);
+      await tap(".chats-drawer .chats-flat .chats-more");
+      await until(`document.querySelectorAll('[role="menu"]').length > 0`);
+      await pause(200);
+      expect(await value<number>(`document.querySelectorAll('[role="menu"]').length`)).toBe(1);
     }, 60_000);
 
     it("a file a search chose, then opened, shuts by Back and by its own back", async () => {

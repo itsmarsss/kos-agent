@@ -502,6 +502,10 @@ export function ChatsPage({
   /** The ⋯ that opened the row's menu: the one menu hangs from it and gives the focus back to it. */
   const menuAnchor = useRef<HTMLElement | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
+  // A row's menu is the copy's it opened in: the drawer shut, it goes with it, not over to the list under the chat.
+  useEffect(() => {
+    if (!listOpen) setMenuFor(null);
+  }, [listOpen]);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [rewinding, setRewinding] = useState(false);
   /** The open chat's turns with something to undo, and the one whose sheet is open. */
@@ -1587,7 +1591,7 @@ export function ChatsPage({
 
   /** One chat in the list, at the root or under its project. */
   /** A row for a chat; `label` says what to call it where its own title would not tell rows apart. */
-  const renderChat = (c: Conversation, label?: string): ReactElement => (
+  const renderChat = (c: Conversation, label?: string, live = true): ReactElement => (
       <li key={c.id}>
         {/* Hover reveals what can be done with a chat, so the list is
             a list until you need it to be more. */}
@@ -1596,7 +1600,7 @@ export function ChatsPage({
             className="chats-more"
             label={`Actions for ${c.title}`}
             aria-haspopup="menu"
-            aria-expanded={menuFor === c.id}
+            aria-expanded={live && menuFor === c.id}
             onClick={(e) => {
               e.stopPropagation();
               menuAnchor.current = e.currentTarget;
@@ -1606,7 +1610,7 @@ export function ChatsPage({
             <MoreIcon />
           </IconButton>
           <Menu
-            open={menuFor === c.id}
+            open={live && menuFor === c.id}
             onClose={closeMenu}
             anchor={menuAnchor}
             label={`Actions for ${c.title}`}
@@ -1686,8 +1690,11 @@ export function ChatsPage({
    * The rail: a project's (its orchestrator, agents and schedule) or the root's. Drawn in its column, and on a
    * phone once more in the drawer over an open chat, so the list under the chat never moves.
    */
-  const rail = (scroll: (el: HTMLDivElement | null) => (() => void) | undefined, inDrawer: boolean): ReactElement =>
-    project ? (
+  /** The copy of the rail the owner is using: the drawer's while it is open over a chat, else the column's. Its menus open in that one only. */
+  const drawerLive = narrow && hasView && listOpen && !agent;
+  const rail = (scroll: (el: HTMLDivElement | null) => (() => void) | undefined, inDrawer: boolean): ReactElement => {
+    const live = inDrawer === drawerLive;
+    return project ? (
       /* The project's own rail: its orchestrator above, its agents below,
          and nothing from outside it. Back is the way out. */
       <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys}>
@@ -1755,7 +1762,7 @@ export function ChatsPage({
           </button>
         </div>
         <ul className="chats-flat">
-          {shownAgents.map((c) => renderChat(c))}
+          {shownAgents.map((c) => renderChat(c, undefined, live))}
           {shownAgents.length === 0 && (
             <li>
               {q ? (
@@ -1850,7 +1857,6 @@ export function ChatsPage({
             <ComposeIcon />
           </IconButton>
         </div>
-        {onCreateProject && <NewProjectDialog open={makingProject} onClose={() => setMakingProject(false)} onCreate={onCreateProject} taken={projects.map((p) => p.name)} />}
 
         {/* One scroll for the whole rail. The projects used to stand still
             while only the chats under them scrolled, so with ten projects
@@ -1865,7 +1871,7 @@ export function ChatsPage({
                 </span>
               </div>
               <ul className="chats-flat">
-                {shownArchived.map((c) => renderChat(c))}
+                {shownArchived.map((c) => renderChat(c, undefined, live))}
                 {shownArchived.length === 0 && <li>{q ? <EmptyState variant="inline" className="chats-empty" query={{ noun: "chats", onClear: () => setQuery("") }} /> : <EmptyState variant="inline" className="chats-empty">Nothing archived.</EmptyState>}</li>}
               </ul>
             </section>
@@ -1967,7 +1973,7 @@ export function ChatsPage({
                                   className="chats-more"
                                   label={`Actions for ${p.name}`}
                                   aria-haspopup="menu"
-                                  aria-expanded={menuFor === menuKey}
+                                  aria-expanded={live && menuFor === menuKey}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     menuAnchor.current = e.currentTarget;
@@ -1977,7 +1983,7 @@ export function ChatsPage({
                                   <MoreIcon />
                                 </IconButton>
                               )}
-                              <Menu open={menuFor === menuKey} onClose={closeMenu} anchor={menuAnchor} label={`Actions for ${p.name}`}>
+                              <Menu open={live && menuFor === menuKey} onClose={closeMenu} anchor={menuAnchor} label={`Actions for ${p.name}`}>
                                 <ConfirmButton
                                   role="menuitem"
                                   className="kos-menu-row is-danger"
@@ -2067,7 +2073,7 @@ export function ChatsPage({
                   {...(q ? {} : { onToggle: () => folds.toggle("chats") })}
                 >
                   <ul className="chats-flat">
-                    {filtered.map((c) => renderChat(c))}
+                    {filtered.map((c) => renderChat(c, undefined, live))}
                     {filtered.length === 0 && (
                       <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats. Type on the landing, or let KOS route work to a project.</EmptyState></li>
                     )}
@@ -2114,6 +2120,7 @@ export function ChatsPage({
         </div>
       </aside>
     );
+  };
 
   /** The list's show/hide, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (
@@ -2135,6 +2142,8 @@ export function ChatsPage({
         ref={root}
         style={{ "--rail-w": `${railW}px`, "--panel-w": `${panelShownW}px` } as CSSProperties}
       >
+        {/* Once, outside the rail, which a phone draws twice: two forms under one id, Create sent the hidden one. */}
+        {onCreateProject && <NewProjectDialog open={makingProject} onClose={() => setMakingProject(false)} onCreate={onCreateProject} taken={projects.map((p) => p.name)} />}
         {narrow &&
           !agent &&
           createPortal(
