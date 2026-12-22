@@ -96,6 +96,21 @@ describe("a wait of some milliseconds", () => {
     expect(Date.now() - start).toBeGreaterThanOrEqual(380);
   });
 
+  it("is never longer than it was given, though the tab is slow to answer", async () => {
+    const { page } = watching(() => never());
+    const start = Date.now();
+    expect(await page.step({ wait: 300 })).toBe("waited 0.3s: nothing on the page changed");
+    expect(Date.now() - start).toBeLessThan(600);
+  });
+
+  it("is a plain pause when asked for one: the page is not watched, and nothing it does ends it", async () => {
+    const { page, asks } = watching(() => ({ from: 1, changed: true, still: true }));
+    const start = Date.now();
+    expect(await page.step({ wait: { sleep: 300 } })).toBe("waited 300ms");
+    expect(Date.now() - start).toBeGreaterThanOrEqual(290);
+    expect(asks).toHaveLength(0);
+  });
+
   it("is ended by a Stop", async () => {
     const { page } = watching(() => never());
     const stop = new AbortController();

@@ -372,7 +372,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             "{set: {target, value}} (a slider, the browser's or one the page draws, to a number; a date, time, number or colour " +
             "field to a value like 2027-03-14: one step, not arrow keys or a calendar's clicks), " +
             "{select: {target, values}}, {check: target}, {uncheck: target}, {hover: target}, " +
-            '{scroll: "up" | "down" | "top" | "bottom" | target} ("bottom" goes on while the page grows, so a list that loads more as it is scrolled is followed to its end in one step), {open: url}, {go: "back" | "forward" | "reload"}, {wait: ms | {text} | {selector} | {gone: text}}, ' +
+            '{scroll: "up" | "down" | "top" | "bottom" | target} ("bottom" goes on while the page grows, so a list that loads more as it is scrolled is followed to its end in one step), {open: url}, {go: "back" | "forward" | "reload"}, {wait: ms | {sleep: ms} | {text} | {selector} | {gone: text}}, ' +
             "{read: true | selector} (the page's text, or one part's, as it is at that point in the run: click and read in turn, " +
             '[{click: next}, {read: "table"}, {click: next}, {read: "table"}], brings back every page of a table in one call), ' +
             '{dialog: "accept" | "dismiss"} (how to answer the next dialog; by default an alert is closed and a confirm dismissed). ' +
@@ -381,7 +381,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             "Each step already waits for what it set off: a page it opened, the network going quiet. So do not add wait steps " +
             "after clicks or keys; each one is time the owner watches. Wait only for something you know is slow: for what you " +
             "expect, {wait: {text}}, or {wait: ms}, which is the most to wait: it ends as soon as the page has changed and gone still, " +
-            "and says which. Put a whole sequence you can foresee in one call: every field of a " +
+            "and says which, so read what it says before taking the job for done ({wait: {sleep: ms}} is a plain pause that nothing ends early). Put a whole sequence you can foresee in one call: every field of a " +
             "form and then its submit, or answer, then submit, then next. The run stops at a step that fails and says so, so " +
             "nothing is gained by looking in between. A click the page covers (a bar at its edge, a banner) is tried with the target in the middle of " +
             "the view and on other parts of it; only one covered everywhere is refused, naming what is in the way. Steps that only " +

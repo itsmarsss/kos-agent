@@ -253,15 +253,15 @@ function webSteps(page: Page, reads: string[], held?: (index: number) => Promise
         reads.push(kept);
         return `read ${step.read.scope ?? "the page"} (Read ${reads.length} below)`;
       }
-      // Every wait in a call draws on its one budget, and gives back what it did not use: one of some milliseconds ends as soon as the page has changed and gone still.
+      // Every wait in a call draws on its one budget, and gives back what it did not use: one of some milliseconds ends as soon as the page has changed and gone still, a sleep when its time has gone.
       if ("wait" in step) {
-        const asked = typeof step.wait === "number" ? step.wait : undefined;
+        const asked = typeof step.wait === "number" ? step.wait : "sleep" in step.wait ? step.wait.sleep : undefined;
         const ms = waits.take(asked ?? WAIT_FOR_MS);
         const capped = `(one call waits at most ${WAIT_BUDGET_MS / 1000}s in all)`;
         if (asked === undefined && ms === 0) throw new Error(`no time was left to wait ${capped}`);
         const from = Date.now();
         try {
-          const said = await page.step({ wait: typeof step.wait === "number" ? ms : { ...step.wait, ms } }, signal);
+          const said = await page.step({ wait: typeof step.wait === "number" ? ms : "sleep" in step.wait ? { sleep: ms } : { ...step.wait, ms } }, signal);
           return asked !== undefined && ms < asked ? `${said} ${capped}` : said;
         } finally {
           waits.refund(ms - (Date.now() - from));

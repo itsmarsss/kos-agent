@@ -67,6 +67,8 @@ const PROBE_MS = 3_000;
 const CHANGED_STILL_MS = { least: 300, most: 1_200 } as const;
 /** How long the page is watched for that in one go, before the tab is asked again. */
 const WATCH_MS = 2_000;
+/** How far past its time a wait goes for the page's last answer about itself. */
+const LAST_WORD_MS = 100;
 /** A wheel turn that reaches either end of any page. */
 const END_WHEEL = 1_000_000;
 /** How long a page at its bottom is given to grow before it is taken to have ended. */
@@ -86,7 +88,8 @@ export function seconds(ms: number): string {
  * was for has come, and the rest of the time is the owner's. A new document
  * is a change. Says which it was: changed and still, still changing at the
  * end, or never changed. Where KOS has no world of its own to watch from,
- * the time is waited out.
+ * the time is waited out. Never longer than `capMs` and a moment
+ * (LAST_WORD_MS): a tab slow to answer is not waited for past that.
  */
 export async function waitForChange(page: PageHands, capMs: number): Promise<string> {
   const began = page.now();
@@ -103,7 +106,10 @@ export async function waitForChange(page: PageHands, capMs: number): Promise<str
     }
     const watch = Math.max(1, Math.min(WATCH_MS, end - page.now()));
     type Watched = Awaited<ReturnType<typeof inpage.changedThenStill>>;
-    const seen: Watched | "blind" | undefined = await page.watch<Watched>(`(${inpage.changedThenStill.toString()})(${String(from)}, ${String(changed)}, ${CHANGED_STILL_MS.least}, ${CHANGED_STILL_MS.most}, ${watch})`, watch + PROBE_MS);
+    const watching: Promise<Watched | "blind" | undefined> = page.watch<Watched>(`(${inpage.changedThenStill.toString()})(${String(from)}, ${String(changed)}, ${CHANGED_STILL_MS.least}, ${CHANGED_STILL_MS.most}, ${watch})`, watch + PROBE_MS);
+    // The wait is over when its time is: a tab slow to answer is given a moment past it for its last word, and no more.
+    watching.catch(() => undefined);
+    const seen: Watched | "blind" | undefined = await Promise.race([watching, page.pause(Math.max(0, end - page.now()) + LAST_WORD_MS).then(() => undefined)]);
     if (seen === "blind") {
       await page.pause(Math.max(0, end - page.now()));
       return `waited ${capMs}ms`;

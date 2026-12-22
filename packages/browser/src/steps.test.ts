@@ -50,6 +50,11 @@ describe("a run of steps", () => {
     expect(parseStep({ fill: { selector: "#q", text: "" } }, 0)).toEqual({ fill: { target: "#q", text: "" } });
     expect(parseStep({ select: { target: "@e2", value: "Toronto" } }, 0)).toEqual({ select: { target: "@e2", values: ["Toronto"] } });
     expect(parseStep({ wait: { text: "Saved" } }, 0)).toEqual({ wait: { text: "Saved" } });
+    // A plain pause, bounded like any wait, and the same once checked.
+    expect(parseStep({ wait: { sleep: 2_000 } }, 0)).toEqual({ wait: { sleep: 2_000 } });
+    expect(parseStep(parseStep({ wait: { sleep: 2_000 } }, 0), 0)).toEqual({ wait: { sleep: 2_000 } });
+    expect(() => parseStep({ wait: { sleep: 60_000 } }, 0)).toThrow(/sleep: milliseconds/);
+    expect(touchesPage({ actions: [{ wait: { sleep: 500 } }] })).toBe(false);
     expect(parseStep({ wait: 500 }, 0)).toEqual({ wait: 500 });
     expect(parseStep({ dialog: "accept" }, 0)).toEqual({ dialog: { accept: true } });
     expect(parseStep({ dialog: { accept: true, text: "yes" } }, 0)).toEqual({ dialog: { accept: true, text: "yes" } });

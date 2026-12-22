@@ -1796,6 +1796,10 @@ export class Page {
 
   private async wait(what: Extract<Step, { wait: unknown }>["wait"]): Promise<string> {
     if (typeof what === "number") return waitForChange(this.hands(), what);
+    if ("sleep" in what) {
+      await this.pause(what.sleep);
+      return `waited ${what.sleep}ms`;
+    }
     const [kind, value] = "text" in what ? (["text", what.text] as const) : "selector" in what ? (["selector", what.selector] as const) : (["gone", what.gone] as const);
     this.refsOnly(`waiting for ${kind === "selector" ? value : "words"}`);
     const check = `(${inpage.present.toString()})(${JSON.stringify(kind)}, ${JSON.stringify(value)})`;

@@ -26,7 +26,7 @@ export type Step =
   | { check: string }
   | { uncheck: string }
   | { scroll: string }
-  | { wait: number | WaitFor }
+  | { wait: number | WaitFor | { sleep: number } }
   | { read: { scope?: string } }
   | { dialog: { accept: boolean; text?: string } };
 
@@ -162,11 +162,17 @@ export function parseStep(raw: unknown, at: number): Step {
         if (!Number.isFinite(value) || value < 0 || value > WAIT_MAX_MS) throw new Error(`${where}: wait wants milliseconds, up to ${WAIT_MAX_MS}`);
         return { wait: value };
       }
+      // A plain pause, for when the time itself is the point: nothing the page does ends it.
+      const sleep = record?.["sleep"];
+      if (sleep !== undefined) {
+        if (typeof sleep !== "number" || !Number.isFinite(sleep) || sleep < 0 || sleep > WAIT_MAX_MS) throw new Error(`${where}: wait wants {sleep: milliseconds}, up to ${WAIT_MAX_MS}`);
+        return { wait: { sleep } };
+      }
       for (const kind of ["text", "selector", "gone"] as const) {
         const v = record?.[kind];
         if (typeof v === "string" && v.trim()) return { wait: { [kind]: v.trim() } as { text: string } };
       }
-      throw new Error(`${where}: wait wants milliseconds, {text}, {selector} or {gone}`);
+      throw new Error(`${where}: wait wants milliseconds, {sleep: milliseconds}, {text}, {selector} or {gone}`);
     }
     case "read": {
       // A step is checked when the call is and again as the run takes it: one already checked reads the same.

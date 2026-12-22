@@ -169,12 +169,17 @@ function openAsks(raw: unknown, scope: GrantScope, off: Set<string>): string | f
 /** Browser tools whose steps the page sees: what counts against a grant's cap. */
 export const GRANT_COUNTED = new Set(["browser.visit", "browser.act", "browser.new_tab"]);
 
+/** Whether a wait is for time alone, a number of milliseconds or a sleep: it names nothing on the page. */
+function timeWait(wait: unknown): boolean {
+  return typeof wait === "number" || (typeof wait === "object" && wait !== null && Object.keys(wait).length === 1 && typeof (wait as { sleep?: unknown }).sleep === "number");
+}
+
 /** Whether a browser call chooses something the page sees: anything but a look, a tab list, or an act of time waits alone. */
 export function grantChooses(tool: string, input: Record<string, unknown>): boolean {
   if (!GRANT_COUNTED.has(tool)) return false;
   if (tool !== "browser.act") return true;
   const list = Array.isArray(input["actions"]) ? input["actions"] : Array.isArray(input["steps"]) ? input["steps"] : [];
-  return list.some((step) => !(step && typeof step === "object" && typeof (step as { wait?: unknown }).wait === "number"));
+  return list.some((step) => !(step && typeof step === "object" && timeWait((step as { wait?: unknown }).wait)));
 }
 
 /** How many steps a browser call counts against a grant's cap: each step of an act, each address of a visit, one for anything else. */
@@ -210,7 +215,7 @@ function stepUnder(step: Record<string, unknown>, previous: string | undefined, 
   if (kind === "scroll") return value === "up" || value === "down" || value === "top" || value === "bottom" || refOf(value) ? { step } : { why: "scrolls to a selector; under the grant a step aims at a ref from the last look" };
   if (kind === "hover") return refOf(value) ? { step } : { why: "hovers a selector; under the grant a step aims at a ref from the last look" };
   if (kind === "wait") {
-    if (typeof value === "number") return { step };
+    if (timeWait(value)) return { step };
     const text = value && typeof value === "object" && typeof (value as { text?: unknown }).text === "string" ? (value as { text: string }).text : undefined;
     const search = text !== undefined ? approvedSearch(text, scope.searches) : undefined;
     return search ? { step: { wait: { text: search } } } : { why: "waits for words or a selector; under the grant only a time, or one of the searches you approved" };
