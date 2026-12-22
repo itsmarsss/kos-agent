@@ -4371,8 +4371,8 @@ body.is-arranging { user-select: none; }
   /* A hairline between one panel and the next, never over the first, whichever that is (Today's strip, or the grid's first when the calendar is off). */
   .home-cell + .home-cell > .panel,
   .panel ~ .home-grid > .home-cell:first-child > .panel { border-top: 1px solid var(--line); }
-  /* The head a small caps line, its All's finger box (touch.css) in the head's own padding, which the panel's takes back: the line keeps its size, the first row its usual gap. */
-  .panel .panel-head { padding-block: 11px; margin: -11px 0 -1px; }
+  /* The head a small caps line, its All's finger box (touch.css, 12 px past the line each way) wholly in the head's own padding, which the panel's takes back above: clear of the first row under it. */
+  .panel .panel-head { padding-block: 12px; margin: -12px 0 0; }
   .panel-foot { padding-inline: 0; }
   /* With no border to turn red, a failing panel says so in its head. */
   .panel--bad .panel-head .group-title { color: var(--danger); }
