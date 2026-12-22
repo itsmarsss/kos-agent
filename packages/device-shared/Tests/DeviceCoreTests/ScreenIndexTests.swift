@@ -36,10 +36,38 @@ final class FakeTree: TreeAccess {
     return values[element]
   }
   func canPress(_ element: Int) -> Bool { pressable.contains(element) }
-  func press(_ element: Int) -> Bool { act("press", element) }
-  func focus(_ element: Int) -> Bool { act("focus", element) }
+  /// Elements of another app than the one asked about.
+  var foreign: Set<Int> = []
+  /// What lies over the rest, hit first whatever else is under the point.
+  var over: [Int] = []
+  /// The app says yes to a focus it does not move.
+  var ignoresFocus = false
+  /// What the app does not answer in time.
+  var unanswered: Set<String> = []
+
+  /// The deepest element drawn at the point, as a hit-test answers.
+  func element(at point: Point) -> Int? {
+    if let top = over.first(where: { facts[$0]?.frame?.contains(point) == true }) { return top }
+    func deepest(_ id: Int) -> Int? {
+      for child in (kids[id] ?? []).reversed() { if let found = deepest(child) { return found } }
+      return id != 0 && facts[id]?.frame?.contains(point) == true ? id : nil
+    }
+    return deepest(0)
+  }
+  func pid(of element: Int) -> Int32? { foreign.contains(element) ? 99 : 7 }
+  func press(_ element: Int) -> ActOutcome { outcome("press", element) }
+  func focus(_ element: Int) -> Bool {
+    guard act("focus", element) else { return false }
+    if !ignoresFocus { named[0, default: [:]]["AXFocusedUIElement"] = element }
+    return true
+  }
   func setValue(_ text: String, of element: Int) -> Bool { act("set", element, text) }
-  func show(_ element: Int) -> Bool { act("show", element) }
+  func show(_ element: Int) -> ActOutcome { outcome("show", element) }
+
+  private func outcome(_ what: String, _ element: Int) -> ActOutcome {
+    if unanswered.contains(what) { return .unanswered }
+    return act(what, element) ? .taken : .refused
+  }
 
   private func act(_ what: String, _ element: Int, _ text: String = "") -> Bool {
     guard !refuses.contains(what) else { return false }
@@ -52,6 +80,7 @@ final class FakeTree: TreeAccess {
   func add(_ id: Int, under parent: Int, _ facts: ElementFacts, value: String? = nil) -> Int {
     self.facts[id] = facts
     kids[parent, default: []].append(id)
+    named[id, default: [:]]["AXParent"] = parent
     if let value { values[id] = value }
     return id
   }
@@ -418,6 +447,196 @@ struct ScreenIndexTests {
     _ = indexer.look(scene())
     tree.facts[13]?.frame = at(120, 3000)
     #expect(try indexer.target("e4", expect: nil, in: scene()).centre == nil)
+  }
+
+  @Test("a ref is stale once its app is no longer the one the scene was checked for")
+  func securityOfForeignRefs() throws {
+    let tree = compose()
+    let indexer = ScreenIndexer(tree)
+    _ = indexer.look(scene())
+    tree.foreign = [13]
+    do {
+      _ = try indexer.target("e4", expect: nil, in: scene())
+      Issue.record("acted on another app's element")
+    } catch {
+      #expect((error as? DeviceError)?.code == .stale)
+    }
+  }
+
+  @Test("a refusal names an element by its ref, never by the screen's words for it")
+  func securityOfRefusals() throws {
+    let tree = compose()
+    let indexer = ScreenIndexer(tree)
+    _ = indexer.look(scene())
+    let send = try indexer.target("e4", expect: nil, in: scene())
+    #expect(send.said == "@e4")
+    do {
+      _ = try send.taking("Hi")
+      Issue.record("typed into a button")
+    } catch {
+      #expect((error as? DeviceError)?.message.contains("Send") == false)
+    }
+  }
+
+  @Test("knows when a click at a target's middle would land on something over it")
+  func covered() throws {
+    let tree = compose()
+    let indexer = ScreenIndexer(tree)
+    _ = indexer.look(scene())
+    let send = try indexer.target("e4", expect: nil, in: scene())
+    #expect(indexer.uncovered(send))
+    tree.add(80, under: 1, ElementFacts(role: "AXSheet", frame: at(100, 500, 400, 100)))
+    tree.over = [80]
+    #expect(!indexer.uncovered(send))
+    // Something inside the target is the target still.
+    tree.over = []
+    tree.kids[1]?.removeAll { $0 == 80 }
+    tree.add(81, under: 13, ElementFacts(role: "AXStaticText", frame: at(130, 545, 40, 14)), value: "Send")
+    #expect(indexer.uncovered(send))
+  }
+
+  // MARK: What a key or a point acts on
+
+  @Test("says what has the keyboard and what Return presses, a sheet's default before the window's")
+  func standing() {
+    let tree = compose()
+    tree.named[0]?["AXFocusedUIElement"] = 11
+    let indexer = ScreenIndexer(tree)
+    let index = indexer.look(scene())
+    #expect(index.focused == ExpectedElement(role: "textbox", name: "Message"))
+    #expect(index.default == ExpectedElement(role: "button", name: "Send"))
+    #expect(indexer.standing(in: scene()) == ExpectedKeys(focused: index.focused, default: index.default))
+    tree.add(40, under: 1, ElementFacts(role: "AXSheet", frame: at(300, 200, 400, 200)))
+    tree.add(42, under: 40, ElementFacts(role: "AXButton", title: "Delete", frame: at(320, 340)))
+    tree.named[40]?["AXDefaultButton"] = 42
+    #expect(indexer.standing(in: scene()).default == ExpectedElement(role: "button", name: "Delete"))
+    // Focus inside a control is that control's; in nothing the index lists, no one's.
+    tree.add(43, under: 13, ElementFacts(role: "AXStaticText", frame: at(130, 545, 40, 14)), value: "Send")
+    tree.named[0]?["AXFocusedUIElement"] = 43
+    #expect(indexer.standing(in: scene()).focused == ExpectedElement(role: "button", name: "Send"))
+    tree.named[0]?["AXFocusedUIElement"] = 1
+    #expect(indexer.standing(in: scene()).focused == nil)
+  }
+
+  @Test("a key KOS judged is refused once the keyboard or the default button is not what it judged")
+  func staleKeys() throws {
+    let tree = compose()
+    tree.named[0]?["AXFocusedUIElement"] = 11
+    let indexer = ScreenIndexer(tree)
+    let judged = indexer.standing(in: scene())
+    try indexer.check(keys: judged, in: scene())
+    try indexer.check(keys: nil, in: scene())
+    // A sheet came up meanwhile: Return would now press its Delete.
+    tree.add(40, under: 1, ElementFacts(role: "AXSheet", frame: at(300, 200, 400, 200)))
+    tree.add(42, under: 40, ElementFacts(role: "AXButton", title: "Delete", frame: at(320, 340)))
+    tree.named[40]?["AXDefaultButton"] = 42
+    #expect(throws: DeviceError.self) { try indexer.check(keys: judged, in: scene()) }
+    // Judged with nothing in focus and no default: stale once there is either.
+    #expect(throws: DeviceError.self) { try indexer.check(keys: ExpectedKeys(focused: nil, default: nil), in: scene()) }
+    // Focus moved from a field to a file's row: Command-Delete would now trash it.
+    tree.kids[1]?.removeAll { $0 == 40 }
+    tree.add(90, under: 1, ElementFacts(role: "AXRow", title: "report.pdf", frame: at(120, 640, 300, 20)))
+    tree.named[0]?["AXFocusedUIElement"] = 90
+    #expect(throws: DeviceError.self) { try indexer.check(keys: judged, in: scene()) }
+  }
+
+  @Test("says what is at a point as the index would name it, named or not")
+  func atPoint() {
+    let tree = compose()
+    tree.add(90, under: 1, ElementFacts(role: "AXRow", title: "report.pdf", frame: at(120, 640, 300, 20)))
+    tree.add(91, under: 90, ElementFacts(role: "AXButton", frame: at(400, 640, 20, 20)))
+    tree.add(92, under: 1, ElementFacts(role: "AXTextField", subrole: "AXSecureTextField", label: "Password", frame: at(520, 640, 100, 20)), value: "hunter2")
+    tree.add(93, under: 1, ElementFacts(role: "AXGroup", frame: at(700, 300, 100, 100)))
+    let indexer = ScreenIndexer(tree)
+    #expect(indexer.at(Point(x: 160, y: 552), in: scene()) == ExpectedElement(role: "button", name: "Send"))
+    #expect(indexer.at(Point(x: 200, y: 650), in: scene()) == ExpectedElement(role: "row", name: "report.pdf"))
+    // An unnamed button inside a row is itself, not the row: a click there presses it.
+    #expect(indexer.at(Point(x: 410, y: 650), in: scene()) == ExpectedElement(role: "button", name: nil))
+    #expect(indexer.at(Point(x: 550, y: 650), in: scene()) == ExpectedElement(role: "textbox", name: "Password"))
+    #expect(indexer.at(Point(x: 750, y: 350), in: scene()) == nil)
+    #expect(indexer.at(Point(x: 5, y: 5), in: scene()) == nil)
+    #expect(!tree.valuesAsked.contains(92))
+    // Another app's window over the point is not this app's control.
+    tree.foreign = [13]
+    #expect(indexer.at(Point(x: 160, y: 552), in: scene()) == nil)
+  }
+
+  @Test("a click at a point KOS judged is refused once something else is there")
+  func stalePoint() throws {
+    let tree = compose()
+    let indexer = ScreenIndexer(tree)
+    let send = Point(x: 160, y: 552)
+    try indexer.check(point: send, expect: ExpectedElement(role: "button", name: "Send"), in: scene())
+    try indexer.check(point: send, expect: nil, in: scene())
+    try indexer.check(point: Point(x: 5, y: 5), expect: .nothingListed, in: scene())
+    #expect(throws: DeviceError.self) { try indexer.check(point: send, expect: .nothingListed, in: scene()) }
+    #expect(throws: DeviceError.self) { try indexer.check(point: send, expect: ExpectedElement(role: "button", name: "Compose"), in: scene()) }
+    // A Send button that appeared where nothing was judged to be.
+    tree.add(95, under: 1, ElementFacts(role: "AXButton", title: "Send", frame: at(700, 500)))
+    #expect(throws: DeviceError.self) { try indexer.check(point: Point(x: 720, y: 510), expect: .nothingListed, in: scene()) }
+    #expect(try JSONDecoder().decode(ExpectedElement.self, from: Data(#"{"role":"none"}"#.utf8)) == .nothingListed)
+    #expect(try JSONDecoder().decode(ExpectedElement.self, from: Data(#"{"role":"button","name":""}"#.utf8)) == ExpectedElement(role: "button", name: nil))
+  }
+
+  // MARK: Hands
+
+  @Test("a press the app does not answer is not confirmed, and never one for the pointer to do again")
+  func pressOutcomes() throws {
+    let tree = compose()
+    tree.pressable = [13]
+    let indexer = ScreenIndexer(tree)
+    _ = indexer.look(scene())
+    let hands = ElementHands(tree)
+    let send = try indexer.target("e4", expect: nil, in: scene())
+    #expect(hands.press(send) == .done)
+    tree.unanswered = ["press"]
+    #expect(hands.press(send) == .unconfirmed)
+    tree.unanswered = []
+    tree.refuses = ["press"]
+    #expect(hands.press(send) == .byHand)
+    // A field has no press of its own: the pointer clicks it.
+    #expect(hands.press(try indexer.target("e1", expect: nil, in: scene())) == .byHand)
+    tree.refuses = []
+    tree.unanswered = ["show"]
+    #expect(hands.show(send) == .unconfirmed)
+  }
+
+  @Test("a pick the app does not take fails, and one it does not answer is not confirmed")
+  func pickOutcomes() throws {
+    let tree = compose()
+    let hands = ElementHands(tree)
+    #expect(try hands.pick(13) == .done)
+    tree.unanswered = ["press"]
+    #expect(try hands.pick(13) == .unconfirmed)
+    tree.unanswered = []
+    tree.refuses = ["press"]
+    #expect(throws: DeviceError.self) { try hands.pick(13) }
+  }
+
+  @Test("nothing is typed unless the field asked to take the keyboard has it")
+  func focusConfirmed() throws {
+    let tree = compose()
+    tree.named[0]?["AXFocusedUIElement"] = 11
+    let indexer = ScreenIndexer(tree)
+    _ = indexer.look(scene())
+    let hands = ElementHands(tree)
+    let to = try indexer.target("e1", expect: nil, in: scene())
+    #expect(hands.focus(to, pid: 7))
+    try hands.requireFocus(to, pid: 7)
+    // An app that says yes and moves nothing: typing would replace what the other field holds.
+    tree.named[0]?["AXFocusedUIElement"] = 11
+    tree.ignoresFocus = true
+    #expect(!hands.focus(to, pid: 7))
+    do {
+      try hands.requireFocus(to, pid: 7)
+      Issue.record("typed without the keyboard")
+    } catch {
+      #expect((error as? DeviceError)?.code == .stale)
+    }
+    // The keyboard in the field's own text is the field's.
+    tree.add(96, under: 10, ElementFacts(role: "AXStaticText", frame: at(120, 140, 50)), value: "ada")
+    tree.named[0]?["AXFocusedUIElement"] = 96
+    #expect(hands.holdsFocus(to, pid: 7))
   }
 
   // MARK: Roles

@@ -19,6 +19,8 @@ public enum CallMethod: String, CaseIterable, Sendable {
   case keysSecret = "keys.secret"
   /// Something done to the element a ref names, from the last look's index (docs/computer.md, The element index).
   case elementAct = "element.act"
+  /// What the index would list at a point: asked before a click there is judged.
+  case elementAt = "element.at"
   /// The clipboard read once, outside any session: a preview for the owner's card, then the text they said yes to.
   case clipboardRead = "clipboard.read"
   /// This Mac's vault key's point, made the first time: only for the KOS on this Mac (docs/secrets.md, Device slots).
@@ -92,7 +94,8 @@ public struct MoveParams: Decodable, Sendable {
   public let y: Double
 }
 
-/// A click at a point, or at the element a ref names (`expect`: what KOS judged it to be).
+/// A click at a point, or at the element a ref names. `expect` is what KOS judged it to be: for a ref the element,
+/// for a point what the index would list there (role `none` for nothing).
 public struct ClickParams: Decodable, Sendable {
   public let session: String
   public let x: Double?
@@ -124,12 +127,16 @@ public struct ScrollParams: Decodable, Sendable {
 public struct TypeParams: Decodable, Sendable {
   public let session: String
   public let text: String
+  /// What KOS judged the keys to act on; typed only while that still holds.
+  public let expect: ExpectedKeys?
 }
 
 public struct PressParams: Decodable, Sendable {
   public let session: String
   public let keys: String
   public let `repeat`: Int?
+  /// What KOS judged the keys to act on; pressed only while that still holds.
+  public let expect: ExpectedKeys?
 }
 
 // MARK: Results

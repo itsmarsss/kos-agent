@@ -38,11 +38,30 @@ public struct ScreenIndex: Encodable, Equatable, Sendable {
   public let thin: Bool?
   /// The app in front is hidden from KOS: nothing of it is listed.
   public let hidden: Bool?
+  /// What has the keyboard, and the button Return presses, as a key is checked against them (`keys.press` `expect`):
+  /// said apart from the list, since either may be something the list left out.
+  public let focused: ExpectedElement?
+  public let `default`: ExpectedElement?
+
+  public init(
+    elements: [IndexedElement], total: Int, window: String? = nil, menus: [String]? = nil, cut: Bool? = nil, thin: Bool? = nil, hidden: Bool? = nil,
+    focused: ExpectedElement? = nil, default standing: ExpectedElement? = nil
+  ) {
+    self.elements = elements
+    self.total = total
+    self.window = window
+    self.menus = menus
+    self.cut = cut
+    self.thin = thin
+    self.hidden = hidden
+    self.focused = focused
+    self.default = standing
+  }
 
   /// Nothing listed, and the picture to go with it: KOS for Mac itself in front, or an app that could not be read.
-  public static let nothing = ScreenIndex(elements: [], total: 0, window: nil, menus: nil, cut: nil, thin: true, hidden: nil)
+  public static let nothing = ScreenIndex(elements: [], total: 0, thin: true)
   /// An app on the hidden list in front: blanked from the index as from the picture.
-  public static let hiddenApp = ScreenIndex(elements: [], total: 0, window: nil, menus: nil, cut: nil, thin: true, hidden: true)
+  public static let hiddenApp = ScreenIndex(elements: [], total: 0, thin: true, hidden: true)
 }
 
 /// How much of a window one index holds. A look is read by a model at every step, so it is kept to what a step needs.
@@ -117,14 +136,35 @@ public enum SecureField {
   public static let subrole = "AXSecureTextField"
 }
 
-/// What KOS judged a ref to name when it asked: the device acts only while the element still is that.
-public struct ExpectedElement: Decodable, Equatable, Sendable {
+/// What KOS judged a ref or a point to name when it asked: the device acts only while what is there still is that.
+/// Also how the device says what is at a point or has the keyboard. A name that is empty is none.
+public struct ExpectedElement: Codable, Equatable, Sendable {
   public let role: String
   public let name: String?
 
   public init(role: String, name: String?) {
     self.role = role
-    self.name = name
+    self.name = name?.isEmpty == false ? name : nil
+  }
+
+  public init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(role: try values.decode(String.self, forKey: .role), name: try values.decodeIfPresent(String.self, forKey: .name))
+  }
+
+  /// For a point: KOS judged that nothing the index lists is there.
+  public static let nothingListed = ExpectedElement(role: "none", name: nil)
+}
+
+/// What KOS judged a key to act on when it asked: what had the keyboard, and the button Return presses. The device
+/// presses the key only while both still are that; a member left out means there was none.
+public struct ExpectedKeys: Decodable, Equatable, Sendable {
+  public let focused: ExpectedElement?
+  public let `default`: ExpectedElement?
+
+  public init(focused: ExpectedElement?, default standing: ExpectedElement?) {
+    self.focused = focused
+    self.default = standing
   }
 }
 
@@ -142,6 +182,34 @@ public enum ElementDo: String, Decodable, Sendable {
   case show
   /// A menu item picked by `item`, a path of names: from the app's menu bar, or from the menu this element opens.
   case pick
+}
+
+/// `element.at`: what the index would list at a point, asked before a click there is judged.
+public struct ElementAtParams: Decodable, Sendable {
+  public let session: String
+  public let x: Double
+  public let y: Double
+}
+
+public struct ElementAtResult: Encodable, Equatable, Sendable {
+  /// The control at the point, named or not; none when nothing the index lists is there.
+  public let element: ExpectedElement?
+
+  public init(element: ExpectedElement?) {
+    self.element = element
+  }
+}
+
+/// `element.act`'s answer.
+public struct ElementActResult: Encodable, Sendable {
+  public let cursor: Point
+  /// True when the app was asked and had not answered: it may have acted, or may yet. KOS looks before repeating.
+  public let unconfirmed: Bool?
+
+  public init(cursor: Point, unconfirmed: Bool) {
+    self.cursor = cursor
+    self.unconfirmed = unconfirmed ? true : nil
+  }
 }
 
 public struct ElementActParams: Decodable, Sendable {

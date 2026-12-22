@@ -25,6 +25,7 @@ public struct IndexScene<Element> {
 
 /// The element a ref names, as it is now: checked to be what KOS judged it to be before anything is done to it.
 public struct IndexTarget<Element> {
+  public let ref: String
   public let element: Element
   public let role: IndexRole
   public let name: String
@@ -36,10 +37,9 @@ public struct IndexTarget<Element> {
 
   /// Where a click on it lands.
   public var centre: Point? { frame.map { Point(x: $0.x + $0.width / 2, y: $0.y + $0.height / 2) } }
-  /// How a refusal names it.
-  public var said: String {
-    name.isEmpty ? "That \(role.rawValue)" : "The \(role.rawValue) “\(name)”"
-  }
+  /// How a refusal names it: by its ref alone. Its name is the screen's words, which KOS reads only inside the
+  /// index's fence, never in a refusal.
+  public var said: String { "@\(ref)" }
 
   /// The text an action sets in it or types into it: only into a field, never a secure one (keys.secret is the only
   /// way into those), and no longer than keys.type takes.
@@ -146,6 +146,7 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
     let controls = draft.items.compactMap(\.element)
     let assigned = lock.withLock { refs.assign(controls) }
     guard window != nil || !draft.items.isEmpty else { return .nothing }
+    let standing = standing(in: scene)
     var ref = assigned.makeIterator()
     let elements = draft.items.map { item in
       IndexedElement(
@@ -156,7 +157,7 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
     let thin = draft.controls < budget.thinControls || (area > 0 && draft.opaque >= budget.opaqueShare * area)
     return ScreenIndex(
       elements: elements, total: draft.total, window: title.flatMap { $0.isEmpty ? nil : $0 }, menus: menus.titles.isEmpty ? nil : menus.titles,
-      cut: draft.cut ? true : nil, thin: thin ? true : nil, hidden: nil)
+      cut: draft.cut ? true : nil, thin: thin ? true : nil, focused: standing.focused, default: standing.default)
   }
 
   /// Where an element sits, as the index says it.
@@ -402,22 +403,118 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
     MenuPath.menus(under: app, access).map { ("menu", $0) }
   }
 
+  // MARK: What an element is, by itself
+
+  /// How far up from an element the control it belongs to is looked for.
+  static var climb: Int { 12 }
+
+  /// A control as the index names it, wherever it was found.
+  private struct Described {
+    let element: Access.Element
+    let role: IndexRole
+    let name: String
+    let secure: Bool
+    let facts: ElementFacts
+
+    var expected: ExpectedElement { ExpectedElement(role: role.rawValue, name: name) }
+  }
+
+  /// The control an element is, by the walk's own rules: a role the index lists, a password field, or a group that
+  /// takes a press. Named or not; nil for words, containers and decorations.
+  private func described(_ element: Access.Element, _ facts: ElementFacts, _ withheld: [Access.Element]) -> Described? {
+    if isSecure(element, facts, withheld) { return Described(element: element, role: .textbox, name: ownName(facts, .textbox), secure: true, facts: facts) }
+    if let role = IndexRole.of(role: facts.role, subrole: facts.subrole) {
+      return role.isWords ? nil : Described(element: element, role: role, name: named(element, facts, role).name, secure: false, facts: facts)
+    }
+    guard Self.pressedIfNamed.contains(facts.role), access.canPress(element) else { return nil }
+    return Described(element: element, role: .button, name: ownName(facts, .button), secure: false, facts: facts)
+  }
+
+  /// The control an element is or sits in: itself, else the nearest above it, short of its window.
+  private func control(around element: Access.Element?, _ withheld: [Access.Element]) -> Described? {
+    var at = element
+    for _ in 0..<Self.climb {
+      guard let e = at, let facts = access.facts(of: e), facts.role != "AXWindow", facts.role != "AXApplication" else { return nil }
+      if let found = described(e, facts, withheld) { return found }
+      at = access.element("AXParent", of: e)
+    }
+    return nil
+  }
+
+  // MARK: What a key or a click at a point would act on
+
+  /// What has the keyboard in the app, and the button Return presses: the front sheet's default, else the window's.
+  /// A look says them, and a key KOS judged by them is pressed only while they are still so.
+  public func standing(in scene: IndexScene<Access.Element>) -> ExpectedKeys {
+    let app = access.application(scene.pid)
+    let focused = control(around: access.element("AXFocusedUIElement", of: app), scene.withheld)
+    var standing: Access.Element?
+    if let window = window(of: app, at: scene.window) {
+      let sheets = access.children(of: window).filter { access.facts(of: $0).map { Self.dialogRoles.contains($0.role) } ?? false }
+      standing = sheets.lazy.compactMap { self.access.element("AXDefaultButton", of: $0) }.first ?? access.element("AXDefaultButton", of: window)
+    }
+    let pressed = standing.flatMap { element in access.facts(of: element).flatMap { described(element, $0, scene.withheld) } }
+    return ExpectedKeys(focused: focused?.expected, default: pressed?.expected)
+  }
+
+  /// Refused as stale unless what has the keyboard and what Return presses are what KOS judged them to be.
+  public func check(keys expect: ExpectedKeys?, in scene: IndexScene<Access.Element>) throws {
+    guard let expect else { return }
+    if standing(in: scene) != expect {
+      throw DeviceError(.stale, "The keyboard is not where it was when you looked, or Return now presses something else.")
+    }
+  }
+
+  /// The control at a point of the screen (global points), as the index would name it; nil when the point is on
+  /// another app, or on nothing the index lists.
+  public func at(_ point: Point, in scene: IndexScene<Access.Element>) -> ExpectedElement? {
+    guard let hit = access.element(at: point), access.pid(of: hit) == scene.pid else { return nil }
+    return control(around: hit, scene.withheld)?.expected
+  }
+
+  /// Refused as stale unless what is at the point is what KOS judged to be there.
+  public func check(point: Point, expect: ExpectedElement?, in scene: IndexScene<Access.Element>) throws {
+    guard let expect else { return }
+    if (at(point, in: scene) ?? .nothingListed) != expect {
+      throw DeviceError(.stale, "What is at that point is not what it was when you looked.")
+    }
+  }
+
   // MARK: A ref, acted on
 
-  /// The element a ref names, as it is now. Stale when the last look did not list it, when it has gone, or when it
-  /// is no longer what KOS judged it to be (`expect`): what was approved is what is acted on, or nothing is.
+  /// The element a ref names, as it is now. Stale when the last look did not list it, when it has gone, when it is
+  /// not in the app the scene was checked for (the app in front changed), or when it is no longer what KOS judged
+  /// it to be (`expect`): what was approved is what is acted on, or nothing is.
   public func target(_ ref: String, expect: ExpectedElement?, in scene: IndexScene<Access.Element>) throws -> IndexTarget<Access.Element> {
     guard let element = lock.withLock({ refs.element(ref) }), let facts = access.facts(of: element) else {
       throw DeviceError(.stale, "@\(ref) is no longer on the screen.")
     }
-    let secure = isSecure(element, facts, scene.withheld)
-    let role = secure ? .textbox : IndexRole.of(role: facts.role, subrole: facts.subrole) ?? .button
-    let name = secure ? ownName(facts, .textbox) : named(element, facts, role).name
-    if let expect, expect.role != role.rawValue || (expect.name ?? "") != name {
+    guard access.pid(of: element) == scene.pid else {
+      throw DeviceError(.stale, "@\(ref) is in an app that is no longer the one in front.")
+    }
+    let found = described(element, facts, scene.withheld)
+    let role = found?.role ?? .button
+    let name = found?.name ?? ""
+    if let expect, expect != ExpectedElement(role: role.rawValue, name: name) {
       throw DeviceError(.stale, "@\(ref) is not what it was when you looked.")
     }
     let clip = scene.window.flatMap { $0.intersection(scene.space.display) } ?? scene.space.display
-    return IndexTarget(element: element, role: role, name: name, secure: secure, enabled: facts.enabled, frame: facts.frame.flatMap { visible($0, in: clip) })
+    return IndexTarget(
+      ref: ref, element: element, role: role, name: name, secure: found?.secure ?? false, enabled: facts.enabled,
+      frame: facts.frame.flatMap { visible($0, in: clip) })
+  }
+
+  /// Whether a click at the target's middle would land on it: what is there is the element or something inside it,
+  /// not a sheet or another window over it.
+  public func uncovered(_ target: IndexTarget<Access.Element>) -> Bool {
+    guard let centre = target.centre else { return false }
+    var at = access.element(at: centre)
+    for _ in 0..<Self.climb {
+      guard let e = at else { return false }
+      if e == target.element { return true }
+      at = access.element("AXParent", of: e)
+    }
+    return false
   }
 }
 

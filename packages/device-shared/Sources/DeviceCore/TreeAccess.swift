@@ -35,6 +35,17 @@ public struct ElementFacts: Equatable, Sendable {
   }
 }
 
+/// How an app took an action asked of it through Accessibility.
+public enum ActOutcome: Equatable, Sendable {
+  /// The app said it did it.
+  case taken
+  /// The app did not answer in time. It may have done it (a press that opens a sheet is not answered until the
+  /// sheet closes) or be hung and do it later: never done again by other means, and said as not confirmed.
+  case unanswered
+  /// The app does not take the action on this element.
+  case refused
+}
+
 /// What the element index reads a window through and acts on it by: Accessibility, behind a seam so the rules
 /// (what is listed, what is never read, when a ref is stale) are tested against a tree made up for the test.
 ///
@@ -56,10 +67,14 @@ public protocol TreeAccess: AnyObject {
   func value(of element: Element) -> String?
   /// Whether the element takes a press as an action of its own.
   func canPress(_ element: Element) -> Bool
+  /// What is under a point of the screen (global points), whichever app's it is.
+  func element(at point: Point) -> Element?
+  /// The app an element belongs to.
+  func pid(of element: Element) -> Int32?
+  func press(_ element: Element) -> ActOutcome
   /// Each true when the app took it.
-  func press(_ element: Element) -> Bool
   func focus(_ element: Element) -> Bool
   func setValue(_ text: String, of element: Element) -> Bool
   /// The element scrolled into view by the app.
-  func show(_ element: Element) -> Bool
+  func show(_ element: Element) -> ActOutcome
 }

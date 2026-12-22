@@ -1,0 +1,78 @@
+import Foundation
+
+/// What is done to an element through Accessibility, and what its answer means: the rules, apart from the pointer
+/// and the keys that take over where an app does not answer to Accessibility.
+public struct ElementHands<Access: TreeAccess> {
+  private let access: Access
+
+  /// How far up from what has the keyboard the element asked to take it is looked for.
+  static var within: Int { 8 }
+
+  public init(_ access: Access) {
+    self.access = access
+  }
+
+  /// How a press, a scroll into view or a pick ended.
+  public enum Done: Equatable, Sendable {
+    case done
+    /// Asked, and the app had not answered: it may have acted or may yet, so it is never done again another way.
+    case unconfirmed
+    /// The app does not take it by Accessibility: the pointer or the keys do it, where they can.
+    case byHand
+  }
+
+  /// The element's own press, where it has one.
+  public func press(_ target: IndexTarget<Access.Element>) -> Done {
+    guard access.canPress(target.element) else { return .byHand }
+    return Self.done(access.press(target.element))
+  }
+
+  public func show(_ target: IndexTarget<Access.Element>) -> Done {
+    Self.done(access.show(target.element))
+  }
+
+  /// A menu item picked by its own press. One the app does not take is a failure, not a click: a menu that is not
+  /// open has nowhere to click.
+  public func pick(_ item: Access.Element) throws -> Done {
+    let done = Self.done(access.press(item))
+    if done == .byHand { throw DeviceError(.badRequest, "The app did not take the pick.") }
+    return done
+  }
+
+  private static func done(_ outcome: ActOutcome) -> Done {
+    switch outcome {
+    case .taken: return .done
+    case .unanswered: return .unconfirmed
+    case .refused: return .byHand
+    }
+  }
+
+  /// The keyboard asked into the element; true only when the app says it took it and the element then has it.
+  public func focus(_ target: IndexTarget<Access.Element>, pid: Int32) -> Bool {
+    access.focus(target.element) && holdsFocus(target, pid: pid)
+  }
+
+  /// Whether the element has the keyboard: it, or something inside it (a field's own text), is what the app says
+  /// has focus. Checked before anything is typed, since an app may say yes to a focus it did not move.
+  public func holdsFocus(_ target: IndexTarget<Access.Element>, pid: Int32) -> Bool {
+    var at = access.element("AXFocusedUIElement", of: access.application(pid))
+    for _ in 0..<Self.within {
+      guard let e = at else { return false }
+      if e == target.element { return true }
+      at = access.element("AXParent", of: e)
+    }
+    return false
+  }
+
+  /// Refused as stale unless the element has the keyboard: what is typed next would land somewhere else.
+  public func requireFocus(_ target: IndexTarget<Access.Element>, pid: Int32) throws {
+    guard holdsFocus(target, pid: pid) else {
+      throw DeviceError(.stale, "\(target.said) did not take the keyboard, so nothing was typed.")
+    }
+  }
+
+  /// A field's value replaced, where the app takes one from outside.
+  public func set(_ text: String, in target: IndexTarget<Access.Element>) -> Bool {
+    access.setValue(text, of: target.element)
+  }
+}
