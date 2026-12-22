@@ -546,7 +546,7 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 /* Bare: a small glyph with no ring, for a dismiss inside a row. */
 .icon-btn--bare { width: 18px; height: 18px; border: 0; background: none; color: var(--muted); }
 .icon-btn--bare:hover:not(:disabled) { color: var(--text); background: none; border-color: transparent; }
-.icon-btn--danger:hover:not(:disabled) { color: var(--danger); background: var(--danger-dim); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+@media (hover: hover) { .icon-btn--danger:hover:not(:disabled) { color: var(--danger); background: var(--danger-dim); border-color: color-mix(in srgb, var(--danger) 45%, transparent); } }
 .icon-btn svg { display: block; }
 
 /* —— a small uppercase head over what it labels —— */
