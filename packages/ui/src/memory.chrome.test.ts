@@ -268,7 +268,9 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     expect(butter.acts).toBe("none");
     expect(butter.time).toBeGreaterThan(0);
     const bar = await rect(".list-filter-bar");
-    expect(Math.round(bar!.height)).toBeLessThanOrEqual(110);
+    // Two lines of controls (the tabs over the chips) and the room round them, at the page's own control height (a coarse pointer's is taller).
+    const control = await value<number>(`(() => { const probe = document.createElement("div"); probe.style.height = "var(--control-h-sm, 30px)"; document.querySelector(".list-filter-bar").append(probe); const h = probe.getBoundingClientRect().height; probe.remove(); return h; })()`);
+    expect(Math.round(bar!.height)).toBeLessThanOrEqual(Math.ceil(2 * control + 50));
     await value(`${rowOf("Butter and milk")}.querySelector("[data-row-main]").click()`);
     await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the page");
     expect(await value<string>(`document.querySelector(".list-pane--page .mem-whole")?.textContent ?? ""`)).toBe("Butter and milk come from Valley Dairy; order by Thursday noon.");
