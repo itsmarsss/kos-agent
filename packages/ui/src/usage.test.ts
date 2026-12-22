@@ -6,16 +6,23 @@ import { describe, expect, it } from "vitest";
 import type { ModelSpend, SpendRead } from "./api.js";
 import { chartOf, changeWords, draftErrors, draftState, headline, jobCostWords, measureOf, nameOf, rankJobs, rankModels, rateModels, ratesFrom, sameRates, shares, slotsOf, unpricedWords, withoutRate } from "./usage.js";
 
-const model = (over: Partial<ModelSpend> & { model: string }): ModelSpend => ({ provider: "openai", inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, calls: 1, ...over });
+const model = (over: Partial<ModelSpend> & { model: string }): ModelSpend => ({ provider: "openai", inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, calls: 1, unpricedCalls: over.cost === undefined ? (over.calls ?? 1) : 0, ...over });
 
-const read = (models: ModelSpend[], extra: Partial<SpendRead> = {}): SpendRead => ({ days: 7, dates: [], models, byModelDay: [], rates: {}, spent: 0, before: { cost: 0, calls: 0, complete: true }, byJob: [], ...extra });
+const read = (models: ModelSpend[], extra: Partial<SpendRead> = {}): SpendRead => ({ days: 7, dates: [], models, byModelDay: [], rates: {}, spent: 0, before: { cost: 0, calls: 0, complete: true }, byJob: [], zoneUnknown: false, ...extra });
 
 describe("the models, in the page's order", () => {
   it("puts the priced first by cost, the rest after by tokens, and draws only the priced", () => {
     const models = [model({ model: "local-8b", inputTokens: 9_000_000 }), model({ model: "small", cost: 2 }), model({ model: "large", cost: 9 })];
     const ranked = rankModels(models, measureOf(models));
     expect(ranked.map((r) => [r.name, r.charted])).toEqual([["large", true], ["small", true], ["local-8b", false]]);
-    expect(unpricedWords(ranked, "cost")).toBe("local-8b has no price, so its 1 call is left out of the total.");
+    expect(unpricedWords(ranked, "cost")).toBe("1 call of local-8b has no price, so it is left out of the total.");
+  });
+
+  it("names exactly the calls left out, a model's priced calls still counted", () => {
+    const models = [model({ model: "main", cost: 4, calls: 9, unpricedCalls: 2 }), model({ model: "local", calls: 5 })];
+    const ranked = rankModels(models, "cost");
+    expect(ranked.map((r) => [r.name, r.charted])).toEqual([["main", true], ["local", false]]);
+    expect(unpricedWords(ranked, "cost")).toBe("7 calls have no price (main 2, local 5), so they are left out of the total.");
   });
 
   it("counts tokens when no model has a price, and draws every model", () => {
@@ -66,9 +73,9 @@ describe("the chart's days", () => {
     const r = read(models, {
       spent: 1.5,
       byModelDay: [
-        { provider: "openai", model: "large", day: "2026-12-15", inputTokens: 1, outputTokens: 1, calls: 1, cost: 0.5 },
-        { provider: "openai", model: "large", day: "2026-12-17", inputTokens: 1, outputTokens: 1, calls: 1, cost: 1 },
-        { provider: "openai", model: "local", day: "2026-12-17", inputTokens: 5, outputTokens: 0, calls: 1 },
+        { provider: "openai", model: "large", day: "2026-12-15", inputTokens: 1, outputTokens: 1, calls: 1, unpricedCalls: 0, cost: 0.5 },
+        { provider: "openai", model: "large", day: "2026-12-17", inputTokens: 1, outputTokens: 1, calls: 1, unpricedCalls: 0, cost: 1 },
+        { provider: "openai", model: "local", day: "2026-12-17", inputTokens: 5, outputTokens: 0, calls: 1, unpricedCalls: 1 },
       ],
     });
     const chart = chartOf({ ...r, dates: ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"] }, rankModels(models, "cost"), "cost", 3);
@@ -89,14 +96,14 @@ describe("words", () => {
   });
 
   it("keeps apart the jobs that ran without a model call", () => {
-    const job = { blob: false, runs: 2, inputTokens: 1, outputTokens: 1 };
+    const job = { blob: false, runs: 2, inputTokens: 1, outputTokens: 1, unpricedCalls: 0 };
     const { spent, idle } = rankJobs([{ ...job, id: 1, name: "a", calls: 0 }, { ...job, id: 2, name: "b", calls: 3, cost: 1 }]);
     expect(spent.map((j) => j.id)).toEqual([2]);
     expect(idle.map((j) => j.id)).toEqual([1]);
   });
 
   it("says a job's cost: its money, nothing for a job with no model call, else price unknown", () => {
-    const job = { id: 1, name: "x", blob: false, runs: 2, calls: 3, inputTokens: 1, outputTokens: 1 };
+    const job = { id: 1, name: "x", blob: false, runs: 2, calls: 3, inputTokens: 1, outputTokens: 1, unpricedCalls: 3 };
     expect(jobCostWords({ ...job, cost: 1.2 })).toBe("$1.20");
     expect(jobCostWords(job)).toBe("price unknown");
   });

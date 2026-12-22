@@ -28,15 +28,15 @@ import { ToastHost } from "@kos/kit";
 import { UsagePage } from "./UsagePage.js";
 const iso = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const day = (back) => { const d = new Date(); d.setDate(d.getDate() - back); return iso(d); };
-const model = (provider, model, calls, cost, reported = 0) => ({ provider, model, inputTokens: calls * 6000, outputTokens: calls * 600, cacheReadTokens: calls * 1000, cacheCreationTokens: 0, reportedCostUSD: reported, calls, ...(cost === undefined ? {} : { cost }) });
+const model = (provider, model, calls, cost, reported = 0) => ({ provider, model, inputTokens: calls * 6000, outputTokens: calls * 600, cacheReadTokens: calls * 1000, cacheCreationTokens: 0, reportedCostUSD: reported, calls, unpricedCalls: cost === undefined ? calls : 0, ...(cost === undefined ? {} : { cost }) });
 const byModelDay = [];
 for (let back = 0; back < 30; back++) {
-  byModelDay.push({ provider: "anthropic", model: "atlas-large", day: day(back), inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0.3, calls: 10, cost: 0.3 });
-  byModelDay.push({ provider: "openai", model: "swift-mini", day: day(back), inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0, calls: 20, cost: 0.01 });
+  byModelDay.push({ provider: "anthropic", model: "atlas-large", day: day(back), inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0.3, calls: 10, unpricedCalls: 0, cost: 0.3 });
+  byModelDay.push({ provider: "openai", model: "swift-mini", day: day(back), inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0, calls: 20, unpricedCalls: 0, cost: 0.01 });
 }
 let rates = { "openai:swift-mini": { inputPerMillion: 0.15, outputPerMillion: 0.6 } };
 const dates = Array.from({ length: 30 }, (_, i) => day(29 - i));
-const spend = () => ({ days: 30, dates, models: [model("anthropic", "atlas-large", 300, 9, 9), model("openai", "swift-mini", 600, 0.3), model("custom", "local-8b", 120, rates["custom:local-8b"] ? 0.5 : undefined)], byModelDay, rates, spent: rates["custom:local-8b"] ? 9.8 : 9.3, before: { cost: 8.6, calls: 900, complete: true }, byJob: [{ id: 6, name: "blob.recap", blob: true, runs: 30, calls: 30, inputTokens: 9000, outputTokens: 900, cost: 0.31 }, { id: 9, name: "Invoice check", blob: false, runs: 4, calls: 4, inputTokens: 900, outputTokens: 90 }, { id: 2, name: "kos.memory", blob: false, runs: 30, calls: 0, inputTokens: 0, outputTokens: 0 }] });
+const spend = () => ({ days: 30, dates, zoneUnknown: false, models: [model("anthropic", "atlas-large", 300, 9, 9), model("openai", "swift-mini", 600, 0.3), model("custom", "local-8b", 120, rates["custom:local-8b"] ? 0.5 : undefined)], byModelDay, rates, spent: rates["custom:local-8b"] ? 9.8 : 9.3, before: { cost: 8.6, calls: 900, complete: true }, byJob: [{ id: 6, name: "blob.recap", blob: true, runs: 30, calls: 30, inputTokens: 9000, outputTokens: 900, unpricedCalls: 0, cost: 0.31 }, { id: 9, name: "Invoice check", blob: false, runs: 4, calls: 4, inputTokens: 900, outputTokens: 90, unpricedCalls: 4 }, { id: 2, name: "kos.memory", blob: false, runs: 30, calls: 0, inputTokens: 0, outputTokens: 0, unpricedCalls: 0 }] });
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 window.sent = [];
 window.reads = 0;
@@ -129,7 +129,7 @@ describe.skipIf(!CHROME)("the Usage page, in a real Chrome", () => {
     expect(await value<string | null>(`document.querySelector(".usage-chart").getAttribute("aria-hidden")`)).toBe("true");
     expect(await value<number>(`document.querySelectorAll(".usage-card .sr-only table tbody tr").length`)).toBe(30);
     expect(await value<string[]>(`[...document.querySelectorAll(".usage-table")[0].querySelectorAll("thead th")].map((t) => t.textContent)`)).toEqual(["Model", "Calls", "In", "Out", "Cost", "Share"]);
-    expect(await value<string>(`document.querySelector(".usage-warn").textContent`)).toContain("local-8b has no price");
+    expect(await value<string>(`document.querySelector(".usage-warn").textContent`)).toContain("120 calls of local-8b have no price");
     expect(await value<string>(`document.querySelectorAll(".usage-table")[1].textContent`)).toContain("price unknown");
     // A job that called no model is said apart, not a row of zeros.
     expect(await value<string>(`document.querySelectorAll(".usage-table")[1].textContent`)).not.toContain("Memory");

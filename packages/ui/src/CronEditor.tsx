@@ -107,7 +107,7 @@ export const TEMPLATES: {
 
 /**
  * What a job's runs have cost, in one line: over its life, per run, and
- * the last run on its own. A job that runs a script makes no model call,
+ * the last run on its own, priced call by call as Usage prices them. A job that runs a script makes no model call,
  * and the line says so: that is the saving over a job that thinks.
  */
 export function spendWords(spend: JobSpend, thinks = false): string {
@@ -118,7 +118,12 @@ export function spendWords(spend: JobSpend, thinks = false): string {
     `${tokens(s.inputTokens)} in, ${tokens(s.outputTokens)} out${s.cost !== undefined ? `, ${money(s.cost)}` : ""}`;
   const perRun = spend.cost !== undefined ? `, about ${money(spend.cost / spend.runs)} a run` : "";
   const last = spend.last && spend.last.calls > 0 ? ` Last run: ${each(spend.last)}.` : "";
-  const unpriced = spend.cost === undefined ? " Set the model's rate under Settings for a figure." : "";
+  const unpriced =
+    spend.cost === undefined
+      ? " Set the model's rate under Usage for a figure."
+      : spend.unpricedCalls
+        ? ` ${spend.unpricedCalls} call${spend.unpricedCalls === 1 ? " has" : "s have"} no price and ${spend.unpricedCalls === 1 ? "is" : "are"} left out.`
+        : "";
   return `${runs}: ${each(spend)}${perRun}.${last}${unpriced}`;
 }
 

@@ -1,4 +1,4 @@
-import { providerWord, withoutUnseen } from "@kos/shared";
+import { providerWord, RATE_PRICE_MAX, RATE_WINDOW_MAX, withoutUnseen } from "@kos/shared";
 
 import type { JobWindowSpend, ModelRate, ModelSpend, SpendRead } from "./api.js";
 import { clip } from "./chartdata.js";
@@ -160,16 +160,24 @@ export function changeWords(spent: number, before: SpendRead["before"], days: nu
   return `${change > 0 ? "Up" : "Down"} ${Math.abs(change)}% on the ${days} days before`;
 }
 
-/** What the models with no price leave out of the total, said once; nothing when every model has one. */
+/** How many calls have no price, as a row's note says it. */
+export const unpricedNote = (n: number): string => `${n.toLocaleString()} ${n === 1 ? "call" : "calls"} unpriced`;
+
+/**
+ * What the calls with no price leave out of the total, said once and
+ * exactly; nothing when every call has one. A model is never dropped whole:
+ * its priced calls count, its unpriced ones are named here.
+ */
 export function unpricedWords(ranked: readonly RankedModel[], measure: Measure): string | undefined {
-  if (measure === "tokens") return "No model here has a price yet, so the page counts tokens.";
-  const left = ranked.filter((r) => !r.charted);
+  if (measure === "tokens") return "No call here has a price yet, so the page counts tokens.";
+  const left = ranked.filter((r) => r.model.unpricedCalls > 0);
   if (!left.length) return undefined;
-  const calls = left.reduce((n, r) => n + r.model.calls, 0);
-  const callWords = `${calls.toLocaleString()} ${calls === 1 ? "call is" : "calls are"}`;
-  if (left.length === 1) return `${left[0]!.name} has no price, so its ${callWords} left out of the total.`;
-  const names = left.length <= 3 ? `${left.slice(0, -1).map((r) => r.name).join(", ")} and ${left.at(-1)!.name}` : `${left.length} models`;
-  return `${names} have no price, so their ${callWords} left out of the total.`;
+  const calls = left.reduce((n, r) => n + r.model.unpricedCalls, 0);
+  const few = `${calls.toLocaleString()} ${calls === 1 ? "call" : "calls"}`;
+  const out = `so ${calls === 1 ? "it is" : "they are"} left out of the total.`;
+  if (left.length === 1) return `${few} of ${left[0]!.name} ${calls === 1 ? "has" : "have"} no price, ${out}`;
+  const which = left.length <= 3 ? left.map((r) => `${r.name} ${r.model.unpricedCalls.toLocaleString()}`).join(", ") : `across ${left.length} models`;
+  return `${few} have no price (${which}), ${out}`;
 }
 
 /** The jobs that spent, the dearest first, then the busiest; and those that ran without a model call, apart. */
@@ -216,10 +224,9 @@ export function draftOf(rate: ModelRate | undefined): RateDraft {
   return { input: rate ? String(rate.inputPerMillion) : "", output: rate ? String(rate.outputPerMillion) : "", window: rate?.contextWindow ? String(rate.contextWindow) : "" };
 }
 
-/** The dearest a price per million tokens may be typed: past it, a slip of the keys. */
-export const PRICE_MAX = 1000;
-/** The widest a context window may be typed, in tokens. */
-export const WINDOW_MAX = 100_000_000;
+/** The host's bounds on a rate (`@kos/shared`), checked as typed so a save is never refused for them. */
+const PRICE_MAX = RATE_PRICE_MAX;
+const WINDOW_MAX = RATE_WINDOW_MAX;
 
 const DECIMAL = /^(\d+\.?\d*|\.\d+)$/;
 const WHOLE = /^\d+$/;

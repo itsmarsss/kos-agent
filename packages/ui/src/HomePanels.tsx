@@ -6,7 +6,7 @@ import { AnimatePresence, m } from "motion/react";
 
 import { titleOf } from "./AgentEditor.js";
 import type { AgentInfo, FailingJob, HomeData, ModelSpend, RunRecord } from "./api.js";
-import { dayLabel, hourLabel, padDays, padHours } from "./chartdata.js";
+import { dayLabel, hourLabel, padHours } from "./chartdata.js";
 import { runKind } from "./runview.js";
 import { Bars, DayLine, ProjectMap, Share, Ticks, type Tick } from "./charts.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -528,8 +528,10 @@ export function Panel({
       const output = models.reduce((n, m) => n + m.outputTokens, 0);
       const cost = models.reduce((n, m) => n + (m.cost ?? 0), 0);
       const priced = models.some((m) => m.cost !== undefined);
-      const days = padDays(data.spend.byDay, 7);
-      const unpriced = models.filter((m) => m.cost === undefined).length;
+      // The host's seven days, on the owner's clock: the reader's own clock may be another day.
+      const known = new Map(data.spend.byDay.map((d) => [d.day, d]));
+      const days = data.spend.dates.map((day) => known.get(day) ?? { day, inputTokens: 0, outputTokens: 0 });
+      const unpriced = models.reduce((n, m) => n + m.unpricedCalls, 0);
       return (
         <div className="panel">
           <Head title={title ?? "Spend, last 7 days"} onMore={() => onGo("settings", "spend")} />
@@ -543,7 +545,7 @@ export function Panel({
                 {priced && (
                   <div>
                     <span className="panel-stat panel-stat--lead">${cost < 0.01 && cost > 0 ? "<0.01" : cost.toFixed(2)}</span>
-                    <span className="panel-stat-label">{unpriced ? `${unpriced} model${unpriced === 1 ? "" : "s"} unpriced` : "this week"}</span>
+                    <span className="panel-stat-label">{unpriced ? `${unpriced.toLocaleString()} call${unpriced === 1 ? "" : "s"} unpriced` : "this week"}</span>
                   </div>
                 )}
                 <div>

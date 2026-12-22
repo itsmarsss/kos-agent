@@ -783,10 +783,12 @@ export interface JobSpend {
   calls: number;
   inputTokens: number;
   outputTokens: number;
-  /** Money, when every model used is priced under Settings. */
+  /** The priced calls' cost, by the host's one rule; absent when no call is priced. */
   cost?: number;
+  /** Calls with no price, left out of `cost`. */
+  unpricedCalls?: number;
   /** The last run's own figures. */
-  last?: { calls: number; inputTokens: number; outputTokens: number; cost?: number };
+  last?: { calls: number; inputTokens: number; outputTokens: number; cost?: number; unpricedCalls?: number };
 }
 
 /** A schedule's fixed post: words with {column} placeholders, the query that fills them, where it goes, and the most one value keeps. */
@@ -1258,6 +1260,7 @@ export interface ModelDaySpend {
   calls: number;
   /** Undefined when the model has no rate set. */
   cost?: number;
+  unpricedCalls: number;
 }
 
 export interface ModelSpend {
@@ -1270,8 +1273,10 @@ export interface ModelSpend {
   /** What the provider itself said these calls cost; zero where it says nothing. */
   reportedCostUSD: number;
   calls: number;
-  /** Absent when no rate has been set for this model. */
+  /** The priced calls' cost (the provider's figure, else the owner's rate); absent when no call of it is priced. */
   cost?: number;
+  /** Its calls with no price, left out of `cost` and of every total. */
+  unpricedCalls: number;
 }
 
 /** What a schedule or a blob's job cost over the window, by the reckoning its own sheet uses. */
@@ -1286,6 +1291,8 @@ export interface JobWindowSpend {
   outputTokens: number;
   /** Absent when a model its runs used has no price. */
   cost?: number;
+  /** Calls with no price, left out of `cost`. */
+  unpricedCalls: number;
 }
 
 /** What /api/spend says of a window of days. */
@@ -1293,6 +1300,8 @@ export interface SpendRead {
   days: number;
   /** The window's days on the owner's clock, oldest first, today last: what a chart draws. */
   dates: string[];
+  /** The profile names no time zone the host knows, so the days are UTC's. */
+  zoneUnknown: boolean;
   /** Every model that ran, in the order each was first used ever: the order its colour is given by. */
   models: ModelSpend[];
   byModelDay: ModelDaySpend[];
@@ -1444,7 +1453,8 @@ export interface HomeData {
   crons: CronJob[];
   /** Runs due in the next day, soonest first. */
   upcoming: UpcomingRun[];
-  spend: { models: ModelSpend[]; byDay: DayTotal[] };
+  /** The last seven days as Usage reckons them, on the owner's clock. */
+  spend: { models: ModelSpend[]; byDay: DayTotal[]; dates: string[]; zoneUnknown: boolean };
   memory: HomeMemory;
   modules: { modules: ModuleInfo[]; builtins: BuiltinInfo[] };
 }

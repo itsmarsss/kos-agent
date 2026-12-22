@@ -98,8 +98,8 @@ export function UsagePage(): ReactElement {
   );
 }
 
-/** A failed save: which model's fields it was typed in, and what the host said. */
-type Failure = { key: string; message: string };
+/** A failed save: which model's fields it was for, what the host said, and the same save again. */
+type Failure = { key: string; message: string; again: () => void };
 
 /**
  * The rates, in the pane: each model's price in and out per million
@@ -124,6 +124,7 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
   const box = useRef<HTMLDivElement>(null);
 
   const write = useCallback((rates: Record<string, ModelRate>, key: string, done?: () => void): void => {
+    const again = (): void => write(rates, key, done);
     sent.current = rates;
     const mine = ++saves.current;
     setStatus("saving");
@@ -139,7 +140,7 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
         sent.current = null;
         if (mine !== saves.current) return;
         setStatus("idle");
-        setFailed({ key, message: err instanceof Error ? err.message : String(err) });
+        setFailed({ key, message: err instanceof Error ? err.message : String(err), again });
       },
     );
   }, []);
@@ -183,17 +184,14 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
         action: {
           label: "Undo",
           run: () => {
-            setDrafts((d) => ({ ...d, [m.key]: draftOf(before[m.key]) }));
-            write(before, m.key);
+            // Only this model's rate goes back, onto the rates as they are now.
+            const rate = before[m.key]!;
+            setDrafts((d) => ({ ...d, [m.key]: draftOf(rate) }));
+            write({ ...latest.current.kept, [m.key]: rate }, m.key);
           },
         },
       });
     });
-  };
-
-  const retry = (): void => {
-    pending.current = { drafts, key: failed?.key ?? "" };
-    flush();
   };
 
   const said = { idle: "In, then out, in dollars per million tokens; Window is the context window in tokens, where KOS does not know it, and optional. Saved as you type.", saving: "Saving…", saved: "Saved; the page is drawn again." }[status];
@@ -262,7 +260,7 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
               {failed?.key === m.key && (
                 <p className="field-error usage-rate-failed" role="alert">
                   <span>Not saved: {failed.message}</span>
-                  <button type="button" className="btn btn--sm" onClick={retry}>
+                  <button type="button" className="btn btn--sm" onClick={failed.again}>
                     Retry
                   </button>
                 </p>

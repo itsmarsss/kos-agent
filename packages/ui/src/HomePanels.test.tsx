@@ -26,7 +26,7 @@ function data(over: Partial<HomeData> = {}): HomeData {
     chats: [],
     crons: [],
     upcoming: [],
-    spend: { models: [], byDay: [] },
+    spend: { models: [], byDay: [], dates: [], zoneUnknown: false },
     memory: { claims: 0, unread: 0, extraction: true, decisions: 0, jobs: [] },
     modules: { modules: [], builtins: [{ name: "tasks", description: "", enabled: true }] },
     ...over,
@@ -243,11 +243,13 @@ describe("the charts", () => {
   it("splits spend by day and by model, and leads with the cost", () => {
     show("spend", data({ spend: {
       models: [
-        { provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, calls: 2, cost: 1.25 },
-        { provider: "anthropic", model: "small", inputTokens: 50, outputTokens: 50, cacheReadTokens: 0, reportedCostUSD: 0, calls: 9, cost: 0.25 },
+        { provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, unpricedCalls: 0, calls: 2, cost: 1.25 },
+        { provider: "anthropic", model: "small", inputTokens: 50, outputTokens: 50, cacheReadTokens: 0, reportedCostUSD: 0, unpricedCalls: 0, calls: 9, cost: 0.25 },
       ],
-      byDay: [],
+      byDay: [{ day: "2026-12-16", inputTokens: 350, outputTokens: 150 }],
+      dates: ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"], zoneUnknown: false,
     } }));
+    // The host's seven days, the last one drawn with its tokens.
     expect(document.querySelectorAll(".chart-col")).toHaveLength(7);
     expect(screen.getByText("big")).toBeTruthy();
     expect(screen.getByText("80%")).toBeTruthy();
@@ -257,8 +259,9 @@ describe("the charts", () => {
 
   it("offers to set rates when no model is priced, and goes to the Spend settings", () => {
     const go = show("spend", data({ spend: {
-      models: [{ provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, calls: 2 }],
+      models: [{ provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, unpricedCalls: 2, calls: 2 }],
       byDay: [],
+      dates: ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"], zoneUnknown: false,
     } }));
     screen.getByText("Set rates").click();
     expect(go).toHaveBeenCalledWith("settings", "spend");

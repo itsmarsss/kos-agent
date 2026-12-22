@@ -24,6 +24,7 @@ import {
   shares,
   shareWords,
   tokens,
+  unpricedNote,
   unpricedWords,
   type DayChart,
   type Measure,
@@ -37,9 +38,9 @@ const LEAST_PX = 2;
  * What KOS has spent, drawn as an artifact's dashboard is: a sentence that
  * says the answer, the figures, a chart of each day by model, and two
  * tables. Tokens are as each provider counted them; money is the host's,
- * where a model has a price, and "price unknown" where it has none: never
- * a guess, never counted as free. `onRates` opens the rates, at a model's
- * fields when it names one.
+ * call by call: a call with no price is counted apart and named, never a
+ * guess and never free, and a model with none priced says "price unknown".
+ * `onRates` opens the rates, at a model's fields when it names one.
  */
 export function SpendPanel({ read, phone, onRates }: { read: SpendRead; phone: boolean; onRates: (key?: string) => void }): ReactElement {
   const days = read.days;
@@ -68,7 +69,7 @@ export function SpendPanel({ read, phone, onRates }: { read: SpendRead; phone: b
   const calls = read.models.reduce((n, m) => n + m.calls, 0);
   const perDay = calls / days;
   const unpriced = unpricedWords(ranked, measure);
-  const firstUnpriced = ranked.find((r) => !r.charted);
+  const firstUnpriced = ranked.find((r) => r.model.unpricedCalls > 0);
   const charted = ranked.filter((r) => r.charted);
   const jobs = rankJobs(read.byJob);
   const figures = measure === "cost" ? 4 : 3;
@@ -80,6 +81,7 @@ export function SpendPanel({ read, phone, onRates }: { read: SpendRead; phone: b
           {headline(ranked, read.spent, measure, days)}
         </h2>
         <p className="usage-sub">Tokens as each provider counted them; money as the provider priced it, or at the rates you set.</p>
+        {read.zoneUnknown && <p className="usage-sub usage-zone">Days in UTC: set your time zone in Settings for your own days.</p>}
       </header>
 
       <div className="usage-figures" style={{ "--figures": figures } as CSSProperties}>
@@ -159,7 +161,10 @@ export function SpendPanel({ read, phone, onRates }: { read: SpendRead; phone: b
                       <td className="num">{job.calls.toLocaleString()}</td>
                     </>
                   )}
-                  <td className={`num${job.cost === undefined ? " usage-unknown" : ""}`}>{jobCostWords(job)}</td>
+                  <td className={`num${job.cost === undefined ? " usage-unknown" : ""}`}>
+                    {jobCostWords(job)}
+                    {job.cost !== undefined && job.unpricedCalls > 0 && <span className="usage-meta">{unpricedNote(job.unpricedCalls)}</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -250,7 +255,10 @@ function ModelTable({ ranked, measure, phone }: { ranked: readonly RankedModel[]
                   <td className="num">{tokens(r.model.outputTokens)}</td>
                 </>
               )}
-              <td className={`num${r.charted ? "" : " usage-unknown"}`}>{measure === "tokens" ? tokens(amount) : r.model.cost === undefined ? "price unknown" : money(r.model.cost)}</td>
+              <td className={`num${r.charted ? "" : " usage-unknown"}`}>
+                {measure === "tokens" ? tokens(amount) : r.model.cost === undefined ? "price unknown" : money(r.model.cost)}
+                {measure === "cost" && r.model.cost !== undefined && r.model.unpricedCalls > 0 && <span className="usage-meta">{unpricedNote(r.model.unpricedCalls)}</span>}
+              </td>
               {!phone && (
                 <td className="usage-share">
                   {at >= 0 && whole > 0 && (
