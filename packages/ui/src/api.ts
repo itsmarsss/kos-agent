@@ -783,10 +783,12 @@ export interface JobSpend {
   calls: number;
   inputTokens: number;
   outputTokens: number;
-  /** Money, when every model used is priced under Settings. */
+  /** The priced calls' cost, by the host's one rule; absent when no call is priced. */
   cost?: number;
+  /** Calls with no price, left out of `cost`. */
+  unpricedCalls?: number;
   /** The last run's own figures. */
-  last?: { calls: number; inputTokens: number; outputTokens: number; cost?: number };
+  last?: { calls: number; inputTokens: number; outputTokens: number; cost?: number; unpricedCalls?: number };
 }
 
 /** A schedule's fixed post: words with {column} placeholders, the query that fills them, where it goes, and the most one value keeps. */
@@ -1241,6 +1243,9 @@ export interface FileText {
 export interface ModelRate {
   inputPerMillion: number;
   outputPerMillion: number;
+  /** What cached input costs, where the owner knows the model's own numbers; kept as they are when the rates are saved. */
+  cacheReadPerMillion?: number;
+  cacheWritePerMillion?: number;
   /** Set when KOS does not know this model's window and you do. */
   contextWindow?: number;
 }
@@ -1248,12 +1253,14 @@ export interface ModelRate {
 export interface ModelDaySpend {
   provider: string;
   model: string;
+  /** YYYY-MM-DD on the owner's clock. */
   day: string;
   inputTokens: number;
   outputTokens: number;
   calls: number;
   /** Undefined when the model has no rate set. */
   cost?: number;
+  unpricedCalls: number;
 }
 
 export interface ModelSpend {
@@ -1261,9 +1268,51 @@ export interface ModelSpend {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  /** The share of inputTokens read from the provider's cache. */
+  cacheReadTokens: number;
+  /** What the provider itself said these calls cost; zero where it says nothing. */
+  reportedCostUSD: number;
+  /** Calls the provider gave its own figure for, a real $0 among them. */
+  reportedCalls: number;
   calls: number;
-  /** Absent when no rate has been set for this model. */
+  /** The priced calls' cost (the provider's figure, else the owner's rate); absent when no call of it is priced. */
   cost?: number;
+  /** Its calls with no price, left out of `cost` and of every total. */
+  unpricedCalls: number;
+}
+
+/** What a schedule or a blob's job cost over the window, by the reckoning its own sheet uses. */
+export interface JobWindowSpend {
+  id: number;
+  /** The store's name (kos.memory, blob.recap); `jobTitle` says it. */
+  name: string;
+  blob: boolean;
+  runs: number;
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** Absent when a model its runs used has no price. */
+  cost?: number;
+  /** Calls with no price, left out of `cost`. */
+  unpricedCalls: number;
+}
+
+/** What /api/spend says of a window of days. */
+export interface SpendRead {
+  days: number;
+  /** The window's days on the owner's clock, oldest first, today last: what a chart draws. */
+  dates: string[];
+  /** The profile names no time zone the host knows, so the days are UTC's. */
+  zoneUnknown: boolean;
+  /** Every model that ran, in the order each was first used ever: the order its colour is given by. */
+  models: ModelSpend[];
+  byModelDay: ModelDaySpend[];
+  rates: Record<string, ModelRate>;
+  /** The priced models' cost, added up by the host: the page's headline. */
+  spent: number;
+  /** The same for the as many days before; `complete` only when usage on record reaches back past their start. */
+  before: { cost: number; calls: number; complete: boolean };
+  byJob: JobWindowSpend[];
 }
 
 export interface ContextUse {
@@ -1406,7 +1455,8 @@ export interface HomeData {
   crons: CronJob[];
   /** Runs due in the next day, soonest first. */
   upcoming: UpcomingRun[];
-  spend: { models: ModelSpend[]; byDay: DayTotal[] };
+  /** The last seven days as Usage reckons them, on the owner's clock. */
+  spend: { models: ModelSpend[]; byDay: DayTotal[]; dates: string[]; zoneUnknown: boolean };
   memory: HomeMemory;
   modules: { modules: ModuleInfo[]; builtins: BuiltinInfo[] };
 }
@@ -2360,14 +2410,7 @@ export const api = {
     if (!res.ok) throw new Error(await readError(res, url));
     save(await res.blob(), dispositionName(res.headers.get("content-disposition")) ?? `artifact.${format}`);
   },
-  spend: (days = 30) =>
-    get<{
-      days: number;
-      models: ModelSpend[];
-      byDay: { day: string; inputTokens: number; outputTokens: number }[];
-      byModelDay: ModelDaySpend[];
-      rates: Record<string, ModelRate>;
-    }>(`/api/spend?days=${days}`),
+  spend: (days = 30) => get<SpendRead>(`/api/spend?days=${days}`),
   saveRates: (rates: Record<string, ModelRate>) =>
     post<{ rates: Record<string, ModelRate> }>("/api/spend/rates", { rates }),
   context: (conversationId: string) =>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChevronLeft, ChevronRight, Chips, EmptyState, IconButton, PageBar, RetryIcon, sheetOpen, toast, When } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, DetailsCard, EmptyState, FilterBar, IconButton, ListIcon, type ListToggles, MonthPicker, PageBar, RetryIcon, sheetOpen, StatusChip, toast, useDetailsClose, When } from "@kos/kit";
 import { errorWords } from "@kos/shared";
 
 import { api, HttpError, type CalendarAccountStatus, type CalendarFeed, type CalendarItem, type CalendarScope, type LocalEventFields } from "../api.js";
@@ -17,10 +17,12 @@ import { MonthGrid } from "./MonthGrid.js";
 import { MoveDialog, type PendingMove } from "./MoveDialog.js";
 import { QuickCreate, type QuickDraft } from "./QuickCreate.js";
 import { dueOf, movedItem } from "./drag.js";
-import { clampDay, FIRST_DAY, LAST_DAY, NARROW_PX, rangeOf, readPlace, shortTitleOf, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
+import { isNarrow, useNarrow } from "./narrow.js";
+import { FIRST_DAY, LAST_DAY, rangeOf, readPlace, shortTitleOf, stepAnchor, titleOf, VIEWS, type CalView } from "./range.js";
 import { ScopeDialog, type ScopeAct } from "./ScopeDialog.js";
-import { daysBetween, isDay, todayIn, wallOf, type Day } from "./time.js";
+import { daysBetween, todayIn, wallOf, type Day } from "./time.js";
 import { TimeGrid, type Change } from "./TimeGrid.js";
+import { WeekStrip } from "./WeekStrip.js";
 
 /**
  * Everything dated in KOS on one calendar: KOS's own events, deadlines and
@@ -62,25 +64,29 @@ function readEveryRun(): boolean {
   }
 }
 
-function isNarrow(): boolean {
-  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`).matches;
-}
-
-/** Whether the page is a phone's width, followed as the window changes. */
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(isNarrow);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return undefined;
-    const mq = window.matchMedia(`(max-width: ${NARROW_PX - 1}px)`);
-    const change = (): void => setNarrow(mq.matches);
-    mq.addEventListener?.("change", change);
-    return () => mq.removeEventListener?.("change", change);
-  }, []);
-  return narrow;
-}
-
 /** A view's name on its chip: on a phone the week is three days and says so. */
 const viewWords = (view: CalView, narrow: boolean): string => (view === "week" && narrow ? "3 days" : VIEW_WORDS[view]);
+/** What an arrow steps by, for its name: a phone's list a week, as its week strip shows. */
+const stepWords = (view: CalView, narrow: boolean): string => (view === "agenda" && narrow ? "week" : viewWords(view, narrow).toLowerCase());
+/** The filter row's toggle for past runs that went well, beside the layers. */
+const DONE_RUNS = "done-runs";
+
+/** The title's card: a month to go to any day in, shut once one is picked. */
+function MonthJump({ at, today, onPick }: { at: Day; today: Day; onPick: (day: Day) => void }): ReactElement {
+  const close = useDetailsClose();
+  return (
+    <MonthPicker
+      value={at}
+      today={today}
+      min={FIRST_DAY}
+      max={LAST_DAY}
+      onPick={(day) => {
+        onPick(day);
+        close();
+      }}
+    />
+  );
+}
 
 export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void }): ReactElement {
   const initial = useMemo(() => readPlace(window.location.hash), []);
@@ -113,6 +119,10 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const [quick, setQuick] = useState<QuickDraft | null>(null);
   const [quickError, setQuickError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  /** On a phone, the layers' row under the bar, asked for from its menu. */
+  const [layersShown, setLayersShown] = useState(false);
+  /** Read just now: Read again rests a moment, so a few presses are not a few reads of every account. */
+  const [resting, setResting] = useState(false);
   const shown = useRef(range);
   shown.current = range;
 
@@ -156,7 +166,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     if (asked !== keyOf(shown.current)) return;
     knownZone = f.timezone;
     setZone(f.timezone);
-    setFeed(f);
+    setFeed((was) => steady(was, f));
     setOff(false);
     setError(null);
     noteCalendarOn(true);
@@ -357,13 +367,23 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
       .calendarRefresh({ from: range.from, to: range.to })
       .then(() => reload())
       .catch((err: unknown) => toast.error(err))
-      .finally(() => setRefreshing(false));
+      .finally(() => {
+        setRefreshing(false);
+        setResting(true);
+      });
   };
+  useEffect(() => {
+    if (!resting) return undefined;
+    const t = setTimeout(() => setResting(false), REFRESH_REST_MS);
+    return () => clearTimeout(t);
+  }, [resting]);
 
   // The page's keys, as a calendar's usually are: t today, j and k on and back, d w m a the views, c a new event.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.defaultPrevented || !isLooseKey(e) || sheetOpen() || e.shiftKey) return;
+      // Not while typing (an IME's too), nor inside a dialog or a menu (the title's month, an account's card): their keys are theirs.
+      if (e.defaultPrevented || e.isComposing || !isLooseKey(e) || sheetOpen() || e.shiftKey) return;
+      if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="menu"]')) return;
       const views: Record<string, CalView> = { d: "day", w: "week", m: "month", a: "agenda" };
       const k = e.key.toLowerCase();
       if (k === "t") go(view, today);
@@ -389,93 +409,108 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     );
   }
 
+  const toggle = (key: string): void =>
+    setHidden((h) => {
+      const next = new Set(h);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const legend = legendOf(feed);
+  const notice = accountNotice(feed);
+  const layerToggles: ListToggles = {
+    label: "What is shown",
+    onToggle: (key) => (key === DONE_RUNS ? setEveryRun((v) => !v) : toggle(key)),
+    options: [
+      ...legend.map((s) => ({
+        id: s.key,
+        on: !hidden.has(s.key),
+        title: s.hint,
+        label: (
+          <>
+            <SourceDot source={s.source} color={s.color} />
+            {capped(s.label)}
+          </>
+        ),
+      })),
+      { id: DONE_RUNS, label: "Done runs", on: everyRun, disabled: hidden.has("cron"), title: "Past runs that went well; failed ones are always shown" },
+    ],
+  };
+  /** The other of a phone's two views, one tap away in its bar: the list and three days. */
+  const phoneOther: CalView = view === "agenda" ? "week" : "agenda";
+
   return (
     <section className="cal-page">
-      {/* One bar: Calendar, then the span shown as the page's title, and the steps through it, the date, the views and New event. */}
       <PageBar
         className="cal-bar-head"
         crumbs={[{ label: "Calendar", href: "#/calendar" }]}
         title={narrow ? shortTitleOf(view, at, narrow) : titleOf(view, at, narrow)}
-        details={{
-          // The span's title opens the way to any day.
-          children: (
-            <label className="cal-jump-field">
-              <span>Go to a date</span>
-              <input
-                type="date"
-                className="kos-input kos-input--time cal-input-date cal-jump"
-                value={at}
-                min={FIRST_DAY}
-                max={LAST_DAY}
-                onChange={(e) => isDay(e.target.value) && go(view, clampDay(e.target.value))}
-              />
-            </label>
-          ),
-        }}
-        menu={[
-          // A phone's bar has room for the span or Today, not both: Today joins the menu there.
-          { label: "Today", act: () => go(view, today), narrow: true, disabled: at === today && anchor === null },
-          ...VIEWS.map((v, i) => ({ label: viewWords(v, narrow), act: () => setView(v), checked: v === view, narrow: true, divided: i === 0 })),
-          { label: "New event", act: () => create(newAt()), narrow: true, divided: true },
-        ]}
-        actions={
+        // The span's title opens a month to go to any day in.
+        details={{ children: <MonthJump at={at} today={today} onPick={(day) => go(view, day)} /> }}
+        beside={
           <>
             <span className="sr-only" aria-live="polite">
               {titleOf(view, at, narrow)}
             </span>
-            <button type="button" className="btn btn--sm page-bar-wide" onClick={() => go(view, today)} disabled={at === today && anchor === null}>
-              Today
-            </button>
-            <IconButton label={`Previous ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(-1)} disabled={stepAnchor(view, at, -1, narrow) === at}>
+            {!narrow && (
+              <button type="button" className="btn btn--sm page-bar-wide" onClick={() => go(view, today)} disabled={at === today && anchor === null}>
+                Today
+              </button>
+            )}
+            <IconButton label={`Previous ${stepWords(view, narrow)}`} onClick={() => step(-1)} disabled={stepAnchor(view, at, -1, narrow) === at}>
               <ChevronLeft title="" />
             </IconButton>
-            <IconButton label={`Next ${viewWords(view, narrow).toLowerCase()}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1, narrow) === at}>
+            <IconButton label={`Next ${stepWords(view, narrow)}`} onClick={() => step(1)} disabled={stepAnchor(view, at, 1, narrow) === at}>
               <ChevronRight title="" />
             </IconButton>
+          </>
+        }
+        // A narrow bar has room for the span or Today, not both: Today, the views and New event join the menu there; a phone's has the layers too.
+        menu={[
+          { label: "Today", act: () => go(view, today), narrow: !narrow, disabled: at === today && anchor === null },
+          ...VIEWS.map((v, i) => ({ label: viewWords(v, narrow), act: () => setView(v), checked: v === view, narrow: !narrow, divided: i === 0 })),
+          ...(narrow
+            ? [
+                { label: layersShown ? "Hide the layers" : "Show the layers", act: () => setLayersShown((v) => !v), divided: true },
+                ...(notice?.kind === "fine" || notice?.kind === "trouble" ? [{ label: "Read your accounts again", act: refreshAccounts, disabled: refreshing || resting, divided: true }] : []),
+              ]
+            : []),
+          { label: "New event", act: () => create(newAt()), narrow: !narrow, divided: true },
+        ]}
+        actions={
+          narrow ? (
+            <IconButton className="cal-view-switch" label={`Show ${viewWords(phoneOther, narrow).toLowerCase()}`} onClick={() => setView(phoneOther)}>
+              {phoneOther === "agenda" ? <ListIcon /> : <ColumnsIcon />}
+            </IconButton>
+          ) : (
             <span className="page-bar-wide">
               <Chips label="View" small options={VIEWS.map((v) => [v, viewWords(v, narrow)] as const)} selected={view} onChoose={(v) => setView(v)} />
             </span>
-          </>
+          )
         }
         primary={
-          <button type="button" className="btn btn--primary btn--sm page-bar-wide" onClick={() => create(newAt())}>
-            New event
-          </button>
+          !narrow && (
+            <button type="button" className="btn btn--primary btn--sm page-bar-wide" onClick={() => create(newAt())}>
+              New event
+            </button>
+          )
         }
       />
-      <div className="cal-legend">
-        <div className="chips chips--sm" role="group" aria-label="What is shown">
-          {legendOf(feed).map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              aria-pressed={!hidden.has(s.key)}
-              title={s.hint}
-              onClick={() =>
-                setHidden((h) => {
-                  const next = new Set(h);
-                  if (next.has(s.key)) next.delete(s.key);
-                  else next.add(s.key);
-                  return next;
-                })
-              }
-            >
-              <SourceDot source={s.source} color={s.color} />
-              {s.label}
-            </button>
-          ))}
-          <button type="button" className="cal-legend-runs" aria-pressed={everyRun} disabled={hidden.has("cron")} title="Past runs that went well; failed ones are always shown" onClick={() => setEveryRun((v) => !v)}>
-            Done runs
-          </button>
-        </div>
-        <AccountsLine feed={feed} refreshing={refreshing} onRefresh={refreshAccounts} />
-      </div>
+      {/* A phone keeps the layers in the bar's menu: its one row under the bar is an account that asks for the owner. */}
+      {/* A phone keeps the layers behind the bar's menu: its row under the bar is the layers once asked for, or an account that asks for the owner. */}
+      {(!narrow || layersShown || (notice && notice.kind !== "fine")) && (
+        <FilterBar
+          {...(!narrow || layersShown ? { toggles: layerToggles } : {})}
+          {...(notice && (!narrow || notice.kind !== "fine") ? { tail: <AccountState notice={notice} refreshing={refreshing} resting={resting} onRefresh={refreshAccounts} /> } : {})}
+        />
+      )}
       {error && (
         <p className="ops-alert ops-alert--err" role="alert">
           {error}
         </p>
       )}
       <SourceTrouble feed={feed} />
+      {narrow && view === "agenda" && <WeekStrip at={at} today={today} onPick={(day) => go(view, day)} />}
       <div className={`cal-view cal-view--${view}${loading ? " is-loading" : ""}`} aria-busy={loading}>
         {(view === "day" || view === "week") && (
           <TimeGrid
@@ -541,52 +576,182 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
 const keyOf = (range: { from: Day; to: Day }): string => `${range.from}/${range.to}`;
 
 /**
- * Each account's calendar beside the legend, as the feed says it stands:
- * the ones read fine together with when, each one that may be out of date
- * or could not be read on its own with why, in its colour; and Read again,
- * which reads every account now. No account connected says where to add
- * one; a chat that may not read them says they are left out.
+ * A feed read again, keeping each item that did not change as the same
+ * object, and the whole feed when nothing did: a poll every minute then
+ * draws nothing again (the list's rows are drawn again only for items that
+ * changed).
  */
-export function AccountsLine({ feed, refreshing, onRefresh }: { feed: CalendarFeed | null; refreshing: boolean; onRefresh: () => void }): ReactElement | null {
+export function steady(was: CalendarFeed | null, next: CalendarFeed): CalendarFeed {
+  if (!was) return next;
+  const old = new Map(was.items.map((i) => [i.id, i]));
+  let same = was.items.length === next.items.length;
+  const items = next.items.map((item, at) => {
+    const before = old.get(item.id);
+    if (before && JSON.stringify(before) === JSON.stringify(item)) {
+      if (was.items[at] !== before) same = false;
+      return before;
+    }
+    same = false;
+    return item;
+  });
+  const { items: _w, ...wasRest } = was;
+  const { items: _n, ...nextRest } = next;
+  if (same && JSON.stringify(wasRest) === JSON.stringify(nextRest)) return was;
+  return { ...next, items };
+}
+
+/** How the connected accounts' calendars stand, as the filter row says it: none to read, withheld from this chat, one or more that need a look, or all read. */
+export type AccountNotice =
+  | { kind: "withheld" }
+  | { kind: "none" }
+  | { kind: "trouble"; accounts: [string, CalendarAccountStatus][]; fine: [string, CalendarAccountStatus][] }
+  | { kind: "fine"; accounts: [string, CalendarAccountStatus][]; oldest: number | null };
+
+export function accountNotice(feed: CalendarFeed | null): AccountNotice | null {
   if (!feed) return null;
   const accounts = Object.entries(feed.accounts ?? {});
   const summed = [feed.sources.google, feed.sources.microsoft].filter((s) => s !== undefined);
   if (summed.length === 0 && accounts.length === 0) return null;
-  if (summed.some((s) => s.withheld)) return <p className="cal-accounts">Your accounts' calendars are left out here.</p>;
-  if (accounts.length === 0)
-    return (
-      <p className="cal-accounts">
-        No account's calendar is connected.{" "}
-        <a className="link" href="#/settings/connections/accounts">
-          Add one in Settings
-        </a>
-      </p>
-    );
+  if (summed.some((s) => s.withheld)) return { kind: "withheld" };
+  if (accounts.length === 0) return { kind: "none" };
   const fine = accounts.filter(([, a]) => a.ok && !a.stale);
+  if (fine.length < accounts.length) return { kind: "trouble", accounts: accounts.filter(([, a]) => !a.ok || a.stale), fine };
   const oldest = fine.map(([, a]) => (a.fetchedAt ? Date.parse(a.fetchedAt) : null)).reduce<number | null>((m, t) => (t === null ? m : m === null ? t : Math.min(m, t)), null);
-  return (
-    <div className="cal-accounts">
-      <p className="cal-accounts-lines">
-      {fine.length > 0 && (
-        <span className="cal-account">
-          {fine.map(([id, a]) => (
-            <SourceDot key={id} source={a.provider} color={a.color} />
-          ))}
-          <span className="cal-account-words">
-            {listWords(fine.map(([, a]) => a.label))} {oldest ? <>read <When at={oldest} /></> : "connected"}
-          </span>
+  return { kind: "fine", accounts, oldest };
+}
+
+/** An account's name on the chip, cut so a long label cannot push the row past the window. */
+const LABEL_CAP = 32;
+/** How long Read again rests after a read. */
+const REFRESH_REST_MS = 10_000;
+/** A provider's error, cut where it would fill the card. */
+const ERROR_CAP = 200;
+const capped = (words: string, cap = LABEL_CAP): string => (words.length > cap ? `${words.slice(0, cap - 1).trimEnd()}…` : words);
+
+/** What one account in trouble asks, in a chip's few words: "School needs a sign-in". */
+function troubleWords(a: CalendarAccountStatus): string {
+  if (a.signIn) return `${capped(accountWords(a))} needs a sign-in`;
+  return a.ok ? `${capped(a.label)} may be out of date` : `${capped(a.label)} could not be read`;
+}
+
+/**
+ * The accounts at the filter row's tail. None connected is a warn chip and
+ * where to connect one; withheld from this chat, a quiet line; all read, when
+ * and Read again; one or more in trouble, a warn chip naming the account
+ * (or how many) that opens a card with each one's state, why, and Read
+ * again. Every word of it is text: an account's label and error are the
+ * owner's and the provider's, never a link or markup, and never a token.
+ */
+export function AccountState({ notice, refreshing, resting, onRefresh }: { notice: AccountNotice; refreshing: boolean; resting: boolean; onRefresh: () => void }): ReactElement {
+  const chip = useRef<HTMLButtonElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
+  const tail = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const trouble = notice.kind === "trouble";
+  // Read again set the accounts right while their card was open: the card goes with the chip, and the focus that was in it comes to Read again (or the row's tail).
+  useEffect(() => {
+    if (trouble || !open) return;
+    setOpen(false);
+    const active = document.activeElement;
+    if (!active || active === document.body) (again.current ?? tail.current)?.focus();
+  }, [trouble, open]);
+  // On a phone the row goes once the accounts are read: focus left in the card goes back to the page's title.
+  const wasOpen = useRef(false);
+  wasOpen.current = open;
+  useEffect(
+    () => () => {
+      if (!wasOpen.current) return;
+      requestAnimationFrame(() => {
+        // Only while the calendar is still the page: going elsewhere takes the focus with it.
+        if (document.activeElement === document.body && document.querySelector(".cal-page")) document.querySelector<HTMLElement>(".cal-page .page-bar-title-btn")?.focus();
+      });
+    },
+    [],
+  );
+  /** Reading, or resting after a read: said and refused, but still focusable, so the focus can land on it. */
+  const held = refreshing || resting;
+  const readNow = (): void => {
+    if (!held) onRefresh();
+  };
+  const readAgain = (
+    <IconButton ref={again} label={refreshing ? "Reading your accounts" : "Read your accounts again"} title={resting ? "Read just now" : undefined} onClick={readNow} aria-disabled={held}>
+      <RetryIcon size={14} title="" />
+    </IconButton>
+  );
+  switch (notice.kind) {
+    case "withheld":
+      return <span ref={tail} tabIndex={-1} className="cal-accounts">Your accounts' calendars are left out here.</span>;
+    case "none":
+      return (
+        <span ref={tail} tabIndex={-1} className="cal-accounts">
+          <StatusChip tone="warn" word="No account calendar" quiet />
+          <a className="link" href="#/settings/connections/accounts">
+            Connect one
+          </a>
         </span>
-      )}
-      {accounts
-        .filter(([, a]) => !a.ok || a.stale)
-        .map(([id, a]) => (
-          <AccountTrouble key={id} account={a} />
-        ))}
-      </p>
-      <IconButton label={refreshing ? "Reading your accounts" : "Read your accounts again"} onClick={onRefresh} disabled={refreshing}>
-        <RetryIcon size={14} title="" />
-      </IconButton>
-    </div>
+      );
+    case "fine":
+      return (
+        <span ref={tail} tabIndex={-1} className="cal-accounts">
+          {notice.oldest ? (
+            <span>
+              Read <When at={notice.oldest} />
+            </span>
+          ) : (
+            "Connected"
+          )}
+          {readAgain}
+        </span>
+      );
+    case "trouble": {
+      const [first] = notice.accounts;
+      const word = notice.accounts.length === 1 && first ? troubleWords(first[1]) : `${notice.accounts.length} accounts need a look`;
+      return (
+        <span className="cal-accounts">
+          <StatusChip ref={chip} tone="warn" word={word} onOpen={() => setOpen((v) => !v)} />
+          <DetailsCard
+            open={open}
+            onClose={() => setOpen(false)}
+            anchor={chip}
+            title="Your accounts' calendars"
+            details={{
+              children: (
+                <div className="cal-accounts-card">
+                  <ul className="cal-accounts-lines">
+                    {notice.accounts.map(([id, a]) => (
+                      <li key={id}>
+                        <AccountTrouble account={a} />
+                      </li>
+                    ))}
+                    {notice.fine.map(([id, a]) => (
+                      <li key={id}>
+                        <AccountFine account={a} />
+                      </li>
+                    ))}
+                  </ul>
+                  <button type="button" className="btn btn--sm" onClick={readNow} aria-disabled={held} title={resting ? "Read just now" : undefined}>
+                    {refreshing ? "Reading your accounts" : "Read your accounts again"}
+                  </button>
+                </div>
+              ),
+            }}
+          />
+        </span>
+      );
+    }
+  }
+}
+
+/** One account read fine, and when. */
+function AccountFine({ account: a }: { account: CalendarAccountStatus }): ReactElement {
+  const read = a.fetchedAt ? Date.parse(a.fetchedAt) : null;
+  return (
+    <span className="cal-account">
+      <SourceDot source={a.provider} color={a.color} />
+      <span className="cal-account-words">
+        {capped(a.label)} {read ? <>read <When at={read} /></> : "connected"}
+      </span>
+    </span>
   );
 }
 
@@ -598,7 +763,7 @@ function AccountTrouble({ account: a }: { account: CalendarAccountStatus }): Rea
       <span className="cal-account cal-account--off">
         <SourceDot source={a.provider} color={a.color} />
         <span className="cal-account-words">
-          {accountWords(a)} needs you to sign in again.
+          {capped(accountWords(a))} needs you to sign in again.
           {read ? (
             <>
               {" "}
@@ -613,11 +778,11 @@ function AccountTrouble({ account: a }: { account: CalendarAccountStatus }): Rea
     );
   }
   return (
-    <span className={`cal-account cal-account--${a.ok ? "stale" : "off"}`} title={a.error}>
+    <span className={`cal-account cal-account--${a.ok ? "stale" : "off"}`}>
       <SourceDot source={a.provider} color={a.color} />
       <span className="cal-account-words">
-        {a.ok ? `${a.label} may be out of date` : `${a.label} could not be read`}
-        {a.error ? `: ${a.error}` : ""}
+        {a.ok ? `${capped(a.label)} may be out of date` : `${capped(a.label)} could not be read`}
+        {a.error ? `: ${capped(a.error, ERROR_CAP)}` : ""}
         {read ? (
           <>
             . Read <When at={read} />
@@ -635,11 +800,6 @@ export function accountWords(a: Pick<CalendarAccountStatus, "provider" | "label"
   const provider = PROVIDER_NAMES[a.provider];
   const label = a.label.trim();
   return !label || label.toLowerCase() === provider.toLowerCase() ? provider : `${provider} (${label})`;
-}
-
-/** Names in a list: "Personal", "Personal and School", "Personal, Work and School". */
-function listWords(names: string[]): string {
-  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 /**

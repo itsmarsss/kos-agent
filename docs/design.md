@@ -212,7 +212,7 @@ and the dashboard's `styles.css` draw the same things.
 
 - **Button.** Two heights: `--control-h` (36) and, for a small one in a
   row or a bar, `--control-h-sm` (30); nothing else. The same action is the
-  same kind everywhere: Run now and Set rates are secondary, Delete forever
+  same kind everywhere: Run now and Rates are secondary, Delete forever
   and Empty trash danger, Cancel secondary, the one action a sheet is for
   primary and last. Four kinds. Primary: `accent`, `accent-lit` under the pointer,
   `on-accent` words. Secondary: `panel-2` with a `line` border; under the

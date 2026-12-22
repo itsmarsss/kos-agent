@@ -54,6 +54,67 @@ describe("the one menu", () => {
     expect(onRename).toHaveBeenCalledOnce();
   });
 
+  it("says a choice of a set as a radio and a layer on or off on its own as a checkbox, each ticked while on", () => {
+    render(
+      <Menu
+        open
+        onClose={() => undefined}
+        label="More"
+        items={[
+          { label: "Week", act: () => undefined, checked: true },
+          { label: "School", act: () => undefined, checked: false, toggle: true, divided: true },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("menuitemradio", { name: "Week" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("menuitemcheckbox", { name: "School" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("stays open as a layer is ticked, so the next can be, and shuts on a choice of a set", () => {
+    const onClose = vi.fn();
+    const school = vi.fn();
+    render(
+      <Menu
+        open
+        onClose={onClose}
+        label="More"
+        items={[
+          { label: "Week", act: () => undefined, checked: true },
+          { label: "School", act: school, checked: true, toggle: true },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "School" }));
+    expect(school).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Week" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps rows that share a label apart by their ids", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const picked = vi.fn();
+    render(
+      <Menu
+        open
+        onClose={() => undefined}
+        label="More"
+        items={[
+          { id: "acc_1", label: "Google", act: () => picked("acc_1"), checked: true, toggle: true },
+          { id: "acc_2", label: "Google", act: () => picked("acc_2"), checked: false, toggle: true },
+          { label: "Tasks", act: () => picked("task") },
+          { label: "Tasks", act: () => picked("other") },
+        ]}
+      />,
+    );
+    const rows = [...document.querySelectorAll<HTMLElement>(".kos-menu-row")];
+    expect(rows).toHaveLength(4);
+    fireEvent.click(rows[1]!);
+    expect(picked).toHaveBeenCalledWith("acc_2");
+    expect(errors.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
+    errors.mockRestore();
+  });
+
   it("hangs under what opened it, and above it when there is no room below", () => {
     Object.assign(window, { innerWidth: 1000, innerHeight: 800 });
     const anchor = { top: 100, bottom: 130, left: 600, right: 640, width: 40, height: 30 } as DOMRect;

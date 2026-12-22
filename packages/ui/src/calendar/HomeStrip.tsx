@@ -7,6 +7,7 @@ import { ItemHover } from "./facts.js";
 import { noteCalendarOn, useCalendarOn } from "./enabled.js";
 import { dayStrip, itemLabel, whenWords } from "./items.js";
 import { daysOf } from "./layout.js";
+import { useNarrow } from "./narrow.js";
 import { placeHref } from "./range.js";
 import { dayWords, todayIn } from "./time.js";
 
@@ -16,11 +17,13 @@ const POLL_MS = 60_000;
 /**
  * Today on Home, in one band over the panels: what is left of today and the
  * next thing after it, from the calendar's cache (never waiting on an account),
- * schedules' runs left out. Each opens its day on the calendar. Gone while
- * the calendar module is off.
+ * schedules' runs left out. Each opens its day on the calendar: as hours at
+ * a desk, as the list (a phone's calendar) on a phone. Gone while the
+ * calendar module is off.
  */
 export function HomeStrip(): ReactElement | null {
   const on = useCalendarOn();
+  const view = useNarrow() ? "agenda" : "day";
   const [feed, setFeed] = useState<CalendarFeed | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -58,7 +61,7 @@ export function HomeStrip(): ReactElement | null {
         <GroupHead
           title={`Today, ${dayWords(today)}`}
           action={
-            <a className="link panel-more" href={placeHref("day", today)}>
+            <a className="link panel-more" href={placeHref(view, today)}>
               Calendar
             </a>
           }
@@ -71,7 +74,7 @@ export function HomeStrip(): ReactElement | null {
           {strip.today.map((item) => (
             <li key={item.id}>
               <ItemHover item={item} zone={zone}>
-                <a className="cal-strip-item" href={placeHref("day", today)} aria-label={itemLabel(item, zone)}>
+                <a className="cal-strip-item" href={placeHref(view, today)} aria-label={itemLabel(item, zone)}>
                   <SourceDot source={item.source} color={item.color} />
                   <span className="cal-strip-when">{whenWords(item, zone)}</span>
                   <ItemTitle item={item} />
@@ -81,7 +84,7 @@ export function HomeStrip(): ReactElement | null {
           ))}
           {strip.more > 0 && (
             <li>
-              <a className="link cal-strip-more" href={placeHref("day", today)}>
+              <a className="link cal-strip-more" href={placeHref(view, today)}>
                 {strip.more} more
               </a>
             </li>
@@ -90,7 +93,7 @@ export function HomeStrip(): ReactElement | null {
       )}
       {next && (
         <ItemHover item={next} zone={zone}>
-          <a className="cal-strip-next" href={placeHref("day", daysOf(next, zone).first)} aria-label={`Next: ${itemLabel(next, zone)}`}>
+          <a className="cal-strip-next" href={placeHref(view, daysOf(next, zone).first)} aria-label={`Next: ${itemLabel(next, zone)}`}>
             <span className="cal-strip-label">Next</span>
             <SourceDot source={next.source} color={next.color} />
             <span className="cal-strip-when">{whenWords(next, zone, true)}</span>

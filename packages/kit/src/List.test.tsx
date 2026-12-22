@@ -202,6 +202,31 @@ describe("FilterBar and BulkBar", () => {
     expect(screen.getByRole("button", { name: "Any project" })).toBeTruthy();
   });
 
+  it("holds layers each shown or hidden on its own, pressed while shown", () => {
+    const onToggle = vi.fn();
+    render(
+      <FilterBar
+        toggles={{
+          label: "What is shown",
+          onToggle,
+          options: [
+            { id: "local", label: "KOS", on: true },
+            { id: "cron", label: "Runs", on: false, title: "Schedules' runs" },
+            { id: "done", label: "Done runs", on: false, disabled: true },
+          ],
+        }}
+      />,
+    );
+    const group = screen.getByRole("group", { name: "What is shown" });
+    const [kos, runs, done] = within(group).getAllByRole("button");
+    expect([kos!.getAttribute("aria-pressed"), runs!.getAttribute("aria-pressed")]).toEqual(["true", "false"]);
+    expect(runs!.title).toBe("Schedules' runs");
+    expect((done as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(runs!);
+    fireEvent.click(kos!);
+    expect(onToggle.mock.calls).toEqual([["cron"], ["local"]]);
+  });
+
   it("says how many are chosen, holds the verbs and clears", () => {
     const onClear = vi.fn();
     render(
@@ -481,6 +506,17 @@ describe("DetailPane", () => {
     press("Escape");
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(page.querySelector(".pane-head h2")).toBeNull();
+  });
+
+  it("on a phone with no mark or line of its own, draws no head under the bar, not an empty strip", () => {
+    render(
+      <DetailPane mode="page" title="Rates" mark={null} backLabel="Usage" onClose={() => undefined}>
+        <p>Fields</p>
+      </DetailPane>,
+    );
+    const page = screen.getByRole("region", { name: "Rates" });
+    expect(page.querySelector(".pane-head")).toBeNull();
+    expect(page.textContent).toContain("Fields");
   });
 
   it("leaves the list whole when nothing is open", () => {

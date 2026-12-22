@@ -40,24 +40,6 @@ export function place(button: DOMRect): Placement {
   };
 }
 
-/**
- * Nudge a rendered panel back inside the window.
- *
- * place() can only clamp by the anchor's width, which is right for a menu
- * that is at least as wide as its button and wrong for a wide card hanging
- * off a narrow bar in a chart: that ran off the right edge with its last
- * column cut off. This measures what actually rendered and shifts it.
- */
-export function fitInside(el: HTMLElement): void {
-  const rect = el.getBoundingClientRect();
-  const overRight = rect.right - (window.innerWidth - MARGIN);
-  if (overRight > 0) {
-    el.style.left = `${Math.max(MARGIN, rect.left - overRight)}px`;
-  }
-  const overLeft = MARGIN - rect.left;
-  if (overLeft > 0) el.style.left = `${MARGIN}px`;
-}
-
 /** A panel's margin from the window's edge: on a phone, the page's gutter (--page-gutter, set by the same 640px block); else the desk's 8. */
 export function panelMargin(win: Window = window): number {
   if (typeof win.matchMedia !== "function" || !win.matchMedia(PHONE_DENSITY).matches) return MARGIN;
@@ -68,7 +50,7 @@ export function panelMargin(win: Window = window): number {
 }
 
 /**
- * fitInside for a panel that animates in: shifted by `translate`, which the
+ * Nudge a panel that animates in back inside the window: shifted by `translate`, which the
  * motion library leaves alone (it writes `left` back), and measured by its
  * laid-out width, not the scaled one it arrives at.
  */
