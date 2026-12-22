@@ -1,6 +1,7 @@
 import { isDataUrl, urlFor } from "./address.js";
 import type { CdpEvent } from "./cdp.js";
-import { alongTrack, badInputValue, pressesFor, sameValue, SET_INPUTS, type SetControl } from "./controls.js";
+import { setControl } from "./controls.js";
+import { scrollToEnd, seconds, waitForChange, type CallArg, type PageHands, type Spot } from "./pagehands.js";
 import * as inpage from "./inpage.js";
 import { copyKey, parseKeys, type KeyPress } from "./keys.js";
 import { controlsOf, HIDDEN_VALUE, holdsValue, indexOf, INDEX_MAX, Refs, secretField, treeOf, type AxNode, type Control, type PageIndex, type RefNames } from "./snapshot.js";
@@ -51,11 +52,6 @@ export interface Session {
   frames?(): string[];
 }
 
-/** An element of the page: its backend node, and the part of the tab that holds it ("" for the tab's own session, else the frame of another process whose session does; frames.ts). */
-interface Spot {
-  node: number;
-  via: string;
-}
 
 /** An element as tainted fields are kept: a backend node is its process's own, so it is named with its part. */
 const keyOf = (spot: Spot): string => `${spot.via}/${spot.node}`;
@@ -176,18 +172,6 @@ const TYPED_MS = 400;
 /** The most one look for what a wait waits for may take. */
 const PROBE_MS = 3_000;
 /**
- * A wait of some milliseconds ends early once the page has changed and then
- * gone still, with nothing it waits on still coming. Still is the most of
- * these, longer than a counter that ticks each second, until the page has
- * changed three times since the wait began; then half as long again as its
- * longest pause between changes (inpage.changedThenStill), the least of
- * these at least. So a job that reports its progress is waited out to its
- * end, and little longer.
- */
-const CHANGED_STILL_MS = { least: 300, most: 1_200 } as const;
-/** How long the page is watched for that in one go, before the tab is asked again. */
-const WATCH_MS = 2_000;
-/**
  * Steps that pay that floor: one of these next, the floor is left to it. A
  * pick or a tick between pays none, so the typing before it pays its own.
  */
@@ -253,15 +237,6 @@ function retryable(err: unknown): boolean {
   return err instanceof Error && (err.message.endsWith("timed out") || /did not answer .* in time|Cannot find context|Execution context was destroyed/.test(err.message));
 }
 const EVAL_MS = 10_000;
-/** A wheel turn that reaches either end of any page. */
-const END_WHEEL = 1_000_000;
-/** How long a page at its bottom is given to grow before it is taken to have ended. */
-const END_GROW_MS = 1_200;
-/** A scroll to the bottom follows a growing page this many times, and for this long, at most. */
-const END_ROUNDS = 40;
-const END_MS = 20_000;
-/** The most presses of an arrow key one slider is given. */
-const SLIDER_PRESSES_MAX = 200;
 /** Moves between a drag's press and its release, as a hand would make them. */
 const DRAG_STEPS = 8;
 const AX_MS = 20_000;
@@ -297,7 +272,6 @@ export class BrowserClock {
   }
 }
 
-type CallArg = { value: unknown } | { objectId: string };
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -1044,7 +1018,10 @@ export class Page {
       await this.acting(() => this.key(press, times), typed);
       return times > 1 ? `pressed ${key} ${times} times` : `pressed ${key}`;
     }
-    if ("set" in step) return this.setControl(await this.element(step.set.target), step.set.target, step.set.value);
+    if ("set" in step) {
+      if (this.tainted()?.nodes.has(keyOf(await this.element(step.set.target)))) throw new Error(`setting ${step.set.target} is refused: ${TAINTED}`);
+      return setControl(this.hands(), await this.element(step.set.target), step.set.target, step.set.value);
+    }
     if ("select" in step) {
       const picked = await this.choose(await this.element(step.select.target), step.select.target, step.select.values);
       return `picked ${picked.join(", ")} in ${step.select.target}`;
@@ -1688,74 +1665,6 @@ export class Page {
     if (set !== text) throw new Error(`${label} would not take the text as typed (it may format or limit what goes in); look to see what it holds now`);
   }
 
-  /**
-   * A control set to a value: a slider, the browser's own or one the page
-   * draws (role=slider), or a date, time, number or colour field. Never a
-   * field that is typed into, a password least of all: those are `fill`'s,
-   * or the vault's. What it holds afterwards is said only as the number or
-   * the date the browser keeps for it.
-   */
-  private async setControl(node: Spot, label: string, value: string): Promise<string> {
-    if (this.tainted()?.nodes.has(keyOf(node))) throw new Error(`setting ${label} is refused: ${TAINTED}`);
-    const control = await this.call<SetControl>(node, inpage.controlOf);
-    if (control.kind === "slider") return this.slide(node, label, control, value);
-    const bad = control.kind === "input" ? badInputValue(control.type, value) : "it is not a slider or a date, time, number or colour field";
-    if (bad) throw new Error(`${label} cannot be set to that: ${bad}${control.kind === "input" && SET_INPUTS.includes(control.type) ? "" : "; fill types into a field, select picks from a list"}`);
-    let held = "";
-    await this.acting(async () => {
-      held = await this.call<string>(node, inpage.setValue, [{ value }]);
-    });
-    if (held === value) return `set ${label} to ${value}`;
-    // A range keeps the nearest value it can hold; said as the number it is.
-    if (/^-?\d+(\.\d+)?$/.test(held)) return `set ${label}; it holds ${held}, the nearest it takes to ${value}`;
-    throw new Error(`${label} would not take that value`);
-  }
-
-  /**
-   * A slider the page draws, taken to a value: by the arrow keys when it
-   * takes the keyboard, one press to learn how far each moves it and then as
-   * many as are left; where it does not, or keys do not bring it there, by a
-   * press on its track at the place the value sits.
-   * Checked against what the slider says it holds (aria-valuenow).
-   */
-  private async slide(node: Spot, label: string, slider: Extract<SetControl, { kind: "slider" }>, value: string): Promise<string> {
-    const want = Number(value);
-    if (value === "" || !Number.isFinite(want) || want < slider.min || want > slider.max) throw new Error(`${label} is a slider from ${slider.min} to ${slider.max}; set it to a number in that range`);
-    const now = (): Promise<number | null> => this.call<number | null>(node, inpage.sliderNow).catch(() => null);
-    const onTrack = async (): Promise<void> => {
-      const along = alongTrack(want, slider.min, slider.max);
-      const place = await this.placeOn(node, label, slider.vertical ? 0.5 : along, slider.vertical ? 1 - along : 0.5);
-      await this.all([this.mouseCall("mouseMoved", place), this.mouseCall("mousePressed", place, { button: "left", clickCount: 1 }), this.mouseCall("mouseReleased", place, { button: "left", clickCount: 1 })]);
-    };
-    const start = slider.now;
-    // One that does not say where it stands can only be pressed where the value would sit, and looked at.
-    if (start === null) {
-      await this.acting(onTrack);
-      return `pressed ${label} where ${want} sits on it; it does not say what it holds, so look`;
-    }
-    let at: number | null = start;
-    await this.acting(async () => {
-      if (sameValue(start, want)) return;
-      // Keys only for one that takes the keyboard: a key nothing takes is the page's to scroll by.
-      if (await this.call<boolean>(node, inpage.focusOn).catch(() => false)) {
-        const [more, less] = slider.vertical ? ["ArrowUp", "ArrowDown"] : ["ArrowRight", "ArrowLeft"];
-        const [first, other] = want > start ? [more, less] : [less, more];
-        await this.key(parseKeys(first));
-        at = await now();
-        const presses = at === null ? undefined : pressesFor(want - at, at - start);
-        if (presses) {
-          await this.key(parseKeys(presses > 0 ? first : other), Math.min(Math.abs(presses), SLIDER_PRESSES_MAX));
-          at = await now();
-        }
-        if (at !== null && sameValue(at, want)) return;
-      }
-      await onTrack();
-      at = await now();
-    });
-    if (at !== null && sameValue(at, want)) return `set ${label} to ${want}`;
-    throw new Error(`${label} did not go to ${want}${at === null ? "" : `: it is at ${String(at)}`}; it may move in steps that miss it, or want its handle dragged ({drag: {from, to: {target, x, y}}})`);
-  }
-
   private async choose(node: Spot, label: string, values: string[]): Promise<string[]> {
     const [before, since] = [this.life.loader, this.now()];
     const got = await this.call<{ picked?: string[]; error?: string; options?: string[] }>(node, inpage.selectOptions, [{ value: values }]);
@@ -1774,35 +1683,8 @@ export class Page {
     return `${want ? "checked" : "unchecked"} ${label}`;
   }
 
-  /**
-   * To the top of the page, or to its bottom and on again while the page
-   * grows under it: a list that loads more as its end comes into view is
-   * followed to its end in one step, a few rounds and seconds at most.
-   */
-  private async scrollToEnd(where: "top" | "bottom"): Promise<string> {
-    const view = await this.viewport();
-    const far = (where === "bottom" ? 1 : -1) * END_WHEEL;
-    const wheel = (): Promise<void> => this.mouse("mouseWheel", { x: view.width / 2, y: view.height / 2 }, { deltaX: 0, deltaY: far });
-    if (where === "top") {
-      await wheel();
-      await this.pause(250);
-      return "scrolled to the top";
-    }
-    const until = this.now() + END_MS;
-    let height = await this.probe<number>("document.documentElement.scrollHeight").catch(() => 0);
-    let grew = 0;
-    for (let round = 0; round < END_ROUNDS && this.now() < until; round++) {
-      await wheel();
-      const now = await this.probe<number>(`(${inpage.grownPast.toString()})(${height}, ${END_GROW_MS})`, END_GROW_MS + PROBE_MS).catch(() => height);
-      if (now <= height) return `scrolled to the bottom${grew ? `; the page grew ${grew === 1 ? "once" : `${grew} times`} on the way and then stopped` : ""}`;
-      height = now;
-      grew++;
-    }
-    return `scrolled down ${grew} times and the page was still growing; scroll to the bottom again for more`;
-  }
-
   private async scroll(where: string): Promise<string> {
-    if (where === "top" || where === "bottom") return this.scrollToEnd(where);
+    if (where === "top" || where === "bottom") return scrollToEnd(this.hands(), where);
     if (where === "up" || where === "down") {
       const view = await this.viewport();
       await this.mouse("mouseWheel", { x: view.width / 2, y: view.height / 2 }, { deltaX: 0, deltaY: (where === "down" ? 1 : -1) * Math.round(view.height * 0.8) });
@@ -1815,7 +1697,7 @@ export class Page {
   }
 
   private async wait(what: Extract<Step, { wait: unknown }>["wait"]): Promise<string> {
-    if (typeof what === "number") return this.waitForChange(what);
+    if (typeof what === "number") return waitForChange(this.hands(), what);
     const [kind, value] = "text" in what ? (["text", what.text] as const) : "selector" in what ? (["selector", what.selector] as const) : (["gone", what.gone] as const);
     this.refsOnly(`waiting for ${kind === "selector" ? value : "words"}`);
     const check = `(${inpage.present.toString()})(${JSON.stringify(kind)}, ${JSON.stringify(value)})`;
@@ -1839,50 +1721,35 @@ export class Page {
   }
 
   /**
-   * A wait of at most `capMs`, over as soon as the page has changed and gone
-   * still (CHANGED_STILL_MS) with no request it waits on open: what the wait
-   * was for has come, and the rest of the time is the owner's. A new document
-   * is a change. Says which it was: changed and still, still changing at the
-   * end, or never changed. Where KOS has no world of its own to watch from,
-   * the time is waited out.
+   * What the steps kept in modules of their own (controls.ts, pagehands.ts)
+   * do on the page: this page's own hands, lent for one step.
    */
-  private async waitForChange(capMs: number): Promise<string> {
-    const began = this.now();
-    const end = began + capMs;
-    let loader = this.life.loader;
-    let from: number | null = null;
-    let changed = false;
-    let moved = false;
-    while (this.now() < end) {
-      if (this.life.loader !== loader) {
-        loader = this.life.loader;
-        from = null;
-        changed = moved = true;
-      }
-      const watch = Math.max(1, Math.min(WATCH_MS, end - this.now()));
-      type Watched = Awaited<ReturnType<typeof inpage.changedThenStill>>;
-      const seen: Watched | "blind" | undefined = await this.probe<Watched>(`(${inpage.changedThenStill.toString()})(${String(from)}, ${String(changed)}, ${CHANGED_STILL_MS.least}, ${CHANGED_STILL_MS.most}, ${watch})`, watch + PROBE_MS).catch((err: unknown) => {
-        if (err instanceof Stopped) throw err;
-        if (!retryable(err)) return "blind" as const;
-        if (err instanceof Error && /context/i.test(err.message)) this.forgetWorld(this.mainFrame);
-        return undefined;
-      });
-      if (seen === "blind") {
-        await this.pause(Math.max(0, end - this.now()));
-        return `waited ${capMs}ms`;
-      }
-      if (!seen) {
-        await this.pause(Math.min(200, Math.max(0, end - this.now())));
-        continue;
-      }
-      from = seen.from;
-      changed ||= seen.changed;
-      if (changed && seen.still && this.life.loader === loader) {
-        if (!this.requesting(began)) return `waited ${seconds(this.now() - began)}: ${moved ? "a new page loaded" : "the page changed"} and went still`;
-        await this.waitUntil(() => !this.requesting(began), Math.max(0, Math.min(end - this.now(), WATCH_MS)));
-      }
-    }
-    return `waited ${seconds(capMs)}: ${changed ? "the page was still changing at the end" : "nothing on the page changed"}`;
+  private hands(): PageHands {
+    return {
+      now: () => this.now(),
+      loader: () => this.life.loader,
+      call: (spot, fn, args) => this.call(spot, fn, args),
+      key: (press, times) => this.key(press, times),
+      acting: (action, floor) => this.acting(action, floor),
+      pressAt: async (spot, label, x, y) => {
+        const place = await this.placeOn(spot, label, x, y);
+        await this.all([this.mouseCall("mouseMoved", place), this.mouseCall("mousePressed", place, { button: "left", clickCount: 1 }), this.mouseCall("mouseReleased", place, { button: "left", clickCount: 1 })]);
+      },
+      wheel: async (deltaY) => {
+        const view = await this.viewport();
+        await this.mouse("mouseWheel", { x: view.width / 2, y: view.height / 2 }, { deltaX: 0, deltaY });
+      },
+      watch: async <T>(expression: string, timeoutMs: number): Promise<T | "blind" | undefined> =>
+        this.probe<T>(expression, timeoutMs).catch((err: unknown) => {
+          if (err instanceof Stopped) throw err;
+          if (!retryable(err)) return "blind" as const;
+          if (err instanceof Error && /context/i.test(err.message)) this.forgetWorld(this.mainFrame);
+          return undefined;
+        }),
+      pause: (ms) => this.pause(ms),
+      requesting: (since) => this.requesting(since) !== false,
+      untilQuiet: async (since, ms) => void (await this.waitUntil(() => !this.requesting(since), ms)),
+    };
   }
 
   // The parts.
@@ -2467,11 +2334,6 @@ export class Page {
 /** A drag's end as a step says it: its target, with the place on it when one was given. */
 function endLabel(end: DragEnd): string {
   return typeof end === "string" ? end : `${end.target} (${end.x}, ${end.y})`;
-}
-
-/** A length of time as a step says it: "1.4s". */
-function seconds(ms: number): string {
-  return `${(ms / 1000).toFixed(1)}s`;
 }
 
 /** Lists of values as one, each text once. */

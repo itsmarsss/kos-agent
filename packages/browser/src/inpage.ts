@@ -4,8 +4,11 @@
  * Each function here is sent to the tab as source text and run there, on an
  * element (`this`) or on the document, so each must stand alone: no imports,
  * no helpers from outside, nothing but the DOM. Kept apart from the engine so
- * that rule is easy to keep.
+ * that rule is easy to keep. (A type is no import: it is gone before the
+ * text is sent.)
  */
+
+import type { SetControl } from "./controls.js";
 
 /** The element text goes into: this one, the control a label is for, or the first field inside. */
 export function editableOf(this: Element): Element | null {
@@ -76,7 +79,7 @@ export function setValue(this: Element, value: string): string {
  * slider the page draws (role=slider) by its range and where it stands, or
  * neither. Numbers only: nothing of the page's words comes back.
  */
-export function controlOf(this: Element): { kind: "input"; type: string } | { kind: "slider"; min: number; max: number; now: number | null; vertical: boolean } | { kind: "other" } {
+export function controlOf(this: Element): SetControl {
   if (this instanceof HTMLInputElement) return { kind: "input", type: this.type };
   if (this.getAttribute("role") !== "slider") return { kind: "other" };
   const num = (name: string, or: number | null): number | null => {
@@ -85,13 +88,6 @@ export function controlOf(this: Element): { kind: "input"; type: string } | { ki
     return Number.isFinite(n) ? n : or;
   };
   return { kind: "slider", min: num("aria-valuemin", 0)!, max: num("aria-valuemax", 100)!, now: num("aria-valuenow", null), vertical: this.getAttribute("aria-orientation") === "vertical" };
-}
-
-/** Where a slider the page draws stands (aria-valuenow), or null when it does not say. */
-export function sliderNow(this: Element): number | null {
-  const raw = this.getAttribute("aria-valuenow");
-  const n = raw === null || raw.trim() === "" ? NaN : Number(raw);
-  return Number.isFinite(n) ? n : null;
 }
 
 /** The keyboard put on an element, as a click on it would without the click; whether it took it. */

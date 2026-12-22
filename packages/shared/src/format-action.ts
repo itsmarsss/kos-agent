@@ -412,11 +412,14 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
   }
 }
 
+/** The most one browser press step repeats its key (the step's own check, packages/browser steps.ts, reads this too). */
+export const PRESS_TIMES_MAX = 100;
+
 /** How often a browser step presses its key: its `times` when it is a press that gives one, within what a step may ask. */
 function pressTimes(step: Record<string, unknown>): number {
   const p = step["press"];
   const n = p && typeof p === "object" ? (p as Record<string, unknown>)["times"] : 1;
-  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 100 ? n : 1;
+  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= PRESS_TIMES_MAX ? n : 1;
 }
 
 /** The tools whose arguments are a run of actions, said by actParts. */

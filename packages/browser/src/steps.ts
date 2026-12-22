@@ -1,3 +1,5 @@
+import { PRESS_TIMES_MAX } from "@kos/shared";
+
 /**
  * The gestures a run of browser steps is made of, checked before any runs.
  *
@@ -32,9 +34,6 @@ export type Step =
  * its top and 1 at its bottom), as a slider's track or a canvas needs.
  */
 export type DragEnd = string | { target: string; x: number; y: number };
-
-/** The most one press step repeats its key. */
-export const PRESS_TIMES_MAX = 100;
 
 /**
  * A wait for something on the page: words to appear, an element, or words to
