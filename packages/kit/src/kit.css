@@ -538,7 +538,8 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
   cursor: pointer;
   transition: color var(--hover), background var(--hover), border-color var(--hover), transform var(--press);
 }
-.icon-btn:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+/* Only where a pointer hovers: on a phone a tap would leave the pill drawn. */
+@media (hover: hover) { .icon-btn:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: var(--line); } }
 .icon-btn:active:not(:disabled) { transform: scale(var(--press-scale)); }
 .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .icon-btn:disabled { opacity: 0.4; cursor: default; }

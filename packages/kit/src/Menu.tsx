@@ -165,7 +165,8 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
           className={["kos-menu-row", item.danger && "is-danger", item.divided && "is-divided"].filter(Boolean).join(" ")}
           disabled={item.disabled}
           onClick={() => {
-            onClose();
+            // A layer ticked on or off keeps the menu open, so the next can be ticked too.
+            if (!item.toggle) onClose();
             item.act();
           }}
         >

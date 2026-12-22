@@ -327,7 +327,8 @@ function DetailsBox({ id, onClose, anchor, title, details }: { id: string | unde
   }, [anchor]);
   const placed = spot !== null;
   useLayoutEffect(() => {
-    if (placed) box.current?.focus({ preventScroll: true });
+    // The focus goes to what in it asks for it (a month's picked day), else the card itself.
+    if (placed) (box.current?.querySelector<HTMLElement>("[data-autofocus]") ?? box.current)?.focus({ preventScroll: true });
   }, [placed]);
   const shut = (back: boolean): void => {
     onClose();

@@ -96,6 +96,12 @@ describe("the details card", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("gives the focus to what in it asks for it, else to the card", () => {
+    render(<PageBar title="December 2026" details={{ children: <button type="button" data-autofocus>Dec 16</button> }} />);
+    fireEvent.click(screen.getByRole("button", { name: /December 2026/ }), { detail: 1 });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dec 16" }));
+  });
+
   it("lets what it holds shut it, the focus going back to the title", () => {
     function Pick(): ReactElement {
       const close = useDetailsClose();

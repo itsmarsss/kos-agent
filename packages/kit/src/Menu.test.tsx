@@ -70,6 +70,27 @@ describe("the one menu", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "School" }).getAttribute("aria-checked")).toBe("false");
   });
 
+  it("stays open as a layer is ticked, so the next can be, and shuts on a choice of a set", () => {
+    const onClose = vi.fn();
+    const school = vi.fn();
+    render(
+      <Menu
+        open
+        onClose={onClose}
+        label="More"
+        items={[
+          { label: "Week", act: () => undefined, checked: true },
+          { label: "School", act: school, checked: true, toggle: true },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "School" }));
+    expect(school).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Week" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("keeps rows that share a label apart by their ids", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const picked = vi.fn();

@@ -138,6 +138,8 @@ export function MonthPicker({ value, today, min, max, onPick }: MonthPickerProps
                   data-day={d}
                   className={`month-picker-day${d.slice(0, 7) === month ? "" : " is-other"}`}
                   tabIndex={d === focus ? 0 : -1}
+                  // In a details card, the focus opens on this day, so the arrows work at once.
+                  data-autofocus={d === focus || undefined}
                   disabled={!inRange(d)}
                   aria-current={d === today ? "date" : undefined}
                   aria-label={fmt("label", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(dateOf(d))}
