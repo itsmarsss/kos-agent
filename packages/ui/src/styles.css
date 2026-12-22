@@ -7896,6 +7896,10 @@ img.ov-shape { object-fit: fill; }
 .secret-unlock:empty { display: none; }
 .secret-unlock form { display: flex; flex-direction: column; gap: 8px; }
 .secret-unlock .hint { margin: 0; line-height: 1.45; }
+/* A change that lets a secret do more, asked before it is sent: the change, then Cancel and Allow. */
+.secret-allow { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); }
+.secret-allow-words { margin: 0; color: var(--text); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }
+.secret-allow-acts { display: flex; justify-content: flex-end; gap: 8px; }
 /* Opened on where it may be used: the section starts under the pane's head, not under the bar. */
 .secret-pane-where { scroll-margin-top: 8px; }
 .secret-reveal { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }

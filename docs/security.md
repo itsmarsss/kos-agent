@@ -917,6 +917,24 @@ card) and the vault's management moved to Settings, Security. What holds:
   on reveal and Wipe, `wipe` typed to confirm, the owner-only routes and a
   secret ask decided only by its button are unchanged; the moves are in
   the dashboard only.
+- **Widening asks first.** In a secret's pane, a change that lets it do
+  more (a site, frame, host or app added; "Use it when you're not there"
+  turned on; every chat, or a chat added; a looser ask, every time to once
+  per request or per site) waits for an inline "Allow it?" with Allow and
+  Cancel; an Undo that would widen again asks the same. A change that
+  narrows is sent at once with Undo. Each toast names the change and the
+  secret ("Rogers Mill portal: may now be used when you're not there").
+  The rule is `askWidens` and `placesAdded` (`secretstate.ts`), through
+  `useInstantSetting`'s `confirm`.
+- **A failed unlock keeps the passphrase, selected.** It stays for a retry
+  (KOS restarting, say) and is selected, so typing again replaces it rather
+  than adding to it; it is cleared once the vault opens. The card puts the
+  focus in it on a locked first load.
+- **Password managers are kept off on purpose.** Every secret field says
+  `autocomplete="new-password"` or off and carries the managers' ignore
+  marks: the vault's passphrase and a secret's values are not the owner's
+  login to this site, and a manager offering to save or fill them would
+  copy them out of the vault.
 - **Keys never fire while typing.** The list's keys skip fields, editable
   text, IME composition and dialogs (the details card is one), so a
   passphrase typed in the card or a site typed in the pane never moves or

@@ -1,4 +1,4 @@
-import type { SecretKind, SecretSummary, SecretUse, VaultStatus } from "@kos/shared";
+import type { SecretKind, SecretPolicy, SecretSummary, SecretUse, VaultStatus } from "@kos/shared";
 
 /**
  * The Secrets page's one state: the secrets as last read, and what a row,
@@ -77,4 +77,52 @@ export function scrubbedWords(scrubbed: number): string {
 /** Whether the owner can open a locked vault from here: it waits for a passphrase, and nothing else is wrong. */
 export function opensByPassphrase(status: VaultStatus): boolean {
   return status.state === "locked" && status.slots.includes("passphrase") && !status.problem;
+}
+
+/** When KOS asks, from the tightest: a move down this list widens what a secret may do. */
+const ASK_ORDER: readonly SecretPolicy["ask"][] = ["always", "turn", "site"];
+const ASK_SAID: Record<SecretPolicy["ask"], string> = { always: "asks every time", turn: "asks once per request", site: "asks once per site" };
+
+/** What KOS may do with a secret when it asks, without the sites it remembers. */
+export type AskRule = Pick<SecretPolicy, "ask" | "unattended" | "chats">;
+
+/** Each place in a SecretUse, named so two can be compared: a site, a frame, a host, an app, the key KOS runs on. */
+function placeSet(use: SecretUse): Set<string> {
+  return new Set(placesOf(use));
+}
+
+/** The places `next` adds to `before`: what a change would newly allow. */
+export function placesAdded(before: SecretUse, next: SecretUse): string[] {
+  const had = placeSet(before);
+  return placesOf(next).filter((p) => !had.has(p));
+}
+
+/** A change of places in words: what may now be used where, what no longer, and how a key is sent. */
+export function placeChangeWords(before: SecretUse, next: SecretUse): string {
+  const added = placesAdded(before, next);
+  const gone = placesAdded(next, before);
+  const parts = [...(added.length ? [`may now be used on ${added.join(", ")}`] : []), ...(gone.length ? [`no longer on ${gone.join(", ")}`] : [])];
+  if (parts.length === 0 && before.http.as !== next.http.as) parts.push(`sent as ${next.http.as === "basic" ? "basic auth" : "a bearer token"}`);
+  return parts.join("; ") || "where it may be used saved";
+}
+
+/** Whether a change of when KOS asks lets it do more: unattended, more chats, or a looser ask. */
+export function askWidens(before: AskRule, next: AskRule): boolean {
+  if (next.unattended && !before.unattended) return true;
+  if (ASK_ORDER.indexOf(next.ask) > ASK_ORDER.indexOf(before.ask)) return true;
+  if (next.chats === null) return before.chats !== null;
+  return before.chats !== null && next.chats.some((c) => !before.chats!.includes(c));
+}
+
+/** A change of when KOS asks in words, for its toast and for the question before a widening. */
+export function askChangeWords(before: AskRule, next: AskRule): string {
+  const parts: string[] = [];
+  if (next.unattended !== before.unattended) parts.push(next.unattended ? "may now be used when you're not there" : "only when you're here");
+  if (next.ask !== before.ask) parts.push(ASK_SAID[next.ask]);
+  if ((next.chats === null) !== (before.chats === null)) parts.push(next.chats === null ? "in every chat" : "only in the chats ticked");
+  else if (next.chats && before.chats && next.chats.join() !== before.chats.join()) {
+    const n = next.chats.length;
+    parts.push(`in ${n} ${n === 1 ? "chat" : "chats"}`);
+  }
+  return parts.join("; ") || "when KOS asks saved";
 }

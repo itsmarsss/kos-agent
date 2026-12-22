@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SecretSummary } from "@kos/shared";
 
-import { inUse, kindCounts, opensByPassphrase, placesOf, secretShown, whereWords, withSecret } from "./secretstate.js";
+import { askChangeWords, askWidens, inUse, kindCounts, opensByPassphrase, placeChangeWords, placesAdded, placesOf, secretShown, whereWords, withSecret, type AskRule } from "./secretstate.js";
 
 const secret = (handle: string, label: string, over: Partial<SecretSummary> = {}): SecretSummary => ({
   handle,
@@ -58,5 +58,35 @@ describe("a locked vault", () => {
     expect(opensByPassphrase({ state: "locked", slots: ["keyfile"], scrubbed: 0 })).toBe(false);
     expect(opensByPassphrase({ state: "locked", slots: ["passphrase"], scrubbed: 0, problem: "tampered" })).toBe(false);
     expect(opensByPassphrase({ state: "ready", slots: ["passphrase"], scrubbed: 0 })).toBe(false);
+  });
+});
+
+describe("a change that widens what a secret may do", () => {
+  const none = { web: { origins: [], frames: [] }, apps: [], http: { hosts: [] } };
+  const one = { ...none, web: { origins: ["https://portal.example.com"], frames: [] } };
+
+  it("is a place added; a place taken away is not", () => {
+    expect(placesAdded(none, one)).toEqual(["portal.example.com"]);
+    expect(placesAdded(one, none)).toEqual([]);
+    expect(placeChangeWords(none, one)).toBe("may now be used on portal.example.com");
+    expect(placeChangeWords(one, none)).toBe("no longer on portal.example.com");
+  });
+
+  it("is unattended, every chat, a chat added, or a looser ask; the reverse of each is not", () => {
+    const tight: AskRule = { ask: "always", unattended: false, chats: ["a"] };
+    const cases: [AskRule, string][] = [
+      [{ ...tight, unattended: true }, "may now be used when you're not there"],
+      [{ ...tight, chats: null }, "in every chat"],
+      [{ ...tight, chats: ["a", "b"] }, "in 2 chats"],
+      [{ ...tight, ask: "turn" }, "asks once per request"],
+      [{ ...tight, ask: "site" }, "asks once per site"],
+    ];
+    for (const [wide, words] of cases) {
+      expect(askWidens(tight, wide)).toBe(true);
+      expect(askWidens(wide, tight)).toBe(false);
+      expect(askChangeWords(tight, wide)).toBe(words);
+    }
+    expect(askChangeWords({ ...tight, unattended: true }, tight)).toBe("only when you're here");
+    expect(askWidens(tight, { ...tight, chats: [] })).toBe(false);
   });
 });
