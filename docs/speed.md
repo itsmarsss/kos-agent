@@ -200,12 +200,15 @@ right.
   the bench's own pages in a headless Chrome, three times, the median.
 - A change was kept when the bench or that timing showed it and nothing got
   slower or less right.
+- What the bench is not: it runs in Auto, so no step waits on the owner; and
+  in a headless Chrome started with timer throttling off, as KOS's own
+  browser is, which is not a background tab in the owner's Chrome.
 
 ### What was tried
 
 | # | Change | Measured | Kept |
 | --- | --- | --- | --- |
-| 1 | A request counts as answered once its response has begun and nothing more of it comes for 250 ms; one whose body is still arriving, and a navigation, are waited for as before | Pages that leave a report unread (`--unread-reports`), four runs each: form 23.4 s to 16.0 s, table 19.8 s to 9.9 s, the same tool calls. Without a model, three Next clicks on the table: 7.54 s to 0.98 s, and 0.48 s to 0.53 s where the report is read | Kept |
+| 1 | A request counts as answered once its response has begun and nothing more of it comes for 250 ms; a navigation is waited for as before, and a body still arriving while its pieces come under 250 ms apart (slower, the step ends and says the page may still be loading) | Pages that leave a report unread (`--unread-reports`), four runs each: form 23.4 s to 16.0 s, table 19.8 s to 9.9 s, the same tool calls. Without a model, three Next clicks on the table: 7.54 s to 0.98 s, and 0.48 s to 0.53 s where the report is read | Kept |
 | 2 | A wait of some milliseconds ends when the page has changed and gone still, and says which; a wait for words says how long it took | Without a model: Run report then a 16 s wait, for a job of 12 s, 16.26 s to 12.66 s; a click then a 5 s wait for an answer that comes in 0.7 s, 5.23 s to 1.95 s. On the bench the model asked for 12 s for the 12 s job, so nothing is gained there: slow 16.6 s before and 16.9 s after (the wait ends 0.6 s after the job's last change, where a sleep of exactly the job's length ends with it), retry 10.3 s and 9.9 s | Kept: never longer than the number the model gave, shorter whenever it guesses long |
 | 3 | `set` for a slider (native or `role=slider`) and for date, time, number and colour fields; `press` with `times`; `drag` to a place on an element | controls, three runs each: 20.1 s and 7 to 9 tool calls to 11.7 s and 4 to 5 | Kept |
 | 4 | `read` as a step, so one call clicks and reads in turn and hands back every read | table, three runs each: 11.1 s and 5 tool calls to 7.4 s and 3. compare, one run each: 10.5 s and 5 to 8.2 s and 4 | Kept |
@@ -247,6 +250,35 @@ eight calls; in one pass the model added a read to every step), slow (row
 Claude in Chrome's 157 s is from the day of the baseline, by hand, two runs
 a task; it was not run again, so set it beside the 166 to 194 s KOS took
 that day, not beside today's figures.
+
+### After the audit
+
+The audit of this work asked for safety fixes in the new steps (docs/security.md,
+Dec 22, chrome-speed audit): a repeated key goes one press at a time and
+stops at a new document; `set` reads and writes in KOS's own world, with
+its answer checked on the host, and refuses covered, disabled, read-only
+and secret-holding controls; a step that ends with a response begun and
+not ended says the page may still be loading, and a ref aimed at after the
+page has changed again is sent back for a look; a wait keeps to its time
+and `{wait: {sleep: ms}}` is a plain pause. Their cost, on the six tasks
+they touch, three passes of each build in turn, the build before them
+(`9fbcd7e3`) against the one after:
+
+| Task | Before the fixes | After |
+| --- | --- | --- |
+| form | 3/3, 14.7 s, 6 calls | 3/3, 14.9 s, 6 calls |
+| wizard | 3/3, 19.3 s, 8 calls | 3/3, 19.1 s, 8 calls |
+| table | 3/3, 7.0 s, 3 calls | 3/3, 7.3 s, 3 calls |
+| controls | 3/3, 8.7 s, 4 calls | 3/3, 8.4 s, 3 calls |
+| slow | 3/3, 16.5 s, 3 calls | 3/3, 16.2 s, 3 calls |
+| scroll | 3/3, 6.5 s, 2 calls | 3/3, 6.5 s, 2 calls |
+| **these six** | 18/18, 72.6 s | 18/18, 72.3 s |
+
+Nothing measurable. The same passes ran with the eval's side-panel reload
+after New chat taken out: New chat said in a chat that had had a turn left
+the panel on the old one, showing it as working, because a command's answer
+was shown only in the chat it was said in (`packages/computer/src/panel.ts`,
+fixed here).
 
 ### What the traces still show
 
