@@ -125,8 +125,10 @@ export function Sidebar({
     if (!nav || !here) return;
     const box = nav.getBoundingClientRect();
     const at = here.getBoundingClientRect();
-    if (at.bottom > box.bottom) nav.scrollTop += at.bottom - box.bottom;
-    else if (at.top < box.top) nav.scrollTop -= box.top - at.top;
+    // Clear of the fade at either end too (styles.css, data-more-y), not drawn under it.
+    const fade = 24;
+    if (at.bottom > box.bottom - fade) nav.scrollTop += at.bottom - box.bottom + fade;
+    else if (at.top < box.top + fade) nav.scrollTop -= box.top + fade - at.top;
   }, [route, navRef]);
   const moreRef = useRef<HTMLButtonElement>(null);
   // A swipe in from the left edge opens it, as a phone's drawers do, the drawer coming out with the finger; not over a sheet, which has the page until it shuts.
