@@ -12,17 +12,28 @@ export type Step =
   | { click: string }
   | { dblclick: string }
   | { rightclick: string }
-  | { drag: { from: string; to: string } }
+  | { drag: { from: DragEnd; to: DragEnd } }
   | { hover: string }
   | { fill: { target: string; text: string } }
   | { type: { target: string; text: string } }
-  | { press: string }
+  | { press: string | { key: string; times: number } }
+  | { set: { target: string; value: string } }
   | { select: { target: string; values: string[] } }
   | { check: string }
   | { uncheck: string }
   | { scroll: string }
   | { wait: number | WaitFor }
   | { dialog: { accept: boolean; text?: string } };
+
+/**
+ * Where a drag begins or ends: an element's middle, or a place on it given
+ * as fractions of its box (x 0 at its left edge and 1 at its right, y 0 at
+ * its top and 1 at its bottom), as a slider's track or a canvas needs.
+ */
+export type DragEnd = string | { target: string; x: number; y: number };
+
+/** The most one press step repeats its key. */
+export const PRESS_TIMES_MAX = 100;
 
 /**
  * A wait for something on the page: words to appear, an element, or words to
@@ -34,7 +45,7 @@ export type WaitFor = ({ text: string } | { selector: string } | { gone: string 
 /** The longest one wait for something on the page takes. */
 export const WAIT_FOR_MS = 15_000;
 
-export const STEP_KEYS = ["open", "go", "click", "dblclick", "rightclick", "drag", "hover", "fill", "type", "press", "select", "check", "uncheck", "scroll", "wait", "dialog"] as const;
+export const STEP_KEYS = ["open", "go", "click", "dblclick", "rightclick", "drag", "hover", "fill", "type", "press", "set", "select", "check", "uncheck", "scroll", "wait", "dialog"] as const;
 
 /** Steps that only look or move about: they run without asking. The rest act on the page. */
 const READING_STEPS: ReadonlySet<string> = new Set(["open", "go", "hover", "scroll", "wait", "dialog"]);
@@ -86,10 +97,22 @@ export function parseStep(raw: unknown, at: number): Step {
       if (value !== "back" && value !== "forward" && value !== "reload") throw new Error(`${where}: go wants "back", "forward" or "reload"`);
       return { go: value };
     case "drag": {
-      const from = record?.["from"];
-      const to = record?.["to"];
-      if (typeof from !== "string" || !from.trim() || typeof to !== "string" || !to.trim()) throw new Error(`${where}: drag wants {from, to}, each a @ref or CSS selector`);
-      return { drag: { from: from.trim(), to: to.trim() } };
+      const end = (v: unknown): DragEnd | undefined => {
+        if (typeof v === "string") return v.trim() || undefined;
+        const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+        const t = o?.["target"];
+        const [x, y] = [o?.["x"] ?? 0.5, o?.["y"] ?? 0.5];
+        const within = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 1;
+        return typeof t === "string" && t.trim() && within(x) && within(y) ? { target: t.trim(), x, y } : undefined;
+      };
+      const [from, to] = [end(record?.["from"]), end(record?.["to"])];
+      if (from === undefined || to === undefined) throw new Error(`${where}: drag wants {from, to}, each a @ref or CSS selector, or {target, x, y} for a place on it (x and y from 0 to 1)`);
+      return { drag: { from, to } };
+    }
+    case "set": {
+      const v = record?.["value"];
+      if (typeof v !== "string" && typeof v !== "number") throw new Error(`${where}: set wants {target, value}`);
+      return { set: { target: target(), value: String(v).trim() } };
     }
     case "click":
     case "dblclick":
@@ -106,8 +129,12 @@ export function parseStep(raw: unknown, at: number): Step {
       if (typeof words !== "string") throw new Error(`${where}: ${key} wants {target, text}`);
       return { [key]: { target: target(), text: words } } as Step;
     }
-    case "press":
-      return { press: str("a key, like Enter or Meta+a") };
+    case "press": {
+      if (!record) return { press: str("a key, like Enter or Meta+a") };
+      const [key, times] = [record["key"], record["times"] ?? 1];
+      if (typeof key !== "string" || !key.trim() || typeof times !== "number" || !Number.isInteger(times) || times < 1 || times > PRESS_TIMES_MAX) throw new Error(`${where}: press wants a key, like Enter or Meta+a, or {key, times} with times from 1 to ${PRESS_TIMES_MAX}`);
+      return { press: times === 1 ? key.trim() : { key: key.trim(), times } };
+    }
     case "select": {
       const many = Array.isArray(record?.["values"]) ? (record!["values"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
       const one = typeof record?.["value"] === "string" ? [record["value"] as string] : [];

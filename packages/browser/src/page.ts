@@ -1,9 +1,10 @@
 import { isDataUrl, urlFor } from "./address.js";
 import type { CdpEvent } from "./cdp.js";
+import { alongTrack, badInputValue, pressesFor, sameValue, SET_INPUTS, type SetControl } from "./controls.js";
 import * as inpage from "./inpage.js";
 import { copyKey, parseKeys, type KeyPress } from "./keys.js";
 import { controlsOf, HIDDEN_VALUE, holdsValue, indexOf, INDEX_MAX, Refs, secretField, treeOf, type AxNode, type Control, type PageIndex, type RefNames } from "./snapshot.js";
-import { WAIT_FOR_MS, type Step } from "./steps.js";
+import { WAIT_FOR_MS, type DragEnd, type Step } from "./steps.js";
 import { boxesOf, pixelBoxes, steadyShot, type SecretBoxes } from "./boxes.js";
 import { ownFrames, partDom, type FrameInfo as TabFrame, type Reach } from "./frames.js";
 import { paintedJpeg } from "./paint.js";
@@ -252,6 +253,8 @@ function retryable(err: unknown): boolean {
   return err instanceof Error && (err.message.endsWith("timed out") || /did not answer .* in time|Cannot find context|Execution context was destroyed/.test(err.message));
 }
 const EVAL_MS = 10_000;
+/** The most presses of an arrow key one slider is given. */
+const SLIDER_PRESSES_MAX = 200;
 /** Moves between a drag's press and its release, as a hand would make them. */
 const DRAG_STEPS = 8;
 const AX_MS = 20_000;
@@ -1010,8 +1013,8 @@ export class Page {
       // A drag carries what it picks up, a secret's text among it.
       if (this.tainted()) throw new Error(`dragging is refused: ${TAINTED}`);
       const { from, to } = step.drag;
-      await this.acting(async () => this.drag(await this.element(from), from, await this.element(to), to));
-      return `dragged ${from} to ${to}`;
+      await this.acting(() => this.drag(from, to));
+      return `dragged ${endLabel(from)} to ${endLabel(to)}`;
     }
     if ("hover" in step) {
       const at = await this.point(await this.element(step.hover), step.hover);
@@ -1028,11 +1031,13 @@ export class Page {
       return `typed into ${step.type.target}`;
     }
     if ("press" in step) {
-      const press = parseKeys(step.press);
-      if (await this.keyRefused(press)) throw new Error(`${step.press} is refused: ${TAINTED}`);
-      await this.acting(() => this.key(press), typed);
-      return `pressed ${step.press}`;
+      const { key, times } = typeof step.press === "string" ? { key: step.press, times: 1 } : step.press;
+      const press = parseKeys(key);
+      if (await this.keyRefused(press)) throw new Error(`${key} is refused: ${TAINTED}`);
+      await this.acting(() => this.key(press, times), typed);
+      return times > 1 ? `pressed ${key} ${times} times` : `pressed ${key}`;
     }
+    if ("set" in step) return this.setControl(await this.element(step.set.target), step.set.target, step.set.value);
     if ("select" in step) {
       const picked = await this.choose(await this.element(step.select.target), step.select.target, step.select.values);
       return `picked ${picked.join(", ")} in ${step.select.target}`;
@@ -1624,9 +1629,9 @@ export class Page {
    * drag and drop gets it from the drag Chrome would have started, which
    * synthetic pointer moves alone never start.
    */
-  private async drag(fromNode: Spot, from: string, toNode: Spot, to: string): Promise<void> {
-    const a = await this.reachable(fromNode, from);
-    const b = await this.point(toNode, to);
+  private async drag(from: DragEnd, to: DragEnd): Promise<void> {
+    const a = await this.dragEnd(from, true);
+    const b = await this.dragEnd(to, false);
     this.dragged = undefined;
     await this.send("Input.setInterceptDrags", { enabled: true }).catch(() => undefined);
     let held: { x: number; y: number } | undefined;
@@ -1673,6 +1678,74 @@ export class Page {
     });
     // Never what it holds: the text may be a password, and an error goes to the model and the transcript.
     if (set !== text) throw new Error(`${label} would not take the text as typed (it may format or limit what goes in); look to see what it holds now`);
+  }
+
+  /**
+   * A control set to a value: a slider, the browser's own or one the page
+   * draws (role=slider), or a date, time, number or colour field. Never a
+   * field that is typed into, a password least of all: those are `fill`'s,
+   * or the vault's. What it holds afterwards is said only as the number or
+   * the date the browser keeps for it.
+   */
+  private async setControl(node: Spot, label: string, value: string): Promise<string> {
+    if (this.tainted()?.nodes.has(keyOf(node))) throw new Error(`setting ${label} is refused: ${TAINTED}`);
+    const control = await this.call<SetControl>(node, inpage.controlOf);
+    if (control.kind === "slider") return this.slide(node, label, control, value);
+    const bad = control.kind === "input" ? badInputValue(control.type, value) : "it is not a slider or a date, time, number or colour field";
+    if (bad) throw new Error(`${label} cannot be set to that: ${bad}${control.kind === "input" && SET_INPUTS.includes(control.type) ? "" : "; fill types into a field, select picks from a list"}`);
+    let held = "";
+    await this.acting(async () => {
+      held = await this.call<string>(node, inpage.setValue, [{ value }]);
+    });
+    if (held === value) return `set ${label} to ${value}`;
+    // A range keeps the nearest value it can hold; said as the number it is.
+    if (/^-?\d+(\.\d+)?$/.test(held)) return `set ${label}; it holds ${held}, the nearest it takes to ${value}`;
+    throw new Error(`${label} would not take that value`);
+  }
+
+  /**
+   * A slider the page draws, taken to a value: by the arrow keys when it
+   * takes the keyboard, one press to learn how far each moves it and then as
+   * many as are left; where it does not, or keys do not bring it there, by a
+   * press on its track at the place the value sits.
+   * Checked against what the slider says it holds (aria-valuenow).
+   */
+  private async slide(node: Spot, label: string, slider: Extract<SetControl, { kind: "slider" }>, value: string): Promise<string> {
+    const want = Number(value);
+    if (value === "" || !Number.isFinite(want) || want < slider.min || want > slider.max) throw new Error(`${label} is a slider from ${slider.min} to ${slider.max}; set it to a number in that range`);
+    const now = (): Promise<number | null> => this.call<number | null>(node, inpage.sliderNow).catch(() => null);
+    const onTrack = async (): Promise<void> => {
+      const along = alongTrack(want, slider.min, slider.max);
+      const place = await this.placeOn(node, label, slider.vertical ? 0.5 : along, slider.vertical ? 1 - along : 0.5);
+      await this.all([this.mouseCall("mouseMoved", place), this.mouseCall("mousePressed", place, { button: "left", clickCount: 1 }), this.mouseCall("mouseReleased", place, { button: "left", clickCount: 1 })]);
+    };
+    const start = slider.now;
+    // One that does not say where it stands can only be pressed where the value would sit, and looked at.
+    if (start === null) {
+      await this.acting(onTrack);
+      return `pressed ${label} where ${want} sits on it; it does not say what it holds, so look`;
+    }
+    let at: number | null = start;
+    await this.acting(async () => {
+      if (sameValue(start, want)) return;
+      // Keys only for one that takes the keyboard: a key nothing takes is the page's to scroll by.
+      if (await this.call<boolean>(node, inpage.focusOn).catch(() => false)) {
+        const [more, less] = slider.vertical ? ["ArrowUp", "ArrowDown"] : ["ArrowRight", "ArrowLeft"];
+        const [first, other] = want > start ? [more, less] : [less, more];
+        await this.key(parseKeys(first));
+        at = await now();
+        const presses = at === null ? undefined : pressesFor(want - at, at - start);
+        if (presses) {
+          await this.key(parseKeys(presses > 0 ? first : other), Math.min(Math.abs(presses), SLIDER_PRESSES_MAX));
+          at = await now();
+        }
+        if (at !== null && sameValue(at, want)) return;
+      }
+      await onTrack();
+      at = await now();
+    });
+    if (at !== null && sameValue(at, want)) return `set ${label} to ${want}`;
+    throw new Error(`${label} did not go to ${want}${at === null ? "" : `: it is at ${String(at)}`}; it may move in steps that miss it, or want its handle dragged ({drag: {from, to: {target, x, y}}})`);
   }
 
   private async choose(node: Spot, label: string, values: string[]): Promise<string[]> {
@@ -1982,17 +2055,44 @@ export class Page {
     return reached ? undefined : covering;
   }
 
-  /** Other places on an element to press, inside its edges: its quarters, then near its corners. */
-  private async spots(spot: Spot): Promise<{ x: number; y: number }[]> {
+  /** An element's box in the tab's viewport, as it is drawn now; undefined when it is not. */
+  private async box(spot: Spot): Promise<{ left: number; right: number; top: number; bottom: number } | undefined> {
     const got = await this.sendVia(spot.via, "DOM.getContentQuads", { backendNodeId: spot.node }).catch(() => ({}) as Record<string, unknown>);
     const quad = ((got["quads"] as number[][] | undefined) ?? [])[0];
-    if (!quad) return [];
+    if (!quad) return undefined;
     const from = (await this.chainTo(spot.via)).at(-1) ?? { x: 0, y: 0 };
     const xs = [quad[0]!, quad[2]!, quad[4]!, quad[6]!].map((x) => x + from.x);
     const ys = [quad[1]!, quad[3]!, quad[5]!, quad[7]!].map((y) => y + from.y);
-    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const at = (fx: number, fy: number): { x: number; y: number } => ({ x: left + (right - left) * fx, y: top + (bottom - top) * fy });
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  }
+
+  /** Other places on an element to press, inside its edges: its quarters, then near its corners. */
+  private async spots(spot: Spot): Promise<{ x: number; y: number }[]> {
+    const box = await this.box(spot);
+    if (!box) return [];
+    const at = (fx: number, fy: number): { x: number; y: number } => ({ x: box.left + (box.right - box.left) * fx, y: box.top + (box.bottom - box.top) * fy });
     return [at(0.25, 0.5), at(0.75, 0.5), at(0.5, 0.25), at(0.5, 0.75), at(0.1, 0.15), at(0.9, 0.15), at(0.1, 0.85), at(0.9, 0.85)];
+  }
+
+  /** A place on an element, as fractions of its box, brought into view first. */
+  private async placeOn(spot: Spot, label: string, x: number, y: number): Promise<{ x: number; y: number }> {
+    await this.sendVia(spot.via, "DOM.scrollIntoViewIfNeeded", { backendNodeId: spot.node }).catch(() => undefined);
+    const box = await this.box(spot);
+    if (!box) throw new Error(`${label} is not visible on the page (hidden, or inside something closed); open what holds it first`);
+    return { x: box.left + (box.right - box.left) * x, y: box.top + (box.bottom - box.top) * y };
+  }
+
+  /** Where a drag begins or ends. Where it begins must be clear to press: what covers it there is named. */
+  private async dragEnd(end: DragEnd, pressed: boolean): Promise<{ x: number; y: number }> {
+    if (typeof end === "string") {
+      const spot = await this.element(end);
+      return pressed ? this.reachable(spot, end) : this.point(spot, end);
+    }
+    const spot = await this.element(end.target);
+    const at = await this.placeOn(spot, end.target, end.x, end.y);
+    const over = pressed ? await this.blocker(spot, at) : undefined;
+    if (over) throw new Error(`${end.target} is covered there by ${this.clean(await this.call<string>(over, inpage.describe).catch(() => "something"))} @${this.refs.refOf(over.node, over.via)}; close or answer that first`);
+    return at;
   }
 
   private mouseCall(type: string, at: { x: number; y: number }, extra: Record<string, unknown> = {}): Call {
@@ -2003,8 +2103,8 @@ export class Page {
     await this.all([this.mouseCall(type, at, extra)]);
   }
 
-  /** A key, with what is held around it, as one run of events. */
-  private async key(press: KeyPress): Promise<void> {
+  /** A key, with what is held around it, as one run of events; `times` over, each a whole press. */
+  private async key(press: KeyPress, times = 1): Promise<void> {
     const calls: Call[] = [];
     const event = (params: Record<string, unknown>): void => void calls.push({ method: "Input.dispatchKeyEvent", params });
     let bits = 0;
@@ -2024,7 +2124,7 @@ export class Page {
       bits &= ~held.bit;
       event({ type: "keyUp", key: held.key, code: held.code, windowsVirtualKeyCode: held.keyCode, modifiers: bits });
     }
-    await this.all(calls);
+    await this.all(Array.from({ length: times }, () => calls).flat());
   }
 
   /** Commands in order (or side by side), in one round trip where the session can; to a part of the tab other than its own when `via` names one. */
@@ -2326,6 +2426,11 @@ export class Page {
       }),
     );
   }
+}
+
+/** A drag's end as a step says it: its target, with the place on it when one was given. */
+function endLabel(end: DragEnd): string {
+  return typeof end === "string" ? end : `${end.target} (${end.x}, ${end.y})`;
 }
 
 /** A length of time as a step says it: "1.4s". */

@@ -64,6 +64,10 @@ describe("summaries for the browser", () => {
     expect(summarizeAction("browser.act", { steps: [{ fill: { selector: "@e2", text: "jane" } }, { click: "@e5" }, { wait: 500 }] })).toBe("Fill in “jane” into something on the page, click something on the page, wait");
     expect(summarizeAction("browser.act", { steps: [{ fill: { target: "@e2", text: "jane" } }, { press: "Enter" }] })).toBe("Fill in “jane” into something on the page, press ⏎");
     expect(summarizeAction("browser.act", { steps: [{ click: "button:has-text('Submit')" }, { click: "text=Next" }] })).toBe("Click “Submit”, click “Next”");
+    // A key pressed several times in one step is counted like presses given one by one; a control set says its value.
+    expect(summarizeAction("browser.act", { actions: [{ press: { key: "ArrowRight", times: 12 } }, { press: "Enter" }] })).toBe("Press → 12 times, then ⏎");
+    expect(summarizeAction("browser.act", { actions: [{ set: { target: "text=Volume", value: 70 } }] })).toBe("Set “Volume” to 70");
+    expect(summarizeAction("browser.act", { actions: [{ drag: { from: "text=Handle", to: { target: "text=Track", x: 0.8, y: 0.5 } } }] })).toBe("Drag “Handle” to “Track”");
     expect(summarizeAction("browser.act", { intent: "sign in as jane", steps: [{ fill: { target: "@e2", text: "jane" } }, { click: "@e5" }] })).toBe("Sign in as jane");
     expect(stepMechanics("browser.act", { intent: "sign in as jane", steps: [{ fill: { target: "@e2", text: "jane" } }, { click: "@e5" }] })).toBe("Fill in “jane” into something on the page, click something on the page");
     expect(summarizeAction("browser.act", { steps: [{ zoom: 2 }] })).toBe("Zoom");

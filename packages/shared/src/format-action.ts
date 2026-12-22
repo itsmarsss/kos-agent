@@ -379,7 +379,11 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
     case "type":
       return withTyped("Type ", field("text"), into());
     case "press":
-      return press(v, platform);
+      return press(typeof v === "string" ? v : field("key"), platform);
+    case "set": {
+      const t = targetWords(v, targets);
+      return words(`Set${t || " a control"} to ${fmtVal(field("value"))}`);
+    }
     case "select": {
       const values = field("values");
       const t = targetWords(v, targets);
@@ -406,6 +410,13 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
   }
 }
 
+/** How often a browser step presses its key: its `times` when it is a press that gives one, within what a step may ask. */
+function pressTimes(step: Record<string, unknown>): number {
+  const p = step["press"];
+  const n = p && typeof p === "object" ? (p as Record<string, unknown>)["times"] : 1;
+  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 100 ? n : 1;
+}
+
 /** The tools whose arguments are a run of actions, said by actParts. */
 const ACTING = new Set(["computer.act", "browser.act"]);
 
@@ -419,9 +430,11 @@ function actParts(tool: string, a: Record<string, unknown>, platform: KeyPlatfor
   const computer = tool === "computer.act";
   const keys = keyPlatformOf(tool, platform);
   const list = Array.isArray(a.actions) ? a.actions : Array.isArray(a.steps) ? a.steps : computer ? [a] : [];
-  const parts = list.map((item: unknown) => {
+  const parts = list.flatMap((item: unknown) => {
     const action = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
-    return { ...(computer ? computerAction(action, keys) : browserStep(action, keys, targets)), raw: item };
+    const part = { ...(computer ? computerAction(action, keys) : browserStep(action, keys, targets)), raw: item };
+    // A press repeated in one step reads as that many presses, counted like presses given one by one.
+    return Array.from({ length: computer ? 1 : pressTimes(action) }, () => part);
   });
   return parts.length ? parts : [words(computer ? "Use the computer" : "Act on the page")];
 }

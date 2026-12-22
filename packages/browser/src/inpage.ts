@@ -71,6 +71,35 @@ export function setValue(this: Element, value: string): string {
   return el.value;
 }
 
+/**
+ * What an element is to a step that sets its value: an input by its type, a
+ * slider the page draws (role=slider) by its range and where it stands, or
+ * neither. Numbers only: nothing of the page's words comes back.
+ */
+export function controlOf(this: Element): { kind: "input"; type: string } | { kind: "slider"; min: number; max: number; now: number | null; vertical: boolean } | { kind: "other" } {
+  if (this instanceof HTMLInputElement) return { kind: "input", type: this.type };
+  if (this.getAttribute("role") !== "slider") return { kind: "other" };
+  const num = (name: string, or: number | null): number | null => {
+    const raw = this.getAttribute(name);
+    const n = raw === null || raw.trim() === "" ? NaN : Number(raw);
+    return Number.isFinite(n) ? n : or;
+  };
+  return { kind: "slider", min: num("aria-valuemin", 0)!, max: num("aria-valuemax", 100)!, now: num("aria-valuenow", null), vertical: this.getAttribute("aria-orientation") === "vertical" };
+}
+
+/** Where a slider the page draws stands (aria-valuenow), or null when it does not say. */
+export function sliderNow(this: Element): number | null {
+  const raw = this.getAttribute("aria-valuenow");
+  const n = raw === null || raw.trim() === "" ? NaN : Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** The keyboard put on an element, as a click on it would without the click; whether it took it. */
+export function focusOn(this: Element): boolean {
+  (this as HTMLElement).focus?.({ preventScroll: true });
+  return (this.getRootNode() as Document | ShadowRoot).activeElement === this;
+}
+
 /** Options of a <select> picked by value or by label; what was picked, or what there is. */
 export function selectOptions(this: Element, wanted: string[]): { picked?: string[]; error?: "not-select" | "no-option"; options?: string[] } {
   if (!(this instanceof HTMLSelectElement)) return { error: "not-select" };

@@ -96,6 +96,10 @@ describe("a browsing grant, by the text a step types", () => {
 
   it("asks for keys that press a focused control, unnamed controls, and page names that do more than move about", () => {
     expect(asks(act([{ press: "Tab" }, { press: "Space" }]))).toBe("presses keys that can press a control");
+    // A key pressed several times, a control set and a drag are no part of navigating: each asks, and none runs if it gets as far as the page.
+    expect(asks(act([{ press: { key: "Enter", times: 3 } }]))).toBe("presses keys that can press a control");
+    expect(asks(act([{ set: { target: "@e1", value: "70" } }]))).toBe("does more than navigate");
+    expect(asks(act([{ drag: { from: "@e1", to: { target: "@e2", x: 0.8, y: 0.5 } } }]))).toBe("does more than navigate");
     expect(asks(act([{ press: "Enter" }]))).toBe("presses Enter other than right after typing a search");
     for (const name of ["", "Place bid", "Add to cart", "Sign in", "Follow", "Save"]) expect(asks(act([{ click: "@e1" }], "www.indigo.ca", { e1: { role: "button", name } })), name || "(unnamed)").not.toBe("");
   });
@@ -165,6 +169,9 @@ describe("a browsing grant, by what a step's target is on the page", () => {
     expect(judge({ press: "Enter" }, undefined, 1, run)).toBeUndefined();
     expect(judge({ press: "Enter" }, undefined, 3, run)).toBe("presses Enter other than right after a search was typed");
     expect(judge({ press: "Space" }, undefined, 2, run)).toBe("presses keys that can press a control");
+    expect(judge({ press: { key: "Enter", times: 2 } }, undefined, 2, run)).toBe("presses keys that can press a control");
+    expect(judge({ set: { target: "@e1", value: "70" } }, undefined, 2, run)).toBe("does more than navigate");
+    expect(judge({ drag: { from: "@e1", to: "@e2" } }, undefined, 2, run)).toBe("does more than navigate");
   });
 });
 

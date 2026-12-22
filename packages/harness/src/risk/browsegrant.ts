@@ -322,6 +322,8 @@ function readForm(form: TargetFacts["form"], hosts: readonly string[], frame: st
  */
 export function grantStep(step: Step, facts: TargetFacts | undefined, index: number, hosts: readonly string[], run: GrantRun): string | undefined {
   if ("press" in step) return step.press === "Enter" ? (run.searched === index - 1 ? undefined : "presses Enter other than right after a search was typed") : step.press === "Escape" ? undefined : "presses keys that can press a control";
+  // Setting a control or dragging is more than navigating, whatever it aims at.
+  if ("set" in step || "drag" in step) return "does more than navigate";
   if (!("click" in step || "check" in step || "uncheck" in step || "fill" in step || "type" in step || "select" in step)) return undefined;
   if (!facts) return "aims at something the page could not show";
   // The frame the target is in is the grant's too: a frame of another site inside a granted page is not.

@@ -142,6 +142,31 @@ const HIDDEN = page(
 
 const NEXT = page("Next", `<main><p>The next page.</p></main>`);
 
+/**
+ * Controls set to a value rather than typed into: the browser's own slider
+ * and date field, a slider the page draws that answers the arrow keys in
+ * steps of five, one that answers only a press on its track, a handle that
+ * follows the pointer while it is held, and a password field beside them.
+ */
+const CONTROLS = page(
+  "Controls",
+  `<style>.bar{position:relative;width:400px;height:20px;background:#ccc;margin:14px 0}#knob{position:absolute;top:0;left:0;width:20px;height:20px;background:#14c}</style>
+<input id=range type=range min=0 max=100 step=5 value=50><input id=date type=date><input id=pw type=password>
+<div id=keys class=bar role=slider tabindex=0 aria-label="Volume" aria-valuemin=0 aria-valuemax=100 aria-valuenow=50></div>
+<div id=track class=bar role=slider aria-label="Rating" aria-valuemin=0 aria-valuemax=10 aria-valuenow=2></div>
+<div id=rail class=bar><div id=knob></div></div><p id=out></p>
+<script>
+  const $ = (id) => document.getElementById(id), say = (t) => { $("out").textContent = t };
+  $("range").oninput = () => say("range " + $("range").value);
+  $("date").onchange = () => say("date " + $("date").value);
+  $("keys").onkeydown = (e) => { const d = e.key === "ArrowRight" ? 5 : e.key === "ArrowLeft" ? -5 : 0; if (!d) return; e.preventDefault(); const v = Math.max(0, Math.min(100, Number($("keys").getAttribute("aria-valuenow")) + d)); $("keys").setAttribute("aria-valuenow", v); say("keys " + v) };
+  $("track").onmousedown = (e) => { const r = $("track").getBoundingClientRect(); const v = Math.round((e.clientX - r.left) / r.width * 10); $("track").setAttribute("aria-valuenow", v); say("track " + v) };
+  let held = false; $("knob").onmousedown = (e) => { held = true; e.preventDefault() };
+  document.onmousemove = (e) => { if (!held) return; const r = $("rail").getBoundingClientRect(); const v = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 100); $("knob").style.left = (v * 3.8) + "px"; say("rail " + v) };
+  document.onmouseup = () => { held = false };
+</script>`,
+);
+
 /** Fields that hold secrets, filled, beside one that does not. */
 const SECRETS = page(
   "Pay",
@@ -226,7 +251,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
+    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -457,6 +482,41 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     const outline = await look(tab, "snapshot");
     expect(outline.text).toContain('button "Inner button"');
   });
+
+  it("sets a slider, the browser's or the page's, and a date in one step each, and never a field that is typed into", async () => {
+    await visit(tab, [`${base}/controls`], { then: "none" });
+    const out = (): Promise<string> => tab.page.evaluate("document.getElementById('out').textContent");
+    expect((await act(tab, stepsOf([{ set: { target: "#range", value: 70 } }]), "none")).text).toBe("Done: set #range to 70.");
+    expect(await out()).toBe("range 70");
+    // A value between its steps: the nearest it takes, said as the number it holds.
+    expect((await act(tab, stepsOf([{ set: { target: "#range", value: 72 } }]), "none")).text).toBe("Done: set #range; it holds 70, the nearest it takes to 72.");
+    expect((await act(tab, stepsOf([{ set: { target: "#date", value: "2027-03-14" } }]), "none")).text).toBe("Done: set #date to 2027-03-14.");
+    expect(await out()).toBe("date 2027-03-14");
+    await expect(act(tab, stepsOf([{ set: { target: "#date", value: "14 March 2027" } }]), "none")).rejects.toThrow(/it takes a date as YYYY-MM-DD/);
+    // By the arrow keys, up and then down: one press to learn the step, then the rest in one go.
+    expect((await act(tab, stepsOf([{ set: { target: "#keys", value: 85 } }]), "none")).text).toBe("Done: set #keys to 85.");
+    expect(await out()).toBe("keys 85");
+    await act(tab, stepsOf([{ set: { target: "#keys", value: 20 } }]), "none");
+    expect(await out()).toBe("keys 20");
+    // A value its steps miss is said, with where it stands, and nothing claimed.
+    await expect(act(tab, stepsOf([{ set: { target: "#keys", value: 22 } }]), "none")).rejects.toThrow(/#keys did not go to 22: it is at \d+/);
+    await expect(act(tab, stepsOf([{ set: { target: "#keys", value: 400 } }]), "none")).rejects.toThrow(/a slider from 0 to 100/);
+    // One that keys do not move, by a press on its track where the value sits.
+    expect((await act(tab, stepsOf([{ set: { target: "#track", value: 7 } }]), "none")).text).toBe("Done: set #track to 7.");
+    expect(await out()).toBe("track 7");
+    await expect(act(tab, stepsOf([{ set: { target: "#pw", value: "hunter2" } }]), "none")).rejects.toThrow(/not a slider or a date, time, number or colour field/);
+    expect(await tab.page.evaluate("document.getElementById('pw').value")).toBe("");
+    }, 30_000);
+
+  it("presses a key several times in one step, and drags a handle to a place on its track", async () => {
+    await visit(tab, [`${base}/controls`], { then: "none" });
+    const out = (): Promise<string> => tab.page.evaluate("document.getElementById('out').textContent");
+    const seen = await act(tab, stepsOf([{ click: "#keys" }, { press: { key: "ArrowRight", times: 6 } }]), "none");
+    expect(seen.text).toBe("Done: clicked #keys; pressed ArrowRight 6 times.");
+    expect(await out()).toBe("keys 80");
+    await act(tab, stepsOf([{ drag: { from: "#knob", to: { target: "#rail", x: 0.75, y: 0.5 } } }]), "none");
+    expect(await out()).toBe("rail 75");
+    }, 30_000);
 
   it("reads what a page owns where it owns it, keeps a control marked as presentation, and says what it could not read", async () => {
     const seen = await visit(tab, [`${base}/fidelity`], { then: "look" });
