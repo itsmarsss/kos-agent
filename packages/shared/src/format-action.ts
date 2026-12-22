@@ -347,7 +347,8 @@ function targetWords(v: unknown, targets?: AskTargets): string {
   const t = o ? (o["target"] ?? o["selector"]) : v;
   if (typeof t !== "string" || !t) return "";
   if (t.startsWith("@")) return refWords(t.slice(1), o?.["role"], targets);
-  const text = /^text=(.+)$/.exec(t)?.[1] ?? /:has-text\(['"](.+)['"]\)/.exec(t)?.[1];
+  // Every spelling the browser takes for a target by its words (packages/browser page.ts, textSelector), said as those words.
+  const text = t.length > 300 ? undefined : (/^text=(["']?)(.+)\1$/.exec(t)?.[2] ?? /:(?:has-text|text|text-is)\((["'])(.+)\1\)$/.exec(t)?.[2]);
   return text ? ` “${truncate(text, 40)}”` : ` ${truncate(t, 40)}`;
 }
 

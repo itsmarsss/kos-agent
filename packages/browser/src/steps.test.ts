@@ -140,6 +140,11 @@ describe("a text selector", () => {
     // Playwright's other two spellings: words held, and words that are exactly the text.
     expect(textSelector("button:text('Next')")).toEqual({ base: "button", text: "Next", exact: false });
     expect(textSelector("button:text-is('18')")).toEqual({ base: "button", text: "18", exact: true });
+    // One longer than a person would write is no text selector, and is quick to say so.
+    const long = `${"a:text(".repeat(40_000)}'x')`;
+    const start = Date.now();
+    expect(textSelector(long)).toBeUndefined();
+    expect(Date.now() - start).toBeLessThan(50);
     expect(textSelector("nav button")).toBeUndefined();
   });
 });

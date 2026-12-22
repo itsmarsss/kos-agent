@@ -64,6 +64,8 @@ describe("summaries for the browser", () => {
     expect(summarizeAction("browser.act", { steps: [{ fill: { selector: "@e2", text: "jane" } }, { click: "@e5" }, { wait: 500 }] })).toBe("Fill in “jane” into something on the page, click something on the page, wait");
     expect(summarizeAction("browser.act", { steps: [{ fill: { target: "@e2", text: "jane" } }, { press: "Enter" }] })).toBe("Fill in “jane” into something on the page, press ⏎");
     expect(summarizeAction("browser.act", { steps: [{ click: "button:has-text('Submit')" }, { click: "text=Next" }] })).toBe("Click “Submit”, click “Next”");
+    // The other spellings of a target by its words read as those words too, never as the selector.
+    expect(summarizeAction("browser.act", { actions: [{ click: "button:text-is('18')" }, { click: 'a:text("More")' }, { click: 'text="Save"' }] })).toBe("Click “18”, click “More”, click “Save”");
     // A key pressed several times in one step is counted like presses given one by one; a control set says its value.
     expect(summarizeAction("browser.act", { actions: [{ press: { key: "ArrowRight", times: 12 } }, { press: "Enter" }] })).toBe("Press → 12 times, then ⏎");
     expect(summarizeAction("browser.act", { actions: [{ set: { target: "text=Volume", value: 70 } }] })).toBe("Set “Volume” to 70");

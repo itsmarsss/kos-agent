@@ -2471,6 +2471,9 @@ function urlKey(url: string): string {
   return url.split("#")[0] ?? "";
 }
 
+/** The longest target read as a selector by words. */
+const TEXT_SELECTOR_MAX = 300;
+
 /**
  * A selector by the words on the thing, as Playwright spells one and a model
  * writes one: `button:has-text('Submit')` or `button:text('Submit')`, `text=Submit`
@@ -2478,6 +2481,8 @@ function urlKey(url: string): string {
  * that (the 18th of a calendar, not the 180 beside it).
  */
 export function textSelector(target: string): { base: string; text: string; exact: boolean } | undefined {
+  // Longer than any selector a person would write is not read as one: the patterns below would be slow over it.
+  if (target.length > TEXT_SELECTOR_MAX) return undefined;
   const plain = /^text=(["']?)(.+)\1$/.exec(target.trim());
   if (plain) return { base: "", text: plain[2]!, exact: false };
   const has = /^(.*):(has-text|text|text-is)\((["'])(.+)\3\)$/.exec(target.trim());
