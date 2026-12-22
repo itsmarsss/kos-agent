@@ -505,6 +505,28 @@ export const ClockIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   </Glyph>
 );
 
+/** A secret's kinds: a login (who signs in), a card, a key; a note is a PageIcon. */
+export const LoginIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21a8 8 0 0 1 16 0" />
+  </Glyph>
+);
+
+export const CardIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <rect x="2.5" y="5" width="19" height="14" rx="2" />
+    <path d="M2.5 10h19M6.5 15h4" />
+  </Glyph>
+);
+
+export const KeyIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <circle cx="7.5" cy="15.5" r="4.5" />
+    <path d="M10.7 12.3L20 3M16.5 6.5l3 3M14 9l2.5 2.5" />
+  </Glyph>
+);
+
 /** A window: a running site, or an app's window. */
 export const WindowIcon = ({ size = 14 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>

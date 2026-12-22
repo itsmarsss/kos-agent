@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, useDismiss, useFocusTrap, useKosLook } from "@kos/kit";
+import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useFocusTrap, useKosLook } from "@kos/kit";
 
 import type { KosVersion, Status } from "./api.js";
+import { useBackCloses } from "./backcloses.js";
 import { useEdgeFade } from "./edgefade.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import { hrefFor, NAV, NAV_SECTIONS, navActive, type NavSection, type Route } from "./routes.js";
-import { swipedShut, watchEdgeSwipe } from "./touch.js";
+import { holdAcross, PHONE, swipedShut, watchEdgeSwipe } from "./touch.js";
 import { commitDay, commitUrl } from "./version.js";
 
 /**
@@ -112,32 +113,63 @@ export function Sidebar({
       // Remembered for this visit only.
     }
   }, [railed]);
-  /** Where a finger came down on the drawer: a swipe back toward the edge shuts it, as a phone's drawers do. */
-  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const drawer = useRef<HTMLElement>(null);
+  /** Where a finger came down on the drawer, and whether it has it: a swipe back toward the edge takes it along and shuts it, as a phone's drawers do. */
+  const swipe = useRef<{ x: number; y: number; across?: boolean } | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   /** Library open and System folded until the owner says otherwise, remembered as the chats rail's sections are. */
   const folds = useRailFolds(SHUT_SECTIONS, FOLDS_KEY);
   // A window too short for every entry scrolls the list, its edge fading where more is past it; looked at again as System folds.
   const navRef = useEdgeFade<HTMLElement>(undefined, "y", folds.isOpen("nav.system"));
-  // And the page you are on is never the entry scrolled out of it: the list alone moves, not the window.
+  // And the page you are on is never the entry scrolled out of it: on arriving, and again each time a section above or below it has opened or shut (its height settled, the animation done). The list alone moves, not the window.
   useEffect(() => {
     const nav = navRef.current;
-    const here = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!nav || !here) return;
-    const box = nav.getBoundingClientRect();
-    const at = here.getBoundingClientRect();
-    if (at.bottom > box.bottom) nav.scrollTop += at.bottom - box.bottom;
-    else if (at.top < box.top) nav.scrollTop -= box.top - at.top;
+    if (!nav) return undefined;
+    const keep = (): void => {
+      const here = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!here) return;
+      const box = nav.getBoundingClientRect();
+      const at = here.getBoundingClientRect();
+      // Clear of the fade at either end too (styles.css, --fade-y), not drawn under it.
+      const fade = parseFloat(getComputedStyle(nav).getPropertyValue("--fade-y")) || 0;
+      if (at.bottom > box.bottom - fade) nav.scrollTop += at.bottom - box.bottom + fade;
+      else if (at.top < box.top + fade) nav.scrollTop -= box.top + fade - at.top;
+    };
+    keep();
+    if (typeof ResizeObserver !== "function") return undefined;
+    const sizes = new ResizeObserver(keep);
+    for (const section of nav.children) sizes.observe(section);
+    return () => sizes.disconnect();
   }, [route, navRef]);
   const moreRef = useRef<HTMLButtonElement>(null);
-  // A swipe in from the left edge opens it, as a phone's drawers do.
-  useEffect(() => watchEdgeSwipe(() => setOpen(true)), [setOpen]);
+  // A swipe in from the left edge opens it, as a phone's drawers do, the drawer coming out with the finger; not over a sheet, which has the page until it shuts.
+  useEffect(
+    () =>
+      watchEdgeSwipe(
+        () => {
+          if (!sheetOpen()) setOpen(true);
+        },
+        () => (sheetOpen() ? null : drawer.current),
+      ),
+    [setOpen],
+  );
   // Going somewhere closes the drawer; a route change is the signal.
   useEffect(() => setOpen(false), [route, setOpen]);
+  // And so does a window widened past a phone's: the sidebar is there, and the drawer's hold on the page and the keys goes with it.
+  useEffect(() => {
+    if (!open || typeof window.matchMedia !== "function") return undefined;
+    const phone = window.matchMedia(PHONE);
+    const widened = (): void => {
+      if (!phone.matches) setOpen(false);
+    };
+    phone.addEventListener?.("change", widened);
+    return () => phone.removeEventListener?.("change", widened);
+  }, [open, setOpen]);
+  // Back shuts it, as every sheet over the page, rather than leaving the page under it.
+  useBackCloses(open, () => setOpen(false));
   // Escape closes the drawer; its backdrop takes the press away.
   useDismiss(open, () => setOpen(false), { away: false, scroll: false, resize: false, escape: "dialog" });
   // Open, the drawer holds the keys as a sheet does, and gives them back to Menu as it shuts.
-  const drawer = useRef<HTMLElement>(null);
   useFocusTrap(drawer, open, { onEscape: () => setOpen(false) });
 
   const failing = status?.unhealthy ?? 0;
@@ -202,11 +234,28 @@ export function Sidebar({
           const t = e.touches[0];
           swipe.current = t ? { x: t.clientX, y: t.clientY } : null;
         }}
+        onTouchMove={(e) => {
+          const from = swipe.current;
+          const t = e.touches[0];
+          if (!open || !from || !t) return;
+          const dx = t.clientX - from.x;
+          const dy = t.clientY - from.y;
+          // Across and toward the edge, more than down: the drawer goes with the finger; a scroll down its list is left alone.
+          if (from.across === undefined && Math.hypot(dx, dy) > 8) from.across = dx < 0 && Math.abs(dx) > 1.5 * Math.abs(dy);
+          if (from.across) holdAcross(e.currentTarget, dx);
+        }}
         onTouchEnd={(e) => {
           const from = swipe.current;
           const t = e.changedTouches[0];
           swipe.current = null;
           if (open && from && t && swipedShut(t.clientX - from.x, t.clientY - from.y)) setOpen(false);
+          // Let go once the class says where it goes, so it slides on from the finger rather than back first.
+          const el = e.currentTarget;
+          if (from?.across) requestAnimationFrame(() => holdAcross(el, null));
+        }}
+        onTouchCancel={(e) => {
+          if (swipe.current?.across) holdAcross(e.currentTarget, null);
+          swipe.current = null;
         }}
       >
         <div className="side-brand-row">

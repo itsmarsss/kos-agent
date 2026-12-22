@@ -151,6 +151,9 @@ describe("the file secrets live in", () => {
       expect(maskSecret("")).toBeNull();
       // A short value gives nothing away at all rather than most of itself.
       expect(maskSecret("abc")).toBe("••••");
+      // The vault's floor: a twelve-character password shows none of itself either.
+      expect(maskSecret("hunter2-1234")).toBe("••••");
+      expect(maskSecret("hunter2-12345")).toBe("••••2345");
     });
   });
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactElement, typ
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, m } from "motion/react";
-import { ChevronLeft, ChevronRight, Chips, CloseIcon, ease, IconButton, Markdown, openLayer, Skeleton, spring } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, CloseIcon, ease, IconButton, Markdown, openLayer, Skeleton, spring, useSheetDrag, useSheetMode } from "@kos/kit";
 import { bytesWords, errorWords, timeWords } from "@kos/shared";
 
 import { api, type FileContent, type FileText } from "./api.js";
@@ -376,6 +376,10 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
   }, [open]);
   // Back shuts the preview, Quick Look's too, and leaves the page under it.
   useBackCloses(open, onClose);
+  // On a phone it is a sheet from the foot, which a finger pulls down to shut.
+  const foot = useSheetMode();
+  const dim = useRef<HTMLDivElement>(null);
+  useSheetDrag(sheet, open && foot, onClose, dim);
 
   const local = path ? locals?.[path] : undefined;
   const isLocal = local !== undefined;
@@ -432,17 +436,17 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
     <AnimatePresence>
       {path && (
         <>
-          <m.div className="preview-backdrop" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} />
+          <m.div ref={dim} className="preview-backdrop" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} />
           <div className="preview-wrap">
             <m.div
               ref={sheet}
-              className="preview"
+              className={foot ? "preview kos-sheet" : "preview"}
               role="dialog"
               aria-modal="true"
               aria-label={quickLook ? `Quick Look: ${name}` : name}
-              initial={{ opacity: 0, scale: 0.98, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.99, y: 4 }}
+              initial={foot ? { y: "100%" } : { opacity: 0, scale: 0.98, y: 8 }}
+              animate={foot ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
+              exit={foot ? { y: "100%" } : { opacity: 0, scale: 0.99, y: 4 }}
               transition={spring}
             >
               <header className="preview-head">

@@ -142,7 +142,6 @@ function streamedUsage(message: SDKMessage): SdkModelUsage | undefined {
     outputTokens: n("output_tokens"),
     cacheReadInputTokens: n("cache_read_input_tokens"),
     cacheCreationInputTokens: n("cache_creation_input_tokens"),
-    costUSD: 0,
   };
 }
 

@@ -6,7 +6,7 @@ import { AnimatePresence, m } from "motion/react";
 
 import { titleOf } from "./AgentEditor.js";
 import type { AgentInfo, FailingJob, HomeData, ModelSpend, RunRecord } from "./api.js";
-import { dayLabel, hourLabel, padDays, padHours } from "./chartdata.js";
+import { dayLabel, hourLabel, padHours } from "./chartdata.js";
 import { runKind } from "./runview.js";
 import { Bars, DayLine, ProjectMap, Share, Ticks, type Tick } from "./charts.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -24,7 +24,7 @@ import { scheduleWords } from "./schedule.js";
  * makes a dashboard trustworthy.
  */
 
-type Go = (to: "inbox" | "blobs" | "builds" | "history" | "projects" | "crons" | "chats" | "settings" | "memory", section?: string) => void;
+type Go = (to: "inbox" | "blobs" | "builds" | "history" | "projects" | "crons" | "chats" | "settings" | "memory" | "usage", section?: string) => void;
 
 /** A blob's state in a word or two, for the side of its row. */
 export function agentSide(a: AgentInfo): string {
@@ -331,7 +331,8 @@ export function Panel({
                reads as a bad patch and a lone red tick as a lone one. */
             <Ticks items={[...data.runs].reverse().map(runTick)} />
           )}
-          {(report.recent.total > 0 || steps > 0) && (
+          {/* Only when something failed: with none, the ticks and "Everything is working" say it, and a count of none is a footnote. */}
+          {(report.recent.errors > 0 || stepsFailed > 0) && (
             // Labelled, because the count in the header is what is broken
             // right now and these are over time: "Everything is working"
             // above "4 failed" read as a contradiction unless each says what
@@ -347,11 +348,9 @@ export function Panel({
                   Steps in the last day: {stepsFailed} of {steps} failed.
                 </span>
               )}{" "}
-              {(stepsFailed > 0 || report.recent.errors > 0) && (
-                <button type="button" className="link" onClick={() => onGo("history")}>
-                  See them in Runs
-                </button>
-              )}
+              <button type="button" className="link" onClick={() => onGo("history")}>
+                See them in Runs
+              </button>
             </p>
           )}
         </div>
@@ -528,11 +527,13 @@ export function Panel({
       const output = models.reduce((n, m) => n + m.outputTokens, 0);
       const cost = models.reduce((n, m) => n + (m.cost ?? 0), 0);
       const priced = models.some((m) => m.cost !== undefined);
-      const days = padDays(data.spend.byDay, 7);
-      const unpriced = models.filter((m) => m.cost === undefined).length;
+      // The host's seven days, on the owner's clock: the reader's own clock may be another day.
+      const known = new Map(data.spend.byDay.map((d) => [d.day, d]));
+      const days = data.spend.dates.map((day) => known.get(day) ?? { day, inputTokens: 0, outputTokens: 0 });
+      const unpriced = models.reduce((n, m) => n + m.unpricedCalls, 0);
       return (
         <div className="panel">
-          <Head title={title ?? "Spend, last 7 days"} onMore={() => onGo("settings", "spend")} />
+          <Head title={title ?? "Spend, last 7 days"} onMore={() => onGo("usage")} />
           {models.length === 0 ? (
             <EmptyState variant="inline">Nothing spent this week.</EmptyState>
           ) : (
@@ -543,7 +544,7 @@ export function Panel({
                 {priced && (
                   <div>
                     <span className="panel-stat panel-stat--lead">${cost < 0.01 && cost > 0 ? "<0.01" : cost.toFixed(2)}</span>
-                    <span className="panel-stat-label">{unpriced ? `${unpriced} model${unpriced === 1 ? "" : "s"} unpriced` : "this week"}</span>
+                    <span className="panel-stat-label">{unpriced ? `${unpriced.toLocaleString()} call${unpriced === 1 ? "" : "s"} unpriced` : "this week"}</span>
                   </div>
                 )}
                 <div>
@@ -555,15 +556,16 @@ export function Panel({
                   <span className="panel-stat-label">tokens out</span>
                 </div>
               </div>
-              {/* Under the figures, not a figure among them; the same secondary Set rates as Settings, Spend. */}
+              {/* Under the figures, not a figure among them; Set rates opens Usage's Rates pane. */}
               {!priced && (
                 <p className="panel-note hint panel-rates">
                   No rates yet, so no cost.
-                  <button type="button" className="btn btn--sm" onClick={() => onGo("settings", "spend")}>
+                  <button type="button" className="btn btn--sm" onClick={() => onGo("usage", "rates")}>
                     Set rates
                   </button>
                 </p>
               )}
+              {data.spend.zoneUnknown && <p className="panel-note hint">Days in UTC: set your time zone in Settings.</p>}
               {/* One bar per day of everything sent and received. Input is
                   a hundred times output, so stacking the two drew one. */}
               <Bars

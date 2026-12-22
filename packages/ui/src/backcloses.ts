@@ -10,8 +10,9 @@ import { dropLayer, layerLeft, onArrive, pushLayer } from "./navhistory.js";
  * its own close, the overlay takes its entry back with it, so the next Back
  * leaves the page as it would have.
  *
- * Only for what covers the page: a menu, a filter or a tab is not a place to
- * go back to.
+ * Only for what covers the page and holds the keys while it is up: a sheet,
+ * a drawer, the menu drawer, a question over a sheet. A dropdown, a filter
+ * or a tab is not a place to go back to.
  */
 export function useBackCloses(open: boolean, close: () => void): void {
   const latest = useRef(close);

@@ -75,6 +75,11 @@ describe("the time's hover card", () => {
     pressed.mockRestore();
     act(() => row.focus());
     expect(card()?.textContent).toBe("the card");
+    // The row is what a screen reader is on: the open card describes it, not the words inside it.
+    expect(row.getAttribute("aria-describedby")).toBe(card()?.id);
+    expect(document.querySelector(".inner")?.hasAttribute("aria-describedby")).toBe(false);
+    act(() => row.blur());
+    expect(row.hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("does not open over an element hidden in its place", () => {
@@ -112,6 +117,21 @@ describe("the time's hover card", () => {
     expect(ids[0]).toBe("other");
     expect(document.getElementById(ids[1]!)?.textContent).toBe("Monday at nine");
     expect(card()).toBeNull();
+  });
+
+  it("keeps a described row's one description while its card is open, so the words are not read twice", () => {
+    render(
+      <button type="button">
+        Open <Tooltip tip="the card" describe="Monday at nine"><span className="inner">soon</span></Tooltip>
+      </button>,
+    );
+    const row = document.querySelector<HTMLElement>("button")!;
+    const shut = row.getAttribute("aria-describedby");
+    // Keyboard focus, as the browser would match it.
+    vi.spyOn(row, "matches").mockImplementation((selector: string) => selector === ":focus-visible");
+    act(() => row.focus());
+    expect(card()).not.toBeNull();
+    expect(row.getAttribute("aria-describedby")).toBe(shut);
   });
 
   it("opens on focus that lands on it and closes on blur or Escape", () => {

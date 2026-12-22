@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type ArtifactNote } from "./api.js";
 import { ArtifactNotes } from "./ArtifactNotes.js";
+import { offOwnLayer, position, startHistory } from "./navhistory.js";
 import { socket } from "./socket.js";
 
 afterEach(() => {
@@ -31,8 +32,8 @@ function open(notes: ArtifactNote[], props: Partial<Parameters<typeof ArtifactNo
   });
   const onShow = vi.fn();
   const onCount = vi.fn();
-  render(<ArtifactNotes id="q3" kind="deck" onShow={onShow} onCount={onCount} onClose={() => undefined} {...props} />);
-  return { onShow, onCount, hear: (m: Record<string, unknown>) => heard?.(m) };
+  const view = render(<ArtifactNotes id="q3" kind="deck" onShow={onShow} onCount={onCount} onClose={() => undefined} {...props} />);
+  return { onShow, onCount, hear: (m: Record<string, unknown>) => heard?.(m), unmount: view.unmount };
 }
 
 describe("the notes beside an artifact", () => {
@@ -91,5 +92,43 @@ describe("the notes beside an artifact", () => {
     hear({ type: "notes", id: "other" });
     hear({ type: "notes", id: "q3" });
     expect(again.mock.calls.length).toBe(before + 1);
+  });
+});
+
+describe("the comments as a phone's sheet", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const settle = (ms = 60): Promise<void> => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+
+  it("holds the page still, shuts on Back, and a page's own back leaves in one press with them open", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {} }));
+    sessionStorage.clear();
+    history.replaceState(null, "", "#/artifacts");
+    const stop = startHistory(window);
+    location.hash = "#/artifact/q3";
+    await settle();
+    const page = position();
+    const onClose = vi.fn();
+    const view = open([note()], { onClose });
+    await settle();
+    expect(document.documentElement.hasAttribute("data-scroll-lock")).toBe(true);
+    expect(position()).toBe(page + 1);
+    history.back();
+    await settle();
+    expect(onClose).toHaveBeenCalledOnce();
+    view.unmount();
+    // Open again: the page's back shuts them and leaves the artifact at once.
+    const again = open([note()]);
+    await settle();
+    again.unmount();
+    let left = "";
+    offOwnLayer(() => {
+      left = location.hash;
+      history.back();
+    });
+    await settle(120);
+    expect(left).toBe("#/artifact/q3");
+    expect(location.hash).toBe("#/artifacts");
+    expect(document.documentElement.hasAttribute("data-scroll-lock")).toBe(false);
+    stop();
   });
 });

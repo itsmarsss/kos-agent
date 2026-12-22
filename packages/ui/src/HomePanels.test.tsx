@@ -26,7 +26,7 @@ function data(over: Partial<HomeData> = {}): HomeData {
     chats: [],
     crons: [],
     upcoming: [],
-    spend: { models: [], byDay: [] },
+    spend: { models: [], byDay: [], dates: [], zoneUnknown: false },
     memory: { claims: 0, unread: 0, extraction: true, decisions: 0, jobs: [] },
     modules: { modules: [], builtins: [{ name: "tasks", description: "", enabled: true }] },
     ...over,
@@ -181,6 +181,12 @@ describe("the charts", () => {
     expect(tick.title).toMatch(/^Schedule · With errors: 1 of 2 steps failed\. · /);
   });
 
+  it("counts nothing under the ticks when nothing failed", () => {
+    show("failures", data({ health: { ok: true, failing: [], recent: { total: 20, errors: 0, rate: 0 } }, pulse: [] }), vi.fn());
+    expect(screen.queryByText(/of the last 20 failed/)).toBeNull();
+    cleanup();
+  });
+
   it("never says everything is working beside steps that failed, and says what each figure counts", () => {
     const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
     const onGo = vi.fn();
@@ -243,27 +249,37 @@ describe("the charts", () => {
   it("splits spend by day and by model, and leads with the cost", () => {
     show("spend", data({ spend: {
       models: [
-        { provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, calls: 2, cost: 1.25 },
-        { provider: "anthropic", model: "small", inputTokens: 50, outputTokens: 50, calls: 9, cost: 0.25 },
+        { provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, reportedCalls: 0, unpricedCalls: 0, calls: 2, cost: 1.25 },
+        { provider: "anthropic", model: "small", inputTokens: 50, outputTokens: 50, cacheReadTokens: 0, reportedCostUSD: 0, reportedCalls: 0, unpricedCalls: 0, calls: 9, cost: 0.25 },
       ],
-      byDay: [],
+      byDay: [{ day: "2026-12-16", inputTokens: 350, outputTokens: 150 }],
+      dates: ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"], zoneUnknown: false,
     } }));
+    // The host's seven days, the last one drawn with its tokens, whatever day the reader's clock says it is.
     expect(document.querySelectorAll(".chart-col")).toHaveLength(7);
+    expect(document.querySelector('[title^="2026-12-16: 350 in"]')).not.toBeNull();
+    expect(document.querySelector('[title^="2026-12-10: 0 in"]')).not.toBeNull();
     expect(screen.getByText("big")).toBeTruthy();
     expect(screen.getByText("80%")).toBeTruthy();
     expect(screen.getByText("20%")).toBeTruthy();
     expect(screen.getByText("$1.50")).toBeTruthy();
   });
 
-  it("offers to set rates when no model is priced, and goes to the Spend settings", () => {
+  it("says the days are UTC's when the profile names no time zone", () => {
+    show("spend", data({ spend: { models: [{ provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, reportedCalls: 0, unpricedCalls: 0, calls: 2, cost: 1 }], byDay: [], dates: ["2026-12-16"], zoneUnknown: true } }));
+    expect(screen.getByText(/Days in UTC/)).toBeTruthy();
+  });
+
+  it("offers to set rates when no model is priced, and opens Usage's Rates pane", () => {
     const go = show("spend", data({ spend: {
-      models: [{ provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, calls: 2 }],
+      models: [{ provider: "anthropic", model: "big", inputTokens: 300, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, reportedCalls: 0, unpricedCalls: 2, calls: 2 }],
       byDay: [],
+      dates: ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"], zoneUnknown: false,
     } }));
     screen.getByText("Set rates").click();
-    expect(go).toHaveBeenCalledWith("settings", "spend");
+    expect(go).toHaveBeenCalledWith("usage", "rates");
     screen.getByText("All").click();
-    expect(go).toHaveBeenLastCalledWith("settings", "spend");
+    expect(go).toHaveBeenLastCalledWith("usage");
   });
 });
 

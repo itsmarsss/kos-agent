@@ -1,6 +1,6 @@
 import { clockWords } from "@kos/shared";
 
-import type { DayTotal, HourCount } from "./api.js";
+import type { HourCount } from "./api.js";
 
 /**
  * Shaping data for the small charts.
@@ -11,31 +11,6 @@ import type { DayTotal, HourCount } from "./api.js";
  */
 
 const HOUR = 3_600_000;
-
-export function isoDay(d: Date): string {
-  return [
-    d.getFullYear(),
-    String(d.getMonth() + 1).padStart(2, "0"),
-    String(d.getDate()).padStart(2, "0"),
-  ].join("-");
-}
-
-/** One entry per day of the window, oldest first, including the quiet ones. */
-export function padDays(
-  rows: DayTotal[],
-  windowDays: number,
-  today = new Date(),
-): DayTotal[] {
-  const known = new Map(rows.map((r) => [r.day, r]));
-  const out: DayTotal[] = [];
-  for (let i = windowDays - 1; i >= 0; i--) {
-    const d = new Date(today);
-    d.setDate(d.getDate() - i);
-    const day = isoDay(d);
-    out.push(known.get(day) ?? { day, inputTokens: 0, outputTokens: 0 });
-  }
-  return out;
-}
 
 /** One entry per hour, oldest first, ending with the hour that is now. */
 export function padHours(rows: HourCount[], hours: number, now = Date.now()): HourCount[] {

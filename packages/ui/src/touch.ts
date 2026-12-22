@@ -82,24 +82,69 @@ export const PHONE = "(max-width: 860px)";
 export const PHONE_DENSITY = "(max-width: 640px)";
 
 /**
- * Open the menu drawer when a finger swipes in from the window's left edge,
- * on a phone's frame only. `onOpen` is called once per swipe.
+ * Hold a drawer at the left edge where a finger has it, `offset` px from
+ * where it rests open (0, or less: toward the edge); `null` lets it go, to
+ * slide on its own transition to wherever its class puts it.
  */
-export function watchEdgeSwipe(onOpen: () => void, win: Window = window): () => void {
+export function holdAcross(panel: HTMLElement, offset: number | null): void {
+  if (offset === null) {
+    panel.style.transition = "";
+    panel.style.transform = "";
+    return;
+  }
+  panel.style.transition = "none";
+  panel.style.transform = `translateX(${Math.min(0, Math.round(offset))}px)`;
+}
+
+/** How far, in px, a finger moves before its swipe is read as across or as down. */
+const SLOP = 8;
+
+/**
+ * Open the menu drawer when a finger swipes in from the window's left edge,
+ * on a phone's frame only. The drawer (`panel`, when given) comes out with
+ * the finger as it moves, and is let go as it lifts: `onOpen` is called
+ * once per swipe that went far enough, and one that did not goes back.
+ */
+export function watchEdgeSwipe(onOpen: () => void, panel?: () => HTMLElement | null, win: Window = window): () => void {
   let from: { x: number; y: number } | null = null;
+  let held: HTMLElement | null = null;
   const down = (e: TouchEvent): void => {
     const t = e.touches[0];
-    from = e.touches.length === 1 && t && win.matchMedia(PHONE).matches ? { x: t.clientX, y: t.clientY } : null;
+    from = e.touches.length === 1 && t && t.clientX <= EDGE && win.matchMedia(PHONE).matches ? { x: t.clientX, y: t.clientY } : null;
+  };
+  const move = (e: TouchEvent): void => {
+    const t = e.touches[0];
+    if (!from || !t || !panel) return;
+    const dx = t.clientX - from.x;
+    const dy = t.clientY - from.y;
+    if (!held) {
+      if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
+      if (dx <= 0 || Math.abs(dx) <= 1.5 * Math.abs(dy)) {
+        from = null;
+        return;
+      }
+      held = panel();
+    }
+    if (held) holdAcross(held, dx - held.offsetWidth);
   };
   const up = (e: TouchEvent): void => {
     const t = e.changedTouches[0];
-    if (from && t && swipedOpen(from.x, t.clientX - from.x, t.clientY - from.y)) onOpen();
+    const opens = Boolean(from && t && swipedOpen(from.x, t.clientX - from.x, t.clientY - from.y));
+    if (opens) onOpen();
+    const was = held;
     from = null;
+    held = null;
+    // Let go once the drawer's class says open (React draws it a frame on), so it slides on from the finger.
+    if (was) win.requestAnimationFrame(() => win.requestAnimationFrame(() => holdAcross(was, null)));
   };
   win.document.addEventListener("touchstart", down, { passive: true });
+  win.document.addEventListener("touchmove", move, { passive: true });
   win.document.addEventListener("touchend", up, { passive: true });
+  win.document.addEventListener("touchcancel", up, { passive: true });
   return () => {
     win.document.removeEventListener("touchstart", down);
+    win.document.removeEventListener("touchmove", move);
     win.document.removeEventListener("touchend", up);
+    win.document.removeEventListener("touchcancel", up);
   };
 }

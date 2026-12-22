@@ -6,6 +6,7 @@ import { api, fieldErrorOf, type AgentDraft, type AgentInfo, type FaceLook, type
 import { SchedulePicker } from "./SchedulePicker.js";
 import { FaceEditor } from "./FaceEditor.js";
 import { ToolPicker } from "./ToolPicker.js";
+import { isCoarse } from "./touch.js";
 
 /**
  * An agent's file as a form.
@@ -155,7 +156,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
                   value={draft.name}
                   disabled={!isNew}
                   placeholder="price-watch"
-                  autoFocus={isNew}
+                  autoFocus={isNew && !isCoarse()}
                   maxLength={BLOB_NAME_MAX + 16}
                   aria-invalid={nameError !== null}
                   onChange={(e) => {

@@ -123,7 +123,16 @@ function note(w: Window, p: number, fresh = false): void {
 function arrive(a: Arrival): void {
   arrival += 1;
   traversed = a.traversed;
-  for (const fn of [...listeners]) fn(a);
+  for (const fn of [...listeners]) {
+    // One listener's throw does not keep the arrival from the rest; it is reported as its own task's.
+    try {
+      fn(a);
+    } catch (err) {
+      setTimeout(() => {
+        throw err;
+      }, 0);
+    }
+  }
 }
 
 /**
@@ -217,6 +226,43 @@ export function startHistory(w: Window = window): () => void {
 export function onArrive(fn: (a: Arrival) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+/** How long, in ms, a wait for the step off an overlay's entry lasts before it is given up on. */
+const STEP_OFF_MS = 400;
+
+/**
+ * Runs `then` once the tab is below the overlay entry it is on now: at
+ * once when it is on a page's, else as the Back that shutting that one
+ * overlay makes arrives. A question over a drawer acts once its own entry
+ * is gone, the drawer's still there under it; a page's own back pressed
+ * with a sheet open shuts the sheet and leaves the page in one press.
+ *
+ * Should the step never come (the overlay's entry was already gone), it
+ * runs anyway after STEP_OFF_MS, once, but only while the tab is still at
+ * that address and no further on: an owner who has moved on since is not
+ * taken back.
+ */
+export function offOwnLayer(then: () => void): void {
+  const at = pos;
+  if (!layers.has(at)) {
+    then();
+    return;
+  }
+  const w = win ?? window;
+  const address = w.location.hash;
+  let done = false;
+  const finish = (run: boolean): void => {
+    if (done) return;
+    done = true;
+    stop();
+    clearTimeout(late);
+    if (run) then();
+  };
+  const stop = onArrive(() => {
+    if (pos < at) finish(true);
+  });
+  const late = setTimeout(() => finish(pos <= at && w.location.hash === address), STEP_OFF_MS);
 }
 
 /** This entry's place in the tab's history. */

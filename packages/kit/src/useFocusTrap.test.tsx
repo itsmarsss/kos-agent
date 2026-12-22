@@ -109,3 +109,48 @@ describe("useFocusTrap, stacked", () => {
     expect(document.activeElement).toBe(document.querySelector("[data-focus-home]"));
   });
 });
+
+describe("the focus a sheet puts in", () => {
+  function Opener(): ReactElement {
+    const [open, setOpen] = useState(false);
+    const box = useRef<HTMLDivElement>(null);
+    useFocusTrap(box, open);
+    return (
+      <main>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open
+        </button>
+        {open && (
+          <div ref={box} role="dialog" aria-label="Sheet">
+            <button type="button">First</button>
+          </div>
+        )}
+      </main>
+    );
+  }
+  const frame = (): Promise<void> => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+
+  it("draws no ring when the sheet was opened by a press, until a key", async () => {
+    render(<Opener />);
+    const open = screen.getByRole("button", { name: "Open" });
+    fireEvent.pointerDown(open);
+    fireEvent.click(open);
+    await frame();
+    const first = screen.getByRole("button", { name: "First" });
+    expect(document.activeElement).toBe(first);
+    expect(first.hasAttribute("data-focus-quiet")).toBe(true);
+    fireEvent.keyDown(first, { key: "Tab" });
+    expect(first.hasAttribute("data-focus-quiet")).toBe(false);
+  });
+
+  it("rings as usual when it was opened by the keys", async () => {
+    render(<Opener />);
+    const open = screen.getByRole("button", { name: "Open" });
+    fireEvent.keyDown(open, { key: "Enter" });
+    fireEvent.click(open);
+    await frame();
+    const first = screen.getByRole("button", { name: "First" });
+    expect(document.activeElement).toBe(first);
+    expect(first.hasAttribute("data-focus-quiet")).toBe(false);
+  });
+});

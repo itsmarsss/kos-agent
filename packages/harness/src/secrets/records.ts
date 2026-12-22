@@ -1,5 +1,6 @@
 import { SECRET_FIELDS, SECRET_KINDS, SECRET_REQUIRED, type SecretBilling, type SecretFieldName, type SecretKind, type SecretPolicy, type SecretUse, type SecretValues } from "@kos/shared";
 
+import { MASK_FLOOR } from "./envfile.js";
 import type { ScanMode, Watched } from "./scrub.js";
 
 /**
@@ -241,7 +242,7 @@ export function hintOf(kind: SecretKind, values: SecretValues): string {
     case "card":
       return `•••• ${values.number?.slice(-4) ?? ""}`.trim();
     case "apikey":
-      return values.token && values.token.length > 12 ? `••••${values.token.slice(-4)}` : "••••";
+      return values.token && values.token.length > MASK_FLOOR ? `••••${values.token.slice(-4)}` : "••••";
     case "login":
       return "••••••••";
     case "note": {

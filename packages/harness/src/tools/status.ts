@@ -6,7 +6,7 @@ import { guestOrigin } from "../kernel/caller.js";
 import { MAINTENANCE } from "../kernel/caretaker.js";
 import type { ApprovalQueue } from "../ops/approvals.js";
 import type { RunsLog } from "../ops/runs.js";
-import { costOf, sumSpend, type Rates, type SpendStore } from "../ops/spend.js";
+import { spendByModel, sumSpend, type Rates, type SpendStore } from "../ops/spend.js";
 import { scrubShapes } from "../secrets/shapes.js";
 
 /**
@@ -93,7 +93,7 @@ const usd = (n: number | undefined): number | null => (n === undefined ? null : 
 export interface StatusToolDeps {
   runs: Pick<RunsLog, "since">;
   approvals: Pick<ApprovalQueue, "pending">;
-  spend: Pick<SpendStore, "byModel">;
+  spend: Pick<SpendStore, "slices">;
   /** The owner's rates, read at call time so a change in Settings counts at once. */
   rates: () => Rates;
   /** A job's name by its id; undefined for one deleted since it ran. */
@@ -159,32 +159,37 @@ function approvalsNow(deps: StatusToolDeps, now: number) {
   };
 }
 
-function usageIn(deps: StatusToolDeps, since: number) {
+/**
+ * Usage since a moment, priced as Usage prices it (`sumSpend`, call by
+ * call): a model's cost is its priced calls', null when none is priced, and
+ * the calls with no price are counted, never taken as free.
+ */
+function usageIn(deps: StatusToolDeps, since: number, until: number) {
   const rates = deps.rates();
-  const totals = deps.spend.byModel(since);
-  const models = totals.map((t) => ({
+  const slices = deps.spend.slices(since, until);
+  const models = spendByModel(slices, rates).map((t) => ({
     model: `${t.provider}:${t.model}`,
     calls: t.calls,
     inputTokens: t.inputTokens,
     outputTokens: t.outputTokens,
     cacheReadTokens: t.cacheReadTokens,
     cacheCreationTokens: t.cacheCreationTokens,
-    // Null rather than zero: a model the owner has not priced has an unknown cost, not a free one.
-    costUSD: usd(costOf(t, rates)),
+    costUSD: usd(t.cost),
+    unpricedCalls: t.unpricedCalls,
   }));
-  const sum = (key: "cacheReadTokens" | "cacheCreationTokens"): number => totals.reduce((n, t) => n + t[key], 0);
-  const { calls, inputTokens, outputTokens, cost } = sumSpend(totals, rates);
-  const unpriced = models.filter((m) => m.costUSD === null).map((m) => m.model);
+  const total = sumSpend(slices, rates);
+  const unpriced = models.filter((m) => m.unpricedCalls > 0).map((m) => m.model);
   return {
     models,
     total: {
-      calls,
-      inputTokens,
-      outputTokens,
-      cacheReadTokens: sum("cacheReadTokens"),
-      cacheCreationTokens: sum("cacheCreationTokens"),
-      // A sum over the priced models alone is not the figure, so one unpriced model leaves it null.
-      costUSD: totals.length ? usd(cost) : 0,
+      calls: total.calls,
+      inputTokens: total.inputTokens,
+      outputTokens: total.outputTokens,
+      cacheReadTokens: total.cacheReadTokens,
+      cacheCreationTokens: total.cacheCreationTokens,
+      // The priced calls' cost; those with no price are counted beside it and the models named.
+      costUSD: total.calls ? usd(total.cost) : 0,
+      unpricedCalls: total.unpricedCalls,
       ...(unpriced.length ? { unpriced } : {}),
     },
   };
@@ -209,7 +214,8 @@ export function createStatusModule(deps: StatusToolDeps): KosModule {
           description:
             "KOS's own health over the last hours (24 unless said, at most 168): runs by kind with how many went ok and how many failed, " +
             "each failed scheduled job with its id, name, time and the first line of its error; pending approvals, how many and the oldest one's tool and age; " +
-            "and tokens per provider:model with the estimated cost at the owner's rates (null for a model with no rate), plus a total. " +
+            "and tokens per provider:model with its cost, priced call by call: the provider's own figure where it gave one, else the owner's rate; " +
+            "a call with neither is counted in unpricedCalls and left out of costUSD (null for a model with no call priced), so a total with unpricedCalls above 0 is partial. " +
             "Use it for anything about failed runs, waiting approvals or what KOS has spent; KOS's own tables are not reachable through sql.",
           inputSchema: {
             type: "object",
@@ -226,7 +232,7 @@ export function createStatusModule(deps: StatusToolDeps): KosModule {
             window: { hours, since: new Date(since).toISOString() },
             runs: runsIn(deps, since),
             approvals: approvalsNow(deps, at),
-            usage: usageIn(deps, since),
+            usage: usageIn(deps, since, at + 1),
           });
         },
         {

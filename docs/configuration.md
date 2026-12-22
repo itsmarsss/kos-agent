@@ -30,7 +30,7 @@ Secrets, below). A key set here wins over the vault's.
 Settings, Models chooses the engine (the model provider, or the Claude Agent
 SDK on your subscription), the model for each task class (reasoning, cheap,
 and builds), the custom endpoint and the classifier. Rates for pricing go
-under Spend.
+under Usage, in its Rates pane.
 
 On the Claude Agent SDK engine a chat runs on the model picked on its
 composer's model chip, which offers the models the engine lists for its

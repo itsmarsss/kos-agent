@@ -6,6 +6,7 @@ import { Field, SheetFoot } from "@kos/kit";
 import { fieldErrorOf } from "./api.js";
 import { Drawer } from "./Drawer.js";
 import { Select } from "./Select.js";
+import { isCoarse } from "./touch.js";
 
 /**
  * New project: a name, a kind, and nothing else to decide, in a drawer so
@@ -90,7 +91,7 @@ export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewPro
         <Field label="Name" required {...(nameError ? { error: nameError } : {})} {...(draft.name.trim().length > NAME_MAX * 0.8 ? { meta: <span className="hint">{draft.name.trim().length} of {NAME_MAX} characters</span> } : {})}>
           <input
             className="kos-input"
-            autoFocus
+            autoFocus={!isCoarse()}
             value={draft.name}
             placeholder="Reading log"
             aria-invalid={nameError ? true : undefined}
