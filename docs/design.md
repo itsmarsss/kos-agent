@@ -295,9 +295,10 @@ fingertip does not scale with the density setting.
   list of classes: every button, link, `[role=button]`, summary and
   checkbox's label under a coarse pointer has a 44 box centred on it that
   nothing draws (`::after`, in `:where()` so a control placed absolutely
-  keeps its place); drawn 44 or more, the box is itself. Left out are only
-  what draws with its own `::after` and a row's or a card's whole-area
-  press. A card that clips its corners (a settings card) clips with a
+  keeps its place); drawn 44 or more, the box is itself. Left out are
+  what draws with its own `::after`, a row's or a card's whole-area press,
+  and a link or chip in words (a message, a paragraph, a list, a table),
+  whose box would lie over the lines and links round it. A card that clips its corners (a settings card) clips with a
   margin (`overflow: clip`, `overflow-clip-margin`) so the boxes at its
   edge are whole. A state that redraws a control sets `background-color`,
   never the `background` shorthand, which reset the clip a switch's or an
@@ -343,7 +344,9 @@ fingertip does not scale with the density setting.
   The menu drawer comes out from the left edge with the finger
   (`watchEdgeSwipe`), and goes back to it the same way. Back shuts each of them and
   leaves the page where it was (`useBackCloses`): a drawer opened by its
-  address (a schedule's) shuts as the address stops naming it. A drawer
+  address (a schedule's, a new blob's) makes no entry of its own
+  (`backCloses={false}`), its address's entry being what Back leaves, and
+  shuts as the address stops naming it. A drawer
   under a finger does not put the focus in its first field, which would
   raise the keyboard over half of it unasked; a tap does.
 - **No hover.** What the pointer reveals is shown: a chat row's ⋯, a
