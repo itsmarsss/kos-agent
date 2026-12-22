@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { scrollLocked } from "@kos/kit";
 
 import { Drawer } from "./Drawer.js";
 import { Modal } from "./Modal.js";
-import { startHistory } from "./navhistory.js";
+import { closeTo, startHistory } from "./navhistory.js";
 
 afterEach(cleanup);
 
@@ -121,5 +121,91 @@ describe("the drawer under a finger", () => {
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
     expect(window.location.hash).toBe("#/schedule");
     stop();
+  });
+});
+
+/** The address, as the dashboard's routes read it. */
+function useHash(): string {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const read = (): void => setHash(location.hash);
+    window.addEventListener("hashchange", read);
+    window.addEventListener("popstate", read);
+    return () => (window.removeEventListener("hashchange", read), window.removeEventListener("popstate", read));
+  }, []);
+  return hash;
+}
+
+/** A schedule's drawer opened by its address, shut through it (App's closeCron). */
+function ByAddress(): ReactElement {
+  const open = useHash() === "#/schedule/backup";
+  return (
+    <Drawer open={open} title="Backup" backCloses={false} onClose={() => closeTo("#/schedule")}>
+      <input aria-label="Name" />
+    </Drawer>
+  );
+}
+
+/** A new blob's drawer: its × goes to the list by a link (AgentsPage). */
+function NewBlob(): ReactElement {
+  const open = useHash() === "#/blobs/new";
+  return (
+    <Drawer open={open} title="New blob" backCloses={false} onClose={() => (location.hash = "#/blobs")}>
+      <input aria-label="Name" />
+    </Drawer>
+  );
+}
+
+describe("a drawer the address opens", () => {
+  const settle = (ms = 60): Promise<void> => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+  let stop: () => void = () => undefined;
+  afterEach(() => stop());
+  /** The tab's history from `pages`, one link each, and the drawer's own last. */
+  const visit = async (...pages: string[]): Promise<void> => {
+    sessionStorage.clear();
+    history.replaceState(null, "", pages[0]);
+    stop = startHistory(window);
+    for (const page of pages.slice(1)) {
+      location.hash = page;
+      await settle(20);
+    }
+  };
+  const back = async (): Promise<void> => {
+    history.back();
+    await settle();
+  };
+
+  it("shuts by its ×, and the address with it", async () => {
+    await visit("#/home", "#/schedule", "#/schedule/backup");
+    render(<ByAddress />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await settle();
+    expect(location.hash).toBe("#/schedule");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("is left by one Back, and a second goes one page further", async () => {
+    await visit("#/home", "#/schedule", "#/schedule/backup");
+    render(<ByAddress />);
+    await settle();
+    expect(screen.getByRole("dialog", { name: "Backup" })).toBeTruthy();
+    await back();
+    expect(location.hash).toBe("#/schedule");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await back();
+    expect(location.hash).toBe("#/home");
+  });
+
+  it("goes back to the blobs from a new blob, and Back again leaves them", async () => {
+    await visit("#/home", "#/blobs", "#/blobs/new");
+    render(<NewBlob />);
+    await settle();
+    expect(screen.getByRole("dialog", { name: "New blob" })).toBeTruthy();
+    await back();
+    expect(location.hash).toBe("#/blobs");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await back();
+    expect(location.hash).toBe("#/home");
   });
 });

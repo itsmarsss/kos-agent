@@ -469,7 +469,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       </ListLayout>
 
       {/* A drawer, as the schedule editor has: the list stays beside it. */}
-      <Drawer open={open === "new"} title="New blob" subtitle="A helper that looks after one thing for you" wide onClose={() => onOpen()}>
+      <Drawer open={open === "new"} title="New blob" subtitle="A helper that looks after one thing for you" wide backCloses={false} onClose={() => onOpen()}>
         <AgentEditor
           onSaved={(agent) => {
             toast.success(`Made ${titleOf(agent.name)}`);

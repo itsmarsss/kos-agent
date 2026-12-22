@@ -18,7 +18,9 @@ import { useBackCloses } from "./backcloses.js";
  * one head (an × to close), the one foot (`SheetFoot`) and the one focus:
  * it goes in as the sheet opens, the tab key stays inside, Escape shuts it
  * and the focus goes back to what opened it (`useFocusTrap`). Back shuts it
- * and leaves the page where it was (`useBackCloses`).
+ * and leaves the page where it was (`useBackCloses`), unless the address
+ * opened it (`backCloses={false}`): then the address's own entry is what
+ * Back leaves, and its close goes through the address.
  *
  * On a phone it is a sheet from the foot (`.kos-sheet`): it rises, and a
  * finger pulls it down to shut it. Under a finger its first field waits for
@@ -33,6 +35,7 @@ export function Drawer({
   footer,
   wide,
   className,
+  backCloses = true,
 }: {
   open: boolean;
   title: string;
@@ -46,12 +49,14 @@ export function Drawer({
   wide?: boolean;
   /** A class of its own on the panel, for what its content lays out. */
   className?: string;
+  /** Whether it makes an entry of its own for Back to shut; false for one the address opens, whose entry is already there. */
+  backCloses?: boolean;
 }): ReactElement {
   const box = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const sheet = useSheetMode();
   useFocusTrap(box, open, { start: body, onEscape: onClose, fieldsWait: true });
-  useBackCloses(open, onClose);
+  useBackCloses(open && backCloses, onClose);
   useSheetDrag(box, open && sheet, onClose);
 
   return (

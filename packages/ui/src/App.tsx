@@ -207,23 +207,19 @@ export function App(): React.ReactElement {
   // Where sites are served, so the palette can open one directly.
   const [sitesBase, setSitesBase] = useState<string | null>(null);
   const [agents, setAgents] = useState<BuildRecord[]>([]);
-  const [editingCron, setEditingCron] = useState<{ job?: CronJob; projectSlug?: string } | null>(null);
+  const [editingCron, setEditingCron] = useState<{ job?: CronJob; projectSlug?: string; fromRoute?: boolean } | null>(null);
   // A schedule linked to by name (#/schedule/<name>, where an @schedule:
   // chip points) opens its drawer once the jobs are known, so a chat or a
   // blob can refer to a job and the owner lands on it rather than the list.
   // Opened so, it shuts as the address stops naming the job (Back, a link elsewhere).
-  const cronFromRoute = useRef(false);
   useEffect(() => {
     if (route.name !== "crons" || !route.job) {
-      if (cronFromRoute.current) setEditingCron(null);
-      cronFromRoute.current = false;
+      setEditingCron((e) => (e?.fromRoute ? null : e));
       return;
     }
     const want = route.job.trim().toLowerCase();
     const job = crons.find((c) => c.name.toLowerCase() === want || String(c.id) === want);
-    if (!job) return;
-    cronFromRoute.current = true;
-    setEditingCron({ job });
+    if (job) setEditingCron({ job, fromRoute: true });
   }, [route, crons]);
   // New schedule from the palette: the Schedule page with `?new` on its address.
   useCreateParam(() => setEditingCron({}), route.name === "crons");
@@ -939,6 +935,8 @@ export function App(): React.ReactElement {
           // What is saved, said as saved: the line in the form says the time being set, and this one read as stale beside it.
           subtitle={editingCron?.job ? `Saved to run ${scheduleWords(editingCron.job.schedule).replace(/^./, (c) => c.toLowerCase())}` : "Pick when it runs and what it does"}
           onClose={closeCron}
+          // Opened by its address, the address's entry is what Back leaves: no entry of its own.
+          backCloses={!editingCron?.fromRoute}
         >
           {editingCron && (
             <CronEditor
