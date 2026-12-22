@@ -349,6 +349,8 @@ function UnlockForm({ status, onDone }: { status: VaultStatus; onDone: (s: Vault
       onDone(opened);
     } catch (err) {
       setError(refusal(err));
+      // Kept for a retry (KOS restarting, say), and selected, so a mistyped one is typed over rather than added to.
+      form.querySelector<HTMLInputElement>("input[data-secret]")?.select();
     } finally {
       setBusy(false);
     }
@@ -362,7 +364,7 @@ function UnlockForm({ status, onDone }: { status: VaultStatus; onDone: (s: Vault
       )}
       {status.atLogin && <p className="secret-warn">{status.atLogin}</p>}
       {opensByPassphrase(status) && (
-        <form aria-label="Unlock the vault" onSubmit={(e) => void submit(e)} autoComplete="off">
+        <form aria-label="Unlock the vault" data-autofocus="" onSubmit={(e) => void submit(e)} autoComplete="off">
           {mac && <p className="hint">KOS for Mac on {mac} opens the vault when it connects; until then, or if it cannot, type the passphrase.</p>}
           <div className="secret-reveal-row">
             <SecretField label="Passphrase" name="passphrase" />

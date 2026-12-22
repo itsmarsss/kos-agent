@@ -333,8 +333,12 @@ function DetailsBox({ id, onClose, anchor, title, details }: { id: string | unde
     setSpot({ left: place.left, top: place.top });
   }, [anchor]);
   const placed = spot !== null;
+  // The focus goes in: to the field a page marks to be typed into first (`data-autofocus`, the vault's passphrase), else the card.
   useLayoutEffect(() => {
-    if (placed) box.current?.focus({ preventScroll: true });
+    if (!placed) return;
+    const marked = box.current?.querySelector<HTMLElement>("[data-autofocus]");
+    const field = marked?.matches("input, textarea, select, button") ? marked : marked?.querySelector<HTMLElement>("input, textarea, select, button");
+    (field ?? box.current)?.focus({ preventScroll: true });
   }, [placed]);
   const shut = (back: boolean): void => {
     onClose();

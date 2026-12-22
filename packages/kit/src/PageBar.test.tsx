@@ -110,6 +110,24 @@ describe("the details card", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("puts the focus in the field the page marks to be typed into first", () => {
+    render(
+      <PageBar
+        title="Secrets"
+        details={{
+          ...details,
+          children: (
+            <form data-autofocus="">
+              <input aria-label="Passphrase" />
+            </form>
+          ),
+        }}
+        detailsOpen
+      />,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText("Passphrase"));
+  });
+
   it("is a plain title with no card to open when the page says nothing more", () => {
     render(<PageBar title="Inbox" />);
     expect(screen.queryByRole("button", { name: /Inbox/ })).toBeNull();
