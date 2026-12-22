@@ -248,7 +248,8 @@ const STEP_OFF_MS = 400;
  */
 export function offOwnLayer(then: () => void): void {
   const at = pos;
-  if (!layers.has(at)) {
+  // An entry no overlay holds (one shut by Back, or a pane's kept as the window widened) is a page's.
+  if (!held.has(at)) {
     then();
     return;
   }
