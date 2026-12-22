@@ -162,4 +162,44 @@ public struct KeyCombo: Equatable, Sendable {
     1: 122, 2: 120, 3: 99, 4: 118, 5: 96, 6: 97, 7: 98, 8: 100, 9: 101, 10: 109,
     11: 103, 12: 111, 13: 105, 14: 107, 15: 113, 16: 106, 17: 64, 18: 79, 19: 80, 20: 90,
   ]
+
+  // MARK: A shortcut of the owner's own
+
+  /// Names a key is kept and shown by, where it has no character of its own.
+  private static let keptNames: [UInt16: (text: String, label: String)] = [
+    49: ("space", "Space"), 36: ("return", "↩"), 48: ("tab", "⇥"), 53: ("escape", "⎋"), 51: ("backspace", "⌫"), 117: ("delete", "⌦"),
+    123: ("left", "←"), 124: ("right", "→"), 125: ("down", "↓"), 126: ("up", "↑"),
+    115: ("home", "↖"), 119: ("end", "↘"), 116: ("pageup", "⇞"), 121: ("pagedown", "⇟"),
+  ]
+
+  private static let shownModifiers: [(Modifiers, text: String, label: String)] = [
+    (.control, "ctrl", "⌃"), (.option, "alt", "⌥"), (.shift, "shift", "⇧"), (.command, "cmd", "⌘"),
+  ]
+
+  /// The key alone, as `parse` reads it and as a Mac writes it; nothing for a key with no name here.
+  private var keyNames: (text: String, label: String)? {
+    if let named = Self.keptNames[code] { return named }
+    if let number = Self.functionCodes.first(where: { $0.value == code })?.key { return ("f\(number)", "F\(number)") }
+    guard let character = Self.characterCodes.first(where: { $0.value == code && $0.key != " " })?.key else { return nil }
+    return (String(character), String(character).uppercased())
+  }
+
+  /// The combination as `parse` reads it back (`ctrl+space`), to keep; nothing for a key with no name here.
+  public var text: String? {
+    guard let key = keyNames?.text else { return nil }
+    return (Self.shownModifiers.filter { modifiers.contains($0.0) }.map(\.text) + [key]).joined(separator: "+")
+  }
+
+  /// The combination as a Mac writes a shortcut: ⌃Space, ⌥⌘K.
+  public var label: String? {
+    guard let key = keyNames?.label else { return nil }
+    return Self.shownModifiers.filter { modifiers.contains($0.0) }.map(\.label).joined() + key
+  }
+
+  /// Whether it can be a shortcut that works in every app: a named key with Command, Control or Option held, or
+  /// an F key by itself. A bare letter would be taken from everything the owner types.
+  public var worksEverywhere: Bool {
+    guard keyNames != nil else { return false }
+    return !modifiers.isDisjoint(with: [.command, .control, .option]) || Self.functionCodes.values.contains(code)
+  }
 }

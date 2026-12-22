@@ -46,6 +46,8 @@ public final class VoiceModel: ObservableObject {
   public var send: (String) -> Void = { _ in }
   /// Told as listening starts, so a reply being read aloud stops for the owner's voice.
   public var willListen: () -> Void = {}
+  /// Opens where the owner allows the microphone, once `denied`: the system's settings, which only the device can open.
+  public var allow: () -> Void = {}
   /// Told true once the owner is speaking to KOS (at the press or the key; hands-free, at their first word) and
   /// false once those words have gone or were dropped: a device KOS is working pauses between the two.
   public var speaking: (Bool) -> Void = { _ in }

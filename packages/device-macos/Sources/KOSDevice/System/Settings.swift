@@ -46,6 +46,7 @@ final class Settings {
     static let themeByKOS = "themeByKOS"
     static let drawnByKOS = "drawnByKOS"
     static let dismissedUpdate = "dismissedUpdate"
+    static let talkKey = "talkKey"
   }
 
   static let promptWaitChoices = [30, 60, 120, 300]
@@ -168,6 +169,13 @@ final class Settings {
   var takeover: Takeover {
     get { Takeover(kept: defaults.string(forKey: Key.takeover)) }
     set { flag(newValue.rawValue, Key.takeover) }
+  }
+
+  /// The key held to talk, as KeyCombo reads it. Not registered: absent is the standard while it is free
+  /// (TalkKey.resolve), and empty is the owner's own choice of none.
+  var talkKey: String? {
+    get { defaults.string(forKey: Key.talkKey) }
+    set { flag(newValue ?? "", Key.talkKey) }
   }
 
   /// How KOS moves the pointer.

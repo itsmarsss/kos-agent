@@ -295,30 +295,34 @@ public struct Hairline: View {
 
 /// A round button holding one symbol: the gear, the way back, close and minimise, a new chat.
 /// `bare` is the small one inside a tag or a row (the kit's .icon-btn--bare): no ring, its tint's wash under the pointer.
+/// `lit` is one whose thing is on (the microphone, listening): the accent on its tint, pointer or no.
 public struct IconButton: View {
   private let symbol: String
   private let label: String
   /// The colour it takes under the pointer, for one that does something final, like Close.
   private let tint: Color?
   private let bare: Bool
+  private let lit: Bool
   private let action: () -> Void
   @State private var hovering = false
 
-  public init(symbol: String, label: String, tint: Color? = nil, bare: Bool = false, action: @escaping () -> Void) {
+  public init(symbol: String, label: String, tint: Color? = nil, bare: Bool = false, lit: Bool = false, action: @escaping () -> Void) {
     self.symbol = symbol
     self.label = label
-    self.tint = tint
+    self.tint = lit ? Theme.accent : tint
     self.bare = bare
+    self.lit = lit
     self.action = action
   }
 
   public var body: some View {
+    let on = hovering || lit
     Button(action: action) {
       Image(systemName: symbol)
         .font(bare ? .system(size: 8.5, weight: .bold) : .kos(.control, .semibold))
-        .foregroundStyle(hovering ? (tint ?? Theme.text) : bare ? Theme.faint : Theme.muted)
+        .foregroundStyle(on ? (tint ?? Theme.text) : bare ? Theme.faint : Theme.muted)
         .frame(width: bare ? 14 : 26, height: bare ? 14 : 26)
-        .background(hovering ? (tint?.opacity(Theme.tint) ?? (bare ? .clear : Theme.panel2)) : .clear, in: Circle())
+        .background(on ? (tint?.opacity(Theme.tint) ?? (bare ? .clear : Theme.panel2)) : .clear, in: Circle())
         .overlay(Circle().strokeBorder(hovering && !bare ? (tint?.opacity(Theme.edge) ?? Theme.line) : .clear))
     }
     .buttonStyle(.plain)

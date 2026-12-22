@@ -26,6 +26,10 @@
   <true/>
   <key>NSLocalNetworkUsageDescription</key>
   <string>KOS for Mac connects to your KOS on this network.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>KOS for Mac listens while you talk to KOS, and only then.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Your words are turned into text on this Mac where it can, and sent to your KOS.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

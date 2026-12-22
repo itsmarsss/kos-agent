@@ -7,9 +7,11 @@ import AppKit
 /// as the panel is drawn from the extension's. KOS's face and the chat's
 /// name lead it, the name opening the window's own chats; the app in front
 /// on its card, as the panel's tab; the thread, ending in what waits on the
-/// owner; then the box, with the model and the chat's mode (`ModeChip`) under it.
+/// owner; then the box, with the model and the chat's mode (`ModeChip`) under it,
+/// and the microphone: listening, the box shows what is heard in place of what is typed.
 public struct ChatView: View {
   @ObservedObject private var model: ChatModel
+  @ObservedObject private var voice: VoiceModel
   @State private var switching = false
   /// Which line of the / or @ menu Return takes.
   @State private var picked = 0
@@ -28,8 +30,9 @@ public struct ChatView: View {
   /// The smallest the window may be: the box and a few lines above it.
   public static let smallest = CGSize(width: 320, height: 380)
 
-  public init(model: ChatModel, modeMenu: Bool = false) {
+  public init(model: ChatModel, voice: VoiceModel, modeMenu: Bool = false) {
     self.model = model
+    self.voice = voice
     _modeMenu = State(initialValue: modeMenu)
   }
 
@@ -189,28 +192,36 @@ public struct ChatView: View {
       if let quote = model.quote {
         QuoteCard(text: quote.text, from: quote.from, label: "Selected text", lines: 2, remove: model.putQuoteAside).padding(.leading, -4).padding(.bottom, 2)
       }
-      if let hint = model.hint, model.quote == nil {
+      if let said = voiceNote {
+        VoiceNote(text: said, allow: voice.denied ? voice.allow : nil).padding(.bottom, 2)
+      } else if let hint = model.hint, model.quote == nil {
         Text(hint).font(.kos(.tiny)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 2)
       }
-      TextField("", text: $model.draft, axis: .vertical)
-        .textFieldStyle(.plain)
-        .lineLimit(1...12)
-        .focused($typing)
-        .disabled(!model.usable)
-        .onSubmit(sendDraft)
-        .onChange(of: model.menu?.token.raw) { picked = 0 }
-        .onChange(of: typing) { if typing { model.readSelection() } }
-        .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape]) { press in menuKey(press) }
-        // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
-        .overlay(alignment: .topLeading) {
-          if model.draft.isEmpty {
-            Text(model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
-              .foregroundStyle(Theme.faint)
-              .lineLimit(1)
-              .truncationMode(.tail)
-              .allowsHitTesting(false)
+      // Listening, what is heard stands where what is typed does; the draft waits under it, as it was.
+      ZStack(alignment: .topLeading) {
+        TextField("", text: $model.draft, axis: .vertical)
+          .textFieldStyle(.plain)
+          .lineLimit(1...12)
+          .focused($typing)
+          .disabled(!model.usable || voice.active)
+          .onSubmit(sendDraft)
+          .onChange(of: model.menu?.token.raw) { picked = 0 }
+          .onChange(of: typing) { if typing { model.readSelection() } }
+          .onChange(of: model.draft) { voice.note = nil }
+          .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape]) { press in menuKey(press) }
+          // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
+          .overlay(alignment: .topLeading) {
+            if model.draft.isEmpty && !voice.active {
+              Text(model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
+                .foregroundStyle(Theme.faint)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .allowsHitTesting(false)
+            }
           }
-        }
+          .opacity(voice.active ? 0 : 1)
+        if voice.active { Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening) }
+      }
       HStack(spacing: 6) {
         if let models = model.models, models.offered {
           Menu {
@@ -227,6 +238,14 @@ public struct ChatView: View {
         }
         ModeChip(mode: model.mode, open: modeMenu, cycle: { model.cycleMode() }, menu: { modeMenu.toggle() })
         Spacer(minLength: 4)
+        if voice.active || voice.handsFree {
+          IconButton(symbol: "repeat", label: voice.handsFree ? "Hands-free is on" : "Hands-free: keep listening", lit: voice.handsFree) {
+            voice.setHandsFree(!voice.handsFree)
+          }
+          IconButton(symbol: "xmark", label: "Stop listening") { voice.cancel() }
+        }
+        IconButton(symbol: voice.active ? "mic.fill" : "mic", label: voice.listening ? "Send what I said" : "Talk to KOS", lit: voice.active) { voice.press() }
+          .disabled(!model.usable)
         // While this chat has something going, the button stops it; words typed meanwhile still go with Return.
         if model.busy {
           Button(action: model.stop) {
@@ -238,11 +257,12 @@ public struct ChatView: View {
           .accessibilityLabel("Stop")
           .help("Stop KOS: the turn, and its session on this Mac")
         } else {
-          Button(action: sendDraft) {
+          // Listening, it sends what was heard, as the microphone's second press does.
+          Button(action: { voice.listening ? voice.press() : sendDraft() }) {
             Image(systemName: "arrow.right").font(.kos(.dense, .bold))
           }
           .buttonStyle(KOSButtonStyle(.primary, round: 30))
-          .disabled(!canSend)
+          .disabled(!(voice.listening || canSend))
           .keyboardShortcut(.return, modifiers: .command)
           .accessibilityLabel("Send")
         }
@@ -282,6 +302,12 @@ public struct ChatView: View {
   /// How tall the mode's menu is: the mode and its spans and switch in view, what Auto never covers scrolled to.
   static let modeMenuHeight: CGFloat = 360
 
+  /// What the microphone has to say for itself: it could not listen, or heard nothing to send.
+  private var voiceNote: String? {
+    if case .unavailable(let why) = voice.state { return why }
+    return voice.note
+  }
+
   private var canSend: Bool {
     model.usable && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
@@ -314,6 +340,39 @@ public struct ChatView: View {
     let words = model.draft
     model.draft = ""
     model.say(words)
+  }
+}
+
+/// What is heard, in the box's place: the bars, and the words as they firm up.
+private struct Heard: View {
+  let words: String
+  let asking: Bool
+  let live: Bool
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 8) {
+      ListeningBars(on: live, compact: true)
+      Text(words.isEmpty ? (asking ? "Asking…" : "Listening…") : words)
+        .foregroundStyle(words.isEmpty ? Theme.muted : Theme.text)
+        .lineLimit(4)
+        .truncationMode(.head)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(words.isEmpty ? "Listening" : "Heard: \(words)")
+  }
+}
+
+/// Why the microphone is not listening, in a few words, with the way to allow it when the owner refused it.
+private struct VoiceNote: View {
+  let text: String
+  let allow: (() -> Void)?
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Text(text).font(.kos(.tiny)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+      if let allow { Button("Settings", action: allow).buttonStyle(KOSButtonStyle(.secondary, small: true)) }
+    }
   }
 }
 

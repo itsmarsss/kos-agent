@@ -49,6 +49,15 @@ struct SettingsPage: View {
           }
         }
       }
+      KOSSection("Voice") {
+        Card {
+          HStack(alignment: .top, spacing: 12) {
+            RowText("Talk shortcut", model.talkKeyTaken ? "Another app has it. Pick another." : "Hold to talk, release to send.", setting: true)
+            Spacer(minLength: 8)
+            ShortcutField(label: model.talkKey, warn: model.talkKeyTaken, set: model.actions.setTalkKey)
+          }
+        }
+      }
       KOSSection("Appearance") {
         Card {
           setting("Theme", themeDetail) {

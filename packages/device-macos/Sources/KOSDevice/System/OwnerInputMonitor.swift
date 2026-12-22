@@ -1,4 +1,5 @@
 import AppKit
+import DeviceCore
 import DeviceUI
 
 /// Notices the owner's own hand on the mouse or keyboard while KOS has the computer.
@@ -11,7 +12,8 @@ import DeviceUI
 /// chose any move; it still moves what KOS last saw, so it is told
 /// (`onOwnerScroll`) and KOS looks again before it acts. For a few seconds after the owner hands control over
 /// (Allow, Hand back) the pointer is not watched at all. What takes over is
-/// the owner's choice (`Takeover`).
+/// the owner's choice (`Takeover`). Escape twice within a second is their
+/// Stop, and the key they hold to talk is KOS for Mac's own, not their hand.
 @MainActor
 final class OwnerInputMonitor {
   private static let travelWindow: TimeInterval = 0.5
@@ -22,12 +24,17 @@ final class OwnerInputMonitor {
   private var graceUntil = Date.distantPast
   private var travelled: CGFloat = 0
   private var travelStarted = Date.distantPast
+  private var escapes = DoubleEscape()
 
   var onOwnerInput: (() -> Void)?
   /// The owner scrolled without taking over.
   var onOwnerScroll: (() -> Void)?
+  /// Escape, twice in a row: the owner's Stop.
+  var onDoubleEscape: (() -> Void)?
   /// Whether an event is KOS's own, posted by the injector.
   var isFromKOS: (CGEvent) -> Bool = { _ in false }
+  /// The key held to talk, which speaks to KOS and takes nothing over.
+  var talkKey: () -> KeyCombo? = { nil }
 
   func start(grace: TimeInterval, takeover: Takeover) {
     stop()
@@ -70,8 +77,18 @@ final class OwnerInputMonitor {
       }
       travelled += hypot(event.deltaX, event.deltaY)
       if travelled >= travel { onOwnerInput?() }
+    case .keyDown:
+      if let talk = talkKey(), event.keyCode == talk.code, Self.held(event) == talk.modifiers { return }
+      if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() } else { onOwnerInput?() }
     default:
       onOwnerInput?()
     }
+  }
+
+  private static let escape: UInt16 = 53
+
+  /// The modifier keys held with a key, as DeviceCore names them: AppKit's flags are the same bits.
+  private static func held(_ event: NSEvent) -> Modifiers {
+    Modifiers(rawValue: UInt64(event.modifierFlags.intersection([.command, .control, .option, .shift]).rawValue))
   }
 }

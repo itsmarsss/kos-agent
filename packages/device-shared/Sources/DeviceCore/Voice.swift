@@ -26,7 +26,7 @@ public struct VoiceWords: Equatable, Sendable {
 
   /// A Mac's and a browser's: a label's worth each.
   public static let desk = VoiceWords(
-    denied: "Microphone off", noStart: "Could not listen", missed: "Did not catch that.", empty: "Did not catch that", silence: "Heard nothing")
+    denied: "Microphone access is off", noStart: "Could not listen", missed: "Did not catch that.", empty: "Did not catch that", silence: "Heard nothing")
 }
 
 /// What the owner said, when it is a command of the device's own and not
@@ -100,5 +100,34 @@ public struct DoubleEscape: Equatable, Sendable {
     }
     last = now
     return false
+  }
+}
+
+/// The key held to talk, anywhere on the Mac: the owner's own choice, or
+/// ⌃Space while they have made none and nothing else has it.
+public enum TalkKey {
+  public static let standard = KeyCombo(code: 49, modifiers: .control)
+
+  /// The key from what is kept: none kept is the standard when it is free, an empty one is none (the owner cleared
+  /// it), and one that no longer reads is none.
+  public static func resolve(kept: String?, standardFree: Bool) -> KeyCombo? {
+    guard let kept else { return standardFree ? standard : nil }
+    return kept.isEmpty ? nil : try? KeyCombo.parse(kept)
+  }
+
+  /// What a key pressed while the owner records a shortcut does.
+  public enum Recorded: Equatable, Sendable {
+    /// Escape alone: the shortcut stays as it was.
+    case cancel
+    case keep(KeyCombo)
+    /// Not a shortcut that could work in every app: recording goes on.
+    case ignore
+  }
+
+  public static func recorded(code: UInt16, modifiers: Modifiers) -> Recorded {
+    let held = modifiers.intersection([.command, .control, .option, .shift])
+    if code == 53, held.isEmpty { return .cancel }
+    let combo = KeyCombo(code: code, modifiers: held)
+    return combo.worksEverywhere ? .keep(combo) : .ignore
   }
 }

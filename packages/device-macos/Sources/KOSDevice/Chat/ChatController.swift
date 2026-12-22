@@ -6,12 +6,24 @@ import DeviceUI
 /// calls show, drawn; the owner's words and decisions, sent on; and the app
 /// in front, told with each message as where they spoke.
 ///
+/// The owner's voice goes the same way as their typing (docs/computer.md,
+/// Voice): what they said is sent once they have finished, a session of this
+/// chat's is paused while they speak and handed back after, and Stop said
+/// whole is the Mac's own Stop.
+///
 /// It talks to one KOS at a time, the one the window speaks of (the one at
 /// work, else the first connected, else the first paired), and a call from
 /// any other is answered and left undrawn.
 @MainActor
 final class ChatController {
   let model = ChatModel()
+  /// The microphone button and the key held to talk.
+  let voice: VoiceModel
+  /// Pauses the session on this Mac, as the owner's hand does.
+  var pause: () -> Void = {}
+  /// Stop, said aloud: true when something was going here and it stopped.
+  var stopSaid: () -> Bool = { false }
+  private var hold = VoiceHold()
   /// A frame to a KOS, by this Mac's device id there.
   var send: ((String, Data) -> Void)?
   /// The KOS the window talks to: its id, what to call it when there are several, and where its line stands.
@@ -27,7 +39,7 @@ final class ChatController {
   var onDrawn: (() -> Void)?
 
   private lazy var window: ChatWindow = {
-    let window = ChatWindow(model: model)
+    let window = ChatWindow(model: model, voice: voice)
     window.onKey = { [weak self] in self?.readSelection() }
     // Back from another app, the owner may have selected something else in the same field: read as on opening.
     window.onResign = { [weak self] in self?.openRead = true }
@@ -68,7 +80,10 @@ final class ChatController {
   /// How long a KOS that is on has to show the chat, as the side panel waits, before the window says it cannot talk here.
   private static let showWithin: TimeInterval = 6
 
-  init() {
+  init(recognizer: SpeechRecognizer) {
+    voice = VoiceModel(recognizer: recognizer)
+    voice.send = { [weak self] words in self?.heard(words) }
+    voice.speaking = { [weak self] on in self?.speaking(on) }
     model.send = { [weak self] text, quote in self?.say(text, quote: quote) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
@@ -89,19 +104,22 @@ final class ChatController {
     if isOpen { close() } else { open() }
   }
 
-  /// The window put away: a session its chat holds goes on, so KOS can work the screen behind it.
+  /// The window put away: a session its chat holds goes on, so KOS can work the screen behind it. Nothing listens
+  /// behind a window the owner closed.
   private func close() {
+    voice.cancel()
     window.orderOut(nil)
   }
 
-  func open() {
+  /// `key` false brings it up without the keyboard: the owner is talking, and the app they are in keeps their keys.
+  func open(key: Bool = true) {
     made = true
     // Opened by the owner while it stood aside, it is theirs again.
     _ = aside.take(.opened)
     noteFront()
     // One read for the opening: becoming key, this, and the box taking focus all ask, and only the first reads.
     openRead = true
-    window.present()
+    if key { window.present() } else { window.orderFrontRegardless() }
     readSelection()
     refresh(asking: true)
   }
@@ -189,6 +207,41 @@ final class ChatController {
       MainActor.assumeIsolated {
         self?.model.giveBack("KOS did not take that. It may be a KOS without the Mac window, or not reachable now; your words are back in the box.")
       }
+    }
+  }
+
+  // MARK: The owner's voice
+
+  /// The key held to talk went down or came up. The window comes up to show what is heard, without the keyboard.
+  func talk(down: Bool) {
+    guard down else { return voice.release() }
+    if !isOpen { open(key: false) }
+    guard model.usable else { return }
+    voice.hold()
+  }
+
+  /// The owner's own hand took the Mac while they spoke: the pause is theirs to hand back.
+  func ownerTookOver() {
+    hold.ownerTookOver()
+  }
+
+  /// What the owner said, once they finished: Stop, or their words to KOS, which a running turn takes at its next step.
+  private func heard(_ words: String) {
+    if VoiceCommand.isStop(words), stopSaid() { return }
+    guard model.usable else {
+      model.error = "KOS is not connected, so that was not sent."
+      return
+    }
+    model.say(words)
+  }
+
+  /// Speaking pauses this chat's session as the owner's hand would; their words gone, the Mac is handed back.
+  private func speaking(_ on: Bool) {
+    if on {
+      let working = session.map { isMine(origin: $0.origin, conversation: $0.conversation) && !$0.paused } ?? false
+      if hold.began(working: working) { pause() }
+    } else if hold.ended() {
+      model.handBack()
     }
   }
 
