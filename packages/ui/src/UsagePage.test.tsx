@@ -55,7 +55,7 @@ const open = async (onRates?: (open: boolean) => void): Promise<void> => {
     </LazyMotion>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Rates" }));
-  await screen.findByLabelText("alpha: dollars per million tokens in");
+  await screen.findByLabelText("In, $/M for alpha");
 };
 
 describe("the rates pane", () => {
@@ -65,7 +65,7 @@ describe("the rates pane", () => {
     expect(asked).toEqual([true]);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(asked).toEqual([true, false]);
-    await waitFor(() => expect(screen.queryByLabelText("alpha: dollars per million tokens in")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText("In, $/M for alpha")).toBeNull());
   });
 
   it("shows a rate kept from before the bounds as wrong, with Remove; Undo puts back that rate alone, onto the rates as they are now", async () => {
@@ -76,7 +76,7 @@ describe("the rates pane", () => {
       return { rates };
     });
     await open();
-    expect(screen.getByLabelText("alpha: dollars per million tokens in").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByLabelText("In, $/M for alpha").getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByText("Out of range")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove rate" }));
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -87,7 +87,7 @@ describe("the rates pane", () => {
     const reads = vi.mocked(api.spend).mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: /^7/ }));
     await waitFor(() => expect(vi.mocked(api.spend).mock.calls.length).toBeGreaterThan(reads));
-    await waitFor(() => expect((screen.getByLabelText("alpha: dollars per million tokens in") as HTMLInputElement).value).toBe(""));
+    await waitFor(() => expect((screen.getByLabelText("In, $/M for alpha") as HTMLInputElement).value).toBe(""));
     fireEvent.click(undo);
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toEqual({ "openai:beta": { inputPerMillion: 3, outputPerMillion: 4 }, "openai:alpha": { inputPerMillion: 5000, outputPerMillion: 1 } });
@@ -104,7 +104,7 @@ describe("the rates pane", () => {
       return { rates };
     });
     await open();
-    fireEvent.change(screen.getByLabelText("beta: dollars per million tokens in"), { target: { value: "1.5" } });
+    fireEvent.change(screen.getByLabelText("In, $/M for beta"), { target: { value: "1.5" } });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(700);
     });

@@ -214,7 +214,7 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
   const said = { idle: "", saving: "Saving…", saved: "Saved" }[status];
   const page = mode === "page";
   return (
-    <DetailPane title="Rates" mark={page ? null : <NavIcon name="usage" />}  backLabel="Usage" onClose={onClose}>
+    <DetailPane title="Rates" mark={page ? null : <NavIcon name="usage" />} backLabel="Usage" onClose={onClose}>
       <div ref={box} className="usage-rates">
         <p className="hint usage-rates-status" aria-live="polite">
           {said}
@@ -231,9 +231,9 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
           const keptOut = kept[m.key] !== undefined && Object.keys(draftErrors(draftOf(kept[m.key]))).length > 0;
           const removable = kept[m.key] !== undefined && (draftState(d) === "none" || keptOut);
           const fields = [
-            ["input", "In, $/M", "decimal", "0.00", `${m.name}: dollars per million tokens in`],
-            ["output", "Out, $/M", "decimal", "0.00", `${m.name}: dollars per million tokens out`],
-            ["window", "Window", "numeric", "tokens", `${m.name}: context window, in tokens`],
+            ["input", "In, $/M", "decimal", "0.00", `In, $/M for ${m.name}`],
+            ["output", "Out, $/M", "decimal", "0.00", `Out, $/M for ${m.name}`],
+            ["window", "Window", "numeric", "optional", `Window for ${m.name}`],
           ] as const;
           const errorWords = [...new Set(Object.values(errors))];
           return (

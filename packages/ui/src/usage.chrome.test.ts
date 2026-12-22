@@ -154,17 +154,17 @@ describe.skipIf(!CHROME)("the Usage page, in a real Chrome", () => {
     // "Set a rate" opens the pane at the model's first field.
     await press(button("Set a rate"));
     await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
-    await until(`document.activeElement?.getAttribute("aria-label") === "local-8b: dollars per million tokens in"`, "the model's field");
+    await until(`document.activeElement?.getAttribute("aria-label") === "In, $/M for local-8b"`, "the model's field");
     const order = await value<string[]>(`[...document.querySelectorAll(".usage-rate-name strong")].map((e) => e.textContent)`);
     expect(order).toEqual([...order].sort((a, b) => a.localeCompare(b)));
     expect(await value<number>(`Math.round(document.querySelector(".list-pane--beside").getBoundingClientRect().width)`)).toBe(380);
-    const field = (which: string): string => `document.querySelector('[aria-label="local-8b: dollars per million tokens ${which}"]')`;
+    const field = (which: "In" | "Out"): string => `document.querySelector('[aria-label="${which}, $/M for local-8b"]')`;
     await raw("Input.insertText", { text: "1.5" });
     // Half typed: nothing kept, and only the missing field is marked.
     await pause(900);
     expect(await value<unknown[]>("window.sent")).toEqual([]);
-    expect(await value<string[]>(`[...document.querySelectorAll('.list-pane [aria-invalid="true"]')].map((e) => e.getAttribute("aria-label"))`)).toEqual(["local-8b: dollars per million tokens out"]);
-    await value(`${field("out")}.focus()`);
+    expect(await value<string[]>(`[...document.querySelectorAll('.list-pane [aria-invalid="true"]')].map((e) => e.getAttribute("aria-label"))`)).toEqual(["Out, $/M for local-8b"]);
+    await value(`${field("Out")}.focus()`);
     await raw("Input.insertText", { text: "2" });
     await until(`window.sent.length === 1`, "the save");
     expect(await value<unknown>("window.sent[0].rates")).toEqual({ "openai:swift-mini": { inputPerMillion: 0.15, outputPerMillion: 0.6 }, "custom:local-8b": { inputPerMillion: 1.5, outputPerMillion: 2 } });

@@ -1,9 +1,9 @@
 import type { ReactElement, ReactNode } from "react";
 
 /**
- * A figure (an artifact's `.stat`, kit.css): its label in a small grey
- * line, the value large in the dashboard's own face under it, a quiet line under
- * that. For a page that reports (Usage); StatusStrip stays for Settings.
+ * A figure (kit.css's `.stat`, an artifact's too): its label in a small
+ * grey line, the value large in the sans under it, a quiet line under that.
+ * For a page that reports (Usage); StatusStrip stays for Settings.
  * In that order in the document too, so a screen reader says the label first.
  */
 export function Figure({ label, value, detail }: { label: string; value: ReactNode; detail?: ReactNode }): ReactElement {
