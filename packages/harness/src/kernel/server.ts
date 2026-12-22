@@ -1164,6 +1164,8 @@ export async function handleApiRequest(
       transcribe: kernel.transcribeRoute() ?? null,
       // Named by the host's environment, not by the owner: the page says so, and blank still turns it off.
       transcribeFromEnvironment: kernel.transcribeSetting()?.from === "environment",
+      // What the environment names, so the page can offer to go back to it after the owner set or cleared a route.
+      transcribeEnvironment: kernel.environmentTranscribeRoute() ?? null,
       transcribeReady: kernel.canTranscribe(),
       engine: kernel.engineModelDefault(),
     });
@@ -1176,8 +1178,9 @@ export async function handleApiRequest(
     return ok({ classifier: kernel.setClassifierEndpoint(url) ?? null });
   }
 
-  /** Speech to text: `provider:model` on a provider that transcribes; empty turns it off. */
+  /** Speech to text: `provider:model` on a provider that transcribes; empty turns it off; `environment` true forgets both for the environment's route. */
   if (method === "POST" && path === "/api/settings/models/transcribe") {
+    if (body.environment === true) return ok({ transcribe: kernel.followEnvironmentTranscribeRoute() ?? null });
     const route = typeof body.route === "string" ? body.route.trim() : "";
     if (route && !transcribeRouteOf(route)) return { status: 400, body: { error: "write it as provider:model" } };
     return ok({ transcribe: kernel.setTranscribeRoute(route) ?? null });

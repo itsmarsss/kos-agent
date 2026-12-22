@@ -109,7 +109,18 @@ export function ModelsTab(): ReactElement {
     value: read?.transcribe ? `${read.transcribe.provider}:${read.transcribe.model}` : "",
     save: (v) => api.saveTranscribeRoute(v).then((r) => (r.transcribe ? `${r.transcribe.provider}:${r.transcribe.model}` : "")),
     words: (v) => (v ? "Speech to text saved" : "Speech to text off"),
+    // Whose route it is follows the save.
+    onKept: () => void api.modelSettings().then(setRead, () => undefined),
   });
+  /** Back to the route the host's environment names, from a route or an off the owner set here. */
+  const followEnvironment = (): void =>
+    void api
+      .followEnvironmentTranscribeRoute()
+      .then(() => api.modelSettings())
+      .then((r) => {
+        setRead(r);
+        toast.success("Speech to text follows the environment");
+      }, (err: unknown) => toast.error(err));
 
   const sdk = engine.value === "sdk";
   const engineName = engineList?.name ?? "the chat engine";
@@ -204,7 +215,7 @@ export function ModelsTab(): ReactElement {
       <details className="settings-card settings-fold">
         <summary className="settings-fold-head">Advanced: a classifier, speech to text</summary>
         <TextRow label="Classifier" description="A small model of your own that says whether a message is worth remembering. Without one, the cheap model decides." placeholder="https://…/classify" mono control={read ? classifier : null} />
-        <TextRow label="Speech to text" description={`${read?.transcribeFromEnvironment ? "Set by the host's KOS_TRANSCRIBE_MODEL. " : ""}A provider and its transcription model, for talking to KOS in Chrome. Blank turns it off; the Mac and the iPhone transcribe on the device.`} placeholder="provider:model" mono control={read ? transcribe : null} />
+        <TextRow label="Speech to text" description={`${read?.transcribeFromEnvironment ? "Set by the host's KOS_TRANSCRIBE_MODEL. " : ""}A provider and its transcription model, for talking to KOS in Chrome. Blank turns it off; the Mac and the iPhone transcribe on the device.`} placeholder="provider:model" mono control={read ? transcribe : null} pills={read?.transcribeEnvironment && !read.transcribeFromEnvironment ? <button type="button" className="btn btn--sm" onClick={followEnvironment}>Use the environment's route</button> : undefined} />
       </details>
       {editing && read && (
         <TaskSheet

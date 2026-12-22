@@ -113,7 +113,7 @@ import { deadline, shelveHistory, type ResultShelf } from "../context/shelf.js";
 import type { Effort, Provider } from "../models/provider.js";
 import { CUSTOM_PROVIDER, namedModels, OpenAICompatibleProvider, type ListedModel, type ModelEntry } from "../models/providers/compat.js";
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
-import { readTranscribeRoute, transcribeRouteOf, TRANSCRIBE_KEY, TRANSCRIBE_OFF, type SpeechAudio, type TranscribeRoute, type TranscribeSource } from "../models/transcribe.js";
+import { environmentTranscribeRoute, readTranscribeRoute, transcribeRouteOf, TRANSCRIBE_KEY, TRANSCRIBE_OFF, type SpeechAudio, type TranscribeRoute, type TranscribeSource } from "../models/transcribe.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
 import { carried, checkJobPost, columnsRead, fillJobPost, judgeRow, marksRead, type JobPostDeps } from "./jobposts.js";
@@ -6416,6 +6416,17 @@ export class Kernel {
     // Empty is the owner turning it off, which holds over a route the environment names.
     this.settings.set(TRANSCRIBE_KEY, parsed ?? TRANSCRIBE_OFF);
     return parsed;
+  }
+
+  /** Forget what the owner set, a route or an off: the environment's route, when there is one, is in force again. */
+  followEnvironmentTranscribeRoute(): TranscribeRoute | undefined {
+    this.settings.delete(TRANSCRIBE_KEY);
+    return this.transcribeRoute();
+  }
+
+  /** The route the host's environment names, in force or not. */
+  environmentTranscribeRoute(): TranscribeRoute | undefined {
+    return environmentTranscribeRoute();
   }
 
   transcribeRoute(): TranscribeRoute | undefined {

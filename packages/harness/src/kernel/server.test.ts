@@ -2788,6 +2788,11 @@ describe("handleApiRequest", () => {
       const off = await handleApiRequest(kernel, { method: "GET", path: "/api/settings/models" });
       expect(off.body).toMatchObject({ transcribe: null, transcribeReady: false, transcribeFromEnvironment: false });
       expect(kernel.canTranscribe()).toBe(false);
+      // The way back: the owner says to use the environment's route again.
+      expect(off.body).toMatchObject({ transcribeEnvironment: { provider: "openai", model: "from-env" } });
+      const back = await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/transcribe", body: { environment: true } });
+      expect(back.body).toEqual({ transcribe: { provider: "openai", model: "from-env" } });
+      expect((await handleApiRequest(kernel, { method: "GET", path: "/api/settings/models" })).body).toMatchObject({ transcribeFromEnvironment: true });
     } finally {
       vi.unstubAllEnvs();
     }

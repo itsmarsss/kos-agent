@@ -2052,6 +2052,8 @@ export const api = {
       transcribeReady?: boolean;
       /** The route is the host environment's, not one the owner set. */
       transcribeFromEnvironment?: boolean;
+      /** The route the host environment names, in force or not. */
+      transcribeEnvironment?: { provider: string; model: string } | null;
       /** The owner's default model on the chat engine. */
       engine?: ModelPick;
     }>("/api/settings/models"),
@@ -2074,6 +2076,9 @@ export const api = {
     post<{ classifier: { url: string } | null }>("/api/settings/models/classifier", { url }),
   saveTranscribeRoute: (route: string) =>
     post<{ transcribe: { provider: string; model: string } | null }>("/api/settings/models/transcribe", { route }),
+  /** Forget the owner's route, or their off, for the one the host environment names. */
+  followEnvironmentTranscribeRoute: () =>
+    post<{ transcribe: { provider: string; model: string } | null }>("/api/settings/models/transcribe", { environment: true }),
   saveCustomEndpoint: (baseUrl: string) =>
     post<{ custom: { baseUrl: string } | null; providers: string[] }>("/api/settings/models/custom", { baseUrl }),
   /** The reasoning route's models by id, and the names for people its provider gave, by id. */
