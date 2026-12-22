@@ -6,10 +6,13 @@ import { IconButton } from "./kit.js";
 /**
  * A month of days to pick one from: the month's name between its arrows,
  * the weekdays (Monday first), and six weeks of days, the one picked raised
- * and today ringed. Days are "YYYY-MM-DD", read on no clock but the
- * calendar's, so a zone never moves one. The arrow keys move a day or a
- * week, Page Up and Page Down a month, Home and End to the week's ends;
- * Enter or Space picks. One day is in the tab order, as in a grid.
+ * and today ringed: a date grid as the ARIA practices draw one (a grid of
+ * rows, each day a gridcell, the picked one selected). Days are
+ * "YYYY-MM-DD", read on no clock but the caller's, so a zone never moves
+ * one: pass `today` in the owner's zone. The arrow keys move a day or a
+ * week, Page Up and Page Down a month, Home and End to the week's ends, all
+ * kept inside `min` and `max`; Enter or Space picks. One day is in the tab
+ * order, a day that can be picked.
  */
 
 const DAY_MS = 86_400_000;
@@ -17,6 +20,8 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const dateOf = (day: string): Date => new Date(`${day}T00:00:00Z`);
 const dayOf = (d: Date): string => d.toISOString().slice(0, 10);
+/** The browser's own day, for a picker given no today. */
+const localToday = (): string => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const addDays = (day: string, n: number): string => dayOf(new Date(dateOf(day).getTime() + n * DAY_MS));
 /** The same day of the month `n` months on, kept to that month's last day. */
 export function addMonthsTo(day: string, n: number): string {
@@ -53,14 +58,18 @@ export interface MonthPickerProps {
 }
 
 export function MonthPicker({ value, today, min, max, onPick }: MonthPickerProps): ReactElement {
-  const [focus, setFocus] = useState(DAY_RE.test(value) ? value : (today ?? dayOf(new Date())));
+  const inRange = (day: string): boolean => (!min || day >= min) && (!max || day <= max);
+  const keep = (day: string): string => (min && day < min ? min : max && day > max ? max : day);
+  /** Where the tab stop starts: the day picked, else today (the browser's own day without one), kept to the days that can be picked. */
+  const start = keep(DAY_RE.test(value) ? value : (today ?? localToday()));
+  const [focus, setFocus] = useState(start);
+  // A day picked from elsewhere (the page's arrows) brings the month and the tab stop to it.
+  useEffect(() => setFocus(start), [start]);
   const grid = useRef<HTMLDivElement>(null);
   /** The focus is on a day (moved there by a key), so a new month keeps it there. */
   const keyed = useRef(false);
   const month = focus.slice(0, 7);
   const days = monthDays(month);
-  const inRange = (day: string): boolean => (!min || day >= min) && (!max || day <= max);
-  const keep = (day: string): string => (min && day < min ? min : max && day > max ? max : day);
 
   useEffect(() => {
     if (!keyed.current) return;
@@ -109,29 +118,36 @@ export function MonthPicker({ value, today, min, max, onPick }: MonthPickerProps
           <ChevronRight title="" />
         </IconButton>
       </div>
-      <div ref={grid} className="month-picker-grid" role="group" aria-label={monthName} onKeyDown={keys}>
-        {days.slice(0, 7).map((d) => (
-          <span key={`h${d}`} className="month-picker-weekday" aria-hidden="true">
-            {fmt("weekday", { weekday: "narrow" }).format(dateOf(d))}
-          </span>
-        ))}
-        {days.map((d) => (
-          <button
-            key={d}
-            type="button"
-            data-day={d}
-            className={`month-picker-day${d.slice(0, 7) === month ? "" : " is-other"}`}
-            tabIndex={d === focus ? 0 : -1}
-            disabled={!inRange(d)}
-            aria-pressed={d === value}
-            aria-current={d === today ? "date" : undefined}
-            aria-label={fmt("label", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(dateOf(d))}
-            // A press on a day of the next month only picks it; the month turns by the keys or the arrows.
-            onFocus={() => d.slice(0, 7) === month && setFocus(d)}
-            onClick={() => onPick(d)}
-          >
-            {Number(d.slice(8))}
-          </button>
+      <div ref={grid} className="month-picker-grid" role="grid" aria-label={monthName} onKeyDown={keys}>
+        <div role="row" className="month-picker-row">
+          {days.slice(0, 7).map((d) => (
+            <span key={d} role="columnheader" className="month-picker-weekday" aria-label={fmt("weekday-long", { weekday: "long" }).format(dateOf(d))}>
+              {fmt("weekday", { weekday: "narrow" }).format(dateOf(d))}
+            </span>
+          ))}
+        </div>
+        {[0, 1, 2, 3, 4, 5].map((w) => (
+          <div key={w} role="row" className="month-picker-row">
+            {days.slice(w * 7, w * 7 + 7).map((d) => (
+              <button
+                key={d}
+                type="button"
+                role="gridcell"
+                data-day={d}
+                className={`month-picker-day${d.slice(0, 7) === month ? "" : " is-other"}`}
+                tabIndex={d === focus ? 0 : -1}
+                disabled={!inRange(d)}
+                aria-selected={d === value}
+                aria-current={d === today ? "date" : undefined}
+                aria-label={fmt("label", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(dateOf(d))}
+                // A press on a day of the next month only picks it; the month turns by the keys or the arrows.
+                onFocus={() => d.slice(0, 7) === month && setFocus(d)}
+                onClick={() => onPick(d)}
+              >
+                {Number(d.slice(8))}
+              </button>
+            ))}
+          </div>
         ))}
       </div>
     </div>

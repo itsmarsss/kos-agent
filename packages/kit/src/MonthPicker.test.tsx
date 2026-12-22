@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { domMax, LazyMotion } from "motion/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -36,7 +37,10 @@ describe("MonthPicker", () => {
   it("raises the day picked, rings today, and picks a day pressed", () => {
     const onPick = draw();
     expect(screen.getByText("December 2026")).toBeTruthy();
-    expect(day("2026-12-16").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("grid", { name: "December 2026" })).toBeTruthy();
+    expect(day("2026-12-16").getAttribute("role")).toBe("gridcell");
+    expect(day("2026-12-16").getAttribute("aria-selected")).toBe("true");
+    expect(day("2026-12-15").getAttribute("aria-selected")).toBe("false");
     expect(day("2026-12-17").getAttribute("aria-current")).toBe("date");
     expect(day("2026-11-30").className).toContain("is-other");
     fireEvent.click(day("2026-12-22"));
@@ -67,5 +71,36 @@ describe("MonthPicker", () => {
     expect(screen.getByText("January 2027")).toBeTruthy();
     expect(day("2027-01-06").disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Next month" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("moves back by the arrows, to the week's start by Home, a month back by Page Up, and keeps inside its bounds", () => {
+    draw({ min: "2026-11-20", max: "2027-01-05" });
+    day("2026-12-16").focus();
+    const key = (k: string): void => void fireEvent.keyDown(document.activeElement!, { key: k });
+    key("ArrowLeft");
+    expect(document.activeElement).toBe(day("2026-12-15"));
+    key("ArrowUp");
+    expect(document.activeElement).toBe(day("2026-12-08"));
+    key("Home");
+    expect(document.activeElement).toBe(day("2026-12-07"));
+    key("PageUp");
+    expect(screen.getByText("November 2026")).toBeTruthy();
+    expect(document.activeElement).toBe(day("2026-11-20"));
+    key("ArrowLeft");
+    expect(document.activeElement).toBe(day("2026-11-20"));
+  });
+
+  it("puts its tab stop on a day that can be picked, and follows a day picked elsewhere", () => {
+    const onPick = vi.fn();
+    const at = (value: string): ReactElement => (
+      <LazyMotion features={domMax}>
+        <MonthPicker value={value} today="2026-12-17" min="2026-12-10" onPick={onPick} />
+      </LazyMotion>
+    );
+    const { rerender } = render(at("2026-11-02"));
+    expect(document.querySelector('[data-day][tabindex="0"]')?.getAttribute("data-day")).toBe("2026-12-10");
+    rerender(at("2027-02-14"));
+    expect(screen.getByText("February 2027")).toBeTruthy();
+    expect(document.querySelector('[data-day][tabindex="0"]')?.getAttribute("data-day")).toBe("2027-02-14");
   });
 });
