@@ -125,8 +125,8 @@ export function Sidebar({
     if (!nav || !here) return;
     const box = nav.getBoundingClientRect();
     const at = here.getBoundingClientRect();
-    // Clear of the fade at either end too (styles.css, data-more-y), not drawn under it.
-    const fade = 24;
+    // Clear of the fade at either end too (styles.css, --fade-y), not drawn under it.
+    const fade = parseFloat(getComputedStyle(nav).getPropertyValue("--fade-y")) || 0;
     if (at.bottom > box.bottom - fade) nav.scrollTop += at.bottom - box.bottom + fade;
     else if (at.top < box.top + fade) nav.scrollTop -= box.top + fade - at.top;
   }, [route, navRef]);

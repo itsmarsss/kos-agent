@@ -1828,9 +1828,12 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   /* Background and edge only: Motion moves the card under the pointer. */
   transition: background var(--hover), border-color var(--hover);
 }
-.card.card--opens:hover {
-  background: var(--panel-2);
-  border-color: var(--line-strong);
+/* Only where a pointer hovers: a finger's tap left the card lit, and on a phone, where it runs flush, a grey slab. */
+@media (hover: hover) {
+  .card.card--opens:hover {
+    background: var(--panel-2);
+    border-color: var(--line-strong);
+  }
 }
 /* It takes focus now that it is operable, so it has to show it. */
 .card.card--opens:focus-visible {
@@ -5296,9 +5299,11 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 [data-more="start"] { mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); }
 [data-more="start end"] { mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
 /* The same for a box that scrolls down (useEdgeFade's "y"). */
-[data-more-y="end"] { mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent); }
-[data-more-y="start"] { mask-image: linear-gradient(to top, #000 calc(100% - 1.5rem), transparent); }
-[data-more-y="start end"] { mask-image: linear-gradient(to bottom, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent); }
+/* How deep the fade is, read too by what keeps a row clear of it (Sidebar's page in the menu). */
+:root { --fade-y: 24px; }
+[data-more-y="end"] { mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade-y)), transparent); }
+[data-more-y="start"] { mask-image: linear-gradient(to top, #000 calc(100% - var(--fade-y)), transparent); }
+[data-more-y="start end"] { mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-y), #000 calc(100% - var(--fade-y)), transparent); }
 @media (prefers-reduced-motion: reduce) { .page-tab { transition: none; } }
 /* A decision: the question, memory's reasoning, then each claim as a row
    with what it says, and the keep button on the row it keeps. */

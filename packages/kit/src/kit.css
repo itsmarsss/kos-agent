@@ -1426,7 +1426,7 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   .list-rows:not(.list-rows--bare) { margin-inline: calc(-1 * var(--page-gutter, 0px)); overflow: visible; }
   .list-rows:not(.list-rows--bare) > .list-row { --rule-from: var(--page-gutter, 0px); padding-inline: var(--page-gutter, 12px); }
   .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-lead) { --rule-from: calc(var(--page-gutter, 0px) + 44px); }
-  /* The hairline from the words to the gutter, drawn as the row's ground so the row's own fill (a hover, the open one) takes its place. */
+  /* The hairline from the words to the gutter, drawn as the row's ground image: its fill (a hover, the open one) is a colour, and keeps it. */
   .list-rows:not(.list-rows--bare) > .list-row + .list-row {
     border-top: 0;
     background-image: linear-gradient(var(--line), var(--line));

@@ -10,9 +10,12 @@ const scrollLocked = (): boolean => root().hasAttribute("data-scroll-lock");
 /** Where the window is scrolled, as the test says it is. */
 const scrolledTo = (y: number): void => void Object.defineProperty(window, "scrollY", { configurable: true, value: y });
 
+const width = window.innerWidth;
 afterEach(() => {
   vi.restoreAllMocks();
   scrolledTo(0);
+  Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  delete (root() as { clientWidth?: number }).clientWidth;
 });
 
 describe("the page's scroll lock", () => {
