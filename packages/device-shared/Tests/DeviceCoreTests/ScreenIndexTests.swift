@@ -468,7 +468,9 @@ struct ScreenIndexTests {
     let tree = compose()
     let indexer = ScreenIndexer(tree)
     _ = indexer.look(scene())
+    // The element is another app's now: its process, and nothing above it, is the app that was checked.
     tree.foreign = [13]
+    tree.named[13]?["AXParent"] = nil
     do {
       _ = try indexer.target("e4", expect: nil, in: scene())
       Issue.record("acted on another app's element")
@@ -571,6 +573,7 @@ struct ScreenIndexTests {
     #expect(!tree.valuesAsked.contains(92))
     // Another app's window over the point is not this app's control.
     tree.foreign = [13]
+    tree.named[13]?["AXParent"] = nil
     #expect(indexer.at(Point(x: 160, y: 552), in: scene()) == nil)
   }
 

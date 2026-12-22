@@ -966,7 +966,7 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 | `screen.capture` | `session`, `region? {x,y,width,height}`, `settle?` (ms, at most 1000: after an action, look until two pictures 50 ms apart agree, once the screen has changed or 120 ms have passed, or the time is up), `index?` (the index version KOS reads; with no `region`), `picture?` (`always`, `thin`, `never`; with `index`) | `image?` (base64; left out as `picture` says), `mediaType`, `width`, `height`, `cursor {x,y}`, `app?`, `settled?` (true when it waited as asked; KOS then stops waiting on its side), `index?`, `digest?` |
 | `pointer.move` | `session`, `x`, `y` | `cursor` |
 | `pointer.click` | `session`, `x`, `y` or `ref`, `expect? {role, name?}` (with `x`, `y`: what KOS judged to be at the point, role `none` for nothing listed), `button?` (left, right, middle), `count?` (1 to 3), `modifiers?` | `cursor` |
-| `pointer.drag` | `session`, `from {x,y}`, `to {x,y}` | `cursor` |
+| `pointer.drag` | `session`, `from {x,y}`, `to {x,y}`, `expect? {from?, to?}` (each `{role, name?}`, as a click's: what KOS judged to be at each end) | `cursor` |
 | `pointer.scroll` | `session`, `x`, `y` or `ref` with `expect?`, `dx`, `dy` (lines; positive is down and right) | `cursor` |
 | `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor`, `unconfirmed?` (true when the app was asked and had not answered in time) |
 | `element.at` | `session`, `x`, `y` | `element? {role, name?}`: the control the index would list at the point, named or not; none for another app, KOS for Mac's own windows, a hidden app, or nothing listed. Reads, and acts on nothing. |
@@ -1172,7 +1172,10 @@ name, fails with `stale` and does nothing; KOS answers the model with the
 reason and a fresh index. `expect` is what KOS judged the ref to be when
 the call was approved, so what was approved is what is acted on. The
 element must also belong to the app that is in front and may be acted on
-now (a ref is never a way into another app), and where the pointer is
+now (a ref is never a way into another app): by its own process, or, for
+a web page's content and an open or save panel that another process
+serves inside the app's window, by the window it names or its first
+ancestor in the app's process. Where the pointer is
 what acts on it, it must be what a hit-test finds at its middle: one under
 a sheet or another window is `stale`. A refusal names the ref and never
 the element, whose name is the screen's own words.
@@ -1181,10 +1184,11 @@ the element, whose name is the screen's own words.
 `element.at` said is there (the control around what a hit-test finds,
 within a window; role `none` for nothing). The device asks again as its
 own windows let the pointer through and clicks only on the same answer,
-else `stale`. `keys.press` and `keys.type` with `expect` are held the same
-way to what has the keyboard and what Return presses. KOS sends these for
-the steps it let through unasked in Auto; a step the owner approved, and
-any step outside Auto, carries none.
+else `stale`. A drag carries one for each end. `keys.press` and
+`keys.type` with `expect` are held the same way to what has the keyboard
+and what Return presses. KOS sends these for the steps it let through
+unasked in Auto, and for an approved step that is the first thing done
+since the look it was approved on.
 
 **Acting by ref.** `element.act`:
 
@@ -1193,7 +1197,7 @@ any step outside Auto, carries none.
 | `press` | The element's own press action; where it has none, or the app refuses it, one click at the middle of its frame. An app that does not answer the press in time is neither clicked again nor taken as done: the result says `unconfirmed`, and KOS tells the model "pressed, the app had not answered; look before repeating". |
 | `focus` | The keyboard put in it, by Accessibility or a click. |
 | `set` | A field's value replaced with `text`; where the app takes no value from outside, the field is focused, all selected, and `text` typed. |
-| `type` | The field focused, then `text` typed at the caret. Before anything is typed (here and in `set`'s fallback) the device confirms the keyboard is in that field; an app that said yes to a focus it did not move gets `stale` and no keys. |
+| `type` | The field focused, then `text` typed at the caret. Before anything is typed (here and in `set`'s fallback) the device confirms the keyboard is in that field, looking up to six times a twentieth of a second apart for an app that moves it late; an app that said yes to a focus it did not move gets `stale` and no keys. |
 | `show` | Scrolled into view. |
 | `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu. A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
 
@@ -1249,9 +1253,14 @@ screen they are applied is `stepjudge.ts`. Held:
   "Permanently delete", "Confirm and send");
 - a press of a submit (Submit, Continue, Confirm, Next, Save and the
   like) while a field for a card or a bank account is on the screen;
-- Return, Space on a focused button, or typed text with a line break:
-  when payment fields are on the screen, or when the focused button or
-  the default button is one of the above;
+- Return, Space on a focused button, or typed text with a line break or
+  (typed where the keyboard already is) a space: when payment fields are
+  on the screen, or when the focused button or the default button is one
+  of the above. A line break typed by ref lands in that field, so it is
+  judged by the default button alone, on a fresh index;
+- typed text with a tab or any other control character, by ref or not:
+  the device types each as the key it is, and a tab moves the keyboard to
+  whatever is next;
 - Command-Return; Command-Delete when the keyboard is not in a text
   field, or when an open sheet or dialog has a button that is held;
 - keys KOS cannot read. Key names are read as the device reads them, from
@@ -1261,27 +1270,32 @@ screen they are applied is `stepjudge.ts`. Held:
   settle is held rather than guessed at;
 - a click on something with no name to judge (nothing listed there, an
   unnamed control, a lone icon token): when the call's `intent` says it
-  pays, sends or deletes, or while any control that would be held is on
-  the screen;
+  pays, sends or deletes; when a control that would be held is within 48
+  points of the click; or, for a click on nothing listed, while an open
+  dialog, sheet or menu offers one. A held control elsewhere in the
+  window (a toolbar's Share or Reply) holds nothing;
 - a click on a control that is not a button (a row, a tick) or whose name
   has no Latin letters, when the `intent` says so. A click in a text
   field only puts the caret and is not held;
-- a click whose call says it pays, whatever it lands on.
+- a drag (`left_click_drag`), judged as a click at each end: the button
+  goes down at one and up at the other, which on one button is a press;
+- a click or a drag whose call says it pays, whatever it lands on.
 
 **On what screen.** A call is judged when it arrives, on the chat's last
 look. As it runs, each step that was not held then is judged again just
 before it goes:
 
-- A click at a point is judged by what the device says is there now
-  (`element.at`), not by the frames of an old look, and that answer goes
-  with the click as `expect`.
+- A click at a point, and each end of a drag, is judged by what the
+  device says is there now (`element.at`), not by the frames of an old
+  look, and that answer goes with the step as `expect`.
 - A step whose effect depends on the screen (Return, Space,
   Command-Delete, a submit, a click on something unnamed) is judged on
   the last look only while nothing has been done since it was read: after
   any step, and at the first step of a call whose predecessor ended
   without a look (`then: "none"`), KOS reads a fresh index
   (`picture: "never"`) and keeps it as the chat's. A click judged by what
-  else is on the screen is always read fresh.
+  is beside it, and a step by ref that depends on the screen, is always
+  read fresh.
 - Keys let through carry what had the keyboard and what Return would
   press (`expect`), and the device presses nothing if either has changed.
 
@@ -1291,12 +1305,23 @@ now listed in its fence: nothing of the screen's words outside the fence,
 and no way to get the step done unasked. A step that was held when the
 call arrived was the owner's to approve, and is not judged again.
 
+**What was approved.** Approving takes time. In Auto or not, an approved
+step that is the first thing done since the look its card was written
+from is held to the card: a click or drag at a point asks `element.at`
+and goes only if that is still what was stamped (where the look listed
+nothing there: only if what is there now is nothing the gate holds), and
+keys go with what had the keyboard. Otherwise the step is not done ("what
+is there now is not what the owner approved") and the screen is listed.
+After an earlier step of the same run the stamp is known to be old and
+the run goes as the owner approved it.
+
 On a device that sends pictures alone only `intent` is read.
 
 **What is kept.** The audit and a decided approval keep what a
 `computer.start` or `computer.act` call did and that the screen was
 listed, never the list: the fenced block is replaced with "[the screen as
-listed: not kept]". A held step's card names its target, clipped and with
+listed: not kept]", for a session started unasked from the KOS for Mac
+window too. The chat's own history keeps the list, which the model needs. A held step's card names its target, clipped and with
 quotes and control characters taken out. `computer.start` taints the turn
 as `computer.act` does: its first look is the screen's words.
 
