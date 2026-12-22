@@ -27,6 +27,7 @@ import { askRequest } from "../systems/artifactask.js";
 import { anchorRefusal, describeAnchor, pointsBy, wayOf, type AnchorView } from "../systems/artifactfiles.js";
 import { NOTE_TEXT_MAX, NoteRefusal, type ArtifactNote } from "../systems/artifactnotes.js";
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
+import { applyChatSettings, fixedThread } from "./chatsettings.js";
 import type { Kernel } from "./kernel.js";
 import { primarySessionId } from "./session.js";
 import { browserLabel, overHttps, sessionCookie, sessionCookiesOf, type BrowserSession, type BrowserSessions, type HeldCookie } from "./browsersessions.js";
@@ -332,6 +333,8 @@ function conversationLabeller(
     return {
       ...c,
       kind,
+      // Whether the owner may rename it, as the rename itself is judged: a surface draws the name's field from this.
+      renamable: fixedThread(kernel, c) === null,
       activity,
       ...(blob ? { blob } : {}),
       // Touched since the owner last opened it, on any surface.
@@ -3616,6 +3619,17 @@ export async function handleApiRequest(
     return ok(kernel.conversations.configure(id, config));
   }
 
+  /*
+   * A chat's settings changed as one, from its Configure sheet: only the
+   * parts that changed, over the version they were read at. All of it or
+   * none; a stale version is a 409 carrying the settings as they are.
+   */
+  if (method === "POST" && path === "/api/conversations/settings") {
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!id) return { status: 400, body: { error: "id required" } };
+    return applyChatSettings(kernel, id, body.expected, body.change);
+  }
+
   if (method === "POST" && path === "/api/conversations/mode") {
     const id = typeof body.id === "string" ? body.id : "";
     const mode = parseChatMode(body.mode);
@@ -5003,24 +5017,8 @@ function refuseFixed(
 ): { status: number; body: { error: string } } | null {
   const conversation = kernel.conversations.get(id);
   if (!conversation) return null;
-  // A project's, a blob's or a schedule's thread is fixed while that thing
-  // exists; once it is gone the thread is an ordinary chat, the owner's to keep or drop.
-  const kind = kernel.kindOf(conversation);
-  if (kind === "chat") return null;
-  const what =
-    kind === "orchestrator"
-      ? "KOS itself"
-      : kind === "surface"
-        ? `the ${conversation.channel} stream`
-        : kind === "project"
-          ? "a project's own thread"
-          : kind === "agent"
-            ? "a blob's own thread"
-            : "a schedule's own thread";
-  return {
-    status: 400,
-    body: { error: `${what} cannot be ${verb}.` },
-  };
+  const what = fixedThread(kernel, conversation);
+  return what ? { status: 400, body: { error: `${what} cannot be ${verb}.` } } : null;
 }
 
 /**

@@ -2789,6 +2789,113 @@ describe("handleApiRequest", () => {
     expect(kernel.modelPicks.of(chat)).toBeUndefined();
   });
 
+  describe("a chat's settings, changed as one", () => {
+    type Settings = { version: number; title: string; brief: string | null; toolAllow: string[] | null; modelPick: unknown; mode: { mode: string; until?: unknown; sessions?: boolean }; renamable: boolean };
+    const change = (id: string, expected: unknown, parts: unknown): ReturnType<typeof handleApiRequest> => handleApiRequest(kernel, { method: "POST", path: "/api/conversations/settings", body: { id, expected, change: parts } });
+    const listed = async (id: string): Promise<{ settingsVersion: number; renamable: boolean; title: string; brief: string | null; toolAllow: string[] | null }> =>
+      ((await handleApiRequest(kernel, { method: "GET", path: "/api/conversations" })).body as Array<{ id: string; settingsVersion: number; renamable: boolean; title: string; brief: string | null; toolAllow: string[] | null }>).find((c) => c.id === id)!;
+    let chat: string;
+    beforeEach(() => {
+      chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Notes", toolAllow: ["files"] }).id;
+    });
+
+    it("writes every part of a change together and answers with the settings as they are", async () => {
+      const done = await change(chat, 0, { title: "  Flour   order ", brief: "Say the date.", toolAllow: ["files", "http"], mode: { mode: "auto", until: "task", sessions: true } });
+      expect(done.status).toBe(200);
+      const settings = (done.body as { settings: Settings }).settings;
+      expect(settings).toMatchObject({ title: "Flour order", brief: "Say the date.", toolAllow: ["files", "http"], modelPick: null, mode: { mode: "auto", until: "task", sessions: true }, renamable: true });
+      expect(settings.version).toBeGreaterThan(0);
+      expect(kernel.chatMode(chat)).toEqual({ mode: "auto", until: "task", sessions: true });
+      expect(await listed(chat)).toMatchObject({ title: "Flour order", settingsVersion: settings.version, renamable: true });
+      // A part left out stays as it is.
+      const next = await change(chat, settings.version, { brief: null });
+      expect((next.body as { settings: Settings }).settings).toMatchObject({ title: "Flour order", brief: null, toolAllow: ["files", "http"], mode: { mode: "auto" } });
+    });
+
+    it("refuses a change made over an older version with the settings as they are, and writes none of it", async () => {
+      kernel.conversations.configure(chat, { toolAllow: [] });
+      const stale = await change(chat, 0, { toolAllow: ["files", "shell"], mode: { mode: "auto" }, title: "Other" });
+      expect(stale.status).toBe(409);
+      expect(stale.body).toMatchObject({ reason: "stale", settings: { version: 1, title: "Notes", toolAllow: [], mode: { mode: "ask" } } });
+      expect(kernel.conversations.get(chat)).toMatchObject({ title: "Notes", toolAllow: [], settingsVersion: 1 });
+      expect(kernel.chatMode(chat)).toEqual({ mode: "ask" });
+      // No version at all is no change.
+      expect((await change(chat, undefined, { brief: "x" })).status).toBe(400);
+      expect(kernel.conversations.get(chat)?.brief).toBeNull();
+    });
+
+    it("moves the version on every other way a setting is written: the chips' routes, a rename, a command", async () => {
+      const version = (): number => kernel.conversations.get(chat)!.settingsVersion;
+      await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/mode", body: { id: chat, mode: { mode: "auto" } } });
+      expect(version()).toBe(1);
+      await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/rename", body: { id: chat, title: "Renamed" } });
+      expect(version()).toBe(2);
+      await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/configure", body: { id: chat, toolAllow: null } });
+      expect(version()).toBe(3);
+      kernel.settings.set("behaviour", { engine: "sdk" });
+      vi.spyOn(kernel.engineModels, "peek").mockReturnValue({ models: [{ value: "small", label: "Small" }] } as never);
+      await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/model", body: { id: chat, model: "small" } });
+      expect(version()).toBe(4);
+      kernel.setChatMode(chat, { mode: "ask" });
+      expect(version()).toBe(5);
+      // So a sheet opened before any of them is told, whatever it changes.
+      expect((await change(chat, 0, { brief: "late" })).status).toBe(409);
+    });
+
+    it("refuses the whole change when the host will not rename the thread, naming the part, and writes nothing", async () => {
+      const kos = `orchestrator:${kernel.profile.ownerId}`;
+      kernel.conversations.create({ id: kos, userId: kernel.profile.ownerId, title: "KOS" });
+      expect((await listed(kos)).renamable).toBe(false);
+      const before = kernel.conversations.get(kos)!;
+      const refused = await change(kos, before.settingsVersion, { title: "Mine", brief: "New brief", toolAllow: [], mode: { mode: "auto" } });
+      expect(refused.status).toBe(400);
+      expect(refused.body).toEqual({ error: "KOS itself cannot be renamed.", reason: "refused", part: "title" });
+      expect(kernel.conversations.get(kos)).toMatchObject({ title: "KOS", brief: before.brief, toolAllow: before.toolAllow, settingsVersion: before.settingsVersion });
+      expect(kernel.chatMode(kos)).toEqual({ mode: "ask" });
+      // Its brief and scope are still the owner's to set there.
+      expect((await change(kos, before.settingsVersion, { brief: "New brief" })).status).toBe(200);
+    });
+
+    it("refuses a model the engine cannot take and writes nothing, but always lets a pick be cleared", async () => {
+      // On the API loop a chat picks no model of its own.
+      const onLoop = await change(chat, 0, { model: { model: "small" }, toolAllow: null });
+      expect(onLoop.body).toMatchObject({ reason: "refused", part: "model" });
+      expect(kernel.conversations.get(chat)).toMatchObject({ toolAllow: ["files"], settingsVersion: 0 });
+      // A pick left from another engine is cleared there all the same, with the rest of the change.
+      kernel.modelPicks.set(chat, { model: "left-over" });
+      const cleared = await change(chat, 0, { model: {}, toolAllow: null });
+      expect(cleared.status).toBe(200);
+      expect((cleared.body as { settings: Settings }).settings).toMatchObject({ modelPick: null, toolAllow: null });
+      // On the engine, one not on its list is refused whole.
+      kernel.settings.set("behaviour", { engine: "sdk" });
+      vi.spyOn(kernel.engineModels, "peek").mockReturnValue({ models: [{ value: "small", label: "Small" }] } as never);
+      const at = kernel.conversations.get(chat)!.settingsVersion;
+      const unlisted = await change(chat, at, { model: { model: "large" }, brief: "x" });
+      expect(unlisted.body).toMatchObject({ reason: "refused", part: "model" });
+      expect(kernel.conversations.get(chat)).toMatchObject({ brief: null, settingsVersion: at });
+      const picked = await change(chat, at, { model: { model: "small", effort: "low" } });
+      expect((picked.body as { settings: Settings }).settings.modelPick).toEqual({ model: "small", effort: "low" });
+    });
+
+    it("refuses what is not a change: a bad mode, a scope that is no list, an empty name, each naming its part", async () => {
+      for (const [parts, part] of [
+        [{ mode: { mode: "always" }, brief: "x" }, "mode"],
+        [{ toolAllow: "files", brief: "x" }, "tools"],
+        [{ toolAllow: ["files", 3] }, "tools"],
+        [{ title: "   ", brief: "x" }, "title"],
+        [{ brief: 4 }, "brief"],
+        [{ model: "small" }, "model"],
+      ] as const) {
+        const refused = await change(chat, 0, parts);
+        expect(refused.status).toBe(400);
+        expect(refused.body).toMatchObject({ reason: "invalid", part });
+      }
+      expect((await change(chat, 0, "nothing")).status).toBe(400);
+      expect((await change("no-such-chat", 0, { brief: "x" })).status).toBe(404);
+      expect(kernel.conversations.get(chat)).toMatchObject({ brief: null, toolAllow: ["files"], settingsVersion: 0 });
+    });
+  });
+
   it("lists the engine's models for a build on the API loop too, from what it listed last, never starting it", async () => {
     const list = vi.spyOn(kernel.engineModels, "list").mockResolvedValue({ models: [{ value: "small", label: "Small" }] });
     const peek = vi.spyOn(kernel.engineModels, "peek").mockReturnValue(undefined);
