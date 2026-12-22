@@ -99,6 +99,12 @@
     justify-content: center;
   }
 
+  /* A panel's rows (the Overview's chats, blobs, schedules) a finger's height each: drawn 32, their boxes lay over the next row's top, and its top opened the row above. */
+  .panel-row {
+    box-sizing: border-box;
+    min-height: var(--tap);
+    align-items: center;
+  }
   /* A row drawn compact (a run's steps) is a row all the same: a finger's height. */
   .list-row.list-row--compact,
   .list-rows--fold > .list-row.list-row--compact {
@@ -324,12 +330,6 @@
   /* The map's nodes are 18 px and 22 apart at a phone's width: no finger's box fits between them, so they are a picture there, and the panel's All goes to Projects. */
   .map .map-node {
     pointer-events: none;
-  }
-  /* A panel's rows (the Overview's chats, blobs, schedules) a finger's height each: drawn 32, their boxes lay over the next row's top, and its top opened the row above. */
-  .panel-row {
-    box-sizing: border-box;
-    min-height: var(--tap);
-    align-items: center;
   }
   /* A panel's head a finger's height, so its All's box stays in it, off the first row under it. */
   .panel-head {
