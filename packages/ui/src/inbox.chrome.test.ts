@@ -207,7 +207,7 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await value(`document.querySelector('[data-row-id="ask:32"] [data-row-main]').click(), true`);
-    await until(`!!document.querySelector(".list-pane--page .kos-ask")`, "the ask as the page");
+    await until(`!!document.querySelector(".list-pane--page .kos-ask") && !document.querySelector(".list-over.is-floating")`, "the ask as the page");
     // The name once, in the bar.
     expect(await value<string>(`document.querySelector(".list-pane--page .page-bar-title-text")?.textContent ?? ""`)).toBe("Write menus/weekend.md");
     // The name once, in the bar: the card's raw line is left to its Details.
@@ -221,4 +221,62 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Inbox"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 5`, "the list again");
   });
+
+  it("on a narrow window, chooses an ask without moving the list, under a finger and a mouse", async () => {
+    for (const finger of [false, true]) {
+      await raw("Emulation.setTouchEmulationEnabled", finger ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+      try {
+        await open(375, 667);
+        expect(await value<boolean>(`matchMedia("(pointer: coarse)").matches`)).toBe(finger);
+        const top = `document.querySelector(".list-row").getBoundingClientRect().top`;
+        const before = await value<number>(top);
+        const chips = (await rect(".inbox-filters .list-filter-bar > .chips > button"))!;
+        await value(`document.querySelector('[data-row-id="ask:32"] button.list-row-lead').click(), true`);
+        await until(`!!document.querySelector(".list-bulk")`, "the bulk bar");
+        await pause(100);
+        expect(await value<number>(top)).toBe(before);
+        // The bar inside the filters' cell, on the chips' line under the tabs.
+        const cell = (await rect(".inbox-filters"))!;
+        const bulk = (await rect(".list-bulk"))!;
+        const tabs = (await rect(".inbox-filters .list-pages"))!;
+        expect(bulk.bottom).toBeLessThanOrEqual(cell.bottom);
+        expect(bulk.top).toBeGreaterThanOrEqual(tabs.bottom);
+        // On the chips' line exactly: its top and its height.
+        expect(Math.abs(bulk.top - chips.top)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(bulk.height - chips.height)).toBeLessThanOrEqual(0.5);
+        const verbs = `[document.querySelector(".list-bulk-verbs button"), document.querySelector('.list-bulk button[aria-label="Clear the choice"]')]`;
+        if (finger) {
+          // A finger's box round each verb is 44 tall, and at rest its overhang above the bar is the verb's, not a tab's.
+          const boxes = await value<{ h: number; hit: boolean }[]>(`${verbs}.map((b) => {
+            const r = b.getBoundingClientRect();
+            const bar = document.querySelector(".list-bulk").getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, bar.top - 8);
+            return { h: parseFloat(getComputedStyle(b, "::after").height), hit: !!hit && b.contains(hit) };
+          })`);
+          for (const b of boxes) {
+            expect(b.h).toBeGreaterThanOrEqual(44);
+            expect(b.hit).toBe(true);
+          }
+        }
+        // Stuck under the page bar with a row passing under it, a press just under the bar is the row's, not a verb's.
+        await value(`(() => { const room = document.createElement("div"); room.style.height = "2400px"; document.querySelector(".inbox-filters").parentElement.append(room); return true; })()`);
+        await value(`scrollTo(0, document.querySelector('[data-row-id="ask:33"]').getBoundingClientRect().top + scrollY - ${Math.round(bulk.height)} - 60)`);
+        await pause(200);
+        const under = await value<{ deny: string; clear: string }>(`(() => {
+          const bar = document.querySelector(".list-bulk").getBoundingClientRect();
+          const at = (el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, bar.bottom + 3); return hit?.closest(".list-bulk") ? "bar" : hit?.closest(".list-row") ? "row" : String(hit?.className); };
+          const [deny, clear] = ${verbs};
+          return { deny: at(deny), clear: at(clear) };
+        })()`);
+        expect(under).toEqual({ deny: "row", clear: "row" });
+        await value("scrollTo(0, 0)");
+        await pause(100);
+        await value(`document.querySelector('.list-bulk button[aria-label="Clear the choice"]').click(), true`);
+        await until(`!document.querySelector(".list-bulk")`, "the choice cleared");
+        expect(await value<number>(top)).toBe(before);
+      } finally {
+        await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
+      }
+    }
+  }, 60_000);
 });

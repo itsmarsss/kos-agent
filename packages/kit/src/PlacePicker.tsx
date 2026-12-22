@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactEleme
 
 import { CheckIcon } from "./icons.js";
 import { SearchField } from "./PageParts.js";
+import { markChanged } from "./sheetDrag.js";
 
 /** One place something can live: the workspace, a folder, a project, a blob. */
 export interface Place {
@@ -71,7 +72,10 @@ export function PlacePicker({ places, current, value, onChoose, label = "Move to
         tabIndex={p.id === stop ? 0 : -1}
         className="place-row"
         title={p.detail ? `${p.name}, ${p.detail}` : p.name}
-        onClick={() => onChoose(p.id)}
+        onClick={(e) => {
+          onChoose(p.id);
+          markChanged(e.currentTarget);
+        }}
       >
         {p.mark && <span className="place-mark">{p.mark}</span>}
         <span className="place-words">

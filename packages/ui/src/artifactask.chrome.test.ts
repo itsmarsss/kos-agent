@@ -242,6 +242,8 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
         await value("[...document.querySelectorAll('[role^=menuitem]')].find((m) => /Comments on it/.test(m.textContent)).click()");
       }
       await until("!!document.querySelector('.artifact-note')");
+      // A phone's comments rise from the foot: measured once they are up.
+      await until("document.querySelector('.artifact-notes-panel').getAnimations().every((a) => a.playState !== 'running')");
       const panel = await box(".artifact-notes-panel");
       const frame = await box("iframe.artifact-frame");
       expect(panel.right).toBeLessThanOrEqual(width);

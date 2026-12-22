@@ -444,7 +444,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
           {rows.length > 0 && (
             <RowGroup title="Waiting on you" count={rows.length}>
               {rows.map((w) => (
-                <WaitRow key={w.key} w={w} chip={chipOf(w)} busy={w.kind === "ask" && busy.has(w.ask.id)} open={w.key === shown} chosen={choice.chosen.has(w.key)} current={w.key === keyAt} acts={rowActs} onChoose={choice.toggle} />
+                <WaitRow key={w.key} w={w} chip={chipOf(w)} busy={w.kind === "ask" && busy.has(w.ask.id)} open={w.key === shown} chosen={choice.chosen.has(w.key)} choosing={choice.chosen.size > 0} current={w.key === keyAt} acts={rowActs} onChoose={choice.toggle} />
               ))}
             </RowGroup>
           )}
@@ -468,13 +468,15 @@ interface WaitRowProps {
   busy: boolean;
   open: boolean;
   chosen: boolean;
+  /** Asks are chosen: a finger's tap chooses rather than opens. */
+  choosing: boolean;
   current: boolean;
   acts: RowActs;
   onChoose: (key: string, extend?: boolean) => void;
 }
 
 /** One thing waiting: what it touches, what it is, who asks, its one state and when; its chat and Deny under the pointer. */
-const WaitRow = memo(function WaitRow({ w, chip, busy, open, chosen, current, acts, onChoose }: WaitRowProps): ReactElement {
+const WaitRow = memo(function WaitRow({ w, chip, busy, open, chosen, choosing, current, acts, onChoose }: WaitRowProps): ReactElement {
   const title = waitTitle(w);
   const said = waitSaid(w);
   const { lead, tone } = leadOf(w);
@@ -501,6 +503,7 @@ const WaitRow = memo(function WaitRow({ w, chip, busy, open, chosen, current, ac
         : {})}
       open={open}
       chosen={chosen}
+      choosing={choosing && w.kind === "ask"}
       current={current}
       onOpen={acts.open}
       onFocus={acts.focus}

@@ -2,10 +2,11 @@ import { useEffect, useState, type ReactElement } from "react";
 import { Chips, Face, Field, GroupHead, SheetFoot } from "@kos/kit";
 import { checkName, slugWords } from "@kos/shared";
 
-import { api, fieldErrorOf, type AgentDraft, type AgentInfo, type FaceLook, type ToolInfo } from "./api.js";
+import { api, fieldErrorOf, type AgentDraft, type AgentInfo, type FaceLook } from "./api.js";
 import { SchedulePicker } from "./SchedulePicker.js";
 import { FaceEditor } from "./FaceEditor.js";
-import { ToolPicker } from "./ToolPicker.js";
+import { ToolPicker, useTools } from "./ToolPicker.js";
+import { isCoarse } from "./touch.js";
 
 /**
  * An agent's file as a form.
@@ -93,7 +94,7 @@ export interface AgentEditorProps {
 
 export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): ReactElement {
   const [draft, setDraft] = useState<Draft>(initial ? toDraft(initial) : BLANK);
-  const [tools, setTools] = useState<ToolInfo[]>([]);
+  const tools = useTools();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** The server's word on the name, shown under the field until the name changes. */
@@ -110,7 +111,6 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
   const nameError = nameCheck?.message ?? nameRefused;
 
   useEffect(() => {
-    void api.tools().then(setTools).catch(() => setTools([]));
     if (isNew) void api.agents().then((r) => setTaken([...r.agents.map((a) => a.name), ...r.invalid.map((i) => i.name)])).catch(() => undefined);
   }, [isNew]);
 
@@ -155,7 +155,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
                   value={draft.name}
                   disabled={!isNew}
                   placeholder="price-watch"
-                  autoFocus={isNew}
+                  autoFocus={isNew && !isCoarse()}
                   maxLength={BLOB_NAME_MAX + 16}
                   aria-invalid={nameError !== null}
                   onChange={(e) => {
@@ -186,7 +186,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
         <GroupHead as="h3" title="Reach" />
         <div className="agents-fields agents-fields--reach">
           <Field label="Tools" group>
-            <ToolPicker tools={tools} allow={draft.tools} onChange={(allow) => setDraft({ ...draft, tools: allow })} />
+            <ToolPicker read={tools} allow={draft.tools} onChange={(allow) => setDraft({ ...draft, tools: allow })} />
           </Field>
           <div className="agent-editor-stack">
             <Choice

@@ -177,6 +177,22 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   them, so each piece keeps its own there. A chat's thread and composer sit
   2 inside the gutter, its messages 5 apart. Only the room shrinks: targets
   stay 44 and words their size.
+- **Phone: flush, not boxed.** Under 640 px what holds a page's content
+  draws no box: a group of rows (`RowGroup`, `.list-rows`), a settings card,
+  a tab's facts, a card in the page's flow (a project, a panel's section),
+  the Overview's panels, Calendar's list, an empty list. Each runs the
+  page's width; a list's rows reach past the column by the gutter and take
+  the gutter as their inset, so a row's press and fill meet the window's
+  edges and its words start where the page's do. Hairlines between rows
+  start at the words (past a row's lead) and stop at the gutter; a group's
+  or a card's head is a small caps line over it (`--faint`, `--text-xs`,
+  600, 0.08em). Boxes stay where a box means something on its own: an ask
+  and its warning, an artifact's tile in a grid, a sheet, a toast, a
+  menu. The dashboard says so once (`--flush: on` in its 640 px `:root`);
+  `kit.css` reads it (`@container style(--flush: on)`), so a desk and KOS
+  for Chrome keep their cards. At 390 the words of a list's rows gain 21
+  to 27 px and a settings row's 22, the box's border and inset gone from
+  each side; `phonetaps.chrome.test.ts` holds every page to it.
 
 ## Elevation
 
@@ -291,23 +307,70 @@ fingertip does not scale with the density setting.
   tile's corner, its 44 box over a corner of the picture, not half of it.
   A tap flashes nothing of the engine's own (`--tap-highlight`); the press
   is the answer.
-- **A finger's box, not a finger's pill.** On a phone (under 640 px) a
-  44 target is not drawn 44: a button is drawn 36 and a chip, the
-  composer's model, mode and memory and its Send 32, each with a 44 box
-  round it that nothing draws (`::after` in `touch.css`); an icon button
+- **A finger's box, not a finger's pill.** One rule in `touch.css`, not a
+  list of classes: every button, link, `[role=button]`, summary and
+  checkbox's label under a coarse pointer has a 44 box centred on it that
+  nothing draws (`::after`, in `:where()` so a control placed absolutely
+  keeps its place); drawn 44 or more, the box is itself. Left out are
+  what draws with its own `::after`, a row's or a card's whole-area press,
+  and a link or chip in words (a message, a paragraph, a list, a table),
+  whose box would lie over the lines and links round it. A card that clips its corners (a settings card) clips with a
+  margin (`overflow: clip`, `overflow-clip-margin`) so the boxes at its
+  edge are whole. A state that redraws a control sets `background-color`,
+  never the `background` shorthand, which reset the clip a switch's or an
+  ×'s clear ring is drawn with and drew it as a 58 by 44 blob. On a phone
+  (under 640 px) a 44 target is not drawn 44: a button is drawn 36 and a
+  chip, the composer's model, mode and memory and its Send 32, each in its
+  44 box; an icon button
   draws no pill, so it stays its own 44 box and neighbours' boxes meet
   rather than overlap (the composer's are 8 apart), and two rows of
   compact controls are 12 apart for the same reason. No box reaches past
   the window (the shell clips, and a pane's own tools reach in from its
   edge); a control drawn over a larger one (a card's menu, a row's lead,
   the composer's row over its field) is on top where they share a strip.
-  `phonetaps.chrome.test.ts` walks the pages at 390 for all of it. Something that clips its words (a model's name) lets the box
+  `phonetaps.chrome.test.ts` walks the pages, two drawers among them,
+  at 390 for all of it, and that every box hangs from its own control. Something that clips its words (a model's name) lets the box
   out and cuts the words inside; a strip that scrolls sideways makes room
   for the boxes and takes it back by as much margin. Fields and rows keep
   their 44. A choice of a few in a menu (how long Auto lasts) is one
   segmented control on one line.
 - **Fields.** Every field's words are at least 16, or iOS zooms the page in
   on focus and leaves it there. The one `!important` in the sheets.
+- **A long press.** On something to tap (a button, a tab, a list's row,
+  the menu's links) it opens no callout and selects nothing; words keep
+  both: a field, even one inside a row, and a claim's text in Memory's
+  rows.
+- **The page holds still.** No pull to refresh and no rubber band on the
+  page (`overscroll-behavior-y: none`): KOS updates live. While any sheet
+  is open, a drawer, a dialog, a list's sheet, Quick Look, recall, the menu
+  drawer, the document does not scroll at all: every sheet opens a layer
+  (`layers.ts`), and the layers hold one counted lock (`scrollLock.ts`),
+  which puts the page back exactly where it was as the last one shuts. A
+  sheet's scrollers and the thread end where they end rather than carry a
+  swipe on into what is behind (`overscroll-behavior: contain`), and a
+  backdrop takes no swipe (`touch-action: none`). `overlays.chrome.test.ts`
+  swipes a drawer and a sheet and holds the page to it.
+- **Sheets from the foot.** On a phone a drawer, recall, a chat's comments
+  and Quick Look are one kind of sheet (`.kos-sheet`, `sheetDrag.ts`):
+  rounded at its top, a grabber over its head, its foot clear of the home
+  indicator. It rises from the window's edge, and a finger pulling it down
+  from anywhere on it (while what is under the finger is scrolled to its
+  top, never from a field) moves it with the finger, the dim over the page
+  lightening as it goes; let go a third of its height down (80 px at the
+  least), or with a flick, it shuts, else it settles back. Once it is
+  changed (an edit to its draft: any input or change inside a form of it
+  but a search's, the kit's controls saying so by `markChanged`, or a part
+  marked `data-changed`), a pull never shuts it: only its × does. A way to
+  look (Quick Look's File or Raw, a period, a status saved as it is
+  picked) is no draft.
+  The menu drawer comes out from the left edge with the finger
+  (`watchEdgeSwipe`), and goes back to it the same way. Back shuts each of them and
+  leaves the page where it was (`useBackCloses`): a drawer opened by its
+  address (a schedule's, a new blob's) makes no entry of its own
+  (`backCloses={false}`), its address's entry being what Back leaves, and
+  shuts as the address stops naming it. A drawer
+  under a finger does not put the focus in its first field, which would
+  raise the keyboard over half of it unasked; a tap does.
 - **No hover.** What the pointer reveals is shown: a chat row's ⋯, a
   message's actions (on a phone the last message's, and a tapped one's:
   Chat), a claim's Pin, Edit and Forget (Forget set apart). A
@@ -336,10 +399,24 @@ fingertip does not scale with the density setting.
   the left edge (`watchEdgeSwipe`) and shuts by a swipe back to it, and
   holds Refresh as a row of its own (the pages update live, so there is no
   pull to refresh); notes come in under the bar, off what is pinned to the
-  bottom; a page's tabs wrap to a second line; Settings picks its section
+  bottom, under whichever bar is at the top (`--top-bar-h`: the page's bar
+  where it takes the phone bar's place, `--page-bar-h` tall); a list's
+  BulkBar sticks under the page bar (`--page-bar-h`), opaque, so its verbs
+  stay in reach as the rows scroll; what hangs from the window's height
+  (the drawers, a list's sheet, the chat list) keeps its head off the
+  status bar and its foot off the home indicator; a tapped row keeps its
+  time (a row's actions take the time's place only under a pointer that
+  hovers); a page's tabs wrap to a second line; Settings picks its section
   from a list rather than a strip of fifteen; Back lands where you were on
   a page that reads its data again (`keepScroll`), and a reload with
   settings not yet saved asks first;
+  the chats are a stack of two (`phonestack.ts`): the list is the page,
+  a chat opened is a layer pushed in from the right over it, which never
+  moves, and Back slides the layer off again (at once under reduced
+  motion); over an open chat the list is a drawer of its own, clear of the
+  status bar and the home indicator, and a project's panel is a drawer
+  over the whole window; a project's rail scrolls as one, however long its
+  agents and its schedule;
   a list table is a card of two lines (`stackOnPhone`), its title and
   actions over its facts, a time said with its column's name.
 
@@ -360,11 +437,21 @@ fingertip does not scale with the density setting.
   (`pageArrive`), so a switch never shows an empty frame. An approval arrives
   and leaves with a fade and an 8 px rise (`rise`), the ones under it moving
   up at once.
+- A row's page on a phone is pushed in from the right over its list on the
+  spring, from the frame after the tap, and taken back off to the right by
+  Back; a finger pulling it from the window's left edge moves it, and lets
+  go to shut it or to put it back. A page's tabs (Runs' History, Schedules
+  and Builds) stay still as the tab changes; a fold opens from nothing to
+  its height, holding the room of what is still being read.
 - Content arrives with a fade and an 8 px rise; something that floats (a
-  menu, a popover, a sheet) with a fade and a scale from 0.98.
+  menu, a popover, a sheet) with a fade and a scale from 0.98. A phone's
+  sheet from the foot rises from the window's edge on the spring and goes
+  back down it (`fromFoot`), never fading; a finger moves it by its
+  `translate`, apart from the transform its animation writes.
 - Nothing waits on an animation to finish; reduced motion turns them off:
   motion's own through `MotionConfig reducedMotion="user"` at each app's
   root, and every CSS animation and transition by one rule in `kit.css`.
+  A sheet is there at once and, let go short, is back at once.
 
 ## Words
 
@@ -376,7 +463,7 @@ Discord, the side panel, KOS for Mac, and in what KOS says.
 | KOS | the root, where work is routed from | KOS |
 | orchestrator | a project's own thread, one per project, which plans the work and hands it out | "Garden orchestrator"; inside the project's own rail or channel, Orchestrator |
 | agent | a chat inside a project, doing a piece of its work | its title ("Fix login"); "agent" is its kind, on the rail, in `/agents`, in counts |
-| blob | a standing helper with a face and a thread of its own: "a helper that looks after one thing for you" | its name, never "agent"; its tools are offered in plain groups (Files and folders, The web, Memory, Schedules, Projects and tables, Messages and chats, Run code, Secrets, Your computer), the families under Advanced |
+| blob | a standing helper with a face and a thread of its own: "a helper that looks after one thing for you" | its name, never "agent"; its tools are offered in plain groups (Files and folders, The web, Memory, Schedules, Projects and tables, Messages and chats, Run code, Secrets, Your computer), Everything and None as the two named scopes, the families under Tool families |
 | build | coding work KOS runs in a folder | its folder; never "coding agent" |
 | chat | anything else: a chat at the root, a surface's own stream | its title |
 | schedule | what KOS runs on its own, on a timer | "Schedule" everywhere in the dashboard: the page, its tab, New schedule, the editor; never "cron" or "job" in words the owner reads. The cron line and an id are for a tooltip; the words are `scheduleWords` ("Weekdays at 8:00 AM"). The editor picks when (Every day, Weekdays, Some days, Every few hours, Every few minutes, Monthly) and writes the line; the line itself is "Advanced: write the line", checked as typed (`cronProblem`) |
@@ -462,7 +549,10 @@ the window draws it natively, and shows LaTeX as written.
 - **A long chat:** KOS rereads its newest messages (chat memory); what it
   lets go stays in the thread for the owner, above a line, and a full chat
   memory is a quiet meter, not a warning. The thread opens on its newest
-  stretch, Show earlier at its top and Jump to latest at its foot.
+  stretch, Show earlier at its top and Jump to latest at its foot; it is
+  first drawn there, never at its top for a frame. An empty one is drawn
+  as New chat's landing is, a face and a title. On a phone KOS's words take
+  the column's whole width.
 
 - **The owner's message:** a bubble on the right, at most 88% of the
   column, padded 9 by 12, the accent at the strong tint over `panel-2`,

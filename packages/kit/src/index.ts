@@ -7,7 +7,7 @@
  * tokens; each app loads it beside its own stylesheet.
  */
 
-export { arrive, card, ease, float, fromTop, hover, inPlace, listItem, pageArrive, pageMove, rise, spring, stagger } from "./motion.js";
+export { arrive, card, ease, float, fromFoot, fromTop, hover, inPlace, listItem, pageArrive, pageMove, rise, spring, stagger } from "./motion.js";
 export {
   AgentFaces,
   EYES,
@@ -55,6 +55,7 @@ export { announce, ANNOUNCE_GAP_MS, Announcer, type Politeness } from "./Announc
 export { clearToasts, toast, TOAST_ACTION_MS, toastDuration, TOAST_MS, ToastHost, toastWords, type ToastAction, type ToastHandle, type ToastLink, type ToastOptions, type ToastVariant } from "./Toast.js";
 export { restoreFocus, tabStops, useFocusTrap, type FocusTrapOptions } from "./useFocusTrap.js";
 export { openLayer, sheetOpen, type Layer } from "./layers.js";
+export { markChanged, useSheetDrag, useSheetMode } from "./sheetDrag.js";
 export { useSteadyPress } from "./useSteadyPress.js";
 export { COMPOSER_ROWS, grownHeight, useAutoGrow } from "./autogrow.js";
 export { overlayScroll, useOverlayScroll } from "./OverlayScroll.js";
