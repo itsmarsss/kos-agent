@@ -181,6 +181,13 @@ const PROBE_MS = 3_000;
 const TYPING = ["type", "fill", "press"];
 /** A request the action started, open longer than this, is a long poll or a stream, and does not hold the quiet. */
 const STALE_REQUEST_MS = 3_000;
+/**
+ * A request whose response has begun holds the quiet only while more of it
+ * keeps coming: this long after its headers or its last piece with nothing
+ * further, it is a body the page is not reading (a report sent and
+ * forgotten, a beacon by fetch), and the page has had its answer.
+ */
+const BODY_QUIET_MS = 250;
 /** One open from before the action holds it only this long from its start. */
 const EARLIER_STALE_MS = 1_000;
 /**
@@ -452,7 +459,7 @@ export class Page {
   private readonly contexts = new Map<string, { id: number; uniqueId: string; origin: string }>();
   private loading = false;
   /** Requests the page's answer may wait on: when each started, and the address it went to, less its query. */
-  private readonly inflight = new Map<string, { at: number; pattern: string }>();
+  private readonly inflight = new Map<string, { at: number; pattern: string; heard?: number }>();
   /** Requests ended lately: when each started and ended, and its address, for giving the page time to show its answer. */
   private readonly ended: { at: number; pattern: string; end: number }[] = [];
   /** When the page last asked each address, and whether KOS was at work on the page then, for telling a poll from an answer. */
@@ -631,6 +638,14 @@ export class Page {
         if (DATA.has(type) || (AWAITED.has(type) && siteOf(url) === this.site)) this.requested(String(p["requestId"]), url, p["wallTime"] ?? p["timestamp"]);
         break;
       }
+      // The response began, or more of it came: when anything of it was last heard.
+      case "Network.responseReceived":
+      case "Network.dataReceived": {
+        const request = this.inflight.get(String(p["requestId"]));
+        if (!request) return;
+        request.heard = this.now();
+        break;
+      }
       case "Network.webSocketFrameReceived":
         this.socketAt = this.now();
         break;
@@ -640,7 +655,7 @@ export class Page {
         const request = this.inflight.get(id);
         if (!request) break;
         this.inflight.delete(id);
-        this.ended.push({ ...request, end: this.now() });
+        this.ended.push({ at: request.at, pattern: request.pattern, end: this.now() });
         if (this.ended.length > ENDED_MAX) this.ended.shift();
         break;
       }
@@ -1459,7 +1474,8 @@ export class Page {
         if (drawing() > 0) grace = drawing();
         continue;
       }
-      await this.waitUntil(() => !this.requesting(since) || moving(), Math.max(0, end() - this.now()));
+      // Woken by what the tab says; a response gone quiet says nothing, so the wait is no longer than that takes.
+      await this.waitUntil(() => !this.requesting(since) || moving(), Math.max(0, Math.min(end() - this.now(), this.bodyQuietIn())));
       grace = Math.max(ANSWER_MS, drawing());
     }
   }
@@ -1468,11 +1484,15 @@ export class Page {
    * When a request the action `since` started last ended, as an answer the
    * page will draw: not a long one, and to an address the page had not
    * asked lately. One it had (a poll, a search asked again at each word) is
-   * waited out as before, with no time added to draw it. -Infinity if none.
+   * waited out as before, with no time added to draw it. One whose response
+   * began and then went quiet, its body unread, answered when it was last
+   * heard from. -Infinity if none.
    */
   private answered(since: number): number {
+    const t = this.now();
+    const unread = [...this.inflight.values()].flatMap(({ at, pattern, heard }) => (heard !== undefined && t - heard >= BODY_QUIET_MS ? [{ at, pattern, end: heard }] : []));
     let last = -Infinity;
-    for (const { at, pattern, end } of this.ended) {
+    for (const { at, pattern, end } of [...this.ended, ...unread]) {
       if (at < since || end - at >= STALE_REQUEST_MS || end <= last) continue;
       if (!(this.asked.get(pattern) ?? []).some((a) => a.at < at && at - a.at < POLL_WINDOW_MS)) last = end;
     }
@@ -1496,21 +1516,31 @@ export class Page {
    * `since` started ("started"), one from just before it (true), or none.
    * Not one open so long that it is a long poll or a stream, nor one to an
    * address the page asks again and again (a poll): told apart by age and
-   * repetition, not by whose site it is.
+   * repetition, not by whose site it is. Nor one whose response began and
+   * of which nothing more has come for a moment: the page is not reading it.
    */
   private requesting(since: number): "started" | boolean {
     const t = this.now();
     let open: "started" | boolean = false;
-    for (const [id, { at, pattern }] of this.inflight) {
+    for (const [id, { at, pattern, heard }] of this.inflight) {
       if (t - at > 60_000) {
         this.inflight.delete(id);
         continue;
       }
+      if (heard !== undefined && t - heard >= BODY_QUIET_MS) continue;
       if (t - at >= (at >= since ? STALE_REQUEST_MS : EARLIER_STALE_MS) || this.polled(pattern, since, t)) continue;
       if (at >= since) return "started";
       open = true;
     }
     return open;
+  }
+
+  /** How long until the first open response that has begun would count as gone quiet; Infinity with none begun. */
+  private bodyQuietIn(): number {
+    const t = this.now();
+    let due = Infinity;
+    for (const { heard } of this.inflight.values()) if (heard !== undefined && t - heard < BODY_QUIET_MS) due = Math.min(due, heard + BODY_QUIET_MS - t);
+    return due;
   }
 
   /** Whether the page asks an address again and again: while KOS was not at work on it, and since the action. */

@@ -104,9 +104,11 @@ export function withoutFieldText(method: string, answer: Record<string, unknown>
 const EVENTS: ReadonlySet<string> = new Set([
   "Input.dragIntercepted",
   "Inspector.targetCrashed",
+  "Network.dataReceived",
   "Network.loadingFailed",
   "Network.loadingFinished",
   "Network.requestWillBeSent",
+  "Network.responseReceived",
   "Page.frameNavigated",
   "Page.frameStartedLoading",
   "Page.frameStoppedLoading",
@@ -352,6 +354,8 @@ export function forwarded(method: string, params: Record<string, unknown>, open:
     return { requestId: id, type: params["type"], timestamp: params["timestamp"], wallTime: params["wallTime"], request: { url: (params["request"] as { url?: unknown } | undefined)?.url } };
   }
   if (method === "Network.loadingFinished" || method === "Network.loadingFailed") return open.delete(id) ? { requestId: id } : undefined;
+  // That its response began, and each time more of it came: the id alone, no status, header or byte of it.
+  if (method === "Network.responseReceived" || method === "Network.dataReceived") return open.has(id) ? { requestId: id } : undefined;
   return params;
 }
 

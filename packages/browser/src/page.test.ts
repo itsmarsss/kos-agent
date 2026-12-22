@@ -211,6 +211,84 @@ describe("the time a page is given after typing", () => {
   });
 });
 
+describe("the time a page is given after a click that asks the server something", () => {
+  /** A page whose one button is clicked, where the release of the click is when `onClick` says what the tab heard. */
+  const clicked = async (onClick: (page: Page) => void): Promise<{ ms: number; text: string }> => {
+    const made: { page?: Page } = {};
+    const { session } = tab({
+      "Page.getFrameTree": () => FRAME,
+      "Page.getNavigationHistory": () => HISTORY,
+      "Page.createIsolatedWorld": () => ({ executionContextId: 9 }),
+      // The document goes still as soon as its grace has gone.
+      "Runtime.evaluate": async (p) => {
+        const expression = String(p["expression"]);
+        const quiet = `(${inpage.domQuiet.toString()})(`;
+        if (!expression.startsWith(quiet)) return { result: { objectId: "el", value: "complete" } };
+        const [, grace, max] = expression.slice(quiet.length).split(",").map((n) => Number.parseFloat(n));
+        await new Promise((r) => setTimeout(r, Math.min(grace!, max!)));
+        return { result: { value: true } };
+      },
+      "DOM.describeNode": () => ({ node: { backendNodeId: 10 } }),
+      "DOM.resolveNode": () => ({ object: { objectId: "el" } }),
+      "DOM.getContentQuads": () => ({ quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }),
+      "DOM.getNodeForLocation": () => ({ backendNodeId: 10 }),
+      "Input.dispatchMouseEvent": (p) => {
+        if (p["type"] === "mouseReleased") onClick(made.page!);
+        return {};
+      },
+    });
+    made.page = new Page(session);
+    const start = Date.now();
+    const seen = await act({ page: made.page, capture: async () => undefined }, stepsOf([{ click: "#go" }]), "none");
+    return { ms: Date.now() - start, text: seen.text };
+  };
+  const sent = (page: Page, id: string): void => page.handle({ method: "Network.requestWillBeSent", params: { requestId: id, type: "Fetch", request: { url: "https://shop.example/api/report" } } });
+  const heard = (page: Page, method: string, id: string, afterMs: number): void => void setTimeout(() => page.handle({ method: `Network.${method}`, params: { requestId: id } }), afterMs);
+
+  it("is over once a response began whose body the page never reads, and nothing is said of loading", async () => {
+    const { ms, text } = await clicked((page) => {
+      sent(page, "1");
+      heard(page, "responseReceived", "1", 20);
+    });
+    // The headers, the moment for more of it to come, then the time to draw what it brought: far short of the 2.5 s an open request is given.
+    expect(ms).toBeGreaterThanOrEqual(250);
+    expect(ms).toBeLessThan(1_200);
+    expect(text).not.toContain("still be loading");
+  });
+
+  it("lasts while a body is still coming in pieces, until it has ended", async () => {
+    const { ms, text } = await clicked((page) => {
+      sent(page, "1");
+      heard(page, "responseReceived", "1", 20);
+      for (const at of [150, 300, 450, 600, 750, 900]) heard(page, "dataReceived", "1", at);
+      heard(page, "loadingFinished", "1", 1_000);
+    });
+    expect(ms).toBeGreaterThanOrEqual(1_000);
+    expect(ms).toBeLessThan(2_000);
+    expect(text).not.toContain("still be loading");
+  });
+
+  it("lasts the most worth waiting for a request no response has begun to, and says the page may still be loading", async () => {
+    const { ms, text } = await clicked((page) => sent(page, "1"));
+    expect(ms).toBeGreaterThanOrEqual(2_400);
+    expect(text).toContain("still be loading");
+  });
+
+  it("waits out a navigation the click started, whatever its requests say", async () => {
+    const { ms } = await clicked((page) => {
+      page.handle({ method: "Page.frameStartedLoading", params: { frameId: "F" } });
+      sent(page, "1");
+      heard(page, "responseReceived", "1", 20);
+      setTimeout(() => {
+        page.handle({ method: "Page.lifecycleEvent", params: { frameId: "F", loaderId: "L2", name: "init" } });
+        page.handle({ method: "Page.lifecycleEvent", params: { frameId: "F", loaderId: "L2", name: "DOMContentLoaded" } });
+        page.handle({ method: "Page.frameStoppedLoading", params: { frameId: "F" } });
+      }, 700);
+    });
+    expect(ms).toBeGreaterThanOrEqual(700);
+  });
+});
+
 describe("a field that will not take the text", () => {
   it("says so without saying what was typed or what it holds", async () => {
     const quiet = `(${inpage.domQuiet.toString()})(`;
