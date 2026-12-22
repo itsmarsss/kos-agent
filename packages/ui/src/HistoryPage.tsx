@@ -203,7 +203,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
   useEffect(() => {
     if (layered && window.location.hash !== hrefFor({ name: "history" })) replaceHash(hrefFor({ name: "history" }));
   }, [layered]);
-  useBackCloses(layered, close, { keep: true });
+  useBackCloses(layered, close, { keep: true, stays: shownItem !== undefined });
   // The address says which run is open, so it can be sent or come back to; a day's row outside a run, or none, takes it off.
   useEffect(() => {
     const href = shown !== null && !shown.startsWith("loose:") ? hrefFor({ name: "history", run: Number(shown) }) : hrefFor({ name: "history" });

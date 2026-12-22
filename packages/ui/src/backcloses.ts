@@ -16,10 +16,16 @@ import { adoptLayer, dropLayer, layerLeft, onArrive, position, pushLayer, releas
  * `keep`: the overlay has an address of its own (a run's page, `?run=`), so
  * left by a link while open (its chat), Back comes back to it: its entry is
  * kept, and the page opening it again from that address takes the entry up.
+ * `stays`: with `keep`, it is still shown when it stops being an overlay (the
+ * window widened, and the pane is beside the list now): its entry, address
+ * and all, stays where it is rather than being stepped back off.
  */
-export function useBackCloses(open: boolean, close: () => void, { keep = false }: { keep?: boolean } = {}): void {
+export function useBackCloses(open: boolean, close: () => void, { keep = false, stays = false }: { keep?: boolean; stays?: boolean } = {}): void {
   const latest = useRef(close);
   latest.current = close;
+  /** Still shown as it stops being over the page (a window widened past a phone's): its entry is the page's now, not stepped back off. */
+  const staying = useRef(stays);
+  staying.current = stays;
   /** The overlay's entry, and whether its effect has let go of it this instant (React's dev mode mounts twice). */
   const entry = useRef<{ at: number; letting: boolean } | null>(null);
   useEffect(() => {
@@ -48,7 +54,7 @@ export function useBackCloses(open: boolean, close: () => void, { keep = false }
       setTimeout(() => {
         if (entry.current !== mine || !mine.letting) return;
         entry.current = null;
-        if (keep && position() > mine.at) releaseLayer(mine.at);
+        if (keep && (position() > mine.at || staying.current)) releaseLayer(mine.at);
         else dropLayer(mine.at);
       }, 0);
     };

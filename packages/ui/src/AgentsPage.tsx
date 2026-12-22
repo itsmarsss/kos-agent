@@ -249,7 +249,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   useEffect(() => {
     if (layered && window.location.hash !== hrefFor({ name: "blobs" })) replaceHash(hrefFor({ name: "blobs" }));
   }, [layered]);
-  useBackCloses(layered, close, { keep: true });
+  useBackCloses(layered, close, { keep: true, stays: shownView !== undefined });
   useEffect(() => {
     if (!index) return;
     const href = shown !== null ? withParams(hrefFor({ name: "blobs" }), { open: shown }) : hrefFor({ name: "blobs" });

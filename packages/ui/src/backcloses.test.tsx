@@ -305,3 +305,20 @@ describe("an overlay its address opens", () => {
     expect(view.getByText("shut")).toBeTruthy();
   });
 });
+
+describe("an addressed overlay the window widens past", () => {
+  it("keeps its entry and its address when it stops being over the page but is still shown", async () => {
+    const Widening = ({ over }: { over: boolean }): ReactElement => {
+      useBackCloses(over, () => undefined, { keep: true, stays: true });
+      useEffect(() => replaceHash("#/chats/a?o=1"), []);
+      return <p>shown</p>;
+    };
+    const view = render(<Widening over />);
+    await settle();
+    const at = position();
+    view.rerender(<Widening over={false} />);
+    await settle();
+    expect(position()).toBe(at);
+    expect(window.location.hash).toBe("#/chats/a?o=1");
+  });
+});
