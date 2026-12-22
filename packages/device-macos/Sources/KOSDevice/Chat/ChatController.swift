@@ -13,7 +13,7 @@ import DeviceUI
 /// whole is the Mac's own Stop. Nothing listens unseen: the window leaving
 /// the screen ends it, hands-free too, and while it is open during a session
 /// the session's bar carries a microphone (`onListening`). Hands-free during
-/// this chat's session takes only Stop.
+/// any session on this Mac takes only Stop, and is off once the session ends.
 ///
 /// It talks to one KOS at a time, the one the window speaks of (the one at
 /// work, else the first connected, else the first paired), and a call from
@@ -30,7 +30,8 @@ final class ChatController {
   /// The microphone opened or closed, hands-free between words included: the session's bar says so.
   var onListening: ((Bool) -> Void)?
   private var listeningWatch: AnyCancellable?
-  private var hiddenWatch: NSObjectProtocol?
+  /// Ends listening when the Mac stops showing it: the app hidden, the display asleep, the screen locked.
+  private let unseen: ListeningGuard
   private var hold = VoiceHold()
   /// A frame to a KOS, by this Mac's device id there.
   var send: ((String, Data) -> Void)?
@@ -41,7 +42,13 @@ final class ChatController {
   /// The fields KOS typed a secret into this session: the selection is never read from them.
   var typedFields: () -> [AXUIElement] = { [] }
   /// The session on this Mac, and the ask for one, by the KOS and the chat they are for: the window shows its own chat's alone.
-  var session: (origin: String, conversation: String?, paused: Bool)? { didSet { scope() } }
+  var session: (origin: String, conversation: String?, paused: Bool)? {
+    didSet {
+      scope()
+      // Whichever chat it is for, KOS is working this Mac: hands-free takes only Stop until it ends, and is off then.
+      voice.setSession(session != nil)
+    }
+  }
   var asking: (origin: String, conversation: String?, task: String, until: Date)? { didSet { scope() } }
   /// Told after each call from KOS is drawn: the menu bar follows the turn.
   var onDrawn: (() -> Void)?
@@ -51,7 +58,7 @@ final class ChatController {
     window.onKey = { [weak self] in self?.readSelection() }
     // Back from another app, the owner may have selected something else in the same field: read as on opening.
     window.onResign = { [weak self] in self?.openRead = true }
-    window.onHide = { [weak self] in self?.voice.cancel() }
+    window.onHide = { [weak self] in self?.unseen.windowLeft() }
     return window
   }()
   /// Whether the window was ever made: stepping aside does not make one.
@@ -91,18 +98,13 @@ final class ChatController {
 
   init(recognizer: SpeechRecognizer) {
     voice = VoiceModel(recognizer: recognizer)
+    unseen = ListeningGuard(voice: voice)
     voice.send = { [weak self] words in self?.heard(words) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
-    // While KOS works this Mac for the chat, hands-free takes only Stop: the key or the button gives it anything else.
-    voice.stopOnly = { [weak self] in self?.model.session != nil }
     listeningWatch = voice.$state.combineLatest(voice.$handsFree)
       .map { state, handsFree in handsFree || state == .asking || state == .listening || state == .finishing }
       .removeDuplicates()
       .sink { [weak self] on in self?.onListening?(on) }
-    // KOS for Mac hidden takes the window with it.
-    hiddenWatch = NotificationCenter.default.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.voice.cancel() }
-    }
     model.send = { [weak self] text, quote, spoken in self?.say(text, quote: quote, spoken: spoken) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }

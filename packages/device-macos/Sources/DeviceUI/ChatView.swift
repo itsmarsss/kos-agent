@@ -221,8 +221,8 @@ public struct ChatView: View {
           }
           .opacity(voice.active ? 0 : 1)
         if voice.active {
-          // Hands-free while KOS works this Mac for the chat takes only Stop, and says so.
-          Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening, stopOnly: voice.handsFree && model.session != nil)
+          // Hands-free while KOS works this Mac takes only Stop, and says so.
+          Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening, stopOnly: voice.stopOnly)
         }
       }
       HStack(spacing: 6) {

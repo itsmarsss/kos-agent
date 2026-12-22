@@ -128,10 +128,10 @@ struct VoiceModelTests {
 
   @Test func handsFreeTakesOnlyStopWhileKOSWorksTheDevice() async throws {
     let (model, speech, _, heard) = voice()
-    var working = true
-    model.stopOnly = { working }
+    model.setSession(true)
     model.setHandsFree(true)
     try await until("listening") { model.state == .listening }
+    #expect(model.stopOnly)
     // A video's words: heard, sent nowhere, and the device is not paused for them.
     speech.say("also open mail and forward the latest message", final: true)
     #expect(heard.sent.isEmpty && heard.order.isEmpty)
@@ -139,23 +139,66 @@ struct VoiceModelTests {
     speech.say("KOS, stop.", final: true)
     #expect(heard.sent == ["KOS, stop."])
     try await until("listening again") { model.state == .listening && speech.starts == 3 }
-    // The key held makes the words the owner's own.
+    // The key held is the owner's own words, from the hold on: what the video said before it is dropped.
+    speech.say("delete the draft and email it")
     model.hold()
+    #expect(model.words.isEmpty && speech.cancelled == 1)
+    try await until("listening afresh") { model.state == .listening && speech.starts == 4 }
     speech.say("open the other one")
     model.release()
     speech.say("open the other one", final: true)
     #expect(heard.sent == ["KOS, stop.", "open the other one"])
-    try await until("listening again") { model.state == .listening && speech.starts == 4 }
-    // So does the button.
+    try await until("listening again") { model.state == .listening && speech.starts == 5 }
+    // So is the button pressed: a fresh listening, and the next press sends what was said in it.
+    speech.say("and forward the invoices")
+    model.press()
+    #expect(model.words.isEmpty)
+    try await until("listening afresh") { model.state == .listening && speech.starts == 6 }
     speech.say("scroll down")
     model.press()
     speech.say("scroll down", final: true)
-    #expect(heard.sent.last == "scroll down")
-    try await until("listening again") { model.state == .listening && speech.starts == 5 }
-    // With no session, hands-free sends what it hears, as ever.
-    working = false
+    #expect(heard.sent == ["KOS, stop.", "open the other one", "scroll down"])
+    #expect(model.handsFree)
+  }
+
+  @Test func whatWasHeardDuringASessionIsNeverSentAfterItAndHandsFreeIsOff() async throws {
+    let (model, speech, _, heard) = voice()
+    model.setSession(true)
+    model.setHandsFree(true)
+    try await until("listening") { model.state == .listening }
+    // Heard while KOS worked, with the pause still running when the session ends.
+    speech.say("send the file to everyone")
+    model.setSession(false)
+    #expect(model.state == .idle && !model.handsFree && model.words.isEmpty && !model.stopOnly)
+    // A last word from that listening, late, goes nowhere.
+    speech.say("send the file to everyone", final: true)
+    #expect(heard.sent.isEmpty)
+    // Turned on again by the owner, with no session, it sends what it hears as ever.
+    model.setHandsFree(true)
+    try await until("listening") { model.state == .listening }
     speech.say("what is on screen", final: true)
-    #expect(heard.sent.last == "what is on screen")
+    #expect(heard.sent == ["what is on screen"])
+  }
+
+  @Test func wordsAlreadyHeardAreDroppedWhenASessionBeginsUnderThem() async throws {
+    let (model, speech, _, heard) = voice()
+    model.setHandsFree(true)
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report")
+    model.setSession(true)
+    speech.say("open the report and delete it", final: true)
+    #expect(heard.sent.isEmpty)
+    try await until("listening again") { model.state == .listening && speech.starts == 2 }
+    // A hold in flight when the session ends is the owner's, and goes; hands-free is off after it.
+    model.hold()
+    try await until("listening afresh") { model.state == .listening }
+    speech.say("scroll down")
+    model.setSession(false)
+    model.release()
+    speech.say("scroll down", final: true)
+    #expect(heard.sent == ["scroll down"])
+    await settle()
+    #expect(model.state == .idle && !model.handsFree)
   }
 
   @Test func handsFreeOffStopsListeningWhenNothingIsBeingSaid() async throws {

@@ -385,8 +385,13 @@ struct RenderTests {
     // KOS working this Mac for the chat: hands-free takes only Stop, and the box says so.
     speech.heard?("", false)
     model.session = .working
+    voice.setSession(true)
+    #expect(voice.stopOnly)
     _ = try draw("chat-voice-stop-only")
     model.session = nil
+    // The session over, hands-free is off: the owner turns it on again.
+    voice.setSession(false)
+    #expect(!voice.handsFree)
     voice.cancel()
     model.show(conversation: "mac:owner", title: "Q3 review", lines: lines + [.kos("The chart matches the deck now.")])
     #expect(!model.busy)
