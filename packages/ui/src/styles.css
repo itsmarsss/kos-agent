@@ -3535,78 +3535,6 @@ li:hover .chats-more,
 .site-card h3 { margin: 0; font-size: var(--text-lg); font-family: var(--mono); }
 .site-actions { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
 
-/* Spend: tokens are counted, money is only shown for models you have priced. */
-.spend { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; }
-/* On its own page the bar is its head: no rule or room under it. */
-.usage-page .spend { border-top: 0; margin-top: 0; padding-top: 0; }
-.spend-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 0.85rem;
-}
-
-.spend-window { min-width: 9rem; }
-.spend-totals { display: flex; gap: 1.75rem; margin-bottom: 0.85rem; }
-.spend-stat { display: flex; flex-direction: column; gap: 0.1rem; }
-.spend-stat-value { font-size: var(--text-2xl); font-variant-numeric: tabular-nums; }
-.spend-stat-label { color: var(--faint); font-size: var(--text-sm); }
-.spend-trend {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 2.5rem;
-  margin-bottom: 0.85rem;
-}
-/* Slots share the width so a month of data fills the chart, but they stop
-   growing at 2rem so two days of use still read as two days rather than as
-   two enormous columns. A fixed 0.75rem left most of the panel empty. */
-.spend-bar-slot {
-  display: flex;
-  align-items: flex-end;
-  flex: 1 1 0;
-  min-width: 2px;
-  max-width: 2rem;
-  height: 100%;
-}
-.spend-bar { width: 100%; background: var(--accent-dim); border-radius: var(--r-xs); }
-.spend-bar.is-empty { background: var(--line); }
-.spend-bar-slot:hover .spend-bar { background: var(--accent); }
-.spend-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); }
-.spend-table th {
-  text-align: left;
-  color: var(--faint);
-  font-weight: 600;
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  padding: 0.35rem 0.5rem;
-  border-bottom: 1px solid var(--line);
-}
-.spend-table td { padding: 0.45rem 0.5rem; border-bottom: 1px solid var(--line); }
-.spend-table tr:last-child td { border-bottom: 0; }
-.spend-table td:not(:first-child) { font-variant-numeric: tabular-nums; }
-.spend-model { display: block; }
-.spend-provider { display: block; color: var(--faint); font-size: var(--text-sm); }
-.spend-rates { margin-top: 0.85rem; }
-.spend-rate-list { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.6rem; }
-.spend-rate {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.6rem 0;
-  border-bottom: 1px solid var(--line);
-}
-.spend-rate:last-of-type { border-bottom: 0; }
-.spend-rate-name { font-family: var(--mono); font-size: var(--text-base); }
-.spend-rate-fields { display: flex; gap: 0.75rem; }
-.spend-rate-field { display: flex; flex-direction: column; gap: 0.2rem; }
-.spend-rate-field span { color: var(--faint); font-size: var(--text-xs); }
-.spend-rate .kos-input { padding: 0.25rem 0.45rem; }
-
 /* Context meter: how full this conversation is. */
 .ctx { display: inline-flex; align-items: center; gap: 0.4rem; }
 .ctx-track {
@@ -4794,133 +4722,6 @@ a.health {
   cursor: pointer;
 }
 
-/* A total you can open up: the cell hints that there is more behind it. */
-.spend-hover {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  cursor: default;
-  outline: none;
-}
-
-.spend-hover[tabindex="0"]:hover,
-.spend-hover[tabindex="0"]:focus-visible {
-  text-decoration: underline dotted var(--faint);
-  text-underline-offset: 3px;
-}
-
-.spend-hint {
-  width: 3px;
-  height: 3px;
-  border-radius: 50%;
-  background: var(--faint);
-}
-
-.spend-pop {
-  position: fixed;
-  z-index: 120;
-  min-width: 17rem;
-  overflow-y: auto;
-  padding: 0.5rem;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  box-shadow: var(--float);
-}
-
-.spend-pop-head {
-  padding: 0 0.25rem 0.35rem;
-}
-
-.spend-pop-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.spend-pop-list li {
-  display: grid;
-  grid-template-columns: 5.5rem 1fr auto;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: var(--text-sm);
-}
-
-.spend-pop-day {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* The shape of the month, beside the numbers rather than instead of them. */
-.spend-pop-bar {
-  height: 6px;
-  min-width: 2px;
-  border-radius: var(--r-xs);
-  background: var(--accent-dim);
-}
-
-.spend-pop-num {
-  font-variant-numeric: tabular-nums;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* A hovered bar is worth pointing at, and the whole column is the target so
-   a quiet day's hairline is still reachable. */
-.spend-bar-slot {
-  cursor: default;
-  outline: none;
-}
-
-.spend-bar-slot:hover .spend-bar,
-.spend-bar-slot:focus-visible .spend-bar {
-  background: var(--accent);
-}
-
-.spend-bar-slot:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.spend-pop-facts {
-  display: grid;
-  grid-template-columns: repeat(4, auto);
-  gap: 0.15rem 0.9rem;
-  margin: 0.1rem 0 0;
-  padding: 0 0.25rem;
-}
-
-.spend-pop-facts dt {
-  color: var(--faint);
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
-.spend-pop-facts dd {
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-
-.spend-pop-list--models {
-  margin-top: 0.5rem;
-  padding-top: 0.4rem;
-  border-top: 1px solid var(--line);
-}
-
-.spend-pop-none,
-.spend-pop-note {
-  margin: 0.25rem;
-  color: var(--faint);
-  font-size: var(--text-sm);
-}
-
 /* A titled block inside a settings card: how a tab holds several subjects
    without becoming several cards. */
 .set-group + .set-group {
@@ -5030,22 +4831,6 @@ a.health {
 
 .note-done { align-self: flex-start; margin-top: 0.6rem; }
 .chats-note { display: flex; flex-direction: column; }
-
-/* Rates, in a drawer: one model per row, its numbers under its name. */
-.spend-rate-list { display: flex; flex-direction: column; gap: 0.9rem; margin-top: 0.9rem; }
-.spend-rate {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding-bottom: 0.9rem;
-  border-bottom: 1px solid var(--line);
-}
-.spend-rate:last-child { border-bottom: 0; padding-bottom: 0; }
-.spend-rate-name { display: flex; align-items: baseline; gap: 0.5rem; font-family: var(--mono); }
-.spend-rate-fields { display: flex; gap: 0.6rem; flex-wrap: wrap; }
-.spend-rate-field { display: flex; flex-direction: column; gap: 0.2rem; }
-.spend-rate-field > span { color: var(--faint); font-size: var(--text-xs); }
-.spend-rate-field .kos-input { width: 8rem; }
 
 /* Folders already in the workspace, as one-click choices under the field. */
 .agent-folder-picks { margin-top: 0.35rem; }
@@ -8450,7 +8235,6 @@ img.ov-shape { object-fit: fill; }
 .conn-confirm .set-inline { justify-content: flex-end; }
 .task-sheet { display: flex; flex-direction: column; }
 .task-sheet .setting-row { padding-inline: 0; }
-.usage-page { display: flex; flex-direction: column; gap: 1rem; }
 /* A catalogue's own head (Add a skill, Add a server) stands for the card's. */
 .settings-card-body > .set-group { margin: 0; padding: 0; border: 0; }
 /* An account's calendars in Settings: its field and Add at the rows' one height. */
@@ -8466,3 +8250,76 @@ img.ov-shape { object-fit: fill; }
 
 /* A quiet line in a page's body where a promise matters, beside what it is about: not a subtitle. */
 .page-note { margin: 0; color: var(--faint); font-size: var(--text-sm); }
+
+/* Usage: figures, a chart, two tables, in a column of 1060. */
+.usage-page .list-col { max-width: 1060px; }
+.usage-report, .usage-loading { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.usage-figures { display: grid; gap: 12px; grid-template-columns: repeat(var(--figures, 4), minmax(0, 1fr)); }
+.usage-figures > .stat { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
+.usage-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
+.usage-card > h3 { margin: 0 0 8px; font-size: var(--text-lg); font-weight: 600; }
+.usage-zone { margin: 0; color: var(--muted); font-size: var(--text-sm); }
+/* A chart chartdraw draws in the dashboard (Chart.tsx): an artifact's look at the dashboard's sizes, kept to its own box so the Pages widgets' .kos-chart is left as it is. */
+.chart-draw { position: relative; }
+.chart-draw svg.kos-chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart-draw .kos-chart text { fill: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.chart-draw .kos-chart text.legend { fill: var(--muted); font-size: var(--text-base); }
+.chart-draw .kos-chart text.value { fill: var(--text); font-weight: 500; }
+.chart-draw .kos-chart .gridline { stroke: color-mix(in srgb, var(--line) 75%, transparent); }
+.chart-draw .kos-chart .axis { stroke: var(--line-strong); }
+.chart-draw .kos-chart .hit { fill: transparent; cursor: pointer; }
+.chart-draw .kos-chart .mark { transition: opacity 120ms ease-out; }
+.usage-chart { min-height: 120px; }
+/* Light slots under 3:1 on the panel (the yellow, the pink) are edged in their own hue taken toward the text: 3:1 or more for every slot (usage.test.ts). */
+:root[data-theme="light"] .usage-chart .kos-chart :is(.mark, .key) { stroke: color-mix(in oklab, var(--slot) 70%, var(--text)); stroke-width: 1.5; }
+:root[data-theme="light"] .usage-swatch:not(.usage-swatch--none) { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--slot) 70%, var(--text)); }
+.usage-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.usage-table :is(th, td) { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+.usage-table :is(th, td):first-child { padding-left: 0; }
+.usage-table :is(th, td):last-child { padding-right: 0; }
+.usage-table thead th { color: var(--muted); font-size: var(--text-sm); font-weight: 500; white-space: nowrap; border-bottom-color: var(--line-strong); }
+.usage-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.usage-table tbody th { font-weight: 500; min-width: 0; }
+.usage-table .num { text-align: right; white-space: nowrap; }
+.usage-model { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.usage-name { overflow-wrap: anywhere; }
+.usage-meta { display: block; margin-top: 1px; color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
+.usage-model + .usage-meta { padding-left: 18px; }
+.usage-swatch { flex: none; width: 10px; height: 10px; border-radius: var(--r-xs); background: var(--slot); box-sizing: border-box; }
+.usage-swatch--none { background: none; }
+.usage-unknown { color: var(--muted); }
+.usage-share { width: 22%; }
+.usage-share > * { vertical-align: middle; }
+.usage-meter { display: inline-block; width: calc(100% - 44px); height: 6px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+.usage-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--slot, var(--accent)); }
+.usage-share-words { display: inline-block; width: 40px; text-align: right; color: var(--muted); font-size: var(--text-sm); }
+.usage-warn { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 10px 0 0; padding: 8px 10px; border-radius: var(--r-sm); background: color-mix(in oklab, var(--warn-fill) 13%, var(--panel)); font-size: var(--text-md); }
+.usage-rate-name { min-width: 0; overflow-wrap: anywhere; }
+.usage-rate-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.usage-rate-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.usage-rate-field > span { color: var(--muted); font-size: var(--text-sm); }
+.usage-rate-field .kos-input { width: 100%; box-sizing: border-box; }
+.usage-rates-note { margin: 0; }
+.usage-rate-remove, .usage-rate-failed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 0; }
+/* A column's card: the day, its total, each model on it; beside the column, over the plot, never taking the pointer. */
+.chart-card { position: absolute; top: 4px; z-index: 2; min-width: 150px; max-width: 240px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--panel); box-shadow: var(--float); font-size: var(--text-sm); pointer-events: none; }
+.chart-card-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; color: var(--muted); }
+.chart-card-head strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-card-row { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.chart-card-row > .usage-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* At the narrowest the range says its figures alone; "days" stays for a screen reader. */
+@media (max-width: 360px) {
+  .usage-range-unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+.usage-rates-status { margin: 0; padding: 8px var(--card-pad-x, 16px) 0; }
+/* Said to a screen reader as it changes; with nothing to say it takes no room, but stays in place to be heard. */
+.usage-rates-status:empty { padding: 0; }
+@media (max-width: 640px) {
+  .usage-report, .usage-loading { gap: var(--stack-gap, 8px); }
+  /* A phone runs the report flush, not in boxes: the figures two by two and each section under a hairline. */
+  .usage-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; border-top: 1px solid var(--line); }
+  .usage-figures > .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .usage-figures > .stat { padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+  .usage-card { padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+  .usage-figures + .usage-card { border-top: 0; }
+}

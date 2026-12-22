@@ -508,6 +508,17 @@ describe("DetailPane", () => {
     expect(page.querySelector(".pane-head h2")).toBeNull();
   });
 
+  it("on a phone with no mark or line of its own, draws no head under the bar, not an empty strip", () => {
+    render(
+      <DetailPane mode="page" title="Rates" mark={null} backLabel="Usage" onClose={() => undefined}>
+        <p>Fields</p>
+      </DetailPane>,
+    );
+    const page = screen.getByRole("region", { name: "Rates" });
+    expect(page.querySelector(".pane-head")).toBeNull();
+    expect(page.textContent).toContain("Fields");
+  });
+
   it("leaves the list whole when nothing is open", () => {
     const { container } = render(
       <ListLayout mode="page" bar={<header className="the-bar" />}>

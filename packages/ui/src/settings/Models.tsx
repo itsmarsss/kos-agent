@@ -6,7 +6,7 @@ import { api, type ModelSettings, type TaskModelSetting } from "../api.js";
 import { ConfirmButton } from "../kit.js";
 import { hrefFor } from "../routes.js";
 import { Select } from "../Select.js";
-import { money } from "../SpendPanel.js";
+import { money } from "../usage.js";
 import { useSettings } from "./data.js";
 import { SecretRow, TextRow } from "./rows.js";
 import { TaskSheet, type TaskKey } from "./TaskSheet.js";
@@ -59,7 +59,7 @@ export function ModelsTab(): ReactElement {
     }, () => undefined);
     // The engine's own list: the chat default picks from it, and so does a build, which always runs on it.
     void api.buildModels().then((r) => setEngineList("models" in r ? r : null), () => undefined);
-    void api.spend(30).then((r) => setMonth(r.models.reduce((sum, m) => sum + (m.cost ?? 0), 0)), () => undefined);
+    void api.spend(30).then((r) => setMonth(r.spent), () => undefined);
   }, []);
 
   const engine = useInstantSetting<"api" | "sdk">({

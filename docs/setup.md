@@ -231,8 +231,8 @@ lexical, not semantic.
 
 **The cheap route.** Background work (memory extraction, chat titles,
 classifying, and any schedule set to cheap) runs on the cheap class. Point it at a small, inexpensive model in
-Settings, Models, and keep the reasoning class for chat. Spend, under
-Housekeeping, shows what each model costs.
+Settings, Models, and keep the reasoning class for chat. Usage, under
+System, shows what each model costs.
 
 Ask the user which provider they want, then have them put the key in
 `.env` themselves (or in Settings, Models once the host is up). Check
