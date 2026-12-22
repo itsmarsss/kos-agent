@@ -6,6 +6,7 @@ import { askLabel, clean } from "./asklabel.js";
 describe("clean", () => {
   it("keeps a break between words as a space, and takes out what is unseen", () => {
     expect(clean("pay\tthe\nbill\u2028now\u2029please")).toBe("pay the bill now please");
+    expect(clean("one\vtwo\fthree\u0085four")).toBe("one two three four");
     expect(clean("exe\u202E.txt\u200B")).toBe("exe.txt");
     expect(clean("  a   b ")).toBe("a b");
     expect(clean(undefined)).toBeUndefined();

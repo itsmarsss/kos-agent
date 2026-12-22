@@ -138,7 +138,7 @@ export function askLabel(input: AskLabelInput): string {
 export function clean(text: string | undefined | null): string | undefined {
   if (text === undefined || text === null) return undefined;
   // A break between words is a space, not the two words run together; then what is unseen goes.
-  return withoutUnseen(text.replace(/[\t\n\r\u2028\u2029]/g, " ")).replace(/\s+/g, " ").trim();
+  return withoutUnseen(text.replace(/[\t\n\v\f\r\u0085\u2028\u2029]/g, " ")).replace(/\s+/g, " ").trim();
 }
 
 /** An http request's act by its method: a read, a delete, or something sent. */
