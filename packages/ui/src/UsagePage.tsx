@@ -1,9 +1,9 @@
 import { Chips, DetailPane, ListLayout, NavIcon, PageBar, PaneSection, Skeleton, toast, usePaneMode } from "@kos/kit";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 
 import { api, type ModelRate, type SpendRead } from "./api.js";
 import { SpendPanel } from "./SpendPanel.js";
-import { draftOf, draftState, measureOf, RANGES, rankModels, rateModels, ratesFrom, sameRates, type Range, type RateDraft, type RateModel } from "./usage.js";
+import { draftErrors, draftOf, draftState, measureOf, RANGES, rankModels, rateModels, ratesFrom, sameRates, withoutRate, type Range, type RateDraft, type RateModel } from "./usage.js";
 
 /** How long typing rests before a rate is saved. */
 const SAVE_MS = 600;
@@ -19,7 +19,8 @@ type Load = { state: "loading" } | { state: "ready"; read: SpendRead } | { state
 export function UsagePage(): ReactElement {
   const [days, setDays] = useState<Range>(30);
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [ratesOpen, setRatesOpen] = useState(false);
+  /** The rates pane, and the model whose fields it opened at. */
+  const [rates, setRates] = useState<{ at?: string } | null>(null);
   const mode = usePaneMode();
   /** The latest read asked for: an answer to an older one, arriving late, is not shown. */
   const asked = useRef(0);
@@ -49,22 +50,37 @@ export function UsagePage(): ReactElement {
       title="Usage"
       actions={
         <>
-          <Chips small options={RANGES.map((d) => [d, `${d} days`] as const)} selected={days} onChoose={setDays} label="Window" />
-          <button type="button" className="btn btn--sm page-bar-wide" aria-pressed={ratesOpen} disabled={!shown} onClick={() => setRatesOpen((open) => !open)}>
+          <Chips
+            small
+            options={RANGES.map(
+              (d) =>
+                [
+                  d,
+                  <>
+                    {d}
+                    <span className="usage-range-unit"> days</span>
+                  </>,
+                ] as const,
+            )}
+            selected={days}
+            onChoose={setDays}
+            label="Window"
+          />
+          <button type="button" className="btn btn--sm page-bar-wide" aria-pressed={rates !== null} disabled={!shown} onClick={() => setRates((open) => (open ? null : {}))}>
             Rates
           </button>
         </>
       }
-      menu={[{ label: "Rates", act: () => setRatesOpen(true), narrow: true, disabled: !shown }]}
+      menu={[{ label: "Rates", act: () => setRates({}), narrow: true, disabled: !shown }]}
     />
   );
 
   return (
-    <ListLayout className="usage-page" bar={bar} mode={mode} pane={ratesOpen && shown && <RatesPane models={models} kept={shown.rates} onSaved={reread} onClose={() => setRatesOpen(false)} />}>
+    <ListLayout className="usage-page" bar={bar} mode={mode} pane={rates && shown && <RatesPane models={models} kept={shown.rates} at={rates.at} onSaved={reread} onClose={() => setRates(null)} />}>
       {load.state === "loading" && (
         <div className="usage-loading" aria-busy="true" aria-label="Usage">
           <Skeleton width="60%" height={28} />
-          <div className="usage-figures">
+          <div className="usage-figures" style={{ "--figures": 4 } as CSSProperties}>
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} height={78} />
             ))}
@@ -77,115 +93,185 @@ export function UsagePage(): ReactElement {
           Usage could not be read: {load.error}
         </p>
       )}
-      {shown && <SpendPanel read={shown} phone={mode === "page"} onRates={() => setRatesOpen(true)} />}
+      {shown && <SpendPanel read={shown} phone={mode === "page"} onRates={(key) => setRates(key ? { at: key } : {})} />}
     </ListLayout>
   );
 }
 
+/** A failed save: which model's fields it was typed in, and what the host said. */
+type Failure = { key: string; message: string };
+
 /**
  * The rates, in the pane: each model's price in and out per million
- * tokens, and its window where KOS does not know it. Saved once typing
- * rests (and on closing), the page drawn again from what the host kept; a
- * save that fails says so and the typing stays, to be saved by the next.
+ * tokens, and its context window where KOS does not know it, in an order
+ * typing never changes. A pair is saved once it is whole and typing rests
+ * (and on closing), never twice; the page is drawn again from what the
+ * host kept. A save that fails says why by the model's fields, with Retry.
+ * A rate goes only by Remove, with an Undo.
  */
-function RatesPane({ models, kept, onSaved, onClose }: { models: readonly RateModel[]; kept: Readonly<Record<string, ModelRate>>; onSaved: () => void; onClose: () => void }): ReactElement {
+function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly RateModel[]; kept: Readonly<Record<string, ModelRate>>; at: string | undefined; onSaved: () => void; onClose: () => void }): ReactElement {
+  const mode = usePaneMode();
   const [drafts, setDrafts] = useState<Record<string, RateDraft>>(() => Object.fromEntries(models.map((m) => [m.key, draftOf(kept[m.key])])));
-  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const [failed, setFailed] = useState<Failure | null>(null);
   const latest = useRef({ kept, onSaved });
   latest.current = { kept, onSaved };
-  const pending = useRef<Record<string, RateDraft> | null>(null);
+  const pending = useRef<{ drafts: Record<string, RateDraft>; key: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** What was last sent: the same rates are never sent twice running. */
+  const sent = useRef<Record<string, ModelRate> | null>(null);
   const saves = useRef(0);
+  const box = useRef<HTMLDivElement>(null);
+
+  const write = useCallback((rates: Record<string, ModelRate>, key: string, done?: () => void): void => {
+    sent.current = rates;
+    const mine = ++saves.current;
+    setStatus("saving");
+    setFailed(null);
+    api.saveRates(rates).then(
+      () => {
+        if (mine === saves.current) setStatus("saved");
+        done?.();
+        latest.current.onSaved();
+      },
+      (err: unknown) => {
+        // Not sent, as far as the next try goes.
+        sent.current = null;
+        if (mine !== saves.current) return;
+        setStatus("idle");
+        setFailed({ key, message: err instanceof Error ? err.message : String(err) });
+      },
+    );
+  }, []);
 
   const flush = useCallback((): void => {
     clearTimeout(timer.current);
     const next = pending.current;
     if (!next) return;
     pending.current = null;
-    const rates = ratesFrom(latest.current.kept, next);
-    // Half typed changes nothing kept, so nothing is written.
-    if (sameRates(rates, latest.current.kept)) return;
-    const mine = ++saves.current;
-    setStatus("saving");
-    api.saveRates(rates).then(
-      () => {
-        if (mine === saves.current) setStatus("saved");
-        latest.current.onSaved();
-      },
-      (err: unknown) => {
-        if (mine !== saves.current) return;
-        setStatus("failed");
-        toast.error(err);
-      },
-    );
-  }, []);
+    const rates = ratesFrom(latest.current.kept, next.drafts);
+    // Half typed changes nothing kept, and what was just sent is not sent again.
+    if (sameRates(rates, latest.current.kept) || (sent.current && sameRates(rates, sent.current))) return;
+    write(rates, next.key);
+  }, [write]);
   // Closing the pane saves what was typed in the last moment.
   useEffect(() => flush, [flush]);
+
+  // Opened from a model's "Set a rate": its first field, in sight.
+  useEffect(() => {
+    if (!at) return;
+    const field = box.current?.querySelector<HTMLInputElement>(`[data-rate="${models.findIndex((m) => m.key === at)}"] input`);
+    field?.scrollIntoView({ block: "center" });
+    field?.focus({ preventScroll: true });
+  }, [at, models]);
 
   const change = (key: string, field: keyof RateDraft, value: string): void => {
     const next = { ...drafts, [key]: { ...(drafts[key] ?? draftOf(undefined)), [field]: value } };
     setDrafts(next);
-    pending.current = next;
+    pending.current = { drafts: next, key };
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, SAVE_MS);
   };
 
-  const said = { idle: "Saved as you type; the page is drawn again.", saving: "Saving…", saved: "Saved; the page is drawn again.", failed: "Not saved. Type again to try once more." }[status];
+  const remove = (m: RateModel): void => {
+    const before = latest.current.kept;
+    clearTimeout(timer.current);
+    pending.current = null;
+    write(withoutRate(before, m.key), m.key, () => {
+      setDrafts((d) => ({ ...d, [m.key]: draftOf(undefined) }));
+      toast.success(`Rate for ${m.name} removed`, {
+        action: {
+          label: "Undo",
+          run: () => {
+            setDrafts((d) => ({ ...d, [m.key]: draftOf(before[m.key]) }));
+            write(before, m.key);
+          },
+        },
+      });
+    });
+  };
+
+  const retry = (): void => {
+    pending.current = { drafts, key: failed?.key ?? "" };
+    flush();
+  };
+
+  const said = { idle: "In, then out, in dollars per million tokens. Saved as you type.", saving: "Saving…", saved: "Saved; the page is drawn again." }[status];
+  const page = mode === "page";
   return (
-    <DetailPane title="Rates" mark={<NavIcon name="usage" />} sub="Per million tokens, in dollars" backLabel="Usage" onClose={onClose}>
-      <PaneSection>
-        <p className="hint usage-rates-note">Where a provider prices its calls itself, that figure is used. Anything else costs what you set here; left empty, a model shows its tokens and &ldquo;price unknown&rdquo;, never a guess.</p>
-        <p className={`hint usage-rates-note usage-rates-status${status === "failed" ? " is-failed" : ""}`} aria-live="polite">
-          {said}
-        </p>
-      </PaneSection>
-      {models.length === 0 && (
+    <DetailPane title="Rates" mark={page ? null : <NavIcon name="usage" />} {...(page ? {} : { sub: "Per million tokens, in dollars" })} backLabel="Usage" onClose={onClose}>
+      <div ref={box} className="usage-rates">
         <PaneSection>
-          <p className="hint usage-rates-note">No model has run in this window yet.</p>
+          <p className="hint usage-rates-note">Where a provider prices its calls itself, that figure is used. Anything else costs what you set here; with no price, a model shows its tokens and &ldquo;price unknown&rdquo;, never a guess.</p>
+          <p className="hint usage-rates-note" aria-live="polite">
+            {said}
+          </p>
         </PaneSection>
-      )}
-      {models.map((m) => {
-        const d = drafts[m.key] ?? draftOf(undefined);
-        const partial = draftState(d) === "partial";
-        const hint = `usage-rate-hint-${m.key}`;
-        return (
-          <PaneSection key={m.key}>
-            <div className="usage-rate-name">
-              <strong>{m.name}</strong>
-              {m.provider && <span className="hint">{m.provider}</span>}
-            </div>
-            {m.priced && <p className="hint usage-rates-note">Priced by its provider per call; a rate here counts only where it says nothing.</p>}
-            <div className="usage-rate-fields">
-              {(
-                [
-                  ["input", "In", "decimal", "0.00"],
-                  ["output", "Out", "decimal", "0.00"],
-                  ["window", "Window", "numeric", "tokens"],
-                ] as const
-              ).map(([field, label, mode, placeholder]) => (
-                <label key={field} className="usage-rate-field">
-                  <span>{label}</span>
-                  <input
-                    className="kos-input kos-input--num"
-                    inputMode={mode}
-                    value={d[field]}
-                    placeholder={placeholder}
-                    aria-label={`${m.name}: ${field === "window" ? "most tokens it reads at once" : `dollars per million tokens ${field === "input" ? "in" : "out"}`}`}
-                    aria-invalid={partial || undefined}
-                    {...(partial ? { "aria-describedby": hint } : {})}
-                    onChange={(e) => change(m.key, field, e.target.value)}
-                  />
-                </label>
-              ))}
-            </div>
-            {partial && (
-              <p id={hint} className="field-error">
-                Both prices, in and out, as figures, to price it.
-              </p>
-            )}
+        {models.length === 0 && (
+          <PaneSection>
+            <p className="hint usage-rates-note">No model has run in this window yet.</p>
           </PaneSection>
-        );
-      })}
+        )}
+        {models.map((m, i) => {
+          const d = drafts[m.key] ?? draftOf(undefined);
+          const errors = draftErrors(d);
+          const removable = kept[m.key] !== undefined && draftState(d) === "none";
+          const fields = [
+            ["input", "In", "decimal", "0.00", `${m.name}: dollars per million tokens in`],
+            ["output", "Out", "decimal", "0.00", `${m.name}: dollars per million tokens out`],
+            ["window", "Window", "numeric", "optional", `${m.name}: context window, in tokens`],
+          ] as const;
+          const errorWords = [...new Set(Object.values(errors))];
+          return (
+            <PaneSection key={m.key}>
+              <div className="usage-rate-name">
+                <strong>{m.name}</strong>
+                {m.provider && <span className="hint">{m.provider}</span>}
+              </div>
+              {m.priced && <p className="hint usage-rates-note">Priced by its provider per call; a rate here counts only where it says nothing.</p>}
+              <div className="usage-rate-fields" data-rate={i}>
+                {fields.map(([field, label, inputMode, placeholder, name]) => (
+                  <label key={field} className="usage-rate-field">
+                    <span>{label}</span>
+                    <input
+                      className="kos-input kos-input--num"
+                      inputMode={inputMode}
+                      value={d[field]}
+                      placeholder={placeholder}
+                      aria-label={name}
+                      aria-invalid={errors[field] ? true : undefined}
+                      {...(errors[field] ? { "aria-describedby": `usage-rate-error-${i}` } : {})}
+                      onChange={(e) => change(m.key, field, e.target.value)}
+                    />
+                  </label>
+                ))}
+              </div>
+              <p className="hint usage-rates-note">Window: the context window, in tokens, where KOS does not know it; optional.</p>
+              {errorWords.length > 0 && (
+                <p id={`usage-rate-error-${i}`} className="field-error">
+                  {errorWords.join(" ")}
+                </p>
+              )}
+              {removable && (
+                <p className="usage-rate-remove">
+                  <span className="hint">Its prices are empty; its rate is kept until you remove it.</span>
+                  <button type="button" className="btn btn--sm" onClick={() => remove(m)}>
+                    Remove rate
+                  </button>
+                </p>
+              )}
+              {failed?.key === m.key && (
+                <p className="field-error usage-rate-failed" role="alert">
+                  <span>Not saved: {failed.message}</span>
+                  <button type="button" className="btn btn--sm" onClick={retry}>
+                    Retry
+                  </button>
+                </p>
+              )}
+            </PaneSection>
+          );
+        })}
+      </div>
     </DetailPane>
   );
 }
