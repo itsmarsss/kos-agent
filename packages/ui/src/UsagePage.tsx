@@ -16,11 +16,11 @@ type Load = { state: "loading" } | { state: "ready"; read: SpendRead } | { state
  * window is the bar's choice of days; the rates open in the pane beside it,
  * saved as they are typed, the page drawn again from what the host keeps.
  */
-export function UsagePage(): ReactElement {
+export function UsagePage({ openRates = false }: { openRates?: boolean }): ReactElement {
   const [days, setDays] = useState<Range>(30);
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  /** The rates pane, and the model whose fields it opened at. */
-  const [rates, setRates] = useState<{ at?: string } | null>(null);
+  /** The rates pane, and the model whose fields it opened at; open from the start at #/usage/rates. */
+  const [rates, setRates] = useState<{ at?: string } | null>(openRates ? {} : null);
   const mode = usePaneMode();
   /** The latest read asked for: an answer to an older one, arriving late, is not shown. */
   const asked = useRef(0);

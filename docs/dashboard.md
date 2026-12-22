@@ -584,7 +584,11 @@ else the owner's rate for its model, else the call is unpriced, counted
 apart and named in a warning line with Set a rate, never counted as free.
 The rates are in the pane beside it: a price in and out per million tokens
 (0 to 1,000) and a context window, saved as typed, refused whole by the
-host when out of bounds, a rate taken off only by Remove.
+host when out of bounds (a rate kept from before the bounds is shown as
+wrong with Remove, and never stops a save for another model), a rate
+taken off only by Remove. Home's Spend card is the last seven calendar
+days on the owner's clock, today included, reckoned the same way, with
+the same UTC note; its Set rates opens the Rates pane (`#/usage/rates`).
 
 On a phone the tabs are a page with a line of state each, and a tab opens
 with a way back.

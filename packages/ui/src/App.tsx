@@ -1423,7 +1423,7 @@ export function App(): React.ReactElement {
   }
 
   if (route.name === "usage") {
-    return shell(<UsagePage />);
+    return shell(<UsagePage openRates={route.section === "rates"} />);
   }
 
   if (route.name === "secrets") {

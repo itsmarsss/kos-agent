@@ -23,7 +23,7 @@ export type Route =
   /** A tab of Settings, and the tab inside it (Connections' Channels). */
   | { name: "settings"; section?: string; sub?: string }
   /** What KOS has spent: tokens by model and by day, and the rates they cost. */
-  | { name: "usage" }
+  | { name: "usage"; section?: "rates" }
   /** The vault: what KOS may fill in without seeing it. */
   | { name: "secrets" }
   /**
@@ -87,6 +87,7 @@ export function parseRoute(hash: string): Route {
   if (path === "/settings") return { name: "settings" };
   if (path === "/secrets") return { name: "secrets" };
   if (path === "/usage" || path === "/spend") return { name: "usage" };
+  if (path === "/usage/rates") return { name: "usage", section: "rates" };
   // A tab of the seventeen there were lands where its settings went; a name no tab ever had is said not found.
   const settings = path.match(/^\/settings\/([a-z]+)(?:\/([a-z]+))?$/);
   if (settings?.[1]) {
@@ -172,6 +173,8 @@ export function hrefFor(route: Route): string {
       return route.run !== undefined ? `#/history?run=${route.run}` : "#/history";
     case "settings":
       return route.section ? `#/settings/${route.section}${route.sub ? `/${route.sub}` : ""}` : "#/settings";
+    case "usage":
+      return route.section ? "#/usage/rates" : "#/usage";
     case "missing":
       return `#${route.path}`;
     default:

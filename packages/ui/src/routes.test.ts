@@ -45,6 +45,10 @@ describe("parseRoute", () => {
     expect(parseRoute("#/settings/modules")).toEqual({ name: "settings", section: "extensions", sub: "modules" });
     expect(hrefFor({ name: "settings", section: "extensions", sub: "modules" })).toBe("#/settings/extensions/modules");
     expect(parseRoute("#/usage")).toEqual({ name: "usage" });
+    // The Rates pane open, as Home's Set rates goes to it.
+    expect(parseRoute("#/usage/rates")).toEqual({ name: "usage", section: "rates" });
+    expect(hrefFor({ name: "usage", section: "rates" })).toBe("#/usage/rates");
+    expect(hrefFor({ name: "usage" })).toBe("#/usage");
     expect(parseRoute("#/schedule")).toEqual({ name: "crons" });
     // A job by name, as an @schedule: chip links to it; built back the same way.
     expect(parseRoute("#/schedule/Email%20Amy%20Reminder")).toEqual({ name: "crons", job: "Email Amy Reminder" });

@@ -24,7 +24,7 @@ import { scheduleWords } from "./schedule.js";
  * makes a dashboard trustworthy.
  */
 
-type Go = (to: "inbox" | "blobs" | "builds" | "history" | "projects" | "crons" | "chats" | "settings" | "memory", section?: string) => void;
+type Go = (to: "inbox" | "blobs" | "builds" | "history" | "projects" | "crons" | "chats" | "settings" | "memory" | "usage", section?: string) => void;
 
 /** A blob's state in a word or two, for the side of its row. */
 export function agentSide(a: AgentInfo): string {
@@ -534,7 +534,7 @@ export function Panel({
       const unpriced = models.reduce((n, m) => n + m.unpricedCalls, 0);
       return (
         <div className="panel">
-          <Head title={title ?? "Spend, last 7 days"} onMore={() => onGo("settings", "spend")} />
+          <Head title={title ?? "Spend, last 7 days"} onMore={() => onGo("usage")} />
           {models.length === 0 ? (
             <EmptyState variant="inline">Nothing spent this week.</EmptyState>
           ) : (
@@ -557,15 +557,16 @@ export function Panel({
                   <span className="panel-stat-label">tokens out</span>
                 </div>
               </div>
-              {/* Under the figures, not a figure among them; the same secondary Set rates as Settings, Spend. */}
+              {/* Under the figures, not a figure among them; Set rates opens Usage's Rates pane. */}
               {!priced && (
                 <p className="panel-note hint panel-rates">
                   No rates yet, so no cost.
-                  <button type="button" className="btn btn--sm" onClick={() => onGo("settings", "spend")}>
+                  <button type="button" className="btn btn--sm" onClick={() => onGo("usage", "rates")}>
                     Set rates
                   </button>
                 </p>
               )}
+              {data.spend.zoneUnknown && <p className="panel-note hint">Days in UTC: set your time zone in Settings.</p>}
               {/* One bar per day of everything sent and received. Input is
                   a hundred times output, so stacking the two drew one. */}
               <Bars
