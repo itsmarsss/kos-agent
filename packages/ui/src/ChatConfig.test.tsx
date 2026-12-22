@@ -23,7 +23,7 @@ let engine: "sdk" | "api";
 let modelsFail: boolean;
 let hold: Promise<void> | null;
 
-const settings = (over: Partial<ChatSettings> = {}): ChatSettings => ({ version: 5, title: CHAT.title, brief: CHAT.brief, toolAllow: CHAT.toolAllow, modelPick: null, mode: { mode: "ask" }, renamable: true, ...over });
+const settings = (over: Partial<ChatSettings> = {}): ChatSettings => ({ version: 5, title: CHAT.title, brief: CHAT.brief, toolAllow: CHAT.toolAllow, modelPick: null, mode: { mode: "ask" }, renamable: true, setByBlob: null, ...over });
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 beforeEach(() => {
@@ -235,6 +235,40 @@ describe("a chat's Configure sheet", () => {
     fireEvent.click(save());
     await screen.findByText("shut");
     expect(sent).toEqual([{ id: "orchestrator:owner", expected: 4, change: { brief: "You are KOS. Be brief." } }]);
+  });
+
+  it("shows a blob thread's brief and tools as its blob's: held, no Reset, the way to the blob, and the rest still saved", async () => {
+    const onEditBlob = vi.fn();
+    render(
+      <ChatConfig open conversation={{ ...CHAT, id: "agent:price-watch", title: "Price watch", kind: "agent", role: "price-watch", brief: "You watch one listing.", toolAllow: ["http"], renamable: false, setByBlob: "price-watch" }} onEditBlob={onEditBlob} onSaved={() => undefined} onClose={() => undefined} />,
+    );
+    await ready();
+    expect(section("Brief").textContent).toContain("Set by its blob");
+    expect(section("Tools").textContent).toContain("Set by its blob");
+    expect(brief().readOnly).toBe(true);
+    expect((within(sheet()).getByRole("switch", { name: "The web" }) as HTMLButtonElement).closest("fieldset:disabled")).not.toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: "Reset the brief" })).toBeNull();
+    expect(within(sheet()).queryByRole("button", { name: "Reset the tools" })).toBeNull();
+    // Neither is this chat's setting: not counted as set here, nothing for Reset all to put back.
+    expect(section("Defaults").textContent).toContain("All defaults");
+    expect((within(sheet()).getByRole("button", { name: "Reset all" }) as HTMLButtonElement).disabled).toBe(true);
+    // Its mode is its own, and a save sends that alone.
+    fireEvent.click(within(section("Mode")).getByRole("button", { name: "Auto" }));
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Reset all" }));
+    expect(save().disabled).toBe(true);
+    fireEvent.click(within(section("Mode")).getByRole("button", { name: "Auto" }));
+    fireEvent.click(save());
+    await waitFor(() => expect(sent).toEqual([{ id: "agent:price-watch", expected: 4, change: { mode: { mode: "auto" } } }]));
+  });
+
+  it("opens the blob's editor from a blob thread's sheet, by both of its links", async () => {
+    const onEditBlob = vi.fn();
+    render(<ChatConfig open conversation={{ ...CHAT, setByBlob: "price-watch" }} onEditBlob={onEditBlob} onSaved={() => undefined} onClose={() => undefined} />);
+    await ready();
+    const links = within(sheet()).getAllByRole("button", { name: "Edit Price watch" });
+    expect(links).toHaveLength(2);
+    fireEvent.click(links[0]!);
+    expect(onEditBlob).toHaveBeenCalledWith("price-watch");
   });
 
   it("says a refused change wrote nothing and which part it was about, keeps the draft, and still reads Allow for the retry", async () => {

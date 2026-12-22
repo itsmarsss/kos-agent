@@ -1132,6 +1132,8 @@ export interface Conversation {
   settingsVersion?: number;
   /** Whether the host lets it be renamed; false for KOS's, a project's, a blob's or a schedule's own thread. */
   renamable?: boolean;
+  /** The blob whose file sets its brief and tools, while it runs as one: neither is this chat's to change. */
+  setByBlob?: string;
 }
 
 /** A change to a chat's settings the host did not make, none of it: why, about which part, and on a stale one the settings as they are. */

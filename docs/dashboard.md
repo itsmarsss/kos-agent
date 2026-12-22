@@ -116,7 +116,9 @@ In a chat:
   and offering Reset while that is not the default: Name (read-only,
   "Fixed", where the host will not rename the thread: KOS's, a project's,
   a blob's or a schedule's own; the page bar offers no Rename there
-  either); Model (on an engine with models of its own, this chat's model
+  either); Brief and Tools are held the same way in a blob's thread,
+  whose blob's file sets both on every turn ("Set by its blob", with Edit
+  <blob> opening where they are set); Model (on an engine with models of its own, this chat's model
   and how hard it thinks, over the default; on the API loop the one model
   every chat runs on, shown, with the way to Settings, Models, and a pick
   the chat still carries from an engine shown with Clear); Mode (Ask or

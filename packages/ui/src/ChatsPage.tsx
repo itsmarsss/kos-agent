@@ -2137,7 +2137,7 @@ export function ChatsPage({
       >
         {/* Once, outside the rail, which a phone draws twice: two forms under one id, Create sent the hidden one. */}
         {configuring && editing && (
-          <ChatConfig key={configuring.id} open={editing.open} conversation={configuring} current={configuring.id === activeId} onSaved={onChanged} onClose={() => setEditing((e) => (e ? { ...e, open: false } : e))} />
+          <ChatConfig key={configuring.id} open={editing.open} conversation={configuring} current={configuring.id === activeId} onEditBlob={agent && blobBar && agent.name === configuring.setByBlob ? blobBar.edit : undefined} onSaved={onChanged} onClose={() => setEditing((e) => (e ? { ...e, open: false } : e))} />
         )}
         {onCreateProject && <NewProjectDialog open={makingProject} onClose={() => setMakingProject(false)} onCreate={onCreateProject} taken={projects.map((p) => p.name)} />}
         {narrow &&
