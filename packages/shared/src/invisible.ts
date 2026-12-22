@@ -12,3 +12,8 @@ const FORMAT = /\p{Cf}/gu;
 export function showInvisible(text: string): string {
   return text.replace(FORMAT, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
 }
+
+/** Control and format characters (direction marks, zero-width marks, line controls) taken out: a name from outside, drawn as a label. */
+export function withoutUnseen(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}]/gu, "");
+}

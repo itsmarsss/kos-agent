@@ -109,7 +109,7 @@ export {
   type VaultStatus,
 } from "./secrets.js";
 
-export { BIDI, showInvisible } from "./invisible.js";
+export { BIDI, showInvisible, withoutUnseen } from "./invisible.js";
 
 export { keyCap, keyCaps, keyPlatformOf, type KeyPlatform } from "./keys.js";
 
