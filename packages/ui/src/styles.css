@@ -5373,9 +5373,9 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .ops-page--list .page-bar { margin-top: calc(-1 * var(--page-top)); margin-bottom: calc(0.75rem - var(--stack, 0px)); }
 /* A full page's bar sits at the window's top as a list page's does, at the same 48 (52) px. */
 .ops-page--full:has(.page-bar) { padding-top: 0; }
-/* The dashboard's search fields in the kit's look: the engine's own × and its decoration go (a SearchField brings its own ×; a form's search clears as any field does). An artifact's page keeps its own. */
-.app input[type="search"]::-webkit-search-cancel-button,
-.app input[type="search"]::-webkit-search-decoration { display: none; -webkit-appearance: none; }
+/* The dashboard's search fields in the kit's look, its portals' too (recall's filter): the engine's own × and its decoration go (a SearchField brings its own ×; a form's search clears as any field does). This sheet is the dashboard's alone; an artifact's frame never loads it, and keeps its own. */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration { display: none; -webkit-appearance: none; }
 
 /* The page bar's height, for what sits under it (a list's BulkBar, the toasts on a phone): 48 at a desk and on a phone, 52 between. */
 :root { --page-bar-h: 48px; }
