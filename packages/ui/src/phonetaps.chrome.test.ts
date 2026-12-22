@@ -46,6 +46,7 @@ const ROUTES: Array<[string, string, string?]> = [
   ["a claim's page", "/memory", `document.querySelector(".mem-rows .list-row [data-row-main]")?.click()`],
   ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
   ["the mode menu", "/chats/primary%3Aowner", `document.querySelector(".mode-chip-main")?.click()`],
+  ["the Overview's rows", "/home", `[...document.querySelectorAll(".panel-row")].at(-1)?.scrollIntoView({ block: "center" })`],
   ["a schedule's drawer", "/schedule/kos.backup"],
   ["a new blob's drawer", "/blobs/new"],
   ["the rates, as a page", "/usage", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Rates"))?.click(); })()`],
@@ -143,7 +144,7 @@ const MEASURE = `(() => {
       l = Math.min(l, x); rr = Math.max(rr, x + w); t = Math.min(t, y); b = Math.max(b, y + hh);
     }
     const c = clipOf(e);
-    const box = { e, n: name(e), l: Math.max(l, c.l), t: Math.max(t, c.t), r: Math.min(rr, c.r), b: Math.min(b, c.b) };
+    const box = { e, n: name(e), c, l: Math.max(l, c.l), t: Math.max(t, c.t), r: Math.min(rr, c.r), b: Math.min(b, c.b) };
     if (box.r - box.l >= 1 && box.b - box.t >= 1) boxes.push(box);
   }
   const field = (x) => ["INPUT", "TEXTAREA", "SELECT"].includes(x.e.tagName);
@@ -170,13 +171,31 @@ const MEASURE = `(() => {
     }
     over.push(A.n + " x " + B.n);
   }
+  // A box that reaches over a neighbour's drawn self takes the presses there: a press on what is seen goes to what is seen. A control drawn over a larger one (a card's menu) is meant to.
+  const steal = [];
+  for (const A of boxes) for (const B of boxes) {
+    if (A === B || A.e.contains(B.e) || B.e.contains(A.e) || prose(A) || prose(B)) continue;
+    // What of B is seen: its own box inside whatever clips it (a field scrolled under a sheet's foot is not seen there).
+    const a = A.e.getBoundingClientRect(), d = B.e.getBoundingClientRect();
+    const r = { left: Math.max(d.left, B.c.l), top: Math.max(d.top, B.c.t), right: Math.min(d.right, B.c.r), bottom: Math.min(d.bottom, B.c.b) };
+    if (d.left <= a.left && d.right >= a.right && d.top <= a.top && d.bottom >= a.bottom) continue;
+    const l = Math.max(A.l, r.left), t = Math.max(A.t, r.top), rr = Math.min(A.r, r.right), b = Math.min(A.b, r.bottom);
+    if (!(rr - l > SLACK && b - t > SLACK)) continue;
+    // Where A's box, past its drawn self, takes a press: B there, directly under A's box and nothing between, is B seen and pressed in vain.
+    const x = (l + rr) / 2, y = (t + b) / 2;
+    if (x >= a.left && x <= a.right && y >= a.top && y <= a.bottom) continue;
+    const stack = document.elementsFromPoint(x, y);
+    if (!stack[0] || !A.e.contains(stack[0])) continue;
+    const under = stack.find((el) => !A.e.contains(el));
+    if (under && B.e.contains(under)) steal.push(A.n + " over " + B.n);
+  }
   // A phone's lists and sections run flush (kit.css): a group of rows, a settings card, a tab's facts, a card in the page's flow, an empty list draw no box.
   const flush = [...document.querySelectorAll(".ops-page :is(.list-rows:not(.list-rows--bare), .settings-card, .status-strip, .card, .empty, .panel, .cal-agenda-list)")].filter((e) => {
     if (e.closest(".drawer, .modal, .list-pane, .kos-pop")) return false;
     const cs = getComputedStyle(e);
     return e.getBoundingClientRect().width > 0 && (parseFloat(cs.borderLeftWidth) > 0 || parseFloat(cs.borderTopLeftRadius) > 0 || cs.backgroundColor !== "rgba(0, 0, 0, 0)");
   }).map((e) => e.className.toString().split(" ")[0]);
-  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose, boxed, flush };
+  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose, boxed, flush, steal };
 })()`;
 
 interface Taps {
@@ -190,6 +209,8 @@ interface Taps {
   boxed: string[];
   /** Lists and sections on the page still drawn as a box. */
   flush: string[];
+  /** Boxes that reach over a neighbour's drawn self and take its presses. */
+  steal: string[];
 }
 
 describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chrome", () => {
@@ -295,6 +316,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(m!.loose).toEqual([]);
       expect(m!.boxed).toEqual([]);
       expect(m!.flush).toEqual([]);
+      expect(m!.steal).toEqual([]);
     }, 60_000);
   }
 });

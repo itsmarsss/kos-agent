@@ -325,6 +325,12 @@
   .map .map-node {
     pointer-events: none;
   }
+  /* A panel's rows (the Overview's chats, blobs, schedules) a finger's height each: drawn 32, their boxes lay over the next row's top, and its top opened the row above. */
+  .panel-row {
+    box-sizing: border-box;
+    min-height: var(--tap);
+    align-items: center;
+  }
   /* A panel's head a finger's height, so its All's box stays in it, off the first row under it. */
   .panel-head {
     min-height: var(--tap);
