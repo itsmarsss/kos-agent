@@ -779,7 +779,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
           voice: {
             halted: () => booted().killSwitch.halted,
             ready: () => booted().canTranscribe(),
-            hear: (audio: SpeechAudio, signal: AbortSignal) => booted().transcribe(audio, signal),
+            hear: (audio: SpeechAudio, signal: AbortSignal, chat?: string) => booted().transcribe(audio, signal, chat),
           },
         },
         booted,

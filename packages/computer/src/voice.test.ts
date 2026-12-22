@@ -35,6 +35,21 @@ describe("a device's recording", () => {
     expect(await failing.heard("d1", { audio, type: "audio/webm" })).toBeUndefined();
   });
 
+  it("is heard for the chat the device shows", async () => {
+    const chats: (string | undefined)[] = [];
+    const desk = new VoiceDesk({
+      halted: () => false,
+      ready: () => true,
+      hear: async (_audio, _signal, chat) => {
+        chats.push(chat);
+        return "hello";
+      },
+    });
+    await desk.heard("d1", { call: 1, audio, type: "audio/webm" }, "chrome:owner");
+    await desk.heard("d1", { call: 2, audio, type: "audio/webm" });
+    expect(chats).toEqual(["chrome:owner", undefined]);
+  });
+
   it("is refused while no route is ready", async () => {
     expect(await new VoiceDesk(undefined).heard("d1", { call: 1, audio, type: "audio/webm" })).toEqual({ call: 1, error: "KOS has no speech to text set up." });
     expect(new VoiceDesk({ halted: () => false, ready: () => false, hear: async () => "x" }).ready()).toBe(false);

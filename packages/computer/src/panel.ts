@@ -660,7 +660,7 @@ export class DevicePanel implements ChannelAdapter {
       case "voice.transcribe":
         // Never the words, nor the audio: only that a recording came, and how it went.
         void this.voice
-          .heard(device, data)
+          .heard(device, data, this.deps.current()?.id)
           .then((answer) => {
             if (!answer) return;
             this.said(device, `voice.transcribe: ${typeof answer["text"] === "string" ? `${answer["text"].length} chars heard` : `refused, ${String(answer["error"])}`}`);

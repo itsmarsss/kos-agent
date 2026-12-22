@@ -6444,12 +6444,16 @@ export class Kernel {
     return route !== undefined && this.inference.canTranscribe?.(route) === true;
   }
 
-  /** The owner's speech as words, on their transcribe route. The audio is kept nowhere. */
-  async transcribe(audio: SpeechAudio, signal?: AbortSignal): Promise<string> {
+  /**
+   * The owner's speech as words, on their transcribe route. The audio is kept nowhere. `conversationId` is the
+   * chat the recording was made for: what it used is counted there, not under whatever turn runs meanwhile.
+   */
+  async transcribe(audio: SpeechAudio, signal?: AbortSignal, conversationId?: string): Promise<string> {
     const route = this.transcribeRoute();
-    if (!route || !this.inference.transcribe) throw new Error("No speech to text is set up. Set one in Settings, Models.");
+    const hear = this.inference.transcribe?.bind(this.inference);
+    if (!route || !hear) throw new Error("No speech to text is set up. Set one in Settings, Models.");
     try {
-      return await this.inference.transcribe(route, audio, signal);
+      return await (conversationId ? caller.run(conversationId, () => hear(route, audio, signal)) : hear(route, audio, signal));
     } catch (err) {
       // A provider's failure may quote the key it was asked with: said without it, for the log.
       throw new Error(this.secrets.scrub(err instanceof Error ? err.message : String(err)));

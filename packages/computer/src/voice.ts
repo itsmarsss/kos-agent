@@ -22,7 +22,8 @@ export interface PanelVoice {
   /** The kill switch is on: nothing is heard, and no provider is asked. */
   halted(): boolean;
   ready(): boolean;
-  hear(audio: SpeechAudio, signal: AbortSignal): Promise<string>;
+  /** `chat` is the chat the device shows, which the recording is for: what the transcription used is counted there. */
+  hear(audio: SpeechAudio, signal: AbortSignal, chat?: string): Promise<string>;
 }
 
 /** How long a provider has to answer, under the 30 s a panel waits to hear back: a device is not left busy behind a call that hangs. */
@@ -74,8 +75,8 @@ export class VoiceDesk {
     }
   }
 
-  /** The answer to one `voice.transcribe`; nothing for one that names no call to answer. */
-  async heard(device: string, data: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
+  /** The answer to one `voice.transcribe`, for the chat the device shows; nothing for one that names no call to answer. */
+  async heard(device: string, data: Record<string, unknown>, chat?: string): Promise<Record<string, unknown> | undefined> {
     const call = data["call"];
     if (typeof call !== "number" || !Number.isInteger(call)) return undefined;
     const voice = this.voice;
@@ -89,7 +90,7 @@ export class VoiceDesk {
     const halt = new AbortController();
     const watch = setInterval(() => this.halted() && halt.abort(), HALT_CHECK_MS);
     try {
-      const text = await voice.hear(audio, AbortSignal.any([halt.signal, AbortSignal.timeout(PROVIDER_MS)]));
+      const text = await voice.hear(audio, AbortSignal.any([halt.signal, AbortSignal.timeout(PROVIDER_MS)]), chat);
       return this.halted() ? { call, error: REFUSED.halted } : { call, text };
     } catch (err) {
       if (this.halted()) return { call, error: REFUSED.halted };

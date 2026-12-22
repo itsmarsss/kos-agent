@@ -387,6 +387,21 @@ describe("connectChannel", () => {
     expect(kernel.approvals.get(action.id)?.status).toBe("pending");
   });
 
+  it("counts a transcription under the chat the recording was for", async () => {
+    const under: (string | undefined)[] = [];
+    await boot({
+      ...stub([]),
+      canTranscribe: () => true,
+      transcribe: async () => {
+        under.push(kernel.callerConversationId);
+        return "hello";
+      },
+    });
+    kernel.setTranscribeRoute("openai:whisper-1");
+    expect(await kernel.transcribe({ bytes: new Uint8Array([1]), type: "audio/webm" }, undefined, "chrome:owner")).toBe("hello");
+    expect(under).toEqual(["chrome:owner"]);
+  });
+
   it("reads no command in words a device heard, and keeps the mark on the message", async () => {
     await boot(stub([]));
     const owner = kernel.profile.ownerId;
