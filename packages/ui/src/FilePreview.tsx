@@ -378,7 +378,8 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
   useBackCloses(open, onClose);
   // On a phone it is a sheet from the foot, which a finger pulls down to shut.
   const foot = useSheetMode();
-  useSheetDrag(sheet, open && foot, onClose);
+  const dim = useRef<HTMLDivElement>(null);
+  useSheetDrag(sheet, open && foot, onClose, dim);
 
   const local = path ? locals?.[path] : undefined;
   const isLocal = local !== undefined;
@@ -435,7 +436,7 @@ export function FilePreview({ path, siblings = [], onStep, onClose, actions, pau
     <AnimatePresence>
       {path && (
         <>
-          <m.div className="preview-backdrop" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} />
+          <m.div ref={dim} className="preview-backdrop" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} />
           <div className="preview-wrap">
             <m.div
               ref={sheet}

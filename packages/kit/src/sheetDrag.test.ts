@@ -5,9 +5,12 @@ import { dragToShut, shutsOnRelease } from "./sheetDrag.js";
 
 describe("shutsOnRelease", () => {
   it("shuts a sheet pulled far enough, however slowly", () => {
-    expect(shutsOnRelease(130, 0, 600)).toBe(true);
-    // A short sheet needs a third of itself.
-    expect(shutsOnRelease(70, 0, 200)).toBe(true);
+    expect(shutsOnRelease(230, 0, 600)).toBe(true);
+    // A short sheet a floor's worth, a tall one a third of itself.
+    expect(shutsOnRelease(85, 0, 200)).toBe(true);
+    expect(shutsOnRelease(70, 0, 200)).toBe(false);
+    expect(shutsOnRelease(190, 0, 600)).toBe(false);
+    expect(shutsOnRelease(210, 0, 600)).toBe(true);
   });
   it("shuts on a flick from a short way down", () => {
     expect(shutsOnRelease(30, 0.8, 600)).toBe(true);
@@ -53,9 +56,9 @@ describe("dragToShut", () => {
     body.dispatchEvent(touch("touchstart", 100, 0));
     body.dispatchEvent(touch("touchmove", 120, 100));
     expect(sheet.style.translate).toBe("0 20px");
-    body.dispatchEvent(touch("touchmove", 260, 800));
-    expect(sheet.style.translate).toBe("0 160px");
-    body.dispatchEvent(touch("touchend", 260, 820));
+    body.dispatchEvent(touch("touchmove", 320, 800));
+    expect(sheet.style.translate).toBe("0 220px");
+    body.dispatchEvent(touch("touchend", 320, 820));
     expect(shut).toHaveBeenCalledOnce();
     stop();
   });
@@ -127,6 +130,21 @@ describe("dragToShut", () => {
     expect(sheet.style.translate).toBe("0 200px");
     await new Promise((r) => setTimeout(r, 400));
     expect(sheet.style.translate).toBe("");
+  });
+
+  it("never shuts on a pull once something was typed in it, and lightens what dims the page as it goes", () => {
+    const { sheet, body, field } = sheetWith();
+    const dim = document.createElement("div");
+    const shut = vi.fn();
+    dragToShut(sheet, shut, () => dim);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    body.dispatchEvent(touch("touchstart", 100, 0));
+    body.dispatchEvent(touch("touchmove", 400, 100));
+    expect(dim.style.filter).toBe("opacity(0.5)");
+    body.dispatchEvent(touch("touchend", 400, 120));
+    expect(shut).not.toHaveBeenCalled();
+    expect(sheet.style.translate).toBe("");
+    expect(dim.style.filter).toBe("");
   });
 
   it("never pulls from a field", () => {

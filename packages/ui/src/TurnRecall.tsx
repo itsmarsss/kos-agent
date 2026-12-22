@@ -280,7 +280,8 @@ function RecallPanel({
   useFocusTrap(pop, sheet);
   // As every phone's sheet: Back shuts it, and a finger pulls it down to.
   useBackCloses(sheet, onClose);
-  useSheetDrag(pop, sheet, onClose);
+  const dim = useRef<HTMLDivElement>(null);
+  useSheetDrag(pop, sheet, onClose, dim);
   const style = usePlacement(anchor);
   const fade = useEdgeFade<HTMLDivElement>(undefined, "y");
   const scroller = useOverlayScroll(fade);
@@ -330,7 +331,7 @@ function RecallPanel({
 
   return (
     <>
-      <div className="recall-scrim" aria-hidden="true" onClick={onClose} />
+      <div ref={dim} className="recall-scrim" aria-hidden="true" onClick={onClose} />
       <div className={`kos-pop recall-pop${sheet ? " kos-sheet kos-sheet--rise" : ""}`} ref={pop} style={style} role="dialog" aria-modal={sheet || undefined} aria-labelledby={titleId} tabIndex={-1} onKeyDown={rove} onBlur={blurred}>
         <header className="recall-head">
           <div className="recall-head-top">

@@ -355,8 +355,10 @@ fingertip does not scale with the density setting.
   rounded at its top, a grabber over its head, its foot clear of the home
   indicator. It rises from the window's edge, and a finger pulling it down
   from anywhere on it (while what is under the finger is scrolled to its
-  top, never from a field) moves it with the finger; let go a third of its
-  height or 120 px down, or with a flick, it shuts, else it settles back.
+  top, never from a field) moves it with the finger, the dim over the page
+  lightening as it goes; let go a third of its height down (80 px at the
+  least), or with a flick, it shuts, else it settles back. Once something
+  is typed in it, a pull never shuts it: only its × does.
   The menu drawer comes out from the left edge with the finger
   (`watchEdgeSwipe`), and goes back to it the same way. Back shuts each of them and
   leaves the page where it was (`useBackCloses`): a drawer opened by its

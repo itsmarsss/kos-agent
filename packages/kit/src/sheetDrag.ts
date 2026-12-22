@@ -13,8 +13,8 @@ const SHEET_QUERY = "(max-width: 640px)";
 
 /** How far, in px, a finger travels before the move is read as a pull or as a scroll. */
 const SLOP = 6;
-/** The pull, in px, that shuts a sheet however slowly it was made; less on a short sheet. */
-const PULL = 120;
+/** The least pull, in px, that shuts a sheet however slowly it was made: a third of a tall sheet, never less than this on a short one. */
+const FLOOR = 80;
 /** A flick, in px per ms: down this fast shuts it from any distance past the slop. */
 const FLICK = 0.5;
 /** How long a sheet let go of short of shutting takes to settle back: the one ease. */
@@ -23,7 +23,7 @@ const SETTLE = "translate 180ms cubic-bezier(0.32, 0.72, 0, 1)";
 /** Whether letting go of a sheet `height` tall, pulled `pulled` px down at `speed` px/ms, shuts it. */
 export function shutsOnRelease(pulled: number, speed: number, height: number): boolean {
   if (pulled <= SLOP) return false;
-  return pulled >= Math.min(PULL, height / 3) || speed >= FLICK;
+  return pulled >= Math.max(FLOOR, height / 3) || speed >= FLICK;
 }
 
 const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
@@ -48,15 +48,18 @@ const REFUSED_MS = 300;
  * by its `translate` (free of the transform a sheet's own animation writes);
  * `onShut` runs as it is let go far or fast enough, and the sheet's owner
  * stops the pull as it shuts (the returned stop); one still pulling a
- * moment on was not shut, and is put back.
+ * moment on was not shut, and is put back. Once something has been typed
+ * in it, a pull never shuts it: what was typed goes only by its ×. What
+ * dims the page under it (`dim`) lightens as it goes down.
  */
-export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window = window): () => void {
+export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => HTMLElement | null, win: Window = window): () => void {
   let from: { x: number; y: number; scrollers: HTMLElement[] } | null = null;
   let pulling = false;
   let last = { y: 0, t: 0 };
   let speed = 0;
   let pulled = 0;
   let stopped = false;
+  let typed = false;
   const still = (): boolean => typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const down = (e: TouchEvent): void => {
@@ -89,13 +92,16 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window =
     last = { y: t.clientY, t: e.timeStamp };
     pulled = Math.max(0, dy);
     sheet.style.translate = `0 ${pulled}px`;
+    // A filter, not its opacity: the dim's own fade in and out stays its animation's.
+    const shade = dim?.();
+    if (shade) shade.style.filter = `opacity(${Math.max(0, 1 - pulled / Math.max(1, sheet.offsetHeight))})`;
   };
   const up = (): void => {
     const was = pulling;
     from = null;
     pulling = false;
     if (!was) return;
-    if (shutsOnRelease(pulled, speed, sheet.offsetHeight)) {
+    if (!typed && shutsOnRelease(pulled, speed, sheet.offsetHeight)) {
       onShut();
       // A sheet whose close was refused (still held here a moment on) goes back; one on its way out is left to go from where the finger let it.
       win.setTimeout(() => {
@@ -108,7 +114,12 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window =
   const settle = (now: boolean): void => {
     sheet.style.transition = now ? "none" : SETTLE;
     sheet.style.translate = "";
+    const shade = dim?.();
+    if (shade) shade.style.filter = "";
     if (now) sheet.style.transition = "";
+  };
+  const wrote = (): void => {
+    typed = true;
   };
   const settled = (e: TransitionEvent): void => {
     if (e.target === sheet && e.propertyName === "translate") sheet.style.transition = "";
@@ -120,6 +131,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window =
   sheet.addEventListener("touchend", up);
   sheet.addEventListener("touchcancel", up);
   sheet.addEventListener("transitionend", settled);
+  sheet.addEventListener("input", wrote);
   return () => {
     stopped = true;
     sheet.removeEventListener("touchstart", down);
@@ -127,17 +139,18 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window =
     sheet.removeEventListener("touchend", up);
     sheet.removeEventListener("touchcancel", up);
     sheet.removeEventListener("transitionend", settled);
+    sheet.removeEventListener("input", wrote);
   };
 }
 
-/** A finger pulls the sheet in `ref` down to shut it, while `active`. */
-export function useSheetDrag(ref: RefObject<HTMLElement | null>, active: boolean, onShut: () => void): void {
+/** A finger pulls the sheet in `ref` down to shut it, while `active`; what dims the page under it (`dim`) lightens with it. */
+export function useSheetDrag(ref: RefObject<HTMLElement | null>, active: boolean, onShut: () => void, dim?: RefObject<HTMLElement | null>): void {
   const latest = useRef(onShut);
   latest.current = onShut;
   useEffect(() => {
     const el = ref.current;
     if (!active || !el) return undefined;
-    return dragToShut(el, () => latest.current());
+    return dragToShut(el, () => latest.current(), dim ? () => dim.current : undefined);
   }, [active, ref]);
 }
 

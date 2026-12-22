@@ -54,15 +54,17 @@ export function Drawer({
 }): ReactElement {
   const box = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const dim = useRef<HTMLDivElement>(null);
   const sheet = useSheetMode();
   useFocusTrap(box, open, { start: body, onEscape: onClose, fieldsWait: true });
   useBackCloses(open && backCloses, onClose);
-  useSheetDrag(box, open && sheet, onClose);
+  useSheetDrag(box, open && sheet, onClose, dim);
 
   return (
     <AnimatePresence>
       {open && (
         <m.div
+          ref={dim}
           className="drawer-backdrop"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
