@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, useDismiss, useFocusTrap, useKosLook } from "@kos/kit";
+import { CalendarIcon, ChevronLeft, ChevronRight, Face, faceLookOf, IconButton, KOS_SEED, type Mood, Menu, NavIcon, RetryIcon, sheetOpen, useDismiss, useFocusTrap, useKosLook } from "@kos/kit";
 
 import type { KosVersion, Status } from "./api.js";
+import { useBackCloses } from "./backcloses.js";
 import { useEdgeFade } from "./edgefade.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import { hrefFor, NAV, NAV_SECTIONS, navActive, type NavSection, type Route } from "./routes.js";
@@ -128,8 +129,17 @@ export function Sidebar({
     else if (at.top < box.top) nav.scrollTop -= box.top - at.top;
   }, [route, navRef]);
   const moreRef = useRef<HTMLButtonElement>(null);
-  // A swipe in from the left edge opens it, as a phone's drawers do, the drawer coming out with the finger.
-  useEffect(() => watchEdgeSwipe(() => setOpen(true), () => drawer.current), [setOpen]);
+  // A swipe in from the left edge opens it, as a phone's drawers do, the drawer coming out with the finger; not over a sheet, which has the page until it shuts.
+  useEffect(
+    () =>
+      watchEdgeSwipe(
+        () => {
+          if (!sheetOpen()) setOpen(true);
+        },
+        () => (sheetOpen() ? null : drawer.current),
+      ),
+    [setOpen],
+  );
   // Going somewhere closes the drawer; a route change is the signal.
   useEffect(() => setOpen(false), [route, setOpen]);
   // And so does a window widened past a phone's: the sidebar is there, and the drawer's hold on the page and the keys goes with it.
@@ -142,6 +152,8 @@ export function Sidebar({
     phone.addEventListener?.("change", widened);
     return () => phone.removeEventListener?.("change", widened);
   }, [open, setOpen]);
+  // Back shuts it, as every sheet over the page, rather than leaving the page under it.
+  useBackCloses(open, () => setOpen(false));
   // Escape closes the drawer; its backdrop takes the press away.
   useDismiss(open, () => setOpen(false), { away: false, scroll: false, resize: false, escape: "dialog" });
   // Open, the drawer holds the keys as a sheet does, and gives them back to Menu as it shuts.

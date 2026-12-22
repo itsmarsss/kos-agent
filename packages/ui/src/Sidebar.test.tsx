@@ -3,7 +3,10 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 
+import { openLayer } from "@kos/kit";
+
 import type { Status } from "./api.js";
+import { position, startHistory } from "./navhistory.js";
 import { Sidebar } from "./Sidebar.js";
 
 beforeEach(() => vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} }));
@@ -173,5 +176,48 @@ describe("the menu drawer", () => {
     await act(async () => heard.forEach((fn) => fn()));
     expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
     expect(document.documentElement.hasAttribute("data-scroll-lock")).toBe(false);
+  });
+});
+
+describe("the menu drawer and what is over the page", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("does not come out from the edge over an open sheet, and comes out once it has shut", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {} }));
+    show({ name: "crons" });
+    const swipe = (): void => {
+      const at = (x: number): Touch => ({ clientX: x, clientY: 300 }) as Touch;
+      document.dispatchEvent(Object.assign(new Event("touchstart"), { touches: [at(4)] }));
+      document.dispatchEvent(Object.assign(new Event("touchend"), { changedTouches: [at(160)] }));
+    };
+    const sheet = openLayer(() => null);
+    swipe();
+    await act(async () => undefined);
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    sheet.close();
+    swipe();
+    await act(async () => undefined);
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeTruthy();
+  });
+
+  it("takes a Back of its own: Back shuts it and leaves the page", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {} }));
+    // What the tests before left to settle (a shut drawer's step off its entry) settles first.
+    await act(() => new Promise<void>((r) => setTimeout(r, 60)));
+    sessionStorage.clear();
+    history.replaceState(null, "", "#/schedule");
+    const stop = startHistory(window);
+    show({ name: "crons" });
+    const page = position();
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeTruthy();
+    expect(position()).toBe(page + 1);
+    history.back();
+    await act(() => new Promise<void>((r) => setTimeout(r, 60)));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    expect(position()).toBe(page);
+    expect(location.hash).toBe("#/schedule");
+    stop();
   });
 });
