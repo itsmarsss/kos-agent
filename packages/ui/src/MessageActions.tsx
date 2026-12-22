@@ -1,6 +1,6 @@
-import { useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 
-import { CheckIcon, CopyIcon, EditIcon, ForkIcon, IconButton, MessageTime, RetryIcon, toast, UndoIcon } from "@kos/kit";
+import { CheckIcon, CopyIcon, EditIcon, ForkIcon, IconButton, MessageTime, RetryIcon, toast, UndoIcon, useAutoGrow } from "@kos/kit";
 
 /**
  * What you can do with a message you sent, or one you got back.
@@ -79,6 +79,9 @@ export function MessageActions({
   );
 }
 
+/** The most lines the editor grows to before it scrolls. */
+const EDIT_ROWS = 12;
+
 /** The inline editor a message turns into while being changed. */
 export function MessageEditor({
   initial,
@@ -90,13 +93,17 @@ export function MessageEditor({
   onSubmit: (text: string) => void;
 }): ReactElement {
   const [text, setText] = useState(initial);
+  // As tall as its words, wrapped lines too, up to twelve lines: on a phone a long message was one line in a box of two.
+  const area = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(area, text, EDIT_ROWS);
   return (
     <div className="edit">
       <textarea
+        ref={area}
         className="edit-area"
         value={text}
         autoFocus
-        rows={Math.min(12, Math.max(2, text.split("\n").length + 1))}
+        rows={2}
         onChange={(e) => setText(e.target.value)}
       />
       <div className="edit-bar">
