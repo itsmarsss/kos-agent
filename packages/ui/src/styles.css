@@ -5693,6 +5693,15 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .inbox-filters > * { grid-area: 1 / 1; min-width: 0; }
 .inbox-filters > [inert] { visibility: hidden; }
 .inbox-filters > .list-bulk { align-self: start; }
+@media (max-width: 640px) {
+  /* A phone's filter row is two lines, the tabs over the chips: the bar takes the chips' line, the tabs stay where they were (resting while asks are chosen), and no empty band is left under it. */
+  .inbox-filters > [inert] { visibility: visible; }
+  .inbox-filters > [inert] .list-filter-bar > :not(.list-pages) { visibility: hidden; }
+  .inbox-filters > [inert] .list-pages { opacity: 0.5; }
+  .inbox-filters > .list-bulk { align-self: end; }
+  /* The page scrolls, not a box inside it. */
+  .inbox-pane-whole { max-height: none; overflow: visible; }
+}
 
 /* —— runs: three pages, one strip —— */
 
