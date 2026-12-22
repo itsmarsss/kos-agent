@@ -4432,6 +4432,11 @@ body.is-arranging { user-select: none; }
   border-radius: var(--r-lg);
 }
 .panel--bad { border-color: var(--danger); }
+/* A phone: the Overview's panels run flush (kit.css, flush, not boxed), a hairline between one and the next; one that asks for you keeps its tone in its head's mark. */
+@container style(--flush: on) {
+  .panel { padding-inline: 0; border: 0; border-radius: 0; background: none; }
+  .home-cell + .home-cell > .panel { border-top: 1px solid var(--line); }
+}
 .panel-head { margin-bottom: 0.6rem; }
 .panel-more { font-size: var(--text-sm); }
 .panel-rates { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
@@ -5671,6 +5676,8 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
     /* A finger's target and 2 px over and under it. */
     --page-bar-h: 48px;
     --group-head-gap: 4px;
+    /* What holds a page's content draws no box (kit.css, a phone: flush, not boxed). */
+    --flush: on;
   }
 }
 
@@ -8243,6 +8250,12 @@ img.ov-shape { object-fit: fill; }
 .cal-agenda { display: flex; flex-direction: column; gap: 1.1rem; min-width: 0; }
 .cal-agenda-list { margin: 0.4rem 0 0; padding: 0; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
 .cal-agenda-list > li + li { border-top: 1px solid var(--line); }
+/* A phone: the days' lists run flush as every list does (kit.css, flush, not boxed), their rows to the window's edges with the gutter as their inset. */
+@container style(--flush: on) {
+  .cal-agenda-list { margin-inline: calc(-1 * var(--page-gutter, 0px)); border: 0; border-radius: 0; background: none; overflow: visible; }
+  .cal-agenda-list .cal-row { padding-inline: var(--page-gutter, 0.85rem); }
+  .cal-agenda-list > li + li { border-top: 0; background: linear-gradient(var(--line), var(--line)) no-repeat right var(--page-gutter, 0px) top / calc(100% - 2 * var(--page-gutter, 0px)) 1px; }
+}
 .cal-row {
   appearance: none;
   display: grid;

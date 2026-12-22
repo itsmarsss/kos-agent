@@ -325,9 +325,14 @@
   .map .map-node {
     pointer-events: none;
   }
-  /* A pane's own tools sit on its right edge: their boxes reach in from it, not out past the window. */
+  /* A panel's head a finger's height, so its All's box stays in it, off the first row under it. */
+  .panel-head {
+    min-height: var(--tap);
+  }
+  /* A pane's own tools sit on its right edge, as a flush panel's All does on the page's: their boxes reach in from it, not out past the window. */
   :is(.pane-head-tools, .pane-head-close) .icon-btn--bare::after,
-  .pane-head-close.icon-btn--bare::after {
+  .pane-head-close.icon-btn--bare::after,
+  .panel-head .panel-more::after {
     left: auto;
     right: 0;
     transform: translateY(-50%);

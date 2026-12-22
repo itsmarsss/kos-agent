@@ -12,8 +12,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * page is wider than the window (a finger's box past its edge made the page
  * pan), every control has its 44 px box, and no two controls' boxes overlap
  * (one would take the other's edge; a thread's links and chips among
- * them), and every box hangs from its own
- * control (one hung from the row round it covered the row). Skipped
+ * them), every box hangs from its own
+ * control (one hung from the row round it covered the row), and no list
+ * or section on a page is drawn as a box (a phone's are flush). Skipped
  * without Chrome.
  */
 
@@ -163,7 +164,13 @@ const MEASURE = `(() => {
     }
     over.push(A.n + " x " + B.n);
   }
-  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose, boxed };
+  // A phone's lists and sections run flush (kit.css): a group of rows, a settings card, a tab's facts, a card in the page's flow, an empty list draw no box.
+  const flush = [...document.querySelectorAll(".ops-page :is(.list-rows:not(.list-rows--bare), .settings-card, .status-strip, .card, .empty, .panel, .cal-agenda-list)")].filter((e) => {
+    if (e.closest(".drawer, .modal, .list-pane, .kos-pop")) return false;
+    const cs = getComputedStyle(e);
+    return e.getBoundingClientRect().width > 0 && (parseFloat(cs.borderLeftWidth) > 0 || parseFloat(cs.borderTopLeftRadius) > 0 || cs.backgroundColor !== "rgba(0, 0, 0, 0)");
+  }).map((e) => e.className.toString().split(" ")[0]);
+  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose, boxed, flush };
 })()`;
 
 interface Taps {
@@ -175,6 +182,8 @@ interface Taps {
   loose: string[];
   /** Links and chips in words that took a finger's box over the lines round them. */
   boxed: string[];
+  /** Lists and sections on the page still drawn as a box. */
+  flush: string[];
 }
 
 describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chrome", () => {
@@ -279,6 +288,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(m!.over).toEqual([]);
       expect(m!.loose).toEqual([]);
       expect(m!.boxed).toEqual([]);
+      expect(m!.flush).toEqual([]);
     }, 60_000);
   }
 });

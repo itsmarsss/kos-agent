@@ -1218,8 +1218,8 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .list-row:not(:has(> .list-row-lead)) { grid-template-columns: minmax(0, 1fr) auto; }
 .list-row--one { min-height: 40px; }
 .list-row--compact { min-height: 34px; column-gap: 8px; }
-.list-row:hover { background: color-mix(in srgb, var(--panel-2) 70%, transparent); }
-.list-row.is-open { background: var(--accent-dim); }
+.list-row:hover { background-color: color-mix(in srgb, var(--panel-2) 70%, transparent); }
+.list-row.is-open { background-color: var(--accent-dim); }
 .list-row.is-open::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--accent); }
 .list-row.is-chosen { background: color-mix(in srgb, var(--accent-dim) 60%, transparent); }
 .list-row-lead { all: unset; position: relative; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--r-sm); }
@@ -1397,3 +1397,51 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   .list-row.list-row--compact { min-height: 34px; }
   .list-rows--fold > .list-row.list-row--compact { min-height: 30px; }
 }
+
+/* —— a phone: flush, not boxed (docs/design.md, Space) ——
+   Where the app says so (--flush: on, the dashboard's phone), what holds a
+   page's content draws no box: a group of rows, a settings card, a tab's
+   facts, a card, an empty list. Each runs the page's width, its rows
+   past the column by the gutter with the gutter as their inset, so a row's
+   press and fill reach the window's edges and its words start where the
+   page's do; hairlines between rows start at the words, and a group's or a
+   card's head is a small caps line over it. A card that means something on
+   its own (an ask, an artifact's tile, a sheet, a toast) is not one of
+   these and keeps its box. A desk, and KOS for Chrome, declare nothing. */
+@container style(--flush: on) {
+  :is(.list-rows:not(.list-rows--bare), .settings-card, .status-strip, .card, .empty) {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  :is(.settings-card, .status-strip) { overflow: visible; }
+
+  .list-rows:not(.list-rows--bare) { margin-inline: calc(-1 * var(--page-gutter, 0px)); overflow: visible; }
+  .list-rows:not(.list-rows--bare) > .list-row { --rule-from: var(--page-gutter, 0px); padding-inline: var(--page-gutter, 12px); }
+  .list-rows:not(.list-rows--bare) > .list-row:has(> .list-row-lead) { --rule-from: calc(var(--page-gutter, 0px) + 44px); }
+  /* The hairline from the words to the gutter, drawn as the row's ground so the row's own fill (a hover, the open one) takes its place. */
+  .list-rows:not(.list-rows--bare) > .list-row + .list-row {
+    border-top: 0;
+    background-image: linear-gradient(var(--line), var(--line));
+    background-repeat: no-repeat;
+    background-size: calc(100% - var(--rule-from) - var(--page-gutter, 0px)) 1px;
+    background-position: right var(--page-gutter, 0px) top;
+  }
+  .list-rows:not(.list-rows--bare) > .list-row.is-open::before { left: 0; }
+
+  /* A settings card's words at the page's edge, its head a small caps line, its rows apart by hairlines. */
+  .settings-card > *,
+  :is(.settings-card-head, .settings-card-body, .settings-card-note, .settings-card-foot, .setting-row) { padding-inline: 0; }
+  .settings-card-head { min-height: 0; padding-block: 0.75rem 0.35rem; border-bottom: 1px solid var(--line); }
+  :is(.settings-card-title, .card .card-title, .group-head .group-title) { color: var(--faint); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+  .settings-card--danger .settings-card-title { color: var(--danger); }
+  :is(.settings-card-note, .settings-card-foot) { background: none; }
+  .status-tile { padding-inline: 0; }
+
+  /* A card in a page's flow (a project, a panel's section): its words at the page's edge, a hairline between it and the next. */
+  .card { padding-inline: 0; }
+  .card + .card { border-top: 1px solid var(--line); }
+  .empty { padding-inline: 0; }
+}
+

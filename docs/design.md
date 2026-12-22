@@ -177,6 +177,22 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   them, so each piece keeps its own there. A chat's thread and composer sit
   2 inside the gutter, its messages 5 apart. Only the room shrinks: targets
   stay 44 and words their size.
+- **Phone: flush, not boxed.** Under 640 px what holds a page's content
+  draws no box: a group of rows (`RowGroup`, `.list-rows`), a settings card,
+  a tab's facts, a card in the page's flow (a project, a panel's section),
+  the Overview's panels, Calendar's list, an empty list. Each runs the
+  page's width; a list's rows reach past the column by the gutter and take
+  the gutter as their inset, so a row's press and fill meet the window's
+  edges and its words start where the page's do. Hairlines between rows
+  start at the words (past a row's lead) and stop at the gutter; a group's
+  or a card's head is a small caps line over it (`--faint`, `--text-xs`,
+  600, 0.08em). Boxes stay where a box means something on its own: an ask
+  and its warning, an artifact's tile in a grid, a sheet, a toast, a
+  menu. The dashboard says so once (`--flush: on` in its 640 px `:root`);
+  `kit.css` reads it (`@container style(--flush: on)`), so a desk and KOS
+  for Chrome keep their cards. At 390 the words of a list's rows gain 24
+  to 26 px and a settings row's 22, the box's border and inset gone from
+  each side; `phonetaps.chrome.test.ts` holds every page to it.
 
 ## Elevation
 
