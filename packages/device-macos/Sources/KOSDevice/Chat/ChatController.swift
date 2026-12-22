@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import DeviceCore
 import DeviceUI
 
@@ -9,7 +10,10 @@ import DeviceUI
 /// The owner's voice goes the same way as their typing (docs/computer.md,
 /// Voice): what they said is sent once they have finished, a session of this
 /// chat's is paused while they speak and handed back after, and Stop said
-/// whole is the Mac's own Stop.
+/// whole is the Mac's own Stop. Nothing listens unseen: the window leaving
+/// the screen ends it, hands-free too, and while it is open during a session
+/// the session's bar carries a microphone (`onListening`). Hands-free during
+/// this chat's session takes only Stop.
 ///
 /// It talks to one KOS at a time, the one the window speaks of (the one at
 /// work, else the first connected, else the first paired), and a call from
@@ -23,6 +27,10 @@ final class ChatController {
   var pause: () -> Void = {}
   /// Stop, said aloud: true when something was going here and it stopped.
   var stopSaid: () -> Bool = { false }
+  /// The microphone opened or closed, hands-free between words included: the session's bar says so.
+  var onListening: ((Bool) -> Void)?
+  private var listeningWatch: AnyCancellable?
+  private var hiddenWatch: NSObjectProtocol?
   private var hold = VoiceHold()
   /// A frame to a KOS, by this Mac's device id there.
   var send: ((String, Data) -> Void)?
@@ -43,6 +51,7 @@ final class ChatController {
     window.onKey = { [weak self] in self?.readSelection() }
     // Back from another app, the owner may have selected something else in the same field: read as on opening.
     window.onResign = { [weak self] in self?.openRead = true }
+    window.onHide = { [weak self] in self?.voice.cancel() }
     return window
   }()
   /// Whether the window was ever made: stepping aside does not make one.
@@ -84,7 +93,17 @@ final class ChatController {
     voice = VoiceModel(recognizer: recognizer)
     voice.send = { [weak self] words in self?.heard(words) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
-    model.send = { [weak self] text, quote in self?.say(text, quote: quote) }
+    // While KOS works this Mac for the chat, hands-free takes only Stop: the key or the button gives it anything else.
+    voice.stopOnly = { [weak self] in self?.model.session != nil }
+    listeningWatch = voice.$state.combineLatest(voice.$handsFree)
+      .map { state, handsFree in handsFree || state == .asking || state == .listening || state == .finishing }
+      .removeDuplicates()
+      .sink { [weak self] on in self?.onListening?(on) }
+    // KOS for Mac hidden takes the window with it.
+    hiddenWatch = NotificationCenter.default.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.voice.cancel() }
+    }
+    model.send = { [weak self] text, quote, spoken in self?.say(text, quote: quote, spoken: spoken) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
     model.decide = { [weak self] id, approved, remember, code in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code)) }
@@ -193,14 +212,14 @@ final class ChatController {
 
   // MARK: The owner
 
-  private func say(_ text: String, quote: ChatModel.Quote?) {
+  private func say(_ text: String, quote: ChatModel.Quote?, spoken: Bool) {
     // A picture from the clipboard goes ahead of the words, in parts, as a phone's files do.
     let files = clipboardPicture.map { [$0] } ?? []
     clipboardPicture = nil
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: Self.pictureName, mediaType: "image/png", bytes: file.png) { tell(.attach(part)) }
     }
-    tell(.send(text: text, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id)))
+    tell(.send(text: text, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), voice: spoken))
     // KOS says it has the words at once; nothing back in a while is a KOS that cannot talk here.
     taking?.invalidate()
     taking = Timer.scheduledTimer(withTimeInterval: Self.takeWithin, repeats: false) { [weak self] _ in
@@ -232,7 +251,7 @@ final class ChatController {
       model.error = "KOS is not connected, so that was not sent."
       return
     }
-    model.say(words)
+    model.sayHeard(words)
   }
 
   /// Speaking pauses this chat's session as the owner's hand would; their words gone, the Mac is handed back.
@@ -302,6 +321,8 @@ final class ChatController {
     case .stay:
       return
     case .hide:
+      // Out of KOS's way, and out of sight: it stops listening first, hands-free too.
+      voice.cancel()
       window.orderOut(nil)
     case .show(let clear):
       if clear, let target = workingIn {

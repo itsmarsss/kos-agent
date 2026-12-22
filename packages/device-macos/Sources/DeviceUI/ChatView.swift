@@ -220,7 +220,10 @@ public struct ChatView: View {
             }
           }
           .opacity(voice.active ? 0 : 1)
-        if voice.active { Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening) }
+        if voice.active {
+          // Hands-free while KOS works this Mac for the chat takes only Stop, and says so.
+          Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening, stopOnly: voice.handsFree && model.session != nil)
+        }
       }
       HStack(spacing: 6) {
         if let models = model.models, models.offered {
@@ -348,11 +351,12 @@ private struct Heard: View {
   let words: String
   let asking: Bool
   let live: Bool
+  let stopOnly: Bool
 
   var body: some View {
     HStack(alignment: .top, spacing: 8) {
       ListeningBars(on: live, compact: true)
-      Text(words.isEmpty ? (asking ? "Asking…" : "Listening…") : words)
+      Text(words.isEmpty ? (asking ? "Asking…" : stopOnly ? "Say Stop, or hold to talk" : "Listening…") : words)
         .foregroundStyle(words.isEmpty ? Theme.muted : Theme.text)
         .lineLimit(4)
         .truncationMode(.head)

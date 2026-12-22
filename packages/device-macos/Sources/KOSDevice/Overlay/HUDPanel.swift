@@ -47,6 +47,10 @@ final class HUDPanel: NSPanel {
     bar.paused = paused
   }
 
+  func setListening(_ listening: Bool) {
+    bar.listening = listening
+  }
+
   func setUntil(_ until: Date) {
     bar.until = until
   }

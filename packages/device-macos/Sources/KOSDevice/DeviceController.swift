@@ -27,8 +27,9 @@ final class DeviceController {
   var onOwnerStop: ((String, String?) -> Void)?
   /// The owner's own hand took the Mac, or pressed the bar's Pause.
   var onOwnerHand: (() -> Void)?
-  /// The key the owner holds to talk: theirs to KOS, so never their hand taking over.
-  var talkKey: () -> KeyCombo? = { nil }
+  /// The key the owner holds to talk, and whether KOS for Mac holds it: held, it is theirs to KOS and never their
+  /// hand taking over; held or not, KOS never presses it.
+  var talkKey: () -> TalkKey.Binding = { .none }
   /// KOS for Mac's own windows beyond the overlay (the chat), stepping aside for KOS's pointer: true while it acts.
   var letThrough: ((Bool) -> Void)?
   /// KOS for Mac's own windows give up the keyboard, so what KOS types lands in the app it works in.
@@ -76,7 +77,7 @@ final class DeviceController {
     injector.quick = { [weak settings] in settings?.pace == .quick }
     owner.onOwnerInput = { [weak self] in self?.ownerPaused() }
     owner.onDoubleEscape = { [weak self] in self?.stop() }
-    owner.talkKey = { [weak self] in self?.talkKey() }
+    owner.talkKey = { [weak self] in self?.talkKey().exempt }
     owner.onOwnerScroll = { [weak self] in self?.scrolled() }
     owner.isFromKOS = { [weak injector] event in injector?.posted(event) ?? false }
     overlay.onPause = { [weak self] in self?.ownerPaused() }
@@ -493,7 +494,7 @@ final class DeviceController {
       guard (1...Limits.pressRepeats).contains(times) else {
         throw DeviceError.badRequest("repeat must be from 1 to \(Limits.pressRepeats).")
       }
-      if let refusal = OwnKeys.refusal(combo) { throw refusal }
+      if let refusal = OwnKeys.refusal(combo, talk: talkKey().combo) { throw refusal }
       await yieldKeys?()
       // In a field KOS typed a secret into, only moving on from it goes through, a password field or not.
       let movesOn = try secrets.allowsPress(combo, pid: Targets.frontmost()?.processIdentifier)

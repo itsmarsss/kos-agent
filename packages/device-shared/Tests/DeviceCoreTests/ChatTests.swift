@@ -131,6 +131,10 @@ struct ChatTests {
     let quoted = try #require(object(ChatEvent.send(text: "fix this", beside: .none, quote: Quote(text: "teh cat", from: "Notes: Draft")).frame())["data"] as? [String: Any])
     #expect(quoted["quote"] as? [String: String] == ["text": "teh cat", "from": "Notes: Draft"])
     let plain = try #require(object(ChatEvent.send(text: "hi", beside: .none).frame())["data"] as? [String: Any])
+    // Words the microphone heard say so, and typed ones say nothing of it.
+    #expect(plain["voice"] == nil)
+    let spoken = try #require(object(ChatEvent.send(text: "hi", beside: .none, voice: true).frame())["data"] as? [String: Any])
+    #expect(spoken["voice"] as? Bool == true)
     #expect(plain["quote"] == nil)
     let stop = try object(ChatEvent.stop.frame())
     #expect(stop["name"] as? String == "chat.stop")

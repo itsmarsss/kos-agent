@@ -11,7 +11,7 @@ struct ChatModelTests {
   @Test func wordsWaitUntilTheChatHasThemAndTheTurnEndsWithAnAnswer() {
     let model = ChatModel()
     var sent: [String] = []
-    model.send = { text, _ in sent.append(text) }
+    model.send = { text, _, _ in sent.append(text) }
     model.say("  what is this?  ")
     model.say("/new")
     #expect(sent == ["what is this?", "/new"])
@@ -32,7 +32,7 @@ struct ChatModelTests {
   @Test func filesGoWithTheirWordsOrAlone() {
     let model = ChatModel()
     var sent: [String] = []
-    model.send = { text, _ in sent.append(text) }
+    model.send = { text, _, _ in sent.append(text) }
     model.say("   ")
     model.say("", files: ["receipt.jpg"])
     model.say("and this", files: ["plan.pdf", "b.png"])
@@ -516,11 +516,26 @@ struct ChatModelTests {
     #expect(model.busy)
   }
 
+  /// Words the microphone heard are marked as heard and are never a command of the chat's, whatever they begin with.
+  @Test func wordsHeardAreMarkedAndNeverACommand() {
+    let model = ChatModel()
+    var sent: [(String, Bool)] = []
+    model.send = { text, _, spoken in sent.append((text, spoken)) }
+    model.say("/new")
+    #expect(model.sending.isEmpty)
+    model.sayHeard("/new")
+    model.say("typed")
+    #expect(sent.map(\.0) == ["/new", "/new", "typed"])
+    #expect(sent.map(\.1) == [false, true, false])
+    // Heard, it is words in the chat like any others.
+    #expect(model.sending == ["/new", "typed"])
+  }
+
   /// What the owner selected goes once, with their next words and not with a command, and is not offered again until they select something else.
   @Test func aSelectionGoesOnceWithTheNextWords() {
     let model = ChatModel()
     var sent: [(String, ChatModel.Quote?)] = []
-    model.send = { sent.append(($0, $1)) }
+    model.send = { text, quote, _ in sent.append((text, quote)) }
     let teh = ChatModel.Quote(text: "teh cat", from: "Notes: Draft")
     model.selected(teh)
     #expect(model.quote == teh)

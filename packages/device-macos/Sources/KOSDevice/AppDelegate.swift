@@ -18,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var home = HomeWindow(settings: settings)
   /// Set at launch, before any window, so the first one opens in the owner's theme.
   private var appearance: AppearanceModel?
-  private let chat = ChatController(recognizer: SystemSpeechRecognizer())
+  private lazy var chat = ChatController(recognizer: SystemSpeechRecognizer(servers: { [unowned self] in settings.speechServers }))
   /// The dashboard's routes, asked of the KOS the chat talks to over its line: the calendar's (docs/calendar.md).
   private lazy var dashboard = Dashboard(subsystem: Log.subsystem)
   private lazy var calendar = CalendarModel(dashboard: dashboard, span: .week)
@@ -28,8 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The KOS the chat window talks to: chosen once, and kept while it is paired.
   private var chatKOS: String?
   private var chatKey: HotKey?
-  /// The key held to talk, and the combination it was made for; none while the owner has none or macOS gave none.
-  private var talkKey: (combo: KeyCombo, key: HotKey?)?
+  /// The key held to talk as it stands, what was kept when it was bound, and the registration while KOS for Mac holds one.
+  private var talkKey: (binding: TalkKey.Binding, kept: String?, key: HotKey?) = (.none, nil, nil)
+  private var talkBound = false
   /// The KOS this Mac is paired with, in the order they were paired.
   private var pairings: [Pairing] = []
   /// The line to each, by its device id.
@@ -93,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.setTimeInMenuBar = { [unowned self] in settings.timeInMenuBar = $0 }
     model.actions.setTheme = { [unowned self] in settings.theme = $0 }
     model.actions.setTalkKey = { [unowned self] in settings.talkKey = $0?.text }
+    model.actions.setSpeechServers = { [unowned self] in settings.speechServers = $0 }
     model.actions.setOpenAtLogin = { [unowned self] on in
       if let refused = LaunchAtLogin.set(on) { alert("macOS did not change it.", refused) }
       home.refreshSystem()
@@ -128,7 +130,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.stopSaid = { [unowned self] in stopBySaying() }
     chat.voice.allow = { Self.openVoiceSettings() }
     controller.onOwnerHand = { [unowned self] in chat.ownerTookOver() }
-    controller.talkKey = { [unowned self] in talkKey?.combo }
+    controller.talkKey = { [unowned self] in talkKey.binding }
+    chat.onListening = { [unowned self] on in overlay.setListening(on) }
     controller.letThrough = { [unowned self] on in chat.letThrough(on) }
     controller.yieldKeys = { [unowned self] in await chat.yieldKeys() }
     controller.ownMenuOpen = { [unowned self] in menu.isOpen }
@@ -487,18 +490,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   /// The key held to talk follows the owner's setting: registered when it changes, given back when they clear it.
-  /// One they chose that macOS will not give is said in Settings; the standard, taken, is quietly none.
+  /// One they chose that macOS or another app has is said in Settings, and is not KOS's (TalkKey.bind); the
+  /// standard, taken, is quietly none.
   private func bindTalkKey() {
-    let chosen = settings.talkKey?.isEmpty == false
-    let combo = TalkKey.resolve(kept: settings.talkKey, standardFree: !HotKey.takenBySystem(TalkKey.standard))
-    guard combo != talkKey?.combo else { return }
-    talkKey?.key?.release()
-    let key = combo.flatMap { HotKey($0, pressed: { [unowned self] in chat.talk(down: true) }, released: { [unowned self] in chat.talk(down: false) }) }
-    talkKey = combo.map { ($0, key) }
-    if combo != nil, key == nil { Log.app.error("the key held to talk is taken by another app") }
-    if !chosen, key == nil { talkKey = nil }
-    home.model.talkKey = talkKey?.combo.label
-    home.model.talkKeyTaken = talkKey != nil && talkKey?.key == nil
+    let kept = settings.talkKey
+    guard !talkBound || kept != talkKey.kept else { return }
+    talkBound = true
+    talkKey.key?.release()
+    var key: HotKey?
+    let binding = TalkKey.bind(kept: kept, systemHas: HotKey.takenBySystem) { [unowned self] combo in
+      key = HotKey(combo, pressed: { [unowned self] in chat.talk(down: true) }, released: { [unowned self] in chat.talk(down: false) })
+      return key != nil
+    }
+    talkKey = (binding, kept, key)
+    if binding.taken { Log.app.error("the key held to talk is taken by macOS or another app") }
+    home.model.talkKey = binding.combo?.label
+    home.model.talkKeyTaken = binding.taken
   }
 
   /// Where the owner allows the microphone and speech recognition: whichever of the two they refused.

@@ -382,6 +382,11 @@ struct RenderTests {
     model.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
     #expect(model.busy)
     _ = try draw("chat-voice-hands-free-working")
+    // KOS working this Mac for the chat: hands-free takes only Stop, and the box says so.
+    speech.heard?("", false)
+    model.session = .working
+    _ = try draw("chat-voice-stop-only")
+    model.session = nil
     voice.cancel()
     model.show(conversation: "mac:owner", title: "Q3 review", lines: lines + [.kos("The chart matches the deck now.")])
     #expect(!model.busy)
@@ -546,6 +551,10 @@ struct RenderTests {
     model.paused = true
     let size = try render("bar-paused", SessionBar(model: model))
     #expect(size.height == SessionBar.height + 28)
+    // The chat's microphone open during the session: the bar carries it, at the same height.
+    model.paused = false
+    model.listening = true
+    #expect(try render("bar-listening", SessionBar(model: model)).height == size.height)
   }
 
   @Test func sessionBarAtAStepAndWaiting() throws {

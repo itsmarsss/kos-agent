@@ -78,6 +78,7 @@ final class OwnerInputMonitor {
       travelled += hypot(event.deltaX, event.deltaY)
       if travelled >= travel { onOwnerInput?() }
     case .keyDown:
+      // The talk key is the owner speaking, not taking over, only while it is KOS's own: one another app has is a key like any other.
       if let talk = talkKey(), event.keyCode == talk.code, Self.held(event) == talk.modifiers { return }
       if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() } else { onOwnerInput?() }
     default:

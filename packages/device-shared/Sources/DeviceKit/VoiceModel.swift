@@ -10,7 +10,12 @@ import Foundation
 /// pause in speaking sends by itself, so a question can be asked without
 /// touching the device again. A key held listens for as long as it is held
 /// and sends on release, whatever the pauses. Hands-free, it listens again
-/// after each thing said, until it is turned off. The cross drops what was heard.
+/// after each thing said, until it is turned off or nobody has spoken for
+/// about a minute. The cross drops what was heard.
+///
+/// While KOS works the device for the chat (`stopOnly`), hands-free takes
+/// only Stop: any other words want the button or the key, so nothing a video
+/// or a voice in the room says steers the work.
 @MainActor
 public final class VoiceModel: ObservableObject {
   public enum State: Equatable, Sendable {
@@ -51,6 +56,8 @@ public final class VoiceModel: ObservableObject {
   /// Told true once the owner is speaking to KOS (at the press or the key; hands-free, at their first word) and
   /// false once those words have gone or were dropped: a device KOS is working pauses between the two.
   public var speaking: (Bool) -> Void = { _ in }
+  /// Whether hands-free takes only Stop now: KOS is working the device for this chat.
+  public var stopOnly: () -> Bool = { false }
 
   private let recognizer: SpeechRecognizer
   private let wording: VoiceWords
@@ -71,6 +78,8 @@ public final class VoiceModel: ObservableObject {
   private var empties = 0
   /// How many pauses with nothing heard it listens through before it stops by itself.
   public static let patience = 5
+  /// The same, hands-free: about a minute of nobody speaking, and it is off.
+  public static let openPatience = 40
 
   public init(
     recognizer: SpeechRecognizer, words: VoiceWords = .desk, pause: Duration = .seconds(1.6), settle: Duration = .seconds(1.5),
@@ -91,7 +100,13 @@ public final class VoiceModel: ObservableObject {
   public func press() {
     switch state {
     case .idle, .unavailable: begin(.pressed)
-    case .listening: finish()
+    case .listening:
+      // A press on what hands-free is hearing makes those words the owner's own, as a press from idle would.
+      if way == .open {
+        way = .pressed
+        mark()
+      }
+      finish()
     case .asking, .finishing: break
     }
   }
@@ -191,7 +206,7 @@ public final class VoiceModel: ObservableObject {
   private func heard(_ heard: String, final: Bool, round mine: Int) {
     guard mine == round, listening else { return }
     words = heard
-    if !heard.isEmpty { mark() }
+    if !heard.isEmpty, !onlyStop { mark() }
     if final { return deliver() }
     // Words still coming: the pause starts again from now.
     if state == .listening, way != .held { wait(pause, round: mine) }
@@ -225,7 +240,7 @@ public final class VoiceModel: ObservableObject {
     state = .idle
     if !said.isEmpty {
       empties = 0
-      send(said)
+      if !onlyStop || VoiceCommand.isStop(said) { send(said) }
     } else if way != .open {
       note = wording.empty
     } else {
@@ -240,6 +255,9 @@ public final class VoiceModel: ObservableObject {
     rest()
     if handsFree { begin(.open) }
   }
+
+  /// Hands-free while KOS works here: what is heard is Stop or nothing, and pauses nothing.
+  private var onlyStop: Bool { way == .open && stopOnly() }
 
   private func mark() {
     guard !spoke else { return }
@@ -265,7 +283,7 @@ public final class VoiceModel: ObservableObject {
         // A pause before any word is heard is not the end of a question: it listens on, for a while.
         if self.words.isEmpty {
           self.quiet += 1
-          guard self.quiet >= Self.patience, self.way != .open else { return self.wait(delay, round: mine) }
+          guard self.quiet >= (self.way == .open ? Self.openPatience : Self.patience) else { return self.wait(delay, round: mine) }
           self.cancel()
           self.note = self.wording.silence
           return
