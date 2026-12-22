@@ -561,22 +561,6 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 .stat-value { font: 400 var(--text-2xl) / 1.15 var(--font-serif, ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif); font-variant-numeric: tabular-nums lining-nums; letter-spacing: -0.01em; }
 :where(.stat > :not(.stat-label, .stat-value)) { color: var(--muted); font-size: var(--text-sm); }
 
-/* —— a chart chartdraw draws: a recessive grid, the baseline stronger, tabular ticks, labels in the text's ink, figures grey —— */
-.kos-chart { width: 100%; height: auto; display: block; overflow: visible; }
-.kos-chart text { fill: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.kos-chart :where(text.category, text.legend) { fill: var(--text); font-size: var(--text-base); }
-.kos-chart text.legend { fill: var(--muted); }
-.kos-chart text.figure { font-size: var(--text-base); }
-.kos-chart text.value { fill: var(--text); font-weight: 500; }
-.kos-chart .gridline { stroke: var(--chart-grid, color-mix(in srgb, var(--line) 75%, transparent)); }
-.kos-chart .axis { stroke: var(--chart-axis, var(--line-strong)); }
-.kos-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.kos-chart .area { opacity: 0.1; }
-.kos-chart .dot { stroke: var(--panel); stroke-width: 2; }
-.kos-chart .hit { fill: transparent; }
-.kos-chart .mark { transition: opacity 120ms ease-out; }
-.kos-chart:hover .mark:not(:hover) { opacity: 0.72; }
-
 /* —— a symbol on its tone's tint, and the two lines beside it —— */
 .icon-tile {
   flex: none;
