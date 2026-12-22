@@ -18,14 +18,31 @@ export const STACK_MS = 280;
 
 const still = (): boolean => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
-/** A copy of what is on screen, to slide away: inert, unread, and scrolled where the original was. */
-export function leavingCopy(el: HTMLElement): { copy: HTMLElement; scrolls: Array<[number, number]> } {
-  const all = el.querySelectorAll("*");
-  const scrolls: Array<[number, number]> = [];
-  all.forEach((e, i) => {
-    if (e.scrollTop > 0) scrolls.push([i, e.scrollTop]);
-  });
+/** What is not copied into the leaving layer, only its room: a frame would load its page again, a video play, a canvas come up blank. */
+const HEAVY = "iframe, video, audio, canvas, object, embed";
+
+/**
+ * A copy of what is on screen, to slide away: inert, unread, without ids, a
+ * box in place of anything heavy, its fields' words and its scrollers where
+ * the original's were (`scrolls`, set once it is in the page).
+ */
+export function leavingCopy(el: HTMLElement): { copy: HTMLElement; scrolls: Array<[Element, number]> } {
+  const from = el.querySelectorAll("*");
   const copy = el.cloneNode(true) as HTMLElement;
+  const to = copy.querySelectorAll("*");
+  const scrolls: Array<[Element, number]> = [];
+  from.forEach((e, i) => {
+    const twin = to[i]!;
+    if (e.scrollTop > 0) scrolls.push([twin, e.scrollTop]);
+    if (e instanceof HTMLTextAreaElement || e instanceof HTMLInputElement) (twin as HTMLTextAreaElement | HTMLInputElement).value = e.value;
+    if (e.matches(HEAVY)) {
+      const r = e.getBoundingClientRect();
+      const room = document.createElement("div");
+      room.style.cssText = `width: ${r.width}px; height: ${r.height}px`;
+      twin.replaceWith(room);
+    }
+  });
+  for (const e of [copy, ...copy.querySelectorAll("[id]")]) e.removeAttribute("id");
   copy.classList.add("is-leaving");
   copy.setAttribute("aria-hidden", "true");
   copy.inert = true;
@@ -43,12 +60,22 @@ export function usePhoneStack(layer: RefObject<HTMLElement | null>, on: boolean,
   const closesNow = useRef(closes);
   closesNow.current = closes;
 
-  // Taken first, in the capture phase, before anything that reads the new address has drawn it.
+  // Taken first, in the capture phase, before anything that reads the new
+  // address has drawn it: once a step, at its popstate, or at its hashchange
+  // where no popstate came.
   useEffect(() => {
     if (!on) return undefined;
-    const take = (): void => {
+    /** The address a popstate already answered for: its hashchange, after it, takes nothing. */
+    let answered: string | null = null;
+    const take = (e: Event): void => {
+      const hash = window.location.hash;
+      if (e.type === "hashchange" && answered === hash) {
+        answered = null;
+        return;
+      }
+      answered = e.type === "popstate" ? hash : null;
       const el = layer.current;
-      leaving.current = el && was.current && !still() && closesNow.current(window.location.hash) ? leavingCopy(el) : null;
+      leaving.current = el && was.current && !still() && closesNow.current(hash) ? leavingCopy(el) : null;
     };
     window.addEventListener("popstate", take, true);
     window.addEventListener("hashchange", take, true);
@@ -73,8 +100,7 @@ export function usePhoneStack(layer: RefObject<HTMLElement | null>, on: boolean,
     }
     if (!gone || !el.parentElement) return undefined;
     el.parentElement.append(gone.copy);
-    const all = gone.copy.querySelectorAll("*");
-    for (const [i, top] of gone.scrolls) all[i]!.scrollTop = top;
+    for (const [e, top] of gone.scrolls) e.scrollTop = top;
     const drop = (): void => gone.copy.remove();
     gone.copy.animate([{ transform: "none" }, { transform: "translateX(100%)" }], { ...timing, fill: "forwards" }).finished.then(drop, drop);
     // Never left on screen by an animation that did not run (a hidden tab).
