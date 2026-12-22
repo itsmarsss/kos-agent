@@ -8244,7 +8244,7 @@ img.ov-shape { object-fit: fill; }
 .usage-page .list-col { max-width: 1060px; }
 .usage-report, .usage-loading { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .usage-head { display: flex; flex-direction: column; gap: 4px; }
-.usage-headline { margin: 0; font: 400 1.625rem / 1.2 ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif; letter-spacing: -0.01em; text-wrap: balance; }
+.usage-headline { margin: 0; font: 400 var(--text-2xl) / 1.2 ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif; letter-spacing: -0.01em; text-wrap: balance; }
 .usage-sub { margin: 0; color: var(--muted); font-size: var(--text-md); }
 .usage-figures { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .usage-figures > .stat { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
@@ -8267,7 +8267,7 @@ img.ov-shape { object-fit: fill; }
 .usage-name { overflow-wrap: anywhere; }
 .usage-meta { display: block; margin-top: 1px; color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
 .usage-model + .usage-meta { padding-left: 18px; }
-.usage-swatch { flex: none; width: 10px; height: 10px; border-radius: 2px; background: var(--slot); box-sizing: border-box; }
+.usage-swatch { flex: none; width: 10px; height: 10px; border-radius: var(--r-xs); background: var(--slot); box-sizing: border-box; }
 .usage-swatch--none { background: none; }
 .usage-unknown { color: var(--muted); }
 .usage-share { width: 22%; }
@@ -8285,7 +8285,7 @@ img.ov-shape { object-fit: fill; }
 .usage-rates-status.is-failed { color: var(--danger); }
 @media (max-width: 640px) {
   .usage-report, .usage-loading { gap: var(--stack-gap, 8px); }
-  .usage-headline { font-size: 1.375rem; }
+  .usage-headline { font-size: var(--text-xl); }
   .usage-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .usage-figures > .stat, .usage-card { padding: var(--card-pad-y, 8px) var(--card-pad-x, 10px); }
 }
