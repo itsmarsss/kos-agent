@@ -1862,9 +1862,9 @@ export class Page {
     }
     this.refsOnly(`aiming at ${target}`);
     const byText = textSelector(target);
-    const expression = byText ? `(${inpage.byText.toString()})(${JSON.stringify(byText.base)}, ${JSON.stringify(byText.text)})` : `document.querySelector(${JSON.stringify(target)})`;
+    const expression = byText ? `(${inpage.byText.toString()})(${JSON.stringify(byText.base)}, ${JSON.stringify(byText.text)}, ${String(byText.exact)})` : `document.querySelector(${JSON.stringify(target)})`;
     const found = await this.inProbe(expression, { objectGroup: GROUP }, EVAL_MS);
-    if (found["exceptionDetails"]) throw new Error(`${target} is not a selector I can use: ${this.thrown(found["exceptionDetails"])}`);
+    if (found["exceptionDetails"]) throw new Error(`${target} is not a selector I can use: ${this.thrown(found["exceptionDetails"])}. A target is a @ref from the last look, a CSS selector, or one by its words: text=Submit, button:has-text('Sub'), button:text-is('18')`);
     const objectId = (found["result"] as { objectId?: string } | undefined)?.objectId;
     if (!objectId) throw new Error(`nothing on the page matches ${target}`);
     return this.backendOf(objectId, "");
@@ -2462,11 +2462,13 @@ function urlKey(url: string): string {
 
 /**
  * A selector by the words on the thing, as Playwright spells one and a model
- * writes one: `button:has-text('Submit')`, or `text=Submit` for anything.
+ * writes one: `button:has-text('Submit')` or `button:text('Submit')`, `text=Submit`
+ * for anything, and `button:text-is('18')` for the one whose words are exactly
+ * that (the 18th of a calendar, not the 180 beside it).
  */
-export function textSelector(target: string): { base: string; text: string } | undefined {
+export function textSelector(target: string): { base: string; text: string; exact: boolean } | undefined {
   const plain = /^text=(["']?)(.+)\1$/.exec(target.trim());
-  if (plain) return { base: "", text: plain[2]! };
-  const has = /^(.*):has-text\((["'])(.+)\2\)$/.exec(target.trim());
-  return has ? { base: has[1]!.trim(), text: has[3]! } : undefined;
+  if (plain) return { base: "", text: plain[2]!, exact: false };
+  const has = /^(.*):(has-text|text|text-is)\((["'])(.+)\3\)$/.exec(target.trim());
+  return has ? { base: has[1]!.trim(), text: has[4]!, exact: has[2] === "text-is" } : undefined;
 }

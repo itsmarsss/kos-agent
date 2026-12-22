@@ -122,9 +122,12 @@ describe("keeping sign-ins", () => {
 describe("a text selector", () => {
   it("reads the way a model writes one, and leaves CSS alone", async () => {
     const { textSelector } = await import("./page.js");
-    expect(textSelector("button:has-text('High Confidence')")).toEqual({ base: "button", text: "High Confidence" });
-    expect(textSelector('text="Next"')).toEqual({ base: "", text: "Next" });
-    expect(textSelector("text=Next")).toEqual({ base: "", text: "Next" });
+    expect(textSelector("button:has-text('High Confidence')")).toEqual({ base: "button", text: "High Confidence", exact: false });
+    expect(textSelector('text="Next"')).toEqual({ base: "", text: "Next", exact: false });
+    expect(textSelector("text=Next")).toEqual({ base: "", text: "Next", exact: false });
+    // Playwright's other two spellings: words held, and words that are exactly the text.
+    expect(textSelector("button:text('Next')")).toEqual({ base: "button", text: "Next", exact: false });
+    expect(textSelector("button:text-is('18')")).toEqual({ base: "button", text: "18", exact: true });
     expect(textSelector("nav button")).toBeUndefined();
   });
 });

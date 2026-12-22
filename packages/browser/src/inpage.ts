@@ -162,12 +162,14 @@ export function centre(this: Element): void {
 /**
  * The element a text selector means: of those `base` names (anything, when
  * none), the innermost whose words hold the text, so "Submit" is the button
- * and not the form around it. Spelled as Playwright does, which is how a
- * model writes one: button:has-text('Submit'), text=Submit.
+ * and not the form around it; with `exact`, whose words are the text and no
+ * more. Spelled as Playwright does, which is how a model writes one:
+ * button:has-text('Submit'), text=Submit, button:text-is('18').
  */
-export function byText(base: string, text: string): Element | null {
+export function byText(base: string, text: string, exact = false): Element | null {
   const want = text.replace(/\s+/g, " ").trim().toLowerCase();
-  const holds = (el: Element): boolean => ((el as HTMLElement).innerText ?? el.textContent ?? "").replace(/\s+/g, " ").toLowerCase().includes(want);
+  const wordsOf = (el: Element): string => ((el as HTMLElement).innerText ?? el.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const holds = (el: Element): boolean => (exact ? wordsOf(el) === want : wordsOf(el).includes(want));
   const all = Array.from(document.querySelectorAll(base || "*")).filter(holds);
   const visible = all.filter((el) => (el as HTMLElement).offsetParent !== null || el.getClientRects().length > 0);
   const pool = visible.length ? visible : all;

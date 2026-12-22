@@ -535,6 +535,11 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     expect(await out()).toBe("keys 80");
     await act(tab, stepsOf([{ drag: { from: "#knob", to: { target: "#rail", x: 0.75, y: 0.5 } } }]), "none");
     expect(await out()).toBe("rail 75");
+    // Words that are exactly the text: "Next", not the first thing that holds it; a spelling KOS does not have says which it has.
+    await visit(tab, [`${base}/paged`], { then: "none" });
+    expect((await act(tab, stepsOf([{ click: "button:text-is('Next')" }, { read: "table" }]), "none")).text).toContain("row of page 2");
+    await expect(act(tab, stepsOf([{ click: "button:text-is('Nex')" }]), "none")).rejects.toThrow(/nothing on the page matches/);
+    await expect(act(tab, stepsOf([{ click: "button:nth-match('Next', 2)" }]), "none")).rejects.toThrow(/is not a selector I can use: .* one by its words: text=Submit/s);
   }, 30_000);
 
   it("reads what a page owns where it owns it, keeps a control marked as presentation, and says what it could not read", async () => {

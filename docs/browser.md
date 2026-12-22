@@ -81,7 +81,9 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   a run can click and read in turn (a table's pages) and bring back each
   (24,000 characters a call in all). A target may be a ref, a
   CSS selector, or a text selector as Playwright writes one
-  (`button:has-text('Submit')`, `text=Submit`). Fill replaces a field's text, type adds to it; a field
+  (`button:has-text('Submit')`, `button:text('Submit')`, `text=Submit`, and
+  `button:text-is('18')` for the one whose words are exactly that; a
+  selector that will not parse is refused with these spellings). Fill replaces a field's text, type adds to it; a field
   typing does not reach (a date) is set the way a framework notices.
   Keys go as Chrome wants them, with editing shortcuts as the commands
   they are. After each step the page is given time to answer: a

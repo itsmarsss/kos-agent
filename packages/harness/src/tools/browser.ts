@@ -375,7 +375,8 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             "{read: true | selector} (the page's text, or one part's, as it is at that point in the run: click and read in turn, " +
             '[{click: next}, {read: "table"}, {click: next}, {read: "table"}], brings back every page of a table in one call), ' +
             '{dialog: "accept" | "dismiss"} (how to answer the next dialog; by default an alert is closed and a confirm dismissed). ' +
-            "A target is a @ref from the last look, a CSS selector, or a text selector: button:has-text('Submit'), text=Submit. " +
+            "A target is a @ref from the last look, a CSS selector, or a text selector: button:has-text('Submit'), text=Submit, " +
+            "button:text-is('18') for words that are exactly that. " +
             "Each step already waits for what it set off: a page it opened, the network going quiet. So do not add wait steps " +
             "after clicks or keys; each one is time the owner watches. Wait only for something you know is slow: for what you " +
             "expect, {wait: {text}}, or {wait: ms}, which is the most to wait: it ends as soon as the page has changed and gone still, " +
