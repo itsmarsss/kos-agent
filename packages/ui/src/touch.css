@@ -471,7 +471,6 @@
   }
 
   /* A keyboard's shortcuts mean nothing to a finger. */
-  .kos-menu-keys,
   .side kbd,
   .pal-foot {
     display: none;

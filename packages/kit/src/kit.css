@@ -86,6 +86,8 @@ html, body { overscroll-behavior-y: none; }
 .kos-menu-label--hint { display: grid; gap: 2px; white-space: normal; padding-block: 2px; }
 .kos-menu-hint { color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
 .kos-menu-keys { flex: none; margin-left: 12px; color: var(--faint); font-family: inherit; font-size: var(--text-sm); }
+/* A keyboard's shortcut means nothing to a finger: not offered under one, in any menu of the kit's. */
+@media (hover: none), (pointer: coarse) { .kos-menu-keys { display: none; } }
 .kos-menu .confirm-wrap { display: contents; }
 
 /* —— KOS at work, before it has a step to show —— */
