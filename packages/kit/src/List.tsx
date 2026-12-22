@@ -1,5 +1,5 @@
 import { EASE } from "@kos/shared";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 
 import { ChevronDown, CloseIcon } from "./icons.js";
 import { Chips, IconButton, type ChipOption } from "./kit.js";
@@ -52,8 +52,10 @@ export interface RowProps {
   /** The row took the focus (a press, a Tab): the keys move here, so j and Shift+j go on from it. */
   onFocus?: (id: string) => void;
   onOpen?: (id: string) => void;
-  /** A press on the lead chooses; `extend` with Shift held. */
+  /** A press on the lead chooses; `extend` with Shift held. On touch a long press on the row chooses, and a tap on the lead opens. */
   onChoose?: (id: string, extend: boolean) => void;
+  /** The list is choosing (rows are chosen, or it was asked to Select): a press anywhere on the row chooses it rather than opening it. */
+  choosing?: boolean;
   /** Edited in place: this form takes the words' and the trail's place, the lead kept. */
   edit?: ReactNode;
   /** Rows it holds (a run's steps), folded under it: the chevron at its end opens them in the RowFold `controls` names. */
@@ -71,8 +73,66 @@ export interface RowFoldControl {
   onToggle: (id: string) => void;
 }
 
+/** How long a finger rests on a row before it chooses it, and how far it may wander meanwhile. */
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP = 10;
+
+/**
+ * A long press by a finger: `act` once it has rested long enough without
+ * moving off, and the press that ends it does nothing more (no click, no
+ * callout). A scroll takes the finger away first, so it never chooses.
+ */
+function useLongPress(act: (() => void) | undefined): {
+  onPointerDown: (e: ReactPointerEvent) => void;
+  onPointerMove: (e: ReactPointerEvent) => void;
+  onPointerUp: () => void;
+  onPointerCancel: () => void;
+  onClickCapture: (e: ReactMouseEvent) => void;
+  onContextMenu: (e: ReactMouseEvent) => void;
+} {
+  const press = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const fired = useRef(false);
+  useEffect(() => () => window.clearTimeout(press.current?.timer), []);
+  // The press that chose the row ends after the row has begun choosing (and dropped its long press): its click is still held back.
+  const stop = (): void => {
+    window.clearTimeout(press.current?.timer);
+    press.current = null;
+  };
+  return {
+    onPointerDown: (e) => {
+      if (!act || e.pointerType !== "touch") return;
+      stop();
+      fired.current = false;
+      const timer = window.setTimeout(() => {
+        press.current = null;
+        fired.current = true;
+        act();
+      }, LONG_PRESS_MS);
+      press.current = { timer, x: e.clientX, y: e.clientY };
+    },
+    onPointerMove: (e) => {
+      const at = press.current;
+      if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) > LONG_PRESS_SLOP) stop();
+    },
+    onPointerUp: stop,
+    onPointerCancel: stop,
+    onClickCapture: (e) => {
+      if (!fired.current) return;
+      fired.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    onContextMenu: (e) => {
+      if (press.current || fired.current) e.preventDefault();
+    },
+  };
+}
+
 export function Row(props: RowProps): ReactElement {
-  const { id, title, meta = [], size = meta.length > 0 ? "two" : "one", open = false, chosen = false } = props;
+  const { id, title, meta = [], size = meta.length > 0 ? "two" : "one", open = false, chosen = false, choosing = false } = props;
+  const longPress = useLongPress(props.onChoose && !choosing ? () => props.onChoose?.(id, false) : undefined);
+  /** What pressed the lead last: a finger's tap on it opens the row, as the rest of the row does. */
+  const leadBy = useRef("mouse");
   // Chosen is said with the row's name, as its lead's box says it to the eye.
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
   const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
@@ -98,7 +158,7 @@ export function Row(props: RowProps): ReactElement {
     </>
   );
   return (
-    <li className={classes} data-row-id={id}>
+    <li className={classes} data-row-id={id} {...longPress}>
       {props.onChoose ? (
         <button
           type="button"
@@ -107,7 +167,11 @@ export function Row(props: RowProps): ReactElement {
           aria-checked={chosen}
           aria-label={`Choose ${props.label ?? (typeof title === "string" ? title : id)}`}
           tabIndex={-1}
-          onClick={(e) => props.onChoose?.(id, e.shiftKey)}
+          onPointerDown={(e) => void (leadBy.current = e.pointerType)}
+          onClick={(e) => {
+            if (leadBy.current === "touch" && !choosing && props.onOpen) props.onOpen(id);
+            else props.onChoose?.(id, e.shiftKey);
+          }}
         >
           {chosen ? <span className="list-row-box" aria-hidden="true" /> : leadTile}
         </button>
@@ -126,8 +190,8 @@ export function Row(props: RowProps): ReactElement {
           {...(name !== undefined ? { "aria-label": name } : {})}
           onFocus={() => props.onFocus?.(id)}
           onClick={(e) => {
-            // Cmd or Ctrl chooses rather than opens, as in a file list; Shift chooses on from the last one chosen.
-            if (props.onChoose && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+            // Cmd or Ctrl chooses rather than opens, as in a file list; Shift chooses on from the last one chosen; while the list is choosing, any press does.
+            if (props.onChoose && (choosing || e.metaKey || e.ctrlKey || e.shiftKey)) {
               e.preventDefault();
               props.onChoose(id, e.shiftKey);
               return;
@@ -314,7 +378,8 @@ export function FilterBar<F extends string>({ pages, chips, select, tail }: { pa
  * at once with an Undo toast; an irreversible one is a ConfirmButton.
  */
 export function BulkBar({ count, noun, onClear, children }: { count: number; noun: { one: string; many: string }; onClear: () => void; children?: ReactNode }): ReactElement {
-  const words = `${count} ${count === 1 ? noun.one : noun.many} chosen`;
+  // Asked to Select before anything is chosen: what to do, not a count of none.
+  const words = count === 0 ? `Choose ${noun.many}` : `${count} ${count === 1 ? noun.one : noun.many} chosen`;
   return (
     <div className="list-bulk" role="toolbar" aria-label={words}>
       <span className="list-bulk-count" aria-live="polite">

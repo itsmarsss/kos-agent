@@ -620,10 +620,11 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 }
 /* The knob sits at one end or the other; motion carries it between. */
 .switch span { width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: background var(--hover); }
-.switch[aria-checked="true"] { justify-content: flex-end; background: var(--accent); }
+/* Its colour alone, never the background shorthand: that put back the clip a finger's box draws the track inside (touch.css). */
+.switch[aria-checked="true"] { justify-content: flex-end; background-color: var(--accent); }
 .switch[aria-checked="true"] span { background: var(--on-accent); }
-.switch:hover:not(:disabled) { background: var(--faint); }
-.switch[aria-checked="true"]:hover:not(:disabled) { background: var(--accent-lit); }
+.switch:hover:not(:disabled) { background-color: var(--faint); }
+.switch[aria-checked="true"]:hover:not(:disabled) { background-color: var(--accent-lit); }
 .switch:disabled { opacity: 0.45; cursor: default; }
 .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (forced-colors: active) {
@@ -1137,6 +1138,8 @@ button.status-chip:focus-visible { outline: 2px solid var(--accent); outline-off
 .page-bar-acts .btn[aria-pressed="true"] { color: var(--accent); background: var(--accent-dim); }
 .page-bar-search { width: 14rem; }
 .page-bar-search .search-field-input { height: var(--control-h-sm, 30px); }
+/* A finger's field fills the bar's height, so its focus ring is drawn inside its edge, not cut off by the window's top. */
+@media (max-width: 640px) { .page-bar-search .search-field-input:focus { box-shadow: inset 0 0 0 1px var(--accent); } }
 .page-bar[data-narrow] .page-bar-wide { display: none; }
 /* Narrow, searching: the field takes the title's place. */
 .page-bar.is-searching .page-bar-where { display: none; }
@@ -1220,6 +1223,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row:is(:hover, :focus-within) .list-row-end:has(.list-row-acts > *) .list-row-time { visibility: hidden; }
 @media (hover: none) {
   .list-row-acts { display: none; }
+  /* A long press chooses a row: no callout and no words picked up under the finger. */
+  .list-row:has(> button.list-row-lead) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .list-row:is(:hover, :focus-within) .list-row-end .list-row-time { visibility: visible; }
 }
 @media (max-width: 640px) {

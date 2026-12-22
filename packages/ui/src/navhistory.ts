@@ -62,6 +62,8 @@ const places = new Map<string, unknown>();
 let stepPast: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<(a: Arrival) => void>();
 const layers = new Set<number>();
+/** Overlays with an address of their own left by a link while open: their entries stay, for Back to bring them back. */
+const kept = new Set<number>();
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const at = (p: number, r = run): string => `${r}|${p}`;
@@ -210,6 +212,7 @@ export function startHistory(w: Window = window): () => void {
     places.clear();
     listeners.clear();
     layers.clear();
+    kept.clear();
   };
 }
 
@@ -304,7 +307,27 @@ export function pushLayer(): number {
 export function dropLayer(layer: number): void {
   const w = win ?? window;
   layers.delete(layer);
+  kept.delete(layer);
   if (pos === layer) w.history.back();
+}
+
+/**
+ * The overlay at `layer` was left by a link while open (a run's page, then
+ * its chat): its entry stays an overlay's, not stepped over, so Back lands
+ * on it and the page under it opens it again from its address (`adoptLayer`).
+ */
+export function keepLayer(layer: number): void {
+  kept.add(layer);
+}
+
+/** The entry shown, when it is a kept overlay's: the overlay opening again takes it rather than making another over it. */
+export function adoptLayer(): number | null {
+  const w = win ?? window;
+  const here = stampOf(w.history.state).kosLayer;
+  if (here === undefined || here !== pos || !kept.has(here)) return null;
+  kept.delete(here);
+  layers.add(here);
+  return here;
 }
 
 /** Whether the entry the overlay at `at` was opened on has been left, back past it. */

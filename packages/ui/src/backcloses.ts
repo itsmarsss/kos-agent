@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import { dropLayer, layerLeft, onArrive, pushLayer } from "./navhistory.js";
+import { adoptLayer, dropLayer, keepLayer, layerLeft, onArrive, position, pushLayer } from "./navhistory.js";
 
 /**
  * Back shuts this overlay rather than leaving the page under it: an artifact
@@ -12,8 +12,12 @@ import { dropLayer, layerLeft, onArrive, pushLayer } from "./navhistory.js";
  *
  * Only for what covers the page: a menu, a filter or a tab is not a place to
  * go back to.
+ *
+ * `keep`: the overlay has an address of its own (a run's page, `?run=`), so
+ * left by a link while open (its chat), Back comes back to it: its entry is
+ * kept, and the page opening it again from that address takes the entry up.
  */
-export function useBackCloses(open: boolean, close: () => void): void {
+export function useBackCloses(open: boolean, close: () => void, { keep = false }: { keep?: boolean } = {}): void {
   const latest = useRef(close);
   latest.current = close;
   /** The overlay's entry, and whether its effect has let go of it this instant (React's dev mode mounts twice). */
@@ -22,7 +26,7 @@ export function useBackCloses(open: boolean, close: () => void): void {
     if (!open) return;
     const held = entry.current;
     if (held?.letting) held.letting = false;
-    else entry.current = { at: pushLayer(), letting: false };
+    else entry.current = { at: (keep ? adoptLayer() : null) ?? pushLayer(), letting: false };
     const at = entry.current!.at;
     const stop = onArrive(() => {
       if (!layerLeft(at)) return;
@@ -42,8 +46,9 @@ export function useBackCloses(open: boolean, close: () => void): void {
       setTimeout(() => {
         if (entry.current !== mine || !mine.letting) return;
         entry.current = null;
-        dropLayer(mine.at);
+        if (keep && position() > mine.at) keepLayer(mine.at);
+        else dropLayer(mine.at);
       }, 0);
     };
-  }, [open]);
+  }, [open, keep]);
 }

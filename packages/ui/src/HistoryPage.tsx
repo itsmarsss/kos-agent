@@ -197,12 +197,13 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
    * Over the list (a sheet, a page), the run is an entry of its own over the list's, and only that entry says `?run=`: the
    * list's says plain History, so Back, the page's back and Escape all land on the list and nothing there opens the run
    * again. A link to a run came in on the list's entry: it is put back to plain History before the run's entry is pushed.
+   * Left by a link (its chat), the run's entry stays, so Back comes back to the run.
    */
   const layered = shownItem !== undefined && mode !== "beside";
   useEffect(() => {
     if (layered && window.location.hash !== hrefFor({ name: "history" })) replaceHash(hrefFor({ name: "history" }));
   }, [layered]);
-  useBackCloses(layered, close);
+  useBackCloses(layered, close, { keep: true });
   // The address says which run is open, so it can be sent or come back to; a day's row outside a run, or none, takes it off.
   useEffect(() => {
     const href = shown !== null && !shown.startsWith("loose:") ? hrefFor({ name: "history", run: Number(shown) }) : hrefFor({ name: "history" });

@@ -6519,6 +6519,8 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 
 /* Blobs: what a blob is doing now, in its pane (AgentsPage.tsx). */
 .blob-now { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg); color: var(--text); font-size: var(--text-base); line-height: 1.45; }
+/* As the page on a phone the pane is on the window's ground: the line is a card on it, as it is a well in the pane beside the list. */
+.list-pane--page .blob-now { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
 .blob-now.is-working { color: var(--accent); }
 .blob-now.is-needs { color: var(--warn); }
 .blob-now.is-failed { color: var(--danger); }
@@ -6668,8 +6670,11 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
 /* The Files page shows the preview window's body in place: the page's width, the page's height. */
 
 .toolpick-wrap { display: flex; flex-direction: column; gap: 0.4rem; }
+/* On a phone the blob's form scrolls as one: its tools grow to their length rather than a box inside it that holds the thumb. */
+@media (max-width: 640px) { .agent-editor .toolpick { max-height: none; overflow: visible; } }
 .toolpick-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-@media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: 1fr; } .agent-editor-head { flex-direction: column; } .face-editor-fields { grid-template-columns: 1fr; } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
+/* One column that never grows past the drawer: a long tool line (cut with an ellipsis) panned the whole form sideways with 1fr. */
+@media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: minmax(0, 1fr); } .agent-editor-head { flex-direction: column; } .face-editor-fields { grid-template-columns: minmax(0, 1fr); } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
 
 /* A blob's row on the Overview: its face leads, centred on the line. */
 .panel-row--agent { align-items: center; }

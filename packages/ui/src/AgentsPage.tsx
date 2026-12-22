@@ -40,7 +40,9 @@ import { useBackCloses } from "./backcloses.js";
 import { lastRunFact, useRunNow } from "./blobparts.js";
 import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
 import { Drawer } from "./Drawer.js";
+import { useHashParam, withParams } from "./hashparams.js";
 import { ConfirmButton } from "./kit.js";
+import { replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
 import { groupsOf } from "./ToolPicker.js";
@@ -119,6 +121,17 @@ export function rowTime(v: BlobView): number | null {
 }
 
 /**
+ * A phone row's time, its only one: when it last did something, else when it
+ * next runs (said "in 6d", so it reads as to come), else none.
+ */
+export function phoneRowTime(v: BlobView): number | null {
+  const last = rowTime(v) ?? (v.blob.thread?.lastSaid ? v.blob.thread.updatedAt : null);
+  if (last !== null) return last;
+  const next = v.job?.nextRunAt ?? null;
+  return next !== null && v.blob.job?.enabled ? next : null;
+}
+
+/**
  * The last listing, kept across mounts: coming back from a blob's page shows
  * what it last showed, and the fetch refreshes it in place.
  */
@@ -131,7 +144,12 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   const [filter, setFilter] = useState<BlobFilter>("all");
   const [query, setQuery] = useState("");
   /** The blob in the pane. */
-  const [shown, setShown] = useState<string | null>(null);
+  /** The blob in the pane: in the address too (`?open=`), so Back from its chat brings the pane back. */
+  const [openParam] = useHashParam("open");
+  const [shown, setShown] = useState<string | null>(openParam ?? null);
+  useEffect(() => {
+    if (openParam !== undefined) setShown(openParam);
+  }, [openParam]);
   /** Where the keys are. */
   const [current, setCurrent] = useState<string | null>(null);
   const [editing, setEditing] = useState<AgentInfo | null>(null);
@@ -190,6 +208,14 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   /** The row in the tab order: where the keys are, else the first, a blob or an unreadable file. */
   const keyAt = current !== null && keySet.has(current) ? current : (keyIds[0] ?? null);
   const choice = useChoice(ids);
+  /** Asked to Select (the bar's menu on a phone): the rows choose on a tap until the choice is cleared. */
+  const [selecting, setSelecting] = useState(false);
+  const choosing = selecting || choice.chosen.size > 0;
+  const clearChoice = choice.clear;
+  const stopChoosing = useCallback((): void => {
+    setSelecting(false);
+    clearChoice();
+  }, [clearChoice]);
   const shownView = shown === null ? undefined : views.find((v) => v.blob.name === shown);
   // A blob gone from the list (deleted elsewhere) takes its pane with it.
   useEffect(() => {
@@ -214,8 +240,21 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     }
     setShown(null);
   }, [shown, focusRow]);
-  // Over the list or in its place, the pane is somewhere Back returns from.
-  useBackCloses(shownView !== undefined && mode !== "beside", close);
+  /*
+   * Over the list or in its place, the pane is somewhere Back returns from: an entry of its own over the list's, which
+   * alone says `?open=`, so Back lands on the plain list; left for the blob's chat, the entry stays for Back to come back to.
+   */
+  const index = open === undefined;
+  const layered = index && shownView !== undefined && mode !== "beside";
+  useEffect(() => {
+    if (layered && window.location.hash !== hrefFor({ name: "blobs" })) replaceHash(hrefFor({ name: "blobs" }));
+  }, [layered]);
+  useBackCloses(layered, close, { keep: true });
+  useEffect(() => {
+    if (!index) return;
+    const href = shown !== null ? withParams(hrefFor({ name: "blobs" }), { open: shown }) : hrefFor({ name: "blobs" });
+    if (window.location.hash !== href) replaceHash(href);
+  }, [index, shown, layered]);
 
   // The counts follow the search, so a chip never offers more than it shows.
   const count = (f: BlobFilter): number => views.filter((v) => blobShown(v, f, query)).length;
@@ -314,8 +353,8 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         close();
         return true;
       }
-      if (choice.chosen.size > 0) {
-        choice.clear();
+      if (choosing) {
+        stopChoosing();
         return true;
       }
       return false;
@@ -363,7 +402,17 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     </button>
   );
 
-  const bar = <PageBar title="Blobs" {...(agents ? { count: agents.length + invalid.length } : {})} search={{ value: query, onChange: setQuery, noun: "blobs", onEscape: toFocus }} primary={newBlob} />;
+  const narrow = mode === "page";
+  const bar = (
+    <PageBar
+      title="Blobs"
+      {...(agents ? { count: agents.length + invalid.length } : {})}
+      search={{ value: query, onChange: setQuery, noun: "blobs", onEscape: toFocus }}
+      primary={newBlob}
+      // On a phone there is no pointer to Cmd-press with: Select, or a long press on a row, starts choosing.
+      {...(narrow && rows.length > 0 ? { menu: [{ label: "Select", act: () => setSelecting(true) }] } : {})}
+    />
+  );
 
   // Only the verbs that apply, the one that applies to more of them first.
   const pausable = chosen.filter((a) => a.job?.enabled);
@@ -376,15 +425,15 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
     .sort((a, b) => b.n - a.n)
     .map((v) => v.el);
   const filterRow =
-    chosen.length > 0 ? (
-      <BulkBar count={chosen.length} noun={{ one: "blob", many: "blobs" }} onClear={choice.clear}>
+    choosing ? (
+      <BulkBar count={chosen.length} noun={{ one: "blob", many: "blobs" }} onClear={stopChoosing}>
         {bulkVerbs}
         <ConfirmButton
           label="Delete"
           title={chosen.some((a) => running.has(a.name)) ? "Wait for the run to finish" : undefined}
           confirmLabel={chosen.length === 1 ? "Delete for good" : `Delete all ${chosen.length}`}
           text={`Delete ${chosen.length === 1 ? titleOf(chosen[0]!.name) : `${chosen.length} blobs`}? ${chosen.length === 1 ? "Its thread stays as a chat." : "Their threads stay as chats."}`}
-          disabled={busy || chosen.some((a) => running.has(a.name))}
+          disabled={busy || chosen.length === 0 || chosen.some((a) => running.has(a.name))}
           onConfirm={() => remove(chosen)}
         />
       </BulkBar>
@@ -440,7 +489,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
           {rows.length > 0 && (
             <RowGroup title="Yours" count={rows.length}>
               {rows.map((v) => (
-                <BlobRow key={v.blob.name} view={v} open={v.blob.name === shown} chosen={choice.chosen.has(v.blob.name)} current={v.blob.name === keyAt} busy={busy || running.has(v.blob.name)} acts={rowActs} onChoose={choice.toggle} />
+                <BlobRow key={v.blob.name} view={v} narrow={narrow} open={v.blob.name === shown} chosen={choice.chosen.has(v.blob.name)} choosing={choosing} current={v.blob.name === keyAt} busy={busy || running.has(v.blob.name)} acts={rowActs} onChoose={choice.toggle} />
               ))}
             </RowGroup>
           )}
@@ -508,8 +557,11 @@ interface RowActs {
 
 interface BlobRowProps {
   view: BlobView;
+  /** A phone's row: when it runs under its name, not what it is for. */
+  narrow: boolean;
   open: boolean;
   chosen: boolean;
+  choosing: boolean;
   current: boolean;
   busy: boolean;
   acts: RowActs;
@@ -517,12 +569,12 @@ interface BlobRowProps {
 }
 
 /** A blob as a row: its face, what it does and when, its live state and when it last ran; its verbs under the pointer. */
-const BlobRow = memo(function BlobRow({ view, open, chosen, current, busy, acts, onChoose }: BlobRowProps): ReactElement {
+const BlobRow = memo(function BlobRow({ view, narrow, open, chosen, choosing, current, busy, acts, onChoose }: BlobRowProps): ReactElement {
   const a = view.blob;
   const title = titleOf(a.name);
   const chip = blobChip(view.state);
   const paused = view.state === "paused" || Boolean(a.job && !a.job.enabled);
-  const at = rowTime(view);
+  const at = narrow ? phoneRowTime(view) : rowTime(view);
   return (
     <Row
       id={a.name}
@@ -535,7 +587,8 @@ const BlobRow = memo(function BlobRow({ view, open, chosen, current, busy, acts,
       }
       lead={<Face seed={a.name} look={a.face ?? {}} size={30} mood={moodOf(a.thread?.activity, { paused })} label="" />}
       bareLead
-      meta={[a.description, runsWhen(a)]}
+      // A phone's line is too short for both: when it runs is what tells one blob's row from another's; what it is for is in its page, paused in its pill.
+      meta={narrow ? [a.job ? scheduleWords(a.job.schedule) : runsWhen(a)] : [a.description, runsWhen(a)]}
       status={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
       time={at !== null ? <When at={at} /> : ""}
       actions={
@@ -557,6 +610,7 @@ const BlobRow = memo(function BlobRow({ view, open, chosen, current, busy, acts,
       }
       open={open}
       chosen={chosen}
+      choosing={choosing}
       current={current}
       onOpen={acts.open}
       onFocus={acts.focus}

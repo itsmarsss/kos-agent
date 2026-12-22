@@ -133,6 +133,53 @@ describe("RowGroup", () => {
   });
 });
 
+describe("Row on touch", () => {
+  const touchDown = (el: Element): void => void fireEvent.pointerDown(el, { pointerType: "touch", clientX: 10, clientY: 10 });
+
+  it("chooses on a long press, and the press that ends it opens nothing", () => {
+    vi.useFakeTimers();
+    try {
+      const onOpen = vi.fn();
+      const onChoose = vi.fn();
+      const { container } = render(<ul><Row id="recap" title="Recap" lead={<i />} onOpen={onOpen} onChoose={onChoose} /></ul>);
+      const main = container.querySelector("[data-row-main]")!;
+      touchDown(main);
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onChoose).toHaveBeenCalledWith("recap", false);
+      fireEvent.pointerUp(main, { pointerType: "touch" });
+      fireEvent.click(main);
+      expect(onOpen).not.toHaveBeenCalled();
+      // A finger that moves off (a scroll) chooses nothing.
+      touchDown(main);
+      fireEvent.pointerMove(main, { pointerType: "touch", clientX: 10, clientY: 40 });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onChoose).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens from a finger's tap on its lead, and chooses from any press while the list is choosing", () => {
+    const onOpen = vi.fn();
+    const onChoose = vi.fn();
+    const draw = (choosing: boolean): ReactElement => <ul><Row id="recap" title="Recap" lead={<i />} onOpen={onOpen} onChoose={onChoose} choosing={choosing} /></ul>;
+    const { container, rerender } = render(draw(false));
+    const lead = container.querySelector(".list-row-lead")!;
+    fireEvent.pointerDown(lead, { pointerType: "touch" });
+    fireEvent.click(lead);
+    expect(onOpen).toHaveBeenCalledWith("recap");
+    fireEvent.pointerDown(lead, { pointerType: "mouse" });
+    fireEvent.click(lead);
+    expect(onChoose).toHaveBeenCalledTimes(1);
+    rerender(draw(true));
+    fireEvent.pointerDown(lead, { pointerType: "touch" });
+    fireEvent.click(lead);
+    fireEvent.click(container.querySelector("[data-row-main]")!);
+    expect(onChoose).toHaveBeenCalledTimes(3);
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+});
+
 describe("RowFold", () => {
   it("holds the room of the rows being read, so nothing moves when they come", () => {
     const { container, rerender } = render(<ul><RowFold id="r1-steps" label="Reading the steps" reading={3} /></ul>);
