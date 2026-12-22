@@ -348,11 +348,9 @@ export function Panel({
                   Steps in the last day: {stepsFailed} of {steps} failed.
                 </span>
               )}{" "}
-              {(stepsFailed > 0 || report.recent.errors > 0) && (
-                <button type="button" className="link" onClick={() => onGo("history")}>
-                  See them in Runs
-                </button>
-              )}
+              <button type="button" className="link" onClick={() => onGo("history")}>
+                See them in Runs
+              </button>
             </p>
           )}
         </div>
