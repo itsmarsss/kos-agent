@@ -5,11 +5,13 @@ import { IconButton, MicIcon } from "@kos/kit";
 /**
  * Dictating a message instead of typing it.
  *
- * Uses the browser's own speech recognition, which means nothing is sent
- * anywhere by KOS: the recognition happens where the page is, and the text
- * arrives in the composer as if it had been typed. There is no audio upload
- * and no key to configure, which is the right trade for a feature that is
- * convenience rather than capability.
+ * Uses the browser's own speech recognition (the Web Speech API), and the
+ * text arrives in the composer as if it had been typed. KOS itself uploads
+ * no audio and needs no key, but where the audio goes is the browser's
+ * choice, not KOS's: Chrome sends it to Google to be recognized, and Safari
+ * to Apple unless the language is recognized on the device. KOS for Chrome
+ * asks before using the same recognizer (browser-extension.md, Talking to
+ * KOS); this button does not yet.
  *
  * Not every browser has it. Where it is absent the button is simply not
  * rendered, because a button that explains why it cannot work is worse than no
