@@ -11,15 +11,18 @@
  * it and a press sends, and a pause in speaking sends by itself; a button
  * held listens for as long as it is held and sends on release; hands-free,
  * it listens again after each thing said, until it is turned off or nobody
- * has spoken for about a minute. While KOS works this Chrome for the chat,
- * hands-free takes only Stop: any other words want the button or the key,
- * so nothing a page plays aloud steers the work.
+ * has spoken for about a minute. While KOS works this Chrome, for any
+ * chat, hands-free takes only Stop: any other words want the button or the
+ * key, so nothing a page plays aloud steers the work. What it hears during
+ * a session is dropped, never sent once the session is over; the button or
+ * the key, taking such a listening over, starts it afresh; and when the
+ * session ends hands-free is off, for the owner to turn on again.
  *
  * What listens is a Recognizer (recognizers.ts). One that hears words as
  * they are said is `live`. A recording sent to KOS to transcribe is not: no
  * pause can be heard in it, so only a press or a release sends, and
- * hands-free is not offered. At its limit it stops and its words are kept
- * in the box, unsent: a press that was forgotten sends nothing.
+ * hands-free is not offered. At its limit it stops and the recording is
+ * dropped, sent nowhere: a press that was forgotten gives no one the room.
  */
 
 export type VoiceState = { kind: "idle" } | { kind: "asking" } | { kind: "listening" } | { kind: "finishing" } | { kind: "unavailable"; why: string };
@@ -119,6 +122,8 @@ export interface VoiceView {
   active: boolean;
   /** Words come as they are said, so hands-free can be offered. */
   live: boolean;
+  /** Hands-free, with KOS working this Chrome: it takes only Stop. */
+  stopOnly: boolean;
 }
 
 export interface Timers {
@@ -134,10 +139,6 @@ type Way = "pressed" | "held" | "open";
 export interface VoiceOptions {
   /** Where the words heard go: to KOS, as the owner's. */
   send: (words: string) => void;
-  /** Words of a recording that ran to its limit: kept in the box for the owner to send, or not. */
-  keep: (words: string) => void;
-  /** Whether hands-free takes only Stop now: KOS is working this Chrome for the chat. */
-  stopOnly?: () => boolean;
   /** True once the owner is speaking to KOS (at the press; hands-free, at their first word), false once those words have gone or were dropped. */
   speaking: (on: boolean) => void;
   /** The machine changed: draw it again. */
@@ -170,8 +171,10 @@ export class VoiceMachine {
   private quiet = 0;
   /** Hands-free listenings in a row that ended with nothing in them. */
   private empties = 0;
-  /** The recording ran to its limit: its words are kept, not sent. */
-  private limited = false;
+  /** KOS is working this Chrome, for whichever chat. */
+  private session = false;
+  /** Hands-free heard words of this listening while KOS worked: they are never sent, the session over or not. */
+  private latched = false;
   private readonly pauseMs: number;
   private readonly limitMs: number;
   private readonly timers: Timers;
@@ -187,7 +190,7 @@ export class VoiceMachine {
 
   view(): VoiceView {
     const { state, words, note, handsFree, denied } = this;
-    return { state, words, note, handsFree, denied, active: this.active, live: this.recognizer.live };
+    return { state, words, note, handsFree, denied, active: this.active, live: this.recognizer.live, stopOnly: this.session && handsFree };
   }
 
   private get listening(): boolean {
@@ -202,7 +205,9 @@ export class VoiceMachine {
   press(): void {
     if (this.state.kind === "idle" || this.state.kind === "unavailable") return this.begin("pressed");
     if (this.state.kind !== "listening") return;
-    // A press on what hands-free is hearing makes those words the owner's own, as a press from idle would.
+    // What hands-free heard while KOS worked is not the owner's to send with a press: the press listens afresh.
+    if (this.onlyStop()) return this.takeOver("pressed");
+    // Otherwise a press on what hands-free is hearing makes those words the owner's own, as a press from idle would.
     if (this.way === "open") {
       this.way = "pressed";
       this.mark();
@@ -217,6 +222,8 @@ export class VoiceMachine {
       case "unavailable":
         return this.begin("held");
       case "listening":
+        // Nor theirs to send with the key: held, it listens afresh.
+        if (this.onlyStop()) return this.takeOver("held");
         this.way = "held";
         this.timers.clear(this.timer);
         // A recording still ends at its limit, held or not.
@@ -250,6 +257,21 @@ export class VoiceMachine {
     this.hooks.changed();
   }
 
+  /**
+   * KOS began to work this Chrome, or stopped. While it works, hands-free takes only Stop. Once it has
+   * stopped, hands-free is off and what it was hearing is dropped: the owner turns it on again.
+   */
+  setSession(live: boolean): void {
+    if (live === this.session) return;
+    this.session = live;
+    if (live && this.way === "open" && this.words) this.latched = true;
+    if (!live && this.handsFree) {
+      if (this.way === "open" && this.active) return this.cancel();
+      this.handsFree = false;
+    }
+    this.hooks.changed();
+  }
+
   /** The cross: stop listening, hands-free too, and drop what was heard. */
   cancel(): void {
     this.handsFree = false;
@@ -277,7 +299,7 @@ export class VoiceMachine {
     this.denied = false;
     this.state = { kind: "asking" };
     this.way = way;
-    this.limited = false;
+    this.latched = false;
     this.round += 1;
     this.hooks.changed();
     void this.listen(this.round);
@@ -319,6 +341,8 @@ export class VoiceMachine {
   private heard(words: string, final: boolean, mine: number): void {
     if (mine !== this.round || !this.listening) return;
     this.words = words;
+    // Judged as it is heard, not as it is sent: a session that ends before the pause does not free these words.
+    if (words && this.way === "open" && this.session) this.latched = true;
     if (words && !this.onlyStop()) this.mark();
     if (final) return this.deliver();
     // Words still coming: the pause starts again from now.
@@ -355,12 +379,8 @@ export class VoiceMachine {
     this.state = { kind: "idle" };
     if (said) {
       this.empties = 0;
-      if (this.limited) {
-        this.hooks.keep(said);
-        this.note = LIMIT_NOTE;
-      } else if (!this.onlyStop() || isStop(said)) {
-        this.hooks.send(said);
-      }
+      // Heard hands-free while KOS worked: Stop while it still works, and nothing otherwise.
+      if (!this.onlyStop() || (this.session && isStop(said))) this.hooks.send(said);
     } else if (this.way !== "open") {
       this.note = VOICE_WORDS.empty;
     } else {
@@ -377,9 +397,18 @@ export class VoiceMachine {
     this.hooks.changed();
   }
 
-  /** Hands-free while KOS works here: what is heard is Stop or nothing, and pauses nothing. */
+  /** Hands-free while KOS works here, or with words heard while it did: Stop or nothing, and pauses nothing. */
   private onlyStop(): boolean {
-    return this.way === "open" && this.hooks.stopOnly?.() === true;
+    return this.way === "open" && (this.session || this.latched);
+  }
+
+  /** The button or the key on a listening that takes only Stop: what was heard is dropped, and it listens afresh, theirs. */
+  private takeOver(way: Way): void {
+    this.round += 1;
+    this.timers.clear(this.timer);
+    this.recognizer.cancel();
+    this.words = "";
+    this.begin(way);
   }
 
   private mark(): void {
@@ -401,9 +430,11 @@ export class VoiceMachine {
       if (mine !== this.round) return;
       if (this.state.kind === "finishing") return this.deliver();
       if (this.state.kind !== "listening") return;
+      // A recording at its limit is dropped where it is: no provider is sent two minutes of a forgotten press.
       if (!this.recognizer.live) {
-        this.limited = true;
-        return this.finish();
+        this.cancel();
+        this.note = LIMIT_NOTE;
+        return this.hooks.changed();
       }
       // A pause before any word is heard is not the end of a question: it listens on, for a while.
       if (!this.words) {

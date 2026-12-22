@@ -503,7 +503,7 @@ function Panel(): ReactElement {
             k={k}
             send={send}
             busy={busy}
-            working={session !== undefined}
+            working={Boolean(state?.session)}
             stop={stop}
             unsent={chat.unsent}
             models={models}
@@ -1066,7 +1066,7 @@ function Composer({
   send: (t: string, selection?: Quote, spoken?: boolean) => void;
   /** A turn, a session or an ask is on the go: the button is Stop. */
   busy: boolean;
-  /** KOS is working this Chrome for the chat: hands-free takes only Stop. */
+  /** KOS is working this Chrome, for this chat or another: hands-free takes only Stop. */
   working: boolean;
   stop: () => void;
   unsent: string | undefined;
@@ -1127,11 +1127,9 @@ function Composer({
       send(words, quoting, true);
       if (quoting) setSetAside(quoting.text);
     },
-    keep: (words) => setText((t) => (t.trim() ? `${t.trimEnd()} ${words}` : words)),
-    working: () => working,
     speaking,
     transcribe,
-  });
+  }, working);
   const listening = voice?.view.active === true;
   // Send, while listening, sends what was heard: words in the box, or a recording, whose words are not known yet.
   const sendable = voice?.view.state.kind === "listening" && (voice.view.words !== "" || !voice.view.live);
@@ -1224,7 +1222,7 @@ function Composer({
         onKeyDown={keys}
         autoFocus
       />
-      {voice && listening && <Heard view={voice.view} stopOnly={working && voice.view.handsFree} />}
+      {voice && listening && <Heard view={voice.view} />}
       {voice && <VoiceNote view={voice.view} />}
       <div className="composer-foot">
         <ModelChoice models={models} choose={chooseModel} />

@@ -1306,8 +1306,9 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(count("chat.stop")).toBe(stops + 1);
     expect(sends().at(-1)).toBe("and the green one too");
     await until(() => events.some((e) => e.name === "session.ended" && e.data["session"] === "v1"));
-    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Cancel]').click()");
+    // The session over, hands-free is off by itself: the owner turns it on again.
     await shown(".heard", false);
+    await shown(".voice-controls > button[aria-label='Hands-free on']", false);
 
     // The talk shortcut is a press of the button, in its window's panel.
     await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);

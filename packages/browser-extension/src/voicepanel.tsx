@@ -19,18 +19,17 @@ export interface Voice {
 export interface VoiceHooks {
   /** What the owner said, whole. */
   heard: (words: string) => void;
-  /** Words of a recording that stopped at its limit: for the box, unsent. */
-  keep: (words: string) => void;
-  /** Whether KOS is working this Chrome for the chat, when hands-free takes only Stop. */
-  working: () => boolean;
   /** The owner began to speak to KOS, or their words went. */
   speaking: (on: boolean) => void;
   /** A recording, for the owner's KOS to turn to words. */
   transcribe: (audio: Recorded) => Promise<string>;
 }
 
-/** The microphone for a source, or none without one. Listening ends with the panel, or when the source changes. */
-export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks): Voice | undefined {
+/**
+ * The microphone for a source, or none without one. Listening ends with the panel, or when the source changes.
+ * `session` is whether KOS is working this Chrome, for any chat: hands-free takes only Stop meanwhile.
+ */
+export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks, session: boolean): Voice | undefined {
   const latest = useRef(hooks);
   latest.current = hooks;
   const [view, setView] = useState<VoiceView>();
@@ -40,8 +39,6 @@ export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks): Vo
     const recognizer = chrome ? new ChromeRecognizer(chrome, navigator.language) : new KosRecognizer(micRecording, (audio) => latest.current.transcribe(audio));
     const made: VoiceMachine = new VoiceMachine(recognizer, {
       send: (words) => latest.current.heard(words),
-      keep: (words) => latest.current.keep(words),
-      stopOnly: () => latest.current.working(),
       speaking: (on) => latest.current.speaking(on),
       changed: () => setView(made.view()),
     });
@@ -51,6 +48,7 @@ export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks): Vo
     setView(machine?.view());
     return () => machine?.cancel();
   }, [machine]);
+  useEffect(() => machine?.setSession(session), [machine, session]);
   return machine && view ? { machine, view } : undefined;
 }
 
@@ -60,9 +58,9 @@ export function allowMicrophone(): void {
 }
 
 /** What the box shows while listening: the words so far, or what it is waiting on. */
-export function Heard({ view, stopOnly }: { view: VoiceView; stopOnly: boolean }): ReactElement {
+export function Heard({ view }: { view: VoiceView }): ReactElement {
   // Hands-free while KOS works here takes only Stop, and says so.
-  const waiting = view.state.kind === "asking" ? "Asking…" : view.state.kind === "finishing" && !view.live ? "Transcribing…" : stopOnly ? "Say Stop, or hold to talk" : "Listening…";
+  const waiting = view.state.kind === "asking" ? "Asking…" : view.state.kind === "finishing" && !view.live ? "Transcribing…" : view.stopOnly ? "Say Stop, or hold to talk" : "Listening…";
   return (
     <div className="heard" role="status">
       <ListeningBars on={view.state.kind === "listening"} />
