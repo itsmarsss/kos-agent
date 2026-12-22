@@ -309,7 +309,7 @@ document.getElementById('pw').addEventListener('input', (e) => { const v = e.tar
     await expect(act(tab, stepsOf([{ drag: { from: pw, to: refOf(seen, "Username") } }]), "none")).rejects.toThrow(/dragging is refused/);
     // Nor is it set, which would write it and say what it holds; nor does a key pressed several times get by what one press is held to.
     await expect(act(tab, stepsOf([{ set: { target: pw, value: 5 } }]), "none")).rejects.toThrow(/setting .* is refused: a secret was filled/);
-    await expect(act(tab, stepsOf([{ click: pw }, { press: { key: "Meta+c", times: 3 } }]), "none")).rejects.toThrow(/Meta\+c is refused/);
+    expect(() => stepsOf([{ press: { key: "Meta+c", times: 3 } }])).toThrow(/pressed once a step/);
     await expect(act(tab, stepsOf([{ click: pw }, { press: { key: "Backspace", times: 3 } }]), "none")).rejects.toThrow(/Backspace is refused/);
     // A copy key on a field that holds no secret goes through.
     await act(tab, stepsOf([{ click: refOf(seen, "Username") }, { press: "Meta+a" }]), "none");

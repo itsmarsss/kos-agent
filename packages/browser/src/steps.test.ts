@@ -20,10 +20,12 @@ describe("a run of steps", () => {
     // A key pressed several times in one step, within a bound; once is the plain press.
     expect(parseStep({ press: { key: "ArrowRight", times: 12 } }, 0)).toEqual({ press: { key: "ArrowRight", times: 12 } });
     expect(parseStep({ press: { key: "Tab" } }, 0)).toEqual({ press: "Tab" });
+    for (const key of ["Shift+Tab", "Shift+ArrowDown", "Alt+ArrowLeft", "a", "Backspace"]) expect(parseStep({ press: { key, times: 2 } }, 0)).toEqual({ press: { key, times: 2 } });
     expect(() => parseStep({ press: { key: "Tab", times: 101 } }, 0)).toThrow(/times from 1 to 100/);
     expect(() => parseStep({ press: { key: "Tab", times: 2.5 } }, 0)).toThrow(/times from 1 to 100/);
     // A key that activates what has the keyboard is pressed once a step, alone or with others held: the first press may change what the next would land on.
-    for (const key of ["Enter", "Return", "Space", "Shift+Enter", "Meta+Enter", "Control+Space"]) {
+    // So is a shortcut a page may answer wherever the keyboard is: a letter or digit with Alt, Control or Meta.
+    for (const key of ["Enter", "Return", "Space", "Shift+Enter", "Meta+Enter", "Control+Space", "Alt+x", "Control+s", "Meta+Shift+k", "Alt+1"]) {
       expect(() => parseStep({ press: { key, times: 2 } }, 0)).toThrow(/pressed once a step/);
       expect(parseStep({ press: { key, times: 1 } }, 0)).toEqual({ press: key });
     }
