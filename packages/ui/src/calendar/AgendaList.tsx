@@ -69,10 +69,22 @@ export function AgendaList({
   );
 }
 
-/** The lead: when it starts on this day, or All day for one that fills it (a day of an all-day event, or a day inside a longer one). */
+/** The lead: when it starts on this day; on a later day of a timed one, when it ends there ("Until 1:00 AM"); All day for one that fills the day. */
 function startWords(item: CalendarItem, day: Day, zone: string): string {
-  if (item.allDay || isFold(item) || daysOf(item, zone).first !== day) return "All day";
-  return clockOf(Date.parse(item.start), zone);
+  if (item.allDay || isFold(item)) return "All day";
+  const { first, last } = daysOf(item, zone);
+  if (first === day) return clockOf(Date.parse(item.start), zone);
+  return last === day && item.end ? `Until ${clockOf(Date.parse(item.end), zone)}` : "All day";
+}
+
+/** Whether it lasts, rather than being a moment or one day: its span is worth a line. */
+function lasts(item: CalendarItem, zone: string): boolean {
+  const { first, last } = daysOf(item, zone);
+  if (item.allDay) return first !== last;
+  if (!item.end) return false;
+  const start = Date.parse(item.start);
+  const end = Date.parse(item.end);
+  return end > start && (first !== last || clockOf(end, zone) !== clockOf(start, zone));
 }
 
 /** The line under the title: where it is from (its dot), how long, then a run's error, a task's list, an event's repeat and place. */
@@ -83,8 +95,7 @@ function metaOf(item: CalendarItem, zone: string): ReactNode[] {
       {sourceWords(item)}
     </span>
   );
-  const when = whenWords(item, zone);
-  const span = when.includes(" to ") ? when : "";
+  const span = lasts(item, zone) ? whenWords(item, zone) : "";
   const words = isFold(item)
     ? [foldWords(item)]
     : item.source === "task"

@@ -8238,6 +8238,8 @@ img.ov-shape { object-fit: fill; }
 
 /* A phone's week over its list: seven days a column each, the list's day raised and today in the accent. */
 .cal-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
+/* Out to the window's edges, so each day keeps a finger's width down to a 320 px phone. */
+@media (max-width: 640px) { .cal-week-strip { margin-inline: calc(-1 * var(--page-gutter, 10px)); } }
 .cal-week-day { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tap, 44px); border-radius: var(--r-md); color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .cal-week-day-name { font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; }
 .cal-week-day-num { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; color: var(--text); font-size: var(--text-md); font-weight: 500; font-variant-numeric: tabular-nums; }

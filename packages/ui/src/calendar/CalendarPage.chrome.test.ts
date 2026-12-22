@@ -337,6 +337,10 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
   }, 60_000);
 
   it("draws a phone's list under a week strip, each day a finger's box of its own, a press starting the list there", async () => {
+    await open("agenda", 320, 700);
+    const narrow = await value<number[]>(`[...document.querySelectorAll(".cal-week-day")].map((c) => c.getBoundingClientRect().width)`);
+    expect(Math.min(...narrow), "a day at 320").toBeGreaterThanOrEqual(44);
+    expect(await value<number>(`Math.max(...[...document.querySelectorAll(".cal-week-day")].map((c) => c.getBoundingClientRect().right))`)).toBeLessThanOrEqual(320.5);
     await open("agenda", 390, 844);
     const cells = await value<{ l: number; r: number; t: number; b: number; hit: boolean }[]>(
       `[...document.querySelectorAll(".cal-week-day")].map((c) => { const r = c.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, hit: c.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; })`,
@@ -366,6 +370,18 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
     await hover(title.x, title.y);
     await until(`!!document.querySelector(".kos-tip--card")`, "the row's card");
     await hover(2, 2);
+    await until(`!document.querySelector(".kos-tip--card")`, "the card closing");
+  }, 60_000);
+
+  it("opens a list row's card on keyboard focus, the row described by it", async () => {
+    await open("agenda", 1280, 900);
+    // The row before Dentist's takes the focus, then Tab moves on as a keyboard does.
+    await value(`(() => { const rows = [...document.querySelectorAll(".cal-agenda [data-row-main]")]; const i = rows.findIndex((b) => b.getAttribute("aria-label").startsWith("Dentist")); rows[i - 1].focus(); return true; })()`);
+    await raw("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await raw("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    await until(`document.activeElement?.getAttribute("aria-label")?.startsWith("Dentist") && !!document.querySelector(".kos-tip--card")`, "the card on focus");
+    expect(await value<boolean>(`document.activeElement.getAttribute("aria-describedby") === document.querySelector(".kos-tip--card").id`)).toBe(true);
+    await value(`document.activeElement.blur(), true`);
     await until(`!document.querySelector(".kos-tip--card")`, "the card closing");
   }, 60_000);
 });

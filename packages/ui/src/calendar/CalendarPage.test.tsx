@@ -188,7 +188,7 @@ describe("the calendar page", () => {
     const card = screen.getByRole("dialog", { name: /^About/ });
     expect(within(card).getByText("December 2026")).toBeTruthy();
     expect(card.querySelector("input")).toBeNull();
-    fireEvent.click(within(card).getByRole("button", { name: /December 16, 2026/ }));
+    fireEvent.click(within(card).getByRole("gridcell", { name: /December 16, 2026/ }));
     await waitFor(() => expect(calendar).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-12-14", to: "2026-12-21" }), expect.anything()));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement?.textContent).toMatch(/Dec 14\s*–\s*20, 2026/);
@@ -300,14 +300,30 @@ describe("each account's calendar", () => {
     expect(within(card).getByText(/^School read/)).toBeTruthy();
   });
 
-  it("says when the accounts were read, all fine, with Read again at the row's end", async () => {
+  it("says when the accounts were read, all fine, with Read again at the row's end, which rests a moment after a read", async () => {
     vi.spyOn(api, "calendar").mockResolvedValue(feed([]));
     const refresh = vi.spyOn(api, "calendarRefresh").mockResolvedValue({ accounts: {} });
     render(<CalendarPage onOpenRun={() => undefined} />);
     expect(await screen.findByText(/^Read/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /need a look|out of date/ })).toBeNull();
+    const again = screen.getByRole("button", { name: "Read your accounts again" }) as HTMLButtonElement;
+    fireEvent.click(again);
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    await waitFor(() => expect((screen.getByRole("button", { name: "Read your accounts again" }) as HTMLButtonElement).disabled).toBe(true));
+    expect(screen.getByRole("button", { name: "Read your accounts again" }).title).toBe("Read just now");
     fireEvent.click(screen.getByRole("button", { name: "Read your accounts again" }));
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("leads a later day of an event past midnight with when it ends there", async () => {
+    const late: CalendarItem = { ...standup, id: "local:evt_000000000007", title: "Night bake", recurrence: undefined, occurrence: undefined, start: at("2026-12-03T22:00"), end: at("2026-12-04T01:00") };
+    vi.spyOn(api, "calendar").mockResolvedValue(feed([late]));
+    render(<CalendarPage onOpenRun={() => undefined} />);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Night bake/ })).toHaveLength(2));
+    const leads = [...document.querySelectorAll(".cal-agenda-when")].map((n) => n.textContent);
+    expect(leads).toHaveLength(2);
+    expect(leads[0]).toMatch(/^10:00\b/);
+    expect(leads[1]).toMatch(/^Until 1:00\b/);
   });
 });
 

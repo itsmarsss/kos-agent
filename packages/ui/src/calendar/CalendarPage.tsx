@@ -119,6 +119,8 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
   const [quick, setQuick] = useState<QuickDraft | null>(null);
   const [quickError, setQuickError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  /** Read just now: Read again rests a moment, so a few presses are not a few reads of every account. */
+  const [resting, setResting] = useState(false);
   const shown = useRef(range);
   shown.current = range;
 
@@ -363,8 +365,16 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
       .calendarRefresh({ from: range.from, to: range.to })
       .then(() => reload())
       .catch((err: unknown) => toast.error(err))
-      .finally(() => setRefreshing(false));
+      .finally(() => {
+        setRefreshing(false);
+        setResting(true);
+      });
   };
+  useEffect(() => {
+    if (!resting) return undefined;
+    const t = setTimeout(() => setResting(false), REFRESH_REST_MS);
+    return () => clearTimeout(t);
+  }, [resting]);
 
   // The page's keys, as a calendar's usually are: t today, j and k on and back, d w m a the views, c a new event.
   useEffect(() => {
@@ -441,9 +451,9 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
           ...VIEWS.map((v, i) => ({ label: viewWords(v, narrow), act: () => setView(v), checked: v === view, narrow: !narrow, divided: i === 0 })),
           ...(narrow
             ? [
-                ...legend.map((s, i) => ({ label: s.label, act: () => toggle(s.key), checked: !hidden.has(s.key), toggle: true, divided: i === 0 })),
+                ...legend.map((s, i) => ({ id: `layer:${s.key}`, label: capped(s.label), act: () => toggle(s.key), checked: !hidden.has(s.key), toggle: true, divided: i === 0 })),
                 { label: "Done runs", act: () => setEveryRun((v) => !v), checked: everyRun, toggle: true, disabled: hidden.has("cron") },
-                ...(notice?.kind === "fine" || notice?.kind === "trouble" ? [{ label: "Read your accounts again", act: refreshAccounts, disabled: refreshing, divided: true }] : []),
+                ...(notice?.kind === "fine" || notice?.kind === "trouble" ? [{ label: "Read your accounts again", act: refreshAccounts, disabled: refreshing || resting, divided: true }] : []),
               ]
             : []),
           { label: "New event", act: () => create(newAt()), narrow: !narrow, divided: true },
@@ -469,7 +479,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
       />
       {/* A phone keeps the layers in the bar's menu: its one row under the bar is an account that asks for the owner. */}
       {narrow ? (
-        notice && notice.kind !== "fine" && <FilterBar tail={<AccountState notice={notice} refreshing={refreshing} onRefresh={refreshAccounts} />} />
+        notice && notice.kind !== "fine" && <FilterBar tail={<AccountState notice={notice} refreshing={refreshing} resting={resting} onRefresh={refreshAccounts} />} />
       ) : (
         <FilterBar
           toggles={{
@@ -483,14 +493,14 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
                 label: (
                   <>
                     <SourceDot source={s.source} color={s.color} />
-                    <span className="cal-layer-name">{s.label}</span>
+                    {capped(s.label)}
                   </>
                 ),
               })),
               { id: DONE_RUNS, label: "Done runs", on: everyRun, disabled: hidden.has("cron"), title: "Past runs that went well; failed ones are always shown" },
             ],
           }}
-          {...(notice ? { tail: <AccountState notice={notice} refreshing={refreshing} onRefresh={refreshAccounts} /> } : {})}
+          {...(notice ? { tail: <AccountState notice={notice} refreshing={refreshing} resting={resting} onRefresh={refreshAccounts} /> } : {})}
         />
       )}
       {error && (
@@ -586,6 +596,8 @@ export function accountNotice(feed: CalendarFeed | null): AccountNotice | null {
 
 /** An account's name on the chip, cut so a long label cannot push the row past the window. */
 const LABEL_CAP = 32;
+/** How long Read again rests after a read. */
+const REFRESH_REST_MS = 10_000;
 /** A provider's error, cut where it would fill the card. */
 const ERROR_CAP = 200;
 const capped = (words: string, cap = LABEL_CAP): string => (words.length > cap ? `${words.slice(0, cap - 1).trimEnd()}…` : words);
@@ -604,20 +616,42 @@ function troubleWords(a: CalendarAccountStatus): string {
  * again. Every word of it is text: an account's label and error are the
  * owner's and the provider's, never a link or markup, and never a token.
  */
-export function AccountState({ notice, refreshing, onRefresh }: { notice: AccountNotice; refreshing: boolean; onRefresh: () => void }): ReactElement {
+export function AccountState({ notice, refreshing, resting, onRefresh }: { notice: AccountNotice; refreshing: boolean; resting: boolean; onRefresh: () => void }): ReactElement {
   const chip = useRef<HTMLButtonElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
+  const tail = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
-  const again = (
-    <IconButton label={refreshing ? "Reading your accounts" : "Read your accounts again"} onClick={onRefresh} disabled={refreshing}>
+  const trouble = notice.kind === "trouble";
+  // Read again set the accounts right while their card was open: the card goes with the chip, and the focus that was in it comes to Read again (or the row's tail).
+  useEffect(() => {
+    if (trouble || !open) return;
+    setOpen(false);
+    const active = document.activeElement;
+    if (!active || active === document.body) (again.current ?? tail.current)?.focus();
+  }, [trouble, open]);
+  // On a phone the row goes once the accounts are read: focus left in the card goes back to the page's title.
+  const wasOpen = useRef(false);
+  wasOpen.current = open;
+  useEffect(
+    () => () => {
+      if (!wasOpen.current) return;
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>(".page-bar-title-btn")?.focus();
+      });
+    },
+    [],
+  );
+  const readAgain = (
+    <IconButton ref={again} label={refreshing ? "Reading your accounts" : "Read your accounts again"} title={resting ? "Read just now" : undefined} onClick={onRefresh} disabled={refreshing || resting}>
       <RetryIcon size={14} title="" />
     </IconButton>
   );
   switch (notice.kind) {
     case "withheld":
-      return <span className="cal-accounts">Your accounts' calendars are left out here.</span>;
+      return <span ref={tail} tabIndex={-1} className="cal-accounts">Your accounts' calendars are left out here.</span>;
     case "none":
       return (
-        <span className="cal-accounts">
+        <span ref={tail} tabIndex={-1} className="cal-accounts">
           <StatusChip tone="warn" word="No account calendar" quiet />
           <a className="link" href="#/settings/connections/accounts">
             Connect one
@@ -626,9 +660,15 @@ export function AccountState({ notice, refreshing, onRefresh }: { notice: Accoun
       );
     case "fine":
       return (
-        <span className="cal-accounts">
-          <span className="cal-accounts-read">{notice.oldest ? <>Read <When at={notice.oldest} /></> : "Connected"}</span>
-          {again}
+        <span ref={tail} tabIndex={-1} className="cal-accounts">
+          {notice.oldest ? (
+            <span>
+              Read <When at={notice.oldest} />
+            </span>
+          ) : (
+            "Connected"
+          )}
+          {readAgain}
         </span>
       );
     case "trouble": {
@@ -657,7 +697,7 @@ export function AccountState({ notice, refreshing, onRefresh }: { notice: Accoun
                       </li>
                     ))}
                   </ul>
-                  <button type="button" className="btn btn--sm" onClick={onRefresh} disabled={refreshing}>
+                  <button type="button" className="btn btn--sm" onClick={onRefresh} disabled={refreshing || resting}>
                     {refreshing ? "Reading your accounts" : "Read your accounts again"}
                   </button>
                 </div>

@@ -337,6 +337,10 @@
     padding-block: calc((var(--tap) - var(--control-h-sm)) / 2);
     margin-block: calc((var(--control-h-sm) - var(--tap)) / 2);
   }
+  /* The calendar's accounts at the row's tail: room for their boxes in the row, so none reaches into the week strip under it. */
+  .cal-page .list-filter-tail {
+    padding-block: calc((var(--tap) - var(--control-h-sm)) / 2);
+  }
   /* The composer's row: bare glyphs a finger wide and small chips 8 apart, so no finger's box reaches into the next one's; Send a small circle at its end. Over the field, so the field does not take the top of their boxes. */
   .composer-box .sheet-composer-bar {
     position: relative;
