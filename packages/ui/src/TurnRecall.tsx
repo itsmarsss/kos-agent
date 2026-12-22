@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import { CloseIcon, Count, EmptyState, IconButton, NavIcon, PinIcon, RefChip, SearchIcon, Tag, useDismiss, useFocusTrap, useOverlayScroll, useSheetDrag, When } from "@kos/kit";
+import { CloseIcon, Count, EmptyState, IconButton, NavIcon, PinIcon, RefChip, SearchIcon, Tag, useDismiss, useFocusTrap, useOverlayScroll, useSheetDrag, useSheetMode, When } from "@kos/kit";
 
 import type { TurnRecall as Recall } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
@@ -273,7 +273,7 @@ function RecallPanel({
 }): ReactElement {
   const titleId = useId();
   // A phone's sheet (styles.css) holds the focus as a dialog does; a touch screen's filter would raise its keyboard.
-  const [sheet] = useState(() => media("(max-width: 640px)"));
+  const sheet = useSheetMode();
   const [touch] = useState(() => sheet || media("(pointer: coarse)"));
   useFocusTrap(pop, sheet);
   // As every phone's sheet: Back shuts it, and a finger pulls it down to.
