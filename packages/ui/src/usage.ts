@@ -160,21 +160,21 @@ export function jobCostWords(job: JobWindowSpend): string {
 /** A model the rates pane lists: one that ran in the window, or one with a rate already. */
 export interface RateModel {
   key: string;
+  /** Its model's name, with its provider only where another provider's model has the same name. */
   name: string;
-  provider: string;
   /** The provider priced its calls itself: a rate is used only where it gives none. */
   priced: boolean;
 }
 
 /** The rates pane's models, by name: an order typing never changes. */
 export function rateModels(ranked: readonly RankedModel[], rates: Readonly<Record<string, ModelRate>>): RateModel[] {
-  const seen = ranked.map((r) => ({ key: modelKey(r.model), name: r.name, provider: nameOf(providerWord(r.model.provider)), priced: r.model.reportedCalls > 0 }));
+  const seen = ranked.map((r) => ({ key: modelKey(r.model), name: r.name, priced: r.model.reportedCalls > 0 }));
   const known = new Set(seen.map((m) => m.key));
   const kept = Object.keys(rates)
     .filter((key) => !known.has(key))
     .map((key) => {
       const at = key.indexOf(":");
-      return { key, name: nameOf(at < 0 ? key : key.slice(at + 1)), provider: at < 0 ? "" : nameOf(providerWord(key.slice(0, at))), priced: false };
+      return { key, name: nameOf(at < 0 ? key : key.slice(at + 1)), priced: false };
     });
   return [...seen, ...kept].sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
 }

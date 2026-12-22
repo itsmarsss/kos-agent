@@ -240,7 +240,6 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
             <PaneSection key={m.key}>
               <div className="usage-rate-name">
                 <strong>{m.name}</strong>
-                {m.provider && <span className="hint">{m.provider}</span>}
               </div>
               {m.priced && <p className="hint usage-rates-note">Priced by its provider</p>}
               <div className="usage-rate-fields" data-rate={i}>
