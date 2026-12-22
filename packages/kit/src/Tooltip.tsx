@@ -153,6 +153,17 @@ export function Tooltip({ tip, describe, children, delay = 0, card: large = fals
     };
   }, [host]);
 
+  // Open inside a link or button, the card describes that, where a screen reader is; the element inside it is not reached.
+  useEffect(() => {
+    if (!host || !open) return undefined;
+    const before = host.getAttribute("aria-describedby");
+    host.setAttribute("aria-describedby", [before, id].filter(Boolean).join(" "));
+    return () => {
+      if (before === null) host.removeAttribute("aria-describedby");
+      else host.setAttribute("aria-describedby", before);
+    };
+  }, [host, open, id]);
+
   // The row is what a screen reader lands on, so the words describe it.
   useEffect(() => {
     if (!host || !describe) return undefined;
@@ -240,7 +251,7 @@ export function Tooltip({ tip, describe, children, delay = 0, card: large = fals
   const mine: TooltipAnchorProps = {
     ref: anchor,
     tabIndex: host || control ? undefined : -1,
-    "aria-describedby": describe && !host ? describedBy : open ? id : undefined,
+    "aria-describedby": host ? undefined : describe ? describedBy : open ? id : undefined,
     onPointerEnter: (event) => {
       if (!touch(event)) later();
     },

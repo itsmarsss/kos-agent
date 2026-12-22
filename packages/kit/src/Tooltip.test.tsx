@@ -75,6 +75,11 @@ describe("the time's hover card", () => {
     pressed.mockRestore();
     act(() => row.focus());
     expect(card()?.textContent).toBe("the card");
+    // The row is what a screen reader is on: the open card describes it, not the words inside it.
+    expect(row.getAttribute("aria-describedby")).toBe(card()?.id);
+    expect(document.querySelector(".inner")?.hasAttribute("aria-describedby")).toBe(false);
+    act(() => row.blur());
+    expect(row.hasAttribute("aria-describedby")).toBe(false);
   });
 
   it("does not open over an element hidden in its place", () => {

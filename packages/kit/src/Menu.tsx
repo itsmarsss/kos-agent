@@ -8,6 +8,8 @@ import { useDismiss } from "./useDismiss.js";
 
 /** One thing a menu does. */
 export interface MenuItem {
+  /** What the menu knows the row by, where two rows may share a label (two accounts both called Google). */
+  id?: string;
   label: string;
   act: () => void;
   danger?: boolean;
@@ -153,9 +155,9 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
       onKeyDown={keys}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {items.map((item) => (
+      {items.map((item, i) => (
         <button
-          key={item.label}
+          key={item.id ?? `${i}:${item.label}`}
           type="button"
           role={item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"}
           aria-checked={item.checked}

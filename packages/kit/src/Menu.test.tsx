@@ -70,6 +70,30 @@ describe("the one menu", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "School" }).getAttribute("aria-checked")).toBe("false");
   });
 
+  it("keeps rows that share a label apart by their ids", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const picked = vi.fn();
+    render(
+      <Menu
+        open
+        onClose={() => undefined}
+        label="More"
+        items={[
+          { id: "acc_1", label: "Google", act: () => picked("acc_1"), checked: true, toggle: true },
+          { id: "acc_2", label: "Google", act: () => picked("acc_2"), checked: false, toggle: true },
+          { label: "Tasks", act: () => picked("task") },
+          { label: "Tasks", act: () => picked("other") },
+        ]}
+      />,
+    );
+    const rows = [...document.querySelectorAll<HTMLElement>(".kos-menu-row")];
+    expect(rows).toHaveLength(4);
+    fireEvent.click(rows[1]!);
+    expect(picked).toHaveBeenCalledWith("acc_2");
+    expect(errors.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
+    errors.mockRestore();
+  });
+
   it("hangs under what opened it, and above it when there is no room below", () => {
     Object.assign(window, { innerWidth: 1000, innerHeight: 800 });
     const anchor = { top: 100, bottom: 130, left: 600, right: 640, width: 40, height: 30 } as DOMRect;
