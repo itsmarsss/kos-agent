@@ -25,6 +25,8 @@
   /* The system's own faces, as in the extension and KOS for Mac. */
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  /* The display serif an artifact's titles and figures are set in (page.css), for a report drawn in the artifact look. */
+  --font-serif: ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif;
 
   /* chart chrome follows the theme; ink and grid stay recessive */
   --chart-surface: var(--panel);
@@ -8244,17 +8246,27 @@ img.ov-shape { object-fit: fill; }
 .usage-page .list-col { max-width: 1060px; }
 .usage-report, .usage-loading { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .usage-head { display: flex; flex-direction: column; gap: 4px; }
-.usage-headline { margin: 0; font: 400 var(--text-2xl) / 1.2 ui-serif, "New York", "Iowan Old Style", Charter, Georgia, serif; letter-spacing: -0.01em; text-wrap: balance; }
+.usage-headline { margin: 0; font: 400 var(--text-2xl) / 1.2 var(--font-serif); letter-spacing: -0.01em; text-wrap: balance; }
 .usage-sub { margin: 0; color: var(--muted); font-size: var(--text-md); }
-.usage-figures { display: grid; gap: 12px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.usage-figures { display: grid; gap: 12px; grid-template-columns: repeat(var(--figures, 4), minmax(0, 1fr)); }
 .usage-figures > .stat { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
 .usage-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
 .usage-card > h3 { margin: 0; font-size: var(--text-lg); font-weight: 600; }
 .usage-card-line { margin: 0 0 8px; color: var(--muted); font-size: var(--text-sm); }
+/* A chart chartdraw draws in the dashboard (Chart.tsx): an artifact's look at the dashboard's sizes, kept to its own box so the Pages widgets' .kos-chart is left as it is. */
+.chart-draw { position: relative; }
+.chart-draw svg.kos-chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart-draw .kos-chart text { fill: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.chart-draw .kos-chart text.legend { fill: var(--muted); font-size: var(--text-base); }
+.chart-draw .kos-chart text.value { fill: var(--text); font-weight: 500; }
+.chart-draw .kos-chart .gridline { stroke: color-mix(in srgb, var(--line) 75%, transparent); }
+.chart-draw .kos-chart .axis { stroke: var(--line-strong); }
+.chart-draw .kos-chart .hit { fill: transparent; cursor: pointer; }
+.chart-draw .kos-chart .mark { transition: opacity 120ms ease-out; }
 .usage-chart { min-height: 120px; }
 /* Light slots under 3:1 on the panel (the yellow, the pink) are edged in their own hue taken toward the text: 3:1 or more for every slot (usage.test.ts). */
-:root[data-theme="light"] .usage-chart .kos-chart :is(.mark, .key) { stroke: color-mix(in oklab, var(--slot) 70%, var(--text)); stroke-width: 1; }
-:root[data-theme="light"] .usage-swatch:not(.usage-swatch--none) { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--slot) 70%, var(--text)); }
+:root[data-theme="light"] .usage-chart .kos-chart :is(.mark, .key) { stroke: color-mix(in oklab, var(--slot) 70%, var(--text)); stroke-width: 1.5; }
+:root[data-theme="light"] .usage-swatch:not(.usage-swatch--none) { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--slot) 70%, var(--text)); }
 .usage-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .usage-table :is(th, td) { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
 .usage-table :is(th, td):first-child { padding-left: 0; }
@@ -8273,7 +8285,7 @@ img.ov-shape { object-fit: fill; }
 .usage-share { width: 22%; }
 .usage-share > * { vertical-align: middle; }
 .usage-meter { display: inline-block; width: calc(100% - 44px); height: 6px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
-.usage-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.usage-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--slot, var(--accent)); }
 .usage-share-words { display: inline-block; width: 40px; text-align: right; color: var(--muted); font-size: var(--text-sm); }
 .usage-warn { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 10px 0 0; padding: 8px 10px; border-radius: var(--r-sm); background: color-mix(in oklab, var(--warn-fill) 13%, var(--panel)); font-size: var(--text-md); }
 .usage-rate-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
@@ -8282,10 +8294,23 @@ img.ov-shape { object-fit: fill; }
 .usage-rate-field > span { color: var(--muted); font-size: var(--text-sm); }
 .usage-rate-field .kos-input { width: 100%; box-sizing: border-box; }
 .usage-rates-note { margin: 0; }
+.usage-rate-remove, .usage-rate-failed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 0; }
+.usage-idle { margin: 8px 0 0; }
+/* A column's card: the day, its total, each model on it; beside the column, over the plot, never taking the pointer. */
+.chart-card { position: absolute; top: 4px; z-index: 2; min-width: 150px; max-width: 240px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--panel); box-shadow: var(--float); font-size: var(--text-sm); pointer-events: none; }
+.chart-card-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; color: var(--muted); }
+.chart-card-head strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-card-row { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.chart-card-row > .usage-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* At the narrowest the range says its figures alone; "days" stays for a screen reader. */
+@media (max-width: 360px) {
+  .usage-range-unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .usage-rates-status.is-failed { color: var(--danger); }
 @media (max-width: 640px) {
   .usage-report, .usage-loading { gap: var(--stack-gap, 8px); }
   .usage-headline { font-size: var(--text-xl); }
   .usage-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .usage-figures > .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .usage-figures > .stat, .usage-card { padding: var(--card-pad-y, 8px) var(--card-pad-x, 10px); }
 }

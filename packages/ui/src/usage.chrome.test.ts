@@ -35,7 +35,8 @@ for (let back = 0; back < 30; back++) {
   byModelDay.push({ provider: "openai", model: "swift-mini", day: day(back), inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0, calls: 20, cost: 0.01 });
 }
 let rates = { "openai:swift-mini": { inputPerMillion: 0.15, outputPerMillion: 0.6 } };
-const spend = () => ({ days: 30, models: [model("anthropic", "atlas-large", 300, 9, 9), model("openai", "swift-mini", 600, 0.3), model("custom", "local-8b", 120, rates["custom:local-8b"] ? 0.5 : undefined)], byDay: [], byModelDay, rates, spent: rates["custom:local-8b"] ? 9.8 : 9.3, before: { cost: 8.6, calls: 900 }, byJob: [{ id: 6, name: "blob.recap", blob: true, runs: 30, calls: 30, inputTokens: 9000, outputTokens: 900, cost: 0.31 }, { id: 9, name: "Invoice check", blob: false, runs: 4, calls: 4, inputTokens: 900, outputTokens: 90 }] });
+const dates = Array.from({ length: 30 }, (_, i) => day(29 - i));
+const spend = () => ({ days: 30, dates, models: [model("anthropic", "atlas-large", 300, 9, 9), model("openai", "swift-mini", 600, 0.3), model("custom", "local-8b", 120, rates["custom:local-8b"] ? 0.5 : undefined)], byModelDay, rates, spent: rates["custom:local-8b"] ? 9.8 : 9.3, before: { cost: 8.6, calls: 900, complete: true }, byJob: [{ id: 6, name: "blob.recap", blob: true, runs: 30, calls: 30, inputTokens: 9000, outputTokens: 900, cost: 0.31 }, { id: 9, name: "Invoice check", blob: false, runs: 4, calls: 4, inputTokens: 900, outputTokens: 90 }, { id: 2, name: "kos.memory", blob: false, runs: 30, calls: 0, inputTokens: 0, outputTokens: 0 }] });
 const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 window.sent = [];
 window.reads = 0;
@@ -77,7 +78,7 @@ describe.skipIf(!CHROME)("the Usage page, in a real Chrome", () => {
   };
   /** Press what the selector finds, once the point at its middle is it: nothing over it takes the press. */
   const press = async (selector: string): Promise<void> => {
-    const hit = await value<boolean>(`(() => { const e = ${selector}; if (!e) return false; const r = e.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (e === at || e.contains(at)); })()`);
+    const hit = await value<boolean>(`(() => { const e = ${selector}; if (!e) return false; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (e === at || e.contains(at)); })()`);
     expect(hit, selector).toBe(true);
     await value(`(${selector}).click()`);
   };
@@ -126,34 +127,66 @@ describe.skipIf(!CHROME)("the Usage page, in a real Chrome", () => {
     // Thirty columns of two parts each, the picture hidden and its days a table.
     expect(await value<number>(`document.querySelectorAll(".usage-chart .mark").length`)).toBe(60);
     expect(await value<string | null>(`document.querySelector(".usage-chart").getAttribute("aria-hidden")`)).toBe("true");
-    expect(await value<number>(`document.querySelectorAll(".usage-card table.sr-only tbody tr").length`)).toBe(30);
+    expect(await value<number>(`document.querySelectorAll(".usage-card .sr-only table tbody tr").length`)).toBe(30);
     expect(await value<string[]>(`[...document.querySelectorAll(".usage-table")[0].querySelectorAll("thead th")].map((t) => t.textContent)`)).toEqual(["Model", "Calls", "In", "Out", "Cost", "Share"]);
     expect(await value<string>(`document.querySelector(".usage-warn").textContent`)).toContain("local-8b has no price");
     expect(await value<string>(`document.querySelectorAll(".usage-table")[1].textContent`)).toContain("price unknown");
+    // A job that called no model is said apart, not a row of zeros.
+    expect(await value<string>(`document.querySelectorAll(".usage-table")[1].textContent`)).not.toContain("Memory");
+    expect(await value<string>(`document.querySelector(".usage-idle").textContent`)).toContain("without calling a model");
+    // The shares add up to 100.
+    expect(await value<number>(`[...document.querySelectorAll(".usage-share-words")].reduce((n, e) => n + (parseInt(e.textContent) || 0), 0)`)).toBe(100);
+    // A column says its day under the pointer, where there is one.
+    if (await value<boolean>(`matchMedia("(hover: hover)").matches`)) {
+      const box = await value<{ x: number; y: number }>(`(() => { const r = document.querySelectorAll(".usage-chart .hit")[29].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x, y: box.y });
+      await until(`!!document.querySelector(".chart-card")`, "the column's card");
+      expect(await value<string>(`document.querySelector(".chart-card").textContent`)).toContain("atlas-large");
+      await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+    }
 
     const readsBefore = await value<number>("window.reads");
-    await press(button("Rates", 'document.querySelector(".page-bar")'));
+    // "Set a rate" opens the pane at the model's first field.
+    await press(button("Set a rate"));
     await until(`!!document.querySelector(".list-pane--beside")`, "the pane");
+    await until(`document.activeElement?.getAttribute("aria-label") === "local-8b: dollars per million tokens in"`, "the model's field");
+    const order = await value<string[]>(`[...document.querySelectorAll(".usage-rate-name strong")].map((e) => e.textContent)`);
+    expect(order).toEqual([...order].sort((a, b) => a.localeCompare(b)));
     expect(await value<number>(`Math.round(document.querySelector(".list-pane--beside").getBoundingClientRect().width)`)).toBe(380);
     const field = (which: string): string => `document.querySelector('[aria-label="local-8b: dollars per million tokens ${which}"]')`;
-    await value(`${field("in")}.focus()`);
     await raw("Input.insertText", { text: "1.5" });
-    // Half typed: nothing kept, and it says what is missing.
+    // Half typed: nothing kept, and only the missing field is marked.
     await pause(900);
     expect(await value<unknown[]>("window.sent")).toEqual([]);
-    expect(await value<boolean>(`!!document.querySelector(".list-pane .field-error")`)).toBe(true);
+    expect(await value<string[]>(`[...document.querySelectorAll('.list-pane [aria-invalid="true"]')].map((e) => e.getAttribute("aria-label"))`)).toEqual(["local-8b: dollars per million tokens out"]);
     await value(`${field("out")}.focus()`);
     await raw("Input.insertText", { text: "2" });
     await until(`window.sent.length === 1`, "the save");
     expect(await value<unknown>("window.sent[0].rates")).toEqual({ "openai:swift-mini": { inputPerMillion: 0.15, outputPerMillion: 0.6 }, "custom:local-8b": { inputPerMillion: 1.5, outputPerMillion: 2 } });
     await until(`window.reads > ${readsBefore} && !document.querySelector(".usage-warn")`, "the page read again");
     expect(await value<string>(`document.querySelector(".list-pane [aria-live]").textContent`)).toContain("Saved");
+    // Its row stays where it was; one save for the pair, none again on closing.
+    expect(await value<string[]>(`[...document.querySelectorAll(".usage-rate-name strong")].map((e) => e.textContent)`)).toEqual(order);
+    await press(`document.querySelector('.list-pane [aria-label="Close"]')`);
+    await pause(800);
     expect(await value<number>("window.sent.length")).toBe(1);
   }, 60_000);
 
+  /** The page as tall and as wide as what it draws: nothing hidden (a table for a screen reader) props it open. */
+  const fits = async (): Promise<void> => {
+    expect(await value<number>(`document.documentElement.scrollWidth - innerWidth`)).toBe(0);
+    const spare = await value<number>(`document.documentElement.scrollHeight - Math.max(innerHeight, document.querySelector(".usage-report").getBoundingClientRect().bottom + scrollY)`);
+    expect(spare).toBeLessThan(80);
+  };
+
   it("at 390, draws the figures two by two, two weeks of chart, the tables without their token columns, and the rates as the page", async () => {
     await open(390, 844);
-    expect(await value<number>(`document.documentElement.scrollWidth - innerWidth`)).toBe(0);
+    await fits();
+    // A tap on a column says its day; a tap away puts it away.
+    await value(`(() => { const hit = document.querySelectorAll(".usage-chart .hit")[13]; hit.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" })); })()`);
+    await until(`!!document.querySelector(".chart-card")`, "the column's card");
+    await value(`document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }))`);
+    await until(`!document.querySelector(".chart-card")`, "the card put away");
     const tops = await value<number[]>(`[...document.querySelectorAll(".usage-figures > .stat")].map((s) => Math.round(s.getBoundingClientRect().top))`);
     expect(new Set(tops).size).toBe(tops.length === 4 ? 2 : 1);
     expect(await value<number>(`document.querySelectorAll(".usage-chart .mark").length`)).toBe(28);
@@ -167,5 +200,14 @@ describe.skipIf(!CHROME)("the Usage page, in a real Chrome", () => {
     expect(await value<number>(`document.documentElement.scrollWidth - innerWidth`)).toBe(0);
     await press(`document.querySelector('.page-bar [aria-label="Back to Usage"]')`);
     await until(`!!document.querySelector(".usage-report")`, "back to the report");
+  }, 60_000);
+
+  it("at 320, keeps the bar's title and nothing wider than the window", async () => {
+    await open(320, 640);
+    await fits();
+    const title = await value<{ width: number; text: string }>(`(() => { const t = document.querySelector(".page-bar-title"); return { width: t.getBoundingClientRect().width, text: t.textContent }; })()`);
+    expect(title.text).toBe("Usage");
+    expect(title.width).toBeGreaterThan(30);
+    expect(await value<boolean>(`(() => { const t = document.querySelector(".page-bar-title"); return t.scrollWidth <= t.clientWidth + 1; })()`)).toBe(true);
   }, 60_000);
 });

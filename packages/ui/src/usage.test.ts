@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { ModelSpend, SpendRead } from "./api.js";
-import { chartOf, changeWords, draftState, headline, jobCostWords, measureOf, rankModels, rateModels, ratesFrom, sameRates, slotOf, unpricedWords } from "./usage.js";
+import { chartOf, changeWords, draftErrors, draftState, headline, jobCostWords, measureOf, nameOf, rankJobs, rankModels, rateModels, ratesFrom, sameRates, shares, slotsOf, unpricedWords, withoutRate } from "./usage.js";
 
 const model = (over: Partial<ModelSpend> & { model: string }): ModelSpend => ({ provider: "openai", inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, calls: 1, ...over });
 
-const read = (models: ModelSpend[], extra: Partial<SpendRead> = {}): SpendRead => ({ days: 7, models, byDay: [], byModelDay: [], rates: {}, spent: 0, before: { cost: 0, calls: 0 }, byJob: [], ...extra });
+const read = (models: ModelSpend[], extra: Partial<SpendRead> = {}): SpendRead => ({ days: 7, dates: [], models, byModelDay: [], rates: {}, spent: 0, before: { cost: 0, calls: 0, complete: true }, byJob: [], ...extra });
 
 describe("the models, in the page's order", () => {
   it("puts the priced first by cost, the rest after by tokens, and draws only the priced", () => {
@@ -38,9 +38,24 @@ describe("the models, in the page's order", () => {
     expect(headline(many, 12, "cost", 30)).toBe("$12.00 in the last 30 days, 75% of it on large");
   });
 
-  it("takes the chart's slots in order, and past eight folds the rest into the last, as the chart does", () => {
-    expect([0, 1, 7].map((i) => slotOf(i, 8))).toEqual([1, 2, 8]);
-    expect([6, 7, 8, 11].map((i) => slotOf(i, 12))).toEqual([7, 8, 8, 8]);
+  it("gives each model its slot by the host's order, not its rank, so it keeps its colour in cost and in tokens", () => {
+    const models = [model({ model: "first", cost: 1 }), model({ model: "second", cost: 9, inputTokens: 1 })];
+    const byCost = rankModels(models, "cost");
+    const byTokens = rankModels(models, "tokens");
+    expect(byCost.map((r) => [r.name, r.slot])).toEqual([["second", 2], ["first", 1]]);
+    expect(byTokens.map((r) => [r.name, r.slot])).toEqual([["first", 1], ["second", 2]]);
+    const many = Array.from({ length: 10 }, (_, i) => model({ model: `m${i}` }));
+    expect([...slotsOf(many).values()]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 8, 8]);
+  });
+
+  it("names a model without the control and direction characters its name came with", () => {
+    expect(rankModels([model({ model: "evil\u202Egpt\u0007" })], "tokens")[0]!.name).toBe("evilgpt");
+    expect(nameOf("a".repeat(80))).toHaveLength(48);
+  });
+
+  it("shares out a whole in whole percentages that add up to 100", () => {
+    expect(shares([1, 1, 1])).toEqual([34, 33, 33]);
+    expect(shares([68.2, 29.6, 2.1, 0.1]).reduce((a, b) => a + b, 0)).toBe(100);
   });
 });
 
@@ -55,24 +70,33 @@ describe("the chart's days", () => {
         { provider: "openai", model: "local", day: "2026-12-17", inputTokens: 5, outputTokens: 0, calls: 1 },
       ],
     });
-    const chart = chartOf(r, rankModels(models, "cost"), "cost", 3, new Date(2026, 11, 17));
+    const chart = chartOf({ ...r, dates: ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"] }, rankModels(models, "cost"), "cost", 3);
+    // The host's days, whatever the reader's clock says today is.
     expect(chart.days).toEqual(["2026-12-15", "2026-12-16", "2026-12-17"]);
-    expect(chart.series).toEqual([{ name: "large", values: [0.5, 0, 1] }]);
+    expect(chart.series).toEqual([{ name: "large", values: [0.5, 0, 1], slot: 1 }]);
     expect(chart.series[0]!.values.reduce((a, b) => a + b, 0)).toBe(r.spent);
   });
 });
 
 describe("words", () => {
-  it("says which way the window went only where both have a price", () => {
-    expect(changeWords(10.8, 10, 30)).toBe("Up 8% on the 30 days before");
-    expect(changeWords(9, 10, 7)).toBe("Down 10% on the 7 days before");
-    expect(changeWords(5, 0, 7)).toBeUndefined();
+  it("says which way the window went only where the one before is whole and both have a price", () => {
+    const before = (cost: number, complete = true): SpendRead["before"] => ({ cost, calls: 1, complete });
+    expect(changeWords(10.8, before(10), 30)).toBe("Up 8% on the 30 days before");
+    expect(changeWords(9, before(10), 7)).toBe("Down 10% on the 7 days before");
+    expect(changeWords(5, before(0), 7)).toBeUndefined();
+    expect(changeWords(50, before(1, false), 7)).toBeUndefined();
+  });
+
+  it("keeps apart the jobs that ran without a model call", () => {
+    const job = { blob: false, runs: 2, inputTokens: 1, outputTokens: 1 };
+    const { spent, idle } = rankJobs([{ ...job, id: 1, name: "a", calls: 0 }, { ...job, id: 2, name: "b", calls: 3, cost: 1 }]);
+    expect(spent.map((j) => j.id)).toEqual([2]);
+    expect(idle.map((j) => j.id)).toEqual([1]);
   });
 
   it("says a job's cost: its money, nothing for a job with no model call, else price unknown", () => {
     const job = { id: 1, name: "x", blob: false, runs: 2, calls: 3, inputTokens: 1, outputTokens: 1 };
     expect(jobCostWords({ ...job, cost: 1.2 })).toBe("$1.20");
-    expect(jobCostWords({ ...job, calls: 0 })).toBe("$0.00");
     expect(jobCostWords(job)).toBe("price unknown");
   });
 });
@@ -85,15 +109,26 @@ describe("rates as typed", () => {
     expect(out).toEqual({ "openai:large": { inputPerMillion: 2.5, outputPerMillion: 10, cacheReadPerMillion: 0.3 } });
   });
 
-  it("takes a rate off when every field is empty, never pricing a model at zero", () => {
-    expect(ratesFrom(kept, { "openai:large": { input: "", output: "", window: "" } })).toEqual({});
+  it("keeps a rate whose fields were emptied until it is removed, never pricing a model at zero", () => {
+    const empty = { input: "", output: "", window: "" };
+    expect(draftState(empty)).toBe("none");
+    expect(ratesFrom(kept, { "openai:large": empty })).toEqual(kept);
+    expect(withoutRate(kept, "openai:large")).toEqual({});
   });
 
   it("leaves what is kept alone while a draft is half typed or not a figure", () => {
-    for (const d of [{ input: "2", output: "", window: "" }, { input: "", output: "", window: "8000" }, { input: "x", output: "1", window: "" }, { input: "-1", output: "1", window: "" }]) {
+    for (const d of [{ input: "2", output: "", window: "" }, { input: "", output: "", window: "8000" }, { input: "x", output: "1", window: "" }, { input: "-1", output: "1", window: "" }, { input: "1e3", output: "1", window: "" }, { input: "5000", output: "1", window: "" }, { input: "1", output: "1", window: "1.5" }]) {
       expect(draftState(d)).toBe("partial");
       expect(ratesFrom(kept, { "openai:large": d })).toEqual(kept);
     }
+  });
+
+  it("marks only the field that is wrong, and says a price is zero or more", () => {
+    expect(Object.keys(draftErrors({ input: "2", output: "", window: "" }))).toEqual(["output"]);
+    expect(Object.keys(draftErrors({ input: "-1", output: "1", window: "" }))).toEqual(["input"]);
+    expect(draftErrors({ input: "-1", output: "1", window: "" }).input).toContain("zero or more");
+    expect(Object.keys(draftErrors({ input: "1", output: "1", window: "12.5" }))).toEqual(["window"]);
+    expect(draftErrors({ input: "0.", output: "0", window: "200000" })).toEqual({});
   });
 
   it("knows a set of rates typed back as it was, whatever the order of its keys", () => {
@@ -101,11 +136,12 @@ describe("rates as typed", () => {
     expect(sameRates(ratesFrom(kept, { "openai:large": { input: "3", output: "14", window: "200000" } }), kept)).toBe(false);
   });
 
-  it("lists the models that ran, then those with a rate kept", () => {
-    const ranked = rankModels([model({ model: "large", cost: 1, reportedCostUSD: 1 })], "cost");
+  it("lists the models that ran and those with a rate kept, by name, so typing never reorders them", () => {
+    const ranked = rankModels([model({ model: "zeta", cost: 9 }), model({ model: "large", cost: 1, reportedCostUSD: 1 })], "cost");
     expect(rateModels(ranked, { ...kept, "openai:old": { inputPerMillion: 1, outputPerMillion: 1 } }).map((m) => [m.key, m.priced])).toEqual([
       ["openai:large", true],
       ["openai:old", false],
+      ["openai:zeta", false],
     ]);
   });
 });
@@ -140,5 +176,17 @@ describe("the light chart's edges", () => {
       const edge = luminance(fromOk(a.map((v, i) => (v * share) / 100 + b[i]! * (1 - share / 100))));
       for (const ground of [LIGHT_COLOURS.panel, LIGHT_COLOURS.bg]) expect(contrast(edge, luminance(hex(ground).map(lin))), `${slot} on ${ground}`).toBeGreaterThanOrEqual(3);
     }
+  });
+});
+
+describe("the dashboard's chart styles", () => {
+  const sheet = (file: string): string => readFileSync(join(import.meta.dirname, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const selectors = (css: string): string[] => [...css.matchAll(/([^{};]+)\{/g)].map((m) => m[1]!.trim()).filter((s) => /\.kos-chart(?![-\w])/.test(s));
+
+  it("touch only a chart drawn in a .chart-draw box, so the Pages widgets' .kos-chart stays as it is", () => {
+    expect(selectors(sheet("../../kit/src/kit.css"))).toEqual([]);
+    const own = selectors(sheet("styles.css"));
+    expect(own.length).toBeGreaterThan(0);
+    for (const s of own) for (const one of s.split(/,(?![^(]*\))/)) expect(one, s).toMatch(/\.(chart-draw|usage-chart)\b/);
   });
 });

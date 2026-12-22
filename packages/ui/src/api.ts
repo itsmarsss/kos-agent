@@ -1251,6 +1251,7 @@ export interface ModelRate {
 export interface ModelDaySpend {
   provider: string;
   model: string;
+  /** YYYY-MM-DD on the owner's clock. */
   day: string;
   inputTokens: number;
   outputTokens: number;
@@ -1290,14 +1291,16 @@ export interface JobWindowSpend {
 /** What /api/spend says of a window of days. */
 export interface SpendRead {
   days: number;
+  /** The window's days on the owner's clock, oldest first, today last: what a chart draws. */
+  dates: string[];
+  /** Every model that ran, in the order each was first used ever: the order its colour is given by. */
   models: ModelSpend[];
-  byDay: DayTotal[];
   byModelDay: ModelDaySpend[];
   rates: Record<string, ModelRate>;
   /** The priced models' cost, added up by the host: the page's headline. */
   spent: number;
-  /** The same for the as many days before. */
-  before: { cost: number; calls: number };
+  /** The same for the as many days before; `complete` only when usage on record reaches back past their start. */
+  before: { cost: number; calls: number; complete: boolean };
   byJob: JobWindowSpend[];
 }
 

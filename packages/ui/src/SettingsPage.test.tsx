@@ -76,7 +76,7 @@ beforeEach(() => {
   vi.spyOn(api, "modelSettings").mockResolvedValue({ routes: { reasoning: { provider: "custom", model: "local-large" } }, saved: {}, efforts: ["low", "high"], providers: ["anthropic", "openai", "custom"] });
   vi.spyOn(api, "availableModels").mockResolvedValue({ models: ["local-large", "local-small"] });
   vi.spyOn(api, "buildModels").mockResolvedValue({ engine: "sdk", name: "Engine One", fallback: {}, models: [{ value: "swift-1", label: "Swift 1" }, { value: "deep-2", label: "Deep 2" }] });
-  vi.spyOn(api, "spend").mockResolvedValue({ days: 30, models: [], byDay: [], byModelDay: [], rates: {}, spent: 0, before: { cost: 0, calls: 0 }, byJob: [] });
+  vi.spyOn(api, "spend").mockResolvedValue({ days: 30, models: [], byModelDay: [], rates: {}, spent: 0, before: { cost: 0, calls: 0, complete: false }, byJob: [], dates: [] });
   vi.spyOn(api, "ownerOnlyChannels").mockResolvedValue({ connected: false, channels: [] });
   vi.spyOn(api, "calendarSettings").mockResolvedValue({ google: { calendars: ["primary"], refreshMinutes: 15, pastDays: 7, futureDays: 60, reminders: [] }, accounts: {}, defaultReminders: [10], note: true });
   vi.spyOn(api, "browserSessions").mockResolvedValue({ on: true, current: "s1", sessions: [{ id: "s1", label: "Chrome on a laptop", createdAt: 0, lastUsedAt: 0, expiresAt: 0 }] });
