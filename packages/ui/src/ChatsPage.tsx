@@ -2455,7 +2455,7 @@ export function ChatsPage({
                     menu={[
                       ...(agent && blobBar?.run ? [{ label: "Run now", act: blobBar.run, narrow: true, disabled: blobBar.running }] : []),
                       ...(agent && blobBar ? [{ label: `Edit ${blobBar.title}`, act: blobBar.edit }] : []),
-                      { label: editing ? "Close settings" : "Configure…", act: () => setEditing((v) => !v) },
+                      { label: "Configure…", act: () => setEditing(true) },
                       ...(kosOwn
                         ? []
                         : [
@@ -2498,18 +2498,7 @@ export function ChatsPage({
                 );
               })()}
 
-              <Modal
-                open={editing}
-                title={`Configure “${active.title}”`}
-                onClose={() => setEditing(false)}
-              >
-                <ChatConfig
-                  key={active.id}
-                  conversation={active}
-                  onSaved={onChanged}
-                  onClose={() => setEditing(false)}
-                />
-              </Modal>
+              <ChatConfig key={active.id} open={editing} conversation={active} onSaved={onChanged} onClose={() => setEditing(false)} />
 
               {/* Undo a turn: what it changed, checked against now, and what it did beyond KOS. */}
               <UndoSheet
