@@ -112,7 +112,13 @@ const MEASURE = `(() => {
     let r = { l: -1e9, t: -1e9, r: 1e9, b: 1e9 };
     for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
       const cs = getComputedStyle(p);
-      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { const q = p.getBoundingClientRect(); r = { l: Math.max(r.l, q.left), t: Math.max(r.t, q.top), r: Math.min(r.r, q.right), b: Math.min(r.b, q.bottom) }; }
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        const q = p.getBoundingClientRect();
+        // A strip that scrolls sideways (a list's filter chips) holds what does not fit a turn of a finger away: its sides cut what is
+        // scrolled out of sight, not the control's box, which is whole once it is in view. Its top and bottom still clip.
+        const sideways = (cs.overflowX === "auto" || cs.overflowX === "scroll") && p.scrollWidth > p.clientWidth;
+        r = { l: sideways ? r.l : Math.max(r.l, q.left), t: Math.max(r.t, q.top), r: sideways ? r.r : Math.min(r.r, q.right), b: Math.min(r.b, q.bottom) };
+      }
       if (cs.position === "fixed") break;
     }
     return r;
