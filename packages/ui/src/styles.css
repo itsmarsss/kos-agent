@@ -8368,9 +8368,8 @@ img.ov-shape { object-fit: fill; }
   .chats-back,
   .chats-list--project .chats-back { height: var(--tap); }
   .chats-list--project .chats-back { margin-block: 2px 0; }
-  /* What KOS recalled: each row opens from a finger's height, and Open in Memory is a box round its words. */
+  /* What KOS recalled: each row opens from a finger's height. */
   .recall-toggle { min-height: var(--tap); }
-  .recall-open { display: inline-flex; align-items: center; height: var(--tap); margin-block: calc((1.4em - var(--tap)) / 2); }
   /* New chat's Recent: each chip a finger's box tall round its pill, the rows far enough apart that the boxes meet rather than overlap. */
   .chats-welcome-recent ul { row-gap: 20px; }
   .chats-welcome-recent .chip-ref { position: relative; }
@@ -8382,8 +8381,6 @@ img.ov-shape { object-fit: fill; }
   /* An artifact's Ask bar: its pick and its Send a finger's size, the row as tall as they are. */
   .ask-bar-row { --ask-row-h: var(--tap); }
   .ask-bar-input { padding-block: calc((var(--ask-row-h) - 1.3rem) / 2); }
-  /* The Overview's next event: a row a finger high. */
-  .cal-strip-next { min-height: var(--tap); }
   /* A box that grows with its words has no grip to drag. */
   .edit-area,
   .artifact-notes-input { resize: none; }
@@ -8396,11 +8393,10 @@ img.ov-shape { object-fit: fill; }
   /* The chat's head has its menu where every page's bar has it. */
   .chats-view-head { padding-inline: 0; }
 }
-/* A phone: the chats, the project panel, Files and the artifacts strip run flush in the gutter, hairlines between their parts, no box round them; a card is kept where it is a thing of its own (an artifact's tile, the composer). */
-@media (max-width: 640px) {
+/* Flush (kit.css, a phone: flush, not boxed): a project's figures run the gutter between hairlines. */
+@container style(--flush: on) {
   .project-stats { border-width: 1px 0; border-radius: 0; }
   .project-stats > li { background: var(--bg); }
-  :is(.chats, .chats-drawer, .project-panel, .finder, .artifact-strip) .empty { border: 0; border-radius: 0; }
 }
 /* Usage: figures, a chart, two tables, in a column of 1060. */
 .usage-page .list-col { max-width: 1060px; }
