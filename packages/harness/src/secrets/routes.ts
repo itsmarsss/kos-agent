@@ -67,6 +67,7 @@ const VAULT_STATUS: Record<VaultError["code"], number> = {
   passphrase: 400,
   invalid: 400,
   "not-found": 404,
+  stale: 409,
 };
 
 function failed(err: unknown): ApiResponse {
@@ -288,11 +289,6 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
       if (!isEnv(handle) && vault.status().state !== "ready") return fail(409, vault.status().problem ?? "the vault is not open");
       if (isEnv(handle) && !vault.get(handle)) return fail(423, "a secret from the env file is changed in the env file, not here");
       if (method === "PATCH") {
-        // A change made from what was read: refused once the secret has changed since, so an old page never writes over a newer one.
-        if (body.expected !== undefined) {
-          const now = vault.get(handle);
-          if (now && now.version !== body.expected) return fail(409, `${now.label} changed since it was read`);
-        }
         if (body.label !== undefined && vault.get(handle)) {
           const refused = labelRefused(vault, text(body.label) ?? "", handle);
           if (refused) return refused;
@@ -303,7 +299,8 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
           ...(body.use !== undefined ? { use: body.use } : {}),
           ...(body.policy !== undefined ? { policy: body.policy } : {}),
         };
-        const meta = vault.update(handle, patch);
+        // A change made from what was read is refused once the secret has changed since, checked by the vault under its file lock.
+        const meta = vault.update(handle, patch, typeof body.expected === "number" ? body.expected : undefined);
         const changed = Object.keys((patch.values ?? {}) as object).filter((f) => (patch.values as Record<string, unknown>)[f] !== "" && (patch.values as Record<string, unknown>)[f] !== undefined);
         deps.audit({ tool: "secrets.write", args: { handle, fields: changed, label: patch.label !== undefined, use: patch.use !== undefined, policy: patch.policy !== undefined }, result: "saved", isError: false });
         return ok(summaryOf(meta, uses.lastUsed()));

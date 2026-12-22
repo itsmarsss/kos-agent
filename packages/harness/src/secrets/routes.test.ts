@@ -192,6 +192,19 @@ describe("a change made from what was read", () => {
     expect(stale.status).toBe(409);
     expect(((await call("GET", "/api/secrets")).body as { secrets: { handle: string; label: string }[] }).secrets.find((s) => s.handle === handle)!.label).toBe("First");
   });
+
+  it("catches a change another process wrote to the vault file after the page read it", async () => {
+    await call("POST", "/api/secrets/init", {});
+    const { handle } = (await call("POST", "/api/secrets", login)).body as { handle: string };
+    const read = ((await call("GET", "/api/secrets")).body as { secrets: { handle: string; version: number }[] }).secrets.find((s) => s.handle === handle)!;
+    // The CLI, say: its own Vault on the same file.
+    new Vault({ dir: join(root, "secrets") }).update(handle, { label: "From the CLI" });
+    const stale = await call("PATCH", `/api/secrets/${handle}`, { use: { web: { origins: ["https://other.example.com"], frames: [] }, apps: [], http: { hosts: [] } }, expected: read.version });
+    expect(stale.status).toBe(409);
+    const now = ((await call("GET", "/api/secrets")).body as { secrets: { handle: string; label: string; use: { web: { origins: string[] } } }[] }).secrets.find((s) => s.handle === handle)!;
+    expect(now.label).toBe("From the CLI");
+    expect(now.use.web.origins).not.toContain("https://other.example.com");
+  });
 });
 
 describe("changing the vault's key", () => {
