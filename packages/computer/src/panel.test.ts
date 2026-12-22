@@ -10,6 +10,7 @@ import { DeviceHub } from "./hub.js";
 import { rawPublicKey } from "./keys.js";
 import { ARTIFACT_DOCUMENT_BYTES, type PanelArtifacts } from "./artifacts.js";
 import type { PanelDashboard } from "./dashboard.js";
+import type { PanelVoice } from "./voice.js";
 import { CHROME_PANEL, DevicePanel, enginePanelModels, MAC_PANEL, PHONE_PANEL, appNote, approvalOf, besideNote, panelLines, phoneNote, type Glance, type PanelPlace } from "./panel.js";
 import { DeviceStore } from "./store.js";
 import { computerModule } from "./tools.js";
@@ -24,7 +25,7 @@ import { computerModule } from "./tools.js";
 const hostPrivate = generateKeyPairSync("ed25519").privateKey;
 type Handler = (input: Record<string, unknown>) => unknown;
 
-function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<number, { image: string; site?: string }>; glance?: () => Glance; artifacts?: PanelArtifacts; dashboard?: PanelDashboard; audit?: (entry: AuditEntry) => void } = {}) {
+function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<number, { image: string; site?: string }>; glance?: () => Glance; artifacts?: PanelArtifacts; dashboard?: PanelDashboard; audit?: (entry: AuditEntry) => void; voice?: PanelVoice } = {}) {
   const hub = new DeviceHub({
     store: new DeviceStore(openDatabase(":memory:")),
     hostKey: { privateKey: hostPrivate, publicKey: rawPublicKey(hostPrivate) },
@@ -66,6 +67,7 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
     ...(opts.artifacts ? { artifacts: opts.artifacts } : {}),
     ...(opts.dashboard ? { dashboard: opts.dashboard } : {}),
     ...(opts.audit ? { audit: opts.audit } : {}),
+    ...(opts.voice ? { voice: opts.voice } : {}),
     setMode: (c, m) => void (m.mode === "auto" ? modes.set(c, m) : modes.delete(c)),
     setModel: async (m) => {
       if (m === "broken") throw new Error("no such model");
@@ -84,7 +86,7 @@ function setup(opts: { halted?: boolean; place?: PanelPlace; pictures?: Record<n
   const pair = (platform = "chrome", kind: "device" | "cloud" = "device"): FakeDevice => {
     const fake = new FakeDevice();
     fake.id = hub.pair({ code: hub.issueCode(kind).code, name: platform === "chrome" ? "Chrome on macOS" : "Studio MacBook", platform, publicKey: fake.publicKey }).device;
-    for (const m of ["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.chats", "chat.models", "chat.glance", "chat.artifacts", "chat.artifact", "chat.read", "dashboard.reply"]) fake.answers.set(m, () => ({ ok: true, result: {} }));
+    for (const m of ["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.chats", "chat.models", "chat.glance", "chat.artifacts", "chat.artifact", "chat.read", "dashboard.reply", "chat.voice", "chat.heard"]) fake.answers.set(m, () => ({ ok: true, result: {} }));
     hub.accept(fake.socket);
     if (platform === "chrome") fake.hello({ app: { version: "0.1.0", platform: "chrome", os: "macOS" }, permissions: { tabs: true }, displays: [] });
     else fake.hello();
@@ -1236,6 +1238,40 @@ describe("a Chrome's side panel", () => {
     // The same Chrome paired with a device's code is the owner's.
     const own = pair();
     expect(panel.identity("owner").resolve(panel.name, own.id)).toBe("owner");
+  });
+
+  it("says whether it can hear a recording, and answers one with its words and never logs them", async () => {
+    const audio = Buffer.from("not really opus").toString("base64");
+    const none = setup();
+    const deaf = none.pair();
+    deaf.event("voice.ask", {});
+    await flush();
+    expect(deaf.calls.at(-1)).toEqual({ method: "chat.voice", params: { transcribe: false } });
+    deaf.event("voice.transcribe", { call: 1, audio, type: "audio/webm" });
+    await flush();
+    expect(deaf.calls.at(-1)).toMatchObject({ method: "chat.heard", params: { call: 1, error: expect.stringContaining("no speech to text") } });
+
+    const heard: { bytes: number; type: string }[] = [];
+    const { pair, logged } = setup({
+      voice: {
+        ready: () => true,
+        hear: async (given) => {
+          heard.push({ bytes: given.bytes.byteLength, type: given.type });
+          return "open the budget sheet";
+        },
+      },
+    });
+    const chrome = pair();
+    chrome.event("voice.ask", {});
+    await flush();
+    expect(chrome.calls.at(-1)).toEqual({ method: "chat.voice", params: { transcribe: true } });
+    chrome.event("voice.transcribe", { call: 7, audio, type: "audio/webm;codecs=opus" });
+    await flush();
+    expect(chrome.calls.at(-1)).toEqual({ method: "chat.heard", params: { call: 7, text: "open the budget sheet" } });
+    expect(heard).toEqual([{ bytes: 15, type: "audio/webm" }]);
+    expect(logged.join("\n")).not.toContain("budget");
+    // The words are the device's to send: hearing them starts no turn.
+    expect(chrome.calls.some((c) => c.method === "chat.status")).toBe(false);
   });
 
   it("keeps to its own chats, names what an @ can, and sets Auto before the first words", async () => {

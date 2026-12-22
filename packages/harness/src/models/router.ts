@@ -3,6 +3,7 @@ import { AnthropicProvider } from "./providers/anthropic.js";
 import { OpenAIProvider } from "./providers/openai.js";
 import { OpenAICompatibleProvider } from "./providers/compat.js";
 import type { ModelSpec, Provider } from "./provider.js";
+import type { SpeechAudio, TranscribeRoute } from "./transcribe.js";
 import type { GenerateRequest, ModelResponse } from "./types.js";
 
 /**
@@ -229,6 +230,20 @@ export class ModelRouter {
   ready(task: Task): boolean {
     const provider = this.providers.get(this.routeFor(task).provider);
     return provider !== undefined && (provider.optionalKey === true || this.secrets.has(provider.keyName));
+  }
+
+  /** Whether a transcribe route can be asked: its provider is there, transcribes, and has its key. */
+  canTranscribe(route: TranscribeRoute): boolean {
+    const provider = this.providers.get(route.provider);
+    return provider?.transcribe !== undefined && (provider.optionalKey === true || this.secrets.has(provider.keyName));
+  }
+
+  /** Speech to words on the owner's transcribe route. The audio goes to that provider and nowhere else. */
+  async transcribe(route: TranscribeRoute, audio: SpeechAudio, signal?: AbortSignal): Promise<string> {
+    const provider = this.providers.get(route.provider);
+    if (!provider?.transcribe) throw new Error(`no provider that transcribes for route: ${route.provider}`);
+    const apiKey = provider.optionalKey ? (this.secrets.get(provider.keyName) ?? "") : this.secrets.require(provider.keyName);
+    return provider.transcribe(audio, route.model, apiKey, signal);
   }
 
   async generate(task: Task, req: GenerateRequest): Promise<ModelResponse> {

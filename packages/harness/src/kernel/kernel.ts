@@ -113,6 +113,7 @@ import { deadline, shelveHistory, type ResultShelf } from "../context/shelf.js";
 import type { Effort, Provider } from "../models/provider.js";
 import { CUSTOM_PROVIDER, namedModels, OpenAICompatibleProvider, type ListedModel, type ModelEntry } from "../models/providers/compat.js";
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
+import { parseTranscribeRoute, transcribeRouteOf, TRANSCRIBE_KEY, type SpeechAudio, type TranscribeRoute } from "../models/transcribe.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
 import { carried, checkJobPost, columnsRead, fillJobPost, judgeRow, marksRead, type JobPostDeps } from "./jobposts.js";
@@ -6400,6 +6401,32 @@ export class Kernel {
       ? new HttpClassifier({ url: parsed.url, apiKey: () => this.secrets.get("classifier") })
       : new LlmClassifier(this.inference);
     return parsed;
+  }
+
+  /** Point speech to text at a provider's model (`provider:model`), now; empty, KOS transcribes nothing. */
+  setTranscribeRoute(text: string): TranscribeRoute | undefined {
+    const parsed = transcribeRouteOf(text);
+    this.settings.set(TRANSCRIBE_KEY, parsed ?? {});
+    return parsed;
+  }
+
+  transcribeRoute(): TranscribeRoute | undefined {
+    return parseTranscribeRoute(this.settings.get(TRANSCRIBE_KEY));
+  }
+
+  /** Whether speech sent here can be turned to words: the owner set a route, and its provider can be asked. */
+  canTranscribe(): boolean {
+    const route = this.transcribeRoute();
+    const router = this.inference as { canTranscribe?: (route: TranscribeRoute) => boolean };
+    return route !== undefined && router.canTranscribe?.(route) === true;
+  }
+
+  /** The owner's speech as words, on their transcribe route. The audio is kept nowhere. */
+  async transcribe(audio: SpeechAudio, signal?: AbortSignal): Promise<string> {
+    const route = this.transcribeRoute();
+    const router = this.inference as { transcribe?: (route: TranscribeRoute, audio: SpeechAudio, signal?: AbortSignal) => Promise<string> };
+    if (!route || !router.transcribe) throw new Error("No speech to text is set up. Set one in Settings, Models.");
+    return router.transcribe(route, audio, signal);
   }
 
   classifierEndpoint(): { url: string } | undefined {

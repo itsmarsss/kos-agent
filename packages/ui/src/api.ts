@@ -2047,6 +2047,9 @@ export const api = {
       custom?: { baseUrl: string } | null;
       /** The owner's classifier endpoint, when set. */
       classifier?: { url: string } | null;
+      /** Speech to text for a device that sends recordings, when set, and whether its provider can be asked. */
+      transcribe?: { provider: string; model: string } | null;
+      transcribeReady?: boolean;
       /** The owner's default model on the chat engine. */
       engine?: ModelPick;
     }>("/api/settings/models"),
@@ -2067,6 +2070,8 @@ export const api = {
     post<{ saved: ModelSettings }>("/api/settings/models", settings),
   saveClassifierEndpoint: (url: string) =>
     post<{ classifier: { url: string } | null }>("/api/settings/models/classifier", { url }),
+  saveTranscribeRoute: (route: string) =>
+    post<{ transcribe: { provider: string; model: string } | null }>("/api/settings/models/transcribe", { route }),
   saveCustomEndpoint: (baseUrl: string) =>
     post<{ custom: { baseUrl: string } | null; providers: string[] }>("/api/settings/models/custom", { baseUrl }),
   /** The reasoning route's models by id, and the names for people its provider gave, by id. */

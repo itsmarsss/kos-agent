@@ -2,6 +2,7 @@ import OpenAI from "openai";
 
 import { resultText } from "../heard.js";
 import type { Effort, ModelSpec, Provider } from "../provider.js";
+import { transcribeWith, type SpeechAudio } from "../transcribe.js";
 import type {
   ContentBlock,
   GenerateRequest,
@@ -262,6 +263,10 @@ export class OpenAIProvider implements Provider {
 
   endpoint(): string {
     return process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
+  }
+
+  transcribe(audio: SpeechAudio, model: string, apiKey: string, signal?: AbortSignal): Promise<string> {
+    return transcribeWith(new OpenAI({ apiKey }), audio, model, signal);
   }
 
   async generate(
