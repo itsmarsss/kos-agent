@@ -18,7 +18,7 @@ extension SpeechWords {
     unavailable: "Speech recognition is not available right now. Type, or use the keyboard's microphone.",
     restricted: "Speech recognition is restricted on this iPhone.",
     busy: "The microphone is busy right now. Try again in a moment, or type.",
-    offDevice: "This iPhone cannot transcribe here itself. Allow Apple's servers in Settings, or type.")
+    offDevice: "Allow Apple's servers in KOS Settings, or type.")
 }
 
 extension NoSpeech {
