@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { dragToShut, shutsOnRelease } from "./sheetDrag.js";
+import { dragToShut, markChanged, shutsOnRelease } from "./sheetDrag.js";
 
 describe("shutsOnRelease", () => {
   it("shuts a sheet pulled far enough, however slowly", () => {
@@ -31,7 +31,8 @@ function touch(type: string, y: number, t: number, x = 100): Event {
 
 function sheetWith(scrollTop = 0): { sheet: HTMLElement; body: HTMLElement; field: HTMLInputElement } {
   const sheet = document.createElement("aside");
-  const body = document.createElement("div");
+  // A draft's form, as a drawer's editor is: what changes in it is kept from a pull.
+  const body = document.createElement("form");
   const field = document.createElement("input");
   body.style.overflowY = "auto";
   Object.defineProperties(body, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
@@ -168,6 +169,21 @@ describe("dragToShut", () => {
     body.append(box);
     box.dispatchEvent(new Event("change", { bubbles: true }));
     pull();
+    expect(shut).toHaveBeenCalledOnce();
+  });
+
+  it("still shuts Quick Look on a pull after its File or Raw was chosen: a way to look, outside any form", () => {
+    const { sheet, body } = sheetWith();
+    const view = document.createElement("div");
+    const raw = document.createElement("button");
+    view.append(raw);
+    sheet.prepend(view);
+    const shut = vi.fn();
+    dragToShut(sheet, shut);
+    markChanged(raw);
+    body.dispatchEvent(touch("touchstart", 100, 0));
+    body.dispatchEvent(touch("touchmove", 400, 100));
+    body.dispatchEvent(touch("touchend", 400, 120));
     expect(shut).toHaveBeenCalledOnce();
   });
 

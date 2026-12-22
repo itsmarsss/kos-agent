@@ -358,9 +358,11 @@ fingertip does not scale with the density setting.
   top, never from a field) moves it with the finger, the dim over the page
   lightening as it goes; let go a third of its height down (80 px at the
   least), or with a flick, it shuts, else it settles back. Once it is
-  changed (any input or change in it but a search's: a field, a box, a
-  pick, a chip, a switch, the kit's controls saying so by `markChanged`,
-  or a part marked `data-changed`), a pull never shuts it: only its × does.
+  changed (an edit to its draft: any input or change inside a form of it
+  but a search's, the kit's controls saying so by `markChanged`, or a part
+  marked `data-changed`), a pull never shuts it: only its × does. A way to
+  look (Quick Look's File or Raw, a period, a status saved as it is
+  picked) is no draft.
   The menu drawer comes out from the left edge with the finger
   (`watchEdgeSwipe`), and goes back to it the same way. Back shuts each of them and
   leaves the page where it was (`useBackCloses`): a drawer opened by its

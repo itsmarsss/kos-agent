@@ -30,7 +30,7 @@ const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditabl
 /** A filter typed, not a change to keep. */
 const SEARCH = "input[type='search'], [role='searchbox']";
 
-/** Says a control in a sheet changed what it holds, as a native field's own input and change events do: the sheet then keeps it from a pull (`dragToShut`). */
+/** Says a control in a sheet changed what it holds, as a native field's own input and change events do: inside a form, the sheet then keeps it from a pull (`dragToShut`). */
 export function markChanged(control: Element | null): void {
   control?.dispatchEvent(new Event("change", { bubbles: true }));
 }
@@ -56,11 +56,14 @@ const REFUSED_MS = 300;
  * `onShut` runs as it is let go far or fast enough, and the sheet's owner
  * stops the pull as it shuts (the returned stop); one still pulling a
  * moment on was not shut, and is put back. Once it has been changed, a
- * pull never shuts it: a change goes only by its ×. Changed is any input
- * or change in it but a search's: a field typed into, a box ticked, a
- * select's pick, and a control of the kit's own (chips, a switch, a place,
- * the dashboard's Select) says so with `markChanged`. A part that keeps a
- * change of its own another way marks itself `data-changed`. What dims the
+ * pull never shuts it: a change goes only by its ×. Changed is an edit to
+ * a draft: any input or change inside a form of it but a search's (a field
+ * typed into, a box ticked, a select's pick, and a control of the kit's
+ * own, chips, a switch, a place, the dashboard's Select, saying so with
+ * `markChanged`). A choice of how to look outside a form (Quick Look's
+ * File or Raw, a period, a status saved as it is picked) is no draft and
+ * leaves the pull alone. A draft kept another way marks itself
+ * `data-changed`. What dims the
  * page under it (`dim`) lightens as it goes down.
  */
 export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => HTMLElement | null, win: Window = window): () => void {
@@ -131,7 +134,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, dim?: () => H
     if (now) sheet.style.transition = "";
   };
   const wrote = (e: Event): void => {
-    if (!(e.target instanceof Element && e.target.matches(SEARCH))) typed = true;
+    if (e.target instanceof Element && e.target.closest("form") && !e.target.matches(SEARCH)) typed = true;
   };
   const settled = (e: TransitionEvent): void => {
     if (e.target === sheet && e.propertyName === "translate") sheet.style.transition = "";
