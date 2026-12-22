@@ -165,7 +165,7 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     expect(card.right).toBeLessThanOrEqual(1280);
     expect(card.bottom).toBeLessThanOrEqual(800);
     expect(await value<boolean>(`!!document.querySelector('.details-card input[data-secret]')`)).toBe(true);
-    expect(await value<string>(`document.querySelector(".empty-title")?.textContent ?? ""`)).toBe("The vault is locked");
+    expect(await value<string>(`document.querySelector(".empty-title")?.textContent ?? ""`)).toBe("Vault locked");
     expect(await value<boolean>(`[...document.querySelectorAll(".page-bar .btn--primary")].find((b) => b.textContent === "New secret").disabled`)).toBe(true);
   }, 60_000);
 
