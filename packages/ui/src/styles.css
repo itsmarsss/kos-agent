@@ -4368,8 +4368,9 @@ body.is-arranging { user-select: none; }
 /* A phone: the Overview's panels run flush (kit.css, flush, not boxed), a hairline between one and the next. */
 @container style(--flush: on) {
   .panel { padding: 12px 0; border: 0; border-radius: 0; background: none; }
-  /* A hairline over each but the first, Today's strip. */
-  .panel:not(.cal-strip) { border-top: 1px solid var(--line); }
+  /* A hairline between one panel and the next, never over the first, whichever that is (Today's strip, or the grid's first when the calendar is off). */
+  .home-cell + .home-cell > .panel,
+  .panel ~ .home-grid > .home-cell:first-child > .panel { border-top: 1px solid var(--line); }
   /* The head a small caps line, its All's finger box (touch.css) in the head's own padding, which the panel's takes back: the line keeps its size, the first row its usual gap. */
   .panel .panel-head { padding-block: 11px; margin: -11px 0 -1px; }
   .panel-foot { padding-inline: 0; }
