@@ -5715,8 +5715,9 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .inbox-filters > [inert] { visibility: hidden; }
 .inbox-filters > .list-bulk { align-self: start; }
 /* The bar's own cell is the filters' (78 px), too short to stick in: the cell sticks instead, while it holds the bar, under the page bar as the kit's bar does (the bar's own 4 px pull up taken back, a pixel tucked). */
-.inbox-filters:has(> .list-bulk) { position: sticky; top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px); z-index: 5; }
-.inbox-filters > .list-bulk { position: static; }
+.inbox-filters:has(> .list-bulk) { position: sticky; top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px); z-index: 5; pointer-events: none; }
+/* The stuck cell takes no press of its own (its hidden filters' room lies over the rows); its bar does. */
+.inbox-filters > .list-bulk { position: static; pointer-events: auto; }
 
 /* —— runs: three pages, one strip —— */
 
