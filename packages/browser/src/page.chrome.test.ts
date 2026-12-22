@@ -183,6 +183,17 @@ const HOSTILE = page(
 </script>`,
 );
 
+/** A step whose answer's headers come at once and its body 700 ms later, after which the page puts other buttons where its first were. */
+const LATE = page(
+  "Late",
+  `<div id=list><button id=a>Archive</button><button id=b>Keep</button></div><button id=go>Continue</button><p id=out></p>
+<script>
+  const list = document.getElementById("list"), out = document.getElementById("out");
+  list.onclick = (e) => { out.textContent = "pressed " + e.target.textContent };
+  document.getElementById("go").onclick = () => fetch("/latebody").then((r) => r.text()).then(() => { list.innerHTML = "<button>Delete account</button><button>Keep</button>" });
+</script>`,
+);
+
 /** A table of three pages. */
 const PAGED = page(
   "Paged",
@@ -295,6 +306,12 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     const html = (body: string): void => void res.writeHead(200, { "content-type": "text/html" }).end(body);
     // A frame's page that never comes.
     if (url === "/never") return;
+    // Headers at once, the body later: a server that flushes before it has its answer.
+    if (url === "/latebody") {
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.flushHeaders();
+      return void setTimeout(() => res.end("done"), 700);
+    }
     if (url === "/data") return void setTimeout(() => res.end("Arrived from the server"), 300);
     if (url === "/api/late") return void setTimeout(() => res.writeHead(200, { "access-control-allow-origin": "*" }).end("Arrived from another site"), 400);
     if (url.startsWith("/search")) return void setTimeout(() => res.end(`Results for ${new URL(url, base).searchParams.get("q")}`), 100);
@@ -308,7 +325,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/hostile": HOSTILE, "/keynav": KEYNAV, "/keycount": KEYCOUNT, "/jobs": JOBS, "/endless": ENDLESS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
+    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/late": LATE, "/hostile": HOSTILE, "/keynav": KEYNAV, "/keycount": KEYCOUNT, "/jobs": JOBS, "/endless": ENDLESS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -599,6 +616,22 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     expect(await tab.page.evaluate("document.title")).toBe("0");
     // Enter, which would have pressed the button the next page puts the keyboard on, is never pressed more than once a step.
     expect(() => stepsOf([{ press: { key: "Enter", times: 5 } }])).toThrow(/pressed once a step/);
+  }, 30_000);
+
+  it("says a page may still be loading when a step ends with its answer begun and not ended, and sends a ref back for a look once the page has changed", async () => {
+    const seen = await visit(tab, [`${base}/late`], { then: "look" });
+    const ref = (text: string, name: string): string => new RegExp(`button "${name}"[^\\n]*(@e\\d+)`).exec(text)![1]!;
+    const first = await act(tab, stepsOf([{ click: ref(seen.text, "Continue") }]), "look");
+    expect(first.text).toContain("The page may still be loading");
+    const archive = ref(first.text, "Archive");
+    // The body lands and the page puts "Delete account" where "Archive" was: the ref from the look before is not pressed.
+    await new Promise((r) => setTimeout(r, 1_000));
+    await expect(act(tab, stepsOf([{ click: archive }]), "none")).rejects.toThrow(/the page was still loading when it was last looked at and has changed since, so @e\d+ may not be what it was; look again/);
+    expect(await tab.page.evaluate("document.getElementById('out').textContent")).toBe("");
+    // A fresh look, and its refs act.
+    const again = await look(tab);
+    await act(tab, stepsOf([{ click: ref(again.text, "Keep") }]), "none");
+    expect(await tab.page.evaluate("document.getElementById('out').textContent")).toBe("pressed Keep");
   }, 30_000);
 
   it("acts and reads in turn in one call, each read the page as it was then", async () => {

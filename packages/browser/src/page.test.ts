@@ -291,8 +291,8 @@ describe("the time a page is given after typing", () => {
 
 describe("the time a page is given after a click that asks the server something", () => {
   /** A page whose one button is clicked, where the release of the click is when `onClick` says what the tab heard. */
-  const clicked = async (onClick: (page: Page) => void): Promise<{ ms: number; text: string }> => {
-    const made: { page?: Page } = {};
+  const clicker = (): ((onClick: (page: Page) => void) => Promise<{ ms: number; text: string }>) => {
+    const made: { page?: Page; onClick?: (page: Page) => void } = {};
     const { session } = tab({
       "Page.getFrameTree": () => FRAME,
       "Page.getNavigationHistory": () => HISTORY,
@@ -311,28 +311,68 @@ describe("the time a page is given after a click that asks the server something"
       "DOM.getContentQuads": () => ({ quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }),
       "DOM.getNodeForLocation": () => ({ backendNodeId: 10 }),
       "Input.dispatchMouseEvent": (p) => {
-        if (p["type"] === "mouseReleased") onClick(made.page!);
+        if (p["type"] === "mouseReleased") made.onClick?.(made.page!);
         return {};
       },
     });
-    made.page = new Page(session);
-    const start = Date.now();
-    const seen = await act({ page: made.page, capture: async () => undefined }, stepsOf([{ click: "#go" }]), "none");
-    return { ms: Date.now() - start, text: seen.text };
+    const page = (made.page = new Page(session));
+    return async (onClick) => {
+      made.onClick = onClick;
+      const start = Date.now();
+      const seen = await act({ page, capture: async () => undefined }, stepsOf([{ click: "#go" }]), "none");
+      return { ms: Date.now() - start, text: seen.text };
+    };
   };
+  /** One click on a page of its own. */
+  const clicked = (onClick: (page: Page) => void): Promise<{ ms: number; text: string }> => clicker()(onClick);
   const sent = (page: Page, id: string): void => page.handle({ method: "Network.requestWillBeSent", params: { requestId: id, type: "Fetch", request: { url: "https://shop.example/api/report" } } });
   const heard = (page: Page, method: string, id: string, afterMs: number): void => void setTimeout(() => page.handle({ method: `Network.${method}`, params: { requestId: id } }), afterMs);
 
-  it("is over once a response began whose body the page never reads, and nothing is said of loading", async () => {
-    const { ms, text } = await clicked((page) => {
+  it("is over once a response began and went quiet, saying the page may still be loading; an address the page is seen to leave unread says nothing the next time", async () => {
+    const click = clicker();
+    const first = await click((page) => {
       sent(page, "1");
       heard(page, "responseReceived", "1", 20);
     });
     // The headers, the moment for more of it to come, then the time to draw what it brought: far short of the 2.5 s an open request is given.
-    expect(ms).toBeGreaterThanOrEqual(250);
-    expect(ms).toBeLessThan(1_200);
-    expect(text).not.toContain("still be loading");
+    expect(first.ms).toBeGreaterThanOrEqual(250);
+    expect(first.ms).toBeLessThan(1_200);
+    // A body not read and one slow to come look the same from here, so the first is not called settled.
+    expect(first.text).toContain("still be loading");
+    await new Promise((r) => setTimeout(r, 1_100));
+    const second = await click((page) => {
+      sent(page, "2");
+      heard(page, "responseReceived", "2", 20);
+    });
+    expect(second.ms).toBeLessThan(1_200);
+    expect(second.text).not.toContain("still be loading");
   });
+
+  it("says the page may still be loading when a body's pieces come slower than it waits for them, or its headers come long before it", async () => {
+    const chunked = await clicked((page) => {
+      sent(page, "1");
+      heard(page, "responseReceived", "1", 20);
+      for (const at of [500, 1_000]) heard(page, "dataReceived", "1", at);
+      heard(page, "loadingFinished", "1", 1_500);
+    });
+    expect(chunked.ms).toBeLessThan(1_200);
+    expect(chunked.text).toContain("still be loading");
+    const early = await clicked((page) => {
+      sent(page, "1");
+      heard(page, "responseReceived", "1", 5);
+      heard(page, "dataReceived", "1", 900);
+      heard(page, "loadingFinished", "1", 900);
+    });
+    expect(early.ms).toBeLessThan(900);
+    expect(early.text).toContain("still be loading");
+  });
+
+  it("is not called settled while a navigation the click began has not arrived", async () => {
+    const { text } = await clicked((page) => {
+      page.handle({ method: "Page.frameStartedLoading", params: { frameId: "F" } });
+    });
+    expect(text).toContain("still be loading");
+  }, 20_000);
 
   it("lasts while a body is still coming in pieces, until it has ended", async () => {
     const { ms, text } = await clicked((page) => {

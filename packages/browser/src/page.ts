@@ -185,6 +185,8 @@ const STALE_REQUEST_MS = 3_000;
  * forgotten, a beacon by fetch), and the page has had its answer.
  */
 const BODY_QUIET_MS = 250;
+/** A response begun and still open this long after it was last heard from is one the page left unread. */
+const UNREAD_AFTER_MS = 1_000;
 /** One open from before the action holds it only this long from its start. */
 const EARLIER_STALE_MS = 1_000;
 /**
@@ -456,6 +458,10 @@ export class Page {
   private loading = false;
   /** Requests the page's answer may wait on: when each started, and the address it went to, less its query. */
   private readonly inflight = new Map<string, { at: number; pattern: string; heard?: number }>();
+  /** Addresses whose response this page has been seen to leave unread (learnUnread). */
+  private readonly unread = new Set<string>();
+  /** Set when the last step ended with a response still coming: the document it was on, and its clock when the page was last seen. */
+  private late: { loader: string; seen: number | undefined } | undefined;
   /** Requests ended lately: when each started and ended, and its address, for giving the page time to show its answer. */
   private readonly ended: { at: number; pattern: string; end: number }[] = [];
   /** When the page last asked each address, and whether KOS was at work on the page then, for telling a poll from an answer. */
@@ -811,6 +817,7 @@ export class Page {
     // Each look reads where the frames are afresh.
     this.vias.clear();
     this.holders.clear();
+    await this.lookedAt();
     const found = await this.found(this.mainFrame, "", scope ?? null, { left: FRAMES_MAX, local: new Map() });
     if (found) return { index: this.cleanIndex(indexOf(found.controls, found.total, this.refs)), unread: found.unread, ...(found.closed ? { closed: found.closed } : {}) };
     // No world of KOS's own on this tab (a KOS for Chrome from before there was one): the tree it was read from before.
@@ -823,6 +830,7 @@ export class Page {
   async tree(scope?: string): Promise<{ text: string; cut: boolean; refs: RefNames; unread: string[] }> {
     this.freshDocument();
     if (scope) this.refsOnly(`looking within ${scope}`);
+    await this.lookedAt();
     const { nodes, unread } = await this.nodes(scope);
     const tree = treeOf(nodes, this.refs);
     return { ...tree, text: this.clean(tree.text), refs: this.cleanRefs(tree.refs), unread };
@@ -1452,11 +1460,87 @@ export class Page {
    * and the page has had a moment to draw what a request the action started
    * brought, or the most worth waiting has gone: longer while a request the
    * action started is still coming, and long enough after one ends to draw
-   * it. A step that ends with one still open is said to have. `before` is
+   * it. A step that ends with one still open, or with a navigation not yet
+   * arrived, is said to have (`stepEnded`). `before` is
    * the document the action was done on, and `since` when; `navigated` says
    * a navigation was already waited for; `floor` is the least time given.
    */
   private async settle(before: string, since: number, navigated = false, floor = 0): Promise<void> {
+    this.learnUnread();
+    await this.settling(before, since, navigated, floor);
+    await this.stepEnded(before, since);
+  }
+
+  /**
+   * What a step that has ended says of a page not done with it, and keeps
+   * for the next. A navigation begun and not yet arrived, or a response the
+   * step set off that has begun and not ended (and is not of a kind this
+   * page has left unread before): the page may still be loading, and says
+   * so. With such a response open, when the page was last seen is kept, so
+   * a ref aimed at after the page has changed again is sent back for a
+   * fresh look (`element`).
+   */
+  private async stepEnded(before: string, since: number): Promise<void> {
+    const arriving = this.loading && this.life.loader === before && this.loadStarted >= since;
+    const begun = this.begunOpen(since);
+    if ((arriving || begun) && !this.heard.some((n) => n.text === STILL_LOADING)) this.note(STILL_LOADING);
+    this.late = begun ? { loader: this.life.loader, seen: await this.pageClock() } : undefined;
+  }
+
+  /** Whether a response the action `since` set off has begun and not ended, of an address this page has not been seen to leave unread. */
+  private begunOpen(since: number): boolean {
+    const t = this.now();
+    for (const { at, pattern, heard } of this.inflight.values()) {
+      if (at >= since && heard !== undefined && t - at < STALE_REQUEST_MS && !this.unread.has(pattern) && !this.polled(pattern, since, t)) return true;
+    }
+    return false;
+  }
+
+  /** Addresses whose response began and was then left open: the page sends there and does not read the answer, so one more such says nothing of loading. */
+  private learnUnread(): void {
+    const t = this.now();
+    for (const { pattern, heard } of this.inflight.values()) {
+      if (heard === undefined || t - heard < UNREAD_AFTER_MS || this.unread.has(pattern)) continue;
+      this.unread.add(pattern);
+      if (this.unread.size > PATTERNS_MAX) this.unread.delete(this.unread.values().next().value!);
+    }
+  }
+
+  /** The main document's own clock, in KOS's world, as its changes are dated (inpage.domQuiet); nothing where it cannot be asked. */
+  private async pageClock(): Promise<number | undefined> {
+    const at = await this.probe<unknown>("performance.now()", PROBE_MS).catch((err: unknown) => {
+      if (err instanceof Stopped) throw err;
+      return undefined;
+    });
+    return typeof at === "number" ? at : undefined;
+  }
+
+  /**
+   * A look at a page that was still loading when its last step ended is the
+   * new moment it was seen: refs it lists are from now.
+   */
+  private async lookedAt(): Promise<void> {
+    if (!this.late) return;
+    this.late = this.late.loader === this.life.loader ? { loader: this.late.loader, seen: await this.pageClock() } : undefined;
+  }
+
+  /**
+   * Whether the page has changed since it was last seen, when its last step
+   * ended with a response still coming: what a ref named then may be another
+   * thing now. Asked once, by the first ref aimed at afterwards.
+   */
+  private async changedSinceSeen(): Promise<boolean> {
+    const late = this.late;
+    this.late = undefined;
+    if (!late || late.seen === undefined || late.loader !== this.life.loader) return false;
+    const changed = await this.probe<unknown>(`(globalThis.kosChanged?.at ?? 0) > ${late.seen}`, PROBE_MS).catch((err: unknown) => {
+      if (err instanceof Stopped) throw err;
+      return false;
+    });
+    return changed === true;
+  }
+
+  private async settling(before: string, since: number, navigated: boolean, floor: number): Promise<void> {
     const moving = (): boolean => !navigated && (this.life.loader !== before || (this.loading && this.loadStarted >= since));
     let start = this.now();
     // An answer that lands as the busy wait runs out still has its time to be drawn, and its quiet after.
@@ -1777,6 +1861,7 @@ export class Page {
     if (ref) {
       const spot = this.refs.nodeOf(ref[1]!);
       if (spot === undefined) throw new Error(`there is no @${ref[1]} on this page; refs come from the last look, and a new page has new ones`);
+      if (await this.changedSinceSeen()) throw new Error(`the page was still loading when it was last looked at and has changed since, so @${ref[1]} may not be what it was; look again and use the refs from that look`);
       return spot;
     }
     this.refsOnly(`aiming at ${target}`);
