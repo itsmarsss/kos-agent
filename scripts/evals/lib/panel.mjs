@@ -47,9 +47,6 @@ export async function chromePanel({ chrome, kos, extDist, workDir, tabUrl }) {
     await sleep(600);
     await q("document.querySelector('.switcher-new')?.click()");
     await sleep(1500);
-    // From a chat that has had a turn, the panel in a headless Chrome goes on showing the old chat as working; opened again, it shows the new one.
-    await q("location.reload()");
-    await sleep(1000);
     for (let i = 0; i < 40 && !(await q("!!document.querySelector('textarea') && !!document.querySelector('.mode-chip')").catch(() => false)); i++) await sleep(250);
     await sleep(1000);
     // In Ask the chip opens its menu, whose second row is Auto.
