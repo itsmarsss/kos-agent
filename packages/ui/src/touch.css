@@ -516,6 +516,14 @@
   .chats:has(.composer-input textarea:focus) .chats-composer {
     padding-block: 0.35rem;
   }
+  /* Typing, the chat's head keeps only its title: the menu, the list, the panel and ⋯ are back when the keyboard goes. */
+  .chats:has(.composer-input textarea:focus) .chats-view-head :is(.page-bar-lead, .page-bar-acts) {
+    display: none;
+  }
+  /* The project's artifacts are not pinned over the keyboard: back when it goes. */
+  .chats.is-project:has(.composer-input textarea:focus) .artifact-strip {
+    display: none;
+  }
 }
 /* Upright, the row has no room for the mode: it is read again when the keyboard goes. */
 @media (pointer: coarse) and (max-width: 520px) {
@@ -552,6 +560,10 @@
   }
   .chats-composer {
     padding-block: 0.35rem;
+  }
+  /* No room for the project's artifacts under the composer: they are in its panel. */
+  .chats.is-project .artifact-strip {
+    display: none;
   }
 
   /* A settings card's Save is at the card's foot, not pinned across a form that has 300 px to show itself in. */

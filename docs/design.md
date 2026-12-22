@@ -340,6 +340,13 @@ fingertip does not scale with the density setting.
   from a list rather than a strip of fifteen; Back lands where you were on
   a page that reads its data again (`keepScroll`), and a reload with
   settings not yet saved asks first;
+  the chats are a stack of two (`phonestack.ts`): the list is the page,
+  a chat opened is a layer pushed in from the right over it, which never
+  moves, and Back slides the layer off again (at once under reduced
+  motion); over an open chat the list is a drawer of its own, clear of the
+  status bar and the home indicator, and a project's panel is a drawer
+  over the whole window; a project's rail scrolls as one, however long its
+  agents and its schedule;
   a list table is a card of two lines (`stackOnPhone`), its title and
   actions over its facts, a time said with its column's name.
 
@@ -462,7 +469,10 @@ the window draws it natively, and shows LaTeX as written.
 - **A long chat:** KOS rereads its newest messages (chat memory); what it
   lets go stays in the thread for the owner, above a line, and a full chat
   memory is a quiet meter, not a warning. The thread opens on its newest
-  stretch, Show earlier at its top and Jump to latest at its foot.
+  stretch, Show earlier at its top and Jump to latest at its foot; it is
+  first drawn there, never at its top for a frame. An empty one says what
+  the chat is for, as New chat's landing does. On a phone KOS's words take
+  the column's whole width.
 
 - **The owner's message:** a bubble on the right, at most 88% of the
   column, padded 9 by 12, the accent at the strong tint over `panel-2`,

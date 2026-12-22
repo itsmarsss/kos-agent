@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type Conversation } from "./api.js";
-import { chatLine, ChatsPage, KOS_CHAT_LINE, landingMode, LANDING_WORDS } from "./ChatsPage.js";
+import { chatLine, ChatsPage, emptyChatWords, KOS_CHAT_LINE, landingMode, LANDING_WORDS } from "./ChatsPage.js";
 
 afterEach(() => {
   cleanup();
@@ -88,5 +88,18 @@ describe("a chat's header line", () => {
     expect(chatLine({ kind: "project", brief: "You orchestrate", projectSlug: "taxes" }, [{ slug: "taxes", description: "Filing for 2026" }])).toBe("Filing for 2026");
     expect(chatLine({ kind: "chat", brief: "Answer in French.", projectSlug: null }, [])).toBe("Answer in French.");
     expect(chatLine({ kind: "chat", brief: null, projectSlug: null }, [])).toBeNull();
+  });
+});
+
+describe("an empty thread", () => {
+  const projects = [{ slug: "bakery", description: "The shop's orders and suppliers." }];
+  it("says what the chat is for, as the New chat landing does", () => {
+    expect(emptyChatWords({ kind: "orchestrator", title: "KOS", brief: null, projectSlug: null }, projects)).toEqual({ title: LANDING_WORDS.kos.title, sub: KOS_CHAT_LINE });
+    expect(emptyChatWords({ kind: "project", title: "Bakery", brief: null, projectSlug: "bakery" }, projects)).toEqual({ title: "Bakery", sub: "The shop's orders and suppliers." });
+    expect(emptyChatWords({ kind: "chat", title: "Gift boxes", brief: "Plan the gift boxes.", projectSlug: null }, projects).sub).toBe("Plan the gift boxes.");
+  });
+  it("says what a project or an agent in it is for when it has no words of its own", () => {
+    expect(emptyChatWords({ kind: "project", title: "Garden", brief: null, projectSlug: "garden" }, projects).sub).toMatch(/orchestrator plans/);
+    expect(emptyChatWords({ kind: "chat", title: "Agent 1", brief: null, projectSlug: "bakery" }, projects).sub).toMatch(/this project's work/);
   });
 });
