@@ -264,10 +264,9 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   useEffect(() => {
     if (!index) return;
     const href = shown !== null ? withParams(hrefFor({ name: "blobs" }), { open: shown }) : hrefFor({ name: "blobs" });
-    if (window.location.hash === href) return;
-    // Shut beside the list on the blob's kept entry (the window widened while it was over it): back onto the list's own.
+    // Shut beside the list on the blob's kept entry (the window widened while it was over it): back onto the list's own, even where the address is the list's already (a row with no address of its own).
     if (shown === null && onFreeLayer()) closeTo(href);
-    else replaceHash(href);
+    else if (window.location.hash !== href) replaceHash(href);
   }, [index, shown, layered]);
 
   // The counts follow the search, so a chip never offers more than it shows.

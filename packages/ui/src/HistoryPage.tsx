@@ -216,10 +216,9 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
   // The address says which run is open, so it can be sent or come back to; a day's row outside a run, or none, takes it off.
   useEffect(() => {
     const href = shown !== null && !shown.startsWith("loose:") ? hrefFor({ name: "history", run: Number(shown) }) : hrefFor({ name: "history" });
-    if (window.location.hash === href) return;
-    // Shut beside the list on the run's kept entry (the window widened while it was over it): back onto the list's own.
+    // Shut beside the list on the run's kept entry (the window widened while it was over it): back onto the list's own, even where the address is the list's already (a row with no address of its own).
     if (shown === null && onFreeLayer()) closeTo(href);
-    else replaceHash(href);
+    else if (window.location.hash !== href) replaceHash(href);
   }, [shown, layered]);
 
   const toggleFold = useCallback((id: string): void => {
