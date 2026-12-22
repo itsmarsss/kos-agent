@@ -137,6 +137,13 @@ describe("rates as typed", () => {
     expect(sameRates(ratesFrom(kept, { "openai:large": { input: "3", output: "14", window: "200000" } }), kept)).toBe(false);
   });
 
+  it("names a model that ran and one with only a rate kept, of one name from two providers, each with its provider", () => {
+    const ranked = rankModels([model({ model: "gpt-x", provider: "openai", cost: 1 })], "cost");
+    const names = rateModels(ranked, { "azure:gpt-x": { inputPerMillion: 1, outputPerMillion: 1 } }).map((m) => m.name);
+    expect(new Set(names).size).toBe(2);
+    expect(names.every((n) => n.startsWith("gpt-x · "))).toBe(true);
+  });
+
   it("lists the models that ran and those with a rate kept, by name, so typing never reorders them", () => {
     // A provider's real $0 is its own figure: the model is priced by its provider all the same.
     const ranked = rankModels([model({ model: "zeta", cost: 9 }), model({ model: "large", cost: 0, reportedCostUSD: 0, reportedCalls: 1 })], "cost");

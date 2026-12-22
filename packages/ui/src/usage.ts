@@ -166,17 +166,28 @@ export interface RateModel {
   priced: boolean;
 }
 
-/** The rates pane's models, by name: an order typing never changes. */
+/**
+ * The rates pane's models, by name: an order typing never changes. Every
+ * model that ran and every one with a rate kept is named alike, its
+ * provider beside it only where another of them has the same name, so no
+ * two rows (and no two fields' names) read the same.
+ */
 export function rateModels(ranked: readonly RankedModel[], rates: Readonly<Record<string, ModelRate>>): RateModel[] {
-  const seen = ranked.map((r) => ({ key: modelKey(r.model), name: r.name, priced: r.model.reportedCalls > 0 }));
-  const known = new Set(seen.map((m) => m.key));
-  const kept = Object.keys(rates)
-    .filter((key) => !known.has(key))
+  const priced = new Map(ranked.map((r) => [modelKey(r.model), r.model.reportedCalls > 0]));
+  const keys = [...new Set([...priced.keys(), ...Object.keys(rates)])];
+  const parts = (key: string): { provider: string; model: string } => {
+    const at = key.indexOf(":");
+    return at < 0 ? { provider: "", model: key } : { provider: key.slice(0, at), model: key.slice(at + 1) };
+  };
+  const counts = new Map<string, number>();
+  for (const key of keys) counts.set(parts(key).model, (counts.get(parts(key).model) ?? 0) + 1);
+  return keys
     .map((key) => {
-      const at = key.indexOf(":");
-      return { key, name: nameOf(at < 0 ? key : key.slice(at + 1)), priced: false };
-    });
-  return [...seen, ...kept].sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+      const { provider, model } = parts(key);
+      const shared = (counts.get(model) ?? 0) > 1 && provider !== "";
+      return { key, name: nameOf(shared ? `${model} · ${providerWord(provider)}` : model), priced: priced.get(key) ?? false };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
 }
 
 /** A rate as typed: three fields of words, so "0." stays as it is while typed. */
