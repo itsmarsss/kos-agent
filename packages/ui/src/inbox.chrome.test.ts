@@ -244,6 +244,20 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
         // On the chips' line exactly: its top and its height.
         expect(Math.abs(bulk.top - chips.top)).toBeLessThanOrEqual(0.5);
         expect(Math.abs(bulk.height - chips.height)).toBeLessThanOrEqual(0.5);
+        const verbs = `[document.querySelector(".list-bulk-verbs button"), document.querySelector('.list-bulk button[aria-label="Clear the choice"]')]`;
+        if (finger) {
+          // A finger's box round each verb is 44 tall, and at rest its overhang above the bar is the verb's, not a tab's.
+          const boxes = await value<{ h: number; hit: boolean }[]>(`${verbs}.map((b) => {
+            const r = b.getBoundingClientRect();
+            const bar = document.querySelector(".list-bulk").getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, bar.top - 8);
+            return { h: parseFloat(getComputedStyle(b, "::after").height), hit: !!hit && b.contains(hit) };
+          })`);
+          for (const b of boxes) {
+            expect(b.h).toBeGreaterThanOrEqual(44);
+            expect(b.hit).toBe(true);
+          }
+        }
         // Stuck under the page bar with a row passing under it, a press just under the bar is the row's, not a verb's.
         await value(`(() => { const room = document.createElement("div"); room.style.height = "2400px"; document.querySelector(".inbox-filters").parentElement.append(room); return true; })()`);
         await value(`scrollTo(0, document.querySelector('[data-row-id="ask:33"]').getBoundingClientRect().top + scrollY - ${Math.round(bulk.height)} - 60)`);
@@ -251,7 +265,8 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
         const under = await value<{ deny: string; clear: string }>(`(() => {
           const bar = document.querySelector(".list-bulk").getBoundingClientRect();
           const at = (el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, bar.bottom + 3); return hit?.closest(".list-bulk") ? "bar" : hit?.closest(".list-row") ? "row" : String(hit?.className); };
-          return { deny: at(document.querySelector(".list-bulk-verbs button")), clear: at(document.querySelector('.list-bulk button[aria-label="Clear the choice"]')) };
+          const [deny, clear] = ${verbs};
+          return { deny: at(deny), clear: at(clear) };
         })()`);
         expect(under).toEqual({ deny: "row", clear: "row" });
         await value("scrollTo(0, 0)");
