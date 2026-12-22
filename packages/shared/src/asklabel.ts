@@ -1,5 +1,6 @@
 import type { AskBar, AskRule } from "./ask.js";
 import type { AskSecret } from "./secrets.js";
+import { withoutUnseen } from "./invisible.js";
 import { toolWords } from "./toolwords.js";
 
 /**
@@ -130,16 +131,13 @@ export function askLabel(input: AskLabelInput): string {
 }
 
 /**
- * Characters that change how text reads without being seen: controls,
- * zero-width marks, and the bidi overrides that turn "txt.exe" into
- * "exe.txt". Taken out of every part of a name, and of the model's purpose.
+ * Text with its unseen characters taken out (`withoutUnseen`: controls,
+ * zero-width marks, bidi overrides) and its runs of space made one: every
+ * part of a name, and the model's purpose.
  */
-const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
-
-/** Text with its unseen characters taken out and its runs of space made one. */
 export function clean(text: string | undefined | null): string | undefined {
   if (text === undefined || text === null) return undefined;
-  return text.replace(UNSEEN, "").replace(/\s+/g, " ").trim();
+  return withoutUnseen(text).replace(/\s+/g, " ").trim();
 }
 
 /** An http request's act by its method: a read, a delete, or something sent. */

@@ -110,6 +110,7 @@ export {
 } from "./secrets.js";
 
 export { BIDI, showInvisible, withoutUnseen } from "./invisible.js";
+export { RATE_PRICE_MAX, RATE_WINDOW_MAX } from "./rates.js";
 
 export { keyCap, keyCaps, keyPlatformOf, type KeyPlatform } from "./keys.js";
 
