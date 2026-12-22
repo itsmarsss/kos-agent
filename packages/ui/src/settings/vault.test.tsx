@@ -60,8 +60,8 @@ describe("the vault in Settings, Security", () => {
   it("says how it opens and what was hidden, and changes the key, saying what came of it", async () => {
     answers["/api/secrets/rotate"] = () => ready();
     const changed = card(ready());
-    expect(screen.getByText("On its own when KOS starts")).toBeTruthy();
-    expect(screen.getByText(/3 times since KOS started/)).toBeTruthy();
+    expect(screen.getByText("On its own at start")).toBeTruthy();
+    expect(screen.getByText("3 since start")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Change the key" }));
     // Asked first: nothing is sent by the one press.
     expect(calls.some((c) => c.path === "/api/secrets/rotate")).toBe(false);
@@ -179,7 +179,7 @@ describe("unlock at login with KOS for Mac", () => {
   it("shows the Mac that opens it, offers no removing the passphrase, and turns it off with the passphrase", async () => {
     answers["/api/secrets/devices/remove"] = () => ready({ slots: ["passphrase"], mac: { name: "Studio Mac" } });
     card(ready({ slots: ["passphrase", "device"], devices: [{ id: "s2", name: "Studio Mac" }], mac: { name: "Studio Mac" } }));
-    expect(screen.getByText("At login, by KOS for Mac on Studio Mac; the passphrase is the way back in")).toBeTruthy();
+    expect(screen.getByText("At login on Studio Mac, or by passphrase")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(screen.queryByRole("button", { name: "Remove passphrase" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Turn off" }));

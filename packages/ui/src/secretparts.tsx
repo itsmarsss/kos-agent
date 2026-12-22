@@ -101,10 +101,10 @@ export function WhereFields({ kind, use, disabled = false, onChange }: { kind: S
     <div className="secret-fields">
       {kind === "apikey" ? (
         <>
-          <OriginList label="API hosts" mode="host" value={use.http.hosts} disabled={disabled} hint="KOS sends the key only to these, such as api.openai.com." onChange={(hosts) => onChange({ ...use, http: { ...use.http, hosts } })} />
+          <OriginList label="API hosts" mode="host" value={use.http.hosts} disabled={disabled} hint="Such as api.example.com" onChange={(hosts) => onChange({ ...use, http: { ...use.http, hosts } })} />
           {use.http.hosts.length === 0 && !disabled && (
             <p className="secret-warn" role="note">
-              With no host, KOS can't send this key anywhere. Add the API's host above.
+              No host: the key can't be sent.
             </p>
           )}
           <Field label="Sent as" group>
@@ -113,11 +113,11 @@ export function WhereFields({ kind, use, disabled = false, onChange }: { kind: S
         </>
       ) : (
         <>
-          <OriginList label="Sites" value={use.web.origins} disabled={disabled} hint="The sites KOS may fill it in on, such as https://github.com. https://*.example.com covers every part of a site." onChange={(origins) => onChange({ ...use, web: { ...use.web, origins } })} />
-          <OriginList label="Payment boxes" value={use.web.frames} disabled={disabled} {...(kind === "card" ? { presets: PAYMENT_FRAMES } : {})} hint="A box from another company inside those sites, such as a card form from a payment provider." onChange={(frames) => onChange({ ...use, web: { ...use.web, frames } })} />
+          <OriginList label="Sites" value={use.web.origins} disabled={disabled} hint="Such as https://github.com or https://*.example.com" onChange={(origins) => onChange({ ...use, web: { ...use.web, origins } })} />
+          <OriginList label="Payment boxes" value={use.web.frames} disabled={disabled} {...(kind === "card" ? { presets: PAYMENT_FRAMES } : {})} hint="A payment provider's card form" onChange={(frames) => onChange({ ...use, web: { ...use.web, frames } })} />
         </>
       )}
-      <OriginList label="Mac apps" mode="bundle" value={use.apps} disabled={disabled} hint="Apps on a paired Mac it may be typed into, by the app's ID, such as com.apple.Safari." onChange={(apps) => onChange({ ...use, apps })} />
+      <OriginList label="Mac apps" mode="bundle" value={use.apps} disabled={disabled} hint="Bundle ID, such as com.apple.Safari" onChange={(apps) => onChange({ ...use, apps })} />
     </div>
   );
 }
@@ -134,9 +134,8 @@ export function AskFields({ kind, policy, conversations, disabled = false, onCha
       <Field label="Ask" group>
         <Chips small options={askOptions(kind, policy.ask).map((a) => [a, ASK_CHOICES[a][0], ASK_CHOICES[a][1]] as const)} selected={policy.ask} onChoose={(ask) => !disabled && onChange({ ...policy, ask })} label="Ask" />
       </Field>
-      <p className="hint secret-section-hint">{ASK_CHOICES[policy.ask][1]}</p>
-      <SwitchLine label="Use it when you're not there" hint="For schedules and other work KOS does on its own." on={policy.unattended} disabled={disabled} onChange={(unattended) => onChange({ ...policy, unattended })} />
-      {policy.unattended && <p className="secret-warn" role="note">A run with nobody watching can use this secret and nobody is there to say no. Turn it on only for one a schedule needs.</p>}
+      <SwitchLine label="Use it when you're not there" hint="For schedules" on={policy.unattended} disabled={disabled} onChange={(unattended) => onChange({ ...policy, unattended })} />
+      {policy.unattended && <p className="secret-warn" role="note">Nobody is there to say no.</p>}
       <SwitchLine label="Only in some chats" on={policy.chats !== null} disabled={disabled} onChange={(on) => onChange({ ...policy, chats: on ? [] : null })} />
       {policy.chats !== null && <ChatPicks chosen={policy.chats} conversations={conversations} disabled={disabled} onChange={(chats) => onChange({ ...policy, chats })} />}
     </div>
@@ -158,7 +157,7 @@ function SwitchLine({ label, hint, on, disabled, onChange }: { label: string; hi
 function ChatPicks({ chosen, conversations, disabled, onChange }: { chosen: string[]; conversations: readonly { id: string; title: string }[]; disabled: boolean; onChange: (chats: string[]) => void }): ReactElement {
   const known = new Set(conversations.map((c) => c.id));
   const others = chosen.filter((id) => !known.has(id));
-  if (conversations.length === 0 && others.length === 0) return <EmptyState variant="inline">No chats to choose from yet; until one is ticked, no chat can use it.</EmptyState>;
+  if (conversations.length === 0 && others.length === 0) return <EmptyState variant="inline">No chats yet.</EmptyState>;
   return (
     <div className="origin-ticks">
       {conversations.map((c) => (

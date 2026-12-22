@@ -26,15 +26,15 @@ export function vaultWord(vault: VaultStatus | null): string {
 }
 
 /** The one action in progress, its error, and the run that sends it: a change goes through here and says what came of it. */
-function useVaultStep(onChanged: () => void): { busy: boolean; error: string | null; setError: (e: string | null) => void; run: (op: () => Promise<VaultStatus>, done: string, after?: string) => Promise<boolean> } {
+function useVaultStep(onChanged: () => void): { busy: boolean; error: string | null; setError: (e: string | null) => void; run: (op: () => Promise<VaultStatus>, done: string) => Promise<boolean> } {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = async (op: () => Promise<VaultStatus>, done: string, after?: string): Promise<boolean> => {
+  const run = async (op: () => Promise<VaultStatus>, done: string): Promise<boolean> => {
     setError(null);
     setBusy(true);
     try {
       await op();
-      toast.success(done, after ? { description: after } : undefined);
+      toast.success(done);
       onChanged();
       return true;
     } catch (err) {
@@ -50,14 +50,14 @@ function useVaultStep(onChanged: () => void): { busy: boolean; error: string | n
 export function VaultCard({ vault, onChanged }: { vault: VaultStatus | null; onChanged: () => void }): ReactElement {
   const pill = <Pill tone={vault?.state === "locked" ? "warn" : vault?.state === "ready" ? "ok" : "muted"}>{vaultWord(vault)}</Pill>;
   return (
-    <SettingsCard title="Vault" sub="Where the logins, cards and keys on the Secrets page are kept, encrypted, outside the workspace." action={pill}>
+    <SettingsCard title="Vault" action={pill}>
       {vault?.state === "ready" ? (
         <OpenVault vault={vault} onChanged={onChanged} />
       ) : (
         <>
         <SettingRow
           label={vault?.state === "locked" ? "Locked" : "No vault yet"}
-          description={vault?.state === "locked" ? `It opens ${unlocksWords(vault).replace(/^./, (c) => c.toLowerCase())}. Unlock it on the Secrets page to change its key or passphrase.` : "Made on the Secrets page, with a passphrase or a key file."}
+          description={vault?.state === "locked" ? "Unlock on the Secrets page to change it." : "Set up on the Secrets page."}
         >
           <a className={`btn btn--sm${vault?.state === "locked" ? " btn--primary" : ""}`} href={SECRETS}>
             {vault?.state === "locked" ? "Unlock" : "Set up"}
@@ -83,7 +83,7 @@ function OpenVault({ vault, onChanged }: { vault: VaultStatus; onChanged: () => 
   const rotate = (form: HTMLFormElement): void => {
     const { passphrase } = takeSecretValues(form);
     if (hasPassphrase && !passphrase) return step.setError("Type the passphrase.");
-    void step.run(() => secretsApi.rotate(passphrase), "Vault key changed", "Every secret is re-sealed under a fresh key.").then(ran);
+    void step.run(() => secretsApi.rotate(passphrase), "Vault key changed").then(ran);
   };
   const ran = (ok: boolean): void => {
     if (ok) setOpen(null);
@@ -98,7 +98,6 @@ function OpenVault({ vault, onChanged }: { vault: VaultStatus; onChanged: () => 
       .run(
         () => secretsApi.passphrase({ ...(current ? { current } : {}), ...(remove ? {} : { passphrase: next }) }),
         remove ? "Passphrase removed" : hasPassphrase ? "Passphrase changed" : "Passphrase set",
-        remove ? "The key file opens the vault again." : hasPassphrase ? undefined : "The key file is gone: the vault locks after each start until you type it.",
       )
       .then(ran);
   };
@@ -106,16 +105,16 @@ function OpenVault({ vault, onChanged }: { vault: VaultStatus; onChanged: () => 
   return (
     <>
       <SettingRow label="Opens" description={unlocksWords(vault)} />
-      <SettingRow label="Hidden from what KOS writes" description={`${scrubbedWords(vault.scrubbed)}; each time one does, it is blanked out before anyone sees it or it is kept.`} />
+      <SettingRow label="Hidden from what KOS writes" description={scrubbedWords(vault.scrubbed)} />
       <SettingRow
         label="Vault key"
-        description="Encrypt every secret again under a fresh key; nothing else changes."
+        description="Re-seals every secret."
         {...(open === "key"
           ? {
               below: (
                 <VaultForm
                   label="Change the key"
-                  hint={`Change the key? Every secret is re-sealed under a fresh one.${hasPassphrase ? " Type the passphrase to say so." : ""}`}
+                  hint="Re-seal every secret under a fresh key?"
                   error={step.error}
                   onSubmit={rotate}
                   onCancel={() => setOpen(null)}
@@ -138,7 +137,7 @@ function OpenVault({ vault, onChanged }: { vault: VaultStatus; onChanged: () => 
       <SettingRow
         label="Passphrase"
         field="Vault passphrase"
-        description={hasPassphrase ? "Set: the vault locks after each start until it is typed, and reveals and Wipe ask for it." : "None: a key file beside the vault opens it when KOS starts."}
+        description={hasPassphrase ? "Set; asked after each start." : "None; a key file opens it."}
         {...(open === "passphrase"
           ? {
               below: (
@@ -146,10 +145,10 @@ function OpenVault({ vault, onChanged }: { vault: VaultStatus; onChanged: () => 
                   label="The vault's passphrase"
                   hint={
                     devices.length
-                      ? "Change it; it stays the way back in. To go back to the key file, turn off unlock at login first."
+                      ? "To remove it, turn off unlock at login first."
                       : hasPassphrase
-                        ? "Change it, or remove it to go back to the key file. Either needs the current one."
-                        : "With a passphrase the key file is erased: the vault is locked after each start until you type it, and a forgotten passphrase loses every secret."
+                        ? "Needs the current one."
+                        : "Forget it and the secrets are gone."
                   }
                   error={step.error}
                   onSubmit={(form) => changePassphrase(form, false)}
@@ -202,11 +201,11 @@ function LoginUnlock({ vault, onChanged }: { vault: VaultStatus; onChanged: () =
   };
   const locked = vault.state !== "ready";
   const device = vault.devices?.[0];
-  const why = device ? undefined : !vault.mac ? "This KOS has no computer use, so no Mac can hold the key that opens it." : !vault.slots.includes("passphrase") ? "Set a passphrase first: it is the way back in if the Mac cannot open the vault." : "reason" in vault.mac ? vault.mac.reason : undefined;
+  const why = device ? undefined : !vault.mac ? "No computer use here." : !vault.slots.includes("passphrase") ? "Set a passphrase first." : "reason" in vault.mac ? vault.mac.reason : undefined;
   const form = (which: "login-on" | "login-off"): ReactNode => (
       <VaultForm
         label={which === "login-on" ? "Unlock at login" : "Turn off unlock at login"}
-        hint={which === "login-on" ? "From now on the vault opens whenever KOS for Mac on this computer connects while you are logged in, with nothing typed. Type the passphrase to say so." : "After this the vault waits for the passphrase after each start. The vault gets a new key, so this Mac opens no copy of it either."}
+        hint={which === "login-on" ? "Opens at login on this Mac." : "Asks for the passphrase after each start."}
         error={step.error}
         onSubmit={(f) => {
           const { passphrase } = takeSecretValues(f);
@@ -214,7 +213,7 @@ function LoginUnlock({ vault, onChanged }: { vault: VaultStatus; onChanged: () =
           void (
             which === "login-on"
               ? step.run(() => secretsApi.addDevice(passphrase), "KOS for Mac now opens the vault at login")
-              : step.run(() => secretsApi.removeDevice(device!.id, passphrase), "KOS for Mac no longer opens the vault", "It waits for the passphrase after each start.")
+              : step.run(() => secretsApi.removeDevice(device!.id, passphrase), "KOS for Mac no longer opens the vault")
           ).then(onDone);
         }}
         onCancel={() => setOpen(false)}
@@ -232,8 +231,8 @@ function LoginUnlock({ vault, onChanged }: { vault: VaultStatus; onChanged: () =
       label="Unlock at login"
       scope="mac-host"
       onVm="explain"
-      description={device ? `On, with KOS for Mac on ${device.name}; the passphrase stays the way back in.` : (why ?? `KOS for Mac on ${vault.mac && "name" in vault.mac ? vault.mac.name : "this Mac"} opens the vault while you are logged in; the passphrase stays the way back in.`)}
-      explain="KOS for Mac on the host opens the vault while you are logged in. On this VM it opens with its passphrase."
+      description={device ? `On, ${device.name}` : (why ?? `Off; KOS for Mac on ${vault.mac && "name" in vault.mac ? vault.mac.name : "this Mac"} can open it`)}
+      explain="On this VM it opens with its passphrase."
       {...(open && !locked ? { below: form(device ? "login-off" : "login-on") } : {})}
     >
       <button type="button" className="btn btn--sm" disabled={locked || step.busy || (!device && why !== undefined)} {...(locked ? { title: "Unlock the vault first" } : {})} aria-expanded={open} onClick={toggle}>
@@ -256,13 +255,13 @@ export function WipeRow({ vault, onChanged }: { vault: VaultStatus; onChanged: (
     <SettingRow
       label="Wipe the vault"
       field="Wipe vault"
-      description="Erase the vault and every secret in it, for good."
+      description="Erases every secret."
       {...(open
         ? {
             below: (
               <VaultForm
                 label="Wipe vault"
-                hint={`Every secret goes, for good: the vault and its key are overwritten. Type wipe to confirm${hasPassphrase ? ", and the passphrase" : ""}.`}
+                hint={`Type wipe${hasPassphrase ? " and the passphrase" : ""}.`}
                 error={step.error}
                 onSubmit={(form) => {
                   // Enter in a field submits past the disabled button: the word is checked here as well.
@@ -270,7 +269,7 @@ export function WipeRow({ vault, onChanged }: { vault: VaultStatus; onChanged: (
                   if (hasPassphrase && !passTyped) return step.setError("Type the passphrase.");
                   const { passphrase } = takeSecretValues(form);
                   setPassTyped(false);
-                  void step.run(() => secretsApi.wipe(passphrase), "Vault wiped", "Every secret in it is gone.").then((ok) => ok && setOpen(false));
+                  void step.run(() => secretsApi.wipe(passphrase), "Vault wiped").then((ok) => ok && setOpen(false));
                 }}
                 onCancel={() => setOpen(false)}
                 acts={

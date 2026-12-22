@@ -42,7 +42,6 @@ export function SecretSheet({ open, takeSeed, asked, conversations = [], taken =
     <Drawer
       open={open}
       title="New secret"
-      subtitle="KOS can use it without seeing it"
       onClose={onClose}
       footer={
         <SheetFoot
@@ -123,7 +122,7 @@ function SheetBody({
 
   return (
     <form id={FORM_ID} className="secret-form" onSubmit={(e) => void submit(e)} autoComplete="off" noValidate>
-      <Field label="Label" required hint="The name you will know it by." error={labelError}>
+      <Field label="Label" required error={labelError}>
         <input
           className="kos-input"
           value={label}
