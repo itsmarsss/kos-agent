@@ -1284,7 +1284,6 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and the green one too" }, { role: "kos", text: "Both, then." }] })).toMatchObject({ ok: true });
     // Stop, said whole, is the Stop button: the turn and the session end, and the word is not sent to KOS as a message.
     // Hands-free while KOS works here takes only that: what a page plays aloud is heard, sent nowhere, and pauses nothing.
-    const stops = count("chat.stop");
     const ends = (): Promise<unknown> => devtools.evaluate(panel, "void window.__speech.at(-1).onend()");
     await devtools.evaluate(panel, `${mic}.click()`);
     await shown(".heard");
@@ -1300,15 +1299,23 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await until(() => false, 300);
     expect(sends().at(-1)).toBe("and the green one too");
     expect(count("session.paused")).toBe(quiet);
+    // Said while the panel shows another chat, Stop still ends the session at work here, and is no message to the chat shown.
+    const owned = events.filter((e) => e.name === "chat.stop" && e.data["chat"] === "chrome:owner").length;
+    expect(await call("chat.show", { conversation: "chrome:two", title: "Two", messages: [] })).toMatchObject({ ok: true });
+    await until(() => false, 300);
+    expect(await devtools.evaluate(panel, "document.querySelector('.heard').innerText.trim()")).toBe("Say Stop, or hold to talk");
     await say("KOS, stop.");
     await ends();
-    await until(() => count("chat.stop") > stops);
-    expect(count("chat.stop")).toBe(stops + 1);
+    const stopsOf = (chat: string): number => events.filter((e) => e.name === "chat.stop" && e.data["chat"] === chat).length;
+    await until(() => stopsOf("chrome:owner") > owned);
+    expect(stopsOf("chrome:owner")).toBe(owned + 1);
     expect(sends().at(-1)).toBe("and the green one too");
     await until(() => events.some((e) => e.name === "session.ended" && e.data["session"] === "v1"));
     // The session over, hands-free is off by itself: the owner turns it on again.
     await shown(".heard", false);
     await shown(".voice-controls > button[aria-label='Hands-free on']", false);
+    expect(sends().at(-1)).toBe("and the green one too");
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and the green one too" }, { role: "kos", text: "Both, then." }] })).toMatchObject({ ok: true });
 
     // The talk shortcut is a press of the button, in its window's panel.
     await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);

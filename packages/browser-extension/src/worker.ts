@@ -1965,6 +1965,9 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       if (session && owner === panel.kos && session.info.conversation === panel.conversation) await end("owner");
       return;
     }
+    case "stop.session":
+      // Stop, said in a panel that shows another chat: the session at work in this Chrome ends, as the popup's Stop ends it.
+      return stopByOwner();
     case "take":
       ownHand();
       return pause();

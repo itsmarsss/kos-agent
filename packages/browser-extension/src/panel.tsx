@@ -423,6 +423,11 @@ function Panel(): ReactElement {
   const busy = chat.working || chat.consent !== undefined || session !== undefined;
   // When it was pressed goes with it: a Stop that waited for the worker is not for a turn begun since.
   const stop = (): void => say({ type: "stop", at: Date.now() });
+  // Stop, said aloud: whatever KOS is at in this Chrome ends, another chat's session too, and this chat's turn with it.
+  const stopSaid = (): void => {
+    if (state?.session && !session) say({ type: "stop.session" });
+    if (busy) stop();
+  };
   useEffect(() => setKosId(kos), [kos]);
   const [switching, setSwitching] = useState(false);
   const titleRef = useRef<HTMLButtonElement>(null);
@@ -505,6 +510,7 @@ function Panel(): ReactElement {
             busy={busy}
             working={Boolean(state?.session)}
             stop={stop}
+            stopSaid={stopSaid}
             unsent={chat.unsent}
             models={models}
             chooseModel={(model) => say({ type: "model", model })}
@@ -1045,6 +1051,7 @@ function Composer({
   send,
   busy,
   stop,
+  stopSaid,
   unsent,
   models,
   chooseModel,
@@ -1069,6 +1076,8 @@ function Composer({
   /** KOS is working this Chrome, for this chat or another: hands-free takes only Stop. */
   working: boolean;
   stop: () => void;
+  /** Stop, heard by the microphone: this chat's turn, and a session at work in this Chrome whichever chat it is for. */
+  stopSaid: () => void;
   unsent: string | undefined;
   models: Models | undefined;
   chooseModel: (model: string) => void;
@@ -1123,7 +1132,7 @@ function Composer({
   // button; with nothing going there is nothing to stop, and the word goes to KOS.
   const voice = useVoice(source, {
     heard: (words) => {
-      if (busy && isStop(words)) return stop();
+      if ((busy || working) && isStop(words)) return stopSaid();
       send(words, quoting, true);
       if (quoting) setSetAside(quoting.text);
     },
