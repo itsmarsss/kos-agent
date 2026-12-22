@@ -228,3 +228,35 @@ describe("a thread, on Back", () => {
     expect(back.scrollTop).toBe(930);
   });
 });
+
+/** An overlay with an address of its own, opened while its page is shown, as a run's page is by `?run=`. */
+function Kept({ open }: { open: boolean }): ReactElement {
+  useBackCloses(open, () => undefined, { keep: true });
+  return <p>{open ? "open" : "shut"}</p>;
+}
+
+describe("an overlay with an address of its own", () => {
+  it("left by a link while open, is come back to by Back and taken up again rather than stepped over", async () => {
+    const view = render(<Kept open={false} />);
+    const start = position();
+    view.rerender(<Kept open />);
+    await settle();
+    expect(position()).toBe(start + 1);
+    // A link away: the address moves on, the page goes with it, and its overlay's entry is kept.
+    window.location.hash = "#/chats/b";
+    await settle();
+    view.unmount();
+    await settle();
+    expect(position()).toBe(start + 2);
+    history.back();
+    await settle();
+    expect(position()).toBe(start + 1);
+    // The page opens it again from its address: the same entry, not one more over it.
+    render(<Kept open />);
+    await settle();
+    expect(position()).toBe(start + 1);
+    history.back();
+    await settle();
+    expect(position()).toBe(start);
+  });
+});
