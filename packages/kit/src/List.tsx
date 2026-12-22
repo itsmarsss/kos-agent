@@ -54,7 +54,7 @@ export interface RowProps {
   onOpen?: (id: string) => void;
   /** A press on the lead chooses; `extend` with Shift held. On touch a long press on the row chooses, and a tap on the lead opens. */
   onChoose?: (id: string, extend: boolean) => void;
-  /** The list is choosing (rows are chosen, or it was asked to Select): a press anywhere on the row chooses it rather than opening it. */
+  /** The list is choosing (rows are chosen, or it was asked to Select): a finger's tap anywhere on the row chooses it rather than opening it. */
   choosing?: boolean;
   /** Edited in place: this form takes the words' and the trail's place, the lead kept. */
   edit?: ReactNode;
@@ -83,6 +83,8 @@ const LONG_PRESS_SLOP = 10;
  * callout). A scroll takes the finger away first, so it never chooses.
  */
 function useLongPress(act: (() => void) | undefined): {
+  /** What pressed the row last: a finger, a mouse, a pen. */
+  by: { readonly current: string };
   onPointerDown: (e: ReactPointerEvent) => void;
   onPointerMove: (e: ReactPointerEvent) => void;
   onPointerUp: () => void;
@@ -92,6 +94,7 @@ function useLongPress(act: (() => void) | undefined): {
 } {
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   const fired = useRef(false);
+  const by = useRef("mouse");
   useEffect(() => () => window.clearTimeout(press.current?.timer), []);
   // The press that chose the row ends after the row has begun choosing (and dropped its long press): its click is still held back.
   const stop = (): void => {
@@ -99,10 +102,13 @@ function useLongPress(act: (() => void) | undefined): {
     press.current = null;
   };
   return {
+    by,
     onPointerDown: (e) => {
-      if (!act || e.pointerType !== "touch") return;
-      stop();
+      // A new press: what the last long press held back (a click that may never have come) is spent.
       fired.current = false;
+      by.current = e.pointerType;
+      stop();
+      if (!act || e.pointerType !== "touch") return;
       const timer = window.setTimeout(() => {
         press.current = null;
         fired.current = true;
@@ -130,9 +136,7 @@ function useLongPress(act: (() => void) | undefined): {
 
 export function Row(props: RowProps): ReactElement {
   const { id, title, meta = [], size = meta.length > 0 ? "two" : "one", open = false, chosen = false, choosing = false } = props;
-  const longPress = useLongPress(props.onChoose && !choosing ? () => props.onChoose?.(id, false) : undefined);
-  /** What pressed the lead last: a finger's tap on it opens the row, as the rest of the row does. */
-  const leadBy = useRef("mouse");
+  const { by: pressedBy, ...longPress } = useLongPress(props.onChoose && !choosing ? () => props.onChoose?.(id, false) : undefined);
   // Chosen is said with the row's name, as its lead's box says it to the eye.
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
   const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
@@ -167,9 +171,9 @@ export function Row(props: RowProps): ReactElement {
           aria-checked={chosen}
           aria-label={`Choose ${props.label ?? (typeof title === "string" ? title : id)}`}
           tabIndex={-1}
-          onPointerDown={(e) => void (leadBy.current = e.pointerType)}
           onClick={(e) => {
-            if (leadBy.current === "touch" && !choosing && props.onOpen) props.onOpen(id);
+            // A finger's tap on the lead opens the row, as the rest of the row does, unless the list is choosing.
+            if (pressedBy.current === "touch" && !choosing && props.onOpen) props.onOpen(id);
             else props.onChoose?.(id, e.shiftKey);
           }}
         >
@@ -190,8 +194,8 @@ export function Row(props: RowProps): ReactElement {
           {...(name !== undefined ? { "aria-label": name } : {})}
           onFocus={() => props.onFocus?.(id)}
           onClick={(e) => {
-            // Cmd or Ctrl chooses rather than opens, as in a file list; Shift chooses on from the last one chosen; while the list is choosing, any press does.
-            if (props.onChoose && (choosing || e.metaKey || e.ctrlKey || e.shiftKey)) {
+            // Cmd or Ctrl chooses rather than opens, as in a file list; Shift chooses on from the last one chosen; while the list is choosing, a finger's tap does.
+            if (props.onChoose && ((choosing && pressedBy.current === "touch") || e.metaKey || e.ctrlKey || e.shiftKey)) {
               e.preventDefault();
               props.onChoose(id, e.shiftKey);
               return;

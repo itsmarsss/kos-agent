@@ -159,7 +159,31 @@ describe("Row on touch", () => {
     }
   });
 
-  it("opens from a finger's tap on its lead, and chooses from any press while the list is choosing", () => {
+  it("lets the next tap through after a long press whose release brought no click", () => {
+    vi.useFakeTimers();
+    try {
+      const onOpen = vi.fn();
+      const onChoose = vi.fn();
+      const draw = (choosing: boolean): ReactElement => <ul><Row id="recap" title="Recap" lead={<i />} onOpen={onOpen} onChoose={onChoose} choosing={choosing} /></ul>;
+      const { container, rerender } = render(draw(false));
+      const main = container.querySelector("[data-row-main]")!;
+      touchDown(main);
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onChoose).toHaveBeenCalledTimes(1);
+      // The list is choosing now, and no click came after the long press: the next tap is a tap, and chooses.
+      rerender(draw(true));
+      fireEvent.pointerUp(main, { pointerType: "touch" });
+      touchDown(main);
+      fireEvent.pointerUp(main, { pointerType: "touch" });
+      fireEvent.click(main);
+      expect(onChoose).toHaveBeenCalledTimes(2);
+      expect(onOpen).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens from a finger's tap on its lead, and chooses from a finger's tap while the list is choosing; a mouse's click still opens", () => {
     const onOpen = vi.fn();
     const onChoose = vi.fn();
     const draw = (choosing: boolean): ReactElement => <ul><Row id="recap" title="Recap" lead={<i />} onOpen={onOpen} onChoose={onChoose} choosing={choosing} /></ul>;
@@ -172,11 +196,16 @@ describe("Row on touch", () => {
     fireEvent.click(lead);
     expect(onChoose).toHaveBeenCalledTimes(1);
     rerender(draw(true));
+    const main = container.querySelector("[data-row-main]")!;
     fireEvent.pointerDown(lead, { pointerType: "touch" });
     fireEvent.click(lead);
-    fireEvent.click(container.querySelector("[data-row-main]")!);
+    fireEvent.pointerDown(main, { pointerType: "touch" });
+    fireEvent.click(main);
     expect(onChoose).toHaveBeenCalledTimes(3);
     expect(onOpen).toHaveBeenCalledOnce();
+    fireEvent.pointerDown(main, { pointerType: "mouse" });
+    fireEvent.click(main);
+    expect(onOpen).toHaveBeenCalledTimes(2);
   });
 });
 
