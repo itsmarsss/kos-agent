@@ -686,11 +686,6 @@ body::before {
     height: calc(100dvh - var(--phonebar-h) - var(--safe-top));
     padding-bottom: var(--safe-bottom);
   }
-  /* The chat list's drawer as the menu's: its own colour under the status bar, its rows clear of it and of the home indicator. */
-  .chats.is-narrow.has-view .chats-list {
-    padding-top: calc(0.5rem + var(--safe-top));
-    padding-bottom: calc(0.5rem + var(--safe-bottom));
-  }
   /* The drawer runs under the status bar in its own colour, its rows clear of it and of the home indicator. */
   .side {
     top: 0;
