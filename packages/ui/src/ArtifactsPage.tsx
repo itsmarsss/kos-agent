@@ -16,7 +16,7 @@ import { ConfirmButton } from "./kit.js";
 import { NewArtifactDialog, type NewArtifactProps } from "./NewArtifact.js";
 import { DeckPresenter } from "./DeckPresenter.js";
 import { openAudience, presentSession } from "./presentlink.js";
-import { previousHash } from "./navhistory.js";
+import { offLayer, previousHash } from "./navhistory.js";
 import { chatShown, hrefFor } from "./routes.js";
 import { ArtifactPage, type ArtifactHandle, type DeckView, type EditState } from "./widgets/ArtifactPage.js";
 import { ArtifactAsk, type AskHandle, type Picked } from "./ArtifactAsk.js";
@@ -595,6 +595,12 @@ export function ArtifactViewer({
   const settle = (ask = true): Promise<boolean> => frame.current?.settle(ask) ?? Promise.resolve(true);
   /** Go on once whatever the doc has not saved is saved, unless the owner chose to stay with an edit that was not. */
   const then = (go: () => unknown): void => void settle().then((ok) => ok && go());
+  /** Leaves the artifact: the comments shut with it, a phone's sheet of them and its Back entry, in the one press. */
+  const leave = (): void => {
+    if (!notesOpen) return onBack();
+    setNotesOpen(false);
+    offLayer(onBack);
+  };
   const restore = (version: number): Promise<void> =>
     settle()
       .then((ok) => (ok ? api.pageRollback(id, version, latest.current?.updatedAt).then(load) : undefined));
@@ -629,7 +635,7 @@ export function ArtifactViewer({
 
   const changed = (change: ArtifactChange): void => {
     setError(undefined);
-    if (change.op === "delete") return onBack();
+    if (change.op === "delete") return leave();
     if (change.op === "duplicate") return setCopy(change.record);
     // In the trash the frame is only looked at: its editing goes with it.
     if (change.op === "trash") setEdit(undefined);
@@ -786,7 +792,7 @@ export function ArtifactViewer({
           ownerMark={record.blob ? <Face seed={record.blob} size={16} /> : record.projectSlug ? <ProjectMark slug={record.projectSlug} name={owner} colour={projects.find((p) => p.slug === record.projectSlug)?.colour} /> : undefined}
           ownerName={owner}
           kind={older ? WIDGET_PAGE_TAG : KIND_WORD[record.artifactKind]}
-          {...((showBack ?? previousHash() !== undefined) ? { back: { label: `Back to ${backTo}`, onBack: () => then(onBack) } } : {})}
+          {...((showBack ?? previousHash() !== undefined) ? { back: { label: `Back to ${backTo}`, onBack: () => then(leave) } } : {})}
           {...(!older ? { onRename: (title: string) => then(() => ops.rename(record, title)) } : {})}
           {...(whose && onOpenOwner && !record.blobRemoved ? { onOpenOwner: () => then(() => onOpenOwner(whose)) } : {})}
           history={history}

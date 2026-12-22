@@ -219,6 +219,24 @@ export function onArrive(fn: (a: Arrival) => void): () => void {
   return () => listeners.delete(fn);
 }
 
+/**
+ * Runs `then` once the tab is off every overlay's entry: at once when it is
+ * on a page's, else as the Back that shutting the overlay makes arrives. A
+ * page's own back pressed with a sheet open shuts the sheet and leaves the
+ * page in one press, rather than stepping off the sheet's entry first.
+ */
+export function offLayer(then: () => void): void {
+  if (!layers.has(pos)) {
+    then();
+    return;
+  }
+  const stop = onArrive(() => {
+    if (layers.has(pos)) return;
+    stop();
+    then();
+  });
+}
+
 /** This entry's place in the tab's history. */
 export function position(): number {
   return pos;
