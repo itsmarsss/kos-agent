@@ -2249,9 +2249,11 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, sender, 
         await hand(Number(message["tab"]), message["give"] === true);
         return popupState();
       case "take":
+        ownHand();
         await pause();
         return popupState();
       case "handback":
+        ownHand();
         await resume();
         return popupState();
       case "stop":
