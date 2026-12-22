@@ -24,9 +24,9 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>KOS for iPhone talks to your KOS over your home Wi-Fi.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>KOS listens while you hold a conversation with it, and only then.</string>
+	<string>KOS listens when you press the microphone, until you send or stop.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Your words are turned into text on this iPhone where it can, and sent to your KOS.</string>
+	<string>Your voice is turned into text on this iPhone and the text is sent to your KOS. Apple's servers are used only if you allow them in KOS's settings.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

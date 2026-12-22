@@ -27,9 +27,9 @@
   <key>NSLocalNetworkUsageDescription</key>
   <string>KOS for Mac connects to your KOS on this network.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>KOS for Mac listens while you talk to KOS, and only then.</string>
+  <string>KOS for Mac listens when you press or hold to talk, and for as long as you leave hands-free on.</string>
   <key>NSSpeechRecognitionUsageDescription</key>
-  <string>Your words are turned into text on this Mac where it can, and sent to your KOS.</string>
+  <string>Your voice is turned into text on this Mac and the text is sent to your KOS. Apple's servers are used only if you allow them in KOS for Mac's settings.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>

@@ -22,7 +22,7 @@ extension Phone {
     let build = Build.stamped()
     #if os(iOS)
     return Phone(
-      vault: KeychainVault(service: "KOS for iPhone"), pairer: NetworkPairer(), recognizer: SystemSpeechRecognizer(words: .phone), speaker: SystemSpeaker(),
+      vault: KeychainVault(service: "KOS for iPhone"), pairer: NetworkPairer(), recognizer: SystemSpeechRecognizer(words: .phone, servers: { UserDefaults.standard.value(Bool.self, Phone.speechServersKey) ?? false }), speaker: SystemSpeaker(),
       haptics: SystemHaptics(), preferences: UserDefaults.standard, line: { Connection(log: log, app: app, build: build) }, notifier: SystemNotifier())
     #else
     return Phone(

@@ -7,36 +7,48 @@ public struct SpeechWords: Equatable, Sendable {
   public let unavailable: String
   public let restricted: String
   public let busy: String
+  /// This device cannot recognise speech itself in its language, and the owner has not allowed Apple's servers.
+  public let offDevice: String
 
-  public init(unavailable: String, restricted: String, busy: String) {
+  public init(unavailable: String, restricted: String, busy: String, offDevice: String) {
     self.unavailable = unavailable
     self.restricted = restricted
     self.busy = busy
+    self.offDevice = offDevice
   }
 
   /// A Mac's: a label's worth each.
-  public static let desk = SpeechWords(unavailable: "Speech recognition unavailable", restricted: "Speech recognition restricted", busy: "Microphone busy")
+  public static let desk = SpeechWords(
+    unavailable: "Speech recognition unavailable", restricted: "Speech recognition restricted", busy: "Microphone busy",
+    offDevice: "No on-device speech. Allow Apple's servers in Settings.")
 }
 
-/// Apple's own speech recognition over the microphone, on the device where it
-/// can be: the audio goes to the recognizer and no further, and only the words
-/// leave, to KOS.
+/// Apple's own speech recognition over the microphone, on the device: the
+/// audio goes to the recognizer and no further, and only the words leave, to
+/// KOS. Where the device cannot recognise its language itself, Apple's
+/// servers would have to, and that is the owner's to allow (`servers`):
+/// until they do, it says so and does not listen.
 @MainActor
 public final class SystemSpeechRecognizer: SpeechRecognizer {
   private let recognizer = SFSpeechRecognizer()
   /// Made at the first listen: nothing of the microphone is touched before the owner asks.
   private lazy var engine = AVAudioEngine()
   private let words: SpeechWords
+  /// Whether the owner allowed Apple's servers where the device cannot recognise speech itself.
+  private let servers: () -> Bool
   private var request: SFSpeechAudioBufferRecognitionRequest?
   private var task: SFSpeechRecognitionTask?
   private var tapped = false
 
-  public init(words: SpeechWords = .desk) {
+  public init(words: SpeechWords = .desk, servers: @escaping () -> Bool = { false }) {
     self.words = words
+    self.servers = servers
   }
 
   public func requestAccess() async -> SpeechAccess {
     guard let recognizer, recognizer.isAvailable else { return .unavailable(words.unavailable) }
+    // Said before macOS is asked for anything: a device that would send the audio away listens only once allowed to.
+    guard recognizer.supportsOnDeviceRecognition || servers() else { return .unavailable(words.offDevice) }
     let speech = await Self.speechAccess()
     guard speech == .authorized else { return speech == .restricted ? .unavailable(words.restricted) : .denied }
     return await AVAudioApplication.requestRecordPermission() ? .allowed : .denied
@@ -45,6 +57,7 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   public func start(heard: @escaping (String, Bool) -> Void, failed: @escaping (String) -> Void) throws {
     cancel()
     guard let recognizer else { throw SpeechFailure(message: words.unavailable) }
+    guard recognizer.supportsOnDeviceRecognition || servers() else { throw SpeechFailure(message: words.offDevice) }
     #if os(iOS)
     let session = AVAudioSession.sharedInstance()
     try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
@@ -54,8 +67,8 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = true
     request.addsPunctuation = true
-    // Kept on the device where it can be: the owner's words go to KOS, and nowhere else.
-    if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+    // Kept on the device wherever it can be; anywhere else only with the owner's leave, checked above.
+    request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
     self.request = request
 
     let input = engine.inputNode

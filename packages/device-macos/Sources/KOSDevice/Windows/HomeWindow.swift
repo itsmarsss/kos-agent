@@ -92,6 +92,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.takeover = settings.takeover
     model.pace = settings.pace
     model.sounds = settings.sounds
+    model.speechServers = settings.speechServers
     model.timeInMenuBar = settings.timeInMenuBar
     model.theme = settings.theme
     let login: LoginState = switch LaunchAtLogin.state {
