@@ -30,14 +30,14 @@ export interface FilesPageProps {
 
 /**
  * The file view shut by its own Back or Escape: the entry before, when it is
- * this folder (or the file chosen in it), so Forward opens the file again;
- * else this entry becomes the folder.
+ * this folder, so Forward opens the file again; else this entry becomes the
+ * folder, the file chosen in it. Not back to the file as a search chose it,
+ * which would put it up again in Quick Look: a close opens nothing.
  */
 function shutFile(folder: string): void {
   const prev = previousHash();
   const was = prev === undefined ? undefined : parseRoute(prev);
-  const at = was?.name === "files" ? (was.path ?? ".") : undefined;
-  if (at !== undefined && (at === folder || parentOf(at) === folder)) history.back();
+  if (was?.name === "files" && (was.path ?? ".") === folder) history.back();
   else replaceHash(hrefFor({ name: "files", ...(folder === "." ? {} : { path: folder }) }));
 }
 

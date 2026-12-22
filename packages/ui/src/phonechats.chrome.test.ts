@@ -358,15 +358,26 @@ for (const width of [375, 390]) {
 
     it("a file a search chose, then opened, shuts by Back and by its own back", async () => {
       const chosen = `#/files/${encodeURIComponent(FILE(3))}`;
-      for (const shut of ["history.back()", `document.querySelector(".finder [aria-label^='Back to ']").click()`]) {
+      for (const close of [false, true]) {
         await open(chosen.slice(1));
         await until(`!!document.querySelector(".preview")`);
         // Return, as the search's Enter does: the same file, opened.
         await value(`(location.hash = ${JSON.stringify(`${chosen}?open=1`)}, true)`);
         await until(`!document.querySelector(".finder-main") && !document.querySelector(".preview")`);
         await pause(300);
-        await value(`(${shut}, true)`);
-        await until(`!location.hash.includes("open=1") && (!!document.querySelector(".finder-main") || !!document.querySelector(".preview"))`);
+        if (!close) {
+          // Back steps to the file as the search chose it.
+          await value("(history.back(), true)");
+          await until(`!location.hash.includes("open=1") && !!document.querySelector(".preview")`);
+          continue;
+        }
+        // Its own Back lands on the folder, the file chosen in it, and opens nothing over it.
+        await tap(".finder [aria-label^='Back to ']");
+        await until(`!location.hash.includes("open=1") && !!document.querySelector(".finder-main")`);
+        await pause(500);
+        expect(await value<string>("decodeURIComponent(location.hash)")).toBe(`#/files/${FOLDER}`);
+        expect(await value<boolean>(`!!document.querySelector(".preview")`)).toBe(false);
+        expect(await value<string | null>(`document.querySelector('.finder-row[aria-selected="true"]')?.dataset.path ?? null`)).toBe(FILE(3));
       }
     }, 60_000);
 
