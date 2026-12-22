@@ -2,11 +2,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openLayer } from "./layers.js";
-import { lockScroll, scrollLocked } from "./scrollLock.js";
+import { lockScroll } from "./scrollLock.js";
 
 const root = (): HTMLElement => document.documentElement;
+const scrollLocked = (): boolean => root().hasAttribute("data-scroll-lock");
 
-afterEach(() => vi.restoreAllMocks());
+/** Where the window is scrolled, as the test says it is. */
+const scrolledTo = (y: number): void => void Object.defineProperty(window, "scrollY", { configurable: true, value: y });
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  scrolledTo(0);
+});
 
 describe("the page's scroll lock", () => {
   it("holds the page while any holder does, and lets go with the last", () => {
@@ -34,13 +41,12 @@ describe("the page's scroll lock", () => {
 
   it("puts the page back exactly where it was, if it moved while held", () => {
     const to = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
-    Object.defineProperty(window, "scrollY", { configurable: true, value: 640 });
+    scrolledTo(640);
     const release = lockScroll();
     // iOS scrolls the document to a focused field even while it cannot scroll.
-    Object.defineProperty(window, "scrollY", { configurable: true, value: 900 });
+    scrolledTo(900);
     release();
     expect(to).toHaveBeenCalledWith(0, 640);
-    Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
   });
 
   it("leaves a page that did not move alone", () => {

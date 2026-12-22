@@ -9,7 +9,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
  */
 
 /** The width a sheet comes from the foot under: a phone's (the dashboard's 640 px density). */
-export const SHEET_QUERY = "(max-width: 640px)";
+const SHEET_QUERY = "(max-width: 640px)";
 
 /** How far, in px, a finger travels before the move is read as a pull or as a scroll. */
 const SLOP = 6;
@@ -28,24 +28,28 @@ export function shutsOnRelease(pulled: number, speed: number, height: number): b
 
 const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 
-/** The nearest box between `from` and `top` that scrolls up and down and has more than it shows. */
-function scrollerOf(from: Element | null, top: HTMLElement, win: Window): HTMLElement | null {
+/** Every box from `from` up to `top` that scrolls up and down and has more than it shows. */
+function scrollersOf(from: Element | null, top: HTMLElement, win: Window): HTMLElement[] {
+  const found: HTMLElement[] = [];
   for (let el = from; el && el !== top.parentElement; el = el.parentElement) {
     if (!(el instanceof HTMLElement)) continue;
     const y = win.getComputedStyle(el).overflowY;
-    if ((y === "auto" || y === "scroll") && el.scrollHeight > el.clientHeight + 1) return el;
+    if ((y === "auto" || y === "scroll") && el.scrollHeight > el.clientHeight + 1) found.push(el);
   }
-  return null;
+  return found;
 }
 
+/** Frames a sheet let go of to shut holds still before it is taken to have stayed: its exit moves it every frame. */
+const STAYED_FRAMES = 6;
+
 /**
- * Lets a finger pull `sheet` down: from anywhere on it while what it is on
- * is scrolled to its top, never from a field. The sheet follows the finger
+ * Lets a finger pull `sheet` down: from anywhere on it while every scroller
+ * under the finger is at its top, never from a field. The sheet follows the finger
  * by its `translate` (free of the transform a sheet's own animation writes);
  * `onShut` runs as it is let go far or fast enough. Returns what stops it.
  */
 export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window = window): () => void {
-  let from: { x: number; y: number; scroller: HTMLElement | null } | null = null;
+  let from: { x: number; y: number; scrollers: HTMLElement[] } | null = null;
   let pulling = false;
   let last = { y: 0, t: 0 };
   let speed = 0;
@@ -55,7 +59,7 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window =
   const down = (e: TouchEvent): void => {
     const t = e.touches[0];
     const target = e.target instanceof Element ? e.target : null;
-    from = e.touches.length === 1 && t && !target?.closest(EDITABLE) ? { x: t.clientX, y: t.clientY, scroller: scrollerOf(target, sheet, win) } : null;
+    from = e.touches.length === 1 && t && !target?.closest(EDITABLE) ? { x: t.clientX, y: t.clientY, scrollers: scrollersOf(target, sheet, win) } : null;
     pulling = false;
     pulled = 0;
     speed = 0;
@@ -67,8 +71,8 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window =
     const dy = t.clientY - from.y;
     if (!pulling) {
       if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
-      // Down, more than across, with nothing above to scroll back to: a pull. Anything else is the content's.
-      if (dy <= 0 || Math.abs(dx) > Math.abs(dy) || (from.scroller && from.scroller.scrollTop > 0)) {
+      // Down, more than across, with nothing above to scroll back to in any scroller under the finger: a pull. Anything else is the content's.
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy) || from.scrollers.some((el) => el.scrollTop > 0)) {
         from = null;
         return;
       }
@@ -90,13 +94,28 @@ export function dragToShut(sheet: HTMLElement, onShut: () => void, win: Window =
     if (!was) return;
     if (shutsOnRelease(pulled, speed, sheet.offsetHeight)) {
       onShut();
-      // A sheet that stays (its close was refused, or it hides rather than goes) is put back.
-      win.setTimeout(() => {
-        if (sheet.isConnected) settle(true);
-      }, 400);
+      putBackIfStayed();
       return;
     }
     settle(still());
+  };
+  /**
+   * A sheet that stays (its close was refused, or it hides rather than goes)
+   * is put back once it holds still; one on its way out is left to go from
+   * where the finger let it, never snapped back for a frame first.
+   */
+  const putBackIfStayed = (): void => {
+    let at = Number.NaN;
+    let steady = 0;
+    const look = (): void => {
+      if (!sheet.isConnected) return;
+      const top = sheet.getBoundingClientRect().top;
+      steady = top === at ? steady + 1 : 0;
+      at = top;
+      if (steady >= STAYED_FRAMES) settle(true);
+      else win.requestAnimationFrame(look);
+    };
+    win.requestAnimationFrame(look);
   };
   const settle = (now: boolean): void => {
     sheet.style.transition = now ? "none" : SETTLE;

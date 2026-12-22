@@ -34,8 +34,3 @@ export function lockScroll(win: Window = window): () => void {
     if (to && (win.scrollX !== to.x || win.scrollY !== to.y)) win.scrollTo(to.x, to.y);
   };
 }
-
-/** Whether something holds the page still now. */
-export function scrollLocked(): boolean {
-  return holders > 0;
-}

@@ -92,6 +92,32 @@ describe("dragToShut", () => {
     expect(shut).not.toHaveBeenCalled();
   });
 
+  it("leaves a swipe to an outer scroller with more above, though the inner one is at its top", () => {
+    const shut = vi.fn();
+    const { sheet, body } = sheetWith(200);
+    const inner = document.createElement("div");
+    inner.style.overflowY = "auto";
+    Object.defineProperties(inner, { scrollHeight: { value: 400 }, clientHeight: { value: 100 } });
+    body.append(inner);
+    dragToShut(sheet, shut);
+    inner.dispatchEvent(touch("touchstart", 100, 0));
+    const scroll = touch("touchmove", 300, 100);
+    inner.dispatchEvent(scroll);
+    expect(scroll.defaultPrevented).toBe(false);
+    expect(sheet.style.translate).toBe("");
+  });
+
+  it("puts back a sheet whose close did not take it away", async () => {
+    const { sheet, body } = sheetWith();
+    dragToShut(sheet, () => undefined);
+    body.dispatchEvent(touch("touchstart", 100, 0));
+    body.dispatchEvent(touch("touchmove", 300, 100));
+    body.dispatchEvent(touch("touchend", 300, 120));
+    expect(sheet.style.translate).toBe("0 200px");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sheet.style.translate).toBe("");
+  });
+
   it("never pulls from a field", () => {
     const shut = vi.fn();
     const { sheet, field } = sheetWith();

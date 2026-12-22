@@ -3,8 +3,6 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useEffect, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { scrollLocked } from "@kos/kit";
-
 import { Drawer } from "./Drawer.js";
 import { Modal } from "./Modal.js";
 import { closeTo, startHistory } from "./navhistory.js";
@@ -77,6 +75,9 @@ describe("a sheet whose field takes the focus as it mounts", () => {
     expect(document.activeElement).toBe(opener);
   });
 });
+
+/** Whether the page behind is held still (kit scrollLock.ts). */
+const scrollLocked = (): boolean => document.documentElement.hasAttribute("data-scroll-lock");
 
 /** The window answering `(pointer: coarse)` and `(max-width: 640px)` as a phone's does, or not. */
 function asPhone(on: boolean): void {
