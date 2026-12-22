@@ -587,7 +587,7 @@ function SettingsPage({ state, act, back }: { state: PopupState; act: Act; back:
       </Section>
       <Section label="Voice">
         <div className="card">
-          <Toggle title="Chrome's speech recognition" detail={s.chromeSpeech ? "Your voice goes to Google to be turned to words." : "Off: your KOS turns your voice to words, when it has speech to text."} on={s.chromeSpeech} set={(on) => set({ chromeSpeech: on })} />
+          <Toggle title="Chrome's speech recognition" detail={s.chromeSpeech ? "Sends your voice to Google." : "Off. On, it sends your voice to Google."} on={s.chromeSpeech} set={(on) => set({ chromeSpeech: on })} />
           <hr className="rule" />
           <ShortcutsRow />
         </div>
