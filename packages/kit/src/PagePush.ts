@@ -33,6 +33,22 @@ const UNDER_SHIFT = 0.25;
 /** A pull the browser took for its own Back (iOS Safari's edge swipe): the shut that follows within this is not animated again. */
 const TAKEN_MS = 1000;
 
+/**
+ * When the browser last drew a Back or Forward of its own (iOS Safari's edge
+ * swipe, `PopStateEvent.hasUAVisualTransition`): the page that step shuts
+ * has already slid away under the finger, so it is not slid again.
+ */
+let browserMovedAt = 0;
+if (typeof window !== "undefined") {
+  window.addEventListener(
+    "popstate",
+    (e) => {
+      if ((e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) browserMovedAt = Date.now();
+    },
+    { capture: true },
+  );
+}
+
 /** What a page tells the layout it is in: how it shuts, for a pull to shut it. */
 export const PagePushContext = createContext<RefObject<(() => void) | null> | null>(null);
 
@@ -105,7 +121,7 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
   // Derived as it renders, so the page is over the list from the commit after the tap and never a frame later.
   if (was !== open) {
     setWas(open);
-    const cut = !on || motionStill() || Date.now() - taken.current < TAKEN_MS;
+    const cut = !on || motionStill() || Date.now() - Math.max(taken.current, browserMovedAt) < TAKEN_MS;
     if (open) {
       if (stage === "list" && typeof window !== "undefined") {
         listY.current = window.scrollY;
@@ -135,7 +151,7 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
       const v = way === 0 ? 0 : speed.current / way;
       speed.current = 0;
       const o = over.current;
-      if (Math.abs(way) < 0.001 || !o || typeof o.animate !== "function") {
+      if (Math.abs(way) < 0.001 || !o || typeof o.animate !== "function" || motionStill()) {
         at.current = to;
         place(o, under.current, to);
         return then();
@@ -210,6 +226,12 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
       last = { x: t.clientX, t: e.timeStamp };
       // The menu drawer opens from the same edge; on a row's page it is the way back instead.
       e.stopPropagation();
+      // Only a touch from the edge is listened to as it moves, and held from scrolling once it pulls: any other scrolls freely.
+      el.addEventListener("touchmove", move, { passive: false });
+    };
+    const done = (): void => {
+      start = null;
+      el.removeEventListener("touchmove", move);
     };
     const move = (e: TouchEvent): void => {
       const t = e.touches[0];
@@ -233,14 +255,11 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
       place(over.current, under.current, at.current);
     };
     const up = (): void => {
-      if (!pulling) {
-        start = null;
-        return;
-      }
+      done();
+      if (!pulling) return;
       const shut = at.current > SHUT_SHARE || speed.current > SHUT_SPEED;
       // The spring's speed is in widths a second.
       speed.current = (speed.current * 1000) / window.innerWidth;
-      start = null;
       pulling = false;
       const back = (): void => go(0, () => {
         pageY.current = over.current?.scrollTop ?? pageY.current;
@@ -253,26 +272,33 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
         if (shown.current === "drag") back();
       });
     };
+    /*
+     * The browser took the touch (iOS Safari's own Back from the edge, mid-pull or before it): the page is put back at
+     * once, not sprung, and the shut the browser's Back brings a moment later is a cut, so nothing slides twice.
+     */
     const cancel = (): void => {
-      if (start && !pulling) taken.current = Date.now();
+      if (start) taken.current = Date.now();
       if (pulling) {
-        speed.current = 0;
         pulling = false;
-        go(0, () => setStage((s) => (s === "drag" ? "page" : s)));
+        speed.current = 0;
+        halt();
+        at.current = 0;
+        place(over.current, under.current, 0);
+        pageY.current = over.current?.scrollTop ?? pageY.current;
+        setStage((s) => (s === "drag" ? "page" : s));
       }
-      start = null;
+      done();
     };
     el.addEventListener("touchstart", down, { passive: true });
-    el.addEventListener("touchmove", move, { passive: false });
     el.addEventListener("touchend", up, { passive: true });
     el.addEventListener("touchcancel", cancel, { passive: true });
     return () => {
       el.removeEventListener("touchstart", down);
-      el.removeEventListener("touchmove", move);
+      done();
       el.removeEventListener("touchend", up);
       el.removeEventListener("touchcancel", cancel);
     };
-  }, [on, go]);
+  }, [on, go, halt]);
 
   if (stage === "list" && !open) kept.current = null;
   return { stage, pane: kept.current, root, under, over, close };

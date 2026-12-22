@@ -123,6 +123,64 @@ describe("a row's page on a phone", () => {
   });
 });
 
+describe("a row's page on a phone, moving", () => {
+  /** Moves that never end, so a page still moving is seen moving. */
+  let restore: () => void = () => undefined;
+  beforeEach(() => {
+    const was = Element.prototype.animate;
+    Element.prototype.animate = (() => ({ finished: new Promise(() => undefined), cancel: () => undefined })) as unknown as typeof Element.prototype.animate;
+    window.CSS ??= { supports: () => true } as unknown as typeof CSS;
+    restore = () => void (Element.prototype.animate = was);
+  });
+  afterEach(() => restore());
+  const floating = (c: HTMLElement): boolean => c.querySelector(".list-over.is-floating") !== null;
+  const settle = (c: HTMLElement): void => {
+    // Opened as a cut, so the tests start from the page at rest.
+    motion(true);
+    fireEvent.click(c.querySelector(".the-row")!);
+    motion(false);
+  };
+
+  it("slides out on its own back, and does not when the browser drew its own Back (Safari's edge swipe)", () => {
+    const { container } = render(<Page />);
+    settle(container);
+    fireEvent.click(container.querySelector("button[aria-label='Back to Runs']")!);
+    expect(floating(container)).toBe(true);
+    cleanup();
+    const again = render(<Page />).container;
+    settle(again);
+    const step = new PopStateEvent("popstate");
+    Object.defineProperty(step, "hasUAVisualTransition", { value: true });
+    window.dispatchEvent(step);
+    fireEvent.click(again.querySelector("button[aria-label='Back to Runs']")!);
+    expect(floating(again)).toBe(false);
+    expect(again.querySelector(".list-pane")).toBeNull();
+  });
+
+  it("goes back in place at once when the browser takes a pull, and with reduced motion after a short one", () => {
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    const { container } = render(<Page />);
+    settle(container);
+    const page = container.querySelector(".list-pane--page")!;
+    act(() => {
+      touch(page, "touchstart", 6, 0);
+      touch(page, "touchmove", 120, 200);
+    });
+    expect(floating(container)).toBe(true);
+    act(() => touch(page, "touchcancel", 120, 220));
+    expect(floating(container)).toBe(false);
+    expect(container.querySelector(".list-pane--page")).not.toBeNull();
+    motion(true);
+    act(() => {
+      touch(page, "touchstart", 6, 5000);
+      touch(page, "touchmove", 60, 5200);
+      touch(page, "touchend", 60, 5220);
+    });
+    expect(floating(container)).toBe(false);
+    expect(container.querySelector(".list-pane--page")).not.toBeNull();
+  });
+});
+
 describe("springCurve", () => {
   const points = (easing: string): number[] => easing.slice("linear(".length, -1).split(", ").map(Number);
 
