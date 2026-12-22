@@ -230,6 +230,7 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
         expect(await value<boolean>(`matchMedia("(pointer: coarse)").matches`)).toBe(finger);
         const top = `document.querySelector(".list-row").getBoundingClientRect().top`;
         const before = await value<number>(top);
+        const chips = (await rect(".inbox-filters .list-filter-bar > .chips > button"))!;
         await value(`document.querySelector('[data-row-id="ask:32"] button.list-row-lead').click(), true`);
         await until(`!!document.querySelector(".list-bulk")`, "the bulk bar");
         await pause(100);
@@ -240,6 +241,9 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
         const tabs = (await rect(".inbox-filters .list-pages"))!;
         expect(bulk.bottom).toBeLessThanOrEqual(cell.bottom);
         expect(bulk.top).toBeGreaterThanOrEqual(tabs.bottom);
+        // On the chips' line exactly: its top and its height.
+        expect(Math.abs(bulk.top - chips.top)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(bulk.height - chips.height)).toBeLessThanOrEqual(0.5);
         // Stuck under the page bar with a row passing under it, a press just under the bar is the row's, not a verb's.
         await value(`(() => { const room = document.createElement("div"); room.style.height = "2400px"; document.querySelector(".inbox-filters").parentElement.append(room); return true; })()`);
         await value(`scrollTo(0, document.querySelector('[data-row-id="ask:33"]').getBoundingClientRect().top + scrollY - ${Math.round(bulk.height)} - 60)`);
