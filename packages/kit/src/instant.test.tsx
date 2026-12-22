@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useInstantSetting } from "./instant.js";
@@ -171,29 +171,35 @@ describe("an instant setting", () => {
 });
 
 /** A limit where raising it widens what may happen: a raise waits for Allow, a cut is written at once. */
-function Limit({ save }: { save: (n: number) => Promise<number | void> }): ReactElement {
-  const [asked, setAsked] = useState<{ go: () => void } | null>(null);
+function Limit({ save, value = 10, show = true }: { save: (n: number) => Promise<number | void>; value?: number; show?: boolean }): ReactElement {
+  return (
+    <>
+      {show && <LimitControl save={save} value={value} />}
+      <ToastHost />
+    </>
+  );
+}
+
+function LimitControl({ save, value }: { save: (n: number) => Promise<number | void>; value: number }): ReactElement {
   const limit = useInstantSetting({
-    value: 10,
+    value,
     save,
     words: (kept, _asked, before) => `Limit ${kept > before ? "raised" : "cut"} to ${kept}`,
-    confirm: (next, before, go) => {
-      if (next <= before) return false;
-      setAsked({ go });
-      return true;
-    },
+    widens: (next, before) => next > before,
+    gone: "Open the limit to allow it again",
   });
   return (
     <>
       <output aria-label="Limit">{limit.value}</output>
       <button type="button" onClick={() => limit.set(20)}>Raise</button>
       <button type="button" onClick={() => limit.set(5)}>Cut</button>
-      {asked && (
-        <button type="button" onClick={() => (asked.go(), setAsked(null))}>
-          Allow
-        </button>
+      {limit.asking && (
+        <>
+          <span>Allow {limit.asking.next}?</span>
+          <button type="button" onClick={limit.asking.allow}>Allow</button>
+          <button type="button" onClick={limit.asking.cancel}>Cancel</button>
+        </>
       )}
-      <ToastHost />
     </>
   );
 }
@@ -226,5 +232,52 @@ describe("an instant setting that widens", () => {
     await settle();
     expect(save).toHaveBeenLastCalledWith(10);
     expect(screen.getByText("Put back: Limit raised to 10")).toBeTruthy();
+  });
+
+  it("drops a question once a later change is made, so its Allow writes nothing stale", async () => {
+    const save = vi.fn((n: number) => Promise.resolve(n));
+    render(<Limit save={save} />);
+    fireEvent.click(screen.getByText("Raise"));
+    fireEvent.click(screen.getByText("Cut"));
+    await settle();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenLastCalledWith(5);
+    expect(screen.queryByText("Allow")).toBeNull();
+  });
+
+  it("drops a question when a new value comes from where it is kept", async () => {
+    const save = vi.fn((n: number) => Promise.resolve(n));
+    const { rerender } = render(<Limit save={save} />);
+    fireEvent.click(screen.getByText("Raise"));
+    expect(screen.getByText("Allow 20?")).toBeTruthy();
+    rerender(<Limit save={save} value={12} />);
+    expect(screen.queryByText("Allow")).toBeNull();
+    expect(screen.getByLabelText("Limit").textContent).toBe("12");
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("puts back a narrowing Undo after the control is gone, and says where to allow a widening one", async () => {
+    const save = vi.fn((n: number) => Promise.resolve(n));
+    const { rerender } = render(<Limit save={save} />);
+    fireEvent.click(screen.getByText("Raise"));
+    fireEvent.click(screen.getByText("Allow"));
+    await settle();
+    rerender(<Limit save={save} show={false} />);
+    // Undoing the raise narrows: it is written though the control is gone.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(save).toHaveBeenLastCalledWith(10);
+    cleanup();
+    act(() => clearToasts());
+    save.mockClear();
+    const again = render(<Limit save={save} />);
+    fireEvent.click(screen.getByText("Cut"));
+    await settle();
+    again.rerender(<Limit save={save} show={false} />);
+    // Undoing the cut widens, and there is nowhere to ask: nothing is written, and it says where to go.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await settle();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Open the limit to allow it again")).toBeTruthy();
   });
 });

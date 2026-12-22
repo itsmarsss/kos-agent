@@ -232,6 +232,45 @@ describe("the Secrets page", () => {
     expect(calls.some((c) => c.method === "PATCH")).toBe(false);
   });
 
+  it("drops a waiting Allow once a place is taken away, so it never writes back what was removed", async () => {
+    const bodies: { use: SecretSummary["use"] }[] = [];
+    serve("ready", {
+      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => {
+        bodies.push(body as { use: SecretSummary["use"] });
+        return { ...login, use: (body as { use: SecretSummary["use"] }).use };
+      },
+    });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    const add = within(pane).getByLabelText("Add to Sites");
+    fireEvent.change(add, { target: { value: "https://other.example.com" } });
+    fireEvent.keyDown(add, { key: "Enter" });
+    expect(await within(pane).findByRole("group", { name: "Allow this change" })).toBeTruthy();
+    fireEvent.click(within(pane).getByRole("button", { name: "Remove https://portal.example.com" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]!.use.web.origins).toEqual([]);
+    expect(within(pane).queryByRole("group", { name: "Allow this change" })).toBeNull();
+  });
+
+  it("drops a waiting Allow for unattended once when KOS asks is tightened", async () => {
+    const bodies: { policy: SecretSummary["policy"] }[] = [];
+    serve("ready", {
+      "PATCH /api/secrets/rogers-mill-9xq1": (_m, body) => {
+        const b = body as { policy: SecretSummary["policy"] };
+        bodies.push(b);
+        return { ...login, policy: b.policy };
+      },
+    });
+    page();
+    const pane = await openRow("Rogers Mill portal");
+    fireEvent.click(within(pane).getByRole("switch", { name: "Use it when you're not there" }));
+    expect(await within(pane).findByRole("group", { name: "Allow this change" })).toBeTruthy();
+    fireEvent.click(within(pane).getByRole("button", { name: "Every time" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]!.policy).toMatchObject({ ask: "always", unattended: false });
+    expect(within(pane).queryByRole("group", { name: "Allow this change" })).toBeNull();
+  });
+
   it("takes a place away at once, and asks before its Undo puts it back", async () => {
     const bodies: unknown[] = [];
     serve("ready", {

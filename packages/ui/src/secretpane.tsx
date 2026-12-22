@@ -143,29 +143,16 @@ function EnvWhere({ use }: { use: SecretUse }): ReactElement {
   return hosts.length ? <Facts facts={[{ label: "API hosts", value: hosts.join(", ") }]} /> : <EmptyState variant="inline">Nowhere yet: the env file names its hosts.</EmptyState>;
 }
 
-/** A widening waiting for its yes: the change in words, and what sends it. */
-interface Widening {
-  words: string;
-  go: () => void;
-}
-
 /** The question before a change that lets a secret do more: Allow sends it, Cancel leaves it as kept. */
-function AllowLine({ asking, onDone }: { asking: Widening; onDone: () => void }): ReactElement {
+function AllowLine({ words, asking }: { words: string; asking: { allow: () => void; cancel: () => void } }): ReactElement {
   return (
     <div className="secret-allow" role="group" aria-label="Allow this change">
-      <p className="secret-allow-words">{asking.words}. Allow it?</p>
+      <p className="secret-allow-words">{words}. Allow it?</p>
       <div className="secret-allow-acts">
-        <button type="button" className="btn btn--sm" onClick={onDone}>
+        <button type="button" className="btn btn--sm" onClick={asking.cancel}>
           Cancel
         </button>
-        <button
-          type="button"
-          className="btn btn--sm btn--primary"
-          onClick={() => {
-            asking.go();
-            onDone();
-          }}
-        >
+        <button type="button" className="btn btn--sm btn--primary" onClick={asking.allow}>
           Allow
         </button>
       </div>
@@ -174,7 +161,6 @@ function AllowLine({ asking, onDone }: { asking: Widening; onDone: () => void })
 }
 
 function InstantWhere({ secret, onChanged }: { secret: SecretSummary; onChanged: (s: SecretSummary) => void }): ReactElement {
-  const [asking, setAsking] = useState<Widening | null>(null);
   const control = useInstantSetting<SecretUse>({
     value: secret.use,
     save: (use) =>
@@ -184,24 +170,20 @@ function InstantWhere({ secret, onChanged }: { secret: SecretSummary; onChanged:
       }),
     words: (kept, _asked, before) => `${secret.label}: ${placeChangeWords(before, kept)}`,
     // A place added lets KOS fill it somewhere new: asked first. One taken away is at once, with Undo.
-    confirm: (next, before, go) => {
-      const added = placesAdded(before, next);
-      if (added.length === 0) return false;
-      setAsking({ words: `${secret.label} may be used on ${added.join(", ")}`, go });
-      return true;
-    },
+    widens: (next, before) => placesAdded(before, next).length > 0,
+    gone: `Open ${secret.label} to allow it again`,
     same: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
+  const { asking } = control;
   return (
     <>
       <WhereFields kind={secret.kind} use={control.value} onChange={control.set} />
-      {asking && <AllowLine asking={asking} onDone={() => setAsking(null)} />}
+      {asking && <AllowLine words={`${secret.label} may be used on ${placesAdded(asking.before, asking.next).join(", ")}`} asking={asking} />}
     </>
   );
 }
 
 function InstantAsk({ secret, conversations, onChanged }: { secret: SecretSummary; conversations: readonly { id: string; title: string }[]; onChanged: (s: SecretSummary) => void }): ReactElement {
-  const [asking, setAsking] = useState<Widening | null>(null);
   // The grants as last read, sent back as they are: a change of when to ask keeps the sites remembered.
   const grants = useRef(secret.policy.grants);
   grants.current = secret.policy.grants;
@@ -214,17 +196,15 @@ function InstantAsk({ secret, conversations, onChanged }: { secret: SecretSummar
       }),
     words: (kept, _asked, before) => `${secret.label}: ${askChangeWords(before, kept)}`,
     // Unattended, more chats, or a looser ask lets KOS use it with less said: asked first. A tighter one is at once.
-    confirm: (next, before, go) => {
-      if (!askWidens(before, next)) return false;
-      setAsking({ words: `${secret.label}: ${askChangeWords(before, next)}`, go });
-      return true;
-    },
+    widens: (next, before) => askWidens(before, next),
+    gone: `Open ${secret.label} to allow it again`,
     same: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
+  const { asking } = control;
   return (
     <>
       <AskFields kind={secret.kind} policy={control.value} conversations={conversations} onChange={control.set} />
-      {asking && <AllowLine asking={asking} onDone={() => setAsking(null)} />}
+      {asking && <AllowLine words={`${secret.label}: ${askChangeWords(asking.before, asking.next)}`} asking={asking} />}
     </>
   );
 }
