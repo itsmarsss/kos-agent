@@ -173,6 +173,17 @@ async function twoSecrets(): Promise<Vault> {
 }
 
 describe("Vault", () => {
+  it("updates from an expected version only while it is still the secret's, read again under the lock", async () => {
+    const vault = await twoSecrets();
+    const github = vault.list().find((m) => m.label === "GitHub")!;
+    const updated = vault.update(github.handle, { label: "GitHub work" }, github.version);
+    expect(updated.version).toBe(github.version + 1);
+    // Another process (the CLI) changes it in the file between this one's read and its write.
+    vaultAt().update(github.handle, { label: "GitHub by the CLI" });
+    expect(() => vault.update(github.handle, { label: "GitHub stale" }, updated.version)).toThrow(expect.objectContaining({ code: "stale" }) as Error);
+    expect(vaultAt().get(github.handle)!.label).toBe("GitHub by the CLI");
+  });
+
   it("starts absent, and init makes a key-file vault that opens by itself", async () => {
     const vault = vaultAt();
     expect(vault.status()).toEqual({ state: "absent", slots: [] });

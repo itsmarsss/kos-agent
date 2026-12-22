@@ -144,7 +144,7 @@ export interface SecretRecord {
 /** A record without its values: what the vault keeps in memory between uses. */
 export type SecretMeta = Omit<SecretSummary, "source" | "lastUsedAt"> & { version: number };
 
-export type VaultErrorCode = "absent" | "locked" | "exists" | "tampered" | "refused" | "passphrase" | "not-found" | "invalid";
+export type VaultErrorCode = "absent" | "locked" | "exists" | "tampered" | "refused" | "passphrase" | "not-found" | "invalid" | "stale";
 
 export class VaultError extends Error {
   constructor(
@@ -938,8 +938,11 @@ export class Vault {
     });
   }
 
-  update(handle: string, patch: SecretPatch): SecretMeta {
-    return this.change(handle, (record) => {
+  /** `expected`: the version the change was made from; refused (`stale`) when the secret has changed since, read under the file lock. */
+  update(handle: string, patch: SecretPatch, expected?: number): SecretMeta {
+    return this.change(
+      handle,
+      (record) => {
       const values = patch.values === undefined ? record.values : checkValues(record.kind, patch.values, record.values);
       const use = patch.use !== undefined ? this.harnessChecked(record.kind, checkUse(patch.use), record.handle) : record.use;
       const policy = patch.policy !== undefined ? checkPolicy(patch.policy, record.policy) : record.policy;
@@ -952,7 +955,9 @@ export class Vault {
         policy: { ...policy, grants: policy.grants.filter((g) => grantAllowed(g.origin, use)) },
         hint: hintOf(record.kind, values),
       };
-    });
+      },
+      expected,
+    );
   }
 
   /**
@@ -981,11 +986,13 @@ export class Vault {
     return this.change(handle, (record) => ({ ...record, policy: { ...record.policy, grants: record.policy.grants.filter((g) => g.origin !== origin) } }));
   }
 
-  private change(handle: string, edit: (record: SecretRecord) => SecretRecord): SecretMeta {
+  private change(handle: string, edit: (record: SecretRecord) => SecretRecord, expected?: number): SecretMeta {
     return this.locked(() => {
       const { doc, dek } = this.writable();
       const held = this.held.get(handle);
       if (!held) throw new VaultError("not-found", `there is no secret ${handle}`);
+      // Checked under the lock, after the file is read again: a change another process (the CLI) made in between is caught too.
+      if (expected !== undefined && held.meta.version !== expected) throw new VaultError("stale", `${held.meta.label} changed since it was read`);
       const next = this.withRecord(handle, (record) => {
         const edited = edit(record);
         return { ...edited, handle: record.handle, kind: record.kind, createdAt: record.createdAt, updatedAt: this.now(), version: record.version + 1 };

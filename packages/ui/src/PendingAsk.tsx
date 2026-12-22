@@ -90,7 +90,7 @@ export function PendingAsk({
         createPortal(
           <SecretSheet
             open={adding}
-            mode={{ kind: "add", asked: askedSecret(ask.args) }}
+            asked={askedSecret(ask.args)}
             onClose={() => {
               setAdding(false);
               setRound((n) => n + 1);

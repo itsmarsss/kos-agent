@@ -96,6 +96,40 @@ describe("the details card", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("is held open by the page when it says so, and tells it each way it shuts", () => {
+    const told = vi.fn();
+    const { rerender } = render(<PageBar title="Secrets" details={details} detailsOpen onDetailsOpen={told} />);
+    const title = screen.getByRole("button", { name: /Secrets/ });
+    expect(title.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "About Secrets" }), { key: "Escape" });
+    expect(told).toHaveBeenLastCalledWith(false);
+    // Still open until the page says otherwise: the page holds it.
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    rerender(<PageBar title="Secrets" details={details} detailsOpen={false} onDetailsOpen={told} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(title, { detail: 1 });
+    expect(told).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("puts the focus in the field the page marks to be typed into first", () => {
+    render(
+      <PageBar
+        title="Secrets"
+        details={{
+          ...details,
+          children: (
+            <form data-autofocus="">
+              <input aria-label="Passphrase" />
+            </form>
+          ),
+        }}
+        detailsOpen
+      />,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText("Passphrase"));
+  });
+
   it("gives the focus to what in it asks for it, else to the card", () => {
     render(<PageBar title="December 2026" details={{ children: <button type="button" data-autofocus>Dec 16</button> }} />);
     fireEvent.click(screen.getByRole("button", { name: /December 2026/ }), { detail: 1 });

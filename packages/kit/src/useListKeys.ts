@@ -72,6 +72,12 @@ export function useListKeys(keys: ListKeys): void {
       const item = [...(box?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === id);
       const row = item?.querySelector<HTMLElement>("[data-row-main]");
       if (!row) return;
+      // Marked as moved to by a key, so it shows the ring even when the last press was the pointer's; the mark goes with the focus.
+      // One blur listener a mark: a row the keys stay on (j at the list's end) is not given another.
+      if (!("keyed" in row.dataset)) {
+        row.dataset.keyed = "";
+        row.addEventListener("blur", () => delete row.dataset.keyed, { once: true });
+      }
       row.focus({ preventScroll: true });
       row.scrollIntoView?.({ block: "nearest" });
     };

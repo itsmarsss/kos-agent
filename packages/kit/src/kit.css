@@ -1210,6 +1210,8 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-row-main::after { content: ""; position: absolute; inset: 0; }
 .list-row-main:focus-visible { outline: none; }
 .list-row:has(> .list-row-main:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
+/* Moved to by a key after a press, a browser drops the ring (it went by the pointer last): the list's keys mark the row they moved to. */
+.list-row:has(> .list-row-main[data-keyed]:focus) { box-shadow: inset 0 0 0 2px var(--accent); }
 .list-row-title { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--text); font-size: var(--text-md); font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
 .list-row--compact .list-row-title, .list-rows--bare .list-row-title { font-weight: 400; font-size: var(--text-base); }
 .list-row-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

@@ -181,6 +181,65 @@ describe("secrets routes", () => {
   });
 });
 
+describe("a change made from what was read", () => {
+  it("is refused once the secret has changed since, and kept when it has not", async () => {
+    await call("POST", "/api/secrets/init", {});
+    const { handle } = (await call("POST", "/api/secrets", login)).body as { handle: string };
+    const read = ((await call("GET", "/api/secrets")).body as { secrets: { handle: string; version: number }[] }).secrets.find((s) => s.handle === handle)!;
+    const first = await call("PATCH", `/api/secrets/${handle}`, { label: "First", expected: read.version });
+    expect(first.body).toMatchObject({ label: "First", version: read.version + 1 });
+    const stale = await call("PATCH", `/api/secrets/${handle}`, { label: "Second", expected: read.version });
+    expect(stale.status).toBe(409);
+    expect(((await call("GET", "/api/secrets")).body as { secrets: { handle: string; label: string }[] }).secrets.find((s) => s.handle === handle)!.label).toBe("First");
+  });
+
+  it("refuses an expected that is not a version", async () => {
+    await call("POST", "/api/secrets/init", {});
+    const { handle } = (await call("POST", "/api/secrets", login)).body as { handle: string };
+    expect((await call("PATCH", `/api/secrets/${handle}`, { label: "X", expected: "1" })).status).toBe(400);
+  });
+
+  it("catches a change another process wrote to the vault file after the page read it", async () => {
+    await call("POST", "/api/secrets/init", {});
+    const { handle } = (await call("POST", "/api/secrets", login)).body as { handle: string };
+    const read = ((await call("GET", "/api/secrets")).body as { secrets: { handle: string; version: number }[] }).secrets.find((s) => s.handle === handle)!;
+    // The CLI, say: its own Vault on the same file.
+    new Vault({ dir: join(root, "secrets") }).update(handle, { label: "From the CLI" });
+    const stale = await call("PATCH", `/api/secrets/${handle}`, { use: { web: { origins: ["https://other.example.com"], frames: [] }, apps: [], http: { hosts: [] } }, expected: read.version });
+    expect(stale.status).toBe(409);
+    const now = ((await call("GET", "/api/secrets")).body as { secrets: { handle: string; label: string; use: { web: { origins: string[] } } }[] }).secrets.find((s) => s.handle === handle)!;
+    expect(now.label).toBe("From the CLI");
+    expect(now.use.web.origins).not.toContain("https://other.example.com");
+  });
+});
+
+describe("changing the vault's key", () => {
+  it("takes the passphrase when the vault has one, a try against the unlock budget", async () => {
+    await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });
+    expect((await call("POST", "/api/secrets/rotate", {})).status).toBe(400);
+    expect((await call("POST", "/api/secrets/rotate", { passphrase: "not the one" })).status).toBe(400);
+    expect((await call("POST", "/api/secrets/rotate", { passphrase: "the vault passphrase" })).body).toMatchObject({ state: "ready" });
+    expect(audited.filter((a) => a.tool === "secrets.rotate").map((a) => a.isError)).toEqual([true, true, false]);
+    expect(JSON.stringify(audited)).not.toMatch(/the vault passphrase|not the one/);
+  }, 30_000);
+
+  it("spends its tries from unlock's budget, and is refused past it, audited", async () => {
+    await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });
+    for (let i = 0; i < 4; i++) expect((await call("POST", "/api/secrets/rotate", { passphrase: `wrong ${i}` })).status).toBe(400);
+    expect((await call("POST", "/api/secrets/unlock", { passphrase: "the vault passphrase" })).status).toBe(200);
+    expect((await call("POST", "/api/secrets/rotate", { passphrase: "the vault passphrase" })).status).toBe(429);
+    expect((await call("POST", "/api/secrets/unlock", { passphrase: "the vault passphrase" })).status).toBe(429);
+    expect(audited.filter((a) => a.tool === "secrets.rotate").at(-1)).toMatchObject({ result: "refused: too many tries", isError: true });
+  }, 30_000);
+
+  it("says a vault that is not open has no key to change, spending no try", async () => {
+    await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });
+    routes = secretsRoutes({ vault: new Vault({ dir: join(root, "secrets") }), secrets: new SecretsRegistry(), uses, audit: (e) => audited.push(e) });
+    for (let i = 0; i < 6; i++) expect((await call("POST", "/api/secrets/rotate", { passphrase: "the vault passphrase" })).status).toBe(409);
+    expect((await call("POST", "/api/secrets/unlock", { passphrase: "the vault passphrase" })).status).toBe(200);
+  }, 30_000);
+});
+
 describe("secrets routes on a vault that is not open", () => {
   it("answers 409 for a handle, not 404", async () => {
     await call("POST", "/api/secrets/init", { passphrase: "the vault passphrase" });

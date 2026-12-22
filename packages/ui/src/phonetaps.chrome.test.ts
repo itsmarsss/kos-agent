@@ -34,12 +34,14 @@ const CLOCK = `(() => {
 })();`;
 
 const ROUTES: Array<[string, string, string?]> = [
-  ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage"].map((r): [string, string] => [r, r]),
+  ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
   ["a blob's pane", "/blobs", `document.querySelector('[data-row-id="recap"] [data-row-main]')?.click()`],
   ["a run's steps", "/runs", `document.querySelector('[data-row-id="14"] .list-row-fold-btn')?.click()`],
   ["a failed run's pane", "/runs", `document.querySelector('[data-row-id="13"] [data-row-main]')?.click()`],
   ["what was decided", "/inbox/decided"],
   ["a claim's page", "/memory", `document.querySelector(".mem-rows .list-row [data-row-main]")?.click()`],
+  ["a secret's page", "/secrets", `document.querySelector('[data-row-id="rogers-mill-9xq1"] [data-row-main]')?.click()`],
+  ["the vault's card", "/secrets", `document.querySelector(".page-bar .status-chip--opens")?.click()`],
   ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
   ["the mode menu", "/chats/primary%3Aowner", `document.querySelector(".mode-chip-main")?.click()`],
   ["the rates, as a page", "/usage", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Rates"))?.click(); })()`],
@@ -110,7 +112,13 @@ const MEASURE = `(() => {
     let r = { l: -1e9, t: -1e9, r: 1e9, b: 1e9 };
     for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
       const cs = getComputedStyle(p);
-      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") { const q = p.getBoundingClientRect(); r = { l: Math.max(r.l, q.left), t: Math.max(r.t, q.top), r: Math.min(r.r, q.right), b: Math.min(r.b, q.bottom) }; }
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        const q = p.getBoundingClientRect();
+        // A strip that scrolls sideways (a list's filter chips) holds what does not fit a turn of a finger away: its sides cut what is
+        // scrolled out of sight, not the control's box, which is whole once it is in view. Its top and bottom still clip.
+        const sideways = (cs.overflowX === "auto" || cs.overflowX === "scroll") && p.scrollWidth > p.clientWidth;
+        r = { l: sideways ? r.l : Math.max(r.l, q.left), t: Math.max(r.t, q.top), r: sideways ? r.r : Math.min(r.r, q.right), b: Math.min(r.b, q.bottom) };
+      }
       if (cs.position === "fixed") break;
     }
     return r;

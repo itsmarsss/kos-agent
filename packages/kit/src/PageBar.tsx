@@ -92,6 +92,14 @@ export interface PageBarProps {
   /** `opensDetails`: the chip is a button that opens the details card, where the state's actions are (a chat's outside-text warning). */
   status?: { tone: StatusTone; word?: string; opensDetails?: boolean };
   details?: PageDetails;
+  /**
+   * The details card held open or shut by the page (one that opens it from
+   * its own button, or on load to say why nothing works); left out, the
+   * title and the chip open and shut it on their own.
+   */
+  detailsOpen?: boolean;
+  /** Told each time the card opens or shuts, by the title, the chip, a press away or Escape. */
+  onDetailsOpen?: (open: boolean) => void;
   /** Where the page allows it: a double click on the title, or Rename in ⋯, edits it in place. */
   onRename?: (title: string) => void | Promise<void>;
   search?: PageSearch;
@@ -115,7 +123,13 @@ export function PageBar(props: PageBarProps): ReactElement {
   const narrow = useNarrow(bar);
   const stuck = useStuck(bar);
   const [renaming, setRenaming] = useState(false);
-  const [cardOpen, setCardOpen] = useState(false);
+  const [ownCard, setOwnCard] = useState(false);
+  const cardOpen = props.detailsOpen ?? ownCard;
+  const setCardOpen = (next: boolean | ((was: boolean) => boolean)): void => {
+    const open = typeof next === "function" ? next(cardOpen) : next;
+    if (props.detailsOpen === undefined) setOwnCard(open);
+    props.onDetailsOpen?.(open);
+  };
   /** Narrow, the search is a button until pressed, then the field in the title's place. */
   const [searchOpen, setSearchOpen] = useState(false);
   const searching = narrow && props.search !== undefined && (searchOpen || props.search.value !== "");
@@ -326,9 +340,13 @@ function DetailsBox({ id, onClose, anchor, title, details }: { id: string | unde
     setSpot({ left: place.left, top: place.top });
   }, [anchor]);
   const placed = spot !== null;
+  // The focus goes in: to the field a page marks to be typed into first (`data-autofocus`, the vault's passphrase), else the card.
   useLayoutEffect(() => {
-    // The focus goes to what in it asks for it (a month's picked day), else the card itself.
-    if (placed) (box.current?.querySelector<HTMLElement>("[data-autofocus]") ?? box.current)?.focus({ preventScroll: true });
+    if (!placed) return;
+    // The focus goes to what in it asks for it (`data-autofocus`: a month's picked day, the vault's passphrase field inside a marked form), else the card itself.
+    const marked = box.current?.querySelector<HTMLElement>("[data-autofocus]");
+    const field = marked?.matches("input, textarea, select, button") ? marked : marked?.querySelector<HTMLElement>("input, textarea, select, button");
+    (field ?? box.current)?.focus({ preventScroll: true });
   }, [placed]);
   const shut = (back: boolean): void => {
     onClose();

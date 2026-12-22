@@ -18,6 +18,8 @@ export interface SecretDraft {
 
 /** A refusal with its status, so a locked vault (409) or a spent try budget (429) can be told apart. */
 export class SecretsError extends Error {
+  /** On a refusal as stale (409), the secret as read again, for the page to say what changed and save over. */
+  fresh?: SecretSummary;
   constructor(
     message: string,
     readonly status: number,
@@ -26,10 +28,12 @@ export class SecretsError extends Error {
   }
 }
 
-/** What a refusal says to the owner: the server's words, or, past the passphrase try budget, when to try again. */
+/** What a refusal says to the owner: the server's words as a sentence, or, past the passphrase try budget, when to try again. */
 export function refusal(err: unknown): string {
   if (err instanceof SecretsError && err.status === 429) return "Too many tries. Wait a few minutes, then try again.";
-  return err instanceof Error ? err.message : String(err);
+  const words = err instanceof Error ? err.message : String(err);
+  // The host's words start low ("that is not the vault's passphrase"); said on their own, they start as a sentence does.
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 async function call<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
@@ -56,14 +60,16 @@ export const secretsApi = {
   unlock: (passphrase: string) => call<VaultStatus>("POST", "/api/secrets/unlock", { passphrase }),
   list: () => call<{ secrets: SecretSummary[] }>("GET", "/api/secrets").then((r) => r.secrets),
   create: (draft: SecretDraft) => call<{ handle: string }>("POST", "/api/secrets", draft),
-  update: (handle: string, patch: Partial<Omit<SecretDraft, "kind">>) => call<SecretSummary>("PATCH", at(handle), patch),
+  /** `expected`: the version it was changed from; the host refuses it (409) once the secret has changed since. */
+  update: (handle: string, patch: Partial<Omit<SecretDraft, "kind">>, expected?: number) => call<SecretSummary>("PATCH", at(handle), expected === undefined ? patch : { ...patch, expected }),
   remove: (handle: string) => call<{ ok: true }>("DELETE", at(handle)),
   revokeGrant: (handle: string, origin: string) => call<SecretSummary>("DELETE", `${at(handle)}/grants/${encodeURIComponent(origin)}`),
   uses: (handle: string, limit = 50) => call<{ uses: SecretUseRow[] }>("GET", `${at(handle)}/uses?limit=${limit}`).then((r) => r.uses),
   /** A field's value; billing (which answers with an address) is not revealed here. */
   reveal: (handle: string, field: Exclude<SecretFieldName, "billing">, proof: { passphrase: string } | { label: string }) =>
     call<{ value: string }>("POST", `${at(handle)}/reveal`, { field, ...proof }).then((r) => r.value),
-  rotate: () => call<VaultStatus>("POST", "/api/secrets/rotate"),
+  /** A fresh data key, every secret re-sealed; the passphrase when the vault has one. */
+  rotate: (passphrase?: string) => call<VaultStatus>("POST", "/api/secrets/rotate", passphrase ? { passphrase } : {}),
   /** Add or change the passphrase (`passphrase` given), or remove it; `current` when the vault has one. */
   passphrase: (change: { current?: string; passphrase?: string }) => call<VaultStatus>("POST", "/api/secrets/passphrase", change),
   /** Unlock at login: a device slot for the KOS for Mac on this computer. */
@@ -123,9 +129,14 @@ export function defaultPolicy(): SecretDraft["policy"] {
   return { ask: "always", unattended: false, chats: null };
 }
 
-/** Where a secret may be used, in a few words: its first site or host and how many more. */
-export function whereWords(use: SecretUse): string {
-  const places = [...use.web.origins.map((o) => o.replace(/^https:\/\//, "")), ...use.http.hosts, ...use.apps];
-  if (places.length === 0) return "Not usable yet: say where it goes";
-  return places.length === 1 ? places[0]! : `${places[0]} and ${places.length - 1} more`;
+/** The typed values as the API takes them: billing's parts gathered into one, a card number's spaces gone. */
+export function valuesOf(typed: Record<string, string>): SecretValues {
+  const out: SecretValues = {};
+  const billing: SecretBilling = {};
+  for (const [name, value] of Object.entries(typed)) {
+    if (name.startsWith("billing.")) billing[name.slice(8) as keyof SecretBilling] = value;
+    else out[name as Exclude<SecretFieldName, "billing">] = name === "number" ? value.replace(/[\s-]/g, "") : value;
+  }
+  if (Object.keys(billing).length) out.billing = billing;
+  return out;
 }

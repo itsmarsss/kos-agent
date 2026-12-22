@@ -89,6 +89,8 @@ export function useAnchoredPop(
   pop: React.RefObject<HTMLDivElement | null>;
 } {
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  /** Over its button, where it went for want of room under it: the line it ends on, so its drawn height keeps it off the button. */
+  const over = useRef<number | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const open = at !== null;
@@ -101,6 +103,7 @@ export function useAnchoredPop(
     const box = (anchor?.current ?? wrap.current)?.getBoundingClientRect();
     if (!box) return;
     const below = box.bottom + 6 + size.height <= window.innerHeight;
+    over.current = below ? null : box.top - 6;
     setAt({
       top: below ? box.bottom + 6 : Math.max(8, box.top - 6 - size.height),
       left: Math.min(box.left, Math.max(8, window.innerWidth - size.width - 8)),
@@ -111,7 +114,7 @@ export function useAnchoredPop(
     const box = at && pop.current?.getBoundingClientRect();
     if (!at || !box) return;
     const left = Math.max(8, Math.min(at.left, window.innerWidth - box.width - 8));
-    const top = Math.max(8, Math.min(at.top, window.innerHeight - box.height - 8));
+    const top = Math.max(8, Math.min(over.current === null ? at.top : over.current - box.height, window.innerHeight - box.height - 8));
     if (left !== at.left || top !== at.top) setAt({ top, left });
   }, [at]);
   // It closes on a press outside it, on Escape, or when the page moves under it.
