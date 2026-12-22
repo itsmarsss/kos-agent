@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrivedByStep, closeTo, goBack, keepPlace, keptPlace, offOwnLayer, onArrive, position, previousHash, pushLayer, dropLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
+import { arrivedByStep, closeTo, goBack, keepPlace, keptPlace, offOwnLayer, onArrive, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
@@ -248,6 +248,27 @@ describe("waiting off an overlay's entry", () => {
     expect(acted).toHaveBeenCalledOnce();
     dropLayer(under);
     await settle();
+  });
+
+  it("acts at once on an overlay's entry no overlay holds any more (a pane kept as the window widened)", async () => {
+    const kept = pushLayer();
+    await settle();
+    releaseLayer(kept);
+    const acted = vi.fn();
+    offOwnLayer(acted);
+    expect(acted).toHaveBeenCalledOnce();
+    // A question over it waits for its own entry, and acts once.
+    const asked = pushLayer();
+    await settle();
+    const confirmed = vi.fn();
+    offOwnLayer(confirmed);
+    expect(confirmed).not.toHaveBeenCalled();
+    dropLayer(asked);
+    await settle();
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(position()).toBe(kept);
+    await new Promise((r) => setTimeout(r, 450));
+    expect(confirmed).toHaveBeenCalledOnce();
   });
 
   it("gives up without acting if the owner went somewhere else while it waited", async () => {
