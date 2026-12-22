@@ -117,8 +117,10 @@ export function Sidebar({
   /** Library open and System folded until the owner says otherwise, remembered as the chats rail's sections are. */
   const folds = useRailFolds(SHUT_SECTIONS, FOLDS_KEY);
   // A window too short for every entry scrolls the list, its edge fading where more is past it; looked at again as System folds.
-  const navRef = useEdgeFade<HTMLElement>(undefined, "y", folds.isOpen("nav.system"));
-  // And the page you are on is never the entry scrolled out of it: the list alone moves, not the window.
+  const libraryOpen = folds.isOpen("nav.library");
+  const systemOpen = folds.isOpen("nav.system");
+  const navRef = useEdgeFade<HTMLElement>(undefined, "y", systemOpen);
+  // And the page you are on is never the entry scrolled out of it, nor as a section above it opens: the list alone moves, not the window.
   useEffect(() => {
     const nav = navRef.current;
     const here = nav?.querySelector<HTMLElement>('[aria-current="page"]');
@@ -129,7 +131,7 @@ export function Sidebar({
     const fade = parseFloat(getComputedStyle(nav).getPropertyValue("--fade-y")) || 0;
     if (at.bottom > box.bottom - fade) nav.scrollTop += at.bottom - box.bottom + fade;
     else if (at.top < box.top + fade) nav.scrollTop -= box.top + fade - at.top;
-  }, [route, navRef]);
+  }, [route, navRef, libraryOpen, systemOpen]);
   const moreRef = useRef<HTMLButtonElement>(null);
   // A swipe in from the left edge opens it, as a phone's drawers do, the drawer coming out with the finger; not over a sheet, which has the page until it shuts.
   useEffect(
