@@ -4,7 +4,8 @@
  * The same choices KOS for Mac offers on a Mac, where a browser has them:
  * the longest session, how long the ask waits, the idle limit, what of the
  * owner's hand pauses KOS, whether it connects when Chrome opens, the time
- * left on the icon, whether KOS's full bar shows on a page, the sites KOS never sees, per KOS whether it asks
+ * left on the icon, whether KOS's full bar shows on a page, whether Chrome's speech
+ * recognition may hear the owner, the sites KOS never sees, per KOS whether it asks
  * first, and the theme. Nothing KOS sends reaches them; only the
  * extension's own pages change them, and what is stored is read through
  * here, so a bad value is the default rather than a surprise.
@@ -53,6 +54,8 @@ export interface ExtensionSettings {
   timeOnIcon: boolean;
   /** KOS's full bar on a page it works in; off, a small Stop with KOS's face takes its place, beside the glowing border. */
   fullBar: boolean;
+  /** Talking to KOS in the side panel through Chrome's own speech recognition, which sends the audio to Google: off unless the owner turns it on. */
+  chromeSpeech: boolean;
   /** Sites KOS never opens, never acts on and never sees: hosts, each with its subdomains. */
   hiddenSites: string[];
   /** Per KOS, by this Chrome's device id there: false lets that KOS's approval queue decide. */
@@ -77,6 +80,7 @@ export const DEFAULTS: ExtensionSettings = {
   connectOnStart: true,
   timeOnIcon: true,
   fullBar: true,
+  chromeSpeech: false,
   hiddenSites: DEFAULT_HIDDEN,
   askFirst: {},
   theme: "dashboard",
@@ -99,6 +103,8 @@ export function readSettings(raw: unknown): ExtensionSettings {
     connectOnStart: typeof r["connectOnStart"] === "boolean" ? r["connectOnStart"] : DEFAULTS.connectOnStart,
     timeOnIcon: typeof r["timeOnIcon"] === "boolean" ? r["timeOnIcon"] : DEFAULTS.timeOnIcon,
     fullBar: typeof r["fullBar"] === "boolean" ? r["fullBar"] : DEFAULTS.fullBar,
+    // Only a stored true turns it on: anything else keeps the owner's voice away from Google.
+    chromeSpeech: r["chromeSpeech"] === true,
     hiddenSites: [...new Set(sites)],
     askFirst,
     theme: THEME_CHOICES.find((t) => t === r["theme"]) ?? DEFAULTS.theme,

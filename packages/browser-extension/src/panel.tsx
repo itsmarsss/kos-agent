@@ -9,6 +9,9 @@ import { asked, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
+import { canRecord, chromeSpeech, voiceSource, type Recorded, type VoiceSource } from "./recognizers.js";
+import { isStop } from "./voice.js";
+import { Heard, useVoice, VoiceControls, VoiceNote } from "./voicepanel.js";
 import { isHidden } from "./settings.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
 import type { ConsentRequest, KosState, PopupState } from "./worker.js";
@@ -56,6 +59,8 @@ const OUTBOX_MAX = 50;
 /** How long a KOS has to show the chat once the panel opens, and to take the owner's words once sent. */
 const SHOW_MS = 6_000;
 const TAKE_MS = 12_000;
+/** How long KOS has to turn a recording to words. */
+const HEAR_MS = 30_000;
 
 /** Where a quote is kept while its words are on their way: its chat and its words. */
 const NO_QUOTE: Quote = { text: "", from: "" };
@@ -83,6 +88,14 @@ function useChat(windowId: number | undefined, online: boolean): {
   worker: PopupState | undefined;
   /** The chat's last session in this Chrome and why it ended, as the extension said it. */
   ended: { conversation: string; words: string } | undefined;
+  /** Whether this KOS turns a recording to words: it has a speech to text route, set and ready. */
+  hears: boolean;
+  /** How many times the talk shortcut was pressed for this panel. */
+  talks: number;
+  /** A recording, for this KOS to turn to words. */
+  transcribe: (audio: Recorded) => Promise<string>;
+  /** Said under the chat, until the owner does something else. */
+  warn: (why: string) => void;
   say: (message: Record<string, unknown>) => void;
   send: (text: string, selection?: Quote) => void;
   answer: (message: Record<string, unknown>) => void;
@@ -100,6 +113,10 @@ function useChat(windowId: number | undefined, online: boolean): {
   const [mentions, setMentions] = useState<{ q: string; list: Mention[] }>({ q: "", list: [] });
   const [worker, setWorker] = useState<PopupState>();
   const [ended, setEnded] = useState<{ conversation: string; words: string }>();
+  const [hears, setHears] = useState(false);
+  const [talks, setTalks] = useState(0);
+  /** Recordings KOS is turning to words, by the call each went as. */
+  const hearing = useRef(new Map<number, { done: (words: string) => void; failed: (why: Error) => void; timer: ReturnType<typeof setTimeout> }>());
   // What each message was said about, by chat and words: a Map, so no message text can be a key it already holds.
   const [quotes, setQuotes] = useState<Map<string, Quote>>(() => new Map());
   /** The chat shown, for what is said outside a render: the quote kept with words, the hello after the worker woke. */
@@ -166,8 +183,20 @@ function useChat(windowId: number | undefined, online: boolean): {
           setShownOnce(false);
           setSilent(false);
           setModels(undefined);
+          setHears(false);
           return;
         }
+        case "chat.voice":
+          return setHears(message["transcribe"] === true);
+        case "chat.heard": {
+          const call = hearing.current.get(Number(message["call"]));
+          if (!call) return;
+          hearing.current.delete(Number(message["call"]));
+          clearTimeout(call.timer);
+          return typeof message["text"] === "string" ? call.done(message["text"]) : call.failed(new Error(String(message["error"] ?? "")));
+        }
+        case "talk":
+          return setTalks((n) => n + 1);
         case "state":
           return setWorker(message["state"] as PopupState);
         case "session.ended":
@@ -244,6 +273,21 @@ function useChat(windowId: number | undefined, online: boolean): {
   useEffect(() => {
     if (online && kos && shownOnce && !models) port.current?.postMessage({ type: "models" });
   }, [online, kos, shownOnce, models, chat.conversation]);
+  // Whether this KOS can hear a recording, asked once it has shown the chat; one that never answers cannot.
+  useEffect(() => {
+    if (online && kos && shownOnce) port.current?.postMessage({ type: "voice" });
+  }, [online, kos, shownOnce]);
+  const transcribe = useCallback((audio: Recorded): Promise<string> => {
+    const call = Math.floor(Math.random() * 2 ** 31);
+    return new Promise((done, failed) => {
+      const timer = setTimeout(() => {
+        hearing.current.delete(call);
+        failed(new Error("KOS did not answer."));
+      }, HEAR_MS);
+      hearing.current.set(call, { done, failed, timer });
+      post({ type: "transcribe", call, audio: audio.audio, media: audio.type });
+    });
+  }, []);
 
   const say = useCallback((message: Record<string, unknown>) => {
     setError("");
@@ -290,7 +334,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     },
     [say],
   );
-  return { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, say, send, answer, answerRead };
+  return { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, transcribe, warn: setError, say, send, answer, answerRead };
 
   /** To the worker, or kept for it while it is away: a port it dropped throws, and a message to none is lost. */
   function post(message: Record<string, unknown>): void {
@@ -360,7 +404,7 @@ function Panel(): ReactElement {
   const reading = useReading();
   const [kosId, setKosId] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
-  const { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, say, send, answer, answerRead } = useChat(windowId, online);
+  const { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, transcribe, warn, say, send, answer, answerRead } = useChat(windowId, online);
   const state = useWorkerState(worker);
   const k = state?.kos.find((x) => x.id === kosId);
   useEffect(() => setOnline(!!k && k.link === "online" && !k.held), [k]);
@@ -375,6 +419,8 @@ function Panel(): ReactElement {
   const [switching, setSwitching] = useState(false);
   const titleRef = useRef<HTMLButtonElement>(null);
   const usable = online && !silent;
+  // What listens, if anything: Chrome's recognizer only by the owner's setting, else their KOS's route.
+  const source = useMemo(() => voiceSource({ chromeSpeech: state?.settings.chromeSpeech === true, chromeHas: chromeSpeech() !== undefined, kosRoute: hears, recorder: canRecord() }), [state?.settings.chromeSpeech, hears]);
   const mood: BlobMood = !online ? "asleep" : chat.asks.length || chat.consent || reads.length || chat.waiting || held ? "needs-you" : chat.working ? "working" : "idle";
   return (
     <div className="panel">
@@ -458,6 +504,11 @@ function Panel(): ReactElement {
             selection={selection}
             mentions={mentions}
             askMentions={(q) => say({ type: "mentions", q })}
+            source={source}
+            talks={talks}
+            transcribe={transcribe}
+            speaking={(on) => say({ type: "speaking", on })}
+            warn={warn}
           />
         </>
       )}
@@ -993,6 +1044,11 @@ function Composer({
   selection,
   mentions,
   askMentions,
+  source,
+  talks,
+  transcribe,
+  speaking,
+  warn,
 }: {
   online: boolean;
   k: KosState | undefined;
@@ -1010,6 +1066,14 @@ function Composer({
   selection: Quote;
   mentions: { q: string; list: Mention[] };
   askMentions: (q: string) => void;
+  /** What listens for the microphone button; none, and there is no button. */
+  source: VoiceSource | undefined;
+  /** The talk shortcut's presses, each a press of the button. */
+  talks: number;
+  transcribe: (audio: Recorded) => Promise<string>;
+  /** The owner began to speak to KOS, or their words went: a session at work pauses between the two. */
+  speaking: (on: boolean) => void;
+  warn: (why: string) => void;
 }): ReactElement {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
@@ -1042,6 +1106,33 @@ function Composer({
     setText("");
     setCaret(0);
   };
+  // What was said goes as the owner's words, with the selection as typed words take it. Stop, said whole, is the
+  // button; with nothing going there is nothing to stop, and the word goes to KOS.
+  const voice = useVoice(source, {
+    heard: (words) => {
+      if (busy && isStop(words)) return stop();
+      send(words, quoting);
+      if (quoting) setSetAside(quoting.text);
+    },
+    speaking,
+    transcribe,
+  });
+  const listening = voice?.view.active === true;
+  // Send, while listening, sends what was heard: words in the box, or a recording, whose words are not known yet.
+  const sendable = voice?.view.state.kind === "listening" && (voice.view.words !== "" || !voice.view.live);
+  // The shortcut is a press of the button: start, or send. With nothing to listen with, it says so.
+  const pressed = useRef(talks);
+  useEffect(() => {
+    if (talks === pressed.current) return;
+    pressed.current = talks;
+    if (!online) return;
+    if (voice) voice.machine.press();
+    else warn("No speech to text. Set one in KOS: Settings, Models.");
+  }, [talks]);
+  // KOS's line went while listening: nothing heard could be sent.
+  useEffect(() => {
+    if (!online) voice?.machine.cancel();
+  }, [online]);
   /** What was picked in the menu, in place of the token typed. */
   const take = (option: Option): void => {
     if (!token) return;
@@ -1107,7 +1198,9 @@ function Composer({
         value={text}
         placeholder={online ? (quoting ? "Ask about the selection" : "Message KOS, / for commands, @ to name things") : k?.held ? "Disconnected. Connect it from the KOS icon." : k ? `${linkWords(k).word}. See the KOS icon.` : "KOS is not connected"}
         disabled={!online}
+        hidden={listening}
         onChange={(e) => {
+          voice?.machine.clearNote();
           setText(e.target.value);
           setCaret(e.target.selectionStart ?? e.target.value.length);
           setClosedAt(undefined);
@@ -1116,15 +1209,18 @@ function Composer({
         onKeyDown={keys}
         autoFocus
       />
+      {voice && listening && <Heard view={voice.view} />}
+      {voice && <VoiceNote view={voice.view} />}
       <div className="composer-foot">
         <ModelChoice models={models} choose={chooseModel} />
         {online && <ModeChip mode={mode} onChange={setMode} running={busy} />}
+        {voice && <VoiceControls voice={voice} disabled={!online} />}
         {busy && online ? (
           <m.button type="button" className="send send--stop" aria-label="Stop" title="Stop (Cmd+Enter)" onClick={stop} whileTap={{ scale: 0.97 }} transition={spring}>
             <StopIcon />
           </m.button>
         ) : (
-          <m.button type="button" className="send" aria-label="Send" title="Send (Enter)" disabled={!online || !text.trim()} onClick={go} whileTap={{ scale: 0.97 }} transition={spring}>
+          <m.button type="button" className="send" aria-label="Send" title="Send (Enter)" disabled={!online || (listening ? !sendable : !text.trim())} onClick={listening ? () => voice?.machine.press() : go} whileTap={{ scale: 0.97 }} transition={spring}>
             <SendIcon size={15} />
           </m.button>
         )}

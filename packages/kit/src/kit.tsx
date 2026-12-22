@@ -194,12 +194,25 @@ export interface IconButtonProps extends HTMLMotionProps<"button"> {
   label: string;
   /** danger turns red under the pointer; bare has no ring. */
   tone?: "danger" | "bare";
+  /** Its thing is on (the microphone, listening): the accent on its tint, pointer or no. */
+  lit?: boolean;
 }
 
 /** A round button holding one icon: quiet until the pointer is over it. */
-export function IconButton({ label, tone, className, title, type = "button", ...rest }: IconButtonProps): ReactElement {
-  const cls = ["icon-btn", tone ? `icon-btn--${tone}` : "", className ?? ""].filter(Boolean).join(" ");
-  return <m.button type={type} className={cls} aria-label={label} title={title ?? label} {...rest} />;
+export function IconButton({ label, tone, lit, className, title, type = "button", ...rest }: IconButtonProps): ReactElement {
+  const cls = ["icon-btn", tone ? `icon-btn--${tone}` : "", lit ? "icon-btn--lit" : "", className ?? ""].filter(Boolean).join(" ");
+  return <m.button type={type} className={cls} aria-label={label} title={title ?? label} {...(lit === undefined ? {} : { "aria-pressed": lit })} {...rest} />;
+}
+
+/** Listening: three bars of the accent that rise and fall, still under reduced motion or while not `on`. */
+export function ListeningBars({ on }: { on: boolean }): ReactElement {
+  return (
+    <span className="listening-bars" data-on={on || undefined} aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
+  );
 }
 
 /** An IconButton that goes somewhere: the same circle, as a link. */

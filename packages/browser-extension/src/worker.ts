@@ -21,6 +21,7 @@ import { HandFrames } from "./handframes.js";
 import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, heldRefusal, hiddenValues, marked, maskedShot, movedWithin, readMasks, readPut, readTaints, typesText, type Reach, type SecretPut, type Send, type Shot, type TabTaint } from "./secret.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
 import { DEFAULTS, SENT_THEME_KEY, asksFirst, isHidden, readChosen, readSettings, siteOf, storedOf, themeOf, type Chosen, type ExtensionSettings } from "./settings.js";
+import { VoiceHold } from "./voice.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
 
 /**
@@ -130,9 +131,13 @@ const WHOLE_BATCH = new Set(["paused", "no_session", "tab"]);
 const SELECTION_SCRIPT = "kos-selection";
 /** As much of a page's text as the panel's chat reads in one go. */
 const PAGE_TEXT = 60_000;
-const PANEL_CALLS = new Set(["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.chats", "chat.models", "chat.mentions"]);
+const PANEL_CALLS = new Set(["chat.show", "chat.status", "chat.ask", "chat.settled", "chat.chats", "chat.models", "chat.mentions", "chat.voice", "chat.heard"]);
 /** What a panel asks its KOS for, passed on as it is: the chats to switch to, a switch, the models, a model. */
-const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.switch", models: "chat.models", model: "chat.model", mode: "chat.mode", mentions: "chat.mentions" };
+const PANEL_ASKS: Record<string, string> = { list: "chat.list", switch: "chat.switch", models: "chat.models", model: "chat.model", mode: "chat.mode", mentions: "chat.mentions", voice: "voice.ask" };
+/** The keys that only modify another. Alone they do nothing to a page, and the talk shortcut begins with them. */
+const MODIFIER_KEYS = new Set(["Alt", "AltGraph", "Control", "Meta", "Shift"]);
+/** How long a talk shortcut pressed before the side panel was open waits for it. */
+const TALK_WAITS_MS = 5_000;
 
 const BINDING = "kosOverlay";
 const GROUP = "KOS";
@@ -140,6 +145,12 @@ const GROUP = "KOS";
 const OVERLAY_SOURCE = `(${installOverlay.toString()})(${JSON.stringify(CURSOR)})`;
 /** Each tab's frames in processes of their own, which the overlay reports the owner's hand from too. */
 const handFrames = new HandFrames((target, method, params) => chrome.debugger.sendCommand(target, method, params), { source: OVERLAY_SOURCE, world: WORLD, binding: BINDING }, (url) => offLimits(url));
+
+/** The pause a session is under while the owner speaks to KOS in a panel, and the panel they speak in. */
+const voiceHold = new VoiceHold();
+let speakingIn: Panel | undefined;
+/** The talk shortcut pressed in a window whose side panel was not open yet, and when. */
+let talkAsked: { window: number; at: number } | undefined;
 
 let pairings: Paired[] = [];
 let settings: ExtensionSettings = DEFAULTS;
@@ -1452,11 +1463,16 @@ async function fromOverlay(tab: number, world: number, payload: string, frame?: 
     case "input": {
       // The owner may scroll a KOS tab freely, if they said so.
       if (settings.takeover === "clicksAndKeys" && message["type"] === "wheel") return;
-      if (!session || session.paused) return;
+      // A modifier alone is not a hand on the page: what it modifies is, and the talk shortcut is theirs to press here.
+      if (message["type"] === "keydown" && MODIFIER_KEYS.has(str(message["key"]))) return;
+      if (!session) return;
       const now = Date.now();
       const input = await inTab(tab, world, frame, message as unknown as PageInput);
+      if (!session) return;
+      // Paused for their voice, and now their hand is on the page: the pause is theirs to hand back.
+      if (session.paused) return session.isOwners(input, now) ? voiceHold.ownerTookOver() : undefined;
       // A click or a key takes over at once; a scroll just after they allowed it or handed it back is their hand still letting go.
-      if (session && !session.paused && session.takesOver(input, now)) await pause();
+      if (session.takesOver(input, now)) await pause();
       return;
     }
     case "place": {
@@ -1472,8 +1488,10 @@ async function fromOverlay(tab: number, world: number, payload: string, frame?: 
       await chrome.storage.session.set({ bar: barPlace });
       return paint();
     case "take":
+      voiceHold.ownerTookOver();
       return pause();
     case "handback":
+      voiceHold.ownerTookOver();
       return resume();
     case "stop":
       return stopByOwner();
@@ -1850,7 +1868,10 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
     case "hello":
       panel.window = Number(message["window"]);
       void watchFront(panel);
-      return choose(panel, str(message["kos"]), str(message["conversation"]));
+      choose(panel, str(message["kos"]), str(message["conversation"]));
+      // The talk shortcut opened this panel: it was pressed to talk.
+      if (talkAsked?.window === panel.window && Date.now() - talkAsked.at < TALK_WAITS_MS) talkIn(panel.window);
+      return;
     case "kos":
       return choose(panel, str(message["id"]));
     case "send": {
@@ -1897,6 +1918,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       fromOwner(panel.kos, "chat.decide", decision);
       return;
     }
+    case "voice":
     case "mode":
     case "mentions":
     case "list":
@@ -1928,12 +1950,49 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       return;
     }
     case "take":
+      voiceHold.ownerTookOver();
       return pause();
     case "handback":
+      voiceHold.ownerTookOver();
       return resume();
+    case "speaking":
+      return message["on"] === true ? voiceBegan(panel) : voiceEnded(panel);
+    case "transcribe": {
+      // A recording for KOS to turn to words: down this panel's own line, or answered here when there is none.
+      const link = panel.kos ? links.get(panel.kos) : undefined;
+      const call = Number(message["call"]);
+      if (!link?.online) return panel.port.postMessage({ type: "chat.heard", call, error: "KOS is not connected." });
+      link.event("voice.transcribe", { call, audio: str(message["audio"]), type: str(message["media"]) });
+      return;
+    }
     default:
       return;
   }
+}
+
+/** Whether a panel's chat is the one KOS works this Chrome for. */
+function worksFor(panel: Panel): boolean {
+  return session !== undefined && owner === panel.kos && session.info.conversation === panel.conversation;
+}
+
+/** The owner began to speak in a panel: the session at work for its chat pauses, as it does for their hand. */
+async function voiceBegan(panel: Panel): Promise<void> {
+  speakingIn = panel;
+  if (voiceHold.began(worksFor(panel) && !session!.paused)) await pause();
+}
+
+/** Their words went, or were dropped: the session is handed back, unless their hand took it meanwhile. */
+async function voiceEnded(panel: Panel): Promise<void> {
+  if (speakingIn !== panel) return;
+  speakingIn = undefined;
+  if (voiceHold.ended() && worksFor(panel)) await resume();
+}
+
+/** The talk shortcut, in a window: its panel listens, or will as soon as it is open. */
+function talkIn(window: number): void {
+  const there = [...panels].filter((p) => p.window === window);
+  talkAsked = there.length ? undefined : { window, at: Date.now() };
+  for (const panel of there) panel.port.postMessage({ type: "talk" });
 }
 
 async function keepWaiting(next: WaitingEvent[]): Promise<void> {
@@ -2026,6 +2085,8 @@ chrome.runtime.onConnect.addListener((port) => {
   });
   port.onDisconnect.addListener(() => {
     panels.delete(panel);
+    // Closed mid-sentence: nothing more is coming, so a session paused for the owner's voice goes on.
+    void voiceEnded(panel);
     // An ask in a panel that closed has no one to answer it: no.
     for (const asked of consents.values()) if (asked.panel === panel) asked.answer({ allowed: false, minutes: 0, why: "unanswered" });
     for (const asked of reads.values()) if (asked.panel === panel) asked.answer(false);
@@ -2202,6 +2263,15 @@ chrome.runtime.onStartup.addListener(() => {
 
 // Installed, updated or reloaded into a new build: Chrome starts the worker for this, and it dials at once.
 chrome.runtime.onInstalled.addListener(() => void ready.then(() => connectAll()));
+
+// The owner's shortcuts (chrome://extensions/shortcuts): open the side panel, and talk to KOS in it. Opened here
+// and now, while Chrome still counts the key as their gesture; a shortcut has no key-up, so talking is press and press.
+chrome.commands.onCommand.addListener((command, tab) => {
+  const window = tab?.windowId;
+  if (window === undefined || (command !== "open-panel" && command !== "talk")) return;
+  void chrome.sidePanel.open({ windowId: window }).catch((err: unknown) => note(`side panel not opened by its shortcut: ${err instanceof Error ? err.message : String(err)}`));
+  if (command === "talk") talkIn(window);
+});
 
 // Awake: connected if paired, and checked every minute in case the worker slept.
 chrome.alarms.create("kos", { periodInMinutes: 1 });
