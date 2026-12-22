@@ -46,7 +46,7 @@ function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted
   const where = useRef<HTMLDivElement>(null);
   // One that KOS may use nowhere opens on where it may: what it lacks.
   useEffect(() => {
-    if (!inUse(secret)) where.current?.scrollIntoView?.({ block: "start" });
+    if (!inUse(secret)) scrollInPane(where.current);
     // On opening only: adding a place keeps the pane where the owner is.
   }, [secret.handle]);
   const remove = (): void => {
@@ -107,6 +107,21 @@ function ViewPane({ secret, status, conversations, onClose, onChanged, onDeleted
       <Uses handle={secret.handle} />
     </DetailPane>
   );
+}
+
+/**
+ * The pane's own scroller brought to a section, and nothing else: beside the
+ * list or as a sheet the pane scrolls inside itself, so the page under it
+ * stays where it was. As the page on a phone it is the page that scrolls.
+ */
+function scrollInPane(el: HTMLElement | null): void {
+  const scroller = el?.closest<HTMLElement>(".list-pane-body");
+  if (!el || !scroller) return;
+  if (scroller.scrollHeight > scroller.clientHeight) {
+    scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    return;
+  }
+  if (el.closest(".list-pane--page")) el.scrollIntoView?.({ block: "start" });
 }
 
 /** What a field holds, said safely: the hint for the main one, dots for the rest. */
