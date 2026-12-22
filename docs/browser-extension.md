@@ -240,7 +240,9 @@ session and your words hand it back, and "stop", said whole, is Stop.
 Hands-free, while KOS works this Chrome for any chat, takes only Stop and
 says so ("Say Stop, or hold to talk"): the button gives it anything else,
 and starts listening afresh when pressed, so nothing hands-free had heard
-goes with your words. What it hears during a session is dropped, even if
+goes with your words. Stop, heard while the panel shows another chat than
+the one KOS works for, still ends that session, and is never posted to
+the chat shown. What it hears during a session is dropped, even if
 the session ends before you pause, and when the session ends hands-free
 turns off for you to turn on again.
 What was heard goes to KOS marked as heard (`chat.send` with
@@ -273,8 +275,9 @@ computer, so there are two, and with neither there is no microphone at all:
   no audio, and its log has only that a recording came, how many
   characters were heard, and why a provider failed (one line, clipped).
   KOS hears thirty recordings in ten minutes at most, counts what the
-  provider says each used under Usage as `transcribe` (tokens, or seconds
-  of audio where it bills by those, which stay unpriced), and stops asking
+  provider says each used under Usage as `transcribe`, for the chat the
+  panel shows (tokens, or seconds of audio where it bills by those, which
+  stay unpriced), and stops asking
   the provider the moment the kill switch is thrown. A
   recording has no words until it is sent, so the box says "Listening…"
   then "Transcribing…", a pause cannot send, and hands-free is not
