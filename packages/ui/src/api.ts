@@ -1272,6 +1272,8 @@ export interface ModelSpend {
   cacheReadTokens: number;
   /** What the provider itself said these calls cost; zero where it says nothing. */
   reportedCostUSD: number;
+  /** Calls the provider gave its own figure for, a real $0 among them. */
+  reportedCalls: number;
   calls: number;
   /** The priced calls' cost (the provider's figure, else the owner's rate); absent when no call of it is priced. */
   cost?: number;

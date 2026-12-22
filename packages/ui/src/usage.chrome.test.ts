@@ -28,7 +28,7 @@ import { ToastHost } from "@kos/kit";
 import { UsagePage } from "./UsagePage.js";
 const iso = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const day = (back) => { const d = new Date(); d.setDate(d.getDate() - back); return iso(d); };
-const model = (provider, model, calls, cost, reported = 0) => ({ provider, model, inputTokens: calls * 6000, outputTokens: calls * 600, cacheReadTokens: calls * 1000, cacheCreationTokens: 0, reportedCostUSD: reported, calls, unpricedCalls: cost === undefined ? calls : 0, ...(cost === undefined ? {} : { cost }) });
+const model = (provider, model, calls, cost, reported = 0) => ({ provider, model, inputTokens: calls * 6000, outputTokens: calls * 600, cacheReadTokens: calls * 1000, cacheCreationTokens: 0, reportedCostUSD: reported, reportedCalls: reported ? calls : 0, calls, unpricedCalls: cost === undefined ? calls : 0, ...(cost === undefined ? {} : { cost }) });
 const byModelDay = [];
 for (let back = 0; back < 30; back++) {
   byModelDay.push({ provider: "anthropic", model: "atlas-large", day: day(back), inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0.3, calls: 10, unpricedCalls: 0, cost: 0.3 });

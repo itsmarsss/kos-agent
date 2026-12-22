@@ -202,7 +202,7 @@ export interface RateModel {
 
 /** The rates pane's models, by name: an order typing never changes. */
 export function rateModels(ranked: readonly RankedModel[], rates: Readonly<Record<string, ModelRate>>): RateModel[] {
-  const seen = ranked.map((r) => ({ key: modelKey(r.model), name: r.name, provider: nameOf(providerWord(r.model.provider)), priced: r.model.reportedCostUSD > 0 }));
+  const seen = ranked.map((r) => ({ key: modelKey(r.model), name: r.name, provider: nameOf(providerWord(r.model.provider)), priced: r.model.reportedCalls > 0 }));
   const known = new Set(seen.map((m) => m.key));
   const kept = Object.keys(rates)
     .filter((key) => !known.has(key))

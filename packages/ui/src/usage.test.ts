@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelSpend, SpendRead } from "./api.js";
 import { chartOf, changeWords, draftErrors, draftState, headline, jobCostWords, measureOf, nameOf, rankJobs, rankModels, rateModels, ratesFrom, sameRates, shares, slotsOf, unpricedWords, withoutRate } from "./usage.js";
 
-const model = (over: Partial<ModelSpend> & { model: string }): ModelSpend => ({ provider: "openai", inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, calls: 1, unpricedCalls: over.cost === undefined ? (over.calls ?? 1) : 0, ...over });
+const model = (over: Partial<ModelSpend> & { model: string }): ModelSpend => ({ provider: "openai", inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, reportedCalls: 0, calls: 1, unpricedCalls: over.cost === undefined ? (over.calls ?? 1) : 0, ...over });
 
 const read = (models: ModelSpend[], extra: Partial<SpendRead> = {}): SpendRead => ({ days: 7, dates: [], models, byModelDay: [], rates: {}, spent: 0, before: { cost: 0, calls: 0, complete: true }, byJob: [], zoneUnknown: false, ...extra });
 
@@ -145,7 +145,8 @@ describe("rates as typed", () => {
   });
 
   it("lists the models that ran and those with a rate kept, by name, so typing never reorders them", () => {
-    const ranked = rankModels([model({ model: "zeta", cost: 9 }), model({ model: "large", cost: 1, reportedCostUSD: 1 })], "cost");
+    // A provider's real $0 is its own figure: the model is priced by its provider all the same.
+    const ranked = rankModels([model({ model: "zeta", cost: 9 }), model({ model: "large", cost: 0, reportedCostUSD: 0, reportedCalls: 1 })], "cost");
     expect(rateModels(ranked, { ...kept, "openai:old": { inputPerMillion: 1, outputPerMillion: 1 } }).map((m) => [m.key, m.priced])).toEqual([
       ["openai:large", true],
       ["openai:old", false],

@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 let kept: Record<string, ModelRate>;
-const model = (name: string) => ({ provider: "openai", model: name, inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, reportedCostUSD: 0, calls: 1, unpricedCalls: 1 });
+const model = (name: string) => ({ provider: "openai", model: name, inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, reportedCostUSD: 0, reportedCalls: 0, calls: 1, unpricedCalls: 1 });
 const read = (): SpendRead => ({ days: 30, dates: ["2026-12-16"], zoneUnknown: false, models: [model("alpha"), model("beta")], byModelDay: [], rates: kept, spent: 0, before: { cost: 0, calls: 0, complete: false }, byJob: [] });
 
 beforeEach(() => {
