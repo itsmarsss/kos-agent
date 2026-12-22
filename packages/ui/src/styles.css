@@ -8240,7 +8240,7 @@ img.ov-shape { object-fit: fill; }
 /* A quiet line in a page's body where a promise matters, beside what it is about: not a subtitle. */
 .page-note { margin: 0; color: var(--faint); font-size: var(--text-sm); }
 
-/* Usage: a report in the artifact look (design.md, Usage): a sentence, figures, a chart, two tables, in a column of 1060. */
+/* Usage: figures, a chart, two tables, in a column of 1060. */
 .usage-page .list-col { max-width: 1060px; }
 .usage-report, .usage-loading { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .usage-figures { display: grid; gap: 12px; grid-template-columns: repeat(var(--figures, 4), minmax(0, 1fr)); }
@@ -8283,7 +8283,7 @@ img.ov-shape { object-fit: fill; }
 .usage-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--slot, var(--accent)); }
 .usage-share-words { display: inline-block; width: 40px; text-align: right; color: var(--muted); font-size: var(--text-sm); }
 .usage-warn { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 10px 0 0; padding: 8px 10px; border-radius: var(--r-sm); background: color-mix(in oklab, var(--warn-fill) 13%, var(--panel)); font-size: var(--text-md); }
-.usage-rate-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.usage-rate-name { min-width: 0; overflow-wrap: anywhere; }
 .usage-rate-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .usage-rate-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .usage-rate-field > span { color: var(--muted); font-size: var(--text-sm); }
@@ -8301,7 +8301,8 @@ img.ov-shape { object-fit: fill; }
   .usage-range-unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 .usage-rates-status { margin: 0; padding: 8px var(--card-pad-x, 16px) 0; }
-.usage-rates-status:empty { display: none; }
+/* Said to a screen reader as it changes; with nothing to say it takes no room, but stays in place to be heard. */
+.usage-rates-status:empty { padding: 0; }
 @media (max-width: 640px) {
   .usage-report, .usage-loading { gap: var(--stack-gap, 8px); }
   /* A phone runs the report flush, not in boxes: the figures two by two and each section under a hairline. */
