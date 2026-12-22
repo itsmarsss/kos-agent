@@ -1,0 +1,176 @@
+import Foundation
+
+/// The element index a look may answer with (docs/computer.md, The element index): the window in front in words,
+/// each control with a ref KOS acts on it by. Everything here is the wire and the rules for what goes on it; the
+/// tree is walked in ScreenIndexer.
+public enum IndexVersion {
+  /// The version this app speaks, said in its hello. A KOS that does not know it asks for pictures alone.
+  public static let current = 1
+}
+
+/// One thing on the screen: a control with its ref and frame, or words (no ref) that are read and never acted on.
+public struct IndexedElement: Encodable, Equatable, Sendable {
+  public let ref: String?
+  public let role: String
+  public let name: String?
+  /// What a field holds; never a secure field's, nor one a secret was typed into.
+  public let value: String?
+  public let states: [String]?
+  /// Where it is, in the session's space; a control's only.
+  public let frame: Rect?
+  /// The dialog or sheet it sits in, by name.
+  public let dialog: String?
+  /// The open menu it sits in, by name.
+  public let menu: String?
+}
+
+public struct ScreenIndex: Encodable, Equatable, Sendable {
+  public let elements: [IndexedElement]
+  /// How many controls there were before the cap.
+  public let total: Int
+  /// The window indexed, by its title.
+  public let window: String?
+  /// The app's menus, by name, for a pick by path.
+  public let menus: [String]?
+  /// The words were cut at the budget.
+  public let cut: Bool?
+  /// The index says little of what the screen shows: the picture carries it.
+  public let thin: Bool?
+  /// The app in front is hidden from KOS: nothing of it is listed.
+  public let hidden: Bool?
+
+  /// Nothing listed, and the picture to go with it: KOS for Mac itself in front, or an app that could not be read.
+  public static let nothing = ScreenIndex(elements: [], total: 0, window: nil, menus: nil, cut: nil, thin: true, hidden: nil)
+  /// An app on the hidden list in front: blanked from the index as from the picture.
+  public static let hiddenApp = ScreenIndex(elements: [], total: 0, window: nil, menus: nil, cut: nil, thin: true, hidden: true)
+}
+
+/// How much of a window one index holds. A look is read by a model at every step, so it is kept to what a step needs.
+public struct IndexBudget: Equatable, Sendable {
+  /// Controls listed, at most; the rest are counted.
+  public var controls = 80
+  /// A name's, a value's and a run of words' longest, in characters; a text area's value may run longer than a field's.
+  public var name = 100
+  public var value = 60
+  public var longValue = 400
+  public var text = 200
+  /// Characters in all.
+  public var characters = 6_000
+  /// Elements asked about, how deep, and for how long, before the walk is cut: an app's tree can be without end.
+  public var nodes = 2_500
+  public var depth = 60
+  public var seconds: TimeInterval = 0.6
+  /// Elements looked through for the words of a control that has no name of its own.
+  public var gathered = 12
+  /// Fewer controls than this, or this share of the window drawn by something the tree does not describe, and the
+  /// index is thin.
+  public var thinControls = 3
+  public var opaqueShare = 0.4
+  /// The least of an element that must be on the screen, in points, for it to be listed.
+  public var minSide = 4.0
+
+  public init() {}
+}
+
+/// What an element is, in the words every surface uses (a page's index says the same): a control's take a ref.
+public enum IndexRole: String, Sendable {
+  case button, link, textbox, searchbox, combobox, checkbox, radio, `switch`, slider, spinbutton, menuitem, tab, option, treeitem, row
+  case text, heading
+
+  /// Accessibility's role and subrole as the index's role; nil for what is only a container or a decoration.
+  public static func of(role: String, subrole: String?) -> IndexRole? {
+    switch role {
+    case "AXButton", "AXMenuButton", "AXDisclosureTriangle", "AXColorWell", "AXDockItem": return .button
+    case "AXLink": return .link
+    case "AXTextField": return subrole == "AXSearchField" ? .searchbox : .textbox
+    case "AXSearchField": return .searchbox
+    case "AXTextArea": return .textbox
+    case "AXPopUpButton", "AXComboBox": return .combobox
+    case "AXCheckBox": return subrole == "AXSwitch" || subrole == "AXToggle" ? .switch : .checkbox
+    case "AXRadioButton": return subrole == "AXTabButton" ? .tab : .radio
+    case "AXSlider": return .slider
+    case "AXIncrementor", "AXStepper": return .spinbutton
+    case "AXMenuItem", "AXMenuBarItem": return .menuitem
+    case "AXRow": return subrole == "AXOutlineRow" ? .treeitem : .row
+    case "AXStaticText": return .text
+    case "AXHeading": return .heading
+    default: return nil
+    }
+  }
+
+  /// Words on the screen, read and never acted on.
+  public var isWords: Bool { self == .text || self == .heading }
+  /// Holds a value worth saying.
+  var isValued: Bool { [.textbox, .searchbox, .combobox, .slider, .spinbutton].contains(self) }
+  /// Its value is whether it is on.
+  var isTicked: Bool { [.checkbox, .radio, .switch, .tab].contains(self) }
+  /// A control that holds others, each listed in its own right.
+  var isContainer: Bool { self == .row || self == .treeitem }
+  /// Named by a placeholder when it has no label.
+  var isField: Bool { [.textbox, .searchbox, .combobox].contains(self) }
+  /// A press of it with no name says nothing to press, so it is left out; a field with none is still a field.
+  var needsName: Bool { !isField && self != .slider && self != .spinbutton && !isTicked }
+}
+
+/// A subrole that marks a password field: listed, never read, never typed into but by keys.secret.
+public enum SecureField {
+  public static let subrole = "AXSecureTextField"
+}
+
+/// What KOS judged a ref to name when it asked: the device acts only while the element still is that.
+public struct ExpectedElement: Decodable, Equatable, Sendable {
+  public let role: String
+  public let name: String?
+
+  public init(role: String, name: String?) {
+    self.role = role
+    self.name = name
+  }
+}
+
+/// What `element.act` does to the element its ref names.
+public enum ElementDo: String, Decodable, Sendable {
+  /// Its own press action, else a click at its centre.
+  case press
+  /// The keyboard put in it.
+  case focus
+  /// Its value replaced with `text`.
+  case set
+  /// The keyboard put in it, then `text` typed.
+  case type
+  /// Scrolled into view.
+  case show
+  /// A menu item picked by `item`, a path of names: from the app's menu bar, or from the menu this element opens.
+  case pick
+}
+
+public struct ElementActParams: Decodable, Sendable {
+  public let session: String
+  public let ref: String?
+  public let `do`: ElementDo
+  public let text: String?
+  public let item: String?
+  public let expect: ExpectedElement?
+}
+
+/// Words from the screen as one line of the index: control characters and runs of white space are one space, and it
+/// is cut to `max` with an ellipsis. KOS reads an element's name back by the same rule, so the two agree.
+public enum IndexWords {
+  public static func line(_ text: String?, max: Int) -> String {
+    guard let text else { return "" }
+    var out = ""
+    var gap = false
+    for scalar in text.unicodeScalars {
+      let blank = scalar.properties.isWhitespace || scalar.value < 0x20 || scalar.value == 0x7F || scalar.value == 0x2028 || scalar.value == 0x2029
+      if blank {
+        gap = !out.isEmpty
+      } else {
+        if gap { out.unicodeScalars.append(" ") }
+        gap = false
+        out.unicodeScalars.append(scalar)
+      }
+    }
+    guard out.count > max else { return out }
+    return String(out.prefix(max - 1)) + "…"
+  }
+}

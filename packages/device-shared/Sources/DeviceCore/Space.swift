@@ -50,6 +50,12 @@ public struct Space: Equatable, Sendable {
     Point(x: ((p.x - display.x) * scaleX * 10).rounded() / 10, y: ((p.y - display.y) * scaleY * 10).rounded() / 10)
   }
 
+  /// A part of the screen (global points) as KOS names it: where an indexed element is.
+  public func fromGlobal(_ rect: Rect) -> Rect {
+    let origin = fromGlobal(Point(x: rect.x, y: rect.y))
+    return Rect(x: origin.x, y: origin.y, width: (rect.width * scaleX * 10).rounded() / 10, height: (rect.height * scaleY * 10).rounded() / 10)
+  }
+
   /// A region KOS asked to read closer, as the part of the display it covers in global points.
   public func regionToGlobal(_ region: Rect) throws -> Rect {
     let whole = Rect(x: 0, y: 0, width: size.width, height: size.height)
