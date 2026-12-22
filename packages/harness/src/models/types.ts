@@ -171,6 +171,8 @@ export interface MessageFrom {
  */
 export interface MessageOrigin {
   via: string;
+  /** The words were heard by a device's microphone, not typed: kept with the message, and never read as a command. */
+  spoken?: true;
   room?: MessageRoom;
   from?: MessageFrom;
   /** The guest's room behind work a guest's turn passed on: a retry runs under it again. */

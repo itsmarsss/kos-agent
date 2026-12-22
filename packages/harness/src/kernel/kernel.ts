@@ -496,7 +496,7 @@ export function notRunNote(said: string[]): string {
 
 /** Who a waiting message's turn is to the fences, kept with it so a restart runs it as that. */
 function flagsOf(opts: PendingFlags): PendingFlags {
-  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote"] as const;
+  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "spoken", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote"] as const;
   return Object.fromEntries(keys.filter((k) => opts[k] !== undefined).map((k) => [k, opts[k]])) as PendingFlags;
 }
 
@@ -1248,6 +1248,8 @@ export class Kernel {
       quote?: Quote;
       /** What guests said in the room in between: kept beside the words as untrusted room talk, never read as them. */
       roomTalk?: string;
+      /** The words were heard by a device's microphone, not typed: said so on the message kept. */
+      spoken?: boolean;
       /** How it arrived when no surface carried it (schedule, dispatch); the channel otherwise says. */
       via?: string;
       /** Who sent it when not the owner at the keyboard: the chat that dispatched it, the schedule that fired. */
@@ -4901,7 +4903,7 @@ export class Kernel {
   /** A turn in a bound conversation, through the door that gives it its reach. */
   private boundTurn(
     conversation: Conversation,
-    input: { text: string; userId: string; channel: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; sentAt?: number },
+    input: { text: string; userId: string; channel: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; sentAt?: number },
   ): Promise<HandleResult> {
     const opts = {
       channel: input.channel,
@@ -4912,6 +4914,7 @@ export class Kernel {
       // Where it was said, and what the room said in between, ride beside the words, never parsed as them.
       ...(input.context ? { context: input.context } : {}),
       ...(input.roomTalk ? { roomTalk: input.roomTalk } : {}),
+      ...(input.spoken ? { spoken: true } : {}),
       // A surface hands on the owner's own words, and names a guest's as theirs.
       ...(input.guest ? {} : { owner: true }),
       ...(input.sentAt !== undefined ? { sentAt: input.sentAt } : {}),
@@ -4940,6 +4943,8 @@ export class Kernel {
     contextTaint?: TaintSource;
     /** What the owner quoted with the words, and where from. */
     quote?: Quote;
+    /** The words were heard by a device's microphone. They are words for KOS and never a command, whatever they begin with. */
+    spoken?: boolean;
     /** The surface keeps to its own chats: its commands list and move among those alone. */
     contained?: boolean;
     /** Sent while KOS was away, and when, in ms. */
@@ -4963,7 +4968,8 @@ export class Kernel {
 
     // The commands act on the owner's chat and what it runs, so a guest has
     // none of them but help: anything else a guest types is ordinary words.
-    const parsed = parseChatCommand(input.text);
+    // Nor has a microphone any: what a room or a video said is never "/approve" or "/mode auto", only words.
+    const parsed = input.spoken ? null : parseChatCommand(input.text);
     const command = parsed && (!input.guest || parsed.kind === "help") ? parsed : null;
     if (command) {
       // Commands are bookkeeping: no model call, no queue, no transcript entry.
@@ -5032,6 +5038,7 @@ export class Kernel {
       ...(input.contextTaint ? { contextTaint: input.contextTaint } : {}),
       ...(input.quote ? { quote: input.quote } : {}),
       ...(input.roomTalk ? { roomTalk: input.roomTalk } : {}),
+      ...(input.spoken ? { spoken: true } : {}),
       /*
        * The surface's own thread may hand work on, and keep blobs.
        *

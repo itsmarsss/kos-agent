@@ -407,7 +407,7 @@ export class DevicePanel implements ChannelAdapter {
     // Each says which of the owner's messages it is about: two can be on the go at once, one running and one said meanwhile.
     const status = async (params: Record<string, unknown>): Promise<void> => void (await this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...params })));
     // Taken: the panel stops waiting to hear that anyone has its words. A command is never in the chat's words, and says so.
-    await status({ taken: true, command: Boolean(parseChatCommand(msg.text)) });
+    await status({ taken: true, command: !msg.spoken && Boolean(parseChatCommand(msg.text)) });
     return {
       update: (story) => status({ story }),
       // A wait on the owner, or words the running turn took in: true until the chat moves on.
@@ -693,6 +693,8 @@ export class DevicePanel implements ChannelAdapter {
           ...(besideTaint(data["beside"]) ? { contextTaint: besideTaint(data["beside"])! } : {}),
           ...(quote ? { quote } : {}),
           ...(files.length ? { attachments: files } : {}),
+          // Heard, not typed: KOS reads no command in it, and keeps the mark with the message.
+          ...(data["voice"] === true ? { spoken: true as const } : {}),
         });
         return;
       }
