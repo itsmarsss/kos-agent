@@ -142,6 +142,17 @@ const HIDDEN = page(
 
 const NEXT = page("Next", `<main><p>The next page.</p></main>`);
 
+/** A job that counts up every 150 ms for 1.8 s and then says it is done, and an answer that comes once, 500 ms after its button. */
+const JOBS = page(
+  "Jobs",
+  `<button id=run>Run</button><button id=ask>Ask</button><p id=out></p>
+<script>
+  const out = document.getElementById("out");
+  document.getElementById("run").onclick = () => { let n = 0; const tick = () => { n++; if (n < 12) { out.textContent = "working " + n; setTimeout(tick, 150) } else out.textContent = "job done" }; tick() };
+  document.getElementById("ask").onclick = () => { out.textContent = "asking"; setTimeout(() => { out.textContent = "answered" }, 500) };
+</script>`,
+);
+
 /** A table of three pages. */
 const PAGED = page(
   "Paged",
@@ -261,7 +272,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
+    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/jobs": JOBS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -517,6 +528,23 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     await expect(act(tab, stepsOf([{ set: { target: "#pw", value: "hunter2" } }]), "none")).rejects.toThrow(/not a slider or a date, time, number or colour field/);
     expect(await tab.page.evaluate("document.getElementById('pw').value")).toBe("");
   }, 30_000);
+
+  it("ends a timed wait once the page has changed and gone still: after a job that counts up, and after a single answer", async () => {
+    await visit(tab, [`${base}/jobs`], { then: "none" });
+    const job = await timed(() => act(tab, stepsOf([{ click: "#run" }, { wait: 20_000 }]), "read"));
+    expect(job.value.text).toMatch(/waited \d\.\ds: the page changed and went still/);
+    expect(job.value.text).toContain("job done");
+    // Waited out to its end (1.8 s), and not the 20 s it was given.
+    expect(job.ms).toBeGreaterThan(1_700);
+    expect(job.ms).toBeLessThan(6_000);
+    const answer = await timed(() => act(tab, stepsOf([{ click: "#ask" }, { wait: 20_000 }]), "read"));
+    expect(answer.value.text).toContain("answered");
+    expect(answer.ms).toBeLessThan(6_000);
+    // Nothing changes: the whole time, and said so.
+    const idle = await timed(() => act(tab, stepsOf([{ wait: 700 }]), "none"));
+    expect(idle.value.text).toBe("Done: waited 0.7s: nothing on the page changed.");
+    expect(idle.ms).toBeGreaterThanOrEqual(690);
+  }, 60_000);
 
   it("acts and reads in turn in one call, each read the page as it was then", async () => {
     await visit(tab, [`${base}/paged`], { then: "none" });
