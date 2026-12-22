@@ -299,6 +299,7 @@ export function secretsRoutes(deps: SecretsRoutesDeps): ApiExtension {
           ...(body.use !== undefined ? { use: body.use } : {}),
           ...(body.policy !== undefined ? { policy: body.policy } : {}),
         };
+        if (body.expected !== undefined && !Number.isInteger(body.expected)) return fail(400, "expected is the version the change was made from, a whole number");
         // A change made from what was read is refused once the secret has changed since, checked by the vault under its file lock.
         const meta = vault.update(handle, patch, typeof body.expected === "number" ? body.expected : undefined);
         const changed = Object.keys((patch.values ?? {}) as object).filter((f) => (patch.values as Record<string, unknown>)[f] !== "" && (patch.values as Record<string, unknown>)[f] !== undefined);

@@ -193,6 +193,12 @@ describe("a change made from what was read", () => {
     expect(((await call("GET", "/api/secrets")).body as { secrets: { handle: string; label: string }[] }).secrets.find((s) => s.handle === handle)!.label).toBe("First");
   });
 
+  it("refuses an expected that is not a version", async () => {
+    await call("POST", "/api/secrets/init", {});
+    const { handle } = (await call("POST", "/api/secrets", login)).body as { handle: string };
+    expect((await call("PATCH", `/api/secrets/${handle}`, { label: "X", expected: "1" })).status).toBe(400);
+  });
+
   it("catches a change another process wrote to the vault file after the page read it", async () => {
     await call("POST", "/api/secrets/init", {});
     const { handle } = (await call("POST", "/api/secrets", login)).body as { handle: string };
