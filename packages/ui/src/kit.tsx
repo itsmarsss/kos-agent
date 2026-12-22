@@ -5,7 +5,7 @@ import { AnimatePresence, m } from "motion/react";
 import { ease, useDismiss, useFocusTrap } from "@kos/kit";
 
 import { useBackCloses } from "./backcloses.js";
-import { offLayer } from "./navhistory.js";
+import { offOwnLayer } from "./navhistory.js";
 
 /**
  * The small parts every page is built from, so they are built the same way.
@@ -191,8 +191,8 @@ export function ConfirmButton({ label, text, confirmLabel, onConfirm, className 
                   className="btn btn--sm btn--danger"
                   onClick={() => {
                     close();
-                    // Once its own Back entry is gone: a confirm that leaves (a drawer shut through its address) starts from the page's entry, not the question's.
-                    offLayer(onConfirm);
+                    // Once its own Back entry is gone (the drawer under it keeps its own): a confirm that leaves starts from the entry under the question's.
+                    offOwnLayer(onConfirm);
                   }}
                 >
                   {confirmLabel ?? label}

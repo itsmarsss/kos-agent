@@ -123,7 +123,16 @@ function note(w: Window, p: number, fresh = false): void {
 function arrive(a: Arrival): void {
   arrival += 1;
   traversed = a.traversed;
-  for (const fn of [...listeners]) fn(a);
+  for (const fn of [...listeners]) {
+    // One listener's throw does not keep the arrival from the rest; it is reported as its own task's.
+    try {
+      fn(a);
+    } catch (err) {
+      setTimeout(() => {
+        throw err;
+      }, 0);
+    }
+  }
 }
 
 /**
@@ -219,6 +228,25 @@ export function onArrive(fn: (a: Arrival) => void): () => void {
   return () => listeners.delete(fn);
 }
 
+/** How long, in ms, a wait for the step off an overlay's entry lasts before it is given up and the work done anyway. */
+const STEP_OFF_MS = 400;
+
+/** Runs `then` once, as soon as `left()` says so after an arrival, or after STEP_OFF_MS should the step never come. */
+function whenLeft(left: () => boolean, then: () => void): void {
+  let done = false;
+  const run = (): void => {
+    if (done) return;
+    done = true;
+    stop();
+    clearTimeout(late);
+    then();
+  };
+  const stop = onArrive(() => {
+    if (left()) run();
+  });
+  const late = setTimeout(run, STEP_OFF_MS);
+}
+
 /**
  * Runs `then` once the tab is off every overlay's entry: at once when it is
  * on a page's, else as the Back that shutting the overlay makes arrives. A
@@ -226,15 +254,20 @@ export function onArrive(fn: (a: Arrival) => void): () => void {
  * page in one press, rather than stepping off the sheet's entry first.
  */
 export function offLayer(then: () => void): void {
-  if (!layers.has(pos)) {
-    then();
-    return;
-  }
-  const stop = onArrive(() => {
-    if (layers.has(pos)) return;
-    stop();
-    then();
-  });
+  if (!layers.has(pos)) then();
+  else whenLeft(() => !layers.has(pos), then);
+}
+
+/**
+ * Runs `then` once the tab is below the overlay entry it is on now: at
+ * once when it is on a page's, else as the Back that shutting that one
+ * overlay makes arrives. A question over a drawer acts once its own entry
+ * is gone, the drawer's still there under it.
+ */
+export function offOwnLayer(then: () => void): void {
+  const at = pos;
+  if (!layers.has(at)) then();
+  else whenLeft(() => pos < at, then);
 }
 
 /** This entry's place in the tab's history. */

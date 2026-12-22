@@ -317,3 +317,28 @@ describe("a confirm inside a drawer the address opens", () => {
     stop();
   });
 });
+
+describe("a confirm inside a drawer with a Back entry of its own", () => {
+  it("acts once, and the drawer stays open", async () => {
+    await act(() => new Promise<void>((r) => setTimeout(r, 60)));
+    sessionStorage.clear();
+    history.replaceState(null, "", "#/schedule");
+    const stop = startHistory(window);
+    const confirmed = vi.fn();
+    render(
+      <Drawer open title="Backup" onClose={() => undefined}>
+        <ConfirmButton label="Delete" text="It goes." onConfirm={confirmed} />
+      </Drawer>,
+    );
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
+    // At its own step off, not at the give-up wait's end.
+    await act(() => new Promise<void>((r) => setTimeout(r, 200)));
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(screen.getByRole("dialog", { name: "Backup" })).toBeTruthy();
+    expect(screen.queryByText("It goes.")).toBeNull();
+    stop();
+  });
+});
