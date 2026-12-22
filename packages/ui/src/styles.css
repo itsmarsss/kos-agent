@@ -3338,7 +3338,7 @@ li:hover .chats-more,
 /* —— a chat's Configure sheet (ChatConfig.tsx) ——
    A drawer of sections, each the pane's (a small caps label, what is in
    force at its right), hairlines between them and none round them. */
-.chatcfg-drawer { width: min(30rem, 100vw); }
+.drawer.chatcfg-drawer { width: min(30rem, 100vw); }
 .chatcfg-drawer > .drawer-body { padding: 0; }
 .chatcfg .list-pane-section:last-child { border-bottom: 0; }
 .chatcfg .list-pane-section-head { justify-content: flex-start; min-height: var(--control-h-sm); }
@@ -3362,7 +3362,7 @@ li:hover .chats-more,
 .chatcfg-foot .sheet-foot-note { overflow-wrap: anywhere; }
 .chatcfg-leave { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
-  .chatcfg .setting-row { min-height: var(--tap, 2.75rem); }
+  .chatcfg .setting-row { min-height: var(--tap, 2.75rem); padding-right: 2px; }
   /* What it will change on a line of its own over the buttons, which keep their row. */
   .chatcfg-foot .sheet-foot { flex-wrap: wrap; }
   .chatcfg-foot .sheet-foot-note:not(:empty) { flex-basis: 100%; }
@@ -6562,7 +6562,8 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
 /* On a phone the rows run flush in their sheet: no box, hairlines from the words. */
 @media (max-width: 640px) {
   .toolpick { border: 0; border-radius: 0; background: none; }
-  .toolpick-row { padding-inline: 0; }
+  /* 2 px at the row's end: a switch's 44 px box, 12 past its drawing, stays inside a sheet whose sides are 10. */
+  .toolpick-row { padding-inline: 0 2px; }
 }
 /* One column that never grows past the drawer: a long tool line (cut with an ellipsis) panned the whole form sideways with 1fr. */
 @media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: minmax(0, 1fr); } .agent-editor-head { flex-direction: column; } .face-editor-fields { grid-template-columns: minmax(0, 1fr); } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
