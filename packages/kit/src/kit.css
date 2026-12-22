@@ -21,8 +21,9 @@
 :is(h1, h2, h3)[tabindex="-1"]:focus { outline: none; }
 /* A sheet given the focus itself (a drawer under a finger, before its field is tapped) draws no ring for a finger or a click. */
 :is([role="dialog"], [role="alertdialog"]):focus:not(:focus-visible) { outline: none; }
-/* By the keys, it says it has the focus with the one ring, inside its edge, where the window does not cut it. */
-:is([role="dialog"], [role="alertdialog"]):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* By the keys, it says it has the focus with the one ring, inside its edge, where the window does not cut it; given the focus as it opens (data-focus-quiet, useFocusTrap), it draws none. */
+:is([role="dialog"], [role="alertdialog"]):focus-visible:not([data-focus-quiet]) { outline: 2px solid var(--accent); outline-offset: -2px; }
+:is([role="dialog"], [role="alertdialog"])[data-focus-quiet]:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   :where(:is(button, [role="button"], summary):active) { transform: none; }
 }

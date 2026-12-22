@@ -84,7 +84,9 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
       if (first) first.focus();
       else {
         if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
-        el.focus();
+        // The sheet holding the focus itself is no control: no ring for it, however it was opened (kit.css).
+        el.dataset["focusQuiet"] = "";
+        el.focus({ focusVisible: false } as FocusOptions);
       }
     });
     const keys = (e: KeyboardEvent): void => {
