@@ -72,6 +72,28 @@ describe("the sidebar", () => {
     expect(halt.classList.contains("is-danger")).toBe(true);
   });
 
+  it("shuts the drawer before its Search opens the search, so the search is not under it", () => {
+    const onSearch = vi.fn();
+    render(<Shell route={{ name: "chats" }} status={null} down={false} inboxCount={0} busy={null} onSearch={onSearch} onBrowser={vi.fn()} browsing={false} onAsk={vi.fn()} onRefresh={vi.fn()} onSnapshot={vi.fn()} onOpenWorkspace={vi.fn()} onCopyWorkspace={vi.fn()} onToggleKill={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /menu/i }));
+    expect(document.querySelector(".side")?.classList.contains("is-open")).toBe(true);
+    fireEvent.click(screen.getByText("Search", { selector: ".side-label" }));
+    expect(onSearch).toHaveBeenCalledOnce();
+    expect(document.querySelector(".side")?.classList.contains("is-open")).toBe(false);
+  });
+
+  it("says Refresh once where nothing hovers: the drawer's own row, not again in More", () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(hover: none)", media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      show({ name: "chats" }, 0);
+      fireEvent.click(screen.getByText("More…"));
+      expect(screen.queryByRole("menuitem", { name: /^Refresh/ })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} });
+    }
+  });
+
   it("names the commit KOS runs under the health line, linked to it on GitHub", () => {
     const sha = "2222222222222222222222222222222222222222";
     show({ name: "chats" }, 0, false, false, undefined, false, { sha, short: "2222222", date: "2026-12-16T09:00:00.000Z", branch: "main", repo: "https://github.com/example/kos-agent" });

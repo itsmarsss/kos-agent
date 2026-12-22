@@ -29,6 +29,9 @@ const FOLDS_KEY = "kos.nav.shut";
 
 type MoreAction = "ask" | "browser" | "refresh" | "snapshot" | "open" | "copy";
 
+/** Where nothing hovers the drawer holds Refresh as a row of its own (touch.css), so More does not say it twice. */
+const ownRefresh = (): boolean => typeof matchMedia === "function" && matchMedia("(hover: none)").matches;
+
 /**
  * The More menu's items, each with a line saying what it does; Halt stands
  * apart below them. Quick ask and KOS's browser were rows of their own in
@@ -224,7 +227,16 @@ export function Sidebar({
           {section("system")}
         </nav>
         <div className="side-foot">
-          <button type="button" className="side-link side-search" onClick={onSearch} title="Search chats, projects, files and memory, or run a command">
+          {/* The drawer shut first: the search opened under it, and its field never had the keys. */}
+          <button
+            type="button"
+            className="side-link side-search"
+            onClick={() => {
+              setOpen(false);
+              onSearch();
+            }}
+            title="Search chats, projects, files and memory, or run a command"
+          >
             <NavIcon name="search" />
             <span className="side-label">Search</span>
             <kbd>⌘K</kbd>
@@ -279,7 +291,7 @@ export function Sidebar({
             side={railed ? "right" : "above"}
             align={railed ? "end" : "start"}
             items={[
-              ...MORE_ITEMS.map((item) => ({ label: item.label, hint: item.hint, act: actions[item.action], ...(item.keys ? { keys: item.keys } : {}), ...(item.divided ? { divided: true } : {}) })),
+              ...MORE_ITEMS.filter((item) => !(item.action === "refresh" && ownRefresh())).map((item) => ({ label: item.label, hint: item.hint, act: actions[item.action], ...(item.keys ? { keys: item.keys } : {}), ...(item.divided ? { divided: true } : {}) })),
               {
                 label: status?.halted ? "Resume KOS" : "Halt KOS",
                 hint: status?.halted ? "Let schedules and chats run again" : "Stop every schedule and chat at once, until you resume",

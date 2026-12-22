@@ -7,6 +7,7 @@ import { api } from "./api.js";
 import { withParams } from "./hashparams.js";
 import { hrefFor, NAV, type Route } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
+import { isCoarse } from "./touch.js";
 import type { Theme } from "./theme.js";
 import { placeLabel, searchSettings, TABS } from "./settingsindex.js";
 
@@ -650,7 +651,7 @@ export function CommandPalette({
                 ref={inputRef}
                 className="pal-input"
                 value={query}
-                placeholder="Search everything, or > for commands"
+                placeholder={isCoarse() ? "Search, or > for commands" : "Search everything, or > for commands"}
                 aria-label="Search everything, or > for commands"
                 role="combobox"
                 aria-expanded={results.length > 0}
