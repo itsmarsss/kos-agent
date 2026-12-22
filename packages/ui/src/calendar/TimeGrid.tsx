@@ -109,17 +109,20 @@ export function TimeGrid({
     if (resting.current) window.clearTimeout(resting.current.timer);
     resting.current = null;
   };
-  useEffect(() => () => stopResting(), []);
-  // Held, the item moves under the finger and the grid does not scroll with it.
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const hold = (e: TouchEvent): void => {
-      if (dragging.current) e.preventDefault();
-    };
-    el.addEventListener("touchmove", hold, { passive: false });
-    return () => el.removeEventListener("touchmove", hold);
-  }, []);
+  /** The item a finger holds: only its moves are kept from scrolling the grid, and only while it is held. */
+  const holding = useRef<HTMLElement | null>(null);
+  const stopScroll = (e: TouchEvent): void => e.preventDefault();
+  const letGo = (): void => {
+    holding.current?.removeEventListener("touchmove", stopScroll);
+    holding.current = null;
+  };
+  useEffect(
+    () => () => {
+      stopResting();
+      letGo();
+    },
+    [],
+  );
 
   // Opened at the working day, or an hour and a half before now when today is shown.
   const shownToday = days.includes(today.day);
@@ -132,10 +135,10 @@ export function TimeGrid({
   }, [days.join(",")]);
 
   const start = (e: ReactPointerEvent<HTMLElement>, piece: Piece<CalendarItem>, mode: Change): void => {
+    // A new press, on any item: whatever the last one held back (its click, after a drag or a hold) is spent.
+    dragged.current = false;
     if (e.button !== 0 || !(mode === "move" ? canDrag(piece.item) : canResize(piece.item))) return;
     e.stopPropagation();
-    // A new press: whatever the last one held back (its click, after a drag) is spent.
-    dragged.current = false;
     const held: Drag = { piece, mode, x0: e.clientX, y0: e.clientY, dayIndex: days.indexOf(piece.day), days: 0, minutes: 0, moved: false };
     if (e.pointerType !== "touch") {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -149,6 +152,10 @@ export function TimeGrid({
     const timer = window.setTimeout(() => {
       resting.current = null;
       if (target.isConnected) target.setPointerCapture(pointer);
+      // Held: the grid holds still under it as it moves.
+      letGo();
+      target.addEventListener("touchmove", stopScroll, { passive: false });
+      holding.current = target;
       dragging.current = held;
       // Lifted where it is, before it moves: the finger sees it is held. Let go there, it opens nothing.
       dragged.current = true;
@@ -178,12 +185,14 @@ export function TimeGrid({
   // A cancel (a touch that scrolls, say) has no place to end at: nothing moves.
   const cancel = (): void => {
     stopResting();
+    letGo();
     dragging.current = null;
     setDrag(null);
   };
   // Ended where it is let go, not only where the last move said.
   const end = (e: ReactPointerEvent<HTMLElement>): void => {
     stopResting();
+    letGo();
     move(e);
     const d = dragging.current;
     dragging.current = null;
@@ -229,6 +238,7 @@ export function TimeGrid({
 
   // An all-day bar dragged along the lane, a day per column crossed.
   const barStart = (e: ReactPointerEvent<HTMLElement>, item: CalendarItem): void => {
+    dragged.current = false;
     if (e.button !== 0 || !canDrag(item)) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setBarDrag({ item, x0: e.clientX, days: 0, moved: false });
