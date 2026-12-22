@@ -594,6 +594,11 @@ Auto never covers, whatever the chat is set to (`autoCovers` in
   `cron.schedule`, `builds.run` (a coding agent that runs on its own);
 - speaking in public on the server: `discord.react`, `discord.role`;
 - `browser.eval` and `browser.handoff`;
+- on a computer that indexes its screen, a step that acts on a control
+  named for sending, posting, deleting or paying, a submit or a Return on
+  a form with payment fields, Command-Return, and Command-Delete outside a
+  text field, judged from the element and not the model's words
+  ([computer.md](computer.md#held-in-auto));
 - typing on a computer after it reported a password field, until a click
   or key there goes through;
 - any turn but the owner's own words in that chat: a schedule's run, a

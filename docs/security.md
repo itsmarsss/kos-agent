@@ -448,6 +448,12 @@ could have triggered.
 | Dec 16 | phone density | M, injection | A model list's names for people (`name`, `display_name`) come from the endpoint, which KOS does not control: a right-to-left override, invisible marks, a line break or a page-long name could make the composer's chip and Settings show another model than the one that runs, or one listed model's id under another. | `displayName` (compat.ts) takes them as untrusted: controls, format marks (bidi among them) and separators go, spaces collapse, cut at 80; a name equal to the model's own id or another listed model's is no name. The chip's tooltip and Settings' are the id, which is what runs. |
 | Dec 16 | runs-timeline re-audit, M1 | M | Runs' Try again on a failed approval (`POST /api/approvals/again`) copied the ask without its fate: a copy of an ask a turn had held would run on a yes with no turn waiting, where the original would have lapsed. | The copy keeps the original's fate, taint and bar, marked as having no turn; refused (409, with why) unless the original was approved and its run failed, for a secret's ask, when its fate with nobody waiting is to lapse, and while a copy already waits. Its card says it was asked again and when it was first asked. Tested. |
 | Dec 16 | runs-timeline audit | M, injection | Fix in a chat put a run's recorded error, which is a tool's output or a page's words, inside the fix turn's own prompt, so the turn read untrusted text as KOS's words and was not tainted by it. | The error is kept in the chat as a quote from KOS's log, shown to the owner and marked (its own head, never the owner's or KOS's words), and the chat is tainted (`log`) before the turn starts, so a turn that fails early leaves the error and the mark too. The caller's name and kind are one plain line and a known word. Tested in the caretaker (both paths) and end to end. |
+| Dec 22 | mac refs | M, injection | In Auto on the Mac the only gate on a screen step was a word match on the model's own `intent`: a model steered by a page, or simply wrong, could say "open the next page" and press Send, Delete or Place order unasked. | Each step is stamped with the role and name of what it acts on in the chat's last look (by ref, or the control under its point; a `target` the model wrote is dropped) and judged from that: named for paying, sending or deleting, a submit or a Return with payment fields on the screen, Command-Return, Command-Delete outside a text field. `intent` is read only where no target is known. Ranked: the stamp and gate; the device's `expect` check; the mid-run re-judgment. Tested (`targetrisk.test.ts`, `tools.test.ts`). |
+| Dec 22 | mac refs | M | A ref is judged at approval and pressed later: the control could have become another by then (a list that reordered, a button that turned from Cancel into Delete), so the approved press would land on something else. | The call carries what was judged (`expect {role, name}`) and the device acts only while the element still is that, else `stale` and nothing is done; a ref is never reused in a session, and only the latest look's refs hold. Tested in DeviceCore and against the fake device. |
+| Dec 22 | mac refs | M | An element index reads the screen as text, so it could have read what a picture blacks out: a password, a field a vault secret was typed into, a hidden app. | Held to the picture's rules by the same data: a hidden app in front gives an empty index and no name; a secure field is listed and its value and subtree never asked for (the seam has no value in `facts`); a field KOS typed a secret into likewise; nothing under a picture's mask rect is listed; the value of a field named for a secret is withheld. `set` and `type` by ref are refused on a secure element, so `keys.secret` stays the only way in. Tested with a tree that records every value asked for. |
+| Dec 22 | mac refs | L, injection | Names and values in the index are the screen's own words, sent to the model at every step. | One line each, control characters folded, clipped, and the whole index inside a fence with a fresh id that says they are the screen's and not instructions; `computer.act` taints the turn as before. On a card a target's name is quoted with its quotes taken out. |
+| Dec 22 | mac refs | L | A menu item picked by path needs no pointer, so the Apple menu (Restart, Shut Down, Log Out, Force Quit) was one call away. | Nothing is picked from the Apple menu by path, its items get no refs, and it is not in `menus`; no menu item is picked by path while a field KOS typed a secret into has focus. A press that the app does not answer in time is taken as done, never repeated by a click. Tested. |
+| Dec 22 | mac refs | L, accepted | The gate reads names. A control that lies about itself (an unlabelled icon, a button named "Continue" that sends), a click by coordinate on something the index does not list, and a Return in a chat app with no default button are judged from `intent` or not at all. | Accepted for now: Ask (the default) still asks for every step, and Auto on the Mac is the owner's choice. Under Gaps. |
 
 ## Connected accounts
 
@@ -1528,6 +1534,19 @@ outside text. Now:
 
 ### Gaps
 
+- Auto on the Mac holds a screen step by what its target is called (see
+  computer.md, Held in Auto). It does not see what a control does: an icon
+  with no name, a custom "Continue" that sends, a coordinate click on a
+  canvas, or Return in an app whose send button is not its default are
+  judged only by the model's `intent`, if at all. The gate's words are
+  code (`targetrisk.ts`), English, and not the owner's to edit yet. An app
+  that keeps its Accessibility tree off (many Electron and Chromium apps
+  until asked) gives a thin index, so KOS falls back to pictures and
+  coordinates there, with the weaker gate.
+- The Mac's element index sends the names and values of the window in
+  front to the model at every look, where a picture sent pixels: text a
+  model reads more surely than it reads a picture, hostile text included.
+  It is fenced and the turn is tainted; it is not filtered.
 - A connected account's server may reach any host on the network (its
   jail shuts only KOS's own ports), localhost and the LAN included: another
   program listening on this computer or a device on the Wi-Fi (a router's
