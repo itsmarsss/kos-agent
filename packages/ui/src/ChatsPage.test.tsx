@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
-import { chatRowWords, ChatsPage } from "./ChatsPage.js";
+import { chatRowWords, ChatsPage, isKosOwn } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 
 /**
@@ -330,5 +330,20 @@ describe("a blob's work for a project", () => {
     const rail = await screen.findByRole("complementary", { name: "Chats in this project" });
     expect(within(rail).getByRole("link", { name: /^Mock interview/ })).toBeTruthy();
     expect(within(rail).queryByRole("link", { name: /^Follow ups/ })).toBeNull();
+  });
+});
+
+describe("KOS's own chats", () => {
+  it("are KOS's chat, a surface's stream and a system project's: the one answer the page bar and Configure both go by", () => {
+    const projects = [
+      { slug: "maintenance", type: "system" },
+      { slug: "bakery", type: "project" },
+    ];
+    expect(isKosOwn({ kind: "orchestrator", projectSlug: null }, projects)).toBe(true);
+    expect(isKosOwn({ kind: "surface", projectSlug: null }, projects)).toBe(true);
+    expect(isKosOwn({ kind: "project", projectSlug: "maintenance" }, projects)).toBe(true);
+    expect(isKosOwn({ kind: "project", projectSlug: "bakery" }, projects)).toBe(false);
+    expect(isKosOwn({ kind: "chat", projectSlug: null }, projects)).toBe(false);
+    expect(isKosOwn({ kind: "agent", projectSlug: "bakery" }, projects)).toBe(false);
   });
 });

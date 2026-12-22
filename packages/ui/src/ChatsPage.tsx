@@ -285,6 +285,15 @@ export function chatLine(chat: Pick<Conversation, "kind" | "brief" | "projectSlu
   return chat.brief ?? null;
 }
 
+/**
+ * Whether a chat is KOS's own (its chat, a surface's stream, a system
+ * project's): its name and brief are KOS's, so the page bar offers no Rename
+ * or Archive and Configure shows both without letting them be changed.
+ */
+export function isKosOwn(chat: Pick<Conversation, "kind" | "projectSlug">, projects: readonly Pick<Project, "slug" | "type">[]): boolean {
+  return chat.kind === "orchestrator" || chat.kind === "surface" || (chat.kind === "project" && projects.find((p) => p.slug === chat.projectSlug)?.type === "system");
+}
+
 export function ChatsPage({
   conversations,
   projects,
@@ -2418,7 +2427,7 @@ export function ChatsPage({
                           ? ({ tone: "live", word: "Browsing" } as const)
                           : undefined;
                 // KOS's own thread, Maintenance and each surface's stream are KOS's: none is archived or renamed, as in the rail.
-                const kosOwn = active.kind === "orchestrator" || active.kind === "surface" || (active.kind === "project" && projects.find((p) => p.slug === active.projectSlug)?.type === "system");
+                const kosOwn = isKosOwn(active, projects);
                 return (
                   <PageBar
                     className="chats-view-head"
@@ -2498,7 +2507,7 @@ export function ChatsPage({
                 );
               })()}
 
-              <ChatConfig key={active.id} open={editing} conversation={active} onSaved={onChanged} onClose={() => setEditing(false)} />
+              <ChatConfig key={active.id} open={editing} conversation={active} kosOwn={isKosOwn(active, projects)} onSaved={onChanged} onClose={() => setEditing(false)} />
 
               {/* Undo a turn: what it changed, checked against now, and what it did beyond KOS. */}
               <UndoSheet

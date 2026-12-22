@@ -3353,6 +3353,9 @@ li:hover .chats-more,
 .chatcfg-hint { margin: 0; }
 .chatcfg-link { align-self: flex-start; font-size: var(--text-sm); }
 .chatcfg-brief { resize: vertical; min-height: 5rem; line-height: 1.45; }
+/* KOS's own name and brief: read, not typed into. */
+.chatcfg .kos-input:read-only { color: var(--muted); background: var(--panel-2); }
+.chatcfg .kos-input:read-only:focus { border-color: var(--line-strong); box-shadow: none; outline: 2px solid var(--accent); outline-offset: 1px; }
 .chatcfg-defaults { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--control-h); }
 .chatcfg-defaults-words { min-width: 0; color: var(--muted); font-size: var(--text-base); overflow-wrap: anywhere; }
 /* The foot: why a save failed over it, and what a save will change beside its buttons. */

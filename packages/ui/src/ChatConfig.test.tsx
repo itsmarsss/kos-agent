@@ -42,11 +42,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function Sheet({ chat = CHAT, onSaved = () => undefined }: { chat?: Conversation; onSaved?: () => void }): ReactElement {
+function Sheet({ chat = CHAT, kosOwn = false, onSaved = () => undefined }: { chat?: Conversation; kosOwn?: boolean; onSaved?: () => void }): ReactElement {
   const [open, setOpen] = useState(true);
   return (
     <>
-      <ChatConfig open={open} conversation={chat} onSaved={onSaved} onClose={() => setOpen(false)} />
+      <ChatConfig open={open} conversation={chat} kosOwn={kosOwn} onSaved={onSaved} onClose={() => setOpen(false)} />
       <p>{open ? "open" : "shut"}</p>
     </>
   );
@@ -190,6 +190,25 @@ describe("a chat's Configure sheet", () => {
     expect((within(sheet()).getByRole("textbox", { name: "Brief" }) as HTMLTextAreaElement).value).toBe("Mine");
     expect(section("Mode").textContent).toContain("Auto");
     expect(sheet().querySelector(".sheet-foot-note")?.textContent).toBe("Brief changed");
+  });
+
+  it("in KOS's own chat shows the name and the brief read-only, with no Reset, and still saves the rest", async () => {
+    render(<Sheet kosOwn chat={{ ...CHAT, id: "orchestrator:owner", title: "KOS", kind: "orchestrator", brief: "You are KOS." }} />);
+    await ready();
+    const name = within(sheet()).getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    const brief = within(sheet()).getByRole("textbox", { name: "Brief" }) as HTMLTextAreaElement;
+    expect([name.readOnly, brief.readOnly]).toEqual([true, true]);
+    expect(section("Name").textContent).toContain("KOS's own");
+    expect(section("Brief").textContent).toContain("KOS's own");
+    expect(within(sheet()).queryByRole("button", { name: "Reset the brief" })).toBeNull();
+    // Its brief is not the owner's setting: not listed as set here, and Reset all leaves it.
+    expect(section("Defaults").textContent).toContain("Set here: Tools");
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Reset all" }));
+    expect(brief.value).toBe("You are KOS.");
+    expect(sheet().querySelector(".sheet-foot-note")?.textContent).toBe("Tools: Everything");
+    fireEvent.click(save());
+    await screen.findByText("shut");
+    expect(posts).toEqual([["/api/conversations/configure", { id: "orchestrator:owner", toolAllow: null }]]);
   });
 
   it("on the API loop shows the one model every chat runs on, by its route's name, with no pick of its own", async () => {

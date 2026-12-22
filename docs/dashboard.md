@@ -124,7 +124,7 @@ In a chat:
   chat is told its own limits so it says "not here" rather than
   improvising.
   It is one draft: nothing is written until Save. The foot says what a
-  save will change ("Mode: Auto · 1 hour; Tools: 4 of 9 groups"), and the
+  save will change ("Mode: Auto · 1 hour; Tools: 4 of 9 groups"; how long Auto lasts is always said, "Auto · until off" too, and counts from the save), and the
   button reads Allow and save when the change lets the chat do more (a
   tool family added, Auto set or lengthened). A save that fails says
   which part it stopped at; what was written before it is kept, what lets
@@ -134,6 +134,9 @@ In a chat:
   shows in whatever was not touched here. The name is also the page bar's
   Rename, and the model and mode the composer's chips, which set theirs
   at once.
+  In KOS's own chat (KOS, a surface's stream, a system project's) the
+  name and the brief are KOS's: shown read-only, "KOS's own" in their
+  heads, with no Reset, as the page bar offers no Rename there.
 - `@` references a project, page, file, schedule, chat, site or blob.
 - `#` names a channel on your Discord server, written as Discord writes
   it (`#leetcode`): the picker offers the channels, the chip opens the

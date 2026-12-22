@@ -23,10 +23,14 @@ import { familiesOf, scopeWords, ToolPicker, useTools } from "./ToolPicker.js";
  * The same sheet for every kind of chat: a chat, a project's, a blob's
  * thread. The name is also the page bar's Rename, and the model and mode
  * the composer's chips, which set theirs at once; here they wait for Save
- * with the rest.
+ * with the rest. In KOS's own chat the name and the brief are KOS's: shown,
+ * read-only, with nothing to reset, as the page bar offers no Rename there.
  */
 
 const FORM_ID = "chat-config-form";
+
+/** What a locked section's head says in place of a value to reset. */
+const KOS_OWN = "KOS's own";
 
 const WRITES: ConfigWrites = { rename: api.renameConversation, configure: api.configureConversation, setModel: api.setChatModel, setMode: api.setChatMode };
 
@@ -57,12 +61,14 @@ function Now({ value, onReset, what }: { value: ReactNode; onReset?: (() => void
 export interface ChatConfigProps {
   open: boolean;
   conversation: Conversation;
+  /** KOS's own chat (the page's `isKosOwn`): its name and brief are KOS's, shown and not changed here. */
+  kosOwn?: boolean;
   /** Something was written: the page reads its chats again. */
   onSaved: () => void;
   onClose: () => void;
 }
 
-export function ChatConfig({ open, conversation, onSaved, onClose }: ChatConfigProps): ReactElement {
+export function ChatConfig({ open, conversation, kosOwn = false, onSaved, onClose }: ChatConfigProps): ReactElement {
   const now = Date.now();
   /** The chat the draft was made over and the draft, once something is changed; nothing changed, the sheet shows the chat as it is. */
   const [edit, setEdit] = useState<{ base: ConfigDraft; draft: ConfigDraft } | null>(null);
@@ -81,7 +87,8 @@ export function ChatConfig({ open, conversation, onSaved, onClose }: ChatConfigP
   const say = { tools: (allow: string[] | null) => scopeWords(allow, families), model: (pick: ConfigDraft["model"]) => modelWords(models, pick) };
   const held = heldWords(draft);
   const allows = widens(base, draft);
-  const off = offDefault(draft);
+  // KOS's own brief is no setting of the owner's: not counted as set here, not reset.
+  const off = offDefault(draft).filter((p) => !(kosOwn && p === "brief"));
 
   // The chat changed elsewhere (a mode set in the composer, a rename on another surface): what was not touched here follows it.
   const fresh = JSON.stringify(shown);
@@ -174,8 +181,8 @@ export function ChatConfig({ open, conversation, onSaved, onClose }: ChatConfigP
             void save();
           }}
         >
-          <PaneSection label="Name" action={mark("title")}>
-            <input className="kos-input" aria-label="Name" value={draft.title} maxLength={200} aria-invalid={held !== undefined} onChange={(e) => change({ title: e.target.value })} />
+          <PaneSection label="Name" action={kosOwn ? <Now what="the name" value={KOS_OWN} /> : mark("title")}>
+            <input className="kos-input" aria-label="Name" value={draft.title} maxLength={200} readOnly={kosOwn} aria-invalid={held !== undefined} onChange={(e) => change({ title: e.target.value })} />
           </PaneSection>
 
           <PaneSection
@@ -224,11 +231,11 @@ export function ChatConfig({ open, conversation, onSaved, onClose }: ChatConfigP
             action={
               <>
                 {mark("brief")}
-                <Now what="the brief" value={wordsIn(draft.brief) ? `${wordsIn(draft.brief)} words` : "None"} onReset={reset("brief")} />
+                <Now what="the brief" value={kosOwn ? KOS_OWN : wordsIn(draft.brief) ? `${wordsIn(draft.brief)} words` : "None"} onReset={reset("brief")} />
               </>
             }
           >
-            <textarea className="kos-input chatcfg-brief" aria-label="Brief" rows={5} value={draft.brief} placeholder="Standing instructions for this chat" onChange={(e) => change({ brief: e.target.value })} />
+            <textarea className="kos-input chatcfg-brief" aria-label="Brief" rows={5} value={draft.brief} readOnly={kosOwn} placeholder="Standing instructions for this chat" onChange={(e) => change({ brief: e.target.value })} />
           </PaneSection>
 
           <PaneSection
@@ -246,7 +253,7 @@ export function ChatConfig({ open, conversation, onSaved, onClose }: ChatConfigP
           <PaneSection label="Defaults">
             <div className="chatcfg-defaults">
               <span className="chatcfg-defaults-words">{off.length ? `Set here: ${off.map((p) => PART_WORDS[p]).join(", ")}` : "All defaults"}</span>
-              <button type="button" className="btn btn--sm" disabled={off.length === 0} onClick={() => change(resetParts(draft))}>
+              <button type="button" className="btn btn--sm" disabled={off.length === 0} onClick={() => change({ ...resetParts(draft), ...(kosOwn ? { brief: draft.brief } : {}) })}>
                 Reset all
               </button>
             </div>
