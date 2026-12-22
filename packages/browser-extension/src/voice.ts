@@ -51,6 +51,15 @@ const STOPS = new Set(["stop", "stop it", "stop that", "stop now", "stop working
 const FILLERS = new Set(["kos", "hey", "ok", "okay", "please", "now"]);
 
 /**
+ * What was heard, as words for KOS and never a command of the chat's: a
+ * transcript that starts with a slash ("/approve", "/mode auto") loses it.
+ * Commands are typed or pressed; a voice in the room cannot give one.
+ */
+export function plain(heard: string): string {
+  return heard.replace(/^[\s/]+/, "").trim();
+}
+
+/**
  * Whether the whole of what was said is Stop, the panel's own command and
  * not words for KOS. "Stop scrolling and open the other one" is steering,
  * and goes to KOS as any words do.
@@ -319,7 +328,7 @@ export class VoiceMachine {
   private deliver(): void {
     this.round += 1;
     this.timers.clear(this.timer);
-    const said = this.words.trim();
+    const said = plain(this.words);
     this.words = "";
     this.state = { kind: "idle" };
     if (said) {

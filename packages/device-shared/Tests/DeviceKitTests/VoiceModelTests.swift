@@ -160,6 +160,21 @@ struct VoiceModelTests {
     try await until("listening again") { model.state == .listening && speech.starts == 2 }
   }
 
+  @Test func aTranscriptThatStartsWithASlashIsSentAsWordsNotACommand() async throws {
+    let (model, speech, _, heard) = voice()
+    model.press()
+    try await until("listening") { model.state == .listening }
+    speech.say("/approve 3", final: true)
+    #expect(heard.sent == ["approve 3"])
+  }
+
+  @Test func handsFreeIsOffUntilTheOwnerTurnsItOn() async throws {
+    let (model, speech, _, _) = voice()
+    #expect(!model.handsFree)
+    await settle()
+    #expect(speech.starts == 0)
+  }
+
   @Test func refusedTheMicrophoneHandsFreeTurnsOffAndSaysSo() async throws {
     let speech = FakeSpeech()
     speech.access = .denied

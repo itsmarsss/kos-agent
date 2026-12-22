@@ -1193,7 +1193,28 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await shown(".heard", false);
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "What does shipping cost" }, { role: "kos", text: "Free." }] })).toMatchObject({ ok: true });
 
+    // An approval waits: nothing said aloud answers it. "Approve" is words for KOS, a slash before it dropped, and only the card's buttons decide.
+    expect(await call("chat.ask", { approval: { id: "v-a1", tool: "shell.run", reason: "runs a program", expiresAt: Date.now() + 60_000 } })).toMatchObject({ ok: true });
+    await shown(".kos-ask");
+    const decided = count("chat.decide");
+    for (const [heard, goes] of [["yes, approve it", "yes, approve it"], ["/approve", "approve"]] as const) {
+      const had = sends().length;
+      await devtools.evaluate(panel, `${mic}.click()`);
+      await shown(".heard");
+      await say(heard);
+      await devtools.evaluate(panel, `${mic}.click()`);
+      await until(() => sends().length > had);
+      expect(sends().at(-1)).toBe(goes);
+      await shown(".heard", false);
+    }
+    expect(count("chat.decide")).toBe(decided);
+    expect(await devtools.evaluate(panel, "!!document.querySelector('.kos-ask')")).toBe(true);
+    expect(await call("chat.settled", { approval: "v-a1", outcome: "expired" })).toMatchObject({ ok: true });
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "approve" }, { role: "kos", text: "Use the card to approve." }] })).toMatchObject({ ok: true });
+
     // While KOS works this Chrome for the chat, speaking pauses the session as the owner's hand would, and their words hand it back.
+    // The page beside the panel in front, as it is when the owner talks about it (a picture taken above put the panel there).
+    await devtools.send("Page.bringToFront", {}, await devtools.attach((u) => u === `${site}/beside`));
     const begun = call("session.begin", { session: "v1", task: "add the mug", requester: "Chrome", conversation: "chrome:owner", minutes: 15 });
     const card = "[...document.querySelectorAll('.ask-card--consent')].at(-1)";
     const cards = (await devtools.evaluate(panel, "document.querySelectorAll('.ask-card--consent').length")) as number;

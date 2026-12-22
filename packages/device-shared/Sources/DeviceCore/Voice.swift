@@ -39,6 +39,12 @@ public enum VoiceCommand {
   /// Words around a command that do not change it.
   private static let fillers: Set<String> = ["kos", "hey", "ok", "okay", "please", "now"]
 
+  /// What was heard, as words for KOS and never a command of the chat's: a transcript that starts with a slash
+  /// ("/approve", "/mode auto") loses it. Commands are typed or pressed; a voice in the room cannot give one.
+  public static func plain(_ heard: String) -> String {
+    String(heard.drop { $0 == "/" || $0.isWhitespace }).trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
   /// Whether the whole of what was said is Stop.
   public static func isStop(_ said: String) -> Bool {
     let words = said.lowercased()

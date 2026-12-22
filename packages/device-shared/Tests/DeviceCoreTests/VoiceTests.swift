@@ -17,6 +17,13 @@ struct VoiceRulesTests {
     }
   }
 
+  @Test func whatIsHeardIsNeverACommandOfTheChats() {
+    #expect(VoiceCommand.plain("/approve") == "approve")
+    #expect(VoiceCommand.plain("  // mode auto ") == "mode auto")
+    #expect(VoiceCommand.plain("open /etc/hosts") == "open /etc/hosts")
+    #expect(VoiceCommand.plain(" / ") == "")
+  }
+
   @Test func speakingPausesASessionAtWorkAndHandsItBack() {
     var hold = VoiceHold()
     let paused = hold.began(working: true)

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { ChromeRecognizer, KosRecognizer, voiceSource, type ChromeSpeech, type Recorded } from "./recognizers.js";
-import { isStop, PATIENCE, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess } from "./voice.js";
+import { isStop, PATIENCE, plain, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess } from "./voice.js";
 
 /** A recognizer played by the test: it says what the test says, when the test says it. */
 class FakeSpeech implements Recognizer {
@@ -252,6 +252,24 @@ describe("the microphone button's machine", () => {
 });
 
 describe("what the owner said", () => {
+  it("is never a command of the chat's: a transcript's leading slash is dropped before it is sent", async () => {
+    expect(plain("/approve")).toBe("approve");
+    expect(plain("  // mode auto ")).toBe("mode auto");
+    expect(plain("open /etc/hosts")).toBe("open /etc/hosts");
+    expect(plain(" / ")).toBe("");
+    const { machine, speech, sent } = voice();
+    machine.press();
+    await settle();
+    speech.say("/approve 3", true);
+    expect(sent).toEqual(["approve 3"]);
+  });
+
+  it("is listened for hands-free only once the owner turns that on", () => {
+    const { machine, speech } = voice();
+    expect(machine.view().handsFree).toBe(false);
+    expect(speech.starts).toBe(0);
+  });
+
   it("is Stop only when the whole of it is", () => {
     for (const said of ["stop", "Stop.", "KOS, stop", "okay stop it please", "cancel that", "Halt!", "abort"]) expect(isStop(said), said).toBe(true);
     for (const said of ["", "stop scrolling and open the other one", "do not stop", "stop the video", "please", "stop stop stop stop stop stop stop"]) expect(isStop(said), said).toBe(false);

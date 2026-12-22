@@ -219,7 +219,8 @@ public final class VoiceModel: ObservableObject {
   private func deliver() {
     round += 1
     timer?.cancel()
-    let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Words for KOS, never a slash command: nothing heard can approve, set a mode or halt.
+    let said = VoiceCommand.plain(words)
     words = ""
     state = .idle
     if !said.isEmpty {
