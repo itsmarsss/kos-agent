@@ -186,6 +186,11 @@ describe("what KOS has spent", () => {
       expect(rateProblem({ "a:b": { inputPerMillion: "1", outputPerMillion: 2 } })).toContain("a:b");
       expect(rateProblem({ "a:b": { inputPerMillion: 1, outputPerMillion: 2, contextWindow: 1.5 } })).toContain("whole number");
       expect(rateProblem([])).toBeDefined();
+      expect(rateProblem(null)).toBeDefined();
+      expect(rateProblem({ "a:b": 3 })).toContain("not a rate");
+      expect(rateProblem({ "a:b": { inputPerMillion: 1, outputPerMillion: 2, cacheReadPerMillion: -1 } })).toContain("cache prices");
+      // Kept from before the bounds and sent back unchanged: not checked.
+      expect(rateProblem({ "a:b": { inputPerMillion: 5000, outputPerMillion: 2 } }, { "a:b": { inputPerMillion: 5000, outputPerMillion: 2 } })).toBeUndefined();
     });
 
     it("prices input and output separately", () => {

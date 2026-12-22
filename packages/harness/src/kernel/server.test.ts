@@ -1065,6 +1065,16 @@ describe("handleApiRequest", () => {
     expect(fine.status).toBe(200);
   });
 
+  it("saves another model's rate beside a rate kept from before the bounds, sent back as it is", async () => {
+    kernel.settings.set(RATES_KEY, { "old:dear": { inputPerMillion: 5000, outputPerMillion: 1 } });
+    const res = await handleApiRequest(kernel, { method: "POST", path: "/api/spend/rates", body: { rates: { "old:dear": { inputPerMillion: 5000, outputPerMillion: 1 }, "custom:local": { inputPerMillion: 0.5, outputPerMillion: 1 } } } });
+    expect(res.status).toBe(200);
+    expect(kernel.settings.get(RATES_KEY)).toMatchObject({ "old:dear": { inputPerMillion: 5000 }, "custom:local": { inputPerMillion: 0.5 } });
+    // Changed, it is held to the bounds.
+    const changed = await handleApiRequest(kernel, { method: "POST", path: "/api/spend/rates", body: { rates: { "old:dear": { inputPerMillion: 4000, outputPerMillion: 1 } } } });
+    expect(changed.status).toBe(400);
+  });
+
   it("prices alike on Usage, a job's sheet, Home and the status tool: call by call, the unpriced counted apart", async () => {
     const job = kernel.crons.create({ name: "thinks", schedule: "0 9 * * *", type: "self_prompt", prompt: "think" });
     kernel.settings.set(RATES_KEY, { "openai:terra": { inputPerMillion: 1, outputPerMillion: 0 } });

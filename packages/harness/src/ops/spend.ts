@@ -442,12 +442,16 @@ export function costOf(
  * entry a price in and out from 0 to RATE_PRICE_MAX per million, the cache
  * prices likewise where given, a window a whole number of tokens up to
  * RATE_WINDOW_MAX. The map replaces what is kept, so one bad entry refuses
- * it whole rather than being dropped and its model's rate lost.
+ * it whole rather than being dropped and its model's rate lost. An entry
+ * sent back as it is kept is not checked: a rate kept from before these
+ * bounds never stops a save for another model.
  */
-export function rateProblem(raw: unknown): string | undefined {
+export function rateProblem(raw: unknown, kept: Rates = {}): string | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return "Rates are a map of model to rate.";
   const price = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= RATE_PRICE_MAX;
+  const same = (a: unknown, b: unknown): boolean => b !== undefined && JSON.stringify(Object.entries(a as object).sort()) === JSON.stringify(Object.entries(b as object).sort());
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === "object" && value !== null && same(value, kept[key])) continue;
     const name = key.length > 60 ? `${key.slice(0, 59)}…` : key;
     if (typeof value !== "object" || value === null) return `The rate for ${name} is not a rate.`;
     const v = value as Record<string, unknown>;

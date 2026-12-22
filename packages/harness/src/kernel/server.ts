@@ -3153,7 +3153,7 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/spend/rates") {
     // Checked whole, as the pane checks each field: a rate out of bounds is
     // refused, never dropped from the map, which replaces what is kept.
-    const wrong = rateProblem(body.rates);
+    const wrong = rateProblem(body.rates, parseRates(kernel.settings.get(RATES_KEY)));
     if (wrong) return { status: 400, body: { error: wrong } };
     const rates = parseRates(body.rates);
     kernel.settings.set(RATES_KEY, rates);

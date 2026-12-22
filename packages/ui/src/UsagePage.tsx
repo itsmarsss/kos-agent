@@ -123,8 +123,14 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
   const saves = useRef(0);
   const box = useRef<HTMLDivElement>(null);
 
-  const write = useCallback((rates: Record<string, ModelRate>, key: string, done?: () => void): void => {
-    const again = (): void => write(rates, key, done);
+  /** What is typed now, for a retry made later. */
+  const typed = useRef(drafts);
+  typed.current = drafts;
+
+  /** Sends the rates `make` builds, from what is kept at the moment it is called: a Retry rebuilds them, never resends a stale map. */
+  const write = useCallback((make: () => Record<string, ModelRate>, key: string, done?: () => void): void => {
+    const rates = make();
+    const again = (): void => write(make, key, done);
     sent.current = rates;
     const mine = ++saves.current;
     setStatus("saving");
@@ -153,7 +159,7 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
     const rates = ratesFrom(latest.current.kept, next.drafts);
     // Half typed changes nothing kept, and what was just sent is not sent again.
     if (sameRates(rates, latest.current.kept) || (sent.current && sameRates(rates, sent.current))) return;
-    write(rates, next.key);
+    write(() => ratesFrom(latest.current.kept, typed.current), next.key);
   }, [write]);
   // Closing the pane saves what was typed in the last moment.
   useEffect(() => flush, [flush]);
@@ -175,19 +181,19 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
   };
 
   const remove = (m: RateModel): void => {
-    const before = latest.current.kept;
+    const rate = latest.current.kept[m.key];
     clearTimeout(timer.current);
     pending.current = null;
-    write(withoutRate(before, m.key), m.key, () => {
+    write(() => withoutRate(latest.current.kept, m.key), m.key, () => {
       setDrafts((d) => ({ ...d, [m.key]: draftOf(undefined) }));
       toast.success(`Rate for ${m.name} removed`, {
         action: {
           label: "Undo",
           run: () => {
+            if (!rate) return;
             // Only this model's rate goes back, onto the rates as they are now.
-            const rate = before[m.key]!;
             setDrafts((d) => ({ ...d, [m.key]: draftOf(rate) }));
-            write({ ...latest.current.kept, [m.key]: rate }, m.key);
+            write(() => ({ ...latest.current.kept, [m.key]: rate }), m.key);
           },
         },
       });
@@ -213,7 +219,9 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
         {models.map((m, i) => {
           const d = drafts[m.key] ?? draftOf(undefined);
           const errors = draftErrors(d);
-          const removable = kept[m.key] !== undefined && draftState(d) === "none";
+          // A rate kept from before the bounds shows as it is, wrong where it is wrong, with Remove beside it.
+          const keptOut = kept[m.key] !== undefined && Object.keys(draftErrors(draftOf(kept[m.key]))).length > 0;
+          const removable = kept[m.key] !== undefined && (draftState(d) === "none" || keptOut);
           const fields = [
             ["input", "In", "decimal", "0.00", `${m.name}: dollars per million tokens in`],
             ["output", "Out", "decimal", "0.00", `${m.name}: dollars per million tokens out`],
@@ -251,7 +259,7 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
               )}
               {removable && (
                 <p className="usage-rate-remove">
-                  <span className="hint">Its prices are empty; its rate is kept until you remove it.</span>
+                  <span className="hint">{keptOut ? "Its kept rate is outside what a rate may be now; change it, or remove it." : "Its prices are empty; its rate is kept until you remove it."}</span>
                   <button type="button" className="btn btn--sm" onClick={() => remove(m)}>
                     Remove rate
                   </button>
