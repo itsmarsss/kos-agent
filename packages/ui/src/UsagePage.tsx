@@ -211,17 +211,14 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
     });
   };
 
-  const said = { idle: "In, then out, in dollars per million tokens; Window is the context window in tokens, where KOS does not know it, and optional. Saved as you type.", saving: "Saving…", saved: "Saved; the page is drawn again." }[status];
+  const said = { idle: "", saving: "Saving…", saved: "Saved" }[status];
   const page = mode === "page";
   return (
-    <DetailPane title="Rates" mark={page ? null : <NavIcon name="usage" />} {...(page ? {} : { sub: "Per million tokens, in dollars" })} backLabel="Usage" onClose={onClose}>
+    <DetailPane title="Rates" mark={page ? null : <NavIcon name="usage" />}  backLabel="Usage" onClose={onClose}>
       <div ref={box} className="usage-rates">
-        <PaneSection>
-          <p className="hint usage-rates-note">Where a provider prices its calls itself, that figure is used. Anything else costs what you set here; with no price, a model shows its tokens and &ldquo;price unknown&rdquo;, never a guess.</p>
-          <p className="hint usage-rates-note" aria-live="polite">
-            {said}
-          </p>
-        </PaneSection>
+        <p className="hint usage-rates-status" aria-live="polite">
+          {said}
+        </p>
         {models.length === 0 && (
           <PaneSection>
             <p className="hint usage-rates-note">No model has run in this window yet.</p>
@@ -234,9 +231,9 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
           const keptOut = kept[m.key] !== undefined && Object.keys(draftErrors(draftOf(kept[m.key]))).length > 0;
           const removable = kept[m.key] !== undefined && (draftState(d) === "none" || keptOut);
           const fields = [
-            ["input", "In", "decimal", "0.00", `${m.name}: dollars per million tokens in`],
-            ["output", "Out", "decimal", "0.00", `${m.name}: dollars per million tokens out`],
-            ["window", "Window", "numeric", "optional", `${m.name}: context window, in tokens`],
+            ["input", "In, $/M", "decimal", "0.00", `${m.name}: dollars per million tokens in`],
+            ["output", "Out, $/M", "decimal", "0.00", `${m.name}: dollars per million tokens out`],
+            ["window", "Window", "numeric", "tokens", `${m.name}: context window, in tokens`],
           ] as const;
           const errorWords = [...new Set(Object.values(errors))];
           return (
@@ -245,7 +242,7 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
                 <strong>{m.name}</strong>
                 {m.provider && <span className="hint">{m.provider}</span>}
               </div>
-              {m.priced && <p className="hint usage-rates-note">Priced by its provider per call; a rate here counts only where it says nothing.</p>}
+              {m.priced && <p className="hint usage-rates-note">Priced by its provider</p>}
               <div className="usage-rate-fields" data-rate={i}>
                 {fields.map(([field, label, inputMode, placeholder, name]) => (
                   <label key={field} className="usage-rate-field">
@@ -265,12 +262,12 @@ function RatesPane({ models, kept, at, onSaved, onClose }: { models: readonly Ra
               </div>
               {errorWords.length > 0 && (
                 <p id={`usage-rate-error-${i}`} className="field-error">
-                  {errorWords.join(" ")}
+                  {errorWords.join(" · ")}
                 </p>
               )}
               {removable && (
                 <p className="usage-rate-remove">
-                  <span className="hint">{keptOut ? "Its kept rate is outside what a rate may be now; change it, or remove it." : "Its prices are empty; its rate is kept until you remove it."}</span>
+                  <span className="hint">{keptOut ? "Out of range" : "Kept until removed"}</span>
                   <button type="button" className="btn btn--sm" onClick={() => remove(m)}>
                     Remove rate
                   </button>

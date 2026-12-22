@@ -8243,14 +8243,11 @@ img.ov-shape { object-fit: fill; }
 /* Usage: a report in the artifact look (design.md, Usage): a sentence, figures, a chart, two tables, in a column of 1060. */
 .usage-page .list-col { max-width: 1060px; }
 .usage-report, .usage-loading { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.usage-head { display: flex; flex-direction: column; gap: 4px; }
-.usage-headline { margin: 0; font-size: var(--text-2xl); line-height: 1.25; font-weight: 600; text-wrap: balance; }
-.usage-sub { margin: 0; color: var(--muted); font-size: var(--text-md); }
 .usage-figures { display: grid; gap: 12px; grid-template-columns: repeat(var(--figures, 4), minmax(0, 1fr)); }
 .usage-figures > .stat { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
 .usage-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); }
-.usage-card > h3 { margin: 0; font-size: var(--text-lg); font-weight: 600; }
-.usage-card-line { margin: 0 0 8px; color: var(--muted); font-size: var(--text-sm); }
+.usage-card > h3 { margin: 0 0 8px; font-size: var(--text-lg); font-weight: 600; }
+.usage-zone { margin: 0; color: var(--muted); font-size: var(--text-sm); }
 /* A chart chartdraw draws in the dashboard (Chart.tsx): an artifact's look at the dashboard's sizes, kept to its own box so the Pages widgets' .kos-chart is left as it is. */
 .chart-draw { position: relative; }
 .chart-draw svg.kos-chart { width: 100%; height: auto; display: block; overflow: visible; }
@@ -8293,7 +8290,6 @@ img.ov-shape { object-fit: fill; }
 .usage-rate-field .kos-input { width: 100%; box-sizing: border-box; }
 .usage-rates-note { margin: 0; }
 .usage-rate-remove, .usage-rate-failed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 0; }
-.usage-idle { margin: 8px 0 0; }
 /* A column's card: the day, its total, each model on it; beside the column, over the plot, never taking the pointer. */
 .chart-card { position: absolute; top: 4px; z-index: 2; min-width: 150px; max-width: 240px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--panel); box-shadow: var(--float); font-size: var(--text-sm); pointer-events: none; }
 .chart-card-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; color: var(--muted); }
@@ -8304,10 +8300,10 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 360px) {
   .usage-range-unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
-.usage-rates-status.is-failed { color: var(--danger); }
+.usage-rates-status { margin: 0; padding: 8px var(--card-pad-x, 16px) 0; }
+.usage-rates-status:empty { display: none; }
 @media (max-width: 640px) {
   .usage-report, .usage-loading { gap: var(--stack-gap, 8px); }
-  .usage-headline { font-size: var(--text-xl); }
   /* A phone runs the report flush, not in boxes: the figures two by two and each section under a hairline. */
   .usage-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; border-top: 1px solid var(--line); }
   .usage-figures > .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }

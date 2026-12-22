@@ -125,7 +125,8 @@ describe.skipIf(!CHROME)("the Usage page, in a real Chrome", () => {
 
   it("at a desk, draws the figures in a row, the chart with its days in words, and saves a rate typed in the pane once", async () => {
     await open(1280, 800);
-    expect(await value<string>(`document.querySelector(".usage-headline").textContent`)).toBe("$9.30 in the last 30 days, 97% of it on atlas-large");
+    // Few words: the figures say it, labels and numbers, Spent with its one short change.
+    expect(await value<string>(`document.querySelector(".usage-figures .stat").textContent`)).toBe("Spent$9.30+8% on the 30 days before");
     const tops = await value<number[]>(`[...document.querySelectorAll(".usage-figures > .stat")].map((s) => Math.round(s.getBoundingClientRect().top))`);
     expect(tops).toHaveLength(4);
     expect(new Set(tops).size).toBe(1);
@@ -134,11 +135,10 @@ describe.skipIf(!CHROME)("the Usage page, in a real Chrome", () => {
     expect(await value<string | null>(`document.querySelector(".usage-chart").getAttribute("aria-hidden")`)).toBe("true");
     expect(await value<number>(`document.querySelectorAll(".usage-card .sr-only table tbody tr").length`)).toBe(30);
     expect(await value<string[]>(`[...document.querySelectorAll(".usage-table")[0].querySelectorAll("thead th")].map((t) => t.textContent)`)).toEqual(["Model", "Calls", "In", "Out", "Cost", "Share"]);
-    expect(await value<string>(`document.querySelector(".usage-warn").textContent`)).toContain("120 calls of local-8b have no price");
+    expect(await value<string>(`document.querySelector(".usage-warn").textContent`)).toBe("120 calls unpriced·Set a rate");
     expect(await value<string>(`document.querySelectorAll(".usage-table")[1].textContent`)).toContain("price unknown");
-    // A job that called no model is said apart, not a row of zeros.
+    // A job that called no model is not a row of zeros.
     expect(await value<string>(`document.querySelectorAll(".usage-table")[1].textContent`)).not.toContain("Memory");
-    expect(await value<string>(`document.querySelector(".usage-idle").textContent`)).toContain("without calling a model");
     // The shares add up to 100.
     expect(await value<number>(`[...document.querySelectorAll(".usage-share-words")].reduce((n, e) => n + (parseInt(e.textContent) || 0), 0)`)).toBe(100);
     // A column says its day under the pointer, where there is one.

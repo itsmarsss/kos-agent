@@ -77,7 +77,7 @@ describe("the rates pane", () => {
     });
     await open();
     expect(screen.getByLabelText("alpha: dollars per million tokens in").getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByText(/outside what a rate may be now/)).toBeTruthy();
+    expect(screen.getByText("Out of range")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove rate" }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({ "openai:beta": { inputPerMillion: 1, outputPerMillion: 2 } });

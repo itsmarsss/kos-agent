@@ -37,13 +37,6 @@ export function money(n: number): string {
   return n < 0.01 && n > 0 ? "<$0.01" : `$${n.toFixed(2)}`;
 }
 
-/** A part of a whole as a whole percentage, never "0%" for something that is there. */
-export function percent(part: number, whole: number): string {
-  if (whole <= 0) return "0%";
-  const p = Math.round((part / whole) * 100);
-  return p === 0 && part > 0 ? "<1%" : `${p}%`;
-}
-
 /** Whole percentages of a whole that add up to 100, by the largest remainders. */
 export function shares(amounts: readonly number[]): number[] {
   const whole = amounts.reduce((a, b) => a + b, 0);
@@ -137,53 +130,26 @@ export function dayWords(day: string): string {
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-/** The page's sentence: what the window cost and where most of it went. */
-export function headline(ranked: readonly RankedModel[], spent: number, measure: Measure, days: number): string {
-  const window = `in the last ${days} days`;
-  if (measure === "tokens") {
-    const all = ranked.reduce((n, r) => n + tokensOf(r.model), 0);
-    return `${tokens(all)} tokens ${window}, none of them priced yet`;
-  }
-  const priced = ranked.filter((r) => r.charted);
-  const top = priced[0];
-  if (!top || spent <= 0) return `${money(spent)} ${window}`;
-  if (priced.length === 1) return `${money(spent)} ${window}, all of it on ${top.name}`;
-  const pct = shares(priced.map((r) => r.model.cost ?? 0))[0]!;
-  return `${money(spent)} ${window}, ${shareWords(pct, top.model.cost ?? 0)} of it on ${top.name}`;
-}
-
-/** Which way the window went against the one before it: only where that one is whole and both have a price. */
-export function changeWords(spent: number, before: SpendRead["before"], days: number): string | undefined {
+/** Which way the window went against the one before, as a figure's short mark ("−6%"): only where that one is whole and both have a price. */
+export function changeShort(spent: number, before: SpendRead["before"]): string | undefined {
   if (!before.complete || before.cost <= 0 || spent <= 0) return undefined;
   const change = Math.round(((spent - before.cost) / before.cost) * 100);
-  if (change === 0) return `The same as the ${days} days before`;
-  return `${change > 0 ? "Up" : "Down"} ${Math.abs(change)}% on the ${days} days before`;
+  return change === 0 ? "±0%" : `${change > 0 ? "+" : "\u2212"}${Math.abs(change)}%`;
 }
 
 /** How many calls have no price, as a row's note says it. */
 export const unpricedNote = (n: number): string => `${n.toLocaleString()} ${n === 1 ? "call" : "calls"} unpriced`;
 
-/**
- * What the calls with no price leave out of the total, said once and
- * exactly; nothing when every call has one. A model is never dropped whole:
- * its priced calls count, its unpriced ones are named here.
- */
+/** The calls with no price, in a few words for one line beside Set a rate; nothing when every call has one. */
 export function unpricedWords(ranked: readonly RankedModel[], measure: Measure): string | undefined {
-  if (measure === "tokens") return "No call here has a price yet, so the page counts tokens.";
-  const left = ranked.filter((r) => r.model.unpricedCalls > 0);
-  if (!left.length) return undefined;
-  const calls = left.reduce((n, r) => n + r.model.unpricedCalls, 0);
-  const few = `${calls.toLocaleString()} ${calls === 1 ? "call" : "calls"}`;
-  const out = `so ${calls === 1 ? "it is" : "they are"} left out of the total.`;
-  if (left.length === 1) return `${few} of ${left[0]!.name} ${calls === 1 ? "has" : "have"} no price, ${out}`;
-  const which = left.length <= 3 ? left.map((r) => `${r.name} ${r.model.unpricedCalls.toLocaleString()}`).join(", ") : `across ${left.length} models`;
-  return `${few} have no price (${which}), ${out}`;
+  if (measure === "tokens") return "No prices set";
+  const calls = ranked.reduce((n, r) => n + r.model.unpricedCalls, 0);
+  return calls > 0 ? unpricedNote(calls) : undefined;
 }
 
-/** The jobs that spent, the dearest first, then the busiest; and those that ran without a model call, apart. */
-export function rankJobs(jobs: readonly JobWindowSpend[]): { spent: JobWindowSpend[]; idle: JobWindowSpend[] } {
-  const sorted = [...jobs].sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1) || b.calls - a.calls || b.runs - a.runs);
-  return { spent: sorted.filter((j) => j.calls > 0), idle: sorted.filter((j) => j.calls === 0) };
+/** The jobs that called a model, the dearest first, then the busiest; one that ran without a call cost nothing and is not listed. */
+export function rankJobs(jobs: readonly JobWindowSpend[]): JobWindowSpend[] {
+  return jobs.filter((j) => j.calls > 0).sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1) || b.calls - a.calls || b.runs - a.runs);
 }
 
 /** A job's cost as its row says it: its money, or no price. */
@@ -236,16 +202,16 @@ export function draftErrors(d: RateDraft): Partial<Record<keyof RateDraft, strin
   const out: Partial<Record<keyof RateDraft, string>> = {};
   for (const field of ["input", "output"] as const) {
     const t = d[field].trim();
-    if (t && (!DECIMAL.test(t) || Number(t) > PRICE_MAX)) out[field] = `A price is zero or more, in dollars, at most $${PRICE_MAX.toLocaleString()} per million.`;
+    if (t && (!DECIMAL.test(t) || Number(t) > PRICE_MAX)) out[field] = `Zero or more, up to $${PRICE_MAX.toLocaleString()} per million`;
   }
   // One price without the other is half a rate: the empty one is the field that is wrong.
-  if (d.input.trim() && !d.output.trim() && !out.input) out.output = "Give the price out too, zero or more.";
-  if (d.output.trim() && !d.input.trim() && !out.output) out.input = "Give the price in too, zero or more.";
+  if (d.input.trim() && !d.output.trim() && !out.input) out.output = "Out needed too";
+  if (d.output.trim() && !d.input.trim() && !out.output) out.input = "In needed too";
   const w = d.window.trim();
-  if (w && (!WHOLE.test(w) || Number(w) < 1 || Number(w) > WINDOW_MAX)) out.window = "A window is a whole number of tokens.";
+  if (w && (!WHOLE.test(w) || Number(w) < 1 || Number(w) > WINDOW_MAX)) out.window = "Whole tokens";
   else if (w && !d.input.trim() && !d.output.trim()) {
-    out.input = "Give its prices too, to keep a window.";
-    out.output = "Give its prices too, to keep a window.";
+    out.input = "Prices needed";
+    out.output = "Prices needed";
   }
   return out;
 }

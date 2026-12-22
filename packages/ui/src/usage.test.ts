@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { ModelSpend, SpendRead } from "./api.js";
-import { chartOf, changeWords, draftErrors, draftState, headline, jobCostWords, measureOf, nameOf, rankJobs, rankModels, rateModels, ratesFrom, sameRates, shares, slotsOf, unpricedWords, withoutRate } from "./usage.js";
+import { changeShort, chartOf, draftErrors, draftState, jobCostWords, measureOf, nameOf, rankJobs, rankModels, rateModels, ratesFrom, sameRates, shares, slotsOf, unpricedWords, withoutRate } from "./usage.js";
 
 const model = (over: Partial<ModelSpend> & { model: string }): ModelSpend => ({ provider: "openai", inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, reportedCostUSD: 0, reportedCalls: 0, calls: 1, unpricedCalls: over.cost === undefined ? (over.calls ?? 1) : 0, ...over });
 
@@ -15,14 +15,14 @@ describe("the models, in the page's order", () => {
     const models = [model({ model: "local-8b", inputTokens: 9_000_000 }), model({ model: "small", cost: 2 }), model({ model: "large", cost: 9 })];
     const ranked = rankModels(models, measureOf(models));
     expect(ranked.map((r) => [r.name, r.charted])).toEqual([["large", true], ["small", true], ["local-8b", false]]);
-    expect(unpricedWords(ranked, "cost")).toBe("1 call of local-8b has no price, so it is left out of the total.");
+    expect(unpricedWords(ranked, "cost")).toBe("1 call unpriced");
   });
 
   it("names exactly the calls left out, a model's priced calls still counted", () => {
     const models = [model({ model: "main", cost: 4, calls: 9, unpricedCalls: 2 }), model({ model: "local", calls: 5 })];
     const ranked = rankModels(models, "cost");
     expect(ranked.map((r) => [r.name, r.charted])).toEqual([["main", true], ["local", false]]);
-    expect(unpricedWords(ranked, "cost")).toBe("7 calls have no price (main 2, local 5), so they are left out of the total.");
+    expect(unpricedWords(ranked, "cost")).toBe("7 calls unpriced");
   });
 
   it("counts tokens when no model has a price, and draws every model", () => {
@@ -30,19 +30,13 @@ describe("the models, in the page's order", () => {
     expect(measureOf(models)).toBe("tokens");
     const ranked = rankModels(models, "tokens");
     expect(ranked.map((r) => [r.name, r.charted])).toEqual([["b", true], ["a", true]]);
-    expect(headline(ranked, 0, "tokens", 30)).toBe("710 tokens in the last 30 days, none of them priced yet");
+    expect(unpricedWords(ranked, "tokens")).toBe("No prices set");
   });
 
   it("names a model two providers share with its provider, so no two series read the same", () => {
     const ranked = rankModels([model({ model: "gpt-x", provider: "openai", cost: 1 }), model({ model: "gpt-x", provider: "azure", cost: 2 })], "cost");
     expect(new Set(ranked.map((r) => r.name)).size).toBe(2);
     expect(ranked.every((r) => r.name.startsWith("gpt-x · "))).toBe(true);
-  });
-
-  it("says the headline for none, one and many priced models", () => {
-    expect(headline(rankModels([model({ model: "solo", cost: 3 })], "cost"), 3, "cost", 30)).toBe("$3.00 in the last 30 days, all of it on solo");
-    const many = rankModels([model({ model: "large", cost: 9 }), model({ model: "small", cost: 3 })], "cost");
-    expect(headline(many, 12, "cost", 30)).toBe("$12.00 in the last 30 days, 75% of it on large");
   });
 
   it("gives each model its slot by the host's order, not its rank, so it keeps its colour in cost and in tokens", () => {
@@ -89,17 +83,16 @@ describe("the chart's days", () => {
 describe("words", () => {
   it("says which way the window went only where the one before is whole and both have a price", () => {
     const before = (cost: number, complete = true): SpendRead["before"] => ({ cost, calls: 1, complete });
-    expect(changeWords(10.8, before(10), 30)).toBe("Up 8% on the 30 days before");
-    expect(changeWords(9, before(10), 7)).toBe("Down 10% on the 7 days before");
-    expect(changeWords(5, before(0), 7)).toBeUndefined();
-    expect(changeWords(50, before(1, false), 7)).toBeUndefined();
+    expect(changeShort(10.8, before(10))).toBe("+8%");
+    expect(changeShort(9, before(10))).toBe("\u221210%");
+    expect(changeShort(10, before(10))).toBe("±0%");
+    expect(changeShort(5, before(0))).toBeUndefined();
+    expect(changeShort(50, before(1, false))).toBeUndefined();
   });
 
-  it("keeps apart the jobs that ran without a model call", () => {
+  it("lists only the jobs that called a model", () => {
     const job = { blob: false, runs: 2, inputTokens: 1, outputTokens: 1, unpricedCalls: 0 };
-    const { spent, idle } = rankJobs([{ ...job, id: 1, name: "a", calls: 0 }, { ...job, id: 2, name: "b", calls: 3, cost: 1 }]);
-    expect(spent.map((j) => j.id)).toEqual([2]);
-    expect(idle.map((j) => j.id)).toEqual([1]);
+    expect(rankJobs([{ ...job, id: 1, name: "a", calls: 0 }, { ...job, id: 2, name: "b", calls: 3, cost: 1 }]).map((j) => j.id)).toEqual([2]);
   });
 
   it("says a job's cost: its money, nothing for a job with no model call, else price unknown", () => {
@@ -134,7 +127,7 @@ describe("rates as typed", () => {
   it("marks only the field that is wrong, and says a price is zero or more", () => {
     expect(Object.keys(draftErrors({ input: "2", output: "", window: "" }))).toEqual(["output"]);
     expect(Object.keys(draftErrors({ input: "-1", output: "1", window: "" }))).toEqual(["input"]);
-    expect(draftErrors({ input: "-1", output: "1", window: "" }).input).toContain("zero or more");
+    expect(draftErrors({ input: "-1", output: "1", window: "" }).input).toContain("Zero or more");
     expect(Object.keys(draftErrors({ input: "1", output: "1", window: "12.5" }))).toEqual(["window"]);
     expect(draftErrors({ input: "0.", output: "0", window: "200000" })).toEqual({});
   });
