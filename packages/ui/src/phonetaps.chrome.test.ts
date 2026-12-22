@@ -11,7 +11,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * page with a scratch host's made-up answers (phonetaps.fixture.json): no
  * page is wider than the window (a finger's box past its edge made the page
  * pan), every control has its 44 px box, and no two controls' boxes overlap
- * (one would take the other's edge), and every box hangs from its own
+ * (one would take the other's edge; a thread's links and chips among
+ * them), and every box hangs from its own
  * control (one hung from the row round it covered the row). Skipped
  * without Chrome.
  */
@@ -144,12 +145,15 @@ const MEASURE = `(() => {
     if (box.r - box.l >= 1 && box.b - box.t >= 1) boxes.push(box);
   }
   const field = (x) => ["INPUT", "TEXTAREA", "SELECT"].includes(x.e.tagName);
-  const small = boxes.filter((x) => !field(x) && (x.r - x.l < TAP - SLACK || x.b - x.t < TAP - SLACK)).map((x) => x.n + " " + Math.round(x.r - x.l) + "x" + Math.round(x.b - x.t));
+  // Part of words (touch.css): a link or a chip in a message, a paragraph, a list or a table is its words' size, with no box round it to overlap.
+  const prose = (x) => x.e.matches('.chip-ref, .md a, :is(p, li, td, th, dd, blockquote) > a:not([class])');
+  const boxed = boxes.filter((x) => prose(x) && getComputedStyle(x.e, "::after").content !== "none").map((x) => x.n);
+  const small = boxes.filter((x) => !field(x) && !prose(x) && (x.r - x.l < TAP - SLACK || x.b - x.t < TAP - SLACK)).map((x) => x.n + " " + Math.round(x.r - x.l) + "x" + Math.round(x.b - x.t));
   const compact = (x) => x.r - x.l <= 120 && x.b - x.t <= 60;
   const over = [];
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
     const A = boxes[i], B = boxes[j];
-    if (A.e.contains(B.e) || B.e.contains(A.e)) continue;
+    if (A.e.contains(B.e) || B.e.contains(A.e) || prose(A) || prose(B)) continue;
     const w = Math.min(A.r, B.r) - Math.max(A.l, B.l), hh = Math.min(A.b, B.b) - Math.max(A.t, B.t);
     if (!(w > SLACK && hh > SLACK)) continue;
     if (!(compact(A) && compact(B))) {
@@ -159,7 +163,7 @@ const MEASURE = `(() => {
     }
     over.push(A.n + " x " + B.n);
   }
-  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose };
+  return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose, boxed };
 })()`;
 
 interface Taps {
@@ -169,6 +173,8 @@ interface Taps {
   over: string[];
   /** Controls whose box hangs from something round them, not from themselves. */
   loose: string[];
+  /** Links and chips in words that took a finger's box over the lines round them. */
+  boxed: string[];
 }
 
 describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chrome", () => {
@@ -272,6 +278,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(m!.small).toEqual([]);
       expect(m!.over).toEqual([]);
       expect(m!.loose).toEqual([]);
+      expect(m!.boxed).toEqual([]);
     }, 60_000);
   }
 });

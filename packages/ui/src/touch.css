@@ -113,13 +113,15 @@
    * (::after); drawn 44 or more, the box is itself. In :where(), weighing
    * nothing, so a control placed absolutely keeps its place, and one that
    * moves its box (under words, at a pane's edge) says so below. Left out:
-   * what draws with its own ::after, and a row's or a card's whole-area
-   * press, whose ::after is the row.
+   * what draws with its own ::after, a row's or a card's whole-area press,
+   * whose ::after is the row, and what is part of words (a link or a chip
+   * in a message, a paragraph, a list, a table): a 44 box round it lay over
+   * the lines and the links next to it.
    */
-  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold) > summary)) {
+  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold) > summary, .chip-ref, .md a, :is(p, li, td, th, dd, blockquote) > a:not([class]))) {
     position: relative;
   }
-  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold) > summary))::after {
+  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold) > summary, .chip-ref, .md a, :is(p, li, td, th, dd, blockquote) > a:not([class])))::after {
     position: absolute;
     top: 50%;
     left: 50%;
