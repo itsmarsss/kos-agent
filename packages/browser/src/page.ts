@@ -462,8 +462,14 @@ export class Page {
   private readonly unread = new Set<string>();
   /** When the document the tab holds came: what an earlier one asked for and left open says nothing of this one. */
   private documentAt = -Infinity;
-  /** Set when the last step ended with a response still coming: the document it was on, and its clock when the page was last seen. */
-  private late: { loader: string; seen: number | undefined } | undefined;
+  /**
+   * Set when a step ended with a response still coming, and kept until the
+   * page is next looked at: the document it was on, the requests that were
+   * open, and its clock when the page was last seen with them all still
+   * open. Once one of them has ended, that moment stands: what changed
+   * after it may be what the response brought.
+   */
+  private late: { loader: string; seen: number | undefined; open: Set<string>; landed: boolean } | undefined;
   /** Requests ended lately: when each started and ended, and its address, for giving the page time to show its answer. */
   private readonly ended: { at: number; pattern: string; end: number }[] = [];
   /** When the page last asked each address, and whether KOS was at work on the page then, for telling a poll from an answer. */
@@ -1481,16 +1487,24 @@ export class Page {
    * for the next. A navigation begun and not yet arrived, or a response the
    * step set off that has begun and not ended (and is not to an address
    * this document leaves unread): the page may still be loading, and says
-   * so. With such a response open, when the page was last seen is kept, so
-   * a ref aimed at after the page has changed again is sent back for a
-   * fresh look (`element`).
+   * so. With such a response open, when the page was last seen is kept
+   * until it is looked at again, so every ref aimed at after the page has
+   * changed is sent back for a fresh look (`element`).
    */
   private async stepEnded(before: string, since: number): Promise<void> {
     const arriving = this.loading && this.life.loader === before && this.loadStarted >= since;
     this.learnUnread();
-    const begun = this.begunOpen(since).length > 0;
-    if ((arriving || begun) && !this.heard.some((n) => n.text === STILL_LOADING)) this.note(STILL_LOADING);
-    this.late = begun ? { loader: this.life.loader, seen: await this.pageClock() } : undefined;
+    const begun = this.begunOpen(since);
+    if ((arriving || begun.length) && !this.heard.some((n) => n.text === STILL_LOADING)) this.note(STILL_LOADING);
+    const held = this.late?.loader === this.life.loader ? this.late : undefined;
+    // One of the responses an earlier step left coming has ended since: what the page was seen as before it stands, whatever this step did.
+    const landed = held !== undefined && (held.landed || [...held.open].some((id) => !this.inflight.has(id)));
+    const open = new Set([...(held?.open ?? []), ...begun].filter((id) => this.inflight.has(id)));
+    if (!held && open.size === 0) {
+      this.late = undefined;
+      return;
+    }
+    this.late = { loader: this.life.loader, seen: landed ? held.seen : await this.pageClock(), open, landed };
   }
 
   /** The requests the action `since` set off whose response has begun and not ended, of addresses this document has not been seen to leave unread. */
@@ -1525,23 +1539,34 @@ export class Page {
   }
 
   /**
-   * A look at a page that was still loading when its last step ended is the
-   * new moment it was seen: refs it lists are from now.
+   * A look at a page whose last step ended with a response still coming.
+   * While one of those is still coming (and is not a stream: open under
+   * STALE_REQUEST_MS), the look is the new moment the page was seen, and its
+   * refs are held to it; with none, the look is of the page as it came to
+   * rest, and nothing is held any more.
    */
   private async lookedAt(): Promise<void> {
-    if (!this.late) return;
-    this.late = this.late.loader === this.life.loader ? { loader: this.late.loader, seen: await this.pageClock() } : undefined;
+    const late = this.late;
+    if (!late) return;
+    const t = this.now();
+    const open = new Set([...late.open].filter((id) => t - (this.inflight.get(id)?.at ?? -Infinity) < STALE_REQUEST_MS));
+    this.late = late.loader === this.life.loader && open.size > 0 ? { loader: late.loader, seen: await this.pageClock(), open, landed: false } : undefined;
   }
 
   /**
-   * Whether the page has changed since it was last seen, when its last step
-   * ended with a response still coming: what a ref named then may be another
-   * thing now. Asked once, by the first ref aimed at afterwards.
+   * Whether the page has changed since it was last seen, when a step ended
+   * with a response still coming and the page has not been looked at since:
+   * what a ref named then may be another thing now. Asked by every ref aimed
+   * at until the next look, not only the first.
    */
   private async changedSinceSeen(): Promise<boolean> {
     const late = this.late;
-    this.late = undefined;
-    if (!late || late.seen === undefined || late.loader !== this.life.loader) return false;
+    if (!late) return false;
+    if (late.loader !== this.life.loader) {
+      this.late = undefined;
+      return false;
+    }
+    if (late.seen === undefined) return false;
     const changed = await this.probe<unknown>(`(globalThis.kosChanged?.at ?? 0) > ${late.seen}`, PROBE_MS).catch((err: unknown) => {
       if (err instanceof Stopped) throw err;
       return false;

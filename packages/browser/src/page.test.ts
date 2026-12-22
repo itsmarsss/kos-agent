@@ -519,6 +519,109 @@ describe("a key pressed several times in one step", () => {
   });
 });
 
+describe("refs after a step that ended with a response still coming", () => {
+  /**
+   * A page of three buttons, looked at so each has a ref. `clock` is the
+   * document's own clock and `changedAt` when it last changed, both set by
+   * the test; `onClick` says what the tab hears as the nth click lands.
+   */
+  const late = (onClick: (page: Page, n: number, at: { clock: number; changedAt: number }) => void) => {
+    const at = { clock: 100, changedAt: 0 };
+    const made: { page?: Page } = {};
+    let clicks = 0;
+    const quiet = `(${inpage.domQuiet.toString()})(`;
+    const { session } = tab({
+      "Page.getFrameTree": () => FRAME,
+      "Page.getNavigationHistory": () => HISTORY,
+      "Page.createIsolatedWorld": () => ({ executionContextId: 9 }),
+      "Runtime.evaluate": (p) => {
+        const expression = String(p["expression"]);
+        if (expression.startsWith(quiet)) return { result: { value: true } };
+        if (expression.includes(inpage.controls.toString())) return { result: { objectId: "found" } };
+        const since = /kosChanged\?\.at \?\? 0\) > ([\d.]+)/.exec(expression);
+        if (since) return { result: { value: at.changedAt > Number(since[1]) } };
+        if (expression.includes("performance.now()")) return { result: { value: at.clock } };
+        return { result: { value: expression === "[scrollX, scrollY]" ? [0, 0] : true } };
+      },
+      "Runtime.getProperties": () => ({
+        result: [
+          { name: "kos", value: { value: JSON.stringify({ items: ["Next", "Archive", "Keep"].map((name) => ({ role: "button", name, states: [] })), total: 3 }) } },
+          ...[0, 1, 2].map((i) => ({ name: String(i), value: { objectId: `n${i}` } })),
+        ],
+      }),
+      "DOM.describeNode": (p) => ({ node: { backendNodeId: 10 + Number(String(p["objectId"]).slice(1)) } }),
+      "DOM.resolveNode": () => ({ object: { objectId: "el" } }),
+      "DOM.getContentQuads": () => ({ quads: [[0, 0, 10, 0, 10, 10, 0, 10]] }),
+      // Nothing lies over any of them.
+      "DOM.getNodeForLocation": () => ({}),
+      "Input.dispatchMouseEvent": (p) => {
+        if (p["type"] === "mouseReleased") onClick(made.page!, ++clicks, at);
+        return {};
+      },
+    });
+    const page = (made.page = new Page(session));
+    return { page, at, clicks: () => clicks };
+  };
+  const begins = (page: Page): void => {
+    page.handle({ method: "Network.requestWillBeSent", params: { requestId: "1", type: "Fetch", request: { url: "https://shop.example/api/step" } } });
+    setTimeout(() => page.handle({ method: "Network.responseReceived", params: { requestId: "1" } }), 10);
+  };
+  const lands = (page: Page, at: { clock: number; changedAt: number }): void => {
+    page.handle({ method: "Network.loadingFinished", params: { requestId: "1" } });
+    at.changedAt = at.clock + 1;
+  };
+  const STALE = /the page was still loading when it was last looked at and has changed since, so @e\d may not be what it was; look again/;
+
+  it("refuses every ref of the old look once the late answer has changed the page, not only the first, until the page is looked at again", async () => {
+    const { page, at, clicks } = late((p, n, clock) => {
+      if (n === 1) begins(p);
+      // The body lands as the second click does.
+      if (n === 2) lands(p, clock);
+    });
+    await page.ready();
+    await page.index();
+    // Click, click @a, click @b in one run: the first ends with its answer begun; the second finds nothing changed yet and goes.
+    expect(await page.step({ click: "@e1" })).toBe("clicked @e1");
+    at.clock = 200;
+    expect(await page.step({ click: "@e2" })).toBe("clicked @e2");
+    at.clock = 300;
+    await expect(page.step({ click: "@e3" })).rejects.toThrow(STALE);
+    await expect(page.step({ click: "@e2" })).rejects.toThrow(STALE);
+    await expect(page.step({ click: "@e3" })).rejects.toThrow(STALE);
+    expect(clicks()).toBe(2);
+    // Looked at again, its refs are of the page as it came to rest.
+    await page.index();
+    expect(await page.step({ click: "@e3" })).toBe("clicked @e3");
+  });
+
+  it("lets a run go on while the answer has not come: what a step itself changed is not the answer's doing", async () => {
+    const { page, at, clicks } = late((p, n, clock) => {
+      if (n === 1) begins(p);
+      // Each click changes the page a little, as clicks do.
+      clock.changedAt = clock.clock + 1;
+      clock.clock += 50;
+    });
+    await page.ready();
+    await page.index();
+    for (const ref of ["@e1", "@e2", "@e3", "@e2"]) expect(await page.step({ click: ref })).toBe(`clicked ${ref}`);
+    expect(clicks()).toBe(4);
+    // Then it comes, between steps: the next ref is sent back for a look.
+    lands(page, at);
+    await expect(page.step({ click: "@e3" })).rejects.toThrow(STALE);
+  });
+
+  it("holds nothing when the answer came whole before the step ended", async () => {
+    const { page } = late((p, n, clock) => {
+      if (n !== 1) return;
+      begins(p);
+      setTimeout(() => lands(p, clock), 30);
+    });
+    await page.ready();
+    await page.index();
+    for (const ref of ["@e1", "@e2", "@e3"]) expect(await page.step({ click: ref })).toBe(`clicked ${ref}`);
+  });
+});
+
 describe("a field that will not take the text", () => {
   it("says so without saying what was typed or what it holds", async () => {
     const quiet = `(${inpage.domQuiet.toString()})(`;
