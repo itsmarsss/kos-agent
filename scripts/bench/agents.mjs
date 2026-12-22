@@ -2,7 +2,7 @@
 // KOS for Chrome, KOS for Mac and an agent driven by hand, on the same twelve tasks.
 //
 //   node scripts/bench/agents.mjs --label main --dir <scratch folder> --port 4441 --claude-home ~ \
-//     [--runners chrome,mac] [--tasks read,form,...] [--runs 3] [--out bench-out]
+//     [--runners chrome,mac] [--tasks read,form,...] [--runs 3] [--out bench-out] [--unread-reports]
 //   node scripts/bench/agents.mjs --serve --site-port 4460 --label claude-in-chrome [--out bench-out]
 //   node scripts/bench/agents.mjs --report bench-out/main.json bench-out/claude-in-chrome.json
 //   node scripts/bench/agents.mjs --trace bench-out/main.json [--tasks scroll] [--runners mac]
@@ -92,7 +92,7 @@ const ENGINE = args.engine ?? "sdk";
 // No schedules, no caretaker and no memory written from one run to the next: each run starts knowing nothing of the last.
 await kos.api("/api/settings/behaviour", { engine: ENGINE, autoFix: false, memoryExtraction: false });
 sql(host.workspace, "update crons set enabled = 0; update daemons set enabled = 0;");
-const site = await startSite();
+const site = await startSite({ unread: args["unread-reports"] === "true" });
 const chrome = await launchChrome();
 let stopping = false;
 const shutDown = async () => {

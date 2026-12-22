@@ -21,10 +21,13 @@ const body = (req) =>
     req.on("end", () => done(text));
   });
 
+/** The pages' state report with its answer left unread, as a site's own fire-and-forget reports are. */
+const unreadReport = (html) => html.replace(".then((r)=>r.text())", "");
+
 /**
- * @param {{ port?: number, onGrade?: (record: object) => void }} [options] a fixed port for an agent driven by hand, and where its verdicts go
+ * @param {{ port?: number, onGrade?: (record: object) => void, unread?: boolean }} [options] a fixed port for an agent driven by hand, where its verdicts go, and whether pages leave their reports unread
  */
-export async function startSite({ port = 0, onGrade } = {}) {
+export async function startSite({ port = 0, onGrade, unread = false } = {}) {
   /** Per task and run: what its pages reported, and when the first of them was asked for. */
   const runs = new Map();
   const runOf = (task, run) => {
@@ -49,7 +52,7 @@ export async function startSite({ port = 0, onGrade } = {}) {
       const html = made.pages[rest.join("/")];
       if (html === undefined) return send(404, "text/plain", "no such page");
       mine.firstHit ??= Date.now();
-      return send(200, "text/html", html);
+      return send(200, "text/html", unread ? unreadReport(html) : html);
     }
     if (kind === "s" && req.method === "POST") {
       const patch = JSON.parse((await body(req)) || "{}");
