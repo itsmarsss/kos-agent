@@ -498,7 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   // MARK: State
 
   private func currentState(for id: String) -> DeviceState {
-    DeviceState(consent: settings.consent(for: id), permissions: SystemPermissions.current(), displays: Displays.info())
+    DeviceState(consent: settings.consent(for: id), permissions: SystemPermissions.current(), displays: Displays.info(), index: IndexVersion.current)
   }
 
   private func reportStateIfChanged() {

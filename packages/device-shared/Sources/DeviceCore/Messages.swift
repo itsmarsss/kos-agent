@@ -53,11 +53,15 @@ public struct DeviceState: Equatable, Sendable {
   public var consent: Consent
   public var permissions: Permissions
   public var displays: [DisplayInfo]
+  /// The version of the element index this device answers a look with, said in its hello; nil for one that sends
+  /// pictures alone (a phone, which shows KOS no screen at all).
+  public var index: Int?
 
-  public init(consent: Consent, permissions: Permissions, displays: [DisplayInfo]) {
+  public init(consent: Consent, permissions: Permissions, displays: [DisplayInfo], index: Int? = nil) {
     self.consent = consent
     self.permissions = permissions
     self.displays = displays
+    self.index = index
   }
 }
 
@@ -181,7 +185,7 @@ public enum Outbound {
   public static func hello(device: String, nonce: String, signature: String, app: AppInfo, build: Build? = nil, here: String? = nil, state: DeviceState) throws -> Data {
     try encode(HelloBody(
       protocolVersion: protocolVersion, device: device, nonce: nonce, signature: signature, app: app, build: build, here: here,
-      consent: state.consent, permissions: state.permissions, displays: state.displays))
+      consent: state.consent, permissions: state.permissions, displays: state.displays, index: state.index))
   }
 
   public static func state(_ state: DeviceState) throws -> Data {
@@ -234,8 +238,10 @@ public enum Outbound {
     let consent: Consent
     let permissions: Permissions
     let displays: [DisplayInfo]
+    /// Left out by a device that indexes no screen: KOS then asks it for pictures alone.
+    let index: Int?
     enum CodingKeys: String, CodingKey {
-      case t, device, nonce, signature, app, build, here, consent, permissions, displays
+      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index
       case protocolVersion = "protocol"
     }
   }

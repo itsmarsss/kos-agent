@@ -70,7 +70,9 @@ KOS paired, the name at the very top chooses which one you talk to.
 The app asks for two, in System Settings, Privacy & Security:
 
 - **Screen Recording**, to show KOS the screen.
-- **Accessibility**, to move the pointer and type, and to notice when you take over.
+- **Accessibility**, to move the pointer and type, to notice when you take over,
+  and to read the window in front in words (its buttons, fields and labels)
+  so KOS can press a control by name instead of guessing a point.
 
 The window shows both, and Grant opens the right switch.
 
@@ -105,9 +107,9 @@ hoc.
 - Click or type and KOS pauses. Resume or Stop from the bar at the top of the
   screen, or from the menu. Settings, What pauses KOS sets how much it takes:
   any move, a real move, or only clicks and keys (the default).
-- Password fields are never typed into. Apps under Hidden from KOS are left out
-  of what KOS sees and cannot be clicked or typed in; password managers are
-  there from the start.
+- Password fields are never typed into and never read. Apps under Hidden from
+  KOS are left out of what KOS sees, in pictures and in words, and cannot be
+  clicked or typed in; password managers are there from the start.
 - A session ends at its time limit, after the idle limit, on Stop, on Quit,
   or the moment the line to the KOS that owns it drops.
 

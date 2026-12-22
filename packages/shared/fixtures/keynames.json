@@ -1,0 +1,317 @@
+{
+  "//": "Key names as KOS for Mac reads them (DeviceCore, KeyCombo) and as KOS reads them to judge a key step (packages/computer, keynames.ts); read by the TypeScript and Swift tests so the two agree. modifiers and keys: each canonical name with names that mean it. combos: a combination and its parts. unknown: what neither side takes.",
+  "modifiers": {
+    "cmd": [
+      "cmd",
+      "command",
+      "meta",
+      "super",
+      "win",
+      "windows",
+      "Cmd",
+      "Command",
+      "Super_L",
+      "super_r",
+      "command_r",
+      "cmdl",
+      "Meta_L",
+      "win_l",
+      "windows_r"
+    ],
+    "shift": [
+      "shift",
+      "Shift",
+      "Shift_L",
+      "shift_r",
+      "shiftl"
+    ],
+    "ctrl": [
+      "ctrl",
+      "control",
+      "Control",
+      "Control_L",
+      "ctrl_r",
+      "controlr"
+    ],
+    "alt": [
+      "alt",
+      "option",
+      "opt",
+      "Alt",
+      "Alt_L",
+      "option_r",
+      "optl"
+    ],
+    "fn": [
+      "fn",
+      "function",
+      "Fn"
+    ]
+  },
+  "keys": {
+    "return": [
+      "return",
+      "enter",
+      "ret",
+      "Return",
+      "Enter",
+      "RETURN"
+    ],
+    "kpenter": [
+      "kpenter",
+      "KP_Enter",
+      "kp_enter"
+    ],
+    "tab": [
+      "tab",
+      "Tab"
+    ],
+    "space": [
+      "space",
+      "spacebar",
+      "Space"
+    ],
+    "escape": [
+      "escape",
+      "esc",
+      "Escape"
+    ],
+    "backspace": [
+      "backspace",
+      "BackSpace",
+      "back_space"
+    ],
+    "delete": [
+      "delete",
+      "del",
+      "forwarddelete",
+      "Delete",
+      "forward_delete"
+    ],
+    "capslock": [
+      "capslock",
+      "Caps_Lock"
+    ],
+    "help": [
+      "help",
+      "insert",
+      "Insert"
+    ],
+    "home": [
+      "home",
+      "Home"
+    ],
+    "end": [
+      "end",
+      "End"
+    ],
+    "pageup": [
+      "pageup",
+      "prior",
+      "Page_Up",
+      "Prior"
+    ],
+    "pagedown": [
+      "pagedown",
+      "next",
+      "Page_Down",
+      "Next"
+    ],
+    "left": [
+      "left",
+      "arrowleft",
+      "Left",
+      "ArrowLeft"
+    ],
+    "right": [
+      "right",
+      "arrowright",
+      "Right"
+    ],
+    "down": [
+      "down",
+      "arrowdown",
+      "Down"
+    ],
+    "up": [
+      "up",
+      "arrowup",
+      "Up",
+      "ArrowUp"
+    ],
+    "-": [
+      "minus",
+      "-"
+    ],
+    "=": [
+      "equal",
+      "equals",
+      "="
+    ],
+    "[": [
+      "bracketleft",
+      "["
+    ],
+    "]": [
+      "bracketright",
+      "]"
+    ],
+    ";": [
+      "semicolon",
+      ";"
+    ],
+    "'": [
+      "apostrophe",
+      "quote",
+      "'"
+    ],
+    "`": [
+      "grave",
+      "`"
+    ],
+    "\\": [
+      "backslash",
+      "\\"
+    ],
+    ",": [
+      "comma",
+      ","
+    ],
+    ".": [
+      "period",
+      "."
+    ],
+    "/": [
+      "slash",
+      "/"
+    ],
+    "volumeup": [
+      "volumeup",
+      "volume_up"
+    ],
+    "volumedown": [
+      "volumedown"
+    ],
+    "mute": [
+      "mute"
+    ],
+    "plus": [
+      "plus",
+      "+"
+    ],
+    "a": [
+      "a",
+      "A"
+    ],
+    "s": [
+      "s"
+    ],
+    "t": [
+      "t",
+      "T"
+    ],
+    "1": [
+      "1"
+    ],
+    "0": [
+      "0"
+    ],
+    "f1": [
+      "f1",
+      "F1"
+    ],
+    "f12": [
+      "f12",
+      "F12"
+    ],
+    "f20": [
+      "f20"
+    ]
+  },
+  "combos": [
+    {
+      "text": "cmd+ret",
+      "is": [
+        "cmd",
+        "return"
+      ]
+    },
+    {
+      "text": "Super_L+Return",
+      "is": [
+        "cmd",
+        "return"
+      ]
+    },
+    {
+      "text": "win+backspace",
+      "is": [
+        "cmd",
+        "backspace"
+      ]
+    },
+    {
+      "text": "command_r+shift+KP_Enter",
+      "is": [
+        "cmd",
+        "shift",
+        "kpenter"
+      ]
+    },
+    {
+      "text": " cmd + shift + t ",
+      "is": [
+        "cmd",
+        "shift",
+        "t"
+      ]
+    },
+    {
+      "text": "ctrl++",
+      "is": [
+        "ctrl",
+        "plus"
+      ]
+    },
+    {
+      "text": "+",
+      "is": [
+        "plus"
+      ]
+    },
+    {
+      "text": "shift",
+      "is": [
+        "shift"
+      ]
+    },
+    {
+      "text": "cmd+Delete",
+      "is": [
+        "cmd",
+        "delete"
+      ]
+    },
+    {
+      "text": "ret",
+      "is": [
+        "return"
+      ]
+    }
+  ],
+  "unknown": [
+    "cmd return",
+    "returnn",
+    "cmd+",
+    "",
+    "f21",
+    "f0",
+    "enterkey",
+    "hyper+a",
+    "return+cmd",
+    "retl",
+    "spacel",
+    "cmd+ab",
+    " "
+  ]
+}

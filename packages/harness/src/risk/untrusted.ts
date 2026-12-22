@@ -107,7 +107,8 @@ export function readFrom(tool: string, input: Record<string, unknown>, result: s
     const host = context.site ?? (url ? hostOf(url) : undefined);
     return { kind: "page", ...(host ? { where: host } : {}) };
   }
-  if (tool === "chrome.page" || tool === "computer.act") return { kind: "page", where: tool === "chrome.page" ? "your Chrome" : "your screen" };
+  // A session's first look is the screen's words as much as any later one.
+  if (tool === "chrome.page" || tool === "computer.act" || tool === "computer.start") return { kind: "page", where: tool === "chrome.page" ? "your Chrome" : "your screen" };
   const mcp = /^mcp\.([^.]+)\./.exec(tool);
   if (mcp) return { kind: "server", where: mcp[1]! };
   if (tool === "files.read") {

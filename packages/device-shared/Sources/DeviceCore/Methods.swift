@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The calls KOS may make (docs/computer.md, Calls).
@@ -16,6 +17,10 @@ public enum CallMethod: String, CaseIterable, Sendable {
   case keysFocus = "keys.focus"
   /// A saved secret typed into that field, once the owner approved it (docs/secrets.md).
   case keysSecret = "keys.secret"
+  /// Something done to the element a ref names, from the last look's index (docs/computer.md, The element index).
+  case elementAct = "element.act"
+  /// What the index would list at a point: asked before a click there is judged.
+  case elementAt = "element.at"
   /// The clipboard read once, outside any session: a preview for the owner's card, then the text they said yes to.
   case clipboardRead = "clipboard.read"
   /// This Mac's vault key's point, made the first time: only for the KOS on this Mac (docs/secrets.md, Device slots).
@@ -67,6 +72,20 @@ public struct CaptureParams: Decodable, Sendable {
   public let region: Rect?
   /// After an action: wait, up to this many milliseconds, for the screen to stop changing before the picture.
   public let settle: Int?
+  /// The version of the element index KOS reads: the look answers with one. A KOS that names none gets the picture alone.
+  public let index: Int?
+  /// With an index: whether the picture comes too. Left out, it does.
+  public let picture: PictureWish?
+}
+
+/// When a look that asks for the index wants its picture as well.
+public enum PictureWish: String, Decodable, Sendable {
+  /// Every time.
+  case always
+  /// Only where the index is thin: the picture then carries what the words cannot.
+  case thin
+  /// Not at all: the words alone, with no picture taken.
+  case never
 }
 
 public struct MoveParams: Decodable, Sendable {
@@ -75,10 +94,14 @@ public struct MoveParams: Decodable, Sendable {
   public let y: Double
 }
 
+/// A click at a point, or at the element a ref names. `expect` is what KOS judged it to be: for a ref the element,
+/// for a point what the index would list there (role `none` for nothing).
 public struct ClickParams: Decodable, Sendable {
   public let session: String
-  public let x: Double
-  public let y: Double
+  public let x: Double?
+  public let y: Double?
+  public let ref: String?
+  public let expect: ExpectedElement?
   public let button: MouseButton?
   public let count: Int?
   public let modifiers: [String]?
@@ -88,12 +111,22 @@ public struct DragParams: Decodable, Sendable {
   public let session: String
   public let from: Point
   public let to: Point
+  /// What KOS judged to be at each end, as a click's `expect` says it: the drag is made only while both still are.
+  public let expect: Ends?
+
+  public struct Ends: Decodable, Equatable, Sendable {
+    public let from: ExpectedElement?
+    public let to: ExpectedElement?
+  }
 }
 
+/// A scroll at a point, or over the element a ref names.
 public struct ScrollParams: Decodable, Sendable {
   public let session: String
-  public let x: Double
-  public let y: Double
+  public let x: Double?
+  public let y: Double?
+  public let ref: String?
+  public let expect: ExpectedElement?
   public let dx: Double
   public let dy: Double
 }
@@ -101,12 +134,16 @@ public struct ScrollParams: Decodable, Sendable {
 public struct TypeParams: Decodable, Sendable {
   public let session: String
   public let text: String
+  /// What KOS judged the keys to act on; typed only while that still holds.
+  public let expect: ExpectedKeys?
 }
 
 public struct PressParams: Decodable, Sendable {
   public let session: String
   public let keys: String
   public let `repeat`: Int?
+  /// What KOS judged the keys to act on; pressed only while that still holds.
+  public let expect: ExpectedKeys?
 }
 
 // MARK: Results
@@ -175,7 +212,8 @@ public struct FrontApp: Codable, Equatable, Sendable {
 }
 
 public struct CaptureResult: Encodable, Sendable {
-  public let image: String
+  /// The picture; none when the look asked for the index without it.
+  public let image: String?
   public let mediaType: String
   public let width: Int
   public let height: Int
@@ -185,8 +223,15 @@ public struct CaptureResult: Encodable, Sendable {
   public let settled: Bool?
   /// Set when a whole web page is blacked out: a field KOS typed a secret into was hidden by it.
   public let pageMasked: Bool?
+  /// A fingerprint of the picture taken, sent with an index: two looks with one digest show the same screen.
+  public let digest: String?
+  /// The screen in words, when the look asked for it.
+  public let index: ScreenIndex?
 
-  public init(image: String, mediaType: String, width: Int, height: Int, cursor: Point, app: FrontApp?, settled: Bool? = nil, pageMasked: Bool? = nil) {
+  public init(
+    image: String?, mediaType: String, width: Int, height: Int, cursor: Point, app: FrontApp?, settled: Bool? = nil, pageMasked: Bool? = nil,
+    digest: String? = nil, index: ScreenIndex? = nil
+  ) {
     self.image = image
     self.mediaType = mediaType
     self.width = width
@@ -195,6 +240,21 @@ public struct CaptureResult: Encodable, Sendable {
     self.app = app
     self.settled = settled
     self.pageMasked = pageMasked
+    self.digest = digest
+    self.index = index
+  }
+  /// This look with the screen in words: a fingerprint of the picture and the words together, and the picture itself
+  /// only where it was asked for every time, or the index is thin and the picture carries what the words cannot.
+  public func indexed(_ index: ScreenIndex, picture: PictureWish) -> CaptureResult {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    var seen = Data((image ?? "").utf8)
+    seen.append((try? encoder.encode(index)) ?? Data())
+    let digest = SHA256.hash(data: seen).prefix(16).map { String(format: "%02x", $0) }.joined()
+    let kept = picture == .always || (picture == .thin && index.thin == true)
+    return CaptureResult(
+      image: kept ? image : nil, mediaType: mediaType, width: width, height: height, cursor: cursor, app: app, settled: settled,
+      pageMasked: pageMasked, digest: image == nil ? nil : digest, index: index)
   }
 }
 
