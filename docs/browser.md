@@ -94,7 +94,8 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   the step began on and is not loading another, with what holds the run
   (its site, its grant, the pages KOS keeps off) asked again before each;
   a key that activates what has the keyboard (Enter, Return, Space, alone
-  or with others held) is refused more than once a step.
+  or with others held), or a shortcut (a letter or digit with Alt, Control
+  or Meta), is refused more than once a step.
   `scroll` takes `"top"` and `"bottom"` beside up, down and a target: to
   the bottom it goes on while the page grows under it (1.2 s is given each
   time; forty rounds or twenty seconds at most), so a list that loads more
@@ -125,13 +126,16 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   while a request the step started is still coming with no response
   begun. A step says the page may still be loading when it ends with a
   request it started still open, with a response begun and not ended
-  (unless the page has been seen to leave that address's answers unread:
-  one begun and open a second after it was last heard from), or with a
-  navigation begun and not yet arrived. After a step that ended with a
-  response begun and not ended, the first ref aimed at is checked against
-  the page: if its document has changed since it was last looked at, the
-  step is refused and a fresh look asked for, since what the ref named may
-  be another thing now. Typing and keys
+  (unless this document has been seen to leave that address's answers
+  unread: a later answer from it came whole while an earlier one was still
+  open, or three are open at once; a body that is only slow ends, and is
+  not that), or with a navigation begun and not yet arrived. After a step
+  that ended with a response begun and not ended, every ref aimed at until
+  the page is next looked at is checked against it: once one of those
+  responses has ended and the document has changed since it was last seen,
+  the step is refused and a fresh look asked for, since what the ref named
+  may be another thing now. While they are all still coming, what a run's
+  own steps change is not held against its next ref. Typing and keys
   give at least 400 ms, for a field that searches a moment after the
   typing stops, paid once for fields typed into in turn (a type, fill or
   press next leaves it to that step; a pick or a tick does not); once a request ends or a socket message comes, 60 ms more
