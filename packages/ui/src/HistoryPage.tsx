@@ -33,7 +33,7 @@ import { api, type Conversation, type CronJob, type Project, type TimelineStep }
 import { useBackCloses } from "./backcloses.js";
 import { tookWords } from "./blobstate.js";
 import { ProjectMark } from "./ProjectMark.js";
-import { replaceHash } from "./navhistory.js";
+import { closeTo, onFreeLayer, replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { runsPages } from "./RunsTabs.js";
 import { useSteps, useTimeline, type Steps, type StepsSource } from "./runsdata.js";
@@ -207,7 +207,10 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
   // The address says which run is open, so it can be sent or come back to; a day's row outside a run, or none, takes it off.
   useEffect(() => {
     const href = shown !== null && !shown.startsWith("loose:") ? hrefFor({ name: "history", run: Number(shown) }) : hrefFor({ name: "history" });
-    if (window.location.hash !== href) replaceHash(href);
+    if (window.location.hash === href) return;
+    // Shut beside the list on the run's kept entry (the window widened while it was over it): back onto the list's own.
+    if (shown === null && onFreeLayer()) closeTo(href);
+    else replaceHash(href);
   }, [shown, layered]);
 
   const toggleFold = useCallback((id: string): void => {

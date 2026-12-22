@@ -350,4 +350,29 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
       }, 60_000);
     });
   }
+
+  it("shut beside the list after the window widened, a run's or a blob's kept entry steps back onto the list's own", async () => {
+    for (const [hash, rows, nth] of [
+      ["#/history", 30, 2],
+      ["#/blobs", 3, 0],
+    ] as const) {
+      await open(390, hash, `document.querySelectorAll(${JSON.stringify(ROWS)}).length === ${rows}`);
+      await tap(ROWS, nth);
+      await until(SETTLED_PAGE, "the page");
+      await until(`history.state?.kosLayer === history.state?.kosPos`, "its entry");
+      const shown = await value<string>("location.hash");
+      const at = await value<number>("history.state.kosPos");
+      await raw("Emulation.setDeviceMetricsOverride", { width: 1280, height: 780, deviceScaleFactor: 1, mobile: false });
+      await until(`!!document.querySelector(".list-pane--beside")`, "the pane beside");
+      expect(await value("location.hash")).toBe(shown);
+      await value(`document.querySelector(".list-pane--beside .pane-head-close").click()`);
+      await until(`!document.querySelector(".list-pane") && location.hash === ${JSON.stringify(hash)}`, "the list alone");
+      await pause(300);
+      // On the list's own entry, not a second one of it over the list's: the next Back leaves the list.
+      expect(await value("history.state?.kosLayer ?? null")).toBe(null);
+      expect(await value("history.state.kosPos")).toBe(at - 1);
+      await value("history.forward()");
+      await until(`location.hash === ${JSON.stringify(shown)} && !!document.querySelector(".list-pane--beside")`, "the pane on Forward");
+    }
+  }, 60_000);
 });

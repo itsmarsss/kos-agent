@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrivedByStep, closeTo, goBack, keepPlace, keptPlace, offOwnLayer, onArrive, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
+import { arrivedByStep, closeTo, goBack, keepPlace, keptPlace, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
@@ -269,6 +269,17 @@ describe("waiting off an overlay's entry", () => {
     expect(position()).toBe(kept);
     await new Promise((r) => setTimeout(r, 450));
     expect(confirmed).toHaveBeenCalledOnce();
+  });
+
+  it("tells an overlay's entry no overlay holds from a held one and from a page's", async () => {
+    expect(onFreeLayer()).toBe(false);
+    const layer = pushLayer();
+    await settle();
+    expect(onFreeLayer()).toBe(false);
+    releaseLayer(layer);
+    expect(onFreeLayer()).toBe(true);
+    await back();
+    expect(onFreeLayer()).toBe(false);
   });
 
   it("gives up without acting if the owner went somewhere else while it waited", async () => {

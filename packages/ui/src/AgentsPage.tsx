@@ -42,7 +42,7 @@ import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_R
 import { Drawer } from "./Drawer.js";
 import { useHashParam, withParams } from "./hashparams.js";
 import { ConfirmButton } from "./kit.js";
-import { closeTo, replaceHash } from "./navhistory.js";
+import { closeTo, onFreeLayer, replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
 import { groupsOf } from "./ToolPicker.js";
@@ -255,7 +255,10 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   useEffect(() => {
     if (!index) return;
     const href = shown !== null ? withParams(hrefFor({ name: "blobs" }), { open: shown }) : hrefFor({ name: "blobs" });
-    if (window.location.hash !== href) replaceHash(href);
+    if (window.location.hash === href) return;
+    // Shut beside the list on the blob's kept entry (the window widened while it was over it): back onto the list's own.
+    if (shown === null && onFreeLayer()) closeTo(href);
+    else replaceHash(href);
   }, [index, shown, layered]);
 
   // The counts follow the search, so a chip never offers more than it shows.

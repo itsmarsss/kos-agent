@@ -380,6 +380,18 @@ export function adoptLayer(): number | null {
   return here;
 }
 
+/**
+ * Whether the entry shown is an overlay's that no overlay holds: one kept
+ * for its address (a run's page, `?run=`) and now shown in the page itself,
+ * as the window widened. Shutting what it shows steps back off it
+ * (`closeTo`) rather than leaving a second entry of the page under it.
+ */
+export function onFreeLayer(): boolean {
+  const w = win ?? window;
+  const here = stampOf(w.history.state).kosLayer;
+  return here !== undefined && here === pos && !held.has(here);
+}
+
 /** Whether the entry the overlay at `at` was opened on has been left, back past it. */
 export function layerLeft(layer: number): boolean {
   return pos < layer;
