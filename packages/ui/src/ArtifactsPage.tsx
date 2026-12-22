@@ -16,7 +16,7 @@ import { ConfirmButton } from "./kit.js";
 import { NewArtifactDialog, type NewArtifactProps } from "./NewArtifact.js";
 import { DeckPresenter } from "./DeckPresenter.js";
 import { openAudience, presentSession } from "./presentlink.js";
-import { offLayer, previousHash } from "./navhistory.js";
+import { offOwnLayer, previousHash } from "./navhistory.js";
 import { chatShown, hrefFor } from "./routes.js";
 import { ArtifactPage, type ArtifactHandle, type DeckView, type EditState } from "./widgets/ArtifactPage.js";
 import { ArtifactAsk, type AskHandle, type Picked } from "./ArtifactAsk.js";
@@ -599,7 +599,7 @@ export function ArtifactViewer({
   const leave = (): void => {
     if (!notesOpen) return onBack();
     setNotesOpen(false);
-    offLayer(onBack);
+    offOwnLayer(onBack);
   };
   const restore = (version: number): Promise<void> =>
     settle()

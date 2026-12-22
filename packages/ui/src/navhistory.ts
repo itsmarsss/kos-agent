@@ -228,46 +228,41 @@ export function onArrive(fn: (a: Arrival) => void): () => void {
   return () => listeners.delete(fn);
 }
 
-/** How long, in ms, a wait for the step off an overlay's entry lasts before it is given up and the work done anyway. */
+/** How long, in ms, a wait for the step off an overlay's entry lasts before it is given up on. */
 const STEP_OFF_MS = 400;
-
-/** Runs `then` once, as soon as `left()` says so after an arrival, or after STEP_OFF_MS should the step never come. */
-function whenLeft(left: () => boolean, then: () => void): void {
-  let done = false;
-  const run = (): void => {
-    if (done) return;
-    done = true;
-    stop();
-    clearTimeout(late);
-    then();
-  };
-  const stop = onArrive(() => {
-    if (left()) run();
-  });
-  const late = setTimeout(run, STEP_OFF_MS);
-}
-
-/**
- * Runs `then` once the tab is off every overlay's entry: at once when it is
- * on a page's, else as the Back that shutting the overlay makes arrives. A
- * page's own back pressed with a sheet open shuts the sheet and leaves the
- * page in one press, rather than stepping off the sheet's entry first.
- */
-export function offLayer(then: () => void): void {
-  if (!layers.has(pos)) then();
-  else whenLeft(() => !layers.has(pos), then);
-}
 
 /**
  * Runs `then` once the tab is below the overlay entry it is on now: at
  * once when it is on a page's, else as the Back that shutting that one
  * overlay makes arrives. A question over a drawer acts once its own entry
- * is gone, the drawer's still there under it.
+ * is gone, the drawer's still there under it; a page's own back pressed
+ * with a sheet open shuts the sheet and leaves the page in one press.
+ *
+ * Should the step never come (the overlay's entry was already gone), it
+ * runs anyway after STEP_OFF_MS, once, but only while the tab is still at
+ * that address and no further on: an owner who has moved on since is not
+ * taken back.
  */
 export function offOwnLayer(then: () => void): void {
   const at = pos;
-  if (!layers.has(at)) then();
-  else whenLeft(() => pos < at, then);
+  if (!layers.has(at)) {
+    then();
+    return;
+  }
+  const w = win ?? window;
+  const address = w.location.hash;
+  let done = false;
+  const finish = (run: boolean): void => {
+    if (done) return;
+    done = true;
+    stop();
+    clearTimeout(late);
+    if (run) then();
+  };
+  const stop = onArrive(() => {
+    if (pos < at) finish(true);
+  });
+  const late = setTimeout(() => finish(pos <= at && w.location.hash === address), STEP_OFF_MS);
 }
 
 /** This entry's place in the tab's history. */

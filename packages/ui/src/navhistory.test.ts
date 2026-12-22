@@ -250,6 +250,16 @@ describe("waiting off an overlay's entry", () => {
     await settle();
   });
 
+  it("gives up without acting if the owner went somewhere else while it waited", async () => {
+    pushLayer();
+    await settle();
+    const acted = vi.fn();
+    offOwnLayer(acted);
+    await link("#/inbox");
+    await new Promise((r) => setTimeout(r, 450));
+    expect(acted).not.toHaveBeenCalled();
+  });
+
   it("acts anyway, once, if the step off never comes", async () => {
     pushLayer();
     await settle();

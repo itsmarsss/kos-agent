@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type ArtifactNote } from "./api.js";
 import { ArtifactNotes } from "./ArtifactNotes.js";
-import { offLayer, position, startHistory } from "./navhistory.js";
+import { offOwnLayer, position, startHistory } from "./navhistory.js";
 import { socket } from "./socket.js";
 
 afterEach(() => {
@@ -121,7 +121,7 @@ describe("the comments as a phone's sheet", () => {
     await settle();
     again.unmount();
     let left = "";
-    offLayer(() => {
+    offOwnLayer(() => {
       left = location.hash;
       history.back();
     });
