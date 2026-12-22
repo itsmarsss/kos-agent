@@ -21,7 +21,7 @@ const BOUND_MS = 15_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 const ENTRY = `
-import { createElement as h, Fragment } from "react";
+import { createElement as h, Fragment, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { domMax, LazyMotion } from "motion/react";
 import { ToastHost } from "@kos/kit";
@@ -50,7 +50,12 @@ window.fetch = async (path, init) => {
   if (url.startsWith("/api/spend")) return (window.reads++, json(spend()));
   return json({});
 };
-createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(Fragment, null, h(UsagePage), h(ToastHost))));
+// The pane open as the address says, as the app holds it.
+function Routed() {
+  const [open, setOpen] = useState(false);
+  return h(UsagePage, { ratesOpen: open, onRates: setOpen });
+}
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax }, h(Fragment, null, h(Routed), h(ToastHost))));
 `;
 
 describe.skipIf(!CHROME)("the Usage page, in a real Chrome", () => {

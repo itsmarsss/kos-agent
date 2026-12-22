@@ -16,11 +16,22 @@ type Load = { state: "loading" } | { state: "ready"; read: SpendRead } | { state
  * window is the bar's choice of days; the rates open in the pane beside it,
  * saved as they are typed, the page drawn again from what the host keeps.
  */
-export function UsagePage({ openRates = false }: { openRates?: boolean }): ReactElement {
+export function UsagePage({ ratesOpen, onRates }: { ratesOpen: boolean; onRates: (open: boolean) => void }): ReactElement {
   const [days, setDays] = useState<Range>(30);
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  /** The rates pane, and the model whose fields it opened at; open from the start at #/usage/rates. */
-  const [rates, setRates] = useState<{ at?: string } | null>(openRates ? {} : null);
+  /**
+   * The rates pane is the address's (#/usage/rates), so Back, a link from
+   * Home and a reload all agree with it; this keeps only the model whose
+   * fields it opened at.
+   */
+  const [at, setAt] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!ratesOpen) setAt(undefined);
+  }, [ratesOpen]);
+  const openRates = (key?: string): void => {
+    setAt(key);
+    if (!ratesOpen) onRates(true);
+  };
   const mode = usePaneMode();
   /** The latest read asked for: an answer to an older one, arriving late, is not shown. */
   const asked = useRef(0);
@@ -66,17 +77,17 @@ export function UsagePage({ openRates = false }: { openRates?: boolean }): React
             onChoose={setDays}
             label="Window"
           />
-          <button type="button" className="btn btn--sm page-bar-wide" aria-pressed={rates !== null} disabled={!shown} onClick={() => setRates((open) => (open ? null : {}))}>
+          <button type="button" className="btn btn--sm page-bar-wide" aria-pressed={ratesOpen} disabled={!shown} onClick={() => onRates(!ratesOpen)}>
             Rates
           </button>
         </>
       }
-      menu={[{ label: "Rates", act: () => setRates({}), narrow: true, disabled: !shown }]}
+      menu={[{ label: "Rates", act: () => openRates(), narrow: true, disabled: !shown }]}
     />
   );
 
   return (
-    <ListLayout className="usage-page" bar={bar} mode={mode} pane={rates && shown && <RatesPane models={models} kept={shown.rates} at={rates.at} onSaved={reread} onClose={() => setRates(null)} />}>
+    <ListLayout className="usage-page" bar={bar} mode={mode} pane={ratesOpen && shown && <RatesPane models={models} kept={shown.rates} at={at} onSaved={reread} onClose={() => onRates(false)} />}>
       {load.state === "loading" && (
         <div className="usage-loading" aria-busy="true" aria-label="Usage">
           <Skeleton width="60%" height={28} />
@@ -93,7 +104,7 @@ export function UsagePage({ openRates = false }: { openRates?: boolean }): React
           Usage could not be read: {load.error}
         </p>
       )}
-      {shown && <SpendPanel read={shown} phone={mode === "page"} onRates={(key) => setRates(key ? { at: key } : {})} />}
+      {shown && <SpendPanel read={shown} phone={mode === "page"} onRates={openRates} />}
     </ListLayout>
   );
 }

@@ -1423,7 +1423,8 @@ export function App(): React.ReactElement {
   }
 
   if (route.name === "usage") {
-    return shell(<UsagePage openRates={route.section === "rates"} />);
+    // The Rates pane is the address: opening pushes #/usage/rates; closing puts #/usage in its place, so Back does not reopen it.
+    return shell(<UsagePage ratesOpen={route.section === "rates"} onRates={(open) => (open ? go({ name: "usage", section: "rates" }) : window.location.replace(hrefFor({ name: "usage" })))} />);
   }
 
   if (route.name === "secrets") {

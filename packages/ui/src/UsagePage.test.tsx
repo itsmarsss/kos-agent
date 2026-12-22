@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { LazyMotion, domMax } from "motion/react";
+import { useState, type ReactElement } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type ModelRate, type SpendRead } from "./api.js";
@@ -32,10 +33,24 @@ beforeEach(() => {
   vi.spyOn(api, "spend").mockImplementation(async () => read());
 });
 
-const open = async (): Promise<void> => {
+/** The page as the app holds it: the pane open as the address says, `onRates` moving the address. */
+function Routed({ onRates }: { onRates?: (open: boolean) => void }): ReactElement {
+  const [open, setOpen] = useState(false);
+  return (
+    <UsagePage
+      ratesOpen={open}
+      onRates={(next) => {
+        onRates?.(next);
+        setOpen(next);
+      }}
+    />
+  );
+}
+
+const open = async (onRates?: (open: boolean) => void): Promise<void> => {
   render(
     <LazyMotion features={domMax}>
-      <UsagePage />
+      <Routed {...(onRates ? { onRates } : {})} />
       <ToastHost />
     </LazyMotion>,
   );
@@ -44,6 +59,15 @@ const open = async (): Promise<void> => {
 };
 
 describe("the rates pane", () => {
+  it("opens and closes by the address: Rates asks for #/usage/rates, closing for #/usage", async () => {
+    const asked: boolean[] = [];
+    await open((next) => asked.push(next));
+    expect(asked).toEqual([true]);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(asked).toEqual([true, false]);
+    await waitFor(() => expect(screen.queryByLabelText("alpha: dollars per million tokens in")).toBeNull());
+  });
+
   it("shows a rate kept from before the bounds as wrong, with Remove; Undo puts back that rate alone, onto the rates as they are now", async () => {
     const sent: Record<string, ModelRate>[] = [];
     vi.spyOn(api, "saveRates").mockImplementation(async (rates) => {
