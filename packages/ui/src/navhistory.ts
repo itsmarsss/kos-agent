@@ -62,6 +62,8 @@ const places = new Map<string, unknown>();
 let stepPast: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<(a: Arrival) => void>();
 const layers = new Set<number>();
+/** The overlays' entries an open overlay holds: one shown and not held (shut by Back, left by a link) is free to be taken up again. */
+const held = new Set<number>();
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const at = (p: number, r = run): string => `${r}|${p}`;
@@ -219,6 +221,7 @@ export function startHistory(w: Window = window): () => void {
     places.clear();
     listeners.clear();
     layers.clear();
+    held.clear();
   };
 }
 
@@ -245,7 +248,8 @@ const STEP_OFF_MS = 400;
  */
 export function offOwnLayer(then: () => void): void {
   const at = pos;
-  if (!layers.has(at)) {
+  // An entry no overlay holds (one shut by Back, or a pane's kept as the window widened) is a page's.
+  if (!held.has(at)) {
     then();
     return;
   }
@@ -342,6 +346,7 @@ export function pushLayer(): number {
   const w = win ?? window;
   const layer = pos + 1;
   layers.add(layer);
+  held.add(layer);
   w.history.pushState({ kosLayer: layer }, "");
   return layer;
 }
@@ -350,7 +355,41 @@ export function pushLayer(): number {
 export function dropLayer(layer: number): void {
   const w = win ?? window;
   layers.delete(layer);
+  held.delete(layer);
   if (pos === layer) w.history.back();
+}
+
+/**
+ * The overlay at `layer` no longer holds its entry, which stays an overlay's
+ * (not stepped over): it was shut by Back, or left by a link while open (a
+ * run's page, then its chat). Back or Forward onto it lands there, and the
+ * page opening the overlay again from the entry's address takes it up
+ * (`adoptLayer`) rather than making another over it.
+ */
+export function releaseLayer(layer: number): void {
+  held.delete(layer);
+}
+
+/** The entry shown, when it is an overlay's that nothing holds: taken up by the overlay opening on it. */
+export function adoptLayer(): number | null {
+  const w = win ?? window;
+  const here = stampOf(w.history.state).kosLayer;
+  if (here === undefined || here !== pos || held.has(here)) return null;
+  held.add(here);
+  layers.add(here);
+  return here;
+}
+
+/**
+ * Whether the entry shown is an overlay's that no overlay holds: one kept
+ * for its address (a run's page, `?run=`) and now shown in the page itself,
+ * as the window widened. Shutting what it shows steps back off it
+ * (`closeTo`) rather than leaving a second entry of the page under it.
+ */
+export function onFreeLayer(): boolean {
+  const w = win ?? window;
+  const here = stampOf(w.history.state).kosLayer;
+  return here !== undefined && here === pos && !held.has(here);
 }
 
 /** Whether the entry the overlay at `at` was opened on has been left, back past it. */

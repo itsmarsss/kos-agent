@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { api, type AgentInfo, type ArtifactSummary, type Project } from "./api.js";
 import { ArtifactViewer, ArtifactsPage, afterViewer, chatOf, chatOpen, convertRequest, settleOpenViewers } from "./ArtifactsPage.js";
 import { HANDOFF_MS, newRequest } from "./NewArtifact.js";
+import { pushLayer, startHistory } from "./navhistory.js";
 import { hrefFor, NAV, parseRoute } from "./routes.js";
 
 beforeAll(() => {
@@ -746,5 +747,29 @@ describe("switching from an open viewer", () => {
     expect(go).toHaveBeenCalledTimes(1);
     await afterViewer(null, go);
     expect(go).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("leaving an artifact with its comments open", () => {
+  it("leaves at once when the comments sit beside it, with no entry of their own to step off", async () => {
+    history.replaceState(null, "", "#/chats/a");
+    const stop = startHistory(window);
+    try {
+      // The artifact open over a thread, on an entry of its own.
+      pushLayer();
+      await new Promise((r) => setTimeout(r, 20));
+      const record = ART[1]!;
+      vi.spyOn(api, "anyPage").mockResolvedValue({ record, kind: "html", page: { id: "brief", title: "Q4 brief", kind: "doc", html: "<main>a</main>" } } as never);
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("[]", { status: 200, headers: { "content-type": "application/json" } }));
+      const left = vi.fn();
+      render(<ArtifactViewer id="brief" projects={projects} showBack onBack={left} onOpenChat={() => undefined} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Comments on it/ }));
+      expect(await screen.findByRole("complementary", { name: "Comments" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /^Back to / }));
+      // Not after the wait for a step off that never comes.
+      await waitFor(() => expect(left).toHaveBeenCalledOnce(), { timeout: 150 });
+    } finally {
+      stop();
+    }
   });
 });

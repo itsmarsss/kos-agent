@@ -200,7 +200,7 @@ describe.skipIf(!CHROME)("the Usage page, in a real Chrome", () => {
     await press(`document.querySelector('.page-bar [aria-label="More"]')`);
     await until(`!!${button("Rates", 'document.querySelector(".kos-menu")')} || [...document.querySelectorAll(".kos-menu-row")].some((r) => r.textContent.includes("Rates"))`, "the menu");
     await value(`[...document.querySelectorAll(".kos-menu-row")].find((r) => r.textContent.includes("Rates")).click()`);
-    await until(`!!document.querySelector(".list-pane--page")`, "the rates page");
+    await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the rates page");
     expect(await value<boolean>(`!document.querySelector(".usage-report")`)).toBe(true);
     expect(await value<number>(`document.documentElement.scrollWidth - innerWidth`)).toBe(0);
     await press(`document.querySelector('.page-bar [aria-label="Back to Usage"]')`);

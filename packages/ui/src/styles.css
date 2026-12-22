@@ -5050,8 +5050,8 @@ a.health {
 .mem-rows.is-settling .list-row-end .list-row-time { visibility: visible !important; }
 /* The same after an Undo in Recently forgotten: the line sliding under the pointer does not take the next press. */
 .mem-rows.is-settling .mem-held button { pointer-events: none; opacity: 0.4; }
-/* The row under the bar starts clear of it, the switch and the chips whole on a fresh load. */
-.mem .list-filter-bar { margin-top: 0; padding-top: 4px; }
+/* The bar is the list layout's, not the stack's: it keeps every list's gap under it, the filters 8 below as on every list page. */
+.mem .list-layout { --stack: 0px; }
 /* A claim's tags in its pane, compact on a phone as the chips over the list are. */
 .list-facts .chips button { min-height: 0; height: 26px; padding-block: 0; }
 /* The chips keep their width and the row wraps: the subject goes onto a line of its own rather than over the last chip, at any width. */
@@ -5080,7 +5080,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 .mem-inline-stale { color: var(--warn); }
 .mem-tag-verb { display: inline-flex; align-items: center; gap: 6px; }
 .mem-tag-verb .kos-input { width: 9rem; height: 28px; box-sizing: border-box; padding: 0 8px; }
-/* A question memory could not settle: the claims side by side, KOS's lean at the right of the head. */
+/* A question memory could not settle: the claims side by side, KOS's lean at the right of the head. A question asked of the owner, as an ask is, so it keeps its box on a phone (kit.css, flush, not boxed); the rows round it run flush. */
 .mem-decide { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: var(--r-lg); background: var(--panel); }
 .mem-decide-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--text-md); }
 .mem-decide-head > svg { flex: none; color: var(--warn); }
@@ -5102,6 +5102,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 }
 /* The pane: the key in mono, the claim whole, where it came from and what it said before. */
 .mem-key { font-family: var(--mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.mem-leave-words { margin: 0; color: var(--muted); }
 .mem-whole { margin: 0; font-size: var(--text-md); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-note { margin: 0; font-family: var(--mono); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-trail { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: var(--text-base); }
@@ -5552,6 +5553,26 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .inbox-filters:has(> .list-bulk) { position: sticky; top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px); z-index: 5; pointer-events: none; }
 /* The stuck cell takes no press of its own (its hidden filters' room lies over the rows); its bar does. */
 .inbox-filters > .list-bulk { position: static; pointer-events: auto; }
+@media (max-width: 640px) {
+  /* A phone's filter row is two lines, the tabs over the chips: the bar takes the chips' line, the tabs stay where they were (resting while asks are chosen), and no empty band is left under it. */
+  .inbox-filters > [inert] { visibility: visible; }
+  .inbox-filters > [inert] .list-filter-bar > :not(.list-pages) { visibility: hidden; }
+  .inbox-filters > [inert] .list-pages { opacity: 0.5; }
+  /* The tabs' line (a tab and the segment's 2 px round it) and the gap under it, as the kit draws them at this density. */
+  .inbox-filters { --tabs-line: calc(var(--list-page-h, 26px) + 4px + var(--filter-row-gap, 8px)); }
+  /* The bar fills the chips' line and adds nothing to the cell, so choosing never moves the list at any density: what a finger's controls overhang, they overhang. */
+  .inbox-filters > .list-bulk { align-self: stretch; height: auto; min-height: 0; margin-top: calc(var(--tabs-line) - 4px); contain: size; }
+  /* Stuck, the tabs go up under the page bar and the bar sits where it does on a desk. */
+  .inbox-filters:has(> .list-bulk) { top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px - var(--tabs-line)); }
+  /* The page scrolls, not a box inside it. */
+  .inbox-pane-whole { max-height: none; overflow: visible; }
+}
+
+@media (pointer: coarse) and (max-width: 640px) {
+  /* Its verbs' finger boxes (44, touch.css) end at its foot, where a stuck bar has a row passing just under it, and reach up the rest: over the resting tabs, or under the page bar when stuck. */
+  .inbox-filters > .list-bulk { clip-path: inset(calc(var(--control-h-sm) - var(--tap)) -12px 0 -12px); }
+  .inbox-filters > .list-bulk button::after { top: auto; bottom: calc(50% - var(--control-h-sm) / 2); transform: translateX(-50%); }
+}
 
 /* —— runs: three pages, one strip —— */
 
@@ -6380,13 +6401,16 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 
 /* Blobs: what a blob is doing now, in its pane (AgentsPage.tsx). */
 .blob-now { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg); color: var(--text); font-size: var(--text-base); line-height: 1.45; }
+/* As the page on a phone the pane is on the window's ground, where the well's tint is the ground's own: the line runs flush, its colour saying the state. */
+.list-pane--page .blob-now { padding-inline: 0; background: none; }
 .blob-now.is-working { color: var(--accent); }
 .blob-now.is-needs { color: var(--warn); }
 .blob-now.is-failed { color: var(--danger); }
 .agents-rows { display: flex; flex-direction: column; gap: 18px; }
 /* Runs: History's days and Schedules' groups, a run's project in its meta, its steps folded under it, its failure quoted. */
 .runs-rows { display: flex; flex-direction: column; gap: 18px; }
-@media (max-width: 640px) { .runs-rows { gap: 14px; } }
+/* On a phone, groups as far apart as every phone list's (and Blobs'). */
+@media (max-width: 640px) { .runs-rows, .agents-rows { gap: var(--stack-gap, 14px); } }
 .runs-project-bit { display: inline-flex; align-items: center; gap: 5px; vertical-align: bottom; }
 .runs-project-bit .project-mark { width: 14px; height: 14px; font-size: 8.5px; flex: none; }
 .runs-project .sel-button { height: var(--control-h-sm); box-sizing: border-box; }
@@ -6408,11 +6432,12 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .runs-ask-again-what { margin: 0; color: var(--text); font-size: var(--text-base); }
 .runs-ask-again-what .runs-step-detail { margin-left: 6px; }
 .runs-ask-again-acts { display: flex; flex-wrap: wrap; gap: 6px; }
-/* The pane's steps: separators across the whole width, no rounded ends; a step's words wrap rather than cut. */
-.runs-steps .list-rows--bare > .list-row { border-radius: 0; }
-.runs-steps .list-row-title { flex-wrap: wrap; white-space: normal; row-gap: 0; }
+/* The pane's steps: every one what it did over what to, so a short one and a long one are drawn alike; the words wrap rather than cut. */
+.runs-steps .list-row-title { flex-direction: column; align-items: flex-start; gap: 0; white-space: normal; }
 .runs-steps .list-row-title:has(> .runs-step-detail) > .list-row-title-text { max-width: none; }
-.runs-steps .runs-step-detail { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+.runs-steps .runs-step-detail { white-space: normal; overflow-wrap: anywhere; overflow: visible; font-size: var(--text-sm); }
+.runs-steps .list-row-main { padding-block: 8px; }
+.runs-steps .list-row-lead, .runs-steps .list-row-trail { align-self: start; margin-top: 9px; }
 /* Busy but still where the focus is: aria-disabled keeps the button focusable, unlike disabled. */
 .btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 /* A step's words before what it was done to: the target gives way first. */
@@ -6527,8 +6552,11 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
 /* The Files page shows the preview window's body in place: the page's width, the page's height. */
 
 .toolpick-wrap { display: flex; flex-direction: column; gap: 0.4rem; }
+/* On a phone the blob's form scrolls as one: its tools grow to their length rather than a box inside it that holds the thumb. */
+@media (max-width: 640px) { .agent-editor .toolpick { max-height: none; overflow: visible; } }
 .toolpick-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-@media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: 1fr; } .agent-editor-head { flex-direction: column; } .face-editor-fields { grid-template-columns: 1fr; } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
+/* One column that never grows past the drawer: a long tool line (cut with an ellipsis) panned the whole form sideways with 1fr. */
+@media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: minmax(0, 1fr); } .agent-editor-head { flex-direction: column; } .face-editor-fields { grid-template-columns: minmax(0, 1fr); } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
 
 /* A blob's row on the Overview: its face leads, centred on the line. */
 .panel-row--agent { align-items: center; }
@@ -8023,6 +8051,8 @@ img.ov-shape { object-fit: fill; }
 .cal-block.is-short { flex-direction: row; align-items: center; gap: 0.3rem; padding-block: 0; }
 .cal-block.is-editable { cursor: grab; }
 .cal-block.is-dragging { z-index: 4; cursor: grabbing; box-shadow: var(--float); opacity: 0.92; }
+/* A finger rests on an item to pick it up: no callout or words picked up under it meanwhile. */
+@media (hover: none) { .cal-block { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }
 .cal-block-grow { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
 /* What may not be dragged says so under a held press: Google's events and schedules' runs are changed where they live. */
 .cal-block:not(.is-editable):active, .cal-bar:not(.is-editable):active, .cal-chip:not(.is-editable):active { cursor: not-allowed; }
@@ -8233,6 +8263,9 @@ img.ov-shape { object-fit: fill; }
   .cal-dayhead-num { width: 1.6rem; height: 1.6rem; font-size: var(--text-md); }
   .cal-view--week .cal-block .cal-item-when { display: none; }
   .cal-view--week .cal-block { padding-inline: 3px; }
+  /* A finger's box round a short item, 44 tall and drawn by nothing, as every small target's; its end's handle stays on top of it. */
+  .cal-block::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, var(--tap, 44px)); transform: translateY(-50%); }
+  .cal-block-grow { z-index: 1; }
   .cal-month-grid { grid-auto-rows: minmax(3.6rem, auto); }
   .cal-month-head span { padding-inline: 0.25rem; text-align: center; }
   .cal-more-word { display: none; }

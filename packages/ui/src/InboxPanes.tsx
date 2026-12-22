@@ -394,7 +394,7 @@ export function IdeaPane({ w, mode, chip, onClose, onOpenChat, onSettled }: Idea
         <p className="inbox-pane-text">{capWords(s.detail, 1000)}</p>
       </PaneSection>
       {s.action && (
-        <PaneSection label="Do it runs">
+        <PaneSection label="What it will do">
           <p className="inbox-pane-text inbox-pane-quote inbox-pane-whole">{s.action}</p>
         </PaneSection>
       )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chatShown, hrefFor, NAV, navActive, pageKeyOf, parseRoute, placeWords } from "./routes.js";
+import { chatShown, hrefFor, NAV, navActive, pageKeyOf, parseRoute, placeWords, type Route } from "./routes.js";
 
 describe("an approval's own address", () => {
   it("opens the inbox on that approval, and writes the link the same way", async () => {
@@ -25,6 +25,7 @@ describe("what a page transition is keyed on", () => {
     expect(pageKeyOf({ name: "project", slug: "garden", id: "c1" })).toBe("project:garden");
     expect(pageKeyOf({ name: "project", slug: "books" })).toBe("project:books");
     expect(pageKeyOf({ name: "chats", id: "c1" })).toBe("chats");
+    expect(["history", "crons", "builds"].map((name) => pageKeyOf({ name } as Route))).toEqual(["runs", "runs", "runs"]);
     expect(pageKeyOf({ name: "settings", section: "skills" })).toBe("settings");
   });
 });

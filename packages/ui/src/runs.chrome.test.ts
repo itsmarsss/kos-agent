@@ -248,7 +248,7 @@ describe.skipIf(!CHROME)("the Runs page, in a real Chrome", () => {
     await key("j");
     await key("j");
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--page")`, "the page");
+    await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the page");
     const bottom = await rect(".list-pane-bottom");
     expect(Math.round(bottom!.bottom)).toBe(await value<number>("innerHeight"));
     expect(await value<string[]>(`[...document.querySelectorAll(".list-pane-bottom button")].map((b) => b.textContent)`)).toEqual(["Fix in a chat", "Run again"]);

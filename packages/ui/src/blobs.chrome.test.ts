@@ -231,7 +231,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     expect(recap.title).toBeGreaterThan(90);
     await key("j");
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--page")`, "the page");
+    await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the page");
     expect(await value<number>(`document.querySelectorAll(".list-rows:not(.list-rows--bare) .list-row").length`)).toBe(0);
     const bottom = await rect(".list-pane-bottom");
     expect(Math.round(bottom!.bottom)).toBe(844);
@@ -248,7 +248,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     await key("Escape");
     await until(`document.querySelectorAll(".list-row").length === 4`, "the list again, by Escape");
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--page")`, "the page again");
+    await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the page again");
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Blobs"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 4`, "the list again");
   });

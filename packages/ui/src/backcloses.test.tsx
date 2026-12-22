@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
-import { Fragment, StrictMode, useRef, useState, type ReactElement } from "react";
+import { Fragment, StrictMode, useEffect, useRef, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useBackCloses } from "./backcloses.js";
 import { useStickToBottom } from "./composer.js";
-import { position, startHistory } from "./navhistory.js";
+import { position, replaceHash, startHistory } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange, a let-go) run. */
 const settle = (): Promise<void> => act(() => new Promise<void>((r) => setTimeout(r, 30)));
@@ -226,5 +226,99 @@ describe("a thread, on Back", () => {
     await settle();
     // Picture 7 now stands ninth: its start at 900, the top 30 past it.
     expect(back.scrollTop).toBe(930);
+  });
+});
+
+/** An overlay with an address of its own, opened while its page is shown, as a run's page is by `?run=`. */
+function Kept({ open }: { open: boolean }): ReactElement {
+  useBackCloses(open, () => undefined, { keep: true });
+  return <p>{open ? "open" : "shut"}</p>;
+}
+
+describe("an overlay with an address of its own", () => {
+  it("left by a link while open, is come back to by Back and taken up again rather than stepped over", async () => {
+    const view = render(<Kept open={false} />);
+    const start = position();
+    view.rerender(<Kept open />);
+    await settle();
+    expect(position()).toBe(start + 1);
+    // A link away: the address moves on, the page goes with it, and its overlay's entry is kept.
+    window.location.hash = "#/chats/b";
+    await settle();
+    view.unmount();
+    await settle();
+    expect(position()).toBe(start + 2);
+    history.back();
+    await settle();
+    expect(position()).toBe(start + 1);
+    // The page opens it again from its address: the same entry, not one more over it.
+    render(<Kept open />);
+    await settle();
+    expect(position()).toBe(start + 1);
+    history.back();
+    await settle();
+    expect(position()).toBe(start);
+  });
+});
+
+/** An overlay its address opens (`?o=1` on the entry over the page's), as a run's page is by `?run=`. */
+function Addressed(): ReactElement {
+  const says = (): boolean => window.location.hash.endsWith("?o=1");
+  const [open, setOpen] = useState(says);
+  useEffect(() => {
+    const read = (): void => setOpen(says());
+    window.addEventListener("hashchange", read);
+    window.addEventListener("popstate", read);
+    return () => {
+      window.removeEventListener("hashchange", read);
+      window.removeEventListener("popstate", read);
+    };
+  }, []);
+  useBackCloses(open, () => setOpen(false), { keep: true });
+  useEffect(() => {
+    const href = open ? "#/chats/a?o=1" : "#/chats/a";
+    if (window.location.hash !== href) replaceHash(href);
+  }, [open]);
+  openIt = () => setOpen(true);
+  return <p>{open ? "open" : "shut"}</p>;
+}
+
+describe("an overlay its address opens", () => {
+  it("comes back on Forward after Back on its own entry, not on another made over it", async () => {
+    const view = render(<Addressed />);
+    const start = position();
+    act(() => openIt());
+    await settle();
+    expect(position()).toBe(start + 1);
+    const entries = history.length;
+    history.back();
+    await settle();
+    expect(view.getByText("shut")).toBeTruthy();
+    history.forward();
+    await settle();
+    expect(view.getByText("open")).toBeTruthy();
+    expect(position()).toBe(start + 1);
+    expect(history.length).toBe(entries);
+    history.back();
+    await settle();
+    expect(position()).toBe(start);
+    expect(view.getByText("shut")).toBeTruthy();
+  });
+});
+
+describe("an addressed overlay the window widens past", () => {
+  it("keeps its entry and its address when it stops being over the page but is still shown", async () => {
+    const Widening = ({ over }: { over: boolean }): ReactElement => {
+      useBackCloses(over, () => undefined, { keep: true, stays: true });
+      useEffect(() => replaceHash("#/chats/a?o=1"), []);
+      return <p>shown</p>;
+    };
+    const view = render(<Widening over />);
+    await settle();
+    const at = position();
+    view.rerender(<Widening over={false} />);
+    await settle();
+    expect(position()).toBe(at);
+    expect(window.location.hash).toBe("#/chats/a?o=1");
   });
 });
