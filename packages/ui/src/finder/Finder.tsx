@@ -211,6 +211,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     if (openedAt && within(openedAt, root)) {
       setOpened(openedAt);
       setSel(only(openedAt));
+      // Opened by the address (a search's Return), Quick Look is not left up over it.
+      setLooking(false);
     } else setOpened(null);
   }, [openedAt, root]);
 

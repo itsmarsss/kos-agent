@@ -289,6 +289,20 @@ for (const width of [375, 390]) {
       expect(Math.abs(back.top - top)).toBeLessThan(2);
     }, 60_000);
 
+    it("a file a search chose, then opened, shuts by Back and by its own back", async () => {
+      const chosen = `#/files/${encodeURIComponent(FILE(3))}`;
+      for (const shut of ["history.back()", `document.querySelector(".finder [aria-label^='Back to ']").click()`]) {
+        await open(chosen.slice(1));
+        await until(`!!document.querySelector(".preview")`);
+        // Return, as the search's Enter does: the same file, opened.
+        await value(`(location.hash = ${JSON.stringify(`${chosen}?open=1`)}, true)`);
+        await until(`!document.querySelector(".finder-main") && !document.querySelector(".preview")`);
+        await pause(300);
+        await value(`(${shut}, true)`);
+        await until(`!location.hash.includes("open=1") && (!!document.querySelector(".finder-main") || !!document.querySelector(".preview"))`);
+      }
+    }, 60_000);
+
     it("a deck's head keeps its title: Present is in ⋯, the pager compact, the title at least 40% of the bar", async () => {
       await open("/deck-head");
       await until(`!!document.querySelector(".artifact-view-head[data-narrow]")`);

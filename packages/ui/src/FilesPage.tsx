@@ -42,17 +42,19 @@ function shutFile(folder: string): void {
 }
 
 /**
- * The file the file view is open on, or null: the path, while the address
- * opens it (`?open=1` on the address that names it), and still while the page
- * holds the path it was opened for. The page's path follows the address a
- * render apart from its query, either way round; on Back, for that render,
- * the file read as chosen and came up in Quick Look over its folder, or the
- * folder read as opened and stayed so.
+ * The file the file view is open on, or null, by the address: the path,
+ * while the address that names it opens it (`?open=1`). The page's path
+ * follows the address a render apart from its query, either way round, so
+ * while the two name different places the last answer stands: on Back the
+ * file would otherwise read as chosen for that render and come up in Quick
+ * Look over its folder. Once they agree, the address decides, so Back to the
+ * file chosen (a search's) shuts the view too.
  */
 export function stillOpened(was: string | null, path: string, hash: string): string | null {
   const at = parseRoute(hash);
-  if (hashParam(hash, "open") === "1" && at.name === "files" && (at.path ?? ".") === path) return path;
-  return was === path ? was : null;
+  const addressed = at.name === "files" ? (at.path ?? ".") : undefined;
+  if (addressed !== path) return was === path ? was : null;
+  return hashParam(hash, "open") === "1" ? path : null;
 }
 
 export function FilesPage({ path = ".", onOpen, onAsk }: FilesPageProps): ReactElement {

@@ -20,6 +20,11 @@ describe("the file view, by the address", () => {
     expect(stillOpened(FILE, FILE, folder)).toBe(FILE);
   });
 
+  it("shuts on Back to the same file chosen, as a search opens it before Return opens it", () => {
+    const chosen = `#/files/${encodeURIComponent(FILE)}`;
+    expect(stillOpened(FILE, FILE, chosen)).toBeNull();
+  });
+
   it("shuts once the page holds the folder, whichever of the two moved first", () => {
     expect(stillOpened(FILE, "notes", folder)).toBeNull();
     expect(stillOpened(FILE, "notes", opened)).toBeNull();
