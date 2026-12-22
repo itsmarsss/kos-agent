@@ -4,6 +4,7 @@ import { Field, SheetFoot, toast } from "@kos/kit";
 import { api, type FactRow } from "./api.js";
 import { lineOf, splitTags } from "./claims.js";
 import { Modal } from "./Modal.js";
+import { isCoarse } from "./touch.js";
 
 /** The new-claim form, for its sheet's Create. */
 const ADD_FORM = "new-claim-form";
@@ -54,7 +55,7 @@ export function NewClaim({ open, onClose, onMade }: { open: boolean; onClose: ()
         }}
       >
         <Field label="Name" required hint="A short name KOS finds it by, such as home city. Saying it again under the same name updates it.">
-          <input className="kos-input" autoFocus placeholder="Home city" value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })} />
+          <input className="kos-input" autoFocus={!isCoarse()} placeholder="Home city" value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })} />
         </Field>
         <Field label="What to remember" required hint="A fact, or a standing rule such as “never message me after 10pm”. Pin it afterwards to have every chat read it.">
           <input className="kos-input" value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} />
