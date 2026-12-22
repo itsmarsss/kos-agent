@@ -116,9 +116,13 @@ In a chat:
   and offering Reset while that is not the default: Name (read-only,
   "Fixed", where the host will not rename the thread: KOS's, a project's,
   a blob's or a schedule's own; the page bar offers no Rename there
-  either); Brief and Tools are held the same way in a blob's thread,
-  whose blob's file sets both on every turn ("Set by its blob", with Edit
-  <blob> opening where they are set); Model (on an engine with models of its own, this chat's model
+  either); Brief and Tools are held the same way wherever KOS sets them
+  itself and an edit would be gone by the next turn, the chat's `setBy`
+  saying who: a blob's thread, both, from the blob's file ("Set by its
+  blob", with Edit <blob> opening where they are set); KOS's own chat, its
+  brief ("KOS's own"; its tools stay the owner's); a guest room, both,
+  from the chat it stands beside ("Set by its room", with Its home chat
+  while that chat exists); Model (on an engine with models of its own, this chat's model
   and how hard it thinks, over the default; on the API loop the one model
   every chat runs on, shown, with the way to Settings, Models, and a pick
   the chat still carries from an engine shown with Clear); Mode (Ask or
@@ -134,13 +138,19 @@ In a chat:
   ("Mode: Auto · 1 hour, Start sessions too; Tools: 4 of 9 groups, adds
   Run code"; how long Auto lasts is always said, and counts from the
   save). With any such thing the button reads Allow and save, and only a
-  press on it saves: a tool family added, Auto set, Auto lasting longer,
-  sessions started too. A shorter Auto, sessions off, tools taken away, a
-  name, a brief and a model are a plain Save, which Enter in the name
-  makes too. A change KOS refuses (a model its engine cannot run) writes
+  press on it saves: a tool family added, Auto set, Auto that may last
+  longer, sessions started too. Longer is a later clock time, until off
+  after anything, and this task against a clock time either way round,
+  since a task may outlast the hour. A sooner clock time, anything after
+  until off, sessions off, tools taken away, a name, a brief and a model
+  are a plain Save, which Enter in the name makes too. A change KOS refuses (a model its engine cannot run) writes
   nothing and says which part.
   The settings have a version, moved by every write to them from any
-  surface (the composer's chips, `/mode`, a rename, a schedule). Written
+  surface (the composer's chips, `/mode`, a rename, a schedule), and by
+  every end of Auto: with its task, by the clock, by Halt KOS, whichever
+  process threw it and whether or not it was released before anything
+  read it. A save is held against the settings as they are when it
+  arrives, the mode read first. Written
   elsewhere while the sheet is open, they come in under the draft: what
   was not touched here follows them, what was stays, and the foot says so
   ("Changed elsewhere: Mode, Tools. Your changes are kept."). A save made
