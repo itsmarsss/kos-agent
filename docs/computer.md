@@ -1137,25 +1137,39 @@ unavailable, with why. Three ways in:
   on release, whatever the pauses. It works in any app and brings the chat
   window up without taking the keyboard. ⌃Space until the owner chooses
   another in Settings, Voice, and only if nothing else has it (macOS's own
-  input-source shortcut, when that is on, keeps it); a chosen key another
-  app holds is said so in Settings;
+  input-source shortcut, when that is on, keeps it); a chosen key that
+  macOS or another app holds is said so in Settings, and is then not KOS's:
+  pressed, it is the owner's hand like any key. A shortcut every app uses
+  (⌘C, ⌘V, ⌘Q, ⌘Tab, the screenshot keys) cannot be chosen. KOS never
+  presses the talk key itself: `keys.press` refuses it, as it does ⌥⌘K;
 - **hands-free** (the repeat button beside the microphone while it
   listens) listens again after each thing said, until turned off, the
-  window closes, or it keeps hearing nothing. There is no wake word.
+  window leaves the screen, or nobody has spoken for about a minute.
+  There is no wake word.
+
+**Never unseen.** The microphone is open only while something on screen
+says so. Anything that takes the chat window off the screen ends the
+listening, hands-free included: the cross, the window stepping aside for a
+session, KOS for Mac hidden. While a session runs the window sits under
+what KOS works in, so the session's bar carries a microphone for as long
+as the chat's is open.
 
 The words are the owner's message and nothing else: nothing is sent, and
 nothing acted on, until they have finished. The cross drops what was heard.
-A message is all they can be: a transcript that starts with a slash loses
-it, so no command of the chat's (`/approve`, `/mode`, `/halt`) can be
-spoken, and an approval, a session's ask and Auto are answered by a press,
-never by voice. A microphone hears the room, and what the computer plays;
-hands-free is off until turned on for that reason
-([security.md](security.md), Findings log, device voice).
+A message is all they can be. `chat.send` says the words were heard
+(`"voice": true`), KOS reads no chat command in such a message and keeps
+the mark with it, and the device drops a leading slash besides: no
+`/approve`, `/mode` or `/halt` can be spoken, and an approval, a session's
+ask and Auto are answered by a press, never by voice. A microphone hears
+the room, and what the computer plays; hands-free is off until turned on
+for that reason, and while KOS works the device for the chat it takes only
+Stop ([security.md](security.md), Findings log, device voice).
 
 **Where the words are made.** On the Mac and the iPhone, by Apple's Speech
-framework, on the device where the language allows it
-(`requiresOnDeviceRecognition`), else by Apple's servers as dictation is.
-KOS is never sent audio from either. The first use asks for Microphone and
+framework, on the device (`requiresOnDeviceRecognition`). Where the device
+cannot recognise its language itself, it does not listen and says so,
+until the owner turns on "Apple's servers for speech" in the device's
+settings; off is the default. KOS is never sent audio from either. The first use asks for Microphone and
 Speech Recognition; refused, the composer says "Microphone access is off"
 with a button to the right pane of System Settings. KOS for Chrome differs,
 since Chrome has no recognizer that keeps audio on the computer
@@ -1168,7 +1182,10 @@ flight is not followed by another. Their words go as `chat.send`, which a
 running turn takes in at its next step, and then the session is handed back
 (`session.resumed`). A click or a key of theirs meanwhile makes the pause
 theirs, handed back only by them, as ever. Another chat's session is left
-alone. "Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
+alone. Hands-free is narrower while the chat's session is live: it takes
+only Stop, pauses nothing for anything else it hears, and says "Say Stop,
+or hold to talk"; the talk key held, or the microphone button pressed,
+sends words as before. "Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
 "abort"), is the Stop button while something is going, and is not sent;
 "stop scrolling and open the other one" is steering, and is.
 
