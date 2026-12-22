@@ -119,6 +119,21 @@ describe("the time's hover card", () => {
     expect(card()).toBeNull();
   });
 
+  it("keeps a described row's one description while its card is open, so the words are not read twice", () => {
+    render(
+      <button type="button">
+        Open <Tooltip tip="the card" describe="Monday at nine"><span className="inner">soon</span></Tooltip>
+      </button>,
+    );
+    const row = document.querySelector<HTMLElement>("button")!;
+    const shut = row.getAttribute("aria-describedby");
+    // Keyboard focus, as the browser would match it.
+    vi.spyOn(row, "matches").mockImplementation((selector: string) => selector === ":focus-visible");
+    act(() => row.focus());
+    expect(card()).not.toBeNull();
+    expect(row.getAttribute("aria-describedby")).toBe(shut);
+  });
+
   it("opens on focus that lands on it and closes on blur or Escape", () => {
     const time = chip();
     act(() => time.focus());

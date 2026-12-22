@@ -157,7 +157,7 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
     >
       {items.map((item, i) => (
         <button
-          key={item.id ?? `${i}:${item.label}`}
+          key={item.id ?? (items.filter((other) => other.label === item.label).length > 1 ? `${i}:${item.label}` : item.label)}
           type="button"
           role={item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"}
           aria-checked={item.checked}

@@ -155,14 +155,15 @@ export function Tooltip({ tip, describe, children, delay = 0, card: large = fals
 
   // Open inside a link or button, the card describes that, where a screen reader is; the element inside it is not reached.
   useEffect(() => {
-    if (!host || !open) return undefined;
+    // A `describe` already describes it, whether or not the card is open: once is enough.
+    if (!host || !open || describe) return undefined;
     const before = host.getAttribute("aria-describedby");
     host.setAttribute("aria-describedby", [before, id].filter(Boolean).join(" "));
     return () => {
       if (before === null) host.removeAttribute("aria-describedby");
       else host.setAttribute("aria-describedby", before);
     };
-  }, [host, open, id]);
+  }, [host, open, id, describe]);
 
   // The row is what a screen reader lands on, so the words describe it.
   useEffect(() => {
