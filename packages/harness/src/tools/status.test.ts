@@ -132,7 +132,7 @@ describe("kos.status", () => {
     expect((await status()).json.approvals).toEqual({ pending: 0, oldest: null });
   });
 
-  it("prices usage at the owner's rates, leaves an unpriced model's cost null, and totals", async () => {
+  it("prices usage at the owner's rates call by call, leaves an unpriced model's cost null, and counts its calls apart", async () => {
     rates = { "anthropic:priced": { inputPerMillion: 3, outputPerMillion: 15 } };
     const at = NOW - HOUR;
     spend.record({ at, conversationId: "c", task: "reasoning", provider: "anthropic", model: "priced", inputTokens: 1_000_000, outputTokens: 100_000, cacheReadTokens: 500_000 });
@@ -148,9 +148,11 @@ describe("kos.status", () => {
       cacheReadTokens: 500_000,
       cacheCreationTokens: 0,
       costUSD: 3.15,
+      unpricedCalls: 0,
     });
     const unpriced = json.usage.models.find((m: { model: string }) => m.model === "local:free-ish");
     expect(unpriced.costUSD).toBeNull();
+    expect(unpriced.unpricedCalls).toBe(1);
     expect(unpriced.inputTokens).toBe(2_000);
     expect(json.usage.total).toEqual({
       calls: 2,
@@ -158,7 +160,8 @@ describe("kos.status", () => {
       outputTokens: 100_300,
       cacheReadTokens: 500_000,
       cacheCreationTokens: 0,
-      costUSD: null,
+      costUSD: 3.15,
+      unpricedCalls: 1,
       unpriced: ["local:free-ish"],
     });
     rates["local:free-ish"] = { inputPerMillion: 0, outputPerMillion: 0 };

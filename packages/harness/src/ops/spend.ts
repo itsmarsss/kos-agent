@@ -1,3 +1,5 @@
+import { RATE_PRICE_MAX, RATE_WINDOW_MAX } from "@kos/shared";
+
 import type { Db } from "../store/db.js";
 
 /**
@@ -47,16 +49,10 @@ export interface UsageRecord {
   costUSD?: number;
 }
 
-export interface ModelTotal {
-  provider: string;
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheCreationTokens: number;
-  /** Summed provider-reported cost. Zero when nothing reported one. */
-  reportedCostUSD: number;
-  calls: number;
+/** What a slice of usage is kept to: one conversation, and within it a job's runs. */
+export interface SliceScope {
+  in?: string;
+  runs?: { kind: string; ref: string; since: number };
 }
 
 /** A quarter hour of one model's usage, its provider-priced calls apart from the rest. */
@@ -78,13 +74,6 @@ export interface UsageSlice {
 /** A quarter hour: every zone's offset from UTC is a whole number of them. */
 const SLICE_MS = 15 * 60 * 1000;
 
-export interface DayTotal {
-  /** YYYY-MM-DD, local time, because that is the day the owner had. */
-  day: string;
-  inputTokens: number;
-  outputTokens: number;
-}
-
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS token_usage (
   id INTEGER PRIMARY KEY,
@@ -103,20 +92,6 @@ CREATE INDEX IF NOT EXISTS idx_token_usage_at ON token_usage (at);
 CREATE INDEX IF NOT EXISTS idx_token_usage_conversation
   ON token_usage (conversation_id, at);
 `;
-
-/**
- * The per-model columns, aliased to the field names the type promises.
- * Casting the raw rows instead left inputTokens undefined everywhere the
- * type said it was a number, which reaches the dashboard as a blank rather
- * than an error.
- */
-const MODEL_TOTALS = `provider, model,
-                SUM(input_tokens) AS inputTokens,
-                SUM(output_tokens) AS outputTokens,
-                SUM(cache_read_tokens) AS cacheReadTokens,
-                SUM(cache_creation_tokens) AS cacheCreationTokens,
-                COALESCE(SUM(cost_usd), 0) AS reportedCostUSD,
-                COUNT(*) AS calls`;
 
 export class SpendStore {
   constructor(
@@ -174,57 +149,42 @@ export class SpendStore {
       );
   }
 
-  /** Totals per model, newest window first. `since` is a timestamp. */
-  byModel(since = 0): ModelTotal[] {
-    return this.db
-      .prepare(
-        `SELECT ${MODEL_TOTALS}
-         FROM token_usage WHERE at >= ?
-         GROUP BY provider, model
-         ORDER BY (SUM(input_tokens) + SUM(output_tokens)) DESC`,
-      )
-      .all(since) as unknown as ModelTotal[];
-  }
-
-  /**
-   * Totals per model for one conversation within a window: what a job's
-   * thread cost over its life, or over one run between its own start and
-   * end. A script job's thread has no rows at all, which is the point of
-   * a script job, and the empty list says so rather than a zero.
-   */
-  byModelFor(conversationId: string, since = 0, until = Number.MAX_SAFE_INTEGER): ModelTotal[] {
-    return this.db
-      .prepare(
-        `SELECT ${MODEL_TOTALS}
-         FROM token_usage WHERE conversation_id = ? AND at >= ? AND at <= ?
-         GROUP BY provider, model
-         ORDER BY (SUM(input_tokens) + SUM(output_tokens)) DESC`,
-      )
-      .all(conversationId, since, until) as unknown as ModelTotal[];
-  }
-
   /**
    * Usage in [since, until) by model, by quarter hour, and by whether the
    * provider priced it: fine enough for a day in any zone (every zone's
    * offset is a whole number of quarter hours) to be told apart, and for a
-   * call the provider priced to be kept apart from one it did not.
+   * call the provider priced to be kept apart from one it did not. `in`
+   * keeps it to one conversation, and `runs` to that conversation's usage
+   * between the start and end of each of a job's finished runs (a blob's
+   * job, whose thread the owner talks in too), in the one query.
    */
-  slices(since: number, until: number): UsageSlice[] {
+  slices(since: number, until: number, scope: SliceScope = {}): UsageSlice[] {
+    const where = ["u.at >= ?", "u.at < ?"];
+    const args: (string | number)[] = [since, until];
+    let join = "";
+    if (scope.in !== undefined) {
+      where.push("u.conversation_id = ?");
+      args.push(scope.in);
+    }
+    if (scope.runs) {
+      join = `JOIN runs_log r ON r.kind = ? AND r.ref = ? AND r.status != 'running' AND r.started_at >= ? AND u.at >= r.started_at AND u.at <= COALESCE(r.finished_at, ${Number.MAX_SAFE_INTEGER})`;
+      args.unshift(scope.runs.kind, scope.runs.ref, scope.runs.since);
+    }
     const rows = this.db
       .prepare(
-        `SELECT provider, model,
-                (at / ${SLICE_MS}) * ${SLICE_MS} AS at,
-                COALESCE(cost_usd, 0) > 0 AS priced,
-                SUM(input_tokens) AS inputTokens,
-                SUM(output_tokens) AS outputTokens,
-                SUM(cache_read_tokens) AS cacheReadTokens,
-                SUM(cache_creation_tokens) AS cacheCreationTokens,
-                COALESCE(SUM(cost_usd), 0) AS reportedCostUSD,
+        `SELECT u.provider AS provider, u.model AS model,
+                (u.at / ${SLICE_MS}) * ${SLICE_MS} AS at,
+                COALESCE(u.cost_usd, 0) > 0 AS priced,
+                SUM(u.input_tokens) AS inputTokens,
+                SUM(u.output_tokens) AS outputTokens,
+                SUM(u.cache_read_tokens) AS cacheReadTokens,
+                SUM(u.cache_creation_tokens) AS cacheCreationTokens,
+                COALESCE(SUM(u.cost_usd), 0) AS reportedCostUSD,
                 COUNT(*) AS calls
-         FROM token_usage WHERE at >= ? AND at < ?
-         GROUP BY provider, model, at / ${SLICE_MS}, priced`,
+         FROM token_usage u ${join} WHERE ${where.join(" AND ")}
+         GROUP BY u.provider, u.model, u.at / ${SLICE_MS}, priced`,
       )
-      .all(since, until) as unknown as (Omit<UsageSlice, "priced"> & { priced: number })[];
+      .all(...args) as unknown as (Omit<UsageSlice, "priced"> & { priced: number })[];
     return rows.map((r) => ({ ...r, priced: r.priced === 1 }));
   }
 
@@ -232,19 +192,6 @@ export class SpendStore {
   firstUses(): Map<string, number> {
     const rows = this.db.prepare(`SELECT provider, model, MIN(at) AS at FROM token_usage GROUP BY provider, model`).all() as { provider: string; model: string; at: number }[];
     return new Map(rows.map((r) => [`${r.provider}:${r.model}`, r.at]));
-  }
-
-  /** Daily totals, oldest first, for a simple trend. */
-  byDay(since = 0): DayTotal[] {
-    return this.db
-      .prepare(
-        `SELECT date(at / 1000, 'unixepoch', 'localtime') AS day,
-                SUM(input_tokens) AS inputTokens,
-                SUM(output_tokens) AS outputTokens
-         FROM token_usage WHERE at >= ?
-         GROUP BY day ORDER BY day`,
-      )
-      .all(since) as unknown as DayTotal[];
   }
 
   /**
@@ -300,26 +247,71 @@ export class SpendStore {
   }
 }
 
-/** A set of model totals added up: tokens always, money only when every model in it is priced. */
+/**
+ * Usage added up and priced by the one rule, call by call: a call the
+ * provider priced costs what it said; one it did not costs the owner's rate
+ * for its model; one with neither is unpriced, counted in `unpricedCalls`
+ * and left out of `cost`, never counted as free. A figure the provider gave
+ * as zero is no figure: the Claude engine writes 0 for a turn stopped before
+ * its result said what it cost (sdkchat.ts, sdkname.ts). Usage, the job
+ * sheets, Home and the status tool all add up this way, so they agree.
+ */
 export interface SpendSummary {
   calls: number;
   inputTokens: number;
   outputTokens: number;
-  /** Absent when any model in the set has no rate: a sum of a subset is not the figure. */
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  /** What the provider priced of these calls itself. */
+  reportedCostUSD: number;
+  /** The priced calls' cost; absent when no call is priced. */
   cost?: number;
+  /** Calls with no price at all, left out of `cost`. */
+  unpricedCalls: number;
 }
 
-export function sumSpend(totals: readonly ModelTotal[], rates: Rates): SpendSummary {
-  const summary: SpendSummary = { calls: 0, inputTokens: 0, outputTokens: 0 };
-  let cost: number | undefined = 0;
-  for (const total of totals) {
-    summary.calls += total.calls;
-    summary.inputTokens += total.inputTokens;
-    summary.outputTokens += total.outputTokens;
-    const priced = costOf(total, rates);
-    cost = cost === undefined || priced === undefined ? undefined : cost + priced;
+export interface ModelSpend extends SpendSummary {
+  provider: string;
+  model: string;
+}
+
+export const emptySpend = (): SpendSummary => ({ calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0, unpricedCalls: 0 });
+
+/** A slice's cost by the rule: the provider's figure, else the rate, else unknown. */
+export function sliceCost(slice: UsageSlice, rates: Rates): number | undefined {
+  return slice.priced ? slice.reportedCostUSD : costOf({ ...slice, reportedCostUSD: 0 }, rates);
+}
+
+/** A slice added into a running summary, priced by the rule. */
+export function addSlice(into: SpendSummary, slice: UsageSlice, rates: Rates): void {
+  into.calls += slice.calls;
+  into.inputTokens += slice.inputTokens;
+  into.outputTokens += slice.outputTokens;
+  into.cacheReadTokens += slice.cacheReadTokens;
+  into.cacheCreationTokens += slice.cacheCreationTokens;
+  into.reportedCostUSD += slice.priced ? slice.reportedCostUSD : 0;
+  const cost = sliceCost(slice, rates);
+  if (cost === undefined) into.unpricedCalls += slice.calls;
+  else into.cost = (into.cost ?? 0) + cost;
+}
+
+/** Slices added up, priced by the rule. */
+export function sumSpend(slices: readonly UsageSlice[], rates: Rates): SpendSummary {
+  const out = emptySpend();
+  for (const slice of slices) addSlice(out, slice, rates);
+  return out;
+}
+
+/** Slices added up per model, priced by the rule, the most tokens first. */
+export function spendByModel(slices: readonly UsageSlice[], rates: Rates): ModelSpend[] {
+  const models = new Map<string, ModelSpend>();
+  for (const slice of slices) {
+    const key = `${slice.provider}:${slice.model}`;
+    const model = models.get(key) ?? { provider: slice.provider, model: slice.model, ...emptySpend() };
+    addSlice(model, slice, rates);
+    models.set(key, model);
   }
-  return totals.length && cost !== undefined ? { ...summary, cost } : summary;
+  return [...models.values()].sort((a, b) => b.inputTokens + b.outputTokens - (a.inputTokens + a.outputTokens));
 }
 
 /** Owner-set facts about a model, keyed by `provider:model`. */
@@ -359,7 +351,7 @@ const CACHE_READ_MULTIPLIER = 0.1;
 const CACHE_WRITE_MULTIPLIER = 1.25;
 
 /**
- * What a model's usage cost.
+ * What some usage cost by the owner's rate, or what the provider reported.
  *
  * A cost the provider reported wins outright: the Claude SDK prices each call
  * against the real table for the model that actually ran, which is better than
@@ -367,6 +359,10 @@ const CACHE_WRITE_MULTIPLIER = 1.25;
  * table apply, and then the cached share is priced apart -- charging a cache
  * read at the fresh-input rate overstated a long conversation several times
  * over, because a long conversation is almost entirely cache reads.
+ *
+ * Give it usage of one kind: all reported, or none (a slice is). Added up
+ * across both, a reported figure would hide the rest: `sumSpend` prices
+ * slice by slice for that reason.
  *
  * Undefined when there is no reported cost and no rate the owner set.
  */
@@ -402,6 +398,28 @@ export function costOf(
     (cacheWrite / 1_000_000) * writeRate +
     (total.outputTokens / 1_000_000) * rate.outputPerMillion
   );
+}
+
+/**
+ * What is wrong with rates sent to be kept, in words, or nothing: every
+ * entry a price in and out from 0 to RATE_PRICE_MAX per million, the cache
+ * prices likewise where given, a window a whole number of tokens up to
+ * RATE_WINDOW_MAX. The map replaces what is kept, so one bad entry refuses
+ * it whole rather than being dropped and its model's rate lost.
+ */
+export function rateProblem(raw: unknown): string | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return "Rates are a map of model to rate.";
+  const price = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= RATE_PRICE_MAX;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const name = key.length > 60 ? `${key.slice(0, 59)}…` : key;
+    if (typeof value !== "object" || value === null) return `The rate for ${name} is not a rate.`;
+    const v = value as Record<string, unknown>;
+    if (!price(v["inputPerMillion"]) || !price(v["outputPerMillion"])) return `The prices for ${name} must be figures from 0 to ${RATE_PRICE_MAX} dollars per million tokens.`;
+    for (const cache of ["cacheReadPerMillion", "cacheWritePerMillion"]) if (v[cache] !== undefined && !price(v[cache])) return `The cache prices for ${name} must be figures from 0 to ${RATE_PRICE_MAX}.`;
+    const window = v["contextWindow"];
+    if (window !== undefined && !(typeof window === "number" && Number.isInteger(window) && window >= 1 && window <= RATE_WINDOW_MAX)) return `The window for ${name} must be a whole number of tokens up to ${RATE_WINDOW_MAX.toLocaleString("en-US")}.`;
+  }
+  return undefined;
 }
 
 /** Parse rates off the wire, dropping anything that is not a pair of numbers. */

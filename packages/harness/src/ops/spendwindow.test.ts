@@ -62,6 +62,16 @@ describe("a window of spend on the owner's clock", () => {
     expect(w.spent).toBe(6);
   });
 
+  it("counts a model's priced calls in the headline though some of its calls have no price", () => {
+    // The main model, priced by the engine, and two calls of it the API loop wrote with no figure; no rate.
+    use("2026-12-16T12:00:00Z", { model: "main", costUSD: 3 });
+    use("2026-12-16T13:00:00Z", { model: "main" });
+    use("2026-12-16T14:00:00Z", { model: "main" });
+    const w = spendWindow(spend, {}, "UTC", 7, Date.parse("2026-12-17T12:00:00Z"));
+    expect(w.models[0]).toMatchObject({ model: "main", calls: 3, cost: 3, unpricedCalls: 2 });
+    expect(w.spent).toBe(3);
+  });
+
   it("leaves a model with no price out of the headline, its cost unknown rather than nothing", () => {
     use("2026-12-16T12:00:00Z", { model: "local" });
     const w = spendWindow(spend, rates, "UTC", 7, Date.parse("2026-12-17T12:00:00Z"));
@@ -87,8 +97,10 @@ describe("a window of spend on the owner's clock", () => {
     expect(w.models.map((m) => m.model)).toEqual(["older", "newer"]);
   });
 
-  it("falls back to UTC for a zone the runtime does not know", () => {
+  it("falls back to UTC for a zone the runtime does not know, and says so", () => {
     expect(ownerZone("Not/AZone")).toBe("UTC");
     expect(ownerZone("America/Toronto")).toBe("America/Toronto");
+    expect(spendWindow(spend, rates, "Not/AZone", 1).zoneUnknown).toBe(true);
+    expect(spendWindow(spend, rates, "America/Toronto", 1).zoneUnknown).toBe(false);
   });
 });
