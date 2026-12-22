@@ -335,10 +335,14 @@ for (const width of [375, 390]) {
       await until(`!!document.querySelector('.chats-drawer [aria-label="New project"]')`);
       await pause(400);
       await tap('.chats-drawer [aria-label="New project"]');
-      await until(`!!document.querySelector("#new-project-form input")`);
+      await until(`!!document.querySelector("#new-project-form input") && !document.querySelector(".chats-drawer")`);
+      await pause(400);
       expect(await value<number>(`document.querySelectorAll("#new-project-form").length`)).toBe(1);
+      // On top: what a finger on the field lands on is the field.
+      expect(await value<boolean>(`(() => { const i = document.querySelector("#new-project-form input"), r = i.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === i; })()`)).toBe(true);
+      await tap("#new-project-form input");
       await value(`(() => { const i = document.querySelector("#new-project-form input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "Garden"); i.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
-      await value(`(document.querySelector('button[form="new-project-form"]').click(), true)`);
+      await tap('button[form="new-project-form"]');
       await until(`window.posted.some((p) => p.startsWith("/api/projects/create") && p.includes("Garden"))`);
       await value(`(document.querySelector(".modal-wrap .icon-btn, [aria-label='Close']")?.click(), true)`);
       await open("/chats/primary%3Aowner");

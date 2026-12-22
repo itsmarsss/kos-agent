@@ -1955,7 +1955,11 @@ export function ChatsPage({
                         className="rail-group-add"
                         label="New project"
                         title="Make an empty project: a chat of its own, and nothing else until something is put there"
-                        onClick={() => setMakingProject(true)}
+                        onClick={() => {
+                          // From the drawer over a chat: the drawer goes, so the dialog is not under it.
+                          setListOpen(false);
+                          setMakingProject(true);
+                        }}
                       >
                         +
                       </IconButton>
