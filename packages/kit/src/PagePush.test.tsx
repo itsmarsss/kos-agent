@@ -131,13 +131,16 @@ describe("a row's page on a phone", () => {
     fireEvent.click(container.querySelector(".the-row")!);
     const page = container.querySelector(".list-pane--page")!;
     const sheet = openLayer(() => null);
-    act(() => {
-      touch(page, "touchstart", 6, 0);
-      touch(page, "touchmove", 60, 100);
-      touch(page, "touchmove", 300, 400);
-      touch(page, "touchend", 300, 420);
-    });
-    sheet.close();
+    try {
+      act(() => {
+        touch(page, "touchstart", 6, 0);
+        touch(page, "touchmove", 60, 100);
+        touch(page, "touchmove", 300, 400);
+        touch(page, "touchend", 300, 420);
+      });
+    } finally {
+      sheet.close();
+    }
     expect(onClosed).not.toHaveBeenCalled();
     expect(container.querySelector(".list-over.is-floating")).toBeNull();
   });
