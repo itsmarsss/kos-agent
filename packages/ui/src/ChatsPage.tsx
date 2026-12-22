@@ -610,10 +610,6 @@ export function ChatsPage({
   const drawerScroll = useOverlayScroll<HTMLDivElement>();
   /** The keys go in with the drawer, onto the drawer itself: not its search, which would raise the keyboard over it. Stable, so a render does not take them back. */
   const drawerBox = useRef<HTMLDivElement | null>(null);
-  const focusDrawer = useCallback((el: HTMLDivElement | null) => {
-    drawerBox.current = el;
-    el?.focus({ preventScroll: true });
-  }, []);
   // Open, the drawer holds the keys as a sheet does and gives them back as it shuts; Back shuts it rather than leaving the chat.
   const drawerOpen = narrow && hasView && listOpen && !agent;
   useFocusTrap(drawerBox, drawerOpen, { onEscape: () => setListOpen(false), fieldsWait: true });
@@ -2150,7 +2146,7 @@ export function ChatsPage({
               {listOpen && hasView && (
                 <m.div
                   key="drawer"
-                  ref={focusDrawer}
+                  ref={drawerBox}
                   tabIndex={-1}
                   className="chats-drawer"
                   role="dialog"

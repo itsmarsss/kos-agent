@@ -344,7 +344,9 @@ for (const width of [375, 390]) {
       await tap(".chats-toggle");
       await until(`!!document.querySelector(".chats-drawer")`);
       await pause(300);
+      // Under a finger the drawer itself takes the focus, no keyboard raised and no ring drawn.
       expect(await value<boolean>(`document.activeElement === document.querySelector(".chats-drawer")`)).toBe(true);
+      expect(await value<string>(`getComputedStyle(document.querySelector(".chats-drawer")).outlineStyle`)).toBe("none");
       await value("(history.back(), true)");
       await until(`!document.querySelector(".chats-drawer")`);
       expect(await value<string>("location.hash")).toBe("#/chats/primary%3Aowner");
