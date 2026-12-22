@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
+import { sheetOpen } from "./layers.js";
 import { springCurve } from "./springCurve.js";
 import { motionStill } from "./still.js";
 
@@ -222,6 +223,8 @@ export function usePagePush(on: boolean, open: boolean, pane: ReactNode): PagePu
     const down = (e: TouchEvent): void => {
       const t = e.touches[0];
       if (e.touches.length !== 1 || !t || t.clientX > PULL_EDGE || shown.current !== "page") return;
+      // A sheet over the page has it until it shuts, as the menu drawer's own swipe does.
+      if (sheetOpen()) return;
       start = { x: t.clientX, y: t.clientY };
       last = { x: t.clientX, t: e.timeStamp };
       // The menu drawer opens from the same edge; on a row's page it is the way back instead.
