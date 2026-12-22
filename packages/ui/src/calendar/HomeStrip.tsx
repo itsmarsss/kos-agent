@@ -25,6 +25,7 @@ function keptHeight(): number | undefined {
 }
 
 function keepHeight(h: number | undefined): void {
+  if (h === keptHeight()) return;
   try {
     if (h) localStorage.setItem(HEIGHT_KEY, String(h));
     else localStorage.removeItem(HEIGHT_KEY);
