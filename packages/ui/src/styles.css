@@ -5039,10 +5039,10 @@ a.health {
   /* Groups as far apart as every phone list's. */
   .mem-rows { gap: var(--stack-gap, 14px); }
   /* The kind as a small mark, not a tile: the claim keeps the row. */
-  .mem-rows { --lead-w: 20px; --lead-gap: 8px; }
+  .mem-rows { --lead-gap: 8px; }
   .mem-rows .list-row-tile { width: 20px; height: 20px; background: none; }
-  /* The mark at the page's edge, under its group's head, not centred in a lead wider than it. */
-  .mem-rows .list-row-lead { width: var(--lead-w); }
+  /* The mark at the page's edge, under its group's head, not centred in its lead: the lead keeps its 32, room for a finger's box clear of the words. */
+  .mem-rows .list-row-lead { justify-items: start; }
   .mem-rows .list-row { column-gap: var(--lead-gap); }
 }
 .mem-subject .sel-button { height: var(--control-h-sm, 30px); box-sizing: border-box; max-width: 12rem; }
