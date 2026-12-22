@@ -247,6 +247,8 @@ export function WipeRow({ vault, onChanged }: { vault: VaultStatus; onChanged: (
                 hint={`Every secret goes, for good: the vault and its key are overwritten. Type wipe to confirm${hasPassphrase ? ", and the passphrase" : ""}.`}
                 error={step.error}
                 onSubmit={(form) => {
+                  // Enter in a field submits past the disabled button: the word is checked here as well.
+                  if (typed !== "wipe") return step.setError("Type wipe to confirm.");
                   const { passphrase } = takeSecretValues(form);
                   if (hasPassphrase && !passphrase) return step.setError("Type the passphrase.");
                   void step.run(() => secretsApi.wipe(passphrase), "Vault wiped", "Every secret in it is gone.").then((ok) => ok && setOpen(false));

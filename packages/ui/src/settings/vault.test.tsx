@@ -107,6 +107,17 @@ describe("the vault in Settings, Security", () => {
     await toastSays("Vault wiped");
   });
 
+  it("sends no wipe on Enter in the passphrase while wipe is not typed", async () => {
+    answers["/api/secrets/wipe"] = () => ({ state: "absent", slots: [], scrubbed: 0 });
+    card(ready({ slots: ["passphrase"] }));
+    fireEvent.click(screen.getByRole("button", { name: "Wipe vault" }));
+    const form = screen.getByRole("form", { name: "Wipe vault" }) as HTMLFormElement;
+    fireEvent.change(within(form).getByLabelText(/^Passphrase/), { target: { value: "long and secret" } });
+    fireEvent.submit(form);
+    expect(await screen.findByText("Type wipe to confirm.")).toBeTruthy();
+    expect(calls.some((c) => c.path === "/api/secrets/wipe")).toBe(false);
+  });
+
   it("says a refused step under its form and keeps the form open", async () => {
     answers["/api/secrets/wipe"] = () => {
       throw new Error("400");
