@@ -22,12 +22,20 @@ export interface Series {
   height?: number;
   /** How a figure is written on the axis, over a bar and on hover: "$0.25" for money. A few characters, as `short` writes them, unless given. */
   format?: (n: number) => string;
+  /** Each series' slot, 1 to 8, where a page keeps a thing's colour the same from view to view; in order unless given. */
+  slots?: number[];
+  /** Columns only: the least height in px a part of a stack is drawn, so a sliver is seen. */
+  least?: number;
+  /** Columns only: a clear box over each column (`.hit`, `data-i`) for a page's own card on hover or tap, in place of each mark's title. */
+  hits?: boolean;
 }
 
 const NS = "http://www.w3.org/2000/svg";
 /** The categorical slots: a ninth part folds into Other, never a generated colour. */
 export const SLOTS = 8;
 const slot = (i: number): string => `var(--chart-${Math.min(i, SLOTS - 1) + 1})`;
+/** The k-th series' slot, from 0: the one given, else its place. */
+const slotAt = (data: Series, k: number): number => (data.slots?.[k] ?? k + 1) - 1;
 /** A mark's or a swatch's paint: its slot, and the slot again as --slot, for a sheet that edges it in its own hue. */
 const paint = (i: number): string => `fill:${slot(i)};--slot:${slot(i)}`;
 /** Room under the plot for the x labels, and over it for the top figure. */
@@ -168,7 +176,7 @@ const said = (label: string, part: Part, v: number, fmt: (n: number) => string):
  * The names of two or more series as a row of squares above the plot, run
  * onto a second line where they do not fit. Returns the height it took.
  */
-function legend(s: SVGSVGElement, names: string[], w: number): number {
+function legend(s: SVGSVGElement, names: string[], w: number, slotOf: (k: number) => number = (k) => k): number {
   if (names.length < 2) return 0;
   const sizes = widths(s, names, "legend");
   let x = 0;
@@ -179,7 +187,7 @@ function legend(s: SVGSVGElement, names: string[], w: number): number {
       x = 0;
       y += LEGEND_ROW;
     }
-    add(s, "rect", { x, y: y + 4, width: SWATCH, height: SWATCH, rx: 2, class: "key", style: paint(i) });
+    add(s, "rect", { x, y: y + 4, width: SWATCH, height: SWATCH, rx: 2, class: "key", style: paint(slotOf(i)) });
     add(s, "text", { x: x + SWATCH + 6, y: y + 13, class: "legend" }, name);
     x += room;
   });
@@ -225,11 +233,12 @@ function columns(el: Element, data: Series, parts: Part[], labels: string[], siz
   const w = widthOf(el, 600);
   const h = data.height ?? 240;
   const s = svg(el, w, h);
-  const top = legend(s, parts.map((p) => p.name), w);
+  const top = legend(s, parts.map((p) => p.name), w, (k) => slotAt(data, k));
   const n = labels.length;
   const sums = totals(parts, n);
   const fmt = data.format ?? short;
   const { left, y } = plot(s, w, h, top, Math.max(0, ...sums), fmt);
+  const least = data.least ?? 0;
   const step = (w - left) / n;
   const every = thin(sizes, step);
   const bw = Math.min(COLUMN_MAX, step * 0.62);
@@ -238,25 +247,30 @@ function columns(el: Element, data: Series, parts: Part[], labels: string[], siz
     const cx = left + i * step + step / 2;
     const live = parts.flatMap((p, k) => ((p.values[i] ?? 0) > 0 ? [{ k, v: p.values[i]! }] : []));
     let base = 0;
+    // Where the stack has reached, in px: a part under `least` is drawn at it and the rest sit on top.
+    let reached = y(0);
     live.forEach(({ k, v }, j) => {
-      const y0 = y(base);
-      const y1 = y(base + v);
+      const y0 = reached;
+      const y1 = Math.min(y(base + v), y0 - least - (j > 0 ? 2 : 0));
       // The 2 px between stacked parts is the surface showing through; the top part alone has its data end rounded.
       const gap = j > 0 ? 2 : 0;
       const d = j === live.length - 1 ? column(cx - bw / 2, y1, bw, y0 - y1 - gap, 4) : `M${cx - bw / 2},${y0 - gap}H${cx + bw / 2}V${y1}H${cx - bw / 2}Z`;
-      add(add(s, "path", { d, class: "mark", style: paint(k) }), "title", {}, said(labels[i]!, parts[k]!, v, fmt));
+      const mark = add(s, "path", { d, class: "mark", style: paint(slotAt(data, k)), "data-i": i });
+      if (!data.hits) add(mark, "title", {}, said(labels[i]!, parts[k]!, v, fmt));
       base += v;
+      reached = y1;
     });
     if (showValues && sums[i]! > 0) add(s, "text", { x: cx, y: y(sums[i]!) - 6, "text-anchor": "middle", class: "value" }, fmt(sums[i]!));
     if (i % every === 0) add(s, "text", { x: cx, y: h - BOTTOM + 17, "text-anchor": "middle" }, labels[i]!);
   }
+  if (data.hits) for (let i = 0; i < n; i += 1) add(s, "rect", { x: left + i * step, y: top, width: step, height: h - BOTTOM - top, class: "hit", "data-i": i });
 }
 
 function rows(el: Element, data: Series, parts: Part[], labels: string[], w: number, row: number): void {
   const n = labels.length;
   const s = svg(el, w, 1);
   const sizes = widths(s, labels, "category");
-  const top = legend(s, parts.map((p) => p.name), w);
+  const top = legend(s, parts.map((p) => p.name), w, (k) => slotAt(data, k));
   const h = top + n * row + 8;
   s.setAttribute("viewBox", `0 0 ${w} ${h}`);
   const sums = totals(parts, n);
@@ -279,7 +293,7 @@ function rows(el: Element, data: Series, parts: Part[], labels: string[], w: num
       const last = j === live.length - 1;
       const width = Math.max(0, bw - (last ? 0 : 2));
       const y = mid - thick / 2;
-      const attrs = { class: "mark", style: paint(k) };
+      const attrs = { class: "mark", style: paint(slotAt(data, k)) };
       const mark = live.length === 1 ? add(s, "rect", { x, y, width, height: thick, rx: Math.min(thick / 2, width / 2), ...attrs }) : add(s, "path", { d: segment(x, y, width, thick, first, last), ...attrs });
       add(mark, "title", {}, said(labels[i]!, p, p.values[i]!, fmt));
       x += bw;
@@ -295,7 +309,7 @@ export function line(el: Element, data: Series): void {
   const h = data.height ?? 240;
   const s = svg(el, w, h);
   const parts = partsOf(data);
-  const top = legend(s, parts.map((p) => p.name), w);
+  const top = legend(s, parts.map((p) => p.name), w, (k) => slotAt(data, k));
   const n = Math.max(1, ...parts.map((p) => p.values.length));
   const labels = Array.from({ length: n }, (_, i) => String(data.labels[i] ?? ""));
   const fmt = data.format ?? short;
@@ -307,10 +321,10 @@ export function line(el: Element, data: Series): void {
     const pts = p.values.map((v, i) => [x(i), y(v)] as const);
     if (!pts.length) return;
     const d = pts.map(([px, py], i) => `${i ? "L" : "M"}${px},${py}`).join("");
-    if (one) add(s, "path", { d: `${d}L${x(pts.length - 1)},${y(0)}L${x(0)},${y(0)}Z`, class: "area", style: `fill:${slot(k)}` });
-    add(s, "path", { d, class: "line", style: `stroke:${slot(k)}` });
+    if (one) add(s, "path", { d: `${d}L${x(pts.length - 1)},${y(0)}L${x(0)},${y(0)}Z`, class: "area", style: `fill:${slot(slotAt(data, k))}` });
+    add(s, "path", { d, class: "line", style: `stroke:${slot(slotAt(data, k))}` });
     const [lx, ly] = pts[pts.length - 1]!;
-    add(s, "circle", { cx: lx, cy: ly, r: 4, class: "dot", style: `fill:${slot(k)}` });
+    add(s, "circle", { cx: lx, cy: ly, r: 4, class: "dot", style: `fill:${slot(slotAt(data, k))}` });
     if (one) add(s, "text", { x: lx + 8, y: ly + 4, class: "value" }, fmt(p.values[pts.length - 1]!));
     pts.forEach(([px, py], i) => add(add(s, "circle", { cx: px, cy: py, r: 10, class: "hit" }), "title", {}, said(labels[i]!, p, p.values[i]!, fmt)));
   });

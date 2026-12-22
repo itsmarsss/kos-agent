@@ -135,6 +135,21 @@ describe("bar", () => {
     expect([...s.querySelectorAll("rect.key")].map(slotOf)).toEqual(["var(--chart-1)", "var(--chart-2)"]);
   });
 
+  it("paints each series in the slot given, its legend key too, so a thing keeps its colour from view to view", () => {
+    const s = drawWith(bar, 1100, { labels: ["Mon"], series: [{ name: "a", values: [1] }, { name: "b", values: [2] }], slots: [3, 1] });
+    expect(marks(s).map(fillOf)).toEqual(["var(--chart-3)", "var(--chart-1)"]);
+    expect([...s.querySelectorAll("rect.key")].map(fillOf)).toEqual(["var(--chart-3)", "var(--chart-1)"]);
+  });
+
+  it("draws a sliver of a stack at the least height asked, and gives each column a clear box for a page's own card", () => {
+    const s = drawWith(bar, 1100, { labels: ["Mon", "Tue"], series: [{ name: "a", values: [100, 100] }, { name: "b", values: [0.01, 0] }], least: 3, hits: true });
+    const sliver = marks(s).find((m) => fillOf(m) === "var(--chart-2)")!;
+    const ys = [...sliver.getAttribute("d")!.matchAll(/[\d.]+,([\d.]+)/g)].map((m) => Number(m[1]));
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThanOrEqual(3);
+    expect([...s.querySelectorAll("rect.hit")].map((r) => r.getAttribute("data-i"))).toEqual(["0", "1"]);
+    expect(s.querySelectorAll(".mark title")).toHaveLength(0);
+  });
+
   it("keeps a lone series free of a legend", () => {
     expect(draw(600, CATEGORIES, values).querySelectorAll("text.legend")).toHaveLength(0);
   });
