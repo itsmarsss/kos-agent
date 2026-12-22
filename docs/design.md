@@ -470,8 +470,8 @@ the window draws it natively, and shows LaTeX as written.
   lets go stays in the thread for the owner, above a line, and a full chat
   memory is a quiet meter, not a warning. The thread opens on its newest
   stretch, Show earlier at its top and Jump to latest at its foot; it is
-  first drawn there, never at its top for a frame. An empty one says what
-  the chat is for, as New chat's landing does. On a phone KOS's words take
+  first drawn there, never at its top for a frame. An empty one is drawn
+  as New chat's landing is, a face and a title. On a phone KOS's words take
   the column's whole width.
 
 - **The owner's message:** a bubble on the right, at most 88% of the

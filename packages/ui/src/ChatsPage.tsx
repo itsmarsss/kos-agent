@@ -285,21 +285,6 @@ export function chatLine(chat: Pick<Conversation, "kind" | "brief" | "projectSlu
   return chat.brief ?? null;
 }
 
-/**
- * What an empty thread says, as New chat's landing does: what the chat is
- * for, over the composer that starts it, rather than "Nothing said yet" in a
- * corner. A project's orchestrator and its agents, KOS's own chat, and any
- * other chat by its name and brief.
- */
-export function emptyChatWords(chat: Pick<Conversation, "kind" | "title" | "brief" | "projectSlug">, projects: readonly Pick<Project, "slug" | "description">[]): { title: string; sub: string } {
-  if (chat.kind === "orchestrator") return { title: LANDING_WORDS.kos.title, sub: KOS_CHAT_LINE };
-  if (chat.kind === "project") {
-    return { title: chat.title, sub: projects.find((p) => p.slug === chat.projectSlug)?.description || "Say what this project is for. Its orchestrator plans the work and hands it to its agents." };
-  }
-  if (chat.projectSlug) return { title: chat.title, sub: chat.brief || "One piece of this project's work, named by its first message." };
-  return { title: chat.title, sub: chat.brief || "Empty until you write. KOS answers here." };
-}
-
 export function ChatsPage({
   conversations,
   projects,
@@ -2569,9 +2554,8 @@ export function ChatsPage({
               <PictureGallery>
               <div className="chats-thread" ref={threadScroll} role="log" aria-live="polite" aria-relevant="additions" aria-busy={live !== undefined || sendingIn === activeId} aria-label={`Messages with ${threadWho}`}>
                 {cut.earlier > 0 && <EarlierButton count={cut.earlier} scroller={boxRef} onShow={showEarlier} />}
-                {/* Once read: while it loads the thread is blank, not empty. */}
+                {/* Once read: while it loads the thread is blank, not empty. As New chat's landing: a face and a title, no more. */}
                 {visible.length === 0 && active && loadedFor?.id === active.id && (() => {
-                  const words = emptyChatWords(active, projects);
                   // A blob's own face; KOS's for everything KOS answers itself.
                   const own = active.kind !== "orchestrator" ? active.role : undefined;
                   return (
@@ -2579,10 +2563,9 @@ export function ChatsPage({
                       <m.span className="chats-welcome-glyph" variants={card}>
                         <Face seed={own || KOS_SEED} {...(own ? {} : { look: faceLookOf(kos) })} size={56} mood={moodOf(active.activity)} label="" />
                       </m.span>
-                      <m.div className="chats-welcome-head" variants={card}>
-                        <h2 className="chats-welcome-title">{words.title}</h2>
-                        <p className="chats-welcome-sub">{words.sub}</p>
-                      </m.div>
+                      <m.h2 className="chats-welcome-title" variants={card}>
+                        {active.kind === "orchestrator" ? LANDING_WORDS.kos.title : active.title}
+                      </m.h2>
                     </m.div>
                   );
                 })()}
