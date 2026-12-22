@@ -144,7 +144,7 @@ export function parseStep(raw: unknown, at: number): Step {
       return { select: { target: target(), values } };
     }
     case "scroll":
-      return { scroll: str(`"up", "down", or a @ref to bring into view`) };
+      return { scroll: str(`"up", "down", "top", "bottom", or a @ref to bring into view`) };
     case "wait": {
       if (typeof value === "number") {
         if (!Number.isFinite(value) || value < 0 || value > WAIT_MAX_MS) throw new Error(`${where}: wait wants milliseconds, up to ${WAIT_MAX_MS}`);

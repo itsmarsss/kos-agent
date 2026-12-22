@@ -101,6 +101,7 @@ describe("a browsing grant, by the text a step types", () => {
     expect(asks(act([{ set: { target: "@e1", value: "70" } }]))).toBe("does more than navigate");
     // The page's text in the middle of a run is a look; a part of it named by a selector is not a ref.
     expect(asks(act([{ scroll: "down" }, { read: true }]))).toBe("");
+    expect(asks(act([{ scroll: "bottom" }, { scroll: "top" }]))).toBe("");
     expect(asks(act([{ read: "#account" }]))).toBe("reads by a selector; under the grant a step aims at a ref from the last look");
     expect(asks(act([{ drag: { from: "@e1", to: { target: "@e2", x: 0.8, y: 0.5 } } }]))).toBe("does more than navigate");
     expect(asks(act([{ press: "Enter" }]))).toBe("presses Enter other than right after typing a search");

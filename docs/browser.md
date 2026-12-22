@@ -76,6 +76,10 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   against `aria-valuenow`. It never writes a field that is typed into, a
   password least of all, nor a field holding a filled secret. `press` takes
   `{key, times}` (100 at most) to press a key several times in one step.
+  `scroll` takes `"top"` and `"bottom"` beside up, down and a target: to
+  the bottom it goes on while the page grows under it (1.2 s is given each
+  time; forty rounds or twenty seconds at most), so a list that loads more
+  as it is scrolled is followed to its end in one step.
   `read` in the middle of a run hands back the page's text, or one part's,
   as it is at that point, marked as the page's own words like any reading:
   a run can click and read in turn (a table's pages) and bring back each

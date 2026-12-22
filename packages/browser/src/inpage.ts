@@ -176,6 +176,22 @@ export function byText(base: string, text: string, exact = false): Element | nul
   return pool.find((el) => !pool.some((other) => other !== el && el.contains(other))) ?? null;
 }
 
+/**
+ * How tall the page is, once it has grown past `before` or `maxMs` has gone:
+ * a list that loads more when its end comes into view grows a moment after.
+ */
+export function grownPast(before: number, maxMs: number): Promise<number> {
+  const height = (): number => document.documentElement.scrollHeight;
+  const start = performance.now();
+  return new Promise((resolve) => {
+    const check = (): void => {
+      if (height() > before || performance.now() - start >= maxMs) return resolve(height());
+      setTimeout(check, 50);
+    };
+    check();
+  });
+}
+
 /** Whether what a wait is for has come: text on the page, an element, or text gone. */
 export function present(kind: "text" | "selector" | "gone", value: string): boolean {
   if (kind === "selector") return document.querySelector(value) !== null;

@@ -253,6 +253,13 @@ function retryable(err: unknown): boolean {
   return err instanceof Error && (err.message.endsWith("timed out") || /did not answer .* in time|Cannot find context|Execution context was destroyed/.test(err.message));
 }
 const EVAL_MS = 10_000;
+/** A wheel turn that reaches either end of any page. */
+const END_WHEEL = 1_000_000;
+/** How long a page at its bottom is given to grow before it is taken to have ended. */
+const END_GROW_MS = 1_200;
+/** A scroll to the bottom follows a growing page this many times, and for this long, at most. */
+const END_ROUNDS = 40;
+const END_MS = 20_000;
 /** The most presses of an arrow key one slider is given. */
 const SLIDER_PRESSES_MAX = 200;
 /** Moves between a drag's press and its release, as a hand would make them. */
@@ -1767,7 +1774,35 @@ export class Page {
     return `${want ? "checked" : "unchecked"} ${label}`;
   }
 
+  /**
+   * To the top of the page, or to its bottom and on again while the page
+   * grows under it: a list that loads more as its end comes into view is
+   * followed to its end in one step, a few rounds and seconds at most.
+   */
+  private async scrollToEnd(where: "top" | "bottom"): Promise<string> {
+    const view = await this.viewport();
+    const far = (where === "bottom" ? 1 : -1) * END_WHEEL;
+    const wheel = (): Promise<void> => this.mouse("mouseWheel", { x: view.width / 2, y: view.height / 2 }, { deltaX: 0, deltaY: far });
+    if (where === "top") {
+      await wheel();
+      await this.pause(250);
+      return "scrolled to the top";
+    }
+    const until = this.now() + END_MS;
+    let height = await this.probe<number>("document.documentElement.scrollHeight").catch(() => 0);
+    let grew = 0;
+    for (let round = 0; round < END_ROUNDS && this.now() < until; round++) {
+      await wheel();
+      const now = await this.probe<number>(`(${inpage.grownPast.toString()})(${height}, ${END_GROW_MS})`, END_GROW_MS + PROBE_MS).catch(() => height);
+      if (now <= height) return `scrolled to the bottom${grew ? `; the page grew ${grew === 1 ? "once" : `${grew} times`} on the way and then stopped` : ""}`;
+      height = now;
+      grew++;
+    }
+    return `scrolled down ${grew} times and the page was still growing; scroll to the bottom again for more`;
+  }
+
   private async scroll(where: string): Promise<string> {
+    if (where === "top" || where === "bottom") return this.scrollToEnd(where);
     if (where === "up" || where === "down") {
       const view = await this.viewport();
       await this.mouse("mouseWheel", { x: view.width / 2, y: view.height / 2 }, { deltaX: 0, deltaY: (where === "down" ? 1 : -1) * Math.round(view.height * 0.8) });

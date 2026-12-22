@@ -31,6 +31,8 @@ describe("a run of steps", () => {
     // A read in the middle of a run: the page's text, or one part's. It only reads, so a run of moves and reads asks nobody.
     expect(parseStep({ read: true }, 0)).toEqual({ read: {} });
     expect(parseStep({ read: " table " }, 0)).toEqual({ read: { scope: "table" } });
+    expect(parseStep({ scroll: "bottom" }, 0)).toEqual({ scroll: "bottom" });
+    expect(touchesPage({ actions: [{ scroll: "bottom" }, { read: true }] })).toBe(false);
     expect(() => parseStep({ read: false }, 0)).toThrow(/read wants true/);
     // A run checks its steps as the call did: every step reads the same once checked.
     for (const raw of [{ read: true }, { read: "table" }, { press: { key: "ArrowRight", times: 3 } }, { set: { target: "@e1", value: 5 } }, { drag: { from: "@e1", to: { target: "@e2", x: 0.2 } } }, { wait: 500 }, { wait: { text: "Done" } }, { select: { target: "@e1", value: "a" } }]) {

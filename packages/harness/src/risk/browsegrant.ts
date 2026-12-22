@@ -207,7 +207,7 @@ function stepUnder(step: Record<string, unknown>, previous: string | undefined, 
   if (Object.keys(step).length !== 1) return { why: "does more than one thing in a step" };
   if (MOVES.has(kind) || kind === "open") return { step };
   // Moving about carries nothing only when it aims at what a look listed, or at no element at all.
-  if (kind === "scroll") return value === "up" || value === "down" || refOf(value) ? { step } : { why: "scrolls to a selector; under the grant a step aims at a ref from the last look" };
+  if (kind === "scroll") return value === "up" || value === "down" || value === "top" || value === "bottom" || refOf(value) ? { step } : { why: "scrolls to a selector; under the grant a step aims at a ref from the last look" };
   if (kind === "hover") return refOf(value) ? { step } : { why: "hovers a selector; under the grant a step aims at a ref from the last look" };
   if (kind === "wait") {
     if (typeof value === "number") return { step };

@@ -153,6 +153,18 @@ const JOBS = page(
 </script>`,
 );
 
+/** A list that loads ten more rows, to sixty, a moment after its end comes into view. */
+const ENDLESS = page(
+  "Endless",
+  `<div id=list></div><p id=more>Loading more</p>
+<script>
+  let n = 0; const list = document.getElementById("list"), more = document.getElementById("more");
+  const load = () => { if (n >= 60) return; for (let i = 0; i < 10; i++) list.insertAdjacentHTML("beforeend", "<p style='height:60px'>row " + (++n) + "</p>"); if (n >= 60) more.textContent = "The end" };
+  load(); new IntersectionObserver((es) => { if (es[0].isIntersecting) setTimeout(load, 200) }).observe(more);
+  setInterval(() => { if (more.getBoundingClientRect().top < innerHeight) load() }, 500);
+</script>`,
+);
+
 /** A table of three pages. */
 const PAGED = page(
   "Paged",
@@ -272,7 +284,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/jobs": JOBS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
+    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/jobs": JOBS, "/endless": ENDLESS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -544,6 +556,16 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     const idle = await timed(() => act(tab, stepsOf([{ wait: 700 }]), "none"));
     expect(idle.value.text).toBe("Done: waited 0.7s: nothing on the page changed.");
     expect(idle.ms).toBeGreaterThanOrEqual(690);
+  }, 60_000);
+
+  it("follows a list that loads more as it is scrolled to its end in one step, and comes back to the top", async () => {
+    await visit(tab, [`${base}/endless`], { then: "none" });
+    const seen = await act(tab, stepsOf([{ scroll: "bottom" }, { read: true }]), "none");
+    expect(seen.text).toMatch(/Done: scrolled to the bottom; the page grew \d+ times on the way and then stopped; read the page/);
+    expect(seen.text).toContain("row 60");
+    expect(seen.text).toContain("The end");
+    await act(tab, stepsOf([{ scroll: "top" }]), "none");
+    expect(await tab.page.evaluate("scrollY")).toBe("0");
   }, 60_000);
 
   it("acts and reads in turn in one call, each read the page as it was then", async () => {

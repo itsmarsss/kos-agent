@@ -371,7 +371,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             "{set: {target, value}} (a slider, the browser's or one the page draws, to a number; a date, time, number or colour " +
             "field to a value like 2027-03-14: one step, not arrow keys or a calendar's clicks), " +
             "{select: {target, values}}, {check: target}, {uncheck: target}, {hover: target}, " +
-            '{scroll: "up" | "down" | target}, {open: url}, {go: "back" | "forward" | "reload"}, {wait: ms | {text} | {selector} | {gone: text}}, ' +
+            '{scroll: "up" | "down" | "top" | "bottom" | target} ("bottom" goes on while the page grows, so a list that loads more as it is scrolled is followed to its end in one step), {open: url}, {go: "back" | "forward" | "reload"}, {wait: ms | {text} | {selector} | {gone: text}}, ' +
             "{read: true | selector} (the page's text, or one part's, as it is at that point in the run: click and read in turn, " +
             '[{click: next}, {read: "table"}, {click: next}, {read: "table"}], brings back every page of a table in one call), ' +
             '{dialog: "accept" | "dismiss"} (how to answer the next dialog; by default an alert is closed and a confirm dismissed). ' +

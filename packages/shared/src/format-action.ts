@@ -394,7 +394,7 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
     case "uncheck":
       return words(`Untick${targetWords(v, targets)}`);
     case "scroll":
-      return words(v === "up" || v === "down" ? `Scroll ${v}` : `Scroll to${targetWords(v, targets) || " something"}`);
+      return words(v === "up" || v === "down" ? `Scroll ${v}` : v === "top" || v === "bottom" ? `Scroll to the ${v}` : `Scroll to${targetWords(v, targets) || " something"}`);
     case "open":
       return words(`Open ${fmtVal(v)}`);
     case "go":
