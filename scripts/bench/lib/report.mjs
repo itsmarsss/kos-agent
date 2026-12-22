@@ -29,6 +29,45 @@ function summarize(runs) {
   };
 }
 
+/** Device calls under this far apart are one tool call's; the model takes longer than this between two. */
+const BURST_MS = 1200;
+
+/**
+ * Where a Mac run's time went, from its device calls alone: a tool call is a burst of them (act,
+ * settle, picture), and the gaps between bursts are the model and the host.
+ */
+function deviceTime(run) {
+  const calls = (run.device ?? []).filter((c) => c.method !== "session.status");
+  if (!calls.length) return undefined;
+  const bursts = [];
+  for (const c of calls) {
+    const last = bursts.at(-1);
+    if (last && c.at - last.end < BURST_MS) last.end = c.at + c.ms;
+    else bursts.push({ start: c.at, end: c.at + c.ms });
+  }
+  const pictures = calls.filter((c) => c.bytes);
+  return {
+    bursts: bursts.length,
+    toolS: bursts.reduce((n, b) => n + (b.end - b.start), 0) / 1000,
+    pictures: pictures.length,
+    pictureKb: pictures.length ? pictures.reduce((n, c) => n + c.bytes, 0) / pictures.length / 1024 : 0,
+  };
+}
+
+/** Each run's steps in order, with the seconds since the step before: where a run spent its time. */
+export function trace(files, { tasks, runners } = {}) {
+  const runs = files.flatMap((f) => f.runs).filter((r) => r.steps && (!tasks || tasks.includes(r.task)) && (!runners || runners.includes(r.runner)));
+  return runs
+    .map((r) => {
+      const lines = r.steps.map((s, i) => `  ${s.at.toFixed(1).padStart(6)} s  +${(s.at - (r.steps[i - 1]?.at ?? 0)).toFixed(1).padStart(4)}  ${s.tool}${s.error ? " (error)" : ""}  ${s.what}`);
+      const end = r.wall === null ? [] : [`  ${r.wall.toFixed(1).padStart(6)} s  +${(r.wall - (r.steps.at(-1)?.at ?? 0)).toFixed(1).padStart(4)}  ${r.ok ? "answer" : "end"}`];
+      const d = deviceTime(r);
+      const device = d ? [`  device: ${d.bursts} tool calls took ${d.toolS.toFixed(1)} s in all; ${d.pictures} pictures, ${d.pictureKb.toFixed(0)} KB each (base64)`] : [];
+      return [`${r.runner} ${r.task} ${r.n}: ${r.ok ? "pass" : `FAIL (${r.why})`}, ${fmt(r.wall, 1)} s, ${k(r.input)} in, ${k(r.cached)} cached, ${k(r.output)} out`, ...lines, ...end, ...device].join("\n");
+    })
+    .join("\n\n");
+}
+
 /** Every file's runs side by side, by runner: a table of pass rate and time, one of calls and tokens, and each failure's reason. */
 export function report(files) {
   const runs = files.flatMap((f) => f.runs);

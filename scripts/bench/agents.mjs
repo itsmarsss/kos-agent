@@ -5,6 +5,7 @@
 //     [--runners chrome,mac] [--tasks read,form,...] [--runs 3] [--out bench-out]
 //   node scripts/bench/agents.mjs --serve --site-port 4460 --label claude-in-chrome [--out bench-out]
 //   node scripts/bench/agents.mjs --report bench-out/main.json bench-out/claude-in-chrome.json
+//   node scripts/bench/agents.mjs --trace bench-out/main.json [--tasks scroll] [--runners mac]
 //
 // It starts a scratch KOS of its own in --dir (a workspace, a HOME and a port of its own) and
 // stops it afterwards; it never talks to another host. See scripts/bench/README.md.
@@ -19,7 +20,7 @@ import { Host, sql } from "../evals/lib/host.mjs";
 import { Kos } from "../evals/lib/kos.mjs";
 import { chromePanel } from "../evals/lib/panel.mjs";
 import { benchMac } from "./lib/mac.mjs";
-import { report } from "./lib/report.mjs";
+import { report, trace } from "./lib/report.mjs";
 import { startSite } from "./lib/site.mjs";
 import { TASKS } from "./lib/tasks.mjs";
 
@@ -31,9 +32,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const OUT = resolve(args.out ?? join(ROOT, "bench-out"));
 const LABEL = args.label ?? "run";
 
-if (args.report) {
-  const files = argv.slice(argv.indexOf("--report") + 1).filter((a) => !a.startsWith("--"));
-  console.log(report(files.map((f) => JSON.parse(readFileSync(f, "utf8")))));
+if (args.report || args.trace) {
+  const flag = args.report ? "--report" : "--trace";
+  const named = argv.slice(argv.indexOf(flag) + 1);
+  const files = named.slice(0, named.findIndex((a) => a.startsWith("--")) >>> 0).map((f) => JSON.parse(readFileSync(f, "utf8")));
+  console.log(args.report ? report(files) : trace(files, { tasks: args.tasks?.split(","), runners: args.runners?.split(",") }));
   process.exit(0);
 }
 
@@ -121,7 +124,7 @@ function recorded(chat, t0) {
 function brief(raw) {
   try {
     const a = JSON.parse(raw);
-    const acts = Array.isArray(a.actions) ? a.actions.map((x) => x.action ?? x.do ?? "?").join("+") : (a.action ?? "");
+    const acts = Array.isArray(a.actions) ? a.actions.map((x) => x.action ?? Object.keys(x)[0]).join("+") : (a.action ?? "");
     return [a.intent ?? a.task ?? "", acts].filter(Boolean).join(" | ").slice(0, 120);
   } catch {
     return String(raw).slice(0, 80);
