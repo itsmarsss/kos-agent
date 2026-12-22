@@ -28,6 +28,18 @@ if (typeof document !== "undefined") {
   }, true);
 }
 
+/** Marks `el` as holding the focus without its ring (`data-focus-quiet`), until a key is pressed or the focus leaves it. */
+function quiet(el: HTMLElement): void {
+  el.dataset["focusQuiet"] = "";
+  const clear = (): void => {
+    delete el.dataset["focusQuiet"];
+    document.removeEventListener("keydown", clear, true);
+    el.removeEventListener("focusout", clear);
+  };
+  document.addEventListener("keydown", clear, true);
+  el.addEventListener("focusout", clear);
+}
+
 /** The tab stops inside `box`, in order, leaving out what is hidden or inert. */
 export function tabStops(box: HTMLElement | null): HTMLElement[] {
   return [...(box?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => !el.closest("[hidden], [inert]"));
@@ -89,7 +101,11 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
       const still = wait && coarse();
       if (el.contains(at) && !(still && at instanceof HTMLElement && at.matches(EDITABLE))) return;
       const first = still ? undefined : (tabStops(begin?.current ?? null)[0] ?? tabStops(el)[0]);
-      if (first) first.focus({ focusVisible: byKeys } as FocusOptions);
+      if (first) {
+        // Opened by a press, no ring on what takes the focus: Chrome ignores focusVisible, so the control says so itself (kit.css) until a key or the focus moves on.
+        if (!byKeys) quiet(first);
+        first.focus({ focusVisible: byKeys } as FocusOptions);
+      }
       else {
         if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
         // The sheet holding the focus itself is no control: no ring for it, however it was opened (kit.css).
