@@ -5055,7 +5055,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 .mem-inline-stale { color: var(--warn); }
 .mem-tag-verb { display: inline-flex; align-items: center; gap: 6px; }
 .mem-tag-verb .kos-input { width: 9rem; height: 28px; box-sizing: border-box; padding: 0 8px; }
-/* A question memory could not settle: the claims side by side, KOS's lean at the right of the head. */
+/* A question memory could not settle: the claims side by side, KOS's lean at the right of the head. A question asked of the owner, as an ask is, so it keeps its box on a phone (kit.css, flush, not boxed); the rows round it run flush. */
 .mem-decide { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: var(--r-lg); background: var(--panel); }
 .mem-decide-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--text-md); }
 .mem-decide-head > svg { flex: none; color: var(--warn); }
