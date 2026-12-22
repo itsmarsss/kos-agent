@@ -279,6 +279,29 @@ for (const width of [375, 390]) {
       expect(await value<number>(fromEnd)).toBeLessThan(2);
     }, 60_000);
 
+    it("the composer's field ends where its row's boxes begin: a press at a box's top edge is that control's", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".sheet-composer-bar .send")`);
+      await pause(500);
+      const taken = `(() => {
+        const field = document.querySelector(".composer-input textarea").getBoundingClientRect();
+        return [...document.querySelectorAll(".sheet-composer-bar :is(.icon-btn, .sel-button, .mode-chip-main, .recall-chip, .send)")].flatMap((e) => {
+          const r = e.getBoundingClientRect();
+          if (r.width === 0) return [];
+          const top = r.top + parseFloat(getComputedStyle(e, "::after").top);
+          const at = document.elementFromPoint(r.left + r.width / 2, top + 0.5);
+          return top < field.bottom - 0.5 || !e.contains(at) ? [e.className.split(" ")[0]] : [];
+        });
+      })()`;
+      expect(await value<string[]>(taken)).toEqual([]);
+      await value(`(document.querySelector(".composer-input textarea").focus(), true)`);
+      await raw("Input.insertText", { text: "one two three four five six seven eight nine ten eleven twelve thirteen" });
+      await pause(300);
+      await value(`(document.activeElement.blur(), true)`);
+      await pause(300);
+      expect(await value<string[]>(taken)).toEqual([]);
+    }, 60_000);
+
     it("under reduced motion a chat opens and closes at once", async () => {
       await media(true);
       try {
