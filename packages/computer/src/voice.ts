@@ -1,5 +1,7 @@
 import { SPEECH_AUDIO_BYTES, type SpeechAudio } from "@kos/harness";
 
+import { loggable } from "./hub.js";
+
 /**
  * The owner's speech from a device that cannot turn it to words itself:
  * KOS for Chrome, which records in the side panel and has no recognizer of
@@ -92,7 +94,7 @@ export class VoiceDesk {
     } catch (err) {
       if (this.halted()) return { call, error: REFUSED.halted };
       // The provider's own words may name an address or a model: the host's log has them, the device does not.
-      this.log(`voice.transcribe failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.log(`voice.transcribe failed: ${loggable(err instanceof Error ? err.message : String(err))}`);
       return { call, error: REFUSED.failed };
     } finally {
       clearInterval(watch);
