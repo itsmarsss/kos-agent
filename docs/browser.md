@@ -66,15 +66,29 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   clicks: `dblclick`, `rightclick`, and `drag` from one target to another,
   pointer moves for a slider and, for a page using the browser's own drag
   and drop, the drag Chrome would have started; either end may be a place
-  on an element, as fractions of its box (`{target, x, y}`, 0 to 1). `set`
+  on an element, as fractions of its box (`{target, x, y}`, 0 to 1), and
+  both ends must be clear, as a click's place is: something lying over
+  where it would press or let go is named and the drag refused. `set`
   puts a control at a value in one step: the browser's own range, number,
   date, time, month, week and colour fields through the native setter (a
   value of another shape is refused, saying the shape; a range that snaps
   says what it holds), and a slider the page draws (`role=slider`) by one
-  arrow key to learn its step and then the presses left, or, where keys
-  move nothing, by a press on its track where the value sits, checked
-  against `aria-valuenow`. It never writes a field that is typed into, a
-  password least of all, nor a field holding a filled secret. `press` takes
+  arrow key to learn its step and then the presses left (200 at most, and
+  it says when that was not enough), or, where it takes no keyboard or
+  keys do not bring it there, by a press on its track where the value
+  sits, refused when something lies over that place; checked against
+  `aria-valuenow` once the page has had a moment to say it. The control is
+  read and written in KOS's own world of the page, and what it answers is
+  checked again on the host (a known kind, numbers that are numbers), so
+  a page that has redefined `Number` or an input's `value` puts none of
+  its words in what the step says; what a control holds is said only as a
+  number of the shape its type takes, and not when KOS's cleaning would
+  hide it. It never writes a field that is typed into, a password least of
+  all; nor one a person could not set (disabled, read-only, not drawn),
+  saying which; nor a field holding a filled secret, nor any field of a
+  page one was filled in and come back to. (`fill` still falls back to the
+  native setter for a field typing does not reach, hidden or read-only
+  ones among them: left as it was.) `press` takes
   `{key, times}` (100 at most) to press a key several times in one step:
   one press at a time, each only while the tab still holds the document
   the step began on and is not loading another, with what holds the run
@@ -108,8 +122,16 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   response has begun and of which nothing more has come for 250 ms, which
   is an answer the page is not reading (a report sent and forgotten): it
   counts as answered when it was last heard from. At most 800 ms, or 2.5 s
-  while a request the step started is still coming, and a step that ends
-  with one still open says the page may still be loading. Typing and keys
+  while a request the step started is still coming with no response
+  begun. A step says the page may still be loading when it ends with a
+  request it started still open, with a response begun and not ended
+  (unless the page has been seen to leave that address's answers unread:
+  one begun and open a second after it was last heard from), or with a
+  navigation begun and not yet arrived. After a step that ended with a
+  response begun and not ended, the first ref aimed at is checked against
+  the page: if its document has changed since it was last looked at, the
+  step is refused and a fresh look asked for, since what the ref named may
+  be another thing now. Typing and keys
   give at least 400 ms, for a field that searches a moment after the
   typing stops, paid once for fields typed into in turn (a type, fill or
   press next leaves it to that step; a pick or a tick does not); once a request ends or a socket message comes, 60 ms more
@@ -117,13 +139,19 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   browser's clock, so one heard late is not taken for the step's. So a
   run needs no waits of its own after clicks, and a page that never stops
   talking does not hold every step. A `wait` of some milliseconds is the
-  most to wait, not a sleep: it ends once the page has changed and then
+  most to wait, not a sleep (`{wait: {sleep: ms}}` is one, which nothing
+  the page does ends early): it ends once the page has changed and then
   gone still with no such request open (a new document counts as a
   change; still is 1.2 s, or, once the page has changed three times since
   the wait began, half as long again as its longest pause between changes,
   0.3 s at least, so a counter that ticks is waited out to its end and
   little longer), and says which it was: changed and still, still changing at
-  the end, or never changed. A wait for words, an element or words to go
+  the end, or never changed. "Changed and still" is what the page did, not
+  that a job is done: one change on a page that then pauses longer than
+  1.2 s ends it, and a request open three seconds no longer holds it, so
+  what the page shows is read before it is relied on. It never runs more
+  than a tenth of a second past its time, however slow the tab is to
+  answer. A wait for words, an element or words to go
   says how long it took. Stop ends the step under way: a wait
   is woken, a command still out is no longer waited for (what it brings
   back later is released), no further one is sent, a drag lets go of the
