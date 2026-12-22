@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
 import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NotFound, PageBar, rise, toast, useAutoGrow } from "@kos/kit";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -624,7 +624,15 @@ export function ChatsPage({
   /** The same rail in the drawer over an open chat on a phone. */
   const drawerScroll = useOverlayScroll<HTMLDivElement>();
   /** The keys go in with the drawer, onto the drawer itself: not its search, which would raise the keyboard over it. Stable, so a render does not take them back. */
-  const focusDrawer = useCallback((el: HTMLDivElement | null) => el?.focus({ preventScroll: true }), []);
+  const drawerBox = useRef<HTMLDivElement | null>(null);
+  const focusDrawer = useCallback((el: HTMLDivElement | null) => {
+    drawerBox.current = el;
+    el?.focus({ preventScroll: true });
+  }, []);
+  // Open, the drawer holds the keys as a sheet does and gives them back as it shuts; Back shuts it rather than leaving the chat.
+  const drawerOpen = narrow && hasView && listOpen && !agent;
+  useFocusTrap(drawerBox, drawerOpen, { onEscape: () => setListOpen(false) });
+  useBackCloses(drawerOpen, () => setListOpen(false));
   const viewRef = useRef<HTMLElement>(null);
   usePhoneStack(viewRef, narrow, hasView, (hash) => {
     const next = parseRoute(hash);
@@ -1690,10 +1698,9 @@ export function ChatsPage({
    * The rail: a project's (its orchestrator, agents and schedule) or the root's. Drawn in its column, and on a
    * phone once more in the drawer over an open chat, so the list under the chat never moves.
    */
-  /** The copy of the rail the owner is using: the drawer's while it is open over a chat, else the column's. Its menus open in that one only. */
-  const drawerLive = narrow && hasView && listOpen && !agent;
   const rail = (scroll: (el: HTMLDivElement | null) => (() => void) | undefined, inDrawer: boolean): ReactElement => {
-    const live = inDrawer === drawerLive;
+    /** The copy the owner is using: the drawer's while it is open over a chat, else the column's. Its menus open in that one only. */
+    const live = inDrawer === drawerOpen;
     return project ? (
       /* The project's own rail: its orchestrator above, its agents below,
          and nothing from outside it. Back is the way out. */

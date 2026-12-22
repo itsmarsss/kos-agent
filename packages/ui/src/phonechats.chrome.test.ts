@@ -34,6 +34,7 @@ import { LazyMotion, domMax, MotionConfig } from "motion/react";
 import { PageBarShell } from "@kos/kit";
 import { App } from "./App.js";
 import { ArtifactHead } from "./ArtifactHead.js";
+import { startHistory } from "./navhistory.js";
 import kitCss from "@kos/kit/kit.css";
 import barsCss from "@kos/kit/scrollbars.css";
 import appCss from "./styles.css";
@@ -55,6 +56,8 @@ window.fetch = async (input, init) => {
 };
 window.EventSource = class { close() {} addEventListener() {} };
 window.WebSocket = class { close() {} addEventListener() {} send() {} };
+// As main.tsx does: Back steps through what the dashboard stamps.
+startHistory();
 const root = document.getElementById("root");
 if (location.hash === "#/deck-head") {
   // A deck's head alone, as the artifact's page draws it on a phone: the shell's menu at its start.
@@ -310,6 +313,19 @@ for (const width of [375, 390]) {
       const back = await value<{ look: boolean; top: number }>(`({ look: !!document.querySelector(".preview"), top: document.querySelector(".finder-main").scrollTop })`);
       expect(back.look).toBe(false);
       expect(Math.abs(back.top - top)).toBeLessThan(2);
+    }, 60_000);
+
+    it("Back shuts the list's drawer over a chat, and leaves the chat open", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".chats-toggle")`);
+      await tap(".chats-toggle");
+      await until(`!!document.querySelector(".chats-drawer")`);
+      await pause(300);
+      expect(await value<boolean>(`document.activeElement === document.querySelector(".chats-drawer")`)).toBe(true);
+      await value("(history.back(), true)");
+      await until(`!document.querySelector(".chats-drawer")`);
+      expect(await value<string>("location.hash")).toBe("#/chats/primary%3Aowner");
+      expect(await value<boolean>(`!!document.querySelector(".chats.has-view")`)).toBe(true);
     }, 60_000);
 
     it("the drawer's copy of the list holds the only New project form and the only row menu", async () => {
