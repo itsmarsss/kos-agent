@@ -189,6 +189,28 @@ describe("the finder", () => {
     expect(pointed()).toEqual([`${G}/c.txt`]);
   });
 
+  it("ticks only the row whose box is pressed, whatever is pointed at: Trash then takes that row alone", async () => {
+    const trash = vi.spyOn(api, "trashFile").mockImplementation(async (path) => ({ id: path, path, name: path, kind: "file", size: 1, trashedAt: 1 }));
+    await openGarden();
+    press(`${G}/a.md`);
+    expect(pointed()).toEqual([`${G}/a.md`]);
+    box(`${G}/b.txt`);
+    expect(picked()).toEqual([`${G}/b.txt`]);
+    expect(screen.getByRole("toolbar", { name: "1 item chosen" })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Trash" }));
+    await waitFor(() => expect(trash).toHaveBeenCalledWith(`${G}/b.txt`));
+    expect(trash).toHaveBeenCalledTimes(1);
+    // A Cmd press before it does not carry over to a box pressed after.
+    press(`${G}/a.md`);
+    press(`${G}/c.txt`, { ctrlKey: true });
+    expect(picked()).toEqual([`${G}/a.md`, `${G}/c.txt`]);
+    key("Escape");
+    press(`${G}/a.md`);
+    fireEvent.pointerDown(row(`${G}/c.txt`), { pointerType: "mouse" });
+    box(`${G}/c.txt`);
+    expect(picked()).toEqual([`${G}/c.txt`]);
+  });
+
   it("adds a Cmd-pressed row to the one already pointed at, as a file list does", async () => {
     await openGarden();
     press(`${G}/a.md`);

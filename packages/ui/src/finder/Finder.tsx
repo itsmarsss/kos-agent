@@ -224,6 +224,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const arriving = useRef<string | null>(null);
   /** Whether the last press was a finger's: a tap goes in, where a click points. */
   const finger = useRef(false);
+  /** Whether the press being answered was made with Cmd or Ctrl held: the kit's row tells a tick of its box and such a press apart no other way. */
+  const withCmd = useRef(false);
   /** Whether the focus is in here: a panel's keys are its own only then. */
   const [focusIn, setFocusIn] = useState(false);
 
@@ -720,8 +722,9 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   /**
    * Chooses a row for a verb: a press on its lead, Cmd or Shift with a press,
    * a long press. Shift picks the run from the row pointed at or picked last;
-   * across two columns there is no run, and it picks nothing. Cmd on another
-   * row adds it to the one a pointer already points at, as a file list has it.
+   * across two columns there is no run, and it picks nothing. Cmd or Ctrl on
+   * another row adds it to the one a pointer already points at, as a file
+   * list has it; a press on a row's box ticks that row alone.
    */
   const choose = (at: string, extend: boolean): void => {
     const from = pickedAt.current && byPath.has(pickedAt.current) ? pickedAt.current : (lead?.path ?? at);
@@ -729,7 +732,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       if (view === "columns" && listed && parentOf(from) !== parentOf(at)) return;
       choice.extend(at, from);
     } else {
-      if (!choosing && !finger.current && lead && lead.path !== at) choice.toggle(lead.path);
+      if (!choosing && withCmd.current && lead && lead.path !== at) choice.toggle(lead.path);
       choice.toggle(at);
     }
     pickedAt.current = at;
@@ -1303,7 +1306,11 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   );
   const shell = {
     ref: frame,
-    onPointerDownCapture: (e: { pointerType: string }) => void (finger.current = e.pointerType === "touch"),
+    onPointerDownCapture: (e: { pointerType: string }) => {
+      finger.current = e.pointerType === "touch";
+      withCmd.current = false;
+    },
+    onClickCapture: (e: { metaKey: boolean; ctrlKey: boolean }) => void (withCmd.current = e.metaKey || e.ctrlKey),
     onFocus: () => setFocusIn(true),
     onBlur: (e: { currentTarget: Element; relatedTarget: EventTarget | null }) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusIn(false);
