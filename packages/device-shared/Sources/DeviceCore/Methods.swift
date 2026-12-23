@@ -300,9 +300,13 @@ public struct SessionPausedEvent: Encodable, Sendable {
 
 public struct SessionResumedEvent: Encodable, Sendable {
   public let session: String
+  /// True when the pause was only the owner on their way to answer an ask, and ended with the answer: nothing was
+  /// taken over, so KOS has nothing to look at again.
+  public let answered: Bool?
 
-  public init(session: String) {
+  public init(session: String, answered: Bool = false) {
     self.session = session
+    self.answered = answered ? true : nil
   }
 }
 

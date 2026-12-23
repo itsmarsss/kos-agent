@@ -1213,6 +1213,16 @@ window's own app (`target` for any other); an app on the hidden list is
 open. `computer.act`'s `open` is this call; opening is never held, and is
 audited as every step is.
 
+**What is a takeover.** The owner's own input pauses the session, with
+two rules about what is not theirs taking over. Input inside KOS for
+Mac's own windows never is: the pointer over the bar, the chat, a card or
+the menu, and keys typed to KOS. And an answer to the ask KOS is waiting
+on never is, wherever it is given: a pause that begins while the
+session's chat waits on the owner (`session.status` `waiting`) ends when
+the wait does, and `session.resumed` then carries `answered: true`, so
+KOS goes on with the step in place of looking again. A pause that began
+before the wait, or with none on, is the owner's to hand back.
+
 **Where the keys go.** A session's keys go to what the session works in:
 its window's app, or for the whole screen the app the owner was last in.
 When KOS for Mac itself has the keyboard (the owner just typed in its

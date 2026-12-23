@@ -29,6 +29,8 @@ export interface Session {
   /** What the owner shared: the screen, or one window. */
   target: Target;
   paused: boolean;
+  /** The last pause ended as the device said it was only the owner answering an ask: nothing to look at again. */
+  answering?: boolean;
   /** The owner scrolled since KOS last saw the whole screen: a coordinate from that picture may land on something else now. */
   scrolled?: boolean;
   startedAt: number;
@@ -399,8 +401,14 @@ export class DeviceHub {
       return;
     }
     if (!session) return;
-    if (event.name === "session.paused") session.paused = true;
-    else if (event.name === "session.resumed") session.paused = false;
+    if (event.name === "session.paused") {
+      session.paused = true;
+      session.answering = false;
+    } else if (event.name === "session.resumed") {
+      session.paused = false;
+      // The device says the pause was only the owner's hand on its way to answer an ask, not a takeover.
+      session.answering = event.data.answered === true;
+    }
     else if (event.name === "session.scrolled") session.scrolled = true;
     // The owner gave it more time on the device; never on the cloud browser, where nobody is to give it.
     else if (event.name === "session.extended" && typeof event.data.until === "number" && event.data.until > session.until && !this.isCloud(link.device!)) session.until = event.data.until;
@@ -644,7 +652,9 @@ export class DeviceHub {
 
   /**
    * Until the owner hands the conversation's session back: at once when they
-   * have not taken it over. True when it waited. A wait the owner does not
+   * have not taken it over. True when it waited on a takeover; false when
+   * the device says the pause was only the owner answering an ask (their
+   * hand on the way to Approve), which leaves nothing to look at again. A wait the owner does not
    * end in time is refused as `held`; the session ending, as `no_session`;
    * Stop, as `stopped_in_control`: not the `stopped` of an ask, since a
    * session was started and is now over.
@@ -652,19 +662,19 @@ export class DeviceHub {
   untilHandedBack(conversation: string, signal?: AbortSignal): Promise<boolean> {
     if (!this.sessionOf(conversation)?.paused) return Promise.resolve(false);
     return new Promise((resolve, reject) => {
-      const done = (err?: DeviceError): void => {
+      const done = (err?: DeviceError, answered = false): void => {
         clearTimeout(timer);
         off();
         signal?.removeEventListener("abort", stopped);
         if (err) reject(err);
-        else resolve(true);
+        else resolve(!answered);
       };
       const stopped = (): void => done(new DeviceError("stopped_in_control", "the owner pressed Stop while they had control"));
       const timer = setTimeout(() => done(new DeviceError("held", "the owner kept control and did not hand it back")), this.deps.handBackWaitMs ?? HAND_BACK_WAIT_MS);
       const off = this.onChange(() => {
         const session = this.sessionOf(conversation);
         if (!session) done(new DeviceError("no_session", "the session ended while the owner had control"));
-        else if (!session.paused) done();
+        else if (!session.paused) done(undefined, session.answering === true);
       });
       signal?.addEventListener("abort", stopped, { once: true });
       if (signal?.aborted) stopped();

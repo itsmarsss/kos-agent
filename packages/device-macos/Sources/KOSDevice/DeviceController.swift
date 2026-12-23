@@ -82,6 +82,11 @@ final class DeviceController {
     owner.onOwnerInput = { [weak self] in self?.pause() }
     owner.onOwnerScroll = { [weak self] in self?.scrolled() }
     owner.isFromKOS = { [weak injector] event in injector?.posted(event) ?? false }
+    owner.overOwnWindow = {
+      let at = NSEvent.mouseLocation
+      return NSApp.windows.contains { $0.isVisible && !$0.ignoresMouseEvents && $0.frame.contains(at) }
+    }
+    owner.ownHasKeyboard = { NSApp.keyWindow != nil }
     // The app the owner was last in that is not KOS for Mac: what a whole-screen session's keys go to.
     activations = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
       let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -352,7 +357,15 @@ final class DeviceController {
 
   /// What KOS says the session is at: the bar and the menu bar say it. A status for a session this KOS does not hold is let be.
   private func status(_ params: SessionStatusParams, from origin: String) throws -> EmptyResult {
-    guard sessions.status(params.session, from: origin, step: params.step, waiting: params.waiting), let session = sessions.live else { return EmptyResult() }
+    let changed = sessions.status(params.session, from: origin, step: params.step, waiting: params.waiting)
+    // The owner answered what KOS waited on: a pause that began on the way to the answer ends with it.
+    if changed, let id = sessions.answered(now: Date()) {
+      Log.session.notice("resumed: the pause was the owner answering")
+      overlay.setPaused(false)
+      owner.ignorePointer(for: Self.handOverGrace)
+      emit(.sessionResumed, SessionResumedEvent(session: id, answered: true), to: sessions.origin)
+    }
+    guard changed, let session = sessions.live else { return EmptyResult() }
     overlay.setStatus(step: session.step, waiting: session.waiting)
     onChange?()
     return EmptyResult()

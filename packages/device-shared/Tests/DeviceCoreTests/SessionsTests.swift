@@ -98,6 +98,33 @@ struct SessionsTests {
     try sessions.ask("s2", from: home)
   }
 
+  @Test func anAnswerToThePendingAskIsNeverATakeover() throws {
+    var sessions = try liveSessions()
+    // KOS waits on the owner; their hand goes to answer (on this Mac's card, or the dashboard in a browser here).
+    _ = sessions.status("s1", from: home, step: nil, waiting: true)
+    #expect(sessions.pause() == "s1")
+    // Still waiting: nothing ends the pause yet.
+    #expect(sessions.answered(now: start) == nil)
+    _ = sessions.status("s1", from: home, step: nil, waiting: false)
+    #expect(sessions.answered(now: start) == "s1")
+    #expect(sessions.live?.paused == false)
+    _ = try sessions.authorize("s1", from: home, now: start)
+    #expect(sessions.answered(now: start) == nil)
+  }
+
+  @Test func aTakeoverBeforeTheAskStaysTheOwners() throws {
+    var sessions = try liveSessions()
+    #expect(sessions.pause() == "s1")
+    _ = sessions.status("s1", from: home, step: nil, waiting: true)
+    _ = sessions.status("s1", from: home, step: nil, waiting: false)
+    #expect(sessions.answered(now: start) == nil)
+    #expect(code { _ = try sessions.authorize("s1", from: home, now: start) } == .paused)
+    // Handed back by the owner, a later pause with no ask pending is theirs to hand back too.
+    #expect(sessions.resume(now: start) == "s1")
+    #expect(sessions.pause() == "s1")
+    #expect(sessions.answered(now: start) == nil)
+  }
+
   @Test func theOwnerPausesAndOnlyTheOwnerResumes() throws {
     var sessions = try liveSessions()
     #expect(sessions.pause() == "s1")

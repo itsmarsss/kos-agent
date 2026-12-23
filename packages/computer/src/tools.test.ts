@@ -513,6 +513,26 @@ describe("the computer tools", () => {
     expect(fake.calls.map((c) => c.method)).not.toContain("pointer.click");
   });
 
+  it("goes on with the step when the pause was only the owner answering its ask", async () => {
+    const { call, pair } = setup();
+    const fake = pair();
+    await call("computer.start", { task: "t" });
+    const session = fake.calls[0]!.params.session as string;
+    // The owner's hand went to Approve: the device paused, and says the pause ended with the answer.
+    fake.event("session.paused", { session, reason: "owner" });
+    const acting = call("computer.act", { action: "left_click", coordinate: [5, 5] });
+    await new Promise((r) => setTimeout(r, 5));
+    fake.event("session.resumed", { session, answered: true });
+    expect(textOf(await acting)).toMatch(/^Done: Clicked at \(5, 5\)\./);
+    expect(fake.calls.map((c) => c.method)).toContain("pointer.click");
+    // A later takeover handed back by the owner is still looked at again: the device, not KOS, says which a pause was.
+    fake.event("session.paused", { session, reason: "owner" });
+    const next = call("computer.act", { action: "left_click", coordinate: [6, 6] });
+    await new Promise((r) => setTimeout(r, 5));
+    fake.event("session.resumed", { session });
+    expect(textOf(await next)).toMatch(/^The owner had control; look again before acting/);
+  });
+
   it("after the owner scrolls, show the screen as it is now rather than act on the old picture", async () => {
     const { call, pair, hub } = setup();
     const fake = pair();

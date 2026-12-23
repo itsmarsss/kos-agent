@@ -106,3 +106,19 @@ public enum KeyboardHandOver {
     DeviceError(.target, "An alert or menu of KOS for Mac's own is open on this Mac. KOS types nothing until the owner has closed it.")
   }
 }
+
+/// The owner's own hand on the Mac while KOS has it, and whether it takes the session over.
+public enum OwnerHand {
+  public enum Kind: Equatable, Sendable {
+    case move, click, scroll, key
+  }
+
+  /// One rule: input inside KOS for Mac's own windows is never the owner taking over. The pointer over the session
+  /// bar, the chat, an approval card or the menu is them talking to KOS, and keys typed to KOS are its own windows'.
+  public static func takesOver(_ kind: Kind, overOwnWindow: Bool, ownHasKeyboard: Bool) -> Bool {
+    switch kind {
+    case .move, .click, .scroll: return !overOwnWindow
+    case .key: return !ownHasKeyboard
+    }
+  }
+}

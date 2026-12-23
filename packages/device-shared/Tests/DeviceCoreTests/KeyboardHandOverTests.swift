@@ -2,6 +2,19 @@ import Testing
 
 @testable import DeviceCore
 
+@Suite("The owner's hand inside KOS for Mac's own windows")
+struct OwnerHandTests {
+  @Test("is never a takeover: the pointer over them, or keys typed to them")
+  func ownWindows() {
+    for kind in [OwnerHand.Kind.move, .click, .scroll] {
+      #expect(!OwnerHand.takesOver(kind, overOwnWindow: true, ownHasKeyboard: false))
+      #expect(OwnerHand.takesOver(kind, overOwnWindow: false, ownHasKeyboard: true))
+    }
+    #expect(!OwnerHand.takesOver(.key, overOwnWindow: false, ownHasKeyboard: true))
+    #expect(OwnerHand.takesOver(.key, overOwnWindow: true, ownHasKeyboard: false))
+  }
+}
+
 @Suite("A session's keys go to what the session works in")
 struct KeyboardHandOverTests {
   @Test("KOS for Mac having the keyboard is handed over, never refused")
