@@ -288,7 +288,9 @@ for (const width of [375, 390]) {
         return [...document.querySelectorAll(".sheet-composer-bar :is(.icon-btn, .sel-button, .mode-chip-main, .recall-chip, .send)")].flatMap((e) => {
           const r = e.getBoundingClientRect();
           if (r.width === 0) return [];
-          const top = r.top + parseFloat(getComputedStyle(e, "::after").top);
+          // The finger's box where it is drawn: its top, moved by its transform.
+          const box = getComputedStyle(e, "::after");
+          const top = r.top + parseFloat(box.top) + new DOMMatrixReadOnly(box.transform === "none" ? "" : box.transform).m42;
           const at = document.elementFromPoint(r.left + r.width / 2, top + 0.5);
           return top < field.bottom - 0.5 || !e.contains(at) ? [e.className.split(" ")[0]] : [];
         });
@@ -349,6 +351,19 @@ for (const width of [375, 390]) {
       expect(await value<string>(`getComputedStyle(document.querySelector(".chats-drawer")).outlineStyle`)).toBe("none");
       await value("(history.back(), true)");
       await until(`!document.querySelector(".chats-drawer")`);
+      expect(await value<string>("location.hash")).toBe("#/chats/primary%3Aowner");
+      expect(await value<boolean>(`!!document.querySelector(".chats.has-view")`)).toBe(true);
+    }, 60_000);
+
+    it("Escape shuts the list's drawer over a chat once, and leaves the chat open", async () => {
+      await open("/chats/primary%3Aowner");
+      await until(`!!document.querySelector(".chats-toggle")`);
+      await tap(".chats-toggle");
+      await until(`document.activeElement === document.querySelector(".chats-drawer")`);
+      await value(`(window.shuts = 0, new MutationObserver((all) => { for (const m of all) for (const n of m.removedNodes) if (n.classList?.contains("chats-drawer")) window.shuts += 1; }).observe(document.body, { childList: true, subtree: true }), true)`);
+      for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await until(`!document.querySelector(".chats-drawer")`);
+      expect(await value<number>("window.shuts")).toBe(1);
       expect(await value<string>("location.hash")).toBe("#/chats/primary%3Aowner");
       expect(await value<boolean>(`!!document.querySelector(".chats.has-view")`)).toBe(true);
     }, 60_000);

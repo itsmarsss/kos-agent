@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
 import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NotFound, PageBar, rise, toast, useAutoGrow } from "@kos/kit";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -423,7 +423,6 @@ export function ChatsPage({
   const hasView = Boolean(activeId) || composing;
   const [listOpen, setListOpen] = useState(false);
   useEffect(() => setListOpen(false), [activeId]);
-  useDismiss(listOpen, () => setListOpen(false), { away: false, scroll: false, resize: false, escape: "dialog" });
   const [showArchived, setShowArchived] = useState(false);
   /** A chat just archived, said with Undo; `reopen` when it was open, so Undo brings the owner back to it. */
   const sayArchived = (was: { id: string; title: string; reopen?: boolean }): void =>

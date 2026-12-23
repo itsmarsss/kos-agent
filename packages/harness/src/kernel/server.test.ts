@@ -2814,6 +2814,21 @@ describe("handleApiRequest", () => {
       expect((next.body as { settings: Settings }).settings).toMatchObject({ title: "Flour order", brief: null, toolAllow: ["files", "http"], mode: { mode: "auto" } });
     });
 
+    it("answers a save that was kept as kept, though a listener of the rename throws after the commit: the settings call and the rename route", async () => {
+      const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      kernel.conversations.onRenamed(() => {
+        throw new Error("socket gone");
+      });
+      const done = await change(chat, 0, { title: "Flour order", toolAllow: ["files", "http"] });
+      expect(done.status).toBe(200);
+      expect((done.body as { settings: Settings }).settings).toMatchObject({ title: "Flour order", toolAllow: ["files", "http"] });
+      expect(kernel.conversations.get(chat)).toMatchObject({ title: "Flour order", toolAllow: ["files", "http"] });
+      const renamed = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/rename", body: { id: chat, title: "Rye order" } });
+      expect(renamed.status).toBe(200);
+      expect(renamed.body).toMatchObject({ id: chat, title: "Rye order" });
+      expect(said.mock.calls.filter(([line]) => String(line).includes("socket gone"))).toHaveLength(2);
+    });
+
     it("refuses a change made over an older version with the settings as they are, and writes none of it", async () => {
       kernel.conversations.configure(chat, { toolAllow: [] });
       const stale = await change(chat, 0, { toolAllow: ["files", "shell"], mode: { mode: "auto" }, title: "Other" });

@@ -28,8 +28,8 @@ if (typeof document !== "undefined") {
   }, true);
 }
 
-/** Marks `el` as holding the focus without its ring (`data-focus-quiet`), until a key is pressed or the focus leaves it. */
-function quiet(el: HTMLElement): void {
+/** Marks `el` as holding the focus without its ring (`data-focus-quiet`), until a key is pressed, the focus leaves it or what is returned is called. */
+function quiet(el: HTMLElement): () => void {
   el.dataset["focusQuiet"] = "";
   const clear = (): void => {
     delete el.dataset["focusQuiet"];
@@ -38,6 +38,7 @@ function quiet(el: HTMLElement): void {
   };
   document.addEventListener("keydown", clear, true);
   el.addEventListener("focusout", clear);
+  return clear;
 }
 
 /** The tab stops inside `box`, in order, leaving out what is hidden or inert. */
@@ -93,6 +94,8 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     const box = (): HTMLElement | null => ref.current;
     const now = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const before = now && box()?.contains(now) ? (cameFrom && !box()?.contains(cameFrom) ? cameFrom : null) : now;
+    /** Takes the mark off a control still quiet when the sheet shuts: one kept mounted would open next by the keys with no ring. */
+    let unquiet: (() => void) | undefined;
     // After the content has had its own say (autoFocus runs as it mounts).
     const enter = requestAnimationFrame(() => {
       const el = box();
@@ -103,7 +106,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
       const first = still ? undefined : (tabStops(begin?.current ?? null)[0] ?? tabStops(el)[0]);
       if (first) {
         // Opened by a press, no ring on what takes the focus: Chrome ignores focusVisible, so the control says so itself (kit.css) until a key or the focus moves on.
-        if (!byKeys) quiet(first);
+        if (!byKeys) unquiet = quiet(first);
         first.focus({ focusVisible: byKeys } as FocusOptions);
       }
       else {
@@ -151,6 +154,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     window.addEventListener("keydown", esc);
     return () => {
       cancelAnimationFrame(enter);
+      unquiet?.();
       layer.close();
       document.removeEventListener("keydown", tab, true);
       window.removeEventListener("keydown", esc);

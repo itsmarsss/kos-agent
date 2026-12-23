@@ -297,8 +297,15 @@ export class ConversationStore {
 
   private renamed(id: string, was: string | undefined, now: string | undefined): void {
     if (now === undefined || was === now) return;
+    // The title is kept by now: a listener that throws is said, and neither undoes the rename nor fails whoever made it.
     const tell = (): void => {
-      for (const listener of this.renamedListeners) listener(id, now);
+      for (const listener of this.renamedListeners) {
+        try {
+          listener(id, now);
+        } catch (err) {
+          this.report(`chat ${id}: a listener was not told of its new title: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
     };
     if (this.afterCommit) this.afterCommit.push(tell);
     else tell();
@@ -307,6 +314,8 @@ export class ConversationStore {
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
+    /** Told what went wrong where a kept write goes on regardless. */
+    private readonly report: (message: string) => void = (message) => console.error(`[chats] ${message}`),
   ) {
     this.db.exec(SCHEMA);
     // Workspaces created before agent briefs existed get the columns added in

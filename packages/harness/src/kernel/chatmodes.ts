@@ -129,12 +129,20 @@ export class ChatModes {
    * Ask for every chat, here and in the store, whichever of the two still
    * holds an Auto: the store is read, not trusted to match, so a write that
    * failed once is made again. What is held here is emptied first, whatever
-   * the store then does. `kept` says the store took it.
+   * the store then does: a store that cannot be read is said and cleared
+   * unread. `kept` says the store took it.
    */
   private wipe(): { were: string[]; kept: boolean } {
-    const were = [...new Set([...Object.keys(this.modes), ...Object.keys(this.read())])];
+    const held = Object.keys(this.modes);
     this.modes = {};
-    if (were.length === 0) return { were, kept: true };
+    let stored: string[] | undefined;
+    try {
+      stored = Object.keys(this.read());
+    } catch (err) {
+      this.report(`chat modes: the store's Auto could not be read, and is cleared unread: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const were = [...new Set([...held, ...(stored ?? [])])];
+    if (stored !== undefined && were.length === 0) return { were, kept: true };
     try {
       this.settings.set(CHAT_MODES_KEY, {});
     } catch (err) {

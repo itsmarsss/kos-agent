@@ -191,6 +191,50 @@ describe("ChatModes", () => {
     expect(new ChatModes(settings, () => now, () => false, { flips: () => flips }).kept()).toEqual([]);
   });
 
+  it("clears what it holds before it reads the store, so a store that cannot be read fails no clear", () => {
+    let unreadable = false;
+    let unwritable = false;
+    const said: string[] = [];
+    const written: string[] = [];
+    const flaky = {
+      get: <T,>(key: string): T | undefined => {
+        if (unreadable && key === CHAT_MODES_KEY) throw new Error("disk I/O error");
+        return settings.get<T>(key);
+      },
+      set: <T,>(key: string, value: T): void => {
+        if (unwritable && key === CHAT_MODES_KEY) throw new Error("disk full");
+        settings.set(key, value);
+      },
+      delete: (key: string): boolean => settings.delete(key),
+    };
+    let halted = false;
+    const m = new ChatModes(flaky, () => now, () => halted, { report: (line) => void said.push(line), written: (id) => void written.push(id) });
+    m.set("c1", { mode: "auto" });
+    m.set("c2", { mode: "auto" });
+    written.length = 0;
+    // Neither read nor written: the halt still ends every Auto held here, and says both failures.
+    unreadable = true;
+    unwritable = true;
+    halted = true;
+    expect(m.clear().sort()).toEqual(["c1", "c2"]);
+    expect(m.kept()).toEqual([]);
+    expect(said).toHaveLength(2);
+    expect(said[0]).toContain("could not be read");
+    expect(written).toEqual([]);
+    expect(m.of("c1").mode).toBe("ask");
+    // Unread but written: the store is cleared unread, so nothing comes back once it reads again.
+    said.length = 0;
+    unwritable = false;
+    expect(m.clear()).toEqual([]);
+    expect(said).toHaveLength(1);
+    unreadable = false;
+    halted = false;
+    expect(settings.get(CHAT_MODES_KEY)).toEqual({});
+    m.reload();
+    expect(m.of("c1").mode).toBe("ask");
+    expect(m.of("c2").mode).toBe("ask");
+  });
+
   it("clears for a halt whatever its hook does: a throw is said, not passed on", () => {
     const said: string[] = [];
     let halted = false;

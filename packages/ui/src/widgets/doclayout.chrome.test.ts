@@ -1,11 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { stopChrome } from "../chrometest.js";
 import { pageDocument } from "@kos/shared";
 import { FRAME_CSS } from "./framecss.js";
 
@@ -159,7 +160,7 @@ describe.skipIf(!CHROME)("a doc's layout in a real Chrome", () => {
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-doclayout-chrome-"));
     // Chrome picks a free port and writes it into the profile, so a test beside it never takes the same one.
-    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
     let port = 0;
     for (let i = 0; i < 300 && !port; i++) {
       port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
@@ -183,16 +184,9 @@ describe.skipIf(!CHROME)("a doc's layout in a real Chrome", () => {
 
   afterAll(async () => {
     ws?.close();
-    chrome?.kill();
-    await new Promise((r) => (chrome?.exitCode !== null ? r(undefined) : chrome.once("exit", r)));
     host?.close();
-    if (profile) {
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        // Chrome may still be writing its profile as it exits; the OS clears tmp, and the test's verdict stands.
-      }
-    }
+    // Its whole group gone first, then the profile: a helper writes it until it has gone.
+    await stopChrome(chrome, profile);
   });
 
   for (const name of Object.keys(SAMPLES) as (keyof typeof SAMPLES)[]) {

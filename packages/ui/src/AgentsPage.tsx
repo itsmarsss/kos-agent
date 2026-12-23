@@ -145,7 +145,6 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<BlobFilter>("all");
   const [query, setQuery] = useState("");
-  /** The blob in the pane. */
   /** The blob in the pane: in the address too (`?open=`), so Back from its chat brings the pane back. */
   const [openParam] = useHashParam("open");
   const [shown, setShown] = useState<string | null>(openParam ?? null);
@@ -173,13 +172,14 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   const list = useRef<HTMLDivElement>(null);
   const mode = usePaneMode();
   // Beside the list the address is the truth: Back onto the list's own entry (no `?open=`) shuts the pane it showed.
+  // Only the list's own address says so: New blob's (#/blobs/new) has no `?open=` either, and its pane stays for Cancel.
   const hadParam = useRef(openParam);
-  const modeNow = useRef(mode);
-  modeNow.current = mode;
+  const besideList = useRef(false);
+  besideList.current = mode === "beside" && open === undefined;
   useEffect(() => {
     const had = hadParam.current;
     hadParam.current = openParam;
-    if (openParam === undefined && had !== undefined && modeNow.current === "beside") setShown(null);
+    if (openParam === undefined && had !== undefined && besideList.current) setShown(null);
   }, [openParam]);
 
   const load = useCallback(async (): Promise<void> => {
