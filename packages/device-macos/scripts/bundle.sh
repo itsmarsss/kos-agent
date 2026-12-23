@@ -57,7 +57,7 @@ if [[ -n "$VARIANT" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.itsmarsss.kos-device.$SLUG" \
     -c "Set :CFBundleURLTypes:0:CFBundleURLName com.itsmarsss.kos-device.$SLUG.pair" \
     -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 kos-device-$SLUG" \
-    -c "Add :KOSKeychainService string KOS Device $VARIANT" "$PLIST"
+    -c "Add :KOSVariant string $VARIANT" "$PLIST"
 fi
 
 ICONSET="$OUT/AppIcon.iconset"
