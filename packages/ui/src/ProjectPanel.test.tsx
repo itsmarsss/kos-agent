@@ -102,7 +102,7 @@ describe("the project panel", () => {
   it("leaves out what the project has none of, and says so", async () => {
     open({ pages: [], tables: [] }, []);
     await screen.findAllByText("Kitchen redo");
-    expect(await screen.findByText("This folder is empty.")).toBeTruthy();
+    expect(await screen.findByText("Drop files here, or use Upload.")).toBeTruthy();
     expect(screen.getByText(/No artifacts yet/)).toBeTruthy();
     expect(screen.getByText(/^No tables yet\./)).toBeTruthy();
     expect(screen.queryByText("Sites")).toBeNull();

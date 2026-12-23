@@ -221,7 +221,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   /** Whether the last press was a finger's: a tap goes in, where a click points. */
   const finger = useRef(false);
   /** Whether the focus is in here: a panel's keys are its own only then. */
-  const [within_, setWithin] = useState(false);
+  const [focusIn, setFocusIn] = useState(false);
 
   // Somewhere else is a fresh start: nothing open in place, no search, and nothing pointed at but what was come out of.
   useEffect(() => {
@@ -733,7 +733,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   };
   /** A Shift move grew the choice: the move itself then leaves it be. */
   const extended = useRef(false);
-  const keyed = place.kind !== "trash" && place.kind !== "places" && !opened && !editing && !(phone && info !== null) && (page || within_);
+  const keyed = place.kind !== "trash" && place.kind !== "places" && !opened && !editing && !(phone && info !== null) && (page || focusIn);
   useListKeys({
     ids: order,
     current: sel.lead ?? focused,
@@ -1208,9 +1208,9 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const shell = {
     ref: frame,
     onPointerDownCapture: (e: { pointerType: string }) => void (finger.current = e.pointerType === "touch"),
-    onFocus: () => setWithin(true),
+    onFocus: () => setFocusIn(true),
     onBlur: (e: { currentTarget: Element; relatedTarget: EventTarget | null }) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setWithin(false);
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusIn(false);
     },
   };
 
