@@ -739,7 +739,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     current: sel.lead ?? focused,
     setCurrent: (id) => {
       if (extended.current) extended.current = false;
-      else setSel(only(id));
+      // While rows are picked the keys walk among them, as on every list page: a move alone lets none go.
+      else setSel((was) => (was.picked ? { ...was, lead: id } : only(id)));
     },
     list: main,
     enabled: keyed,
