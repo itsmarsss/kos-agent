@@ -325,6 +325,33 @@ nobody named, a query, a path no page linked) asks, and so does a step
 under a site's trust unless the owner named that site this turn and the
 turn read only it and nothing of theirs.
 
+A run of steps is let through on the page it starts on, and is held to
+that as it goes. A call that Auto, a learned yes or the owner's own yes let
+through with its page read as no checkout is read again before each later
+step that acts (`ActOptions.gate`, the same reading: an address, a card
+field, a payment frame, a button that pays); the step whose page has become
+one is not run, nor any after it, and the result says to call again, which
+asks. A standing yes for the site (a rule, a session's "this site") is the
+owner's for the site and runs as before, and a yes to a card that named the
+checkout covers it.
+
+A step may be written as a line ("fill @e4 Ada Lovelace", "click @e9",
+"press Enter", "read"), which the model writes in a fraction of the tokens
+of the object. Lines are made into objects at the guard's door
+(`ToolRisk.shape`, `withLines` in `@kos/shared`), before the refusal, the
+tier, the card and the run, and again by the registry for any caller that
+is not the guard; a line that spells no step stays a string, which counts
+as acting and is refused when it runs.
+
+`{fill: {target, after: "Code:"}}` (as a line, "copy @e1 Code:") types what
+the page shows after that label when the step runs, to the end of its
+line: for steps that are alike and each show what to type next, so one
+call fills, presses Next and fills again without a model call between.
+It reads the page's text as a `read` does (cleaned of the owner's
+secrets), at most 500 characters, and the result says how many were
+copied, never what. It asks as any fill does, no browsing grant covers it,
+and the step fails, stopping the run, when the label is not on the page.
+
 ## Tests
 
 `engine.chrome.test.ts` drives a real headless Chrome against pages it
