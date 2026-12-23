@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { removeTree, stopChromeGroup } from "@kos/browser";
+import { removeTree, stopChromeGroup } from "@kos/browser/testing";
 import { Kernel, SecretsRegistry, Vault, type GenerateRequest, type Inference, type ModelMessage, type ModelResponse } from "@kos/harness";
 import { drawingOf, lookOf } from "@kos/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";

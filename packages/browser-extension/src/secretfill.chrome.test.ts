@@ -6,7 +6,8 @@ import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { echoPatterns, removeTree, stopChromeGroup } from "@kos/browser";
+import { echoPatterns } from "@kos/browser";
+import { removeTree, stopChromeGroup } from "@kos/browser/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
 

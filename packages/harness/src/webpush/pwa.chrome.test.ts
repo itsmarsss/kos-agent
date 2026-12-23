@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { findChrome, removeTree, stopChromeGroup } from "@kos/browser";
+import { findChrome } from "@kos/browser";
+import { removeTree, stopChromeGroup } from "@kos/browser/testing";
 
 import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";

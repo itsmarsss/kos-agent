@@ -1,9 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 
 /**
  * A headless Chrome for a Chrome test (`*.chrome.test.ts`), which never
@@ -13,7 +13,7 @@ import { join } from "node:path";
  * only then deletes the profile, which a helper writes to until it has gone
  * (deleting it sooner failed CI with ENOTEMPTY). A removal that still fails
  * fails the test: nothing is left behind unsaid. Test-only: nothing in the
- * dashboard imports it. The same two steps as @kos/browser's
+ * dashboard imports it. The same two steps as `@kos/browser/testing`'s
  * `stopChromeGroup` and `removeTree`, which this package does not depend on.
  */
 
@@ -25,6 +25,9 @@ const REMOVE_TRIES = 10;
 const REMOVE_WAIT_MS = 200;
 /** Failures of a removal that another try may get past: something was still writing, or held, as it was swept. */
 const REMOVE_AGAIN = new Set(["ENOTEMPTY", "EEXIST", "EBUSY", "EPERM", "EMFILE", "ENFILE"]);
+
+/** A folder mkdtemp made for a test: kos-, a name, six random characters. */
+const TEST_FOLDER = /^kos-[a-z0-9-]+-[A-Za-z0-9]{6}$/;
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -60,6 +63,10 @@ const signalGroup = (pid: number, signal: NodeJS.Signals | 0): boolean => {
  * only tries the `rmdir` again, so one late file fails every retry.
  */
 async function removeTree(dir: string): Promise<void> {
+  if (!existsSync(dir)) return;
+  // Only a test's own folder in the temp folder (kos-<name>-<six characters>), or one inside it, is ever removed.
+  const within = relative(realpathSync(tmpdir()), realpathSync(dir));
+  if (within === "" || within.startsWith("..") || isAbsolute(within) || !TEST_FOLDER.test(within.split(sep)[0]!)) throw new Error(`${dir} is not a test's folder in the temp folder, so it is not removed`);
   for (let left = REMOVE_TRIES; ; left--) {
     try {
       await rm(dir, { recursive: true, force: true });

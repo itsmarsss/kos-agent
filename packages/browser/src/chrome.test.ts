@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { ChromeHost, chromeArgs, findChrome, removeTree, stopChromeGroup } from "./chrome.js";
+import { ChromeHost, chromeArgs, findChrome } from "./chrome.js";
+import { removeTree, stopChromeGroup } from "./testing.js";
 
 /** Room for a process to start or go on a machine busy running the whole suite. */
 const WAIT = { timeout: 10_000 };
@@ -274,7 +275,7 @@ describe("stopping Chrome", () => {
   });
 
   it("stops a detached Chrome's group and waits until no helper is left, so its profile can be deleted at once", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "chrome-stop-"));
+    const dir = mkdtempSync(join(tmpdir(), "kos-chrome-stop-"));
     try {
       const profile = join(dir, "profile");
       mkdirSync(profile);
@@ -295,8 +296,23 @@ describe("stopping Chrome", () => {
     }
   });
 
+  it("removes only a test's own folder in the temp folder: any other path is refused, and left as it is", async () => {
+    const stray = mkdtempSync(join(tmpdir(), "chrome-stop-"));
+    const kept = join(stray, "kept");
+    writeFileSync(kept, "");
+    try {
+      // No kos- name; the temp folder itself; a way out of a test's folder; somewhere else altogether.
+      for (const path of [stray, tmpdir(), join(tmpdir(), "kos-chrome-stop-abc123", "..", stray.split("/").at(-1)!), process.cwd()]) await expect(removeTree(path)).rejects.toThrow(/is not a test's folder/);
+      expect(existsSync(kept)).toBe(true);
+      // One that is not there is nothing to remove.
+      await expect(removeTree(join(tmpdir(), "kos-chrome-stop-abc123"))).resolves.toBeUndefined();
+    } finally {
+      rmSync(stray, { recursive: true, force: true });
+    }
+  });
+
   it("removes a folder something is still writing as it is swept, where one sweep and a retried rmdir does not", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "chrome-stop-"));
+    const dir = mkdtempSync(join(tmpdir(), "kos-chrome-stop-"));
     const profile = join(dir, "Default");
     mkdirSync(profile);
     for (let i = 0; i < 2000; i++) writeFileSync(join(profile, `f${i}`), "");
