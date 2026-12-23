@@ -564,13 +564,13 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
 
     // A click as KOS's hands make one: the cursor glides there quickly, and is there when the press lands, which ripples.
     const buy = await middle("#buy");
-    const started = Date.now();
-    const clicked = (await call("cdp.batch", {
-      session: "s1",
-      tab,
-      calls: ["mouseMoved", "mousePressed", "mouseReleased"].map((type) => ({ method: "Input.dispatchMouseEvent", params: { type, x: buy.x, y: buy.y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 } })),
-    }))["result"] as { results: unknown[] };
-    const took = Date.now() - started;
+    /** A batch of KOS's hands at a point (a click, or a move alone), and how long its answer took. */
+    const hands = async (p: { x: number; y: number }, types = ["mouseMoved", "mousePressed", "mouseReleased"]): Promise<{ ms: number; results: unknown[] }> => {
+      const started = Date.now();
+      const done = await call("cdp.batch", { session: "s1", tab, calls: types.map((type) => ({ method: "Input.dispatchMouseEvent", params: { type, x: p.x, y: p.y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 } })) });
+      return { ms: Date.now() - started, results: (done["result"] as { results: unknown[] }).results };
+    };
+    const clicked = await hands(buy);
     expect(clicked.results).toHaveLength(3);
     // There as the press lands, to within the moment its answer takes to reach the page.
     expect(await cursorSettled(page, (c) => near(c, buy))).toMatchObject({ ...at(buy), shown: true });
@@ -579,9 +579,15 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     const side = await call("cdp.batch", { session: "s1", tab, parallel: true, calls: [{ method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 5, y: 5 } }] });
     expect(side["error"]).toMatchObject({ code: "bad_request" });
     // Clicked again where it is: nothing to glide, nothing waited on.
-    const again = Date.now();
-    await call("cdp.batch", { session: "s1", tab, calls: ["mouseMoved", "mousePressed", "mouseReleased"].map((type) => ({ method: "Input.dispatchMouseEvent", params: { type, x: buy.x, y: buy.y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 } })) });
-    expect(Date.now() - again).toBeLessThan(100);
+    const still = [(await hands(buy)).ms, (await hands(buy)).ms, (await hands(buy)).ms];
+    // Somewhere new, the hands wait for the glide: always its shortest, and never long. Held to the quickest of a few against the quickest with
+    // nothing to glide, so the bound is of the wait itself (45 to 135 ms) and not of how busy the machine was for one of them (464 ms once on CI).
+    const glided = [clicked.ms, (await hands({ x: 20, y: 20 }, ["mouseMoved"])).ms, (await hands(buy)).ms];
+    for (const ms of glided) expect(ms).toBeGreaterThanOrEqual(40);
+    const wait = Math.min(...glided) - Math.min(...still);
+    expect(wait).toBeGreaterThanOrEqual(30);
+    expect(wait).toBeLessThan(250);
+    expect(await cursorSettled(page, (c) => near(c, buy))).toMatchObject(at(buy));
 
     // A field focused to type in: the cursor goes to its middle, and its tag says KOS is typing.
     await value("(() => { document.body.insertAdjacentHTML('beforeend', `<input id='name' style='position:fixed;left:40px;top:300px;width:160px'><div style='height:3000px'></div><p id='far'>Far</p>`); return 1; })()");
