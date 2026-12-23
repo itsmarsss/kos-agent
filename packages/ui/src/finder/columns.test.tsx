@@ -2,24 +2,23 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, type DirEntry } from "../api.js";
-import { columnsTemplate, FILES_NAME_MIN, fitColumns, LIST_COLUMNS, LIST_WIDTHS_KEY, NAME_MIN, PANEL_COLUMNS, PANEL_LAYOUT, PANEL_WIDTHS_KEY, readStripWidths, readWidths, saveWidths, STRIP_DEPTHS, STRIP_MAX, STRIP_MIN, STRIP_WIDTH, STRIP_WIDTHS_KEY, TRASH_COLUMNS, TRASH_WIDTHS_KEY, widestOf, withStripWidth } from "./columns.js";
+import type { DirEntry } from "../api.js";
+import { columnsTemplate, FILES_NAME_MIN, fitColumns, LIST_COLUMNS, LIST_WIDTHS_KEY, NAME_MIN, PANEL_COLUMNS, PANEL_LAYOUT, PANEL_WIDTHS_KEY, readStripWidths, readWidths, saveWidths, STRIP_DEPTHS, STRIP_MAX, STRIP_MIN, STRIP_WIDTH, STRIP_WIDTHS_KEY, widestOf, withStripWidth } from "./columns.js";
 import { ColumnsView } from "./ColumnsView.js";
 import { ListView } from "./ListView.js";
-import { EMPTY_SELECTION } from "./model.js";
 import type { RowHandlers } from "./rows.js";
-import { TrashView } from "./TrashView.js";
 
 /**
  * The list's columns, resized by hand: a divider at each column's
  * left edge, dragged or moved by the keys, the widths kept per browser,
- * the same in the trash. Fitting and narrow Finders need layout: they are
+ * Fitting and narrow Finders need layout: they are
  * in columns.chrome.test.ts.
  */
 
 const entry = (name: string): DirEntry => ({ name, path: name, kind: "file", size: 10, modifiedAt: 1 });
 const h: RowHandlers = {
-  sel: EMPTY_SELECTION,
+  lead: null,
+  chosen: new Set(),
   choosing: false,
   current: null,
   editing: null,
@@ -73,7 +72,7 @@ describe("the widths a browser keeps", () => {
 
   it("lays Name out flexible and the rest at their widths", () => {
     expect(columnsTemplate(LIST_COLUMNS, { modified: 200, size: 60, kind: 100 })).toBe("minmax(0, 1fr) 200px 60px 100px");
-    expect(columnsTemplate(LIST_COLUMNS, { modified: 200, size: 60, kind: 100 }, 240)).toBe("minmax(0, 1fr) 200px 60px 100px 240px");
+    expect(columnsTemplate([], {})).toBe("minmax(0, 1fr)");
   });
 });
 
@@ -99,13 +98,12 @@ describe("the columns that fit", () => {
     expect(at(NAME_MIN + 88 + 100, { modified: 300, size: 88, kind: 80 })).toEqual(["size"]);
   });
 
-  it("counts a fixed tail, and shows everything where nothing is laid out", () => {
-    expect(fitColumns(NAME_MIN + 240 + 88, TRASH_COLUMNS, { trashed: 184, size: 88 }, 240)).toEqual(["size"]);
+  it("shows everything where nothing is laid out", () => {
     expect(at(0)).toEqual(["modified", "size", "kind"]);
   });
 
   it("keeps the Files page's Name wider before it drops Kind, then Date, then Size", () => {
-    const at = (room: number): string[] => fitColumns(room, LIST_COLUMNS, { modified: 184, size: 88, kind: 152 }, 0, FILES_NAME_MIN);
+    const at = (room: number): string[] => fitColumns(room, LIST_COLUMNS, { modified: 184, size: 88, kind: 152 }, FILES_NAME_MIN);
     expect(at(600)).toEqual(["modified", "size"]);
     expect(at(FILES_NAME_MIN + 184 + 88 + 152)).toEqual(["modified", "size", "kind"]);
     expect(at(FILES_NAME_MIN + 88)).toEqual(["size"]);
@@ -130,7 +128,9 @@ describe("the columns that fit", () => {
 describe("a divider in the list's head", () => {
   it("is one per column after Name, in that column's head, a focusable separator that says the width", () => {
     list();
-    expect([...document.querySelectorAll(".finder-list-head [data-head]")].map((c) => [c.textContent, c.querySelector('[role="separator"]')?.getAttribute("aria-label") ?? null])).toEqual([
+    // Each head is a column's, and says how the list is sorted by it.
+    expect(screen.getAllByRole("columnheader").map((c) => c.getAttribute("aria-sort"))).toEqual(["ascending", "none", "none", "none"]);
+    expect(screen.getAllByRole("columnheader").map((c) => [c.textContent, c.querySelector('[role="separator"]')?.getAttribute("aria-label") ?? null])).toEqual([
       ["Name", null],
       ["Modified", "Resize Modified"],
       ["Size", "Resize Size"],
@@ -179,7 +179,7 @@ describe("a divider in the list's head", () => {
     render(<ListView rows={[]} sort={{ key: "name", desc: false }} onSort={onSort} h={h} empty="Empty" />);
     fireEvent.click(screen.getByRole("separator", { name: "Resize Kind" }));
     expect(onSort).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Sort by Kind" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kind" }));
     expect(onSort).toHaveBeenCalledWith({ key: "kind", desc: false });
   });
 
@@ -194,20 +194,6 @@ describe("a divider in the list's head", () => {
     localStorage.setItem(LIST_WIDTHS_KEY, JSON.stringify({ modified: 140, size: 70, kind: 200 }));
     list();
     expect(cols()).toBe("minmax(0, 1fr) 140px 70px 200px");
-  });
-});
-
-describe("the trash's columns", () => {
-  it("resize the same way, kept apart from the list's", async () => {
-    vi.spyOn(api, "fileTrash").mockResolvedValue({ items: [{ id: "1-aa", path: "notes/x.md", name: "x.md", kind: "file", size: 3, trashedAt: 1 }] });
-    render(<TrashView rootName="Workspace" onChanged={() => undefined} onError={() => undefined} onCount={() => undefined} />);
-    const trashed = await screen.findByRole("separator", { name: "Resize Date trashed" });
-    expect(screen.getAllByRole("separator").map((d) => d.getAttribute("aria-label"))).toEqual(["Resize Date trashed", "Resize Size"]);
-    expect(cols()).toBe("minmax(0, 1fr) 184px 88px 240px");
-    fireEvent.keyDown(trashed, { key: "ArrowLeft", shiftKey: true });
-    expect(cols()).toBe("minmax(0, 1fr) 216px 88px 240px");
-    expect(kept(TRASH_WIDTHS_KEY)).toEqual({ trashed: 216, size: 88 });
-    expect(kept(LIST_WIDTHS_KEY)).toBeNull();
   });
 });
 

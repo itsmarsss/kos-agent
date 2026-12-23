@@ -29,7 +29,7 @@ import { createRoot } from "react-dom/client";
 import { ListView } from "./ListView.js";
 import { ColumnsView } from "./ColumnsView.js";
 const noop = () => undefined;
-const handlers = { sel: { paths: [], anchor: null, lead: null, picked: false }, choosing: false, current: null, editing: null, over: null, dragged: new Set(), focus: noop, press: noop, choose: noop, renamed: noop };
+const handlers = { lead: null, chosen: new Set(), choosing: false, current: null, editing: null, over: null, dragged: new Set(), focus: noop, press: noop, choose: noop, renamed: noop };
 let root;
 window.mount = (width, names) => {
   root?.unmount();
