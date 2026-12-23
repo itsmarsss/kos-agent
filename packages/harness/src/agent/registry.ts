@@ -72,6 +72,8 @@ export interface ToolExecution {
   page?: PageSeen;
   /** What the owner said while the turn ran, heard with this result. */
   heard?: HeardWords;
+  /** How long the tool itself ran, ms, where the guard timed it: the rest of the call was the gate before it and the keeping after. */
+  ranMs?: number;
 }
 
 

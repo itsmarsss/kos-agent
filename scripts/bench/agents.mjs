@@ -6,6 +6,7 @@
 //   node scripts/bench/agents.mjs --serve --site-port 4460 --label claude-in-chrome [--out bench-out]
 //   node scripts/bench/agents.mjs --report bench-out/main.json bench-out/claude-in-chrome.json
 //   node scripts/bench/agents.mjs --trace bench-out/main.json [--tasks scroll] [--runners mac]
+//   node scripts/bench/agents.mjs --steps bench-out/main.json [--tasks scroll] [--runners mac]
 //
 // It starts a scratch KOS of its own in --dir (a workspace, a HOME and a port of its own) and
 // stops it afterwards; it never talks to another host. See scripts/bench/README.md.
@@ -22,6 +23,7 @@ import { chromePanel } from "../evals/lib/panel.mjs";
 import { benchMac } from "./lib/mac.mjs";
 import { report, trace } from "./lib/report.mjs";
 import { startSite } from "./lib/site.mjs";
+import { breakdown, stepLines, stepsOf } from "./lib/steps.mjs";
 import { EXTRAS, TASKS } from "./lib/tasks.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -32,11 +34,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const OUT = resolve(args.out ?? join(ROOT, "bench-out"));
 const LABEL = args.label ?? "run";
 
-if (args.report || args.trace) {
-  const flag = args.report ? "--report" : "--trace";
+if (args.report || args.trace || args.steps) {
+  const flag = args.report ? "--report" : args.trace ? "--trace" : "--steps";
   const named = argv.slice(argv.indexOf(flag) + 1);
   const files = named.slice(0, named.findIndex((a) => a.startsWith("--")) >>> 0).map((f) => JSON.parse(readFileSync(f, "utf8")));
-  console.log(args.report ? report(files) : trace(files, { tasks: args.tasks?.split(","), runners: args.runners?.split(",") }));
+  const only = { tasks: args.tasks?.split(","), runners: args.runners?.split(",") };
+  const picked = files.map((f) => ({ ...f, runs: f.runs.filter((r) => (!only.tasks || only.tasks.includes(r.task)) && (!only.runners || only.runners.includes(r.runner))) }));
+  if (args.steps) console.log([breakdown(picked), "", ...picked.flatMap((f) => f.runs).flatMap((r) => [`${r.runner} ${r.task} ${r.n}: ${r.ok ? "pass" : "FAIL"}, ${r.wall?.toFixed(1)} s`, ...stepLines(r)])].join("\n"));
+  else console.log(args.report ? report(files) : trace(files, only));
   process.exit(0);
 }
 
@@ -86,13 +91,20 @@ rmSync(DIR, { recursive: true, force: true });
 mkdirSync(DIR, { recursive: true });
 writeFileSync(MARK, "");
 // The model login: a key from --env, or the Claude Code signed in under --claude-home; nothing else of that home is used.
-const host = new Host({ root: ROOT, dir: DIR, port: PORT, envSource: args.env ? resolve(args.env) : join(DIR, "none"), extraEnv: args["claude-home"] ? { KOS_CLAUDE_HOME: resolve(args["claude-home"]) } : {} });
+const host = new Host({ root: ROOT, dir: DIR, port: PORT, envSource: args.env ? resolve(args.env) : join(DIR, "none"), extraEnv: { KOS_STEP_TIMES: "1", ...(args["claude-home"] ? { KOS_CLAUDE_HOME: resolve(args["claude-home"]) } : {}) } });
 await host.start();
 const kos = new Kos(host, log);
 const ENGINE = args.engine ?? "sdk";
 // No schedules, no caretaker and no memory written from one run to the next: each run starts knowing nothing of the last.
 await kos.api("/api/settings/behaviour", { engine: ENGINE, autoFix: false, memoryExtraction: false });
 sql(host.workspace, "update crons set enabled = 0; update daemons set enabled = 0;");
+// --engine-model sonnet[:low]: the owner's default model (and thinking level) on the chat engine, as Settings, Models sets it.
+if (args["engine-model"]) {
+  const [model, effort] = args["engine-model"].split(":");
+  log("models the engine offers:", ((await kos.api(`/api/chat/models`)).models ?? []).map((m) => m.value).join(", "));
+  const set = await kos.api("/api/settings/models/engine", { ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
+  if (set.error) throw new Error(`--engine-model: ${set.error}`);
+}
 const site = await startSite({ unread: args["unread-reports"] === "true" });
 const chrome = await launchChrome();
 let stopping = false;
@@ -121,6 +133,8 @@ function recorded(chat, t0) {
     written: usage.reduce((n, u) => n + u.written, 0),
     output: usage.reduce((n, u) => n + u.output, 0),
     steps: tools.map((t) => ({ at: (t.at - t0) / 1000, tool: t.tool, what: brief(t.args), ...(t.isError ? { error: true } : {}) })),
+    // Each model call of the turn, with where its time went (the host's step times).
+    model: stepsOf(join(DIR, "host.log"), chat, t0),
   };
 }
 /** A tool call in a few words: what it was for, or what it did. */

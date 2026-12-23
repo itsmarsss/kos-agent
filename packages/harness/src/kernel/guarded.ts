@@ -636,15 +636,17 @@ export class GuardedTools implements ToolBox {
         // Journaled from the call as stamped, its secrets still named rather than placed.
         const journaled = this.deps.undo?.(n, i, { home: this.deps.permissionContext?.(n)?.home ?? { folder: "" } });
         let done: ToolExecution;
+        const began = Date.now();
         try {
           done = await within(() => (yes ? approvedAs.run(yes, execute) : execute()));
         } finally {
           journaled?.();
         }
+        const ranMs = Date.now() - began;
         const changed = !done.isError && rows ? rows() : [];
         // A page's element names are scrubbed as its words are: a field's label can echo what was filled in.
         const refs = done.page?.refs;
-        const scrubbed = { ...done, content: secrets.scrub(done.content), ...(refs ? { page: { ...done.page, refs: Object.fromEntries(Object.entries(refs).map(([ref, t]) => [ref, t.name !== undefined ? { ...t, name: secrets.scrub(t.name) } : t])) } } : {}) };
+        const scrubbed = { ...done, ranMs, content: secrets.scrub(done.content), ...(refs ? { page: { ...done.page, refs: Object.fromEntries(Object.entries(refs).map(([ref, t]) => [ref, t.name !== undefined ? { ...t, name: secrets.scrub(t.name) } : t])) } } : {}) };
         this.noteRead(n, placed.input, scrubbed, changed);
         watched?.();
         return scrubbed;
