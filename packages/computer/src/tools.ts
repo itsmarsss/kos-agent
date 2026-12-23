@@ -943,8 +943,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "(start_coordinate to coordinate); scroll (scroll_direction up, down, left or right, scroll_amount in lines, at ref or coordinate); " +
           "scroll_to (bring ref into view); focus (ref); fill (ref, text: replaces what the field holds); type (text, into ref when given, else " +
           "where the keyboard is); key (one combination in text, like \"cmd+s\" or \"Return\"); pick (a menu item by its path in text, like " +
-          "\"File > Save As…\" from the menu bar, or an item of the pop-up at ref); open (an app by its name or bundle id in text, like " +
-          "\"TextEdit\": brings it to the front, starting it if it is not running; the way to get to an app, never Spotlight or the Dock); " +
+          "\"File > Save As…\" from the menu bar, or an item of the pop-up at ref); open (an app by its name or bundle id in text: " +
+          "brings it to the front, starting it if it is not running); " +
           "wait (duration in seconds, at most 60): for something slow, such as a build or a test run, wait once for about as long as it " +
           "should take, not a few seconds at a time. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
           "list says too little of it (a canvas, a game, a video) or the computer lists nothing, and says so in words when nothing changed; " +
@@ -1233,9 +1233,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         if (!app) throw new Error("open needs the app's name or bundle id in text, like \"TextEdit\"");
         if (app.length > 200) throw new Error("open takes an app's name, at most 200 characters");
         const opened = await call("app.open", { app });
-        // The name as the computer has it, when it says: one line, short, since an app names itself.
-        const its = typeof opened === "object" && opened !== null ? (opened as Record<string, unknown>).app : undefined;
-        return `Opened ${(typeof its === "string" && its.trim() ? its : app).replace(/\s+/g, " ").trim().slice(0, 80)}.`;
+        // The name as the computer has it, when it says: one line, short, since an app names itself. And what it saw happen.
+        const r = typeof opened === "object" && opened !== null ? (opened as Record<string, unknown>) : {};
+        const name = (typeof r.app === "string" && r.app.trim() ? r.app : app).replace(/\s+/g, " ").trim().slice(0, 80);
+        return `${r.launched === true ? "Started" : "Opened"} ${name}.${r.front === false ? " It has not come to the front." : ""}`;
       }
       case "mouse_move": {
         if (!at) throw new Error("mouse_move needs a coordinate");

@@ -969,6 +969,7 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 | `pointer.drag` | `session`, `from {x,y}`, `to {x,y}`, `expect? {from?, to?}` (each `{role, name?}`, as a click's: what KOS judged to be at each end) | `cursor` |
 | `pointer.scroll` | `session`, `x`, `y` or `ref` with `expect?`, `dx`, `dy` (lines; positive is down and right) | `cursor` |
 | `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor`, `unconfirmed?` (true when the app was asked and had not answered in time), `by?` (`accessibility` or `pointer`), `effect?` (`changed`, `same`, `gone`), `holds?` (for `set`) |
+| `app.open` | `session`, `app` (its name as the Mac shows it, or its bundle id; exact, case aside) | `app`, `launched`, `front` (whether it is in front now) |
 | `element.at` | `session`, `x`, `y` | `element? {role, name?}`: the control the index would list at the point, named or not; none for another app, KOS for Mac's own windows, a hidden app, or nothing listed. Reads, and acts on nothing. |
 | `keys.type` | `session`, `text` (at most 4000 characters), `expect? {focused?, default?}` | `cursor` |
 | `keys.press` | `session`, `keys` (one combination, `cmd+shift+t`), `repeat?`, `expect? {focused?, default?}` (each `{role, name?}`: what KOS judged to have the keyboard, and the button Return presses) | `cursor` |
@@ -1200,6 +1201,17 @@ since the look it was approved on.
 | `type` | The field focused (`by`), then `text` typed at the caret. Before anything is typed the device confirms the keyboard is in that field, looking up to six times a twentieth of a second apart for an app that moves it late; an app that said yes to a focus it did not move gets `stale` and no keys. |
 | `show` | Scrolled into view. |
 | `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu. A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
+
+**Getting to an app.** `app.open` brings an app to the front by its name
+or bundle id, starting it if it is not running: the one way a session with
+the whole screen gets to an app, in place of finding its icon. The name is
+matched exactly (case aside), never guessed: no app, or two apps of one
+name, is `bad_request`. A session given one window opens only that
+window's own app (`target` for any other); an app on the hidden list is
+`hidden_app`; KOS for Mac itself is `target`. `session.begin`'s
+`target.app` does the same once at the start when the app has no window
+open. `computer.act`'s `open` is this call; opening is never held, and is
+audited as every step is.
 
 **What an act came to.** Every act by ref answers the same way, and none
 is judged or repaired by the device. `by` is the means: Accessibility's

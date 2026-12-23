@@ -258,7 +258,7 @@ interface Keys {
 }
 
 /** Actions that act where the pointer or the keyboard already is: a `ref` on one names nothing they use, and is refused. */
-export const NO_REF: ReadonlySet<string> = new Set(["key", "left_click_drag", "mouse_move", "wait"]);
+export const NO_REF: ReadonlySet<string> = new Set(["key", "left_click_drag", "mouse_move", "wait", "open"]);
 
 /**
  * Whether a step acts on the element its `ref` names. Asked of the action

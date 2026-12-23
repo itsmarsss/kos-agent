@@ -72,6 +72,13 @@ export async function fakeMac({ root, kos, chrome, deskUrl, hidden = ["1Password
         return { cursor: await words.act(p) };
       case "element.at":
         return words.at(p, hidden.includes(front));
+      case "app.open": {
+        // The desk's own apps by name, as KOS for Mac opens one: never a hidden one.
+        const app = String(p.app ?? "");
+        if (hidden.some((h) => h.toLowerCase() === app.toLowerCase())) throw Object.assign(new Error(`${app} is hidden from KOS on this Mac`), { code: "hidden_app" });
+        await desk(`desk.setup({ front: ${JSON.stringify(app)} })`);
+        return { app, launched: false, front: (await desk("desk.frontApp()")) === app };
+      }
       case "pointer.click": {
         const at = await words.point(p);
         for (let n = 1; n <= (p.count ?? 1); n++) await click(at.x, at.y, n, p.button ?? "left");

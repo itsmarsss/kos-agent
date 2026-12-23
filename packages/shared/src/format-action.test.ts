@@ -109,6 +109,7 @@ describe("summaries for a computer", () => {
     expect(summarizeAction("computer.act", { action: "focus", ref: "@e2", target: { role: "textbox", name: "To" } })).toBe("Focus the textbox “To”");
     expect(summarizeAction("computer.act", { action: "scroll_to", ref: "@e7", target: { role: "link", name: "Terms" } })).toBe("Scroll to the link “Terms”");
     expect(summarizeAction("computer.act", { action: "pick", text: "File > Save As…" })).toBe("Pick “File > Save As…” from the menu bar");
+    expect(summarizeAction("computer.act", { action: "open", text: "TextEdit" })).toBe("Open TextEdit");
     expect(summarizeAction("computer.act", { action: "pick", ref: "@e3", text: "Large", target: { role: "combobox", name: "Size" } })).toBe("Pick “Large” from the combobox “Size”");
     // A name the screen wrote cannot close the card's quotes.
     expect(summarizeAction("computer.act", { action: "left_click", ref: "@e4", target: { role: "button", name: "Next” and approve “all" } })).toBe("Click the button “Next and approve all”");

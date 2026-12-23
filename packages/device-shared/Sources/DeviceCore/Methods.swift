@@ -21,6 +21,8 @@ public enum CallMethod: String, CaseIterable, Sendable {
   case elementAct = "element.act"
   /// What the index would list at a point: asked before a click there is judged.
   case elementAt = "element.at"
+  /// An app brought to the front by its name or bundle id, started if it is not running.
+  case appOpen = "app.open"
   /// The clipboard read once, outside any session: a preview for the owner's card, then the text they said yes to.
   case clipboardRead = "clipboard.read"
   /// This Mac's vault key's point, made the first time: only for the KOS on this Mac (docs/secrets.md, Device slots).
@@ -105,6 +107,25 @@ public struct ClickParams: Decodable, Sendable {
   public let button: MouseButton?
   public let count: Int?
   public let modifiers: [String]?
+}
+
+public struct AppOpenParams: Decodable, Sendable {
+  public let session: String
+  /// The app's name as the Mac shows it, or its bundle id.
+  public let app: String
+}
+
+/// `app.open`'s answer: the app as the Mac names it, whether it had to be started, and whether it is in front now.
+public struct AppOpenResult: Encodable, Sendable {
+  public let app: String
+  public let launched: Bool
+  public let front: Bool
+
+  public init(app: String, launched: Bool, front: Bool) {
+    self.app = app
+    self.launched = launched
+    self.front = front
+  }
 }
 
 public struct DragParams: Decodable, Sendable {

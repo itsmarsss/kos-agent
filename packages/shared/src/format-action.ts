@@ -300,6 +300,8 @@ function computerAction(a: Record<string, unknown>, platform: KeyPlatform): Part
       return words(`Focus${on || " something on the screen"}`);
     case "fill":
       return withTyped("Fill in ", a.text, on ? ` into${on}` : "");
+    case "open":
+      return words(`Open ${quotedName(typeof a.text === "string" ? a.text : "") || "an app"}`);
     case "pick":
       return words(`Pick “${quotedName(typeof a.text === "string" ? a.text : "")}” from ${on ? `${on.trim()}` : "the menu bar"}`);
     case "type":

@@ -1189,6 +1189,21 @@ describe("a computer that indexes its screen", () => {
     expect(fake.acted.at(-1)).toMatchObject({ do: "set" });
   });
 
+  it("opens an app by name as one step, unheld, and says what the computer saw", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    const { held, call } = await autoCall(t, { action: "open", text: "textedit", intent: "delete the draft there" });
+    expect(held).toBe(false);
+    expect(await t.call("computer.act", { ...call, then: "none" })).toBe("Done: Started TextEdit.");
+    expect(fake.calls.at(-1)).toMatchObject({ method: "app.open", params: { app: "textedit" } });
+    // Said as it went: an app that did not come forward is not said to be in front.
+    fake.answers.set("app.open", () => ({ ok: true, result: { app: "Preview", launched: false, front: false } }));
+    expect(await t.call("computer.act", { action: "open", text: "Preview", then: "none" })).toBe("Done: Opened Preview. It has not come to the front.");
+    await expect(t.call("computer.act", { action: "open" })).rejects.toThrow(/open needs the app's name/);
+    await expect(t.call("computer.act", { action: "open", text: "Preview", ref: "@e1" })).rejects.toThrow(/open takes no ref/);
+  });
+
   it("says a press the app had not answered, so it is not pressed twice", async () => {
     const t = setup();
     const fake = t.pair("Studio MacBook", compose());

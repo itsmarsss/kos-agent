@@ -176,7 +176,7 @@ struct MessagesTests {
   @Test func everyMethodIsTheProtocolsSpelling() {
     #expect(CallMethod.allCases.map(\.rawValue) == [
       "session.begin", "session.end", "session.status", "screen.capture", "pointer.move", "pointer.click", "pointer.drag",
-      "pointer.scroll", "keys.type", "keys.press", "keys.focus", "keys.secret", "element.act", "element.at",
+      "pointer.scroll", "keys.type", "keys.press", "keys.focus", "keys.secret", "element.act", "element.at", "app.open",
       "clipboard.read", "vault.key", "vault.unwrap",
     ])
   }

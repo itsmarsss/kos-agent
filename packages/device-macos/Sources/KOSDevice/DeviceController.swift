@@ -257,7 +257,8 @@ final class DeviceController {
     } else {
       overlay.show(display: id, task: task, until: session.until, face: faceOf(origin))
       // The app KOS said it would work in, up front once, so its first look is at it; the screen is still all shared.
-      if let suggested { await WindowCatalog.raise(suggested) }
+      // One with no window open is started, as `app.open` would: a name nothing answers to changes nothing.
+      if let suggested { await WindowCatalog.raise(suggested) } else if let named = params.target?.app { _ = try? await open(named, in: session) }
     }
     owner.start(grace: Self.handOverGrace, takeover: settings.takeover)
     ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -305,6 +306,38 @@ final class DeviceController {
     }
     return sessions.live ?? session
   }
+
+  /// An app brought to the front by its name or bundle id, started if it is not running: how a session that has the
+  /// whole screen gets to an app. A session given one window opens nothing but that window's own app. Never an app
+  /// on the hidden list, never KOS for Mac itself. The answer says whether the app is in front now.
+  private func open(_ asked: String, in session: LiveSession) async throws -> AppOpenResult {
+    let found: AppCandidate
+    switch Apps.find(asked) {
+    case .one(let app): found = app
+    case .none: throw DeviceError.badRequest("No app on this Mac answers to that name. Give its name as the Mac shows it, or its bundle id.")
+    case .several: throw DeviceError.badRequest("More than one app on this Mac has that name. Give its bundle id.")
+    }
+    if found.bundle == Bundle.main.bundleIdentifier { throw DeviceError(.target, "KOS opens nothing of KOS for Mac itself.") }
+    if settings.isHidden(found.bundle) { throw DeviceError(.hiddenApp, "\(found.name) is hidden from KOS on this Mac.") }
+    if case .window(_, let pid, _, _) = session.target {
+      guard NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == found.bundle else {
+        throw DeviceError(.target, "This session was given one window; it opens no other app.")
+      }
+      _ = try await bringForward(session)
+      return AppOpenResult(app: found.name, launched: false, front: Targets.frontmost()?.processIdentifier == pid)
+    }
+    let (app, launched) = try await Apps.open(found, asked: asked)
+    // A moment for it to come to the front; whether it did is said, not assumed.
+    for _ in 0..<Self.frontChecks where Targets.frontmost()?.processIdentifier != app.processIdentifier {
+      try await Task.sleep(nanoseconds: 100_000_000)
+    }
+    if let stopped = interruption(for: session.id) { throw stopped }
+    Log.session.notice("opened \(found.bundle, privacy: .public)\(launched ? ", started" : "", privacy: .public)")
+    return AppOpenResult(app: found.name, launched: launched, front: Targets.frontmost()?.processIdentifier == app.processIdentifier)
+  }
+
+  /// How many times, a tenth of a second apart, an app is looked for in front after it is asked there.
+  private static let frontChecks = 30
 
   /// What KOS says the session is at: the bar and the menu bar say it. A status for a session this KOS does not hold is let be.
   private func status(_ params: SessionStatusParams, from origin: String) throws -> EmptyResult {
@@ -429,6 +462,10 @@ final class DeviceController {
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
       let acted = try await elementAct(p, in: session)
       return ElementActResult(cursor: cursor(in: session).cursor, unconfirmed: !acted.confirmed, by: acted.by, effect: acted.effect, holds: acted.holds)
+
+    case .appOpen:
+      let p = try call.params(AppOpenParams.self)
+      return try await open(p.app, in: try authorize(p.session, from: origin, needs: .input))
 
     case .elementAt:
       let p = try call.params(ElementAtParams.self)

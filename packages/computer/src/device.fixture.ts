@@ -44,6 +44,8 @@ export class FakeDevice {
   page: DomNode[] | undefined;
   /** The newest index this device knows: a later build's may be ahead of KOS's. */
   indexVersion: number = INDEX_VERSION;
+  /** The apps on this device, by name. */
+  apps: string[] = ["TextEdit", "Preview"];
   /** An app that takes a press and does not answer in time: `element.act` says so. */
   slow = false;
   /** Each action by ref that landed, oldest first: what was done, and to which node of the page. */
@@ -93,6 +95,11 @@ export class FakeDevice {
         return { ok: true, result: { cursor: { x: 1, y: 2 } } };
       });
     }
+    // An app by name, as KOS for Mac opens one: those in `apps`, and said as it went.
+    this.answers.set("app.open", (params) => {
+      const app = this.apps.find((a) => a.toLowerCase() === String(params.app).toLowerCase());
+      return app ? { ok: true, result: { app, launched: true, front: true } } : { ok: false, code: "bad_request", message: "No app on this Mac answers to that name." };
+    });
     this.answers.set("element.at", (params) => {
       const element = controlAt(this.page ?? [], { x: Number(params.x), y: Number(params.y) });
       return { ok: true, result: element ? { element } : {} };

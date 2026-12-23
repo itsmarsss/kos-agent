@@ -186,6 +186,7 @@ export type Method =
   | "keys.secret"
   | "element.act"
   | "element.at"
+  | "app.open"
   | "tabs.list"
   | "tabs.open"
   | "tabs.close"
