@@ -137,6 +137,27 @@ describe("ConversationStore", () => {
     expect(store.get(id)).toMatchObject({ title: "Kept", toolAllow: null, settingsVersion: 0 });
   });
 
+  it("keeps a rename whose listener throws, says so, and tells the listeners after it", () => {
+    const said: string[] = [];
+    const told: string[] = [];
+    const loud = new ConversationStore(ws.db, () => clock, (line) => void said.push(line));
+    loud.onRenamed(() => {
+      throw new Error("socket gone");
+    });
+    loud.onRenamed((_id, title) => void told.push(title));
+    const id = loud.create({ userId: "owner", title: "Kept" }).id;
+    expect(loud.rename(id, "Flour")?.title).toBe("Flour");
+    // Inside several writes as one, the listener is told after the commit, and its throw fails none of them.
+    loud.atomically(() => {
+      loud.rename(id, "Flour order");
+      loud.configure(id, { toolAllow: [] });
+    });
+    expect(loud.get(id)).toMatchObject({ title: "Flour order", toolAllow: [] });
+    expect(told).toEqual(["Flour", "Flour order"]);
+    expect(said).toHaveLength(2);
+    expect(said[0]).toContain("socket gone");
+  });
+
   it("moves a conversation into a project and out again", () => {
     const made = store.create({ userId: "owner", title: "Fix: Nightly" });
     expect(store.moveToProject(made.id, "maintenance")?.projectSlug).toBe("maintenance");

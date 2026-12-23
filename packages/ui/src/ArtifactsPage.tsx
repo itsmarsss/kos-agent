@@ -726,10 +726,21 @@ export function ArtifactViewer({
       }
       const top = el.getBoundingClientRect().top + window.scrollY;
       el.style.minHeight = `${Math.max(0, Math.floor(window.innerHeight - top - below))}px`;
+      // A deck's slide is as tall as the view leaves it: what it must leave is that, the Ask bar and the gap over it (styles.css, --artifact-foot).
+      const bar = el.querySelector<HTMLElement>(":scope > .ask-bar");
+      const under = bar ? bar.getBoundingClientRect().height + (parseFloat(getComputedStyle(el).rowGap) || 0) : 0;
+      el.style.setProperty("--artifact-foot", `${Math.ceil(below + under)}px`);
     };
     fit();
     window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    // The Ask bar grows with a part picked, a longer request or a reply: measured again as it does, so the slide gives it the room.
+    const bar = el.querySelector<HTMLElement>(":scope > .ask-bar");
+    const watch = bar && typeof ResizeObserver === "function" ? new ResizeObserver(fit) : undefined;
+    if (bar) watch?.observe(bar);
+    return () => {
+      window.removeEventListener("resize", fit);
+      watch?.disconnect();
+    };
   }, [page, preview, notesOpen, edit?.editing, record?.id]);
   /*
    * With a part picked, what the owner types goes to the Ask bar, wherever

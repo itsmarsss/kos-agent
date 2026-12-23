@@ -380,9 +380,10 @@ describe("the time a page is given after a click that asks the server something"
     expect((await click(slow("3", 40))).text).not.toContain("still be loading");
   });
 
-  it("takes an address for one left unread when a later answer from it comes whole while an earlier one is still open, and forgets that with the document", async () => {
+  it("takes an address for one left unread when a later answer from it comes whole while an earlier one stays open and silent past its time, and forgets that with the document", async () => {
     const click = clicker();
     const made: { page?: Page } = {};
+    const began = Date.now();
     await click((page) => {
       made.page = page;
       sent(page, "1");
@@ -393,18 +394,48 @@ describe("the time a page is given after a click that asks the server something"
       heard(page, "responseReceived", "2", 10);
       heard(page, "loadingFinished", "2", 20);
     });
-    const third = await click((page) => {
+    // The earlier one may only be slower: nothing is taken from it yet.
+    const soon = await click((page) => {
       sent(page, "3");
       heard(page, "responseReceived", "3", 20);
+      heard(page, "loadingFinished", "3", 900);
+    });
+    expect(soon.text).toContain("still be loading");
+    // Still open, nothing more of it heard, past the time any answer is waited for: it was never read.
+    await new Promise((r) => setTimeout(r, Math.max(0, 3_100 - (Date.now() - began))));
+    const third = await click((page) => {
+      sent(page, "4");
+      heard(page, "responseReceived", "4", 20);
     });
     expect(third.text).not.toContain("still be loading");
     // Another document: what the last one did with its answers says nothing of this one.
     made.page!.handle({ method: "Page.frameNavigated", params: { frame: { id: "F", url: "https://shop.example/next" } } });
     const fresh = await click((page) => {
-      sent(page, "4");
-      heard(page, "responseReceived", "4", 20);
+      sent(page, "5");
+      heard(page, "responseReceived", "5", 20);
     });
     expect(fresh.text).toContain("still be loading");
+  });
+
+  it("takes nothing from two calls at once to one endpoint where the older, begun first, is only slower and is read", async () => {
+    const click = clicker();
+    const began = Date.now();
+    // Both asked by one click; the older flushes its headers early and its body comes last.
+    await click((page) => {
+      sent(page, "1");
+      heard(page, "responseReceived", "1", 10);
+      setTimeout(() => sent(page, "2"), 15);
+      heard(page, "responseReceived", "2", 25);
+      heard(page, "loadingFinished", "2", 45);
+      heard(page, "dataReceived", "1", 600);
+      heard(page, "loadingFinished", "1", 700);
+    });
+    await new Promise((r) => setTimeout(r, Math.max(0, 3_100 - (Date.now() - began))));
+    const next = await click((page) => {
+      sent(page, "3");
+      heard(page, "responseReceived", "3", 20);
+    });
+    expect(next.text).toContain("still be loading");
   });
 
   it("says the page may still be loading when a body's pieces come slower than it waits for them, or its headers come long before it", async () => {
@@ -527,6 +558,9 @@ describe("refs after a step that ended with a response still coming", () => {
    */
   const late = (onClick: (page: Page, n: number, at: { clock: number; changedAt: number }) => void) => {
     const at = { clock: 100, changedAt: 0 };
+    // This side's clock: the real one, but held where it stood when the page's clock was last asked until `clock.run()`, so a test can have a thing heard in the very millisecond the page was last seen.
+    const clock = { last: 0, held: undefined as number | undefined, hold: false, run: (): void => void (clock.held = undefined) };
+    const now = (): number => (clock.last = clock.held ?? Math.max(clock.last, Date.now()));
     const made: { page?: Page } = {};
     let clicks = 0;
     const quiet = `(${inpage.domQuiet.toString()})(`;
@@ -540,7 +574,10 @@ describe("refs after a step that ended with a response still coming", () => {
         if (expression.includes(inpage.controls.toString())) return { result: { objectId: "found" } };
         const since = /kosChanged\?\.at \?\? 0\) > ([\d.]+)/.exec(expression);
         if (since) return { result: { value: at.changedAt > Number(since[1]) } };
-        if (expression.includes("performance.now()")) return { result: { value: at.clock } };
+        if (expression.includes("performance.now()")) {
+          if (clock.hold) clock.held = clock.last;
+          return { result: { value: at.clock } };
+        }
         return { result: { value: expression === "[scrollX, scrollY]" ? [0, 0] : true } };
       },
       "Runtime.getProperties": () => ({
@@ -559,8 +596,8 @@ describe("refs after a step that ended with a response still coming", () => {
         return {};
       },
     });
-    const page = (made.page = new Page(session));
-    return { page, at, clicks: () => clicks };
+    const page = (made.page = new Page(session, { now }));
+    return { page, at, clock, clicks: () => clicks };
   };
   const begins = (page: Page): void => {
     page.handle({ method: "Network.requestWillBeSent", params: { requestId: "1", type: "Fetch", request: { url: "https://shop.example/api/step" } } });
@@ -610,6 +647,32 @@ describe("refs after a step that ended with a response still coming", () => {
     await expect(page.step({ click: "@e3" })).rejects.toThrow(STALE);
   });
 
+  it("takes an answer read as it streams for landed once more of it has come, though it is still open", async () => {
+    const { page, at, clock, clicks } = late((p, n, doc) => {
+      if (n === 1) begins(p);
+      // A piece of the body comes as the second click lands, in the very millisecond the page was last seen, and the page draws it; the response stays open.
+      if (n === 2) {
+        p.handle({ method: "Network.dataReceived", params: { requestId: "1" } });
+        clock.run();
+        doc.changedAt = doc.clock + 1;
+        doc.clock += 50;
+      }
+    });
+    await page.ready();
+    await page.index();
+    // From the first step's end, this side's clock stands still until the piece has come.
+    clock.hold = true;
+    expect(await page.step({ click: "@e1" })).toBe("clicked @e1");
+    clock.hold = false;
+    at.clock = 200;
+    // The step the piece came during ends after the page drew it: that end is not when the page was last seen.
+    expect(await page.step({ click: "@e2" })).toBe("clicked @e2");
+    await expect(page.step({ click: "@e3" })).rejects.toThrow(STALE);
+    expect(clicks()).toBe(2);
+    await page.index();
+    expect(await page.step({ click: "@e3" })).toBe("clicked @e3");
+  });
+
   it("holds nothing when the answer came whole before the step ended", async () => {
     const { page } = late((p, n, clock) => {
       if (n !== 1) return;
@@ -645,6 +708,32 @@ describe("a field that will not take the text", () => {
     );
     expect(failed).toMatch(/#password would not take the text as typed/);
     expect(failed).not.toContain("hunter2");
+  });
+});
+
+describe("a field typing does not reach", () => {
+  it("is not set directly when a person could not type into it: read-only, disabled or not drawn", async () => {
+    const quiet = `(${inpage.domQuiet.toString()})(`;
+    for (const off of ["read-only", "disabled", "hidden"]) {
+      let set = 0;
+      const { session } = tab({
+        "Page.getFrameTree": () => FRAME,
+        "Page.createIsolatedWorld": () => ({ executionContextId: 9 }),
+        "Runtime.evaluate": (p) => (String(p["expression"]).startsWith(quiet) ? { result: { value: true } } : { result: { objectId: "el", value: "complete" } }),
+        "DOM.describeNode": () => ({ node: { backendNodeId: 10 } }),
+        "DOM.resolveNode": () => ({ object: { objectId: "el" } }),
+        "Runtime.callFunctionOn": (p) => {
+          const fn = String(p["functionDeclaration"]);
+          // The typing changed nothing.
+          if (fn === inpage.valueOf.toString()) return { result: { value: "1" } };
+          if (fn === inpage.fieldOff.toString()) return { result: { value: off } };
+          if (fn === inpage.setValue.toString()) set += 1;
+          return { result: p["returnByValue"] ? { value: null } : {} };
+        },
+      });
+      await expect(new Page(session).step({ fill: { target: "#qty", text: "50" } })).rejects.toThrow(`#qty is ${off}, so it cannot be filled`);
+      expect(set).toBe(0);
+    }
   });
 });
 

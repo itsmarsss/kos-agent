@@ -1094,6 +1094,8 @@ describe("a doc's saves, which are the owner's", () => {
     expect(saved).toHaveBeenCalledTimes(1);
     say({ __kos: "edit", editing: false, pending: false, status: "Saved", bad: false });
     await settling;
+    // The frame shows itself a while after it loads, by a timer of the real clock that then starts its fade: past that before the clock is faked, or the fade is a timer of the fake one, counted below.
+    await waitFor(() => expect(document.querySelector(".artifact-stage[data-shown]")).not.toBeNull(), { timeout: 5_000 });
     // A page that says it is editing and never finishes holds nothing past the cap.
     vi.useFakeTimers();
     try {

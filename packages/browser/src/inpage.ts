@@ -8,7 +8,7 @@
  * text is sent.)
  */
 
-import type { SetControl } from "./controls.js";
+import type { ControlOff, SetControl } from "./controls.js";
 
 /** The element text goes into: this one, the control a label is for, or the first field inside. */
 export function editableOf(this: Element): Element | null {
@@ -77,7 +77,8 @@ export function setValue(this: Element, value: string): string {
 /**
  * What an element is to a step that sets its value: an input by its type, a
  * slider the page draws (role=slider) by its range and where it stands, or
- * neither; and why a person could not set it, when they could not. Run in
+ * neither; and why a person could not set it, when they could not (an input
+ * disabled by a `<fieldset disabled>` around it is disabled). Run in
  * KOS's own world, and checked again by the host (controls.checkedControl).
  */
 export function controlOf(this: Element): SetControl {
@@ -87,7 +88,7 @@ export function controlOf(this: Element): SetControl {
   const on = (name: string): boolean => this.getAttribute(name) === "true";
   const box = this.getBoundingClientRect();
   const drawn = this.checkVisibility({ visibilityProperty: true }) && box.width > 0 && box.height > 0;
-  const off = (input ? input.disabled : on("aria-disabled")) ? ({ off: "disabled" } as const) : (input ? input.readOnly : on("aria-readonly")) ? ({ off: "read-only" } as const) : drawn ? {} : ({ off: "hidden" } as const);
+  const off = (input ? input.matches(":disabled") : on("aria-disabled")) ? ({ off: "disabled" } as const) : (input ? input.readOnly : on("aria-readonly")) ? ({ off: "read-only" } as const) : drawn ? {} : ({ off: "hidden" } as const);
   if (input) return { kind: "input", type: input.type, ...off };
   const num = (name: string, or: number | null): number | null => {
     const raw = this.getAttribute(name);
@@ -95,6 +96,22 @@ export function controlOf(this: Element): SetControl {
     return Number.isFinite(n) ? n : or;
   };
   return { kind: "slider", min: num("aria-valuemin", 0)!, max: num("aria-valuemax", 100)!, now: num("aria-valuenow", null), vertical: this.getAttribute("aria-orientation") === "vertical", ...off };
+}
+
+/**
+ * Why a person could not put text in a field, when they could not: it is
+ * disabled (itself, or by a `<fieldset disabled>` around it), read-only or
+ * not drawn. Run in KOS's own world of the field's frame, and checked
+ * again by the host (controls.checkedOff).
+ */
+export function fieldOff(this: Element): ControlOff | "elsewhere" | null {
+  // Asked in the world of another frame than the field's own (the host tries the tab's document first): nothing here can be said of it.
+  if (this.ownerDocument !== document) return "elsewhere";
+  const field = this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement ? this : undefined;
+  if (field?.matches(":disabled")) return "disabled";
+  if (field?.readOnly) return "read-only";
+  const box = this.getBoundingClientRect();
+  return this.checkVisibility({ visibilityProperty: true }) && box.width > 0 && box.height > 0 ? null : "hidden";
 }
 
 /** The keyboard put on an element, as a click on it would without the click; whether it took it. */

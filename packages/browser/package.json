@@ -22,6 +22,10 @@
       "types": "./dist/frames.d.ts",
       "default": "./dist/frames.js"
     },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
     "./boxes": {
       "types": "./dist/boxes.d.ts",
       "default": "./dist/boxes.js"
