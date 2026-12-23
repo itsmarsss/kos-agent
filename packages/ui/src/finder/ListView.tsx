@@ -93,11 +93,11 @@ export function ListView({ rows, sort, onSort, onToggle, h, empty, reading = fal
   return (
     <div className={`finder-list finder-list--${shape}${onToggle ? " finder-list--tree" : ""}`} style={wide ? cols.style : undefined}>
       {wide && (
-        <div className="finder-list-head" ref={cols.headRef}>
+        <div className="finder-list-head" role="row" ref={cols.headRef}>
           {keys.map((key) => (
-            <div key={key} data-head={key} className={`finder-col finder-col--${key}`}>
+            <div key={key} role="columnheader" aria-label={LABELS[key]} aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"} data-head={key} className={`finder-col finder-col--${key}`}>
               {cols.divider(key)}
-              <button type="button" className="finder-col-label" data-col={key} aria-label={`Sort by ${LABELS[key]}${sort.key === key ? (sort.desc ? ", now descending" : ", now ascending") : ""}`} onClick={() => onSort(sortBy(sort, key))}>
+              <button type="button" className="finder-col-label" data-col={key} onClick={() => onSort(sortBy(sort, key))}>
                 {LABELS[key]}
                 {sort.key === key && <span className={`finder-sort${sort.desc ? " is-desc" : ""}`} aria-hidden="true" />}
               </button>

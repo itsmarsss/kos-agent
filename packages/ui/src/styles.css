@@ -7473,6 +7473,8 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 /* The name fills its room (names.tsx cuts it to fit, in the middle); a
    search's folder sits after it, in under two fifths of the row. */
 .finder-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name is whatever its file was called: wherever one is drawn its direction is its own (worked out from its own letters, isolated from the words round it), so a name written to run backwards cannot reorder its row, its path or its pane. */
+.finder :is(.finder-name, .finder-where, .finder-crumb-name, .finder-side-label, .crumb-link > span, .page-bar-title-text, .preview-name, .list-row-bit), .list-pane .pane-head-titles h2 { unicode-bidi: plaintext; }
 .finder-where { flex: 0 1 auto; max-width: 38%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--text-sm); font-weight: 400; }
 .finder-rename {
   flex: 1;
@@ -7593,26 +7595,12 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 /* The menu, in the chat list's menu look. */
 .finder-menu { z-index: 80; min-width: 13.5rem; max-height: calc(100vh - 1rem); overflow-y: auto; }
 
-/* The trash: a row each, its verbs beside it. */
+/* The trash: the kit's rows, flush as the files are; its verbs take the time's place under the pointer. */
 .finder-trash { display: flex; flex-direction: column; min-height: 0; }
-.finder-trash-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 6px var(--finder-pad-r) 6px calc(var(--finder-pad-l) + 0.6rem); border-bottom: 1px solid var(--line); color: var(--faint); font-size: var(--text-sm); }
-.finder-row { display: grid; grid-template-columns: var(--finder-cols); align-items: center; min-height: 40px; padding: 0 var(--finder-pad-r) 0 var(--finder-pad-l); font-size: var(--text-base); }
-.finder-row + .finder-row { border-top: 1px solid var(--line); }
-.finder-row .finder-col { min-width: 0; padding: 0 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.finder-row .finder-col--name { display: flex; align-items: center; gap: 8px; color: var(--text); }
-.finder-row .finder-col--size { text-align: right; font-variant-numeric: tabular-nums; }
-.finder-row .finder-col--acts { display: flex; justify-content: flex-end; gap: 0.35rem; overflow: visible; }
-.finder-name-wrap { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; flex: 1; }
-.finder-list-head--trash .finder-col--name .finder-col-label { padding-left: 0.6rem; }
-/* With no room for columns: each thing's words, its two verbs under them. */
-.finder-trash-list { list-style: none; margin: 0; padding: 0; }
-.finder-trash-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: start; padding: 10px var(--finder-pad-r) 10px var(--finder-pad-l); }
-.finder-trash-item + .finder-trash-item { border-top: 1px solid var(--line); }
-.finder-trash-item > .fi { margin-top: 2px; }
-.finder-trash-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.finder-trash-words .finder-name { flex: none; font-size: var(--text-md); font-weight: 500; }
-.finder-trash-meta { color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.finder-trash-acts { grid-column: 2; display: flex; gap: 12px; }
+.finder-trash-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 6px var(--finder-pad-r) 6px var(--finder-pad-l); border-bottom: 1px solid var(--line); color: var(--faint); font-size: var(--text-sm); }
+.finder-trash > .list-rows { border: 0; border-radius: 0; background: none; }
+.finder-trash .list-row { padding: 0 var(--finder-pad-r) 0 var(--finder-pad-l); }
+.finder-trash .list-row-acts { gap: 6px; }
 
 /* A narrow window between a phone's and a desk's: smaller cards. */
 @container finder (max-width: 640px) {
@@ -7632,7 +7620,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder--phone .finder-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 4px 0 0; }
 .finder--phone .finder-fileview { min-height: calc(100dvh - var(--page-bar-h) - 2rem); margin-inline: calc(-1 * var(--page-gutter)); }
 .finder--phone .finder-trash-bar { padding-inline: 0; }
-.finder--phone .finder-trash-item { padding-inline: 0; }
+.finder--phone .finder-trash .list-row { padding-block: 0; }
 .finder-places { display: flex; flex-direction: column; gap: var(--stack-gap, 14px); }
 .finder-places .list-row-tile .project-mark { width: 20px; height: 20px; }
 

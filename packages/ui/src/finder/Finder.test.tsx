@@ -149,24 +149,133 @@ describe("the finder", () => {
     expect(row(`${G}/a.md`).querySelector("[role=checkbox]")?.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("moves with the arrows and j and k, picks with x and Shift, and takes every row on Cmd+A", async () => {
+  it("moves with the arrows, picks with Shift, takes every row on Cmd+A, and lets none go as the keys walk among them", async () => {
     await openGarden();
     press(`${G}/c.txt`);
     key("ArrowUp");
     expect(pointed()).toEqual([`${G}/b.txt`]);
     expect(document.activeElement).toBe(words(`${G}/b.txt`));
-    key("j");
+    key("ArrowDown");
     expect(pointed()).toEqual([`${G}/c.txt`]);
-    key("K", { shiftKey: true });
+    // Shift runs from where the keys were, not from a press made earlier.
+    key("ArrowUp", { shiftKey: true });
     expect(picked()).toEqual([`${G}/b.txt`, `${G}/c.txt`]);
+    key("ArrowUp");
+    key("ArrowUp");
+    expect(picked()).toEqual([`${G}/b.txt`, `${G}/c.txt`]);
+    expect(document.activeElement).toBe(words(`${G}/beds`));
     key("Escape");
     expect(picked()).toEqual([]);
     press(`${G}/a.md`);
-    key("x");
-    expect(picked()).toEqual([`${G}/a.md`]);
     key("a", { metaKey: true });
     expect(picked()).toHaveLength(5);
     expect(screen.getByRole("toolbar", { name: "5 items chosen" })).toBeTruthy();
+  });
+
+  it("goes to a name as it is typed: the letters are names' here, never the list's j, k, x and e", async () => {
+    await openGarden();
+    press(`${G}/a.md`);
+    key("p");
+    key("l");
+    expect(pointed()).toEqual([`${G}/plan.docx`]);
+    await new Promise((r) => setTimeout(r, 950));
+    // No name starts with j, k or x: nothing moves, nothing is picked; e is no rename.
+    for (const letter of ["j", "k", "x", "e"]) key(letter);
+    expect(pointed()).toEqual([`${G}/plan.docx`]);
+    expect(picked()).toEqual([]);
+    expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
+    await new Promise((r) => setTimeout(r, 950));
+    key("c");
+    expect(pointed()).toEqual([`${G}/c.txt`]);
+  });
+
+  it("adds a Cmd-pressed row to the one already pointed at, as a file list does", async () => {
+    await openGarden();
+    press(`${G}/a.md`);
+    press(`${G}/c.txt`, { metaKey: true });
+    expect(picked()).toEqual([`${G}/a.md`, `${G}/c.txt`]);
+    press(`${G}/a.md`, { metaKey: true });
+    expect(picked()).toEqual([`${G}/c.txt`]);
+  });
+
+  it("keeps the choice to the rows shown: a fold shut lets go of what it held, and the bar counts what its verbs act on", async () => {
+    const trash = vi.spyOn(api, "trashFile").mockImplementation(async (path) => ({ id: path, path, name: path, kind: "file", size: 1, trashedAt: 1 }));
+    await openGarden();
+    fireEvent.click(screen.getByRole("button", { name: "Open beds here" }));
+    await screen.findByText("bed-1.md");
+    box(`${G}/beds/bed-1.md`);
+    box(`${G}/a.md`);
+    expect(screen.getByRole("toolbar", { name: "2 items chosen" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close beds" }));
+    await waitFor(() => expect(screen.getByRole("toolbar", { name: "1 item chosen" })).toBeTruthy());
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Trash" }));
+    await waitFor(() => expect(trash).toHaveBeenCalledWith(`${G}/a.md`));
+    expect(trash).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets go of what a search no longer shows, and of everything on going elsewhere", async () => {
+    vi.spyOn(api, "searchFiles").mockResolvedValue({ entries: [d(`${G}/b.txt`)], truncated: false });
+    const trash = vi.spyOn(api, "trashFile").mockImplementation(async (path) => ({ id: path, path, name: path, kind: "file", size: 1, trashedAt: 1 }));
+    await openGarden();
+    box(`${G}/a.md`);
+    box(`${G}/b.txt`);
+    box(`${G}/c.txt`);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "b" } });
+    await waitFor(() => expect(screen.getByRole("toolbar", { name: "1 item chosen" })).toBeTruthy());
+    expect(picked()).toEqual([`${G}/b.txt`]);
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Trash" }));
+    await waitFor(() => expect(trash).toHaveBeenCalledTimes(1));
+    expect(trash).toHaveBeenCalledWith(`${G}/b.txt`);
+    // Another place: nothing chosen comes along.
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+    await screen.findByText("a.md");
+    box(`${G}/a.md`);
+    fireEvent.click(within(places()).getByRole("button", { name: "Downloads" }));
+    await waitFor(() => expect(screen.queryByText("a.md")).toBeNull());
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    fireEvent.click(within(places()).getByRole("button", { name: "Garden" }));
+    await screen.findByText("a.md");
+    expect(picked()).toEqual([]);
+    expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+
+  it("can never act on one of KOS's own files once it is hidden", async () => {
+    const trash = vi.spyOn(api, "trashFile").mockImplementation(async (path) => ({ id: path, path, name: path, kind: "dir", size: 1, trashedAt: 1 }));
+    const rename = vi.spyOn(api, "renameFile").mockResolvedValue({ path: "x" });
+    localStorage.setItem("kos.finder.showOwn", "1");
+    render(<Finder page path="." />);
+    await screen.findByText("kos.sqlite");
+    box("kos.sqlite");
+    box("downloads");
+    expect(screen.getByRole("toolbar", { name: "2 items chosen" })).toBeTruthy();
+    fireEvent.click(within(document.querySelector<HTMLElement>(".page-bar")!).getByRole("button", { name: "More" }));
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitemcheckbox", { name: "Show KOS's files" }));
+    await waitFor(() => expect(screen.queryByText("kos.sqlite")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("toolbar", { name: "1 item chosen" })).toBeTruthy());
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Trash" }));
+    await waitFor(() => expect(trash).toHaveBeenCalledWith("downloads"));
+    expect(trash).toHaveBeenCalledTimes(1);
+    expect(rename).not.toHaveBeenCalled();
+  });
+
+  it("trashes a folder alone when every row is chosen with it open in place: no error for what it held", async () => {
+    const trash = vi.spyOn(api, "trashFile").mockImplementation(async (path) => {
+      // The host has nothing left at a path whose folder went first.
+      if (path.includes("/beds/")) throw new Error("gone with its folder");
+      return { id: path, path, name: path, kind: "file", size: 1, trashedAt: 1 };
+    });
+    await openGarden();
+    fireEvent.click(screen.getByRole("button", { name: "Open beds here" }));
+    await screen.findByText("bed-1.md");
+    press(`${G}/a.md`);
+    key("a", { metaKey: true });
+    expect(screen.getByRole("toolbar", { name: "6 items chosen" })).toBeTruthy();
+    key("Backspace", { metaKey: true });
+    await waitFor(() => expect(trash).toHaveBeenCalledTimes(5));
+    expect(trash).toHaveBeenCalledWith(`${G}/beds`);
+    expect(trash).not.toHaveBeenCalledWith(`${G}/beds/bed-1.md`);
+    expect(await screen.findByText("Moved 5 items to the Trash")).toBeTruthy();
+    expect(screen.queryByText(/Could not/)).toBeNull();
   });
 
   it("clears the choice on Escape, and leaves a second Escape to what holds it", async () => {
@@ -179,10 +288,10 @@ describe("the finder", () => {
 
   it("leaves the keys alone in a panel until the focus is in it", async () => {
     await openPanel();
-    fireEvent.keyDown(document.body, { key: "j" });
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
     expect(pointed()).toEqual([]);
     press(`${G}/a.md`);
-    key("j");
+    key("ArrowDown");
     expect(pointed()).toEqual([`${G}/b.txt`]);
   });
 
@@ -264,7 +373,7 @@ describe("the finder", () => {
     await waitFor(() => expect(pointed()).toEqual([`${G}/beds`]));
   });
 
-  it("renames in place on F2 and on e, keeping the extension out of the selection", async () => {
+  it("renames in place on F2, keeping the extension out of the selection", async () => {
     const rename = vi.spyOn(api, "renameFile").mockImplementation(async (_from, to) => ({ path: to }));
     await openGarden();
     press(`${G}/plan.docx`);
@@ -279,11 +388,31 @@ describe("the finder", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(rename).toHaveBeenCalledWith(`${G}/plan.docx`, `${G}/plot.docx`));
     press(`${G}/a.md`);
-    key("e");
+    key("F2");
     const again = screen.getByRole("textbox", { name: "Rename a.md" });
     fireEvent.keyDown(again, { key: "Escape" });
     expect(screen.queryByRole("textbox", { name: "Rename a.md" })).toBeNull();
     expect(rename).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(document.activeElement).toBe(words(`${G}/a.md`)));
+  });
+
+  it("leaves the focus where a press put it when that press ended a rename: what is typed next is not the list's", async () => {
+    const trash = vi.spyOn(api, "trashFile");
+    await openGarden();
+    press(`${G}/b.txt`);
+    key("F2");
+    screen.getByRole("textbox", { name: "Rename b.txt" });
+    const search = screen.getByRole<HTMLInputElement>("searchbox");
+    act(() => search.focus());
+    expect(screen.queryByRole("textbox", { name: "Rename b.txt" })).toBeNull();
+    // Past the frame a refocus would have waited for.
+    await act(() => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 30))));
+    expect(document.activeElement).toBe(search);
+    fireEvent.change(search, { target: { value: "pl" } });
+    for (const k of ["p", "l", "Backspace"]) fireEvent.keyDown(search, { key: k });
+    expect(search.value).toBe("pl");
+    expect(trash).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: /Rename/ })).toBeNull();
   });
 
   it("moves what is dragged onto a folder or a place, several as one", async () => {
@@ -360,7 +489,7 @@ describe("the finder", () => {
     expect(rename).not.toHaveBeenCalled();
   });
 
-  it("moves to the trash on Delete and Cmd+Delete, with an Undo that puts it back", async () => {
+  it("moves to the trash on Cmd+Delete with an Undo that puts it back, never on a bare Delete or Backspace", async () => {
     const trash = vi.spyOn(api, "trashFile").mockImplementation(async (path) => ({ id: `1-${path}`, path, name: path.split("/").pop()!, kind: "file", size: 1, trashedAt: 1 }));
     const restore = vi.spyOn(api, "restoreFile").mockResolvedValue({ path: `${G}/a.md` });
     await openGarden();
@@ -372,10 +501,12 @@ describe("the finder", () => {
     await waitFor(() => expect(restore).toHaveBeenCalledWith(`1-${G}/a.md`));
     press(`${G}/b.txt`);
     key("Delete");
+    key("Backspace");
+    fireEvent.keyDown(document.body, { key: "Backspace" });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(trash).toHaveBeenCalledTimes(1);
+    key("Delete", { metaKey: true });
     await waitFor(() => expect(trash).toHaveBeenCalledWith(`${G}/b.txt`));
-    // Held down, the key trashes once: not the row the list shows next.
-    key("Delete", { repeat: true });
-    expect(trash).toHaveBeenCalledTimes(2);
   });
 
   it("moves, downloads and trashes what is chosen from the bulk bar, never KOS's own", async () => {
@@ -386,7 +517,7 @@ describe("the finder", () => {
     box(`${G}/a.md`);
     const bar = screen.getByRole("toolbar", { name: "2 items chosen" });
     fireEvent.click(within(bar).getByRole("button", { name: "Download" }));
-    expect(download).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
     expect(download).toHaveBeenCalledWith(`${G}/a.md`);
     fireEvent.click(within(bar).getByRole("button", { name: "Move" }));
     const dialog = await screen.findByRole("dialog", { name: "Move 2 items" });
@@ -417,6 +548,54 @@ describe("the finder", () => {
     await waitFor(() => expect(empty).toHaveBeenCalledWith());
   });
 
+  it("draws the trash as rows, each opening its two verbs, and asks before one goes for good", async () => {
+    vi.spyOn(api, "fileTrash").mockResolvedValue({ items: [{ id: "1-aa", path: `${G}/beds/x.md`, name: "x.md", kind: "file", size: 3, trashedAt: 1 }] });
+    const empty = vi.spyOn(api, "emptyFileTrash").mockResolvedValue({ removed: 1 });
+    await openGarden();
+    fireEvent.click(within(places()).getByRole("button", { name: "Trash" }));
+    await screen.findByText("x.md");
+    // Where it was, as the bar would say it: the project by its name, never its slug.
+    expect(row("1-aa").textContent).toContain("From Garden / beds");
+    fireEvent.click(words("1-aa"));
+    const menu = await screen.findByRole("menu", { name: "Actions for x.md" });
+    expect(within(menu).getByRole("menuitem", { name: "Restore" })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Delete forever" }));
+    expect(empty).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog", { name: "Delete forever?" });
+    expect(dialog.textContent).toContain("x.md will be deleted for good.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete forever" }));
+    await waitFor(() => expect(empty).toHaveBeenCalledWith(["1-aa"]));
+  });
+
+  it("downloads several one after another, and says how many", async () => {
+    let going = 0;
+    let most = 0;
+    const download = vi.spyOn(api, "downloadFile").mockImplementation(async () => {
+      most = Math.max(most, ++going);
+      await new Promise((r) => setTimeout(r, 10));
+      going--;
+    });
+    await openGarden();
+    for (const name of ["a.md", "b.txt", "c.txt"]) box(`${G}/${name}`);
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Download" }));
+    expect(await screen.findByText("Downloaded 3 files")).toBeTruthy();
+    expect(download).toHaveBeenCalledTimes(3);
+    expect(most).toBe(1);
+  });
+
+  it("moves what is dropped onto a folder of the bar's path", async () => {
+    const rename = vi.spyOn(api, "renameFile").mockImplementation(async (_from, to) => ({ path: to }));
+    render(<Finder page path={`${G}/beds`} />);
+    await screen.findByText("bed-1.md");
+    const crumb = await within(document.querySelector<HTMLElement>(".page-bar")!).findByRole("button", { name: "Garden" });
+    const dt = transfer();
+    fireEvent.dragStart(row(`${G}/beds/bed-1.md`), { dataTransfer: dt });
+    fireEvent.dragOver(crumb, { dataTransfer: dt });
+    expect(crumb.className).toContain("is-drop");
+    fireEvent.drop(crumb, { dataTransfer: dt });
+    await waitFor(() => expect(rename).toHaveBeenCalledWith(`${G}/beds/bed-1.md`, `${G}/bed-1.md`));
+  });
+
   it("lists the places in one list: the workspace, each project by its name, each blob's folder, the trash last", async () => {
     await openGarden();
     expect(await within(places()).findByRole("button", { name: "Plant watcher" })).toBeTruthy();
@@ -445,6 +624,10 @@ describe("the finder", () => {
     expect(row(`${G}/beds`).className).toContain("is-way");
     key("ArrowLeft");
     expect(pointed()).toEqual([`${G}/beds`]);
+    // Shift across two columns is no run: it picks nothing, and leaves no empty choice behind.
+    press(`${G}/beds/bed-1.md`, { shiftKey: true });
+    expect(picked()).toEqual([]);
+    expect(screen.queryByRole("toolbar")).toBeNull();
     // The pane is the last column even with the list's preview put away.
     fireEvent.click(screen.getByRole("button", { name: "View as a list" }));
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
@@ -466,9 +649,22 @@ describe("the finder", () => {
     key("ArrowUp");
     expect(pointed()).toEqual([`${G}/beds`]);
     press(`${G}/c.txt`, { metaKey: true });
-    press(`${G}/beds`, { metaKey: true });
     expect(picked()).toEqual([`${G}/beds`, `${G}/c.txt`]);
     expect(row(`${G}/c.txt`).querySelector(".finder-card-box")).toBeTruthy();
+    key("Escape");
+    // A long press picks a card, as it does a row, at any width.
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(row(`${G}/a.md`), { pointerType: "touch", clientX: 5, clientY: 5 });
+      act(() => vi.advanceTimersByTime(600));
+      fireEvent.pointerUp(row(`${G}/a.md`), { pointerType: "touch" });
+      fireEvent.click(words(`${G}/a.md`));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(picked()).toEqual([`${G}/a.md`]);
+    tap(words(`${G}/b.txt`));
+    expect(picked()).toEqual([`${G}/a.md`, `${G}/b.txt`]);
   });
 
   it("hides KOS's own files until asked, and remembers the choice", async () => {
@@ -557,9 +753,7 @@ describe("the finder", () => {
     expect(within(menu).getByText(/KOS's own file/)).toBeTruthy();
     fireEvent.keyDown(menu, { key: "Escape" });
     key("Backspace", { metaKey: true });
-    key("Delete");
     key("F2");
-    key("e");
     key("Enter");
     fireEvent.doubleClick(words("kos.sqlite"));
     expect(trash).not.toHaveBeenCalled();
@@ -794,6 +988,30 @@ describe("the finder", () => {
     expect(await screen.findByRole("button", { name: "Trash" })).toBeTruthy();
   });
 
+  it("says Empty with an Upload button under a finger, where nothing is dropped", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("coarse"), addEventListener: () => undefined, removeEventListener: () => undefined }));
+    render(<Finder page path="downloads" />);
+    expect(await screen.findByText("Empty")).toBeTruthy();
+    expect(screen.queryByText(/Drop files/)).toBeNull();
+    expect(within(main()).getByRole("button", { name: "Upload" })).toBeTruthy();
+  });
+
+  it("gives the bar a back, up a level, where the kit folds its crumbs away, in the history arrows' place", async () => {
+    // A tablet upright: wider than a phone, narrower than the bar's crumbs need.
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(max-width: 860px)" || q === "(min-width: 640px)", addEventListener: () => undefined, removeEventListener: () => undefined }));
+    const onNavigate = vi.fn();
+    const onUp = vi.fn();
+    render(<Finder page path={`${G}/beds`} onNavigate={onNavigate} onUp={onUp} />);
+    await screen.findByText("bed-1.md");
+    expect(document.querySelector(".finder--phone")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Forward" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to Garden" }));
+    expect(onUp).toHaveBeenLastCalledWith(G);
+    await screen.findByText("a.md");
+    fireEvent.click(screen.getByRole("button", { name: "Back to projects" }));
+    expect(onUp).toHaveBeenLastCalledWith("projects");
+  });
+
   it("offers Select in a phone's menu, after which a tap picks", async () => {
     width(390);
     render(<Finder page path={G} />);
@@ -863,6 +1081,46 @@ describe("the file view and Back", () => {
     await settle();
     await waitFor(() => expect(main()).toBeTruthy());
     expect(position()).toBe(start);
+  });
+
+  it("gives a phone's Recents and Trash an entry of their own, so Back shuts that one layer", async () => {
+    width(390);
+    vi.spyOn(api, "fileTrash").mockResolvedValue({ items: [] });
+    history.replaceState(null, "", "#/files");
+    await settle();
+    render(<Finder page />);
+    await screen.findByRole("button", { name: "Trash" });
+    const start = position();
+    tap(screen.getByRole("button", { name: "Trash" }));
+    await screen.findByRole("button", { name: "Empty trash" });
+    await settle();
+    expect(position()).toBe(start + 1);
+    history.back();
+    await settle();
+    expect(await screen.findByRole("button", { name: "Garden" })).toBeTruthy();
+    expect(position()).toBe(start);
+    // Its own back takes the entry off with it.
+    tap(screen.getByRole("button", { name: "Recents" }));
+    await settle();
+    expect(position()).toBe(start + 1);
+    fireEvent.click(screen.getByRole("button", { name: "Back to Files" }));
+    await settle();
+    expect(await screen.findByRole("button", { name: "Garden" })).toBeTruthy();
+    expect(position()).toBe(start);
+  });
+
+  it("shuts a file at the workspace's root, opened by its address, to the workspace's own address", async () => {
+    tree["."]!.push(d("readme.md"));
+    vi.spyOn(api, "fileInfo").mockImplementation(async (path) => ({ ...d(path, path.endsWith(".md") ? "file" : "dir"), createdAt: 1 }));
+    history.replaceState(null, "", "#/files/readme.md?open=1");
+    await settle();
+    const onOpen = vi.fn();
+    render(<FilesPage path="readme.md" onOpen={onOpen} />);
+    await screen.findByRole("region", { name: "readme.md" });
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await settle();
+    // The folder by name: a bare #/files is a phone's places, not where the file was.
+    expect(window.location.hash).toBe("#/files/.");
   });
 
   it("makes no entry of its own where the address holds the open file", async () => {

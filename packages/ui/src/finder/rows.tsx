@@ -5,7 +5,7 @@ import { bytesWords, timeWords } from "@kos/shared";
 
 import type { DirEntry } from "../api.js";
 import { classify, FileIcon } from "../FileIcon.js";
-import { dateWords, kindOf, type Selection } from "./model.js";
+import { dateWords, kindOf } from "./model.js";
 import { FitName } from "./names.js";
 
 /** What a row of KOS's own (kos.sqlite, profile.json) says when pointed at. */
@@ -20,7 +20,10 @@ export const RESERVED_TIP = "KOS keeps its own records here, so it can't be rena
  */
 
 export interface RowHandlers {
-  sel: Selection;
+  /** The one row pointed at, which the pane follows and the keys go on from. */
+  lead: string | null;
+  /** The rows chosen for a verb (the kit's useChoice): always among those shown. */
+  chosen: ReadonlySet<string>;
   /** Rows are being chosen for a verb: they show their boxes, and a finger's tap chooses. */
   choosing: boolean;
   /** The one row in the tab order: where the keys are. */
@@ -36,8 +39,8 @@ export interface RowHandlers {
   press: (path: string) => void;
   /** A press on the row's lead, Cmd or Shift with a press, a long press. */
   choose: (path: string, extend: boolean) => void;
-  /** The new name, or null to leave it as it was. */
-  renamed: (entry: DirEntry, name: string | null) => void;
+  /** The new name, or null to leave it as it was; `byKey` when Return or Escape ended it, so the row takes the focus back, not when a press elsewhere did. */
+  renamed: (entry: DirEntry, name: string | null, byKey: boolean) => void;
 }
 
 /** The tint a kind's mark sits on where a row has a tile: folders in the accent, sheets in ok, the rest quiet. */
@@ -80,7 +83,6 @@ export interface EntryRowProps {
 
 /** One file or folder as the kit's Row. */
 export function EntryRow({ entry, h, size, cells = [], meta, note, fold, wrap = false, trail, className }: EntryRowProps): ReactElement {
-  const held = h.sel.paths.includes(entry.path);
   const editing = h.editing === entry.path;
   const facts = cells.length ? cells.map((key) => cellWords(key, entry)) : metaBits(entry);
   return (
@@ -116,15 +118,15 @@ export function EntryRow({ entry, h, size, cells = [], meta, note, fold, wrap = 
         : trail !== undefined
           ? { status: trail }
           : {})}
-      open={held && !h.choosing}
-      chosen={held && h.choosing}
+      open={!h.choosing && h.lead === entry.path}
+      chosen={h.choosing && h.chosen.has(entry.path)}
       choosing={h.choosing}
       current={h.current === entry.path}
       onFocus={h.focus}
       onOpen={h.press}
       onChoose={h.choose}
       draggable={!entry.reserved && !editing}
-      {...(editing ? { edit: <RenameField entry={entry} onDone={(name) => h.renamed(entry, name)} /> } : {})}
+      {...(editing ? { edit: <RenameField entry={entry} onDone={(name, byKey) => h.renamed(entry, name, byKey)} /> } : {})}
       {...(fold ? { fold } : {})}
       className={[stateClass(entry, h), className].filter(Boolean).join(" ")}
     />
@@ -156,7 +158,7 @@ export function EntryName({ entry, wrap = false }: { entry: DirEntry; wrap?: boo
  * takes the focus on a phone unasked, as the phone's own Files does: the
  * owner asked to rename.
  */
-export function RenameField({ entry, onDone }: { entry: DirEntry; onDone: (name: string | null) => void }): ReactElement {
+export function RenameField({ entry, onDone }: { entry: DirEntry; onDone: (name: string | null, byKey: boolean) => void }): ReactElement {
   const field = useRef<HTMLInputElement>(null);
   const settled = useRef(false);
   useEffect(() => {
@@ -166,10 +168,10 @@ export function RenameField({ entry, onDone }: { entry: DirEntry; onDone: (name:
     const dot = entry.kind === "file" ? el.value.lastIndexOf(".") : -1;
     el.setSelectionRange(0, dot > 0 ? dot : el.value.length);
   }, [entry.kind]);
-  const settle = (name: string | null): void => {
+  const settle = (name: string | null, byKey: boolean): void => {
     if (settled.current) return;
     settled.current = true;
-    onDone(name);
+    onDone(name, byKey);
   };
   return (
     <input
@@ -185,11 +187,11 @@ export function RenameField({ entry, onDone }: { entry: DirEntry; onDone: (name:
       onDragStart={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Enter" && !e.nativeEvent.isComposing) settle(e.currentTarget.value);
-        else if (e.key === "Escape") settle(null);
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) settle(e.currentTarget.value, true);
+        else if (e.key === "Escape") settle(null, true);
       }}
       // A press away keeps what was typed.
-      onBlur={(e) => settle(e.currentTarget.value)}
+      onBlur={(e) => settle(e.currentTarget.value, false)}
     />
   );
 }

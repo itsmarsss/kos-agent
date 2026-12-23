@@ -141,7 +141,7 @@
     position: relative;
   }
   /* A long press on something to tap opens no callout and selects nothing: it is a press held, not words. Words (a message, a claim's text, a field) keep both. */
-  :where(button, [role="button"], [role="tab"], [role^="menuitem"], [role="option"], summary, .list-row, .chats-item, .side-link, .drawer-row, .set-rail-item, .finder-row, .page-tab, .phonebar .brand) {
+  :where(button, [role="button"], [role="tab"], [role^="menuitem"], [role="option"], summary, .list-row, .chats-item, .side-link, .drawer-row, .set-rail-item, .page-tab, .phonebar .brand) {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
@@ -222,11 +222,11 @@
     padding-block: 0;
   }
 
-  /* Files under a finger: a place and the trash's rows at a finger's size. */
+  /* Files under a finger: a place at a finger's size. */
   .finder-side-item {
     height: var(--tap);
   }
-  .finder :is(.finder-row .finder-col--name, .finder-side-item) {
+  .finder-side-item {
     font-size: var(--tap-text);
   }
   /* A colour a size up, so a finger's area round each overlaps its neighbour's least. */

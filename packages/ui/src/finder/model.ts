@@ -5,7 +5,7 @@ import type { DirEntry } from "../api.js";
 /**
  * The file manager's rules, apart from drawing them: how a folder sorts,
  * what a kind is called, how dates are said, where a folder is in words,
- * and how the selection moves under the pointer and the keys.
+ * and what the keys and a verb make of the rows.
  */
 
 export type FinderView = "list" | "columns" | "gallery";
@@ -107,58 +107,27 @@ export function freeName(taken: Iterable<string>, base: string): string {
   for (let n = 2; ; n++) if (!names.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
 }
 
-/* Selection: a set of paths, the anchor a Shift range runs from, the lead the keys move, and whether it was picked for a verb. */
+/*
+ * What is chosen is the kit's (useChoice): always among the rows shown. These
+ * are the explorer's own rules round it.
+ */
 
-export interface Selection {
-  paths: string[];
-  anchor: string | null;
-  lead: string | null;
-  /**
-   * Picked on purpose for a verb on several (a press on a row's lead, Cmd or
-   * Shift with a press or a move, x, a long press): the rows show their
-   * boxes and the bulk bar its verbs. A plain press or move only points at
-   * one, which the preview pane follows.
-   */
-  picked: boolean;
+/** The row `delta` on from `at` in the order drawn, held to its ends; from nowhere, the first going down and the last going up. */
+export function stepFrom(order: readonly string[], at: string | null, delta: number): string | null {
+  if (!order.length) return null;
+  const i = at === null ? -1 : order.indexOf(at);
+  return order[i < 0 ? (delta > 0 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, i + delta))]!;
 }
 
-export const EMPTY_SELECTION: Selection = { paths: [], anchor: null, lead: null, picked: false };
-
-export function only(path: string): Selection {
-  return { paths: [path], anchor: path, lead: path, picked: false };
+/** Of these paths, those not inside another of them: a folder chosen with what it holds is moved or trashed as the folder alone. */
+export function topmost(paths: readonly string[]): string[] {
+  return paths.filter((p) => !paths.some((q) => q !== p && within(p, q)));
 }
 
-/** Every path given, picked: Cmd+A, or copies just made. */
-export function pickAll(paths: string[]): Selection {
-  return { paths, anchor: paths[0] ?? null, lead: paths[paths.length - 1] ?? null, picked: paths.length > 0 };
-}
-
-/** A press: alone it points at one; Cmd adds or removes one; Shift picks the run from the anchor. */
-export function clickSelect(sel: Selection, path: string, order: string[], mods: { shift?: boolean; meta?: boolean }): Selection {
-  if (mods.shift && sel.anchor && order.includes(sel.anchor)) {
-    const a = order.indexOf(sel.anchor);
-    const b = order.indexOf(path);
-    const run = order.slice(Math.min(a, b), Math.max(a, b) + 1);
-    const kept = mods.meta ? sel.paths.filter((p) => !run.includes(p)) : [];
-    return { paths: [...kept, ...run], anchor: sel.anchor, lead: path, picked: true };
-  }
-  if (mods.meta || mods.shift) {
-    // What was only pointed at is not part of a choice begun now, as on every list page: the first one picked is the one pressed.
-    const held = sel.picked ? sel.paths : [];
-    const has = held.includes(path);
-    const paths = has ? held.filter((p) => p !== path) : [...held, path];
-    return { paths, anchor: path, lead: has ? (paths[paths.length - 1] ?? null) : path, picked: paths.length > 0 };
-  }
-  return only(path);
-}
-
-/** The arrow keys: the lead moves by `delta` (a row, or a row of cards); with Shift the selection grows from the anchor. */
-export function moveLead(sel: Selection, order: string[], delta: number, extend: boolean): Selection {
-  if (!order.length) return sel;
-  const at = sel.lead ? order.indexOf(sel.lead) : -1;
-  const next = order[at < 0 ? (delta > 0 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, at + delta))]!;
-  if (!extend || !sel.anchor) return only(next);
-  return clickSelect(sel, next, order, { shift: true });
+/** Typing a name's first letters picks the first entry, in order, whose name starts so; nothing when none does. */
+export function typeSelect(entries: Pick<DirEntry, "name" | "path">[], typed: string): string | undefined {
+  const q = typed.toLowerCase();
+  return entries.find((e) => e.name.toLowerCase().startsWith(q))?.path;
 }
 
 /* Where a folder is, in words: projects by their names, never the `projects` folder or a slug. */

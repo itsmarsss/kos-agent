@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from "react";
 
-import { BulkBar, DownloadIcon, EmptyState, FilterBar, IconButton, ListLayout, MoreIcon, toast, useListKeys, useOverlayScroll, usePaneMode, type ChipOption, type OverflowItem } from "@kos/kit";
+import { BulkBar, DownloadIcon, EmptyState, FilterBar, IconButton, ListLayout, MoreIcon, toast, useChoice, useListKeys, useOverlayScroll, usePaneMode, type ChipOption, type OverflowItem } from "@kos/kit";
 
 import { api, type Attachment, type DirEntry, type FileSearch, type Project } from "../api.js";
 import { useBackCloses } from "../backcloses.js";
 import { FileIcon } from "../FileIcon.js";
 import { FilePreview } from "../FilePreview.js";
 import { hrefFor } from "../routes.js";
+import { isCoarse } from "../touch.js";
 import { ColumnsView, type Column } from "./ColumnsView.js";
 import { FilePane } from "./FilePane.js";
 import { FileView } from "./FileView.js";
@@ -14,7 +15,7 @@ import { GalleryView } from "./GalleryView.js";
 import { FILES_LAYOUT, PANEL_LAYOUT } from "./columns.js";
 import { ListView, type ListRow } from "./ListView.js";
 import { FinderMenu, type MenuItem } from "./Menu.js";
-import { EMPTY_SELECTION, clickSelect, freeName, moveLead, namedTrail, nameOf, only, parentOf, pickAll, rememberView, sortBy, sortEntries, trail, viewFor, within, type FinderView, type Selection, type Sort, type SortKey } from "./model.js";
+import { freeName, namedTrail, nameOf, parentOf, rememberView, sortBy, sortEntries, stepFrom, topmost, trail, typeSelect, viewFor, within, type FinderView, type Sort, type SortKey } from "./model.js";
 import { MoveDialog } from "./MoveDialog.js";
 import { NewFolderDialog } from "./NewFolderDialog.js";
 import { useFinderOps } from "./ops.js";
@@ -86,6 +87,8 @@ const OWN_KEY = "kos.finder.showOwn";
 const PREVIEW_KEY = "kos.finder.preview";
 /** At this width and under the finder is one column: no places beside it, no columns view, no pane beside. */
 const NARROW_PX = 640;
+/** How long a pause in typing a name before the next letter starts another. */
+const TYPE_RESET_MS = 900;
 
 function readFlag(key: string, fallback: boolean): boolean {
   try {
@@ -189,7 +192,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     }
   };
 
-  const [sel, setSel] = useState<Selection>(EMPTY_SELECTION);
+  /** The one row pointed at: the pane follows it, and the keys go on from it. What is chosen for a verb is the kit's (`choice`, below). */
+  const [leadPath, setLead] = useState<string | null>(null);
   /** Asked to Select (a phone's ⋯): rows choose on a tap until the choice is cleared. */
   const [selecting, setSelecting] = useState(false);
   /** The row the focus is on while nothing is pointed at: where the keys go on from. */
@@ -225,9 +229,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
 
   // Somewhere else is a fresh start: nothing open in place, no search, and nothing pointed at but what was come out of.
   useEffect(() => {
-    setSel(arriving.current ? only(arriving.current) : EMPTY_SELECTION);
+    point(arriving.current);
     arriving.current = null;
-    setSelecting(false);
     setFocused(null);
     setExpanded(new Set());
     setEditing(null);
@@ -252,7 +255,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   useEffect(() => {
     if (openedAt && within(openedAt, root)) {
       setOpened(openedAt);
-      setSel(only(openedAt));
+      point(openedAt);
       // Opened by the address (a search's Return), Quick Look is not left up over it.
       setLooking(false);
     } else setOpened(null);
@@ -261,7 +264,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   // A file asked for by the address: pointed at, and looked at, once its folder is the one shown.
   useEffect(() => {
     if (!focus || place.kind !== "folder" || parentOf(focus) !== place.path) return;
-    setSel(only(focus));
+    point(focus);
     setLooking(true);
   }, [focus, place]);
 
@@ -294,10 +297,10 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
 
   const columnDirs = useMemo(() => {
     if (view !== "columns" || !inFolder) return [folder];
-    const lead = sel.lead && within(sel.lead, folder) && sel.lead !== folder ? sel.lead : null;
+    const lead = leadPath && within(leadPath, folder) && leadPath !== folder ? leadPath : null;
     if (!lead) return [folder];
     return trail(parentOf(lead), folder, "").map((s) => s.path);
-  }, [view, inFolder, folder, sel.lead]);
+  }, [view, inFolder, folder, leadPath]);
 
   const visible = useMemo(() => {
     const dirs = inFolder ? (view === "list" ? [folder, ...[...expanded].filter((d) => within(d, folder))] : view === "columns" ? [...columnDirs, ...(leadDir ? [leadDir] : [])] : [folder]) : [];
@@ -312,7 +315,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   };
 
   // The lead's own entry, when it is a folder in columns: its column shows next.
-  const leadEntryDir = view === "columns" && sel.lead ? folders.get(parentOf(sel.lead)).entries?.find((e) => e.path === sel.lead && e.kind === "dir") : undefined;
+  const leadEntryDir = view === "columns" && leadPath ? folders.get(parentOf(leadPath)).entries?.find((e) => e.path === leadPath && e.kind === "dir") : undefined;
   const columns: Column[] = [...columnDirs, ...(leadEntryDir ? [leadEntryDir.path] : [])].map((dir, i, all) => {
     const state = folders.get(dir);
     const entries = entriesOf(dir);
@@ -374,16 +377,37 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
         : [];
   const flat = (rows: ListRow[]): DirEntry[] => rows.flatMap((r) => [r.entry, ...flat(r.children ?? [])]);
   const listed = inFolder && !found;
-  const leadColumn = view === "columns" && listed ? columns.find((c) => sel.lead && c.entries?.some((e) => e.path === sel.lead)) ?? columns[0] : undefined;
+  const leadColumn = view === "columns" && listed ? columns.find((c) => leadPath && c.entries?.some((e) => e.path === leadPath)) ?? columns[0] : undefined;
   /** What the keys move through, in the order drawn. */
   const ordered: DirEntry[] = view === "columns" && listed ? (leadColumn?.entries ?? []) : view === "gallery" && listed ? (entriesOf(folder) ?? []) : flat(listRows);
   const order = ordered.map((e) => e.path);
   const byPath = new Map<string, DirEntry>();
   for (const e of flat(listRows)) byPath.set(e.path, e);
   for (const c of columns) for (const e of c.entries ?? []) byPath.set(e.path, e);
-  const chosen = sel.paths.map((p) => byPath.get(p)).filter((e): e is DirEntry => !!e);
-  const lead = sel.lead ? byPath.get(sel.lead) : undefined;
-  const choosing = selecting || (sel.picked && sel.paths.length > 0);
+  /**
+   * What is chosen for a verb, by the kit: always among the rows drawn, in
+   * every column. A fold shut, a search narrowed, KOS's own files hidden or
+   * another place gone to lets go of what is no longer shown, so the bar's
+   * count and what its verbs act on are one set.
+   */
+  const drawn = view === "columns" && listed ? columns.flatMap((c) => (c.entries ?? []).map((e) => e.path)) : order;
+  const drawnKey = drawn.join("\n");
+  const choice = useChoice(useMemo(() => drawn, [drawnKey]));
+  /** The row pointed at, while it is drawn. */
+  const lead = leadPath ? byPath.get(leadPath) : undefined;
+  const choosing = selecting || choice.chosen.size > 0;
+  /** What a verb acts on: the rows chosen, in the order drawn; with none chosen, the one pointed at. */
+  const held: DirEntry[] = choice.chosen.size > 0 ? drawn.filter((p) => choice.chosen.has(p)).map((p) => byPath.get(p)!) : lead ? [lead] : [];
+  const heldPaths = held.map((e) => e.path);
+  /** Where a Shift pick runs from: the row pointed at or picked last. */
+  const pickedAt = useRef<string | null>(null);
+  /** Points at one row (or none): whatever was chosen is let go. */
+  const point = (at: string | null): void => {
+    choice.clear();
+    setSelecting(false);
+    setLead(at);
+    pickedAt.current = at;
+  };
   const files = ordered.filter((e) => e.kind === "file").map((e) => e.path);
   /** Where a new folder or an upload goes: the folder shown, or in columns the deepest one open. */
   const here = view === "columns" && inFolder ? (leadEntryDir?.path ?? columnDirs[columnDirs.length - 1] ?? folder) : folder;
@@ -398,13 +422,13 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   };
   // The lead keeps the focus as the keys move it, while the focus is the list's to give.
   useEffect(() => {
-    if (!sel.lead || editing) return;
+    if (!leadPath || editing) return;
     const at = document.activeElement;
     if (at && at !== document.body && !main.current?.contains(at)) return;
     if (at instanceof HTMLElement && at.closest("input, textarea")) return;
     if (at === document.body && !page) return;
-    focusRow(sel.lead);
-  }, [sel.lead]);
+    focusRow(leadPath);
+  }, [leadPath]);
 
   const ops = useFinderOps({
     onChanged: () => {
@@ -418,10 +442,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
 
   /* Doing things to what is chosen. */
 
-  const clearChoice = (): void => {
-    setSelecting(false);
-    setSel(EMPTY_SELECTION);
-  };
+  const clearChoice = (): void => point(null);
   /** The name the new-folder dialog offers, while it is open: at the workspace's top level a folder is named before it is made. */
   const [naming, setNaming] = useState<string | null>(null);
   const startNewFolder = async (): Promise<void> => {
@@ -433,19 +454,21 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     const made = await ops.newFolder(here, name);
     if (made) {
       if (view === "list" && here !== folder) setExpanded((x) => new Set(x).add(here));
-      setSel(only(made));
+      point(made);
       setEditing(made);
     }
   };
-  /** What is chosen, less KOS's own files, which nothing here may change. */
-  const changeable = (paths: string[]): string[] => paths.filter((p) => !byPath.get(p)?.reserved);
-  /** Copies of these, beside them, chosen once made so the next key acts on the copies. */
+  /**
+   * Of these, what a verb may change: never KOS's own files, never a path
+   * that is not drawn (so its kind is not known), and a folder alone when
+   * what it holds is among them.
+   */
+  const changeable = (paths: string[]): string[] => topmost(paths.filter((p) => byPath.has(p) && !byPath.get(p)!.reserved));
+  /** Copies of these, beside them; one copy is pointed at once made, so the next key acts on the copy. */
   const duplicate = (paths: string[]): void => {
-    void ops.duplicate(paths).then((made) => {
-      if (made.length) setSel(made.length === 1 ? only(made[0]!) : pickAll(made));
-    });
+    void ops.duplicate(paths).then((made) => point(made.length === 1 ? made[0]! : null));
   };
-  const trashChosen = (given = sel.paths): void => {
+  const trashChosen = (given = heldPaths): void => {
     const paths = changeable(given);
     if (!paths.length) return;
     setLooking(false);
@@ -455,7 +478,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const rename = (at: string): void => {
     setLooking(false);
     setInfo(null);
-    setSel(only(at));
+    point(at);
     setEditing(at);
   };
   /** The folder a file was opened over, and where it was scrolled: the list comes back there, by Back or by the file view's own. */
@@ -474,7 +497,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       go({ kind: "folder", path: entry.path });
       return;
     }
-    setSel(only(entry.path));
+    point(entry.path);
     /*
      * Where it goes is decided before anything moves: Quick Look is put
      * away in the same step that sets the new address, never a fetch
@@ -504,7 +527,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     setOpened(null);
     const dir = parentOf(file);
     if (inFolder && dir === folder) {
-      setSel(only(file));
+      point(file);
       onNavigate?.(folder);
     } else {
       arriving.current = file;
@@ -514,11 +537,11 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   // The keys back on the list once the file view is put away.
   const wasOpen = useRef(false);
   useEffect(() => {
-    if (wasOpen.current && !opened) focusRow(sel.lead);
+    if (wasOpen.current && !opened) focusRow(leadPath);
     wasOpen.current = opened !== null;
   }, [opened]);
   const glance = (entry: DirEntry): void => {
-    setSel(only(entry.path));
+    point(entry.path);
     setInfo(null);
     setLooking(true);
   };
@@ -532,7 +555,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
 
   const paneMode = usePaneMode();
   /** One thing pointed at, not chosen for a verb. */
-  const pointed = !choosing && sel.paths.length === 1 ? lead : undefined;
+  const pointed = choosing ? undefined : lead;
   /** Room for the pane beside the files: the columns' last column always; the list's and gallery's on a wide window, unless put away. */
   const besideRoom = !narrow && !opened && place.kind !== "trash" && (view === "columns" && listed ? true : page && paneMode === "beside" && previewOn);
   const beside = besideRoom && pointed && !(view === "columns" && listed && pointed.kind === "dir") ? pointed : undefined;
@@ -543,9 +566,12 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     if (was !== null) requestAnimationFrame(() => focusRow(was));
   };
   useBackCloses(info !== null, closeInfo);
+  // A phone's Recents and Trash have no address of their own: an entry over the places', so Back shuts that one layer.
+  const layered = phone && (place.kind === "recents" || place.kind === "trash");
+  useBackCloses(layered, () => show({ kind: "places" }));
   /** Info: beside the list where the preview is, else the pane over it. */
   const showInfo = (at: string): void => {
-    if (besideRoom && byPath.has(at) && !(view === "columns" && byPath.get(at)?.kind === "dir")) setSel(only(at));
+    if (besideRoom && byPath.has(at) && !(view === "columns" && byPath.get(at)?.kind === "dir")) point(at);
     else setInfo(at);
   };
 
@@ -576,6 +602,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   };
   /** This folder holds KOS's own files (the workspace's root does), so the toggle that shows them is offered. */
   const holdsOwn = (folders.get(folder).entries ?? []).some((e) => e.reserved);
+  const ownItem = (): MenuItem[] => (holdsOwn ? [{ label: "Show KOS's files", act: () => setShowOwn(!showOwn), checked: showOwn, toggle: true, divided: true }] : []);
   const folderItems = (): MenuItem[] => [
     { label: "New Folder", act: () => void startNewFolder(), keys: "⇧⌘N" },
     { label: "Upload Files…", act: () => picker.current?.click() },
@@ -584,7 +611,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     ...(onAsk ? [{ label: "Ask KOS about this folder", act: () => onAsk([here]), divided: true }] : []),
     // A panel's way to the Files page from the folder it is in, not only from its root (the head's Open in Files).
     ...(onOpenInFiles ? [{ label: "Open in Files", act: () => onOpenInFiles(here), ...(onAsk ? {} : { divided: true }) }] : []),
-    ...(holdsOwn ? [{ label: "Show KOS's files", act: () => setShowOwn(!showOwn), checked: showOwn, toggle: true, divided: true }] : []),
+    ...ownItem(),
   ];
   const pickView = (v: FinderView): void => {
     setChosenView(v);
@@ -594,13 +621,13 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const sortItems = (): MenuItem[] => SORT_CHOICES.map((c) => ({ label: `Sort by ${c.label}`, act: () => setSort(sortBy(sort, c.value)), checked: sort.key === c.value, keys: sort.key === c.value ? (sort.desc ? "↓" : "↑") : "" }));
   const divide = (items: MenuItem[]): MenuItem[] => items.map((item, i) => (i === 0 ? { ...item, divided: true } : item));
   /** A panel's one menu: how it is shown and sorted, then what can be done to what is chosen, or here. */
-  const moreItems = (): MenuItem[] => [...viewItems(), ...divide(sortItems()), ...divide(chosen.length ? itemsFor(chosen) : inFolder ? folderItems() : [])];
+  const moreItems = (): MenuItem[] => [...viewItems(), ...divide(sortItems()), ...divide(held.length ? itemsFor(held) : inFolder ? folderItems() : [])];
   /** The menu for what is chosen, or for the folder when nothing is: the menu key, Shift+F10. */
   const keyMenu = (): void => {
-    const rowEl = sel.lead ? [...(main.current?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === sel.lead) : undefined;
+    const rowEl = leadPath ? [...(main.current?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === leadPath) : undefined;
     const r = (rowEl ?? main.current)?.getBoundingClientRect();
     const at = r ? { x: r.left + 24, y: rowEl ? r.bottom : r.top + 24 } : { x: 0, y: 0 };
-    if (chosen.length) setMenu({ at, items: itemsFor(chosen), label: `Actions for ${chosen.length === 1 ? chosen[0]!.name : `${chosen.length} items`}` });
+    if (held.length) setMenu({ at, items: itemsFor(held), label: `Actions for ${held.length === 1 ? held[0]!.name : `${held.length} items`}` });
     else if (inFolder) setMenu({ at, items: folderItems(), label: "Folder actions" });
   };
   const menuUnder = (button: HTMLElement, items: MenuItem[], label: string): void => {
@@ -690,11 +717,29 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     },
   };
 
-  const choose = (at: string, extend: boolean): void => setSel((s) => clickSelect(s, at, order, extend ? { shift: true } : { meta: true }));
+  /**
+   * Chooses a row for a verb: a press on its lead, Cmd or Shift with a press,
+   * a long press. Shift picks the run from the row pointed at or picked last;
+   * across two columns there is no run, and it picks nothing. Cmd on another
+   * row adds it to the one a pointer already points at, as a file list has it.
+   */
+  const choose = (at: string, extend: boolean): void => {
+    const from = pickedAt.current && byPath.has(pickedAt.current) ? pickedAt.current : (lead?.path ?? at);
+    if (extend) {
+      if (view === "columns" && listed && parentOf(from) !== parentOf(at)) return;
+      choice.extend(at, from);
+    } else {
+      if (!choosing && !finger.current && lead && lead.path !== at) choice.toggle(lead.path);
+      choice.toggle(at);
+    }
+    pickedAt.current = at;
+    setLead(at);
+  };
   const h: RowHandlers = {
-    sel,
+    lead: lead?.path ?? null,
+    chosen: choice.chosen,
     choosing,
-    current: sel.lead ?? focused ?? order[0] ?? null,
+    current: lead?.path ?? (focused !== null && byPath.has(focused) ? focused : (order[0] ?? null)),
     editing,
     over,
     dragged,
@@ -703,24 +748,24 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       const entry = byPath.get(at);
       if (!entry || editing) return;
       if (!finger.current) {
-        setSel(only(at));
+        point(at);
         return;
       }
       // A finger has no second press: a tap goes into a folder, and shows a file (its page on a phone, the pane where there is one, else the file itself).
-      if (choosing) choose(at, false);
-      else if (entry.kind === "dir") openEntry(entry);
+      if (entry.kind === "dir") openEntry(entry);
       else {
-        setSel(only(at));
+        point(at);
         if (phone) setInfo(at);
         else if (!besideRoom) openEntry(entry);
       }
     },
     choose,
-    renamed: (entry, name) => {
+    renamed: (entry, name, byKey) => {
       setEditing(null);
-      requestAnimationFrame(() => focusRow(entry.path));
+      // Ended by a press elsewhere, the focus is where the press put it (the search, say): what is typed next is not the list's.
+      if (byKey) requestAnimationFrame(() => focusRow(entry.path));
       if (name === null) return;
-      void ops.rename(entry.path, name).then((to) => to && setSel(only(to)));
+      void ops.rename(entry.path, name).then((to) => to && point(to));
     },
   };
 
@@ -731,19 +776,27 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     const top = cards[0]?.offsetTop;
     return Math.max(1, cards.filter((t) => t.offsetTop === top).length);
   };
+  /** A move by a key: with Shift the choice grows to the row moved to; while rows are chosen the keys walk among them and let none go; else the row is pointed at. */
+  const move = (to: string | null, extend: boolean): void => {
+    if (to === null) return;
+    if (extend) choose(to, true);
+    else if (choosing) setLead(to);
+    else point(to);
+  };
   /** A Shift move grew the choice: the move itself then leaves it be. */
   const extended = useRef(false);
   const keyed = place.kind !== "trash" && place.kind !== "places" && !opened && !editing && !(phone && info !== null) && (page || focusIn);
   useListKeys({
     ids: order,
-    current: sel.lead ?? focused,
+    current: lead?.path ?? focused,
     setCurrent: (id) => {
       if (extended.current) extended.current = false;
-      // While rows are picked the keys walk among them, as on every list page: a move alone lets none go.
-      else setSel((was) => (was.picked ? { ...was, lead: id } : only(id)));
+      else move(id, false);
     },
     list: main,
     enabled: keyed,
+    // Typing a name's first letters goes to it (below): the list's own letters stand down here.
+    letters: false,
     onOpen: (id) => {
       const entry = byPath.get(id);
       if (entry) openEntry(entry);
@@ -752,23 +805,27 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       const entry = byPath.get(id);
       if (entry?.kind === "file") glance(entry);
     },
-    onChoose: choose,
-    onExtend: (to, from) => {
+    onExtend: (to) => {
       extended.current = true;
-      setSel((s) => clickSelect(s.anchor && order.includes(s.anchor) ? s : only(from), to, order, { shift: true }));
+      choose(to, true);
     },
-    onChooseAll: () => setSel(pickAll(order)),
+    // Every row of the list, or of the column the keys are in.
+    onChooseAll: () => {
+      const [first, last] = [order[0], order[order.length - 1]];
+      if (first === undefined || last === undefined) return;
+      choice.clear();
+      choice.extend(last, first);
+      pickedAt.current = last;
+    },
     // Escape takes back one thing here, and with nothing to take back is left to what holds the list (a side panel's drawer).
     onEscape: () => {
-      if (!choosing && sel.paths.length === 0) return false;
+      if (!choosing && !lead) return false;
       clearChoice();
       return true;
     },
-    onEdit: (id) => {
-      if (!byPath.get(id)?.reserved) rename(id);
-    },
-    verbs: { Delete: () => trashChosen(), Backspace: () => trashChosen() },
   });
+  /** What was typed lately, toward a name. */
+  const typed = useRef({ text: "", at: 0 });
 
   const onKey = (e: KeyboardEvent): void => {
     if (!keyed || (e.target instanceof Element && e.target.closest("input, textarea, [role='separator']"))) return;
@@ -828,7 +885,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     }
     if (meta && e.key.toLowerCase() === "d") {
       handled();
-      const paths = changeable(sel.paths);
+      const paths = changeable(heldPaths);
       if (paths.length) duplicate(paths);
       return;
     }
@@ -853,25 +910,34 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     if (gallery && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       handled();
       const by = cardsPerRow();
-      setSel(moveLead(sel, order, e.key === "ArrowDown" ? by : -by, e.shiftKey));
+      move(stepFrom(order, lead?.path ?? null, e.key === "ArrowDown" ? by : -by), e.shiftKey);
       return;
     }
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       const right = e.key === "ArrowRight";
       if (gallery) {
         handled();
-        setSel(moveLead(sel, order, right ? 1 : -1, e.shiftKey));
+        move(stepFrom(order, lead?.path ?? null, right ? 1 : -1), e.shiftKey);
       } else if (view === "columns" && listed) {
         handled();
         if (right && lead?.kind === "dir") {
           const first = entriesOf(lead.path)?.[0];
-          if (first) setSel(only(first.path));
-        } else if (!right && lead && parentOf(lead.path) !== folder) setSel(only(parentOf(lead.path)));
+          if (first) point(first.path);
+        } else if (!right && lead && parentOf(lead.path) !== folder) point(parentOf(lead.path));
       } else if (view === "list" && listed && lead) {
         handled();
         if (lead.kind === "dir" && right !== expanded.has(lead.path)) toggleFolder(lead.path);
-        else if (!right && parentOf(lead.path) !== folder && order.includes(parentOf(lead.path))) setSel(only(parentOf(lead.path)));
+        else if (!right && parentOf(lead.path) !== folder && order.includes(parentOf(lead.path))) point(parentOf(lead.path));
       }
+      return;
+    }
+    // Typing a name's first letters goes to it.
+    if (e.key.length === 1 && e.key !== " ") {
+      const now = Date.now();
+      typed.current = { text: now - typed.current.at > TYPE_RESET_MS ? e.key : typed.current.text + e.key, at: now };
+      const hit = typeSelect(ordered, typed.current.text);
+      if (hit) point(hit);
+      handled();
     }
   };
   const toggleFolder = (dir: string): void =>
@@ -898,10 +964,21 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   /** An empty folder says how things get in; anything else just says what it found. */
   const empty =
     inFolder && !found && !folderError ? (
-      <>
-        <FileIcon name="" kind="dir" size={30} />
-        <span>Drop files here, or use Upload.</span>
-      </>
+      // Under a finger nothing is dropped: the one way in is the button.
+      isCoarse() ? (
+        <>
+          <FileIcon name="" kind="dir" size={30} />
+          <span>Empty</span>
+          <button type="button" className="btn btn--sm" onClick={() => picker.current?.click()}>
+            Upload
+          </button>
+        </>
+      ) : (
+        <>
+          <FileIcon name="" kind="dir" size={30} />
+          <span>Drop files here, or use Upload.</span>
+        </>
+      )
     ) : found ? (
       // A search that found nothing says so as every search does, with the one way back.
       <EmptyState variant="inline" query={{ noun: "files", onClear: () => setQuery("") }} />
@@ -914,12 +991,24 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   // Nothing counted while reading: "0 items" said the folder was empty before it had been read.
   const counted = reading ? "" : `${count} item${count === 1 ? "" : "s"}${found?.truncated ? ", search stopped early" : ""}`;
   /** Under the list at a desk: how many, and how many of them are pointed at. The bulk bar says its own. */
-  const status = counted && !choosing && sel.paths.length ? `${counted}, ${sel.paths.length} selected` : counted;
+  const status = counted && pointed ? `${counted}, 1 selected` : counted;
   const lookPath = looking && lead?.kind === "file" ? lead.path : null;
   const sidebarShown = sidebar && !narrow;
   /** A phone's back: up a level, and from a place's own folder to the places. */
   const isPlace = groups.some((g) => g.items.some((item) => item.place.kind === "folder" && item.place.path === folder));
-  const upTo: Place | null = place.kind === "places" ? null : !inFolder || isPlace || folder === root ? { kind: "places" } : { kind: "folder", path: parentOf(folder) };
+  const upTo: Place | null = phone
+    ? place.kind === "places"
+      ? null
+      : !inFolder || isPlace || folder === root
+        ? { kind: "places" }
+        : { kind: "folder", path: parentOf(folder) }
+    : // A window too narrow for the bar's crumbs: up a folder, or from Recents and the Trash back to the folders.
+      !inFolder
+      ? { kind: "folder", path: root }
+      : folder === root
+        ? null
+        : { kind: "folder", path: parentOf(folder) };
+  const upName = !upTo ? "" : upTo.kind === "places" ? "Files" : wayTo((upTo as { path: string }).path).at(-1)!.name;
 
   /** The buttons over a file looked at or open: Open (from Quick Look) or Quick Look (from the file view), Download, Show in Finder, Ask KOS. */
   const fileActions = (at: string, glancing: boolean): ReactElement => {
@@ -963,7 +1052,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     ];
   };
   const body = (): ReactElement => {
-    if (place.kind === "trash") return <TrashView key={trashTick} rootName={rootName} onChanged={() => folders.reload()} onDone={ops.say} onError={(text) => toast.error(text)} onCount={setTrashCount} narrow={narrow} />;
+    if (place.kind === "trash") return <TrashView key={trashTick} where={whereWords} onChanged={() => folders.reload()} onDone={ops.say} onError={(text) => toast.error(text)} onCount={setTrashCount} />;
     if (view === "gallery" && listed) return <GalleryView entries={ordered} h={h} empty={empty} reading={reading} />;
     if (view === "columns" && listed) return <ColumnsView columns={columns} rootName={rootName} h={h} />;
     return (
@@ -986,21 +1075,21 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
 
   /** Under the bar, one row at most: the bulk bar while rows are chosen, what a search looks in, a phone's sort. */
   const under = choosing ? (
-    <BulkBar count={chosen.length} noun={{ one: "item", many: "items" }} onClear={clearChoice}>
-      <button type="button" className="btn btn--sm" disabled={changeable(sel.paths).length === 0} onClick={() => setMoving(changeable(sel.paths))}>
+    <BulkBar count={choice.chosen.size} noun={{ one: "item", many: "items" }} onClear={clearChoice}>
+      <button type="button" className="btn btn--sm" disabled={changeable(heldPaths).length === 0} onClick={() => setMoving(changeable(heldPaths))}>
         Move
       </button>
       {/* A phone's bar has room for two verbs and the rest: Download is among the rest. */}
       {!phone && (
-        <button type="button" className="btn btn--sm" disabled={!chosen.some((e) => e.kind === "file")} onClick={() => ops.download(chosen.filter((e) => e.kind === "file").map((e) => e.path))}>
+        <button type="button" className="btn btn--sm" disabled={!held.some((e) => e.kind === "file")} onClick={() => ops.download(held.filter((e) => e.kind === "file").map((e) => e.path))}>
           Download
         </button>
       )}
-      <button type="button" className="btn btn--sm" disabled={changeable(sel.paths).length === 0} onClick={() => trashChosen()}>
+      <button type="button" className="btn btn--sm" disabled={changeable(heldPaths).length === 0} onClick={() => trashChosen()}>
         Trash
       </button>
       {/* In words, as its neighbours are: an icon's finger box would lie over the × beside it. */}
-      <button type="button" className="btn btn--sm" disabled={chosen.length === 0} onClick={(e) => menuUnder(e.currentTarget, itemsFor(chosen), `Actions for ${chosen.length === 1 ? chosen[0]!.name : `${chosen.length} items`}`)}>
+      <button type="button" className="btn btn--sm" disabled={choice.chosen.size === 0} onClick={(e) => menuUnder(e.currentTarget, itemsFor(held), `Actions for ${held.length === 1 ? held[0]!.name : `${held.length} items`}`)}>
         More
       </button>
     </BulkBar>
@@ -1047,9 +1136,9 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
           e.preventDefault();
           // A long press chose the row already; its menu is the bulk bar's.
           if (finger.current) return;
-          const keep = sel.paths.includes(entry.path);
-          const entries = keep ? chosen : [entry];
-          if (!keep) setSel(only(entry.path));
+          const keep = heldPaths.includes(entry.path);
+          const entries = keep ? held : [entry];
+          if (!keep) point(entry.path);
           setMenu({ at: { x: e.clientX, y: e.clientY }, items: itemsFor(entries), label: `Actions for ${entries.length === 1 ? entry.name : `${entries.length} items`}` });
           return;
         }
@@ -1066,7 +1155,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       }}
       onDragStart={(e) => {
         const entry = byPath.get(rowAt(e.target) ?? "");
-        const paths = entry ? changeable(sel.paths.includes(entry.path) ? sel.paths : [entry.path]) : [];
+        const paths = entry ? changeable(heldPaths.includes(entry.path) ? heldPaths : [entry.path]) : [];
         if (!paths.length) {
           e.preventDefault();
           return;
@@ -1114,13 +1203,14 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
   const bar = page ? (
     <FilesBar
       title={pathSteps.at(-1)?.name ?? title}
-      crumbs={phone ? [] : pathSteps.slice(0, -1).map((c) => ({ label: c.name, ...(c.go ? { onClick: c.go } : {}) }))}
+      crumbs={pathSteps.slice(0, -1).map((c) => ({ label: c.name, ...(c.go ? { onClick: c.go } : {}), ...(c.drop ? { drop: { ...c.drop, over: c.over === true } } : {}) }))}
       phone={phone}
-      up={opened ? { label: `Back to ${way.at(-1)!.name}`, onBack: closeFile } : upTo ? { label: `Back to ${upTo.kind === "places" ? "Files" : wayTo(parentOf(folder)).at(-1)!.name}`, onBack: () => go(upTo, true) } : undefined}
+      // From a phone's Recents or Trash the way back is its own entry's (above): shown, not told again.
+      up={opened ? { label: `Back to ${way.at(-1)!.name}`, onBack: closeFile } : upTo ? { label: `Back to ${upName}`, onBack: () => (layered ? show(upTo) : go(upTo, true)) } : undefined}
       back={opened ? closeFile : step(-1)}
       forward={opened ? undefined : step(1)}
       view={listed && !opened ? { shown: view, onView: pickView } : undefined}
-      search={searchable ? { value: query, onChange: setQuery, noun: inFolder ? way.at(-1)!.name : title, onEscape: () => focusRow(sel.lead) } : undefined}
+      search={searchable ? { value: query, onChange: setQuery, noun: inFolder ? way.at(-1)!.name : title, onEscape: () => focusRow(leadPath) } : undefined}
       onNewFolder={making ? () => void startNewFolder() : undefined}
       onUpload={making ? () => picker.current?.click() : undefined}
       uploading={ops.uploading}
@@ -1137,7 +1227,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
               ...(!phone && view !== "list" && listed ? divide(sortItems()) : []),
               ...(making ? [{ label: "New folder", act: () => void startNewFolder(), narrow: true, divided: true }, { label: "Upload", act: () => picker.current?.click(), narrow: true }] : []),
               ...(phone && order.length > 0 ? [{ label: "Select", act: () => setSelecting(true), divided: true }] : []),
-              ...divide(chosen.length ? itemsFor(chosen) : inFolder ? folderItems().slice(2) : []),
+              // What is shown is the folder's to say whatever is chosen in it.
+              ...divide(held.length ? [...itemsFor(held), ...ownItem()] : inFolder ? folderItems().slice(2) : []),
             ]
       }
     />
@@ -1174,7 +1265,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
           onClose={() => {
             setMenu(null);
             // The keys go back to the list, with the choice they had; an item that opens a sheet takes them from there.
-            if (main.current) focusRow(sel.lead);
+            if (main.current) focusRow(leadPath);
           }}
         />
       )}
@@ -1183,7 +1274,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
         onClose={() => setNaming(null)}
         onMake={(name) => {
           setNaming(null);
-          void ops.newFolder(here, name).then((made) => made && setSel(only(made)));
+          void ops.newFolder(here, name).then((made) => made && point(made));
         }}
       />
       <MoveDialog
@@ -1200,7 +1291,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       <FilePreview
         path={lookPath}
         siblings={files}
-        onStep={(p) => setSel(only(p))}
+        onStep={(p) => point(p)}
         onClose={() => setLooking(false)}
         paused={paused}
         quickLook
