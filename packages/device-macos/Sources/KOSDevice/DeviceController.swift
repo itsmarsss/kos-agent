@@ -485,20 +485,20 @@ final class DeviceController {
     var table = settings.grants
     guard table.remove(target) else { return }
     settings.grants = table
-    if grantInUse == target { stop() }
+    if ShutOff.ends(sessionOn: grantInUse, removed: target) { stop() }
   }
 
   func removeAllGrants() {
     var table = settings.grants
     table.removeAll()
     settings.grants = table
-    if grantInUse != nil { stop() }
+    if ShutOff.ends(sessionOn: grantInUse, removed: nil) { stop() }
   }
 
   /// "Pause KOS on this Mac": on, whatever is live or being asked ends now, and nothing starts until it is off.
   func setPausedHere(_ on: Bool) {
     settings.pausedHere = on
-    if on { stop() }
+    if ShutOff.ends(pausing: on) { stop() }
   }
 
   /// The owner gave KOS fifteen more minutes; KOS hears the new end.

@@ -74,6 +74,19 @@ struct GrantsTests {
     #expect(table.grants.isEmpty)
   }
 
+  @Test("removing a grant ends the session that started on it, at once; pausing ends any")
+  func shutOff() {
+    #expect(ShutOff.ends(sessionOn: textEdit, removed: textEdit))
+    #expect(ShutOff.ends(sessionOn: textEdit, removed: nil))
+    #expect(ShutOff.ends(sessionOn: .screen, removed: nil))
+    // Another grant's removal, and a session the owner allowed only this time, are not it.
+    #expect(!ShutOff.ends(sessionOn: textEdit, removed: .screen))
+    #expect(!ShutOff.ends(sessionOn: nil, removed: textEdit))
+    #expect(!ShutOff.ends(sessionOn: nil, removed: nil))
+    #expect(ShutOff.ends(pausing: true))
+    #expect(!ShutOff.ends(pausing: false))
+  }
+
   @Test("survive being stored, and nothing else is read as one")
   func stored() throws {
     var table = GrantTable()

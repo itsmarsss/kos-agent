@@ -97,6 +97,19 @@ public enum SessionGate {
   }
 }
 
+/// What ends a live session at once, from the owner's shut-offs on this Mac.
+public enum ShutOff {
+  /// A standing grant removed (`removed`), or all of them (nil): the session ends when it started on one that is gone.
+  /// One the owner allowed this time, or that started on another grant, goes on.
+  public static func ends(sessionOn inUse: GrantTarget?, removed: GrantTarget?) -> Bool {
+    guard let inUse else { return false }
+    return removed == nil || removed == inUse
+  }
+
+  /// "Pause KOS on this Mac" turned on ends whatever is live or being asked; turned off it ends nothing.
+  public static func ends(pausing on: Bool) -> Bool { on }
+}
+
 /// What the owner let a session do without asking each step, said to KOS with the session: the target they allowed
 /// on this Mac, for this time or always. KOS's own holds (what a step acts on) are not this device's to lift.
 public struct SessionAuto: Encodable, Equatable, Sendable {

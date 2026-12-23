@@ -742,10 +742,12 @@ steps.
   sees the device as one of its own.
 - **Every connection** proves both keys: KOS signs the device's nonce, the
   device signs KOS's. A host that cannot sign is not KOS, whatever its address.
-- **Consent lives on the device.** By default every session is allowed by the
-  owner on the device itself. The owner may switch that off on the device for
-  unattended use; KOS then asks through its approval queue instead. Nothing
-  KOS sends can change the device's settings.
+- **Consent lives on the device.** A session is allowed by the owner on the
+  device itself: by its ask (Always allow, This time, No) or by a standing
+  grant they made there before (see [Standing grants](#standing-grants)).
+  The owner may instead leave starts to KOS's approval queue, per KOS, for
+  unattended use. Nothing KOS sends can change the device's settings, make
+  a grant or widen one.
 - **A session is bounded**: one at a time across every KOS the device is
   paired with (another that asks is answered `busy`), ended at its time limit,
   when idle, on Stop, when the app quits, and when the connection to the KOS
@@ -844,6 +846,13 @@ know (0, or newer than its own) it answers with the picture alone. A
 device that sends none is asked for pictures alone and is never sent a
 ref; a KOS that does not know the field never asks for an index, and the
 device then answers as it always has.
+
+`grants` is the version of [standing grants](#standing-grants) the device
+keeps (1). KOS reads what a session was allowed (`session.begin`'s `auto`)
+only from a device whose hello says it; from any other, `auto` is ignored
+and each step asks as the chat's mode says. A KOS that does not know the
+field ignores both, and the device's grants then only spare the owner the
+ask.
 
 `session`, when the device sends it, is `{ "id", "ended"?, "paused"? }`: the
 session it held for this KOS when its line last dropped. Without `ended` it
@@ -960,7 +969,7 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `session.begin` | `session`, `task`, `requester`, `conversation?`, `target? {app}`, `minutes`, `maxEdge?` | `granted`, `until`, `space {width,height}`, `target {kind, app?, title?}` |
+| `session.begin` | `session`, `task`, `requester`, `conversation?`, `target? {app}`, `minutes`, `maxEdge?` | `granted`, `until`, `space {width,height}`, `target {kind, app?, title?}`, `auto?` (what the owner allowed on the device, this time or always: `{screen: true}` or `{app: <bundle id>}` on a Mac, `{site: <host>}` in a Chrome) |
 | `session.end` | `session` | `{}` |
 | `session.status` | `session`, `step?` (the step under way, as its line says it), `waiting?` (true while the session's chat waits on the owner for an approval) | `{}` |
 | `screen.capture` | `session`, `region? {x,y,width,height}`, `settle?` (ms, at most 1000: after an action, look until two pictures 50 ms apart agree, once the screen has changed or 120 ms have passed, or the time is up), `index?` (the index version KOS reads; with no `region`), `picture?` (`always`, `thin`, `never`; with `index`) | `image?` (base64; left out as `picture` says), `mediaType`, `width`, `height`, `cursor {x,y}`, `app?`, `settled?` (true when it waited as asked; KOS then stops waiting on its side), `index?`, `digest?` |
@@ -1093,6 +1102,52 @@ Key names: letters, digits, `return`, `tab`, `space`, `escape`, `backspace`,
 `f1` to `f20`, and punctuation by itself (`-`, `=`, `[`, `/`, ...). Modifiers:
 `cmd`, `shift`, `ctrl`, `alt` (`option`), `fn`. xdotool spellings
 (`Return`, `super+c`, `Page_Down`) are read too.
+
+### Standing grants
+
+Permission is asked beforehand, on the device, and then it works. One
+model on both devices; one table on each, keyed by target.
+
+- **The ask.** The first time a session needs a target the device asks
+  once: Always allow, This time, or No. The target is what the owner
+  picks there: on a Mac the whole screen or one app's window; in a Chrome
+  the site beside the panel.
+- **A grant.** Always keeps the target on the device: an app as its
+  bundle id with the team that signed it (read from the running code's
+  signature, and only from one that checks out), the whole screen as
+  itself, a site as one origin (scheme, host and port). A different app
+  with the same name, the same bundle id under another signer, another
+  origin, a subdomain: none inherits it. The screen's grant covers a
+  window on that screen; an app's covers nothing but the app.
+- **What it does.** With a grant in place a session on that target starts
+  without the ask (a chime and the border are the signs), and the answer
+  carries `auto`. This time carries `auto` too, for that session alone.
+  KOS does not ask the session's ordinary steps one by one, whoever's
+  turn it is, in Ask as in Auto.
+- **What it never does.** Everything in [Held in Auto](#held-in-auto)
+  still asks (send, post, delete, pay, a submit with payment fields, the
+  key rules), judged at arrival and again as each step runs. Nothing is
+  typed into a password field but by `keys.secret`. Apps and sites on the
+  hidden list can never be granted, and a grant made before one was
+  hidden is dead while it is. The border, the bar, the time limit (the
+  owner's longest session at most) and the audit of every start and step
+  are as ever. Work nobody is at (a schedule) still needs the owner's
+  unattended setting in Settings, Devices before any start is sent.
+- **Who can make one.** Only the owner's own answer on the device. No
+  call adds, widens or lists a grant; `session.begin` carries no field
+  the device reads as one; `auto` is only ever said by the device, and
+  KOS reads it only from a device whose hello says `grants`.
+- **Shutting it off**, all on the device and all at once, mid-step too
+  (the step in flight ends as with Stop): Stop on the bar; Escape twice;
+  Stop KOS, first in the menu bar menu whenever a session is live or
+  asked for; a stop key the owner may set (Control-Option-Command with
+  Period or Escape, which KOS itself never presses); Pause KOS on this
+  Mac, which ends every session and refuses every start (`denied`) until
+  turned off. Settings lists the grants, each with Remove, and Remove
+  all; removing one ends a live session that started on it.
+
+An older device says no `grants` and keeps asking each session; an older
+KOS ignores `auto` and keeps asking each step.
 
 ### The element index
 
