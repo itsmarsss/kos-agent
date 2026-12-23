@@ -7412,6 +7412,8 @@ button.finder-crumb:hover { background: color-mix(in srgb, var(--text) 7%, trans
   background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
+/* The heads' own row is for a reader alone: its heads are laid out by the head's grid. */
+.finder-list-head-row { display: contents; }
 /* A folder's chevron sits past the cells; every row keeps its room, the head too, so a column is one edge down the list. */
 .finder-list--tree > .finder-list-head { padding-right: calc(var(--finder-pad-r) + 34px); }
 .finder-list--tree .list-row:not(:has(> .list-row-trail > .list-row-fold-btn)) > .list-row-trail::after { content: ""; width: 24px; }

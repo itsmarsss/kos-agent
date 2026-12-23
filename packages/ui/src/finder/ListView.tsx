@@ -93,7 +93,9 @@ export function ListView({ rows, sort, onSort, onToggle, h, empty, reading = fal
   return (
     <div className={`finder-list finder-list--${shape}${onToggle ? " finder-list--tree" : ""}`} style={wide ? cols.style : undefined}>
       {wide && (
-        <div className="finder-list-head" role="row" ref={cols.headRef}>
+        // A table of one row, the heads: the rows under it are a list, so the heads have a table of their own to belong to.
+        <div className="finder-list-head" role="table" aria-label={`${label}, columns`} ref={cols.headRef}>
+          <div className="finder-list-head-row" role="row">
           {keys.map((key) => (
             <div key={key} role="columnheader" aria-label={LABELS[key]} aria-sort={sort.key === key ? (sort.desc ? "descending" : "ascending") : "none"} data-head={key} className={`finder-col finder-col--${key}`}>
               {cols.divider(key)}
@@ -103,6 +105,7 @@ export function ListView({ rows, sort, onSort, onToggle, h, empty, reading = fal
               </button>
             </div>
           ))}
+          </div>
         </div>
       )}
       {rows.length === 0 ? (

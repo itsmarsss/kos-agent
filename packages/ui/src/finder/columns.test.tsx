@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DirEntry } from "../api.js";
@@ -128,7 +128,11 @@ describe("the columns that fit", () => {
 describe("a divider in the list's head", () => {
   it("is one per column after Name, in that column's head, a focusable separator that says the width", () => {
     list();
-    // Each head is a column's, and says how the list is sorted by it.
+    // Each head is a column's, in a row of a table of its own (the rows under it are a list), and says how the list is sorted by it.
+    const table = screen.getByRole("table", { name: "Files, columns" });
+    expect(within(table).getAllByRole("row")).toHaveLength(1);
+    expect(within(within(table).getByRole("row")).getAllByRole("columnheader")).toHaveLength(4);
+    expect(screen.getAllByRole("columnheader").every((c) => c.parentElement?.getAttribute("role") === "row" && c.parentElement.parentElement === table)).toBe(true);
     expect(screen.getAllByRole("columnheader").map((c) => c.getAttribute("aria-sort"))).toEqual(["ascending", "none", "none", "none"]);
     expect(screen.getAllByRole("columnheader").map((c) => [c.textContent, c.querySelector('[role="separator"]')?.getAttribute("aria-label") ?? null])).toEqual([
       ["Name", null],
