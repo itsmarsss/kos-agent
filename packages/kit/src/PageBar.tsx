@@ -366,7 +366,6 @@ function DetailsBox({ id, onClose, anchor, title, details }: { id: string | unde
     setSpot({ left: place.left, top: place.top });
   }, [anchor]);
   const placed = spot !== null;
-  // The focus goes in: to the field a page marks to be typed into first (`data-autofocus`, the vault's passphrase), else the card.
   useLayoutEffect(() => {
     if (!placed) return;
     // The focus goes to what in it asks for it (`data-autofocus`: a month's picked day, the vault's passphrase field inside a marked form), else the card itself.

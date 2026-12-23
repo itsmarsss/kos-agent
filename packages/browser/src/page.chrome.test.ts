@@ -220,6 +220,8 @@ const CONTROLS = page(
 <input id=off type=range disabled><input id=ro type=number readonly value=1><input id=gone type=date style="display:none">
 <div id=lazy class=bar role=slider tabindex=0 aria-label="Late" aria-valuemin=0 aria-valuemax=100 aria-valuenow=50></div>
 <div class=bar><div id=under class=bar role=slider aria-label="Under" aria-valuemin=0 aria-valuemax=10 aria-valuenow=2 style="margin:0"></div><button id=banner style="position:absolute;left:200px;top:0;width:200px;height:20px;padding:0;border:0">Accept all</button></div>
+<fieldset disabled><input id=fs type=number value=1><input id=fst value=one></fieldset><input id=rot readonly value=one><input id=offt disabled value=one><input id=free>
+<iframe srcdoc="<input readonly value=one aria-label='Locked frame'>" style="width:200px;height:40px"></iframe>
 <p id=out></p>
 <script>
   const $ = (id) => document.getElementById(id), say = (t) => { $("out").textContent = t };
@@ -650,6 +652,21 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     await expect(act(tab, stepsOf([{ set: { target: "#ro", value: 7 } }]), "none")).rejects.toThrow(/#ro is read-only, so it cannot be set/);
     await expect(act(tab, stepsOf([{ set: { target: "#gone", value: "2027-03-14" } }]), "none")).rejects.toThrow(/#gone is hidden, so it cannot be set/);
     expect(await tab.page.evaluate("[off.value, ro.value, gone.value].join()")).toBe("50,1,");
+    // One a fieldset disables is disabled, to set and to fill.
+    await expect(act(tab, stepsOf([{ set: { target: "#fs", value: 7 } }]), "none")).rejects.toThrow(/#fs is disabled, so it cannot be set/);
+    // Nor does fill type into or set one a person could not type into, and nothing is typed elsewhere on the way: the keyboard is in another field throughout.
+    await tab.page.evaluate("free.focus()");
+    for (const [id, off] of [["ro", "read-only"], ["rot", "read-only"], ["offt", "disabled"], ["fst", "disabled"]]) {
+      await expect(act(tab, stepsOf([{ fill: { target: `#${id}`, text: "7" } }]), "none")).rejects.toThrow(new RegExp(`#${id} is ${off}, so it cannot be filled`));
+    }
+    expect(await tab.page.evaluate("[ro.value, rot.value, offt.value, fs.value, fst.value, free.value, document.activeElement.id].join()")).toBe("1,one,one,1,one,,free");
+    // In a frame too, asked in KOS's own world of that frame.
+    const locked = /textbox "Locked frame"[^\n]*?(@e\d+)/.exec((await look(tab, "look")).text)?.[1];
+    expect(locked).toBeDefined();
+    await expect(act(tab, stepsOf([{ fill: { target: locked!, text: "7" } }]), "none")).rejects.toThrow(/is read-only, so it cannot be filled/);
+    // One that takes typing is filled as before.
+    expect((await act(tab, stepsOf([{ fill: { target: "#free", text: "7" } }]), "none")).text).toContain("filled #free");
+    expect(await tab.page.evaluate("free.value")).toBe("7");
     expect((await act(tab, stepsOf([{ set: { target: "#lazy", value: 80 } }]), "none")).text).toBe("Done: set #lazy to 80.");
     expect(await out()).toBe("lazy 80");
     // The value sits under the banner: refused as a click there would be, naming it, and the banner is never pressed.

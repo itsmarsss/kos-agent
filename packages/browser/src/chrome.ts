@@ -133,13 +133,13 @@ const LAUNCH_MS = 30_000;
 /** How long a Chrome told to close may take to stop answering. */
 const GONE_MS = 5_000;
 /** How long a Chrome sent SIGTERM has before it is killed. */
-const STOP_GRACE_MS = 3_000;
+export const STOP_GRACE_MS = 3_000;
 
 /** Whether a child has exited: its code is set, or the signal that ended it. */
-const ended = (child: ChildProcess): boolean => child.exitCode !== null || child.signalCode !== null;
+export const ended = (child: ChildProcess): boolean => child.exitCode !== null || child.signalCode !== null;
 
 /** Until a child has exited, or failed to start. */
-const exitOf = (child: ChildProcess): Promise<void> =>
+export const exitOf = (child: ChildProcess): Promise<void> =>
   ended(child)
     ? Promise.resolve()
     : new Promise((resolve) => {
@@ -153,7 +153,7 @@ const exitOf = (child: ChildProcess): Promise<void> =>
  * group is its own and its pid names it. A child without a pid (one that
  * never started) is signalled alone.
  */
-function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+export function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   try {
     if (child.pid) process.kill(-child.pid, signal);
     else child.kill(signal);
