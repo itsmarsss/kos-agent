@@ -1075,7 +1075,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
 
   /** Under the bar, one row at most: the bulk bar while rows are chosen, what a search looks in, a phone's sort. */
   const under = choosing ? (
-    <BulkBar count={choice.chosen.size} noun={{ one: "item", many: "items" }} onClear={clearChoice}>
+    // The count is what the verbs will act on: a folder ticked with what it holds is one thing, moved or trashed whole.
+    <BulkBar count={choice.chosen.size > 0 ? topmost(heldPaths).length : 0} noun={{ one: "item", many: "items" }} onClear={clearChoice}>
       <button type="button" className="btn btn--sm" disabled={changeable(heldPaths).length === 0} onClick={() => setMoving(changeable(heldPaths))}>
         Move
       </button>

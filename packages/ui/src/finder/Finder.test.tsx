@@ -206,6 +206,11 @@ describe("the finder", () => {
     box(`${G}/beds/bed-1.md`);
     box(`${G}/a.md`);
     expect(screen.getByRole("toolbar", { name: "2 items chosen" })).toBeTruthy();
+    // The folder ticked too: its file is counted with it, not beside it.
+    box(`${G}/beds`);
+    expect(picked()).toHaveLength(3);
+    expect(screen.getByRole("toolbar", { name: "2 items chosen" })).toBeTruthy();
+    box(`${G}/beds`);
     fireEvent.click(screen.getByRole("button", { name: "Close beds" }));
     await waitFor(() => expect(screen.getByRole("toolbar", { name: "1 item chosen" })).toBeTruthy());
     fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Trash" }));
@@ -269,7 +274,9 @@ describe("the finder", () => {
     await screen.findByText("bed-1.md");
     press(`${G}/a.md`);
     key("a", { metaKey: true });
-    expect(screen.getByRole("toolbar", { name: "6 items chosen" })).toBeTruthy();
+    // Six rows are ticked; the bar says the five things Trash or Move will act on, the folder standing for what it holds.
+    expect(picked()).toHaveLength(6);
+    expect(screen.getByRole("toolbar", { name: "5 items chosen" })).toBeTruthy();
     key("Backspace", { metaKey: true });
     await waitFor(() => expect(trash).toHaveBeenCalledTimes(5));
     expect(trash).toHaveBeenCalledWith(`${G}/beds`);
