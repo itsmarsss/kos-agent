@@ -1139,7 +1139,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     />
   ) : (
     <PanelBar
-      title={pathSteps.length ? <Crumbs items={pathSteps} label="Where you are" className="finder-where-crumbs" title={pathWords(pathSteps.map((c) => c.name))} /> : <span className="finder-title-words">{title}</span>}
+      title={pathSteps.length ? <Crumbs items={pathSteps} label="Where you are" title={pathWords(pathSteps.map((c) => c.name))} /> : <span className="finder-title-words">{title}</span>}
       back={opened ? closeFile : step(-1)}
       forward={opened ? undefined : step(1)}
       searchable={searchable}
@@ -1225,7 +1225,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     );
   }
   return (
-    <div {...shell} className={`finder finder--${view}${sidebarShown ? " finder--sidebar" : ""}${narrow ? " finder--narrow" : ""}`}>
+    <div {...shell} className={`finder finder--${view}`}>
       {bar}
       <div className="finder-body">
         {sidebarShown && <PlacesSide groups={groups} place={place} go={go} drop={dropInto} over={over} dropOnTrash={dropOnTrash} />}

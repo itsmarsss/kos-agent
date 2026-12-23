@@ -35,9 +35,9 @@ const SHRINK_BASE = 1e6;
 const SHRINK_MAX_POWER = 5;
 export const shrinkOf = (i: number, n: number): number => SHRINK_BASE ** Math.min(n - 1 - i, SHRINK_MAX_POWER);
 
-export function Crumbs({ items, label, className, title }: { items: Crumb[]; label: string; className: string; title: string }): ReactElement {
+export function Crumbs({ items, label, title }: { items: Crumb[]; label: string; title: string }): ReactElement {
   return (
-    <nav className={`finder-crumbs ${className}`} aria-label={label} title={title}>
+    <nav className="finder-crumbs" aria-label={label} title={title}>
       {items.map((c, i) => {
         const words = (
           <>
