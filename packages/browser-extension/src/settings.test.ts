@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULTS, asksAfterStop, grantCovers, originOf, readChosen, readSettings, storedOf, withGrant, withoutGrant } from "./settings.js";
+import { DEFAULTS, afterAllowed, asksAfterStop, readStops, grantCovers, originOf, readChosen, readSettings, storedOf, withGrant, withoutGrant } from "./settings.js";
 
 describe("settings defaults and what is stored", () => {
   it("gives an owner who never chose the shared defaults", () => {
@@ -83,5 +83,21 @@ describe("standing grants for sites", () => {
     expect(asksAfterStop(10, 9)).toBe(true);
     expect(asksAfterStop(10, 10)).toBe(true);
     expect(asksAfterStop(10, 11)).toBe(false);
+  });
+
+  it("keep a Stop through a no or a lapse: only an allowed start or the owner's words end it", () => {
+    const stopped = { stoppedAt: { dev_a: 10, dev_b: 12 }, saidAt: {} };
+    // Asked and refused: nothing changes, so the next start asks again.
+    expect(asksAfterStop(stopped.stoppedAt["dev_a"], undefined)).toBe(true);
+    // Allowed for one KOS: that Stop is over, the other's stands.
+    const allowed = afterAllowed(stopped, "dev_a");
+    expect(asksAfterStop(allowed.stoppedAt["dev_a"], undefined)).toBe(false);
+    expect(asksAfterStop(allowed.stoppedAt["dev_b"], undefined)).toBe(true);
+  });
+
+  it("read a kept Stop back after the worker slept, and nothing that is not a time", () => {
+    expect(readStops({ stoppedAt: { dev_a: 10, dev_b: "soon", dev_c: Number.NaN }, saidAt: { dev_a: 4 }, more: 1 })).toEqual({ stoppedAt: { dev_a: 10 }, saidAt: { dev_a: 4 } });
+    expect(readStops(undefined)).toEqual({ stoppedAt: {}, saidAt: {} });
+    expect(readStops([1])).toEqual({ stoppedAt: {}, saidAt: {} });
   });
 });
