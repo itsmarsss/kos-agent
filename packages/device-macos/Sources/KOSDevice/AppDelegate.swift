@@ -157,6 +157,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.onPause = { [unowned self] in controller.pause() }
     menu.onResume = { [unowned self] in controller.resume() }
     menu.onStop = { [unowned self] in stopFromMenu() }
+    controller.askShowing = { [unowned self] in
+      guard let origin = controller.liveOrigin, chat.isMine(origin: origin, conversation: controller.live?.conversation) else { return nil }
+      return chat.model.asks.first?.id
+    }
+    chat.model.onAnswered = { [unowned self] ask in controller.ownerAnswered(ask) }
     menu.sessionLive = { [unowned self] in controller.live != nil || controller.asking != nil }
     armStopKey()
     // A yes to an ask for a one-time code needs the code, typed on the card: the window opens to it.

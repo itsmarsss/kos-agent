@@ -82,7 +82,7 @@ final class DeviceController {
     injector.onPointer = { [weak overlay] point in overlay?.pointer(at: point) }
     injector.onKeys = { [weak overlay] in overlay?.typing() }
     injector.quick = { [weak settings] in settings?.pace == .quick }
-    owner.onOwnerInput = { [weak self] in self?.pause() }
+    owner.onOwnerInput = { [weak self] kind in self?.ownerInput(kind) }
     owner.onOwnerScroll = { [weak self] in self?.scrolled() }
     owner.isFromKOS = { [weak injector] event in injector?.posted(event) ?? false }
     owner.overOwnWindow = {
@@ -388,15 +388,7 @@ final class DeviceController {
 
   /// What KOS says the session is at: the bar and the menu bar say it. A status for a session this KOS does not hold is let be.
   private func status(_ params: SessionStatusParams, from origin: String) throws -> EmptyResult {
-    let changed = sessions.status(params.session, from: origin, step: params.step, waiting: params.waiting)
-    // The owner answered what KOS waited on: a pause that began on the way to the answer ends with it.
-    if changed, let id = sessions.answered(now: Date()) {
-      Log.session.notice("resumed: the pause was the owner answering")
-      overlay.setPaused(false)
-      owner.ignorePointer(for: Self.handOverGrace)
-      emit(.sessionResumed, SessionResumedEvent(session: id, answered: true), to: sessions.origin)
-    }
-    guard changed, let session = sessions.live else { return EmptyResult() }
+    guard sessions.status(params.session, from: origin, step: params.step, waiting: params.waiting), let session = sessions.live else { return EmptyResult() }
     overlay.setStatus(step: session.step, waiting: session.waiting)
     onChange?()
     return EmptyResult()
@@ -446,8 +438,34 @@ final class DeviceController {
 
   // MARK: The owner
 
+  /// The ask this Mac is showing the owner for the live session, by id, when there is one.
+  var askShowing: () -> String? = { nil }
+
+  /// The owner's own hand on the Mac: a takeover. While an ask of the session's is showing here it may only be on
+  /// its way to answer, which `ownerAnswered` then decides; once paused, a key says it was not.
+  private func ownerInput(_ kind: OwnerHand.Kind) {
+    if sessions.live?.paused == true { return sessions.ownerInput(kind) }
+    paused(sessions.pause(now: Date(), showing: kind == .key ? nil : askShowing()))
+  }
+
+  /// This Mac saw the owner answer an ask it was showing: a pause that was only their hand going to it ends, and KOS
+  /// is told it was an answer and not a takeover. Any other pause is theirs to hand back (Sessions.answered).
+  func ownerAnswered(_ ask: String) {
+    guard let id = sessions.answered(ask: ask, now: Date()) else { return }
+    Log.session.notice("resumed: the pause was the owner answering")
+    overlay.setPaused(false)
+    owner.ignorePointer(for: Self.handOverGrace)
+    emit(.sessionResumed, SessionResumedEvent(session: id, answered: true), to: sessions.origin)
+    onChange?()
+  }
+
+  /// The owner's Pause, on the bar, in the menu or the window: a takeover, and nothing but Hand back ends it.
   func pause() {
-    guard let id = sessions.pause() else { return }
+    paused(sessions.pause(now: Date(), showing: nil))
+  }
+
+  private func paused(_ id: String?) {
+    guard let id else { return }
     Log.session.notice("paused: the owner took over")
     overlay.setPaused(true)
     emit(.sessionPaused, SessionPausedEvent(session: id), to: sessions.origin)

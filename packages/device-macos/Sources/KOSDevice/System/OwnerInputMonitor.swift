@@ -24,7 +24,8 @@ final class OwnerInputMonitor {
   private var travelled: CGFloat = 0
   private var travelStarted = Date.distantPast
 
-  var onOwnerInput: (() -> Void)?
+  /// The owner's own hand, by what it was: a takeover, and while paused what tells an answer from work.
+  var onOwnerInput: ((OwnerHand.Kind) -> Void)?
   /// The owner scrolled without taking over.
   var onOwnerScroll: (() -> Void)?
   /// Whether an event is KOS's own, posted by the injector.
@@ -72,7 +73,7 @@ final class OwnerInputMonitor {
     guard OwnerHand.takesOver(kind, overOwnWindow: overOwnWindow(), ownHasKeyboard: ownHasKeyboard()) else { return }
     switch event.type {
     case .scrollWheel:
-      if takeover.scrollTakesOver { onOwnerInput?() } else { onOwnerScroll?() }
+      if takeover.scrollTakesOver { onOwnerInput?(kind) } else { onOwnerScroll?() }
     case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
       guard let travel = takeover.travel else { return }
       let now = Date()
@@ -82,9 +83,9 @@ final class OwnerInputMonitor {
         travelled = 0
       }
       travelled += hypot(event.deltaX, event.deltaY)
-      if travelled >= travel { onOwnerInput?() }
+      if travelled >= travel { onOwnerInput?(kind) }
     default:
-      onOwnerInput?()
+      onOwnerInput?(kind)
     }
   }
 }

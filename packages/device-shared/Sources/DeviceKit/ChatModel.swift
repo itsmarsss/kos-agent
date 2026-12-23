@@ -284,6 +284,8 @@ public final class ChatModel: ObservableObject {
   /// The order pictures came in, so the oldest go first past the cap.
   private var pictureOrder: [Int] = []
   @Published public private(set) var asks: [Ask] = []
+  /// An ask this model was showing was answered: by the owner here, or, as KOS says, somewhere else.
+  public var onAnswered: ((String) -> Void)?
   @Published public private(set) var chats: [Pick] = []
   @Published public private(set) var models: Models?
   /// The chat's mode as KOS last showed it; `live(now:)` reads an Auto whose time ran out as Ask.
@@ -417,6 +419,7 @@ public final class ChatModel: ObservableObject {
     asks.removeAll { $0.id == id }
     if approved { working = true }
     decide(id, approved, remember, approved ? typed : nil)
+    onAnswered?(id)
   }
 
   // MARK: KOS
@@ -650,7 +653,10 @@ public final class ChatModel: ObservableObject {
   }
 
   public func settled(_ id: String) {
+    // Only an ask this model was showing is one whose answer it can vouch for.
+    let shown = asks.contains { $0.id == id }
     asks.removeAll { $0.id == id }
+    if shown { onAnswered?(id) }
   }
 
   public func chats(_ list: [Pick]) {
