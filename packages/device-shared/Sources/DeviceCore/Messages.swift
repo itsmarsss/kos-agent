@@ -56,12 +56,16 @@ public struct DeviceState: Equatable, Sendable {
   /// The version of the element index this device answers a look with, said in its hello; nil for one that sends
   /// pictures alone (a phone, which shows KOS no screen at all).
   public var index: Int?
+  /// The version of standing grants this device keeps (`GrantVersion`), said in its hello: a session it allows says
+  /// what it allowed (`auto`). Nil for a device that asks every session and says nothing more.
+  public var grants: Int?
 
-  public init(consent: Consent, permissions: Permissions, displays: [DisplayInfo], index: Int? = nil) {
+  public init(consent: Consent, permissions: Permissions, displays: [DisplayInfo], index: Int? = nil, grants: Int? = nil) {
     self.consent = consent
     self.permissions = permissions
     self.displays = displays
     self.index = index
+    self.grants = grants
   }
 }
 
@@ -185,7 +189,7 @@ public enum Outbound {
   public static func hello(device: String, nonce: String, signature: String, app: AppInfo, build: Build? = nil, here: String? = nil, state: DeviceState) throws -> Data {
     try encode(HelloBody(
       protocolVersion: protocolVersion, device: device, nonce: nonce, signature: signature, app: app, build: build, here: here,
-      consent: state.consent, permissions: state.permissions, displays: state.displays, index: state.index))
+      consent: state.consent, permissions: state.permissions, displays: state.displays, index: state.index, grants: state.grants))
   }
 
   public static func state(_ state: DeviceState) throws -> Data {
@@ -240,8 +244,10 @@ public enum Outbound {
     let displays: [DisplayInfo]
     /// Left out by a device that indexes no screen: KOS then asks it for pictures alone.
     let index: Int?
+    /// Left out by a device that keeps no standing grants.
+    let grants: Int?
     enum CodingKeys: String, CodingKey {
-      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index
+      case t, device, nonce, signature, app, build, here, consent, permissions, displays, index, grants
       case protocolVersion = "protocol"
     }
   }

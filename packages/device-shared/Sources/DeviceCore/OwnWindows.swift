@@ -62,6 +62,10 @@ public enum OwnKeys {
     if mods == chat.modifiers, combo.code == chat.code {
       return DeviceError(.target, "That opens KOS for Mac's own window; KOS never presses it.")
     }
+    // The owner's key to stop KOS, whichever they set or might: never KOS's to press.
+    if StopKey.allCases.contains(where: { $0.combo.map { $0.code == combo.code && $0.modifiers == mods } ?? false }) {
+      return DeviceError(.target, "That is the owner's key to stop KOS on this Mac; KOS never presses it.")
+    }
     return nil
   }
 }
@@ -119,6 +123,32 @@ public enum OwnerHand {
     switch kind {
     case .move, .click, .scroll: return !overOwnWindow
     case .key: return !ownHasKeyboard
+    }
+  }
+}
+
+/// The key that stops KOS from whichever app is in front, when the owner set one: a few combinations nothing else
+/// on a Mac uses, so none needs recording and none is another app's.
+public enum StopKey: String, CaseIterable, Sendable {
+  case none
+  /// Control-Option-Command-Period.
+  case period
+  /// Control-Option-Command-Escape.
+  case escape
+
+  public var combo: KeyCombo? {
+    switch self {
+    case .none: return nil
+    case .period: return KeyCombo(code: 47, modifiers: [.control, .option, .command])
+    case .escape: return KeyCombo(code: 53, modifiers: [.control, .option, .command])
+    }
+  }
+
+  public var label: String {
+    switch self {
+    case .none: return "None"
+    case .period: return "⌃⌥⌘."
+    case .escape: return "⌃⌥⌘⎋"
     }
   }
 }

@@ -33,6 +33,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
   var onPause: (() -> Void)?
   var onResume: (() -> Void)?
   var onStop: (() -> Void)?
+  /// Whether a session is live or being asked for: the menu then opens on Stop KOS.
+  var sessionLive: () -> Bool = { false }
   var onExtend: (() -> Void)?
   /// An approval decided from the menu, by its id.
   var onDecide: ((String, Bool) -> Void)?
@@ -120,6 +122,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
       menu.insertItem(turnItem(now.turn), at: 0)
       menu.insertItem(.separator(), at: 1)
     }
+    // Whenever KOS has this Mac, or asks for it, the way to stop it is the first thing in the menu.
+    if sessionLive() {
+      menu.insertItem(action("Stop KOS", #selector(stopNow)), at: 0)
+      menu.insertItem(.separator(), at: 1)
+    }
     menu.addItem(.separator())
     let links = now.kos.map(\.link)
     let several = links.count > 1
@@ -196,6 +203,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     return item
   }
 
+  @objc private func stopNow() { onStop?() }
   @objc private func open() { onOpen?() }
   @objc private func openChat() { onChat?() }
   @objc private func openCalendar() { onCalendar?() }

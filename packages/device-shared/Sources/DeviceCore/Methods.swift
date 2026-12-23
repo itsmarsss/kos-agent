@@ -176,11 +176,15 @@ public struct SessionBeginResult: Encodable, Sendable {
   public let space: Size
   /// What the owner gave KOS: the screen, or one window.
   public let target: TargetInfo
+  /// What the owner allowed on this Mac, this time or always: its ordinary steps are not asked one by one. None when
+  /// the start was left to KOS's own approvals.
+  public let auto: SessionAuto?
 
-  public init(until: Int64, space: Size, target: TargetInfo) {
+  public init(until: Int64, space: Size, target: TargetInfo, auto: SessionAuto? = nil) {
     self.until = until
     self.space = space
     self.target = target
+    self.auto = auto
   }
 }
 

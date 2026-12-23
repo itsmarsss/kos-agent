@@ -66,6 +66,9 @@ final class DeviceController {
   private var lastOther: NSRunningApplication? = NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == getpid() ? nil : $0 }
   private var activations: NSObjectProtocol?
 
+  /// The standing grant the live session started on, when it did: removing it ends the session.
+  private var grantInUse: GrantTarget?
+
   /// How long after the owner hands control over that the pointer is not watched.
   private static let handOverGrace: TimeInterval = 3
   /// The longest one pointer call may take; a drag, the slowest, takes about a second at the shown pace.
@@ -191,6 +194,8 @@ final class DeviceController {
     let task = params.task.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !task.isEmpty else { throw DeviceError.badRequest("Say what the session is for in task.") }
     Log.session.notice("asked by \(params.requester, privacy: .public) for \(params.minutes, privacy: .public) min: \(task, privacy: .private)")
+    // Paused on this Mac by the owner: nothing starts, whoever asks and whatever was allowed before.
+    if settings.pausedHere { throw DeviceError(.denied, "KOS is paused on this Mac. The owner turns it back on in KOS for Mac.") }
     try sessions.ask(params.session, from: origin)
     if let missing = SystemPermissions.missing(SystemPermissions.current()) {
       sessions.deny(params.session)
@@ -204,7 +209,20 @@ final class DeviceController {
     let windows = await WindowCatalog.windows(hiding: settings)
     let hint = params.target?.app?.trimmingCharacters(in: .whitespaces).lowercased()
     let suggested = hint.flatMap { h in windows.first { $0.app.lowercased().contains(h) || $0.bundle.lowercased() == h } }
-    if settings.askFirst(for: origin) {
+    // What is asked for, as a standing grant names it: the suggested window's app, else the whole screen.
+    let wanted = suggested.flatMap { Apps.grantTarget(pid: $0.pid) } ?? .screen
+    let gate = SessionGate.decide(paused: false, askFirst: settings.askFirst(for: origin), target: wanted, grants: settings.grants, hidden: { settings.isHidden($0) })
+    var allowed: GrantTarget?
+    var standing = false
+    if case .granted(let by) = gate {
+      // The owner said Always for this on this Mac: no ask, a sound and the border as the signs, their longest session at most.
+      minutes = Durations.unattended(requested: params.minutes, longest: longest)
+      picked = suggested.map { String($0.id) } ?? TargetChoice.screen
+      allowed = by
+      standing = true
+      Log.session.notice("starts on a standing grant")
+      if settings.sounds { NSSound(named: "Tink")?.play() }
+    } else if gate == .ask {
       let choices = [TargetChoice(id: TargetChoice.screen, title: "Entire screen", app: nil, icon: nil)]
         + windows.map { TargetChoice(id: String($0.id), title: $0.title, app: $0.app, icon: NSRunningApplication(processIdentifier: $0.pid)?.icon) }
       let request = ConsentPrompt.Request(
@@ -219,9 +237,21 @@ final class DeviceController {
       asking = nil
       onChange?()
       switch answer {
-      case .allowed(let chosen, let target):
+      case .allowed(let chosen, let target, let always):
         minutes = chosen
         picked = target
+        // What they allowed is what they picked, not what KOS suggested.
+        let target = windows.first { String($0.id) == picked }.flatMap { Apps.grantTarget(pid: $0.pid) } ?? (picked == TargetChoice.screen ? GrantTarget.screen : nil)
+        allowed = target
+        if always, let target {
+          var table = settings.grants
+          let name = windows.first { String($0.id) == picked }?.app ?? ""
+          if table.allow(target, name: name, now: Date(), hidden: { settings.isHidden($0) }) {
+            settings.grants = table
+            standing = true
+            Log.session.notice("the owner made a standing grant")
+          }
+        }
       case .denied:
         Log.session.notice("declined by the owner")
         sessions.deny(params.session)
@@ -263,6 +293,7 @@ final class DeviceController {
       target: target, space: space, now: Date())
     display = id
     maxEdge = edge
+    grantInUse = standing ? allowed : nil
     Log.session.notice("live for \(minutes, privacy: .public) min in \(picked == TargetChoice.screen ? "the screen" : "one window", privacy: .public)")
     if case .window = target {
       overlay.show(display: id, task: task, until: session.until, face: faceOf(origin), window: frame)
@@ -286,7 +317,7 @@ final class DeviceController {
       }
     }
     onChange?()
-    return SessionBeginResult(until: Int64(session.until.timeIntervalSince1970 * 1000), space: space.size, target: target.info)
+    return SessionBeginResult(until: Int64(session.until.timeIntervalSince1970 * 1000), space: space.size, target: target.info, auto: allowed.map(SessionAuto.init))
   }
 
   private static func display(at point: CGPoint) -> CGDirectDisplayID {
@@ -400,6 +431,7 @@ final class DeviceController {
     follower?.invalidate()
     follower = nil
     display = nil
+    grantInUse = nil
     secrets.end()
     indexer.forget()
     kosHosts = []
@@ -444,6 +476,29 @@ final class DeviceController {
       onOwnerStop?(origin, conversation)
     }
     end(.owner)
+  }
+
+  // MARK: The owner's grants and their pause
+
+  /// A standing grant removed in Settings: gone at once, and a live session started on it ends with it.
+  func removeGrant(_ target: GrantTarget) {
+    var table = settings.grants
+    guard table.remove(target) else { return }
+    settings.grants = table
+    if grantInUse == target { stop() }
+  }
+
+  func removeAllGrants() {
+    var table = settings.grants
+    table.removeAll()
+    settings.grants = table
+    if grantInUse != nil { stop() }
+  }
+
+  /// "Pause KOS on this Mac": on, whatever is live or being asked ends now, and nothing starts until it is off.
+  func setPausedHere(_ on: Bool) {
+    settings.pausedHere = on
+    if on { stop() }
   }
 
   /// The owner gave KOS fifteen more minutes; KOS hears the new end.

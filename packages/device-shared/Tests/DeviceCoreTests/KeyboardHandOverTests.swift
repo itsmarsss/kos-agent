@@ -15,6 +15,18 @@ struct OwnerHandTests {
   }
 }
 
+@Suite("The owner's key to stop KOS")
+struct StopKeyTests {
+  @Test("is never KOS's to press, set or not")
+  func refused() throws {
+    #expect(OwnKeys.refusal(try KeyCombo.parse("ctrl+alt+cmd+.")) != nil)
+    #expect(OwnKeys.refusal(try KeyCombo.parse("ctrl+alt+cmd+Escape")) != nil)
+    #expect(OwnKeys.refusal(try KeyCombo.parse("cmd+.")) == nil)
+    #expect(OwnKeys.refusal(try KeyCombo.parse("Escape")) == nil)
+    #expect(StopKey.none.combo == nil)
+  }
+}
+
 @Suite("A session's keys go to what the session works in")
 struct KeyboardHandOverTests {
   @Test("KOS for Mac having the keyboard is handed over, never refused")

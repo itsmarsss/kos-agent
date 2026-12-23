@@ -1,5 +1,6 @@
 import AppKit
 import DeviceCore
+import Security
 
 /// The apps on this Mac, running or installed, and the one way KOS brings one to the front.
 @MainActor
@@ -51,5 +52,26 @@ enum Apps {
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = true
     return (try await NSWorkspace.shared.openApplication(at: url, configuration: configuration), true)
+  }
+
+  /// What a standing grant for a running app is keyed by: its bundle id and the team that signed it, as the system
+  /// reads its signature from the running code. Nil for an app with no bundle id.
+  static func grantTarget(pid: pid_t) -> GrantTarget? {
+    guard let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, !bundle.isEmpty else { return nil }
+    return .app(bundle: bundle, team: team(pid: pid))
+  }
+
+  /// The team identifier in a running app's code signature; nil for one unsigned or signed ad hoc.
+  private static func team(pid: pid_t) -> String? {
+    var code: SecCode?
+    let attributes = [kSecGuestAttributePid: pid] as CFDictionary
+    guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else { return nil }
+    // Only a signature that checks out names a team: a claimed one over changed code names none.
+    guard SecCodeCheckValidity(code, [], nil) == errSecSuccess else { return nil }
+    var still: SecStaticCode?
+    guard SecCodeCopyStaticCode(code, [], &still) == errSecSuccess, let still else { return nil }
+    var info: CFDictionary?
+    guard SecCodeCopySigningInformation(still, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return nil }
+    return (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
   }
 }
