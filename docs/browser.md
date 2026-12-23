@@ -87,9 +87,10 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   all; nor one a person could not set (disabled, read-only, not drawn),
   saying which; nor a field holding a filled secret, nor any field of a
   page one was filled in and come back to. `fill` types, and sets a field
-  directly only when typing did not take; it refuses that too for a field
-  a person could not type into (disabled, read-only, not drawn), saying
-  which. `press` takes
+  directly only when typing did not take. A disabled or read-only field
+  (one a `<fieldset disabled>` disables too) is refused before anything
+  is typed, and one not drawn is not set directly, saying which; asked in
+  KOS's own world of the field's frame. `press` takes
   `{key, times}` (100 at most) to press a key several times in one step:
   one press at a time, each only while the tab still holds the document
   the step began on and is not loading another, with what holds the run

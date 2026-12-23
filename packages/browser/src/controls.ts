@@ -82,7 +82,7 @@ export function checkedControl(raw: unknown): SetControl {
   return { kind: "other" };
 }
 
-/** Why a field cannot be set or filled, as the frame's own world said it (inpage.fieldOff, controlOf): one of the known words, or nothing. */
+/** Why a field cannot be set or filled, as KOS's own world of its frame said it (inpage.fieldOff, controlOf): one of the known words, or nothing. */
 export function checkedOff(raw: unknown): ControlOff | undefined {
   return raw === "disabled" || raw === "read-only" || raw === "hidden" ? raw : undefined;
 }

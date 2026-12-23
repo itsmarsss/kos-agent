@@ -1,6 +1,6 @@
 import { isDataUrl, urlFor } from "./address.js";
 import type { CdpEvent } from "./cdp.js";
-import { checkedOff, setControl } from "./controls.js";
+import { checkedOff, setControl, type ControlOff } from "./controls.js";
 import { scrollToEnd, seconds, waitForChange, type CallArg, type PageHands, type Spot } from "./pagehands.js";
 import * as inpage from "./inpage.js";
 import { copyKey, parseKeys, type KeyPress } from "./keys.js";
@@ -1811,15 +1811,21 @@ export class Page {
 
   /**
    * Text into a field: in place of what is there, or after it. A field that
-   * ignores typing is set directly, unless a person could not have typed
-   * into it at all (disabled, read-only, not drawn): the direct way would
-   * change what the form sends while the picture shows nothing, so it is
-   * refused there, as `set` refuses it (controls.setControl).
+   * ignores typing is set directly. Not one a person could not type into:
+   * a disabled or read-only field is refused before anything is typed (the
+   * keys would go to whatever holds the keyboard), and one not drawn is not
+   * set directly, which would change what the form sends while the picture
+   * shows nothing; as `set` refuses them (controls.setControl). Why it is
+   * off is asked in KOS's own world of the frame, where the page cannot
+   * answer for it.
    */
   private async write(node: Spot, label: string, text: string, replace: boolean): Promise<void> {
     const field = (await this.nodeVia(node, inpage.editableOf)) ?? node;
     const taint = this.tainted();
     if (taint?.nodes.has(keyOf(field)) || taint?.nodes.has(keyOf(node))) throw new Error(`${replace ? "filling" : "typing into"} ${label} is refused: ${TAINTED}`);
+    const off = await this.fieldOff(field);
+    const refused = (): Error => new Error(`${label} is ${off}, so it cannot be ${replace ? "filled" : "typed into"}`);
+    if (off === "disabled" || off === "read-only") throw refused();
     await this.sendVia(field.via, "DOM.focus", { backendNodeId: field.node }).catch(() => this.click(field, label));
     await this.call(field, replace ? inpage.selectAll : inpage.caretToEnd);
     if (text) await this.send("Input.insertText", { text }, INPUT_MS);
@@ -1827,13 +1833,32 @@ export class Page {
     if (!replace) return;
     const now = await this.call<string | null>(field, inpage.valueOf);
     if (now === null || now === text) return;
-    const off = checkedOff(await this.call<unknown>(field, inpage.fieldOff));
-    if (off) throw new Error(`${label} is ${off}, so it cannot be filled`);
+    if (off) throw refused();
     const set = await this.call<string>(field, inpage.setValue, [{ value: text }]).catch((err: unknown) => {
       throw new Error(`${label} would not take the text: ${err instanceof Error ? err.message : String(err)}`);
     });
     // Never what it holds: the text may be a password, and an error goes to the model and the transcript.
     if (set !== text) throw new Error(`${label} would not take the text as typed (it may format or limit what goes in); look to see what it holds now`);
+  }
+
+  /**
+   * Why a person could not type into a field, asked in KOS's own world of
+   * its frame. The tab's own document is tried first, which most fields are
+   * in and costs no reading of the page; a field of another frame says so
+   * there, or does not resolve, and its frame is found the long way (spotOf).
+   */
+  private async fieldOff(field: Spot): Promise<ControlOff | undefined> {
+    if (field.via === "" && this.mainFrame) {
+      const here = await this.callIn<unknown>(this.mainFrame, field.node, inpage.fieldOff).then(
+        (off) => ({ off }),
+        (err: unknown) => {
+          if (err instanceof Stopped) throw err;
+          return undefined;
+        },
+      );
+      if (here && here.off !== "elsewhere") return checkedOff(here.off);
+    }
+    return checkedOff(await this.callIn<unknown>((await this.spotOf(field)).frame, field.node, inpage.fieldOff));
   }
 
   private async choose(node: Spot, label: string, values: string[]): Promise<string[]> {
