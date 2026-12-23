@@ -1,12 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { echoPatterns } from "@kos/browser";
+import { echoPatterns, removeTree, stopChromeGroup } from "@kos/browser";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocketServer, type WebSocket } from "ws";
 
@@ -326,21 +326,14 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
 
   afterAll(async () => {
     devtools?.close();
-    if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
-      const exited = new Promise((r) => chrome.once("exit", r));
-      try {
-        process.kill(-chrome.pid!, "SIGKILL");
-      } catch {
-        /* gone */
-      }
-      await exited;
-    }
+    // Its whole group, helpers and all, and none left when this resolves: nothing is still writing the profile when it is deleted.
+    if (chrome) await stopChromeGroup(chrome);
     sockets?.close();
     for (const s of [site, kos, pay, cross]) {
       s?.closeAllConnections();
       s?.close();
     }
-    if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    if (profile) await removeTree(profile);
   });
 
   it("refuses another origin, another frame, a changed page and a field the secret may not go into", async () => {

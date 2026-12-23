@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { stopChrome } from "../chrometest.js";
 
 /**
  * The week's grid in a real Chrome with the dashboard's own stylesheets:
@@ -89,7 +91,7 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
     const base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-calendar-chrome-"));
     // Chrome picks a free port and writes it into the profile, so a test beside it never takes the same one.
-    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
     let port = 0;
     for (let i = 0; i < 300 && !port; i++) {
       port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
@@ -115,15 +117,9 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
 
   afterAll(async () => {
     ws?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
     host?.close();
-    if (profile) {
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        // The OS clears tmp.
-      }
-    }
+    // Its whole group gone first, then the profile: a helper writes it until it has gone.
+    await stopChrome(chrome, profile);
   });
 
   it("draws overlapping events side by side, none over another, inside their day", async () => {

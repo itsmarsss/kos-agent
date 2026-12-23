@@ -1,11 +1,11 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { ChromeHost, chromeArgs, findChrome } from "./chrome.js";
+import { ChromeHost, chromeArgs, findChrome, removeTree, stopChromeGroup } from "./chrome.js";
 
 /** Room for a process to start or go on a machine busy running the whole suite. */
 const WAIT = { timeout: 10_000 };
@@ -269,6 +269,45 @@ describe("stopping Chrome", () => {
       expect(readFileSync(heard, "utf8")).toBe("browser\n");
       await vi.waitFor(() => expect(running(helper)).toBe(false), WAIT);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("stops a detached Chrome's group and waits until no helper is left, so its profile can be deleted at once", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chrome-stop-"));
+    try {
+      const profile = join(dir, "profile");
+      mkdirSync(profile);
+      const helperPid = join(dir, "helper.pid");
+      // A helper that goes on writing the profile and hears no SIGTERM; a browser that goes as soon as it is asked.
+      const helperCode = `process.on("SIGTERM", () => {}); let n = 0; setInterval(() => require("fs").writeFileSync(${JSON.stringify(profile)} + "/late" + n++, ""), 2); require("fs").writeFileSync(${JSON.stringify(helperPid)}, String(process.pid));`;
+      const browser = `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(helperCode)}], { stdio: "ignore" }); setInterval(() => {}, 1000);`;
+      const child = nodeSpawn(process.execPath, ["-e", browser], { stdio: "ignore", detached: true });
+      await vi.waitFor(() => expect(readFileSync(helperPid, "utf8")).not.toBe(""), WAIT);
+      const helper = Number(readFileSync(helperPid, "utf8"));
+      await stopChromeGroup(child, 200);
+      // Not a moment later: by the time it resolves.
+      expect(running(helper)).toBe(false);
+      await removeTree(profile);
+      expect(existsSync(profile)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("removes a folder something is still writing as it is swept, where one sweep and a retried rmdir does not", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chrome-stop-"));
+    const profile = join(dir, "Default");
+    mkdirSync(profile);
+    for (let i = 0; i < 2000; i++) writeFileSync(join(profile, `f${i}`), "");
+    // Writes for a little while after the sweep has begun, then goes, as a helper on its way out does.
+    const writer = nodeSpawn(process.execPath, ["-e", `const end = Date.now() + 500; let n = 0; setInterval(() => { try { require("fs").writeFileSync(${JSON.stringify(profile)} + "/late" + n++, ""); } catch {} if (Date.now() > end) process.exit(0); }, 2);`], { stdio: "ignore" });
+    try {
+      await new Promise((r) => setTimeout(r, 150));
+      await removeTree(dir);
+      expect(existsSync(dir)).toBe(false);
+    } finally {
+      writer.kill("SIGKILL");
       rmSync(dir, { recursive: true, force: true });
     }
   });

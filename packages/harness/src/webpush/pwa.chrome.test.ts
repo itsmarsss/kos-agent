@@ -1,12 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { findChrome } from "@kos/browser";
+import { findChrome, removeTree, stopChromeGroup } from "@kos/browser";
 
 import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -66,8 +66,8 @@ describe.skipIf(!CHROME || !existsSync(join(DIST, "sw.js")))("the dashboard inst
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const port = 9960 + Math.floor(Math.random() * 30);
-    // The profile is the test's own, inside its folder, and goes with it.
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${join(root, "chrome")}`, "--window-size=500,900", "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore" });
+    // The profile is the test's own, inside its folder, and goes with it. Chrome leads a group of its own, so its helpers can be waited for.
+    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${join(root, "chrome")}`, "--window-size=500,900", "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore", detached: true });
     let version: { webSocketDebuggerUrl: string } | undefined;
     for (let i = 0; i < 300 && !version; i++) {
       version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
@@ -91,10 +91,11 @@ describe.skipIf(!CHROME || !existsSync(join(DIST, "sw.js")))("the dashboard inst
 
   afterAll(async () => {
     ws?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
+    // Every process Chrome started has gone before its profile is deleted: a helper (the worker's storage) writes it after the browser exits, which failed CI with ENOTEMPTY.
+    if (chrome) await stopChromeGroup(chrome);
     if (server?.listening) await new Promise((r) => server.close(r));
     kernel?.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    if (root) await removeTree(root);
   });
 
   it("is installable, its manifest read without a fault", async () => {

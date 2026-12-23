@@ -1,5 +1,5 @@
 export { CdpClient, type CdpEvent, type CdpListener, type CdpSocket } from "./cdp.js";
-export { BLACK_HOLE, ChromeHost, chromeArgs, findChrome, sealedArgs, type ChromeLaunch, type ChromeOptions, type ChromeState } from "./chrome.js";
+export { BLACK_HOLE, ChromeHost, chromeArgs, findChrome, removeTree, sealedArgs, stopChromeGroup, type ChromeLaunch, type ChromeOptions, type ChromeState } from "./chrome.js";
 export { KEEP_DAYS, keptSessionCookies, type CdpCookie } from "./cookies.js";
 export { downloadsFolder, safeName, settleDownload, uniquePath } from "./downloads.js";
 export { PICTURE, STEPS_MAX, VISIT_MAX, act, evaluate, fenced, fieldSpots, fillSecrets, grantStopped, leftSite, look, opensElsewhere, readAt, seeAfter, stepsOf, visit, whereOrNowhere, type ActOptions, type GrantHold, type OffLimits, type SecretFill, type SeeOptions, type Seen, type Tab, type Then } from "./hands.js";
