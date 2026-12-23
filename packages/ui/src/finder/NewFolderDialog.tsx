@@ -3,6 +3,7 @@ import { useState, type ReactElement } from "react";
 import { Field, SheetFoot } from "@kos/kit";
 
 import { Modal } from "../Modal.js";
+import { isCoarse } from "../touch.js";
 
 const FORM = "file-new-folder-form";
 
@@ -53,7 +54,7 @@ export function NewFolderDialog({ suggested, onMake, onClose }: { suggested: str
           <input
             className="kos-input"
             value={name}
-            autoFocus
+            autoFocus={!isCoarse()}
             enterKeyHint="done"
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setName(e.target.value)}

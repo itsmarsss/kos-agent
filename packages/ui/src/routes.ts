@@ -46,7 +46,8 @@ export type Route =
  * and one project's page and another's are both "project", so keyed on the
  * name alone those swapped with no motion while every other change of page
  * faded. A chat opened inside a page keeps the page's key: the page stays,
- * its thread changes.
+ * its thread changes; so do a page's sub-pages (Runs' History, Schedules
+ * and Builds), whose tabs would otherwise rise with the page under the finger.
  */
 export function pageKeyOf(route: Route): string {
   switch (route.name) {
@@ -56,6 +57,11 @@ export function pageKeyOf(route: Route): string {
       return `project:${route.slug}`;
     case "artifacts":
       return route.id ? `artifacts:${route.id}` : route.trash ? "artifacts:trash" : "artifacts";
+    // Runs' three sub-pages are one page: its bar and its tabs stay still as the tab changes.
+    case "history":
+    case "crons":
+    case "builds":
+      return "runs";
     default:
       return route.name;
   }

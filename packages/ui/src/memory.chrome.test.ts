@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { stopChrome } from "./chrometest.js";
 
 /**
  * The Memory page on the kit's list, in a real Chrome with the dashboard's
@@ -120,7 +122,7 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-memory-chrome-"));
-    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
     let port = 0;
     for (let i = 0; i < 300 && !port; i++) {
       port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
@@ -143,15 +145,9 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
 
   afterAll(async () => {
     ws?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
     host?.close();
-    if (profile) {
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        // The OS clears tmp.
-      }
-    }
+    // Its whole group gone first, then the profile: a helper writes it until it has gone.
+    await stopChrome(chrome, profile);
   });
 
   const rowOf = (words: string): string => `[...document.querySelectorAll(".list-row")].find((r) => r.textContent.includes(${JSON.stringify(words)}))`;
@@ -267,10 +263,24 @@ describe.skipIf(!CHROME)("the Memory page, in a real Chrome", () => {
     expect(butter.meta.endsWith("bakery.suppliers.dairy")).toBe(true);
     expect(butter.acts).toBe("none");
     expect(butter.time).toBeGreaterThan(0);
-    const bar = await rect(".list-filter-bar");
-    expect(Math.round(bar!.height)).toBeLessThanOrEqual(110);
+    // Three lines, each one control high: the tabs, the chips (one line that scrolls, not wrapped), the subject; nothing more.
+    const lines = await value<{ control: number; gap: number; bar: number; parts: { top: number; bottom: number }[] }>(`(() => {
+      const bar = document.querySelector(".list-filter-bar");
+      const probe = document.createElement("div");
+      probe.style.height = "var(--control-h-sm, 30px)";
+      bar.append(probe);
+      const control = probe.getBoundingClientRect().height;
+      probe.remove();
+      const box = (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+      return { control, gap: parseFloat(getComputedStyle(bar).rowGap), bar: bar.getBoundingClientRect().height, parts: [".list-pages", ".chips", ".mem-subject"].map((s) => box(bar.querySelector(s))) };
+    })()`);
+    lines.parts.forEach((p, i) => {
+      expect(p.bottom - p.top).toBeLessThanOrEqual(lines.control + 1);
+      if (i > 0) expect(p.top).toBeGreaterThanOrEqual(lines.parts[i - 1]!.bottom);
+    });
+    expect(lines.bar).toBeLessThanOrEqual(3 * lines.control + 2 * lines.gap + 1);
     await value(`${rowOf("Butter and milk")}.querySelector("[data-row-main]").click()`);
-    await until(`!!document.querySelector(".list-pane--page")`, "the page");
+    await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the page");
     expect(await value<string>(`document.querySelector(".list-pane--page .mem-whole")?.textContent ?? ""`)).toBe("Butter and milk come from Valley Dairy; order by Thursday noon.");
     const bottom = await rect(".list-pane-bottom");
     expect(Math.round(bottom!.bottom)).toBe(await value<number>("innerHeight"));

@@ -62,6 +62,13 @@ export interface Conversation {
    * words themselves, which is the only time KOS may name it.
    */
   titledBy: TitledBy | null;
+  /**
+   * How many times what the owner sets about this chat has been written:
+   * its title, brief and tool scope here, its mode and its model through
+   * `bumpSettings`. A change made over an older count is refused as stale,
+   * so a sheet left open never writes over what another surface set since.
+   */
+  settingsVersion: number;
 }
 
 export type TitledBy = "owner" | "kos";
@@ -103,6 +110,7 @@ interface Row {
   role?: string | null;
   read_at?: number | null;
   titled_by?: string | null;
+  settings_version?: number | null;
 }
 
 function toConversation(row: Row): Conversation {
@@ -120,6 +128,7 @@ function toConversation(row: Row): Conversation {
     role: row.role ?? null,
     readAt: row.read_at ?? null,
     titledBy: row.titled_by === "owner" || row.titled_by === "kos" ? row.titled_by : null,
+    settingsVersion: row.settings_version ?? 0,
   };
 }
 
@@ -283,14 +292,30 @@ export class ConversationStore {
     this.renamedListeners.push(listener);
   }
 
+  /** Inside `atomically`: what to tell once its writes are kept, so nothing hears of a rename that is then rolled back. */
+  private afterCommit: (() => void)[] | null = null;
+
   private renamed(id: string, was: string | undefined, now: string | undefined): void {
     if (now === undefined || was === now) return;
-    for (const listener of this.renamedListeners) listener(id, now);
+    // The title is kept by now: a listener that throws is said, and neither undoes the rename nor fails whoever made it.
+    const tell = (): void => {
+      for (const listener of this.renamedListeners) {
+        try {
+          listener(id, now);
+        } catch (err) {
+          this.report(`chat ${id}: a listener was not told of its new title: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    };
+    if (this.afterCommit) this.afterCommit.push(tell);
+    else tell();
   }
 
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
+    /** Told what went wrong where a kept write goes on regardless. */
+    private readonly report: (message: string) => void = (message) => console.error(`[chats] ${message}`),
   ) {
     this.db.exec(SCHEMA);
     // Workspaces created before agent briefs existed get the columns added in
@@ -314,6 +339,28 @@ export class ConversationStore {
     }
     if (!has("role")) this.db.exec(`ALTER TABLE conversations ADD COLUMN role TEXT`);
     if (!has("titled_by")) this.db.exec(`ALTER TABLE conversations ADD COLUMN titled_by TEXT`);
+    // Every chat starts at 0: nothing was written over a count before there was one.
+    if (!has("settings_version")) this.db.exec(`ALTER TABLE conversations ADD COLUMN settings_version INTEGER NOT NULL DEFAULT 0`);
+  }
+
+  /** A setting of the chat kept outside its row (its mode, its model) was written: the count moves as for one kept here. */
+  bumpSettings(id: string): void {
+    this.db.prepare(`UPDATE conversations SET settings_version = settings_version + 1 WHERE id = ?`).run(id);
+  }
+
+  /** Several writes as one: all of them, or on a throw none. */
+  atomically<T>(writes: () => T): T {
+    const outer = this.afterCommit;
+    const told: (() => void)[] = [];
+    this.afterCommit = told;
+    let done: T;
+    try {
+      done = this.db.transaction(writes)();
+    } finally {
+      this.afterCommit = outer;
+    }
+    for (const tell of told) tell();
+    return done;
   }
 
   /** Ids are readable and sortable; uniqueness is enforced by the primary key. */
@@ -342,8 +389,9 @@ export class ConversationStore {
       role: input.role ?? null,
       readAt: null,
       titledBy: null,
+      settingsVersion: 0,
     };
-    const { readAt: _unread, titledBy: _untitled, ...columns } = row;
+    const { readAt: _unread, titledBy: _untitled, settingsVersion: _unwritten, ...columns } = row;
     const inserted = this.db
       .prepare(
         `INSERT INTO conversations (id, user_id, title, channel, created_at, updated_at, archived, brief, tool_allow, project_slug, role)
@@ -379,7 +427,7 @@ export class ConversationStore {
 
   /** Give a conversation (or replace) its standing brief. */
   setBrief(id: string, brief: string): Conversation | undefined {
-    this.db.prepare(`UPDATE conversations SET brief = ?, updated_at = ? WHERE id = ?`).run(brief.trim() || null, this.now(), id);
+    this.db.prepare(`UPDATE conversations SET brief = ?, updated_at = ?, settings_version = settings_version + 1 WHERE id = ?`).run(brief.trim() || null, this.now(), id);
     return this.get(id);
   }
 
@@ -389,7 +437,7 @@ export class ConversationStore {
     if (clean === "") return this.get(id);
     const was = this.get(id)?.title;
     this.db
-      .prepare(`UPDATE conversations SET title = ?, titled_by = ?, updated_at = ? WHERE id = ?`)
+      .prepare(`UPDATE conversations SET title = ?, titled_by = ?, updated_at = ?, settings_version = settings_version + 1 WHERE id = ?`)
       .run(clean, by, this.now(), id);
     const now = this.get(id);
     this.renamed(id, was, now?.title);
@@ -409,9 +457,10 @@ export class ConversationStore {
       current.title === "New conversation" && firstText
         ? titleFromText(firstText)
         : current.title;
+    // A title adopted from the first message is a write to it, as a rename is.
     this.db
-      .prepare(`UPDATE conversations SET updated_at = ?, title = ? WHERE id = ?`)
-      .run(this.now(), title, id);
+      .prepare(`UPDATE conversations SET updated_at = ?, title = ?, settings_version = settings_version + ? WHERE id = ?`)
+      .run(this.now(), title, title === current.title ? 0 : 1, id);
     this.renamed(id, current.title, title);
   }
 
@@ -429,7 +478,7 @@ export class ConversationStore {
       config.toolAllow === undefined ? current.toolAllow : config.toolAllow;
     this.db
       .prepare(
-        `UPDATE conversations SET brief = ?, tool_allow = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE conversations SET brief = ?, tool_allow = ?, updated_at = ?, settings_version = settings_version + 1 WHERE id = ?`,
       )
       .run(brief, allow === null ? null : JSON.stringify(allow), this.now(), id);
     return this.get(id);

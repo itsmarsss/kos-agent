@@ -7,6 +7,7 @@ import { AgentTerminal } from "./AgentTerminal.js";
 import { Drawer } from "./Drawer.js";
 import { RunsTabs } from "./RunsTabs.js";
 import { api, type BuildRecord } from "./api.js";
+import { isCoarse } from "./touch.js";
 
 /**
  * What is running inside the workspace.
@@ -280,7 +281,7 @@ export function BuildsPage({
                 the paths in this workspace even look like. */}
             <input
               className="kos-input"
-              autoFocus
+              autoFocus={!isCoarse()}
               list="agent-folders"
               placeholder="sites/expenses"
               value={draft.dir}

@@ -5,6 +5,7 @@ import { formatDuration, STATE_WORDS, type State } from "@kos/shared";
 
 import { ChevronDown, CloseIcon, QuoteIcon } from "./icons.js";
 import { hover, inPlace, listItem, spring } from "./motion.js";
+import { markChanged } from "./sheetDrag.js";
 import { Tooltip } from "./Tooltip.js";
 
 /**
@@ -145,7 +146,10 @@ export function Skeleton({ width, height, radius, className }: { width?: number 
 /** On or off, said by its label and drawn as a knob that slides. */
 export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }): ReactElement {
   return (
-    <button type="button" className="switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
+    <button type="button" className="switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={(e) => {
+          onChange(!on);
+          markChanged(e.currentTarget);
+        }}>
       <m.span layout transition={hover} />
     </button>
   );
@@ -181,7 +185,10 @@ export function Chips<V extends string | number>({
   return (
     <div className={`chips${small ? " chips--sm" : ""}${scroll ? " chips--scroll" : ""}${round ? " chips--round" : ""}`} role={label ? "group" : undefined} aria-label={label}>
       {options.map(([value, text, title]) => (
-        <button key={String(value)} type="button" aria-pressed={value === selected} title={title} onClick={() => onChoose(value)}>
+        <button key={String(value)} type="button" aria-pressed={value === selected} title={title} onClick={(e) => {
+          onChoose(value);
+          markChanged(e.currentTarget);
+        }}>
           {text}
         </button>
       ))}

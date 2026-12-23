@@ -133,7 +133,8 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
     items.push({ label: "History", act: props.onHistory });
   } else {
     if (steering) items.push({ label: "Notes", act: () => props.onDeck("notes"), narrow: true, checked: deck.notes }, { label: "All slides", act: () => props.onDeck("grid"), narrow: true, checked: deck.grid });
-    if (props.onPresent && canEdit) items.push({ label: "Present", act: props.onPresent, narrow: true });
+    // In the row while it has the room (an action, or the primary of a page that cannot be edited); in the menu on a phone, where it took the title's.
+    if (props.onPresent) items.push({ label: "Present", act: props.onPresent, narrow: true });
     if (props.onPresentNotes && atDesk) items.push({ label: "Present with notes", act: props.onPresentNotes });
     if (!trashed) items.push({ label: "History", act: props.onHistory, narrow: true });
     if (props.onNotes) items.push({ label: props.noteCount ? `Comments on it (${props.noteCount})` : "Comments on it", act: props.onNotes, narrow: true, checked: props.notes });
@@ -257,7 +258,7 @@ export function ArtifactHead(props: ArtifactHeadProps): ReactElement {
             Edit
           </button>
         ) : props.onPresent ? (
-          <button type="button" className="btn btn--primary btn--sm" title="Present full screen (P)" onClick={props.onPresent}>
+          <button type="button" className="btn btn--primary btn--sm page-bar-wide" title="Present full screen (P)" onClick={props.onPresent}>
             Present
           </button>
         ) : undefined

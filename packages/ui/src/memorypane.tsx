@@ -38,6 +38,8 @@ interface ClaimPaneProps {
   busy: boolean;
   draft: PaneDraft | null;
   onDraft: (draft: PaneDraft | null) => void;
+  /** Leave the form: its back, Escape, Cancel and the phone's Back alike; it asks first when something was typed. */
+  onLeaveEdit: () => void;
   onSave: (draft: PaneDraft) => void;
   onClose: () => void;
   onPin: () => void;
@@ -45,15 +47,27 @@ interface ClaimPaneProps {
   onTag: (tag: string) => void;
 }
 
+/** The form as a claim fills it before anything is typed. */
+export function draftOf(f: FactRow): PaneDraft {
+  return { key: f.key, value: f.value, kind: f.kind === "preference" ? "preference" : "fact", tags: (f.tags ?? []).join(", ") };
+}
+
+/** Whether what is typed differs from the claim: what leaving the form would throw away. */
+export function draftChanged(d: PaneDraft, f: FactRow): boolean {
+  const was = draftOf(f);
+  const tags = (t: string): string => t.split(",").map((w) => w.trim()).filter(Boolean).join(",");
+  return d.key.trim() !== was.key || d.value.trim() !== was.value.trim() || d.kind !== was.kind || tags(d.tags) !== tags(was.tags);
+}
+
 /** A pane title holds two lines of the claim; the rest is the section under it. */
 const TITLE_MOST = 140;
 
 /** What a row opens: the claim whole, its facts, where it came from, what it said before; Edit, Pin, Forget. */
-export function ClaimPane({ fact: f, names, titles, whole, busy, draft, onDraft, onSave, onClose, onPin, onForget, onTag }: ClaimPaneProps): ReactElement {
+export function ClaimPane({ fact: f, names, titles, whole, busy, draft, onDraft, onLeaveEdit, onSave, onClose, onPin, onForget, onTag }: ClaimPaneProps): ReactElement {
   const lead = leadOf(f);
   const trust = trustOf(f.trust);
   const subject = subjectOf(f, names);
-  const edit = (): void => onDraft({ key: f.key, value: f.value, kind: f.kind === "preference" ? "preference" : "fact", tags: (f.tags ?? []).join(", ") });
+  const edit = (): void => onDraft(draftOf(f));
   const used = usedWords(f.useCount);
   const facts = [
     { label: "Key", value: <code className="mem-key">{f.key}</code> },
@@ -97,11 +111,11 @@ export function ClaimPane({ fact: f, names, titles, whole, busy, draft, onDraft,
         title="Edit the claim"
         mark={lead.icon}
         sub={sub}
-        backLabel="Memory"
-        onClose={() => onDraft(null)}
+        backLabel="the claim"
+        onClose={onLeaveEdit}
         primary={
           <>
-            <button type="button" className="btn" onClick={() => onDraft(null)}>
+            <button type="button" className="btn" onClick={onLeaveEdit}>
               Cancel
             </button>
             <button type="button" className="btn btn--primary" disabled={busy || !draft.key.trim() || !draft.value.trim()} onClick={() => onSave(draft)}>

@@ -7,6 +7,7 @@ import { chatIdOf, KIND_WORD, type ArtifactOwner } from "./artifactowner.js";
 import { Modal } from "./Modal.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { Select, type SelectOption } from "./Select.js";
+import { isCoarse } from "./touch.js";
 
 const FORM = "new-artifact-form";
 
@@ -214,7 +215,7 @@ export function NewArtifactDialog({ open, projects, onClose, onAsked, onAskFaile
           <textarea
             className="kos-input"
             rows={3}
-            autoFocus
+            autoFocus={!isCoarse()}
             value={words}
             placeholder={chosen.example}
             onChange={(e) => setWords(e.target.value)}

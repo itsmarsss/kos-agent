@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { stopChrome } from "./chrometest.js";
 
 /**
  * The page bar on a phone, in a real Chrome at 390 wide: one bar, not the
@@ -95,7 +97,7 @@ describe.skipIf(!CHROME)("the page bar on a phone, in a real Chrome", () => {
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-pagebar-chrome-"));
     const port = 9800 + Math.floor(Math.random() * 150);
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=500,900", "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore" });
+    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--window-size=500,900", "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore", detached: true });
     let version: { webSocketDebuggerUrl: string } | undefined;
     for (let i = 0; i < 300 && !version; i++) {
       version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
@@ -120,15 +122,9 @@ describe.skipIf(!CHROME)("the page bar on a phone, in a real Chrome", () => {
 
   afterAll(async () => {
     ws?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
     host?.close();
-    if (profile) {
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        // The OS clears tmp.
-      }
-    }
+    // Its whole group gone first, then the profile: a helper writes it until it has gone.
+    await stopChrome(chrome, profile);
   });
 
   it("is the one bar at the top, 48 high (a finger's 44 and a little), the phone bar gone", async () => {

@@ -361,6 +361,13 @@ describe("the Secrets page", () => {
     expect(within(pane).queryByText(/It failed again/)).toBeNull();
     expect(await within(pane).findByText("Changed elsewhere: its label, values or remembered sites. Your changes are kept.")).toBeTruthy();
     expect((within(saveRow(pane)).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(false);
+    // Saved again, it is over the version read again, never the one the refusal was for.
+    expect(patched()).toHaveLength(1);
+    expect(patched()[0]!.body).toMatchObject({ expected: 3 });
+    routes["PATCH /api/secrets/rogers-mill-9xq1"] = (_m, body) => ({ ...login, version: 5, policy: { ...login.policy, ...(body as { policy: object }).policy } });
+    fireEvent.click(within(saveRow(pane)).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(patched()).toHaveLength(2));
+    expect(patched()[1]!.body).toMatchObject({ expected: 4, policy: { ask: "always" } });
   });
 
   it("takes a site revoked in the same pane into the form, with no word of a change elsewhere", async () => {

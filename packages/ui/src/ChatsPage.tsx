@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,11 +10,12 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 
-import { AnimatePresence, m } from "motion/react";
+import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
 import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NotFound, PageBar, rise, toast, useAutoGrow } from "@kos/kit";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useDismiss, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
@@ -74,6 +76,7 @@ import { UnsentNote } from "./UnsentNote.js";
 import { EarlierButton, JumpToLatest, useAwayFromLatest } from "./ThreadEnds.js";
 import { useBackCloses } from "./backcloses.js";
 import { useKeptScroll } from "./scrollmemory.js";
+import { usePhoneStack } from "./phonestack.js";
 import { useReach } from "./reach.js";
 import { useStable } from "./stable.js";
 
@@ -94,7 +97,7 @@ import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
 import { useFound } from "./found.js";
-import { hrefFor } from "./routes.js";
+import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
 import { backInComposer, composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
 import { scheduleWords } from "./schedule.js";
@@ -316,7 +319,8 @@ export function ChatsPage({
   /** A row's link: a project's thread links into the project, the rest into Chats. */
   const hrefOf = (c: Conversation): string => hrefFor(placeOf(c.id, c));
   const [events, setEvents] = useState<ChatEvent[]>([]);
-  const [editing, setEditing] = useState(false);
+  /** The chat whose Configure sheet is up, and whether it is: kept by id, so another chat opened under a changed draft does not take the draft with it. */
+  const [editing, setEditing] = useState<{ id: string; open: boolean } | null>(null);
   const [draft, setDraft] = useState("");
   // KOS not answering this tab: sending waits, and says so, until it is back.
   const reach = useReach();
@@ -410,14 +414,15 @@ export function ChatsPage({
   const [creating, setCreating] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   /*
-   * On a phone there is no room for two panes. The list is the page until a
-   * chat is open; then the chat is, and the list slides over it from the
-   * toggle, closing again when a chat is picked.
+   * On a phone there is no room for two panes. The list is the page, and an
+   * open chat a layer pushed over it (phonestack.ts); over the chat the list
+   * is a drawer from the toggle, shut again when a chat is picked.
    */
   const narrow = useNarrow();
+  /** A chat, or the landing, is open: on a phone, the layer over the list. */
+  const hasView = Boolean(activeId) || composing;
   const [listOpen, setListOpen] = useState(false);
   useEffect(() => setListOpen(false), [activeId]);
-  useDismiss(listOpen, () => setListOpen(false), { away: false, scroll: false, resize: false, escape: "dialog" });
   const [showArchived, setShowArchived] = useState(false);
   /** A chat just archived, said with Undo; `reopen` when it was open, so Undo brings the owner back to it. */
   const sayArchived = (was: { id: string; title: string; reopen?: boolean }): void =>
@@ -482,6 +487,10 @@ export function ChatsPage({
   /** The ⋯ that opened the row's menu: the one menu hangs from it and gives the focus back to it. */
   const menuAnchor = useRef<HTMLElement | null>(null);
   const closeMenu = useCallback(() => setMenuFor(null), []);
+  // A row's menu is the copy's it opened in: the drawer shut, it goes with it, not over to the list under the chat.
+  useEffect(() => {
+    if (!listOpen) setMenuFor(null);
+  }, [listOpen]);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [rewinding, setRewinding] = useState(false);
   /** The open chat's turns with something to undo, and the one whose sheet is open. */
@@ -597,11 +606,25 @@ export function ChatsPage({
   const threadScroll = useOverlayScroll(boxRef);
   const railRef = useRef<HTMLDivElement>(null);
   const railScroll = useOverlayScroll(railRef);
+  /** The same rail in the drawer over an open chat on a phone. */
+  const drawerScroll = useOverlayScroll<HTMLDivElement>();
+  /** The keys go in with the drawer, onto the drawer itself: not its search, which would raise the keyboard over it. Stable, so a render does not take them back. */
+  const drawerBox = useRef<HTMLDivElement | null>(null);
+  // Open, the drawer holds the keys as a sheet does and gives them back as it shuts; Back shuts it rather than leaving the chat.
+  const drawerOpen = narrow && hasView && listOpen && !agent;
+  useFocusTrap(drawerBox, drawerOpen, { onEscape: () => setListOpen(false), fieldsWait: true });
+  useBackCloses(drawerOpen, () => setListOpen(false));
+  const viewRef = useRef<HTMLElement>(null);
+  usePhoneStack(viewRef, narrow, hasView, (hash) => {
+    const next = parseRoute(hash);
+    return next.name === "chats" && !next.id && !next.compose;
+  });
   // Back to the chats lands the list where it was, as it does the thread.
   useKeptScroll(railRef, "chats-rail");
   const inlineScroll = useOverlayScroll<HTMLDivElement>();
 
   const active = conversations.find((c) => c.id === activeId);
+  const configuring = editing ? conversations.find((c) => c.id === editing.id) : undefined;
   useAutoGrow(inputRef, draft, COMPOSER_ROWS, active?.id);
   // A chat the address names that is in no list, archived included: said so, not the landing in its place.
   const strayKey = activeId && !active && !loading && !project && !agent ? `chat:${activeId}` : null;
@@ -740,6 +763,15 @@ export function ChatsPage({
     [activeId],
   );
 
+  // Nothing from the previous conversation stays visible while this one
+  // loads, not for a frame: cleared before the new one is painted.
+  useLayoutEffect(() => {
+    if (!activeId || loadedFor?.id === activeId) return;
+    shownRef.current = CHAT_WINDOW;
+    setCut({ earlier: 0, ownerAbove: 0 });
+    setEvents([]);
+    setEditingIndex(null);
+  }, [activeId]);
   useEffect(() => {
     if (!activeId) return;
     const mine = loadedFor?.id === activeId;
@@ -748,15 +780,6 @@ export function ChatsPage({
     const holdTranscript = Boolean(mine) && turnRunningHere && !justEnded;
     if (mine && !holdTranscript && loadedFor.stamp === stamp && !justEnded) {
       return;
-    }
-    if (!mine) {
-      // Nothing from the previous conversation stays visible while this one
-      // loads.
-      shownRef.current = CHAT_WINDOW;
-      setCut({ earlier: 0, ownerAbove: 0 });
-      setEvents([]);
-      setEditing(false);
-      setEditingIndex(null);
     }
     let cancelled = false;
     const id = activeId;
@@ -1209,7 +1232,7 @@ export function ChatsPage({
         }
         // A command may ask the surface to open something. The kernel has no
         // UI, so it names the panel and the surface obliges.
-        if (res.opens === "tools") setEditing(true);
+        if (res.opens === "tools" && activeId) setEditing({ id: activeId, open: true });
         // A command that moved this surface (/new, /fork, /agent, /switch)
         // moves the page with it; the reply went unheeded before.
         if (res.switchedTo) {
@@ -1557,7 +1580,7 @@ export function ChatsPage({
 
   /** One chat in the list, at the root or under its project. */
   /** A row for a chat; `label` says what to call it where its own title would not tell rows apart. */
-  const renderChat = (c: Conversation, label?: string): ReactElement => (
+  const renderChat = (c: Conversation, label?: string, live = true): ReactElement => (
       <li key={c.id}>
         {/* Hover reveals what can be done with a chat, so the list is
             a list until you need it to be more. */}
@@ -1566,7 +1589,7 @@ export function ChatsPage({
             className="chats-more"
             label={`Actions for ${c.title}`}
             aria-haspopup="menu"
-            aria-expanded={menuFor === c.id}
+            aria-expanded={live && menuFor === c.id}
             onClick={(e) => {
               e.stopPropagation();
               menuAnchor.current = e.currentTarget;
@@ -1576,7 +1599,7 @@ export function ChatsPage({
             <MoreIcon />
           </IconButton>
           <Menu
-            open={menuFor === c.id}
+            open={live && menuFor === c.id}
             onClose={closeMenu}
             anchor={menuAnchor}
             label={`Actions for ${c.title}`}
@@ -1652,6 +1675,445 @@ export function ChatsPage({
       </li>
   );
 
+  /**
+   * The rail: a project's (its orchestrator, agents and schedule) or the root's. Drawn in its column, and on a
+   * phone once more in the drawer over an open chat, so the list under the chat never moves.
+   */
+  const rail = (scroll: (el: HTMLDivElement | null) => (() => void) | undefined, inDrawer: boolean): ReactElement => {
+    /** The copy the owner is using: the drawer's while it is open over a chat, else the column's. Its menus open in that one only. */
+    const live = inDrawer === drawerOpen;
+    return project ? (
+      /* The project's own rail: its orchestrator above, its agents below,
+         and nothing from outside it. Back is the way out. */
+      <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys}>
+        <div className="chats-list-head">
+          <button type="button" className="chats-back" onClick={project.onBack}>
+            <ChevronLeft size={14} />
+            All chats
+          </button>
+          <div className="chats-project-head">
+            <span className="chats-project-name">{projectRecord?.name ?? project.slug}</span>
+            <span className="chats-project-sub">
+              {projectRecord
+                ? projectRecord.description
+                  ? `${kindWord(projectRecord.type)} · ${projectRecord.description}`
+                  : kindWord(projectRecord.type)
+                : "Not in the project list"}
+            </span>
+          </div>
+          <SearchField className="chats-find" noun="chats" value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
+        </div>
+        <div className="chats-pinned">
+          {projectOrchestrator ? (
+            <a
+              className={`chats-root ${projectOrchestrator.id === activeId ? "is-active" : ""}`}
+              href={hrefOf(projectOrchestrator)}
+              onClick={(e) => {
+                e.preventDefault();
+                onOpen(projectOrchestrator.id);
+              }}
+            >
+              <span className="chats-root-text">
+                <span className="chats-root-title">
+                  Orchestrator
+                  <ThreadDot live={progress[projectOrchestrator.id]} chat={projectOrchestrator} waiting={waitingOn.has(projectOrchestrator.id)} />
+                  <QueuedMark n={projectOrchestrator.queued} />
+                </span>
+                <span className="chats-root-sub">Plans the project's work and hands it to its agents</span>
+              </span>
+            </a>
+          ) : (
+            <div className="chats-root is-pending" aria-busy="true">
+              <span className="chats-root-text">
+                <span className="chats-root-title">Orchestrator</span>
+                <span className="chats-root-sub">
+                  {projectRecord ? "Starting…" : "No such project"}
+                </span>
+              </span>
+            </div>
+          )}
+        </div>
+        <div className="label chats-group-head">
+          <span>Agents</span>
+          {/* Like New chat: the thread opens empty and the first message
+              names it. A form asking for a name, a brief and a task first
+              was three fields in the way of saying what you wanted. */}
+          <button
+            type="button"
+            className="chats-group-add"
+            aria-label="New agent"
+            title="Start an agent: a chat for one piece of this project's work, named by its first message"
+            disabled={creating}
+            onClick={() => void startAgent()}
+          >
+            +
+          </button>
+        </div>
+        <ul className="chats-flat">
+          {shownAgents.map((c) => renderChat(c, undefined, live))}
+          {shownAgents.length === 0 && (
+            <li>
+              {q ? (
+                <EmptyState variant="inline" className="chats-empty" query={{ noun: "agents", onClear: () => setQuery("") }} />
+              ) : (
+                <EmptyState variant="inline" loading={loading} className="chats-empty">No agents yet. The orchestrator starts them as work comes up, or start one with +.</EmptyState>
+              )}
+            </li>
+          )}
+        </ul>
+        {/* The project's schedule, under its agents: a job that works this
+            project belongs with it, as its agents do, rather than in one
+            list of everything KOS runs. The line between is the owner's
+            to drag: the two lists used to split the rail in half whatever
+            was in them, so a project with one job gave it half the column. */}
+        {!narrow && (
+          <Gutter
+            className="chats-gutter--sched"
+            label="the schedule"
+            value={schedH}
+            min={SCHED_H.min}
+            max={SCHED_H.max}
+            fallback={SCHED_H.fallback}
+            grows="up"
+            onChange={setSchedH}
+            onDone={(h) => saveWidth(SCHED_H, h)}
+            collapsed={schedShut}
+            onCollapse={() => setSchedShut(true)}
+            onExpand={() => setSchedShut(false)}
+          />
+        )}
+        <div className={`chats-sched ${schedShut ? "is-shut" : ""}`} style={!narrow && !schedShut ? { height: schedH } : undefined}>
+          <div className="label chats-group-head">
+            <button
+              type="button"
+              className="chats-group-fold"
+              aria-expanded={!schedShut}
+              title={schedShut ? "Show the schedule" : "Fold the schedule away"}
+              onClick={() => setSchedShut((v) => !v)}
+            >
+              Schedule
+            </button>
+            <button
+              type="button"
+              className="chats-group-add"
+              aria-label="New schedule"
+              title="A new schedule for this project"
+              onClick={() => onEditCron(undefined, project.slug)}
+            >
+              +
+            </button>
+          </div>
+          <ul className="chats-flat">
+            {crons
+              .filter((c) => c.projectSlug === project.slug)
+              .map((c) => (
+                <li key={c.id}>
+                  <button type="button" className="chats-item chats-job" onClick={() => onEditCron(c)} title="Edit this schedule">
+                    <span className="chats-item-top">
+                      <StatusDot state={c.running ? "working" : c.enabled ? "on" : "off"} label={STATE_WORDS[c.running ? "running" : c.enabled ? "on" : "off"].word} />
+                      <span className="chats-item-title">{jobTitle(c.name)}</span>
+                      <span className="chats-item-when" title={c.schedule}>{scheduleWords(c.schedule)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            {crons.every((c) => c.projectSlug !== project.slug) && (
+              <li><EmptyState variant="inline" loading={loading} className="chats-empty">Nothing scheduled for this project. Add one with +, or ask the orchestrator.</EmptyState></li>
+            )}
+          </ul>
+        </div>
+      </aside>
+    ) : (
+      <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys}>
+        {/* On a phone the list is the page, under any chat opened over it: it has the page's bar, and the menu in it; the drawer's copy has neither. */}
+        {narrow && !inDrawer && <PageBar className="chats-rail-bar" title="Chats" />}
+        <div className="chats-list-head chats-list-head--root">
+          <SearchField className="chats-find" noun={showArchived ? "archived chats" : "chats"} value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
+          {/* New chat opens the landing, where you choose a chat, a project,
+              or hand it to KOS, rather than dropping into an empty thread.
+              A square beside the search rather than a bar of its own: it
+              took the rail's whole first row to say two words. */}
+          <IconButton
+            className="chats-compose"
+            label="New chat"
+            title="New chat"
+            onClick={() => {
+              if (narrow) setListOpen(false);
+              window.location.hash = hrefFor({ name: "chats", compose: true });
+            }}
+          >
+            <ComposeIcon />
+          </IconButton>
+        </div>
+
+        {/* One scroll for the whole rail. The projects used to stand still
+            while only the chats under them scrolled, so with ten projects
+            the chats had a strip at the bottom of the screen. */}
+        <div className="chats-scroll" ref={scroll}>
+          {showArchived ? (
+            <section className="rail-group is-open">
+              <div className="rail-group-head">
+                <span className="rail-group-fold">
+                  <span className="rail-group-title">Archived</span>
+                  {shownArchived.length > 0 && <Count n={shownArchived.length} />}
+                </span>
+              </div>
+              <ul className="chats-flat">
+                {shownArchived.map((c) => renderChat(c, undefined, live))}
+                {shownArchived.length === 0 && <li>{q ? <EmptyState variant="inline" className="chats-empty" query={{ noun: "chats", onClear: () => setQuery("") }} /> : <EmptyState variant="inline" className="chats-empty">Nothing archived.</EmptyState>}</li>}
+              </ul>
+            </section>
+          ) : loading ? (
+            /* The rail's rows' places until its chats and projects are both read: drawn group by group as each
+               arrived, the Projects group grew under the pointer and pushed Chats down a hundred pixels. */
+            <EmptyState loading itemHeight={34} className="chats-rail-loading" />
+          ) : (
+            <>
+              {/* The streams: KOS, which routes the work, and each surface's
+                  one continuous thread. Ways in rather than threads being
+                  worked in, so they lead and do not fold. */}
+              {(shownKos || shownSurfaces.length > 0) && (
+                <ul className="chats-streams">
+                  {orchestrator && shownKos && (
+                    <li>
+                      <a
+                        className={`chats-item ${orchestrator.id === activeId ? "is-active" : ""}`}
+                        href={hrefFor({ name: "chats", id: orchestrator.id })}
+                        title="Routes your work to projects and blobs"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpen(orchestrator.id);
+                        }}
+                      >
+                        {orchestrator.id === activeId && (
+                          <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />
+                        )}
+                        <span className="chats-item-top">
+                          <span className="chats-lead">
+                            <Face seed={KOS_SEED} look={faceLookOf(kos)} size={18} mood={moodOf(orchestrator.activity)} label="KOS" />
+                          </span>
+                          <span className="chats-item-title chats-item-title--strong">{orchestrator.title}</span>
+                          {stirring(orchestrator) && <ThreadDot live={progress[orchestrator.id]} chat={orchestrator} waiting={waitingOn.has(orchestrator.id)} />}
+                        </span>
+                      </a>
+                    </li>
+                  )}
+                  {shownSurfaces.map((c) => (
+                    <li key={c.id}>
+                      <a
+                        className={`chats-item ${c.id === activeId ? "is-active" : ""}`}
+                        href={hrefFor({ name: "chats", id: c.id })}
+                        title={`Everything said on ${surfaceName(c.channel ?? c.title)} arrives here`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpen(c.id);
+                        }}
+                      >
+                        {c.id === activeId && <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />}
+                        <span className="chats-item-top">
+                          <span className="chats-lead chats-lead--glyph">
+                            <HashIcon />
+                          </span>
+                          <span className="chats-item-title">{surfaceName(c.channel ?? c.title)}</span>
+                          {stirring(c) && <ThreadDot live={progress[c.id]} chat={c} waiting={waitingOn.has(c.id)} />}
+                          <span className="chats-item-when"><When at={c.updatedAt} /></span>
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {(!q || shownProjects.length > 0) && (
+                <RailGroup
+                  title="Projects"
+                  count={shownProjects.length}
+                  open={q !== "" || folds.isOpen("projects")}
+                  {...(q ? {} : { onToggle: () => folds.toggle("projects") })}
+                  action={
+                    onCreateProject && (
+                      <IconButton
+                        className="rail-group-add"
+                        label="New project"
+                        title="Make an empty project: a chat of its own, and nothing else until something is put there"
+                        onClick={() => {
+                          // From the drawer over a chat: the drawer goes, so the dialog is not under it.
+                          setListOpen(false);
+                          setMakingProject(true);
+                        }}
+                      >
+                        +
+                      </IconButton>
+                    )
+                  }
+                >
+                  {ownProjects === 0 ? (
+                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet. Make one with +, or ask KOS and it stands one up when the work needs its own space.</EmptyState>
+                  ) : (
+                    /* A row is the project. It opens as its own page, with
+                       its orchestrator and agents; nothing unfolds here. */
+                    <ul className="chats-projects">
+                      {shownProjects.map((p) => {
+                        // Keyed apart from the chats' menus: a project's own
+                        // thread is a conversation with an id of its own.
+                        const menuKey = `proj:${p.slug}`;
+                        return (
+                          <li key={p.slug}>
+                            <div className="chats-row">
+                              {onDeleteProject && p.listed && (
+                                <IconButton
+                                  className="chats-more"
+                                  label={`Actions for ${p.name}`}
+                                  aria-haspopup="menu"
+                                  aria-expanded={live && menuFor === menuKey}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    menuAnchor.current = e.currentTarget;
+                                    setMenuFor(menuFor === menuKey ? null : menuKey);
+                                  }}
+                                >
+                                  <MoreIcon />
+                                </IconButton>
+                              )}
+                              <Menu open={live && menuFor === menuKey} onClose={closeMenu} anchor={menuAnchor} label={`Actions for ${p.name}`}>
+                                <ConfirmButton
+                                  role="menuitem"
+                                  className="kos-menu-row is-danger"
+                                  label="Delete project"
+                                  confirmLabel="Delete for good"
+                                  text={`Delete ${p.name}? Its chats, and what of it is in the trash, are kept; the rest goes.`}
+                                  onConfirm={() => {
+                                    setMenuFor(null);
+                                    void onDeleteProject!(p.slug).catch(() => undefined);
+                                  }}
+                                />
+                              </Menu>
+                              <a
+                                className={`chats-item ${p.thread?.id === activeId ? "is-active" : ""}`}
+                                href={hrefFor({ name: "project", slug: p.slug })}
+                                title={p.type}
+                                aria-label={p.name}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  onOpenProject(p.slug);
+                                }}
+                              >
+                                {p.thread?.id === activeId && (
+                                  <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />
+                                )}
+                                <span className="chats-item-top">
+                                  <span className="chats-lead">
+                                    <ProjectMark slug={p.slug} name={p.name} colour={p.colour} />
+                                  </span>
+                                  <span className="chats-item-title">{p.name}</span>
+                                  {p.busy && <StatusDot state="working" label="working" />}
+                                </span>
+                              </a>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </RailGroup>
+              )}
+
+              {/* Threads a schedule runs in. Above the chats rather than under
+                  them, so reaching one does not mean scrolling past every
+                  chat. Open until folded: shut, it read as no way in. */}
+              {scheduled.length > 0 && (
+                <RailGroup
+                  title="Schedules"
+                  count={scheduled.length}
+                  {...(runningJobs > 0 ? { note: `${runningJobs} running` } : {})}
+                  // Open on the thread being read, whatever was folded: its row is where the reader is.
+                  open={q !== "" || folds.isOpen("scheduled") || scheduled.some((c) => c.id === activeId)}
+                  {...(q ? {} : { onToggle: () => folds.toggle("scheduled") })}
+                >
+                  <ul className="chats-jobs">
+                    {scheduled.map((c) => (
+                      <li key={c.id}>
+                        <a
+                          className={`chats-item chats-item--job ${c.id === activeId ? "is-active" : ""}`}
+                          href={hrefFor({ name: "chats", id: c.id })}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onOpen(c.id);
+                          }}
+                        >
+                          {c.id === activeId && <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />}
+                          <span className="chats-item-top">
+                            <span className="chats-lead">
+                              <ThreadDot live={progress[c.id]} chat={c} waiting={waitingOn.has(c.id)} />
+                            </span>
+                            <span className="chats-item-title">{c.title}</span>
+                            <QueuedMark n={c.queued} />
+                            <span className="chats-item-when"><When at={c.updatedAt} /></span>
+                          </span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </RailGroup>
+              )}
+
+              {(!q || filtered.length > 0) && (
+                <RailGroup
+                  title="Chats"
+                  count={filtered.length}
+                  open={q !== "" || folds.isOpen("chats")}
+                  {...(q ? {} : { onToggle: () => folds.toggle("chats") })}
+                >
+                  <ul className="chats-flat">
+                    {filtered.map((c) => renderChat(c, undefined, live))}
+                    {filtered.length === 0 && (
+                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats. Type on the landing, or let KOS route work to a project.</EmptyState></li>
+                    )}
+                  </ul>
+                </RailGroup>
+              )}
+
+              {q && !shownKos && shownSurfaces.length === 0 && shownProjects.length === 0 && scheduled.length === 0 && filtered.length === 0 && (
+                <EmptyState variant="inline" className="chats-empty" query={{ noun: "chats", onClear: () => setQuery("") }} />
+              )}
+            </>
+          )}
+        </div>
+
+        {/* The places you go now and then, at the foot and staying there
+            while the rail scrolls: where KOS repairs itself, and the
+            archive. Neither is a filter on the list you are reading. */}
+        <div className="chats-foot">
+          {!showArchived &&
+            systemProjects.map((p) => (
+              <a
+                key={p.slug}
+                className="chats-foot-btn"
+                href={hrefFor({ name: "project", slug: p.slug })}
+                title="Where KOS repairs itself"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenProject(p.slug);
+                }}
+              >
+                <WrenchIcon />
+                {p.name}
+                {p.busy && <StatusDot state="working" label="working" />}
+              </a>
+            ))}
+          <button
+            type="button"
+            className={`chats-foot-btn ${showArchived ? "is-on" : ""}`}
+            onClick={() => setShowArchived((v) => !v)}
+          >
+            {showArchived ? <ChevronLeft size={14} /> : <ArchiveIcon />}
+            {showArchived ? "Back to chats" : "Archived"}
+          </button>
+        </div>
+      </aside>
+    );
+  };
+
   /** The list's show/hide, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (
     <IconButton
@@ -1668,445 +2130,51 @@ export function ChatsPage({
   return (
     <ArtifactOpen.Provider value={artifactOpeners}>
       <div
-        className={`chats ${shut ? "is-collapsed" : ""} ${narrow ? "is-narrow" : ""} ${active || composing ? "has-view" : ""} ${listOpen ? "is-list-open" : ""} ${project || agent ? "is-project" : ""} ${(project || agent) && panelFits && !panelOpen ? "panel-hidden" : ""} ${(project || agent) && drawer.open ? "is-panel-drawer" : ""} ${resizing ? "is-resizing" : ""}`}
+        className={`chats ${shut ? "is-collapsed" : ""} ${narrow ? "is-narrow" : ""} ${hasView ? "has-view" : ""} ${project || agent ? "is-project" : ""} ${(project || agent) && panelFits && !panelOpen ? "panel-hidden" : ""} ${(project || agent) && drawer.open ? "is-panel-drawer" : ""} ${resizing ? "is-resizing" : ""}`}
         ref={root}
         style={{ "--rail-w": `${railW}px`, "--panel-w": `${panelShownW}px` } as CSSProperties}
       >
-        {narrow && listOpen && (
-          <div className="chats-backdrop" aria-hidden="true" onClick={() => setListOpen(false)} />
+        {/* Once, outside the rail, which a phone draws twice: two forms under one id, Create sent the hidden one. */}
+        {configuring && editing && (
+          <ChatConfig key={configuring.id} open={editing.open} conversation={configuring} current={configuring.id === activeId} onEditBlob={agent && blobBar && agent.name === configuring.setBy?.blob ? blobBar.edit : undefined} onSaved={onChanged} onClose={() => setEditing((e) => (e ? { ...e, open: false } : e))} />
         )}
-        {project ? (
-          /* The project's own rail: its orchestrator above, its agents below,
-             and nothing from outside it. Back is the way out. */
-          <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys}>
-            <div className="chats-list-head">
-              <button type="button" className="chats-back" onClick={project.onBack}>
-                <ChevronLeft size={14} />
-                All chats
-              </button>
-              <div className="chats-project-head">
-                <span className="chats-project-name">{projectRecord?.name ?? project.slug}</span>
-                <span className="chats-project-sub">
-                  {projectRecord
-                    ? projectRecord.description
-                      ? `${kindWord(projectRecord.type)} · ${projectRecord.description}`
-                      : kindWord(projectRecord.type)
-                    : "Not in the project list"}
-                </span>
-              </div>
-              <SearchField className="chats-find" noun="chats" value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
-            </div>
-            <div className="chats-pinned">
-              {projectOrchestrator ? (
-                <a
-                  className={`chats-root ${projectOrchestrator.id === activeId ? "is-active" : ""}`}
-                  href={hrefOf(projectOrchestrator)}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onOpen(projectOrchestrator.id);
-                  }}
-                >
-                  <span className="chats-root-text">
-                    <span className="chats-root-title">
-                      Orchestrator
-                      <ThreadDot live={progress[projectOrchestrator.id]} chat={projectOrchestrator} waiting={waitingOn.has(projectOrchestrator.id)} />
-                      <QueuedMark n={projectOrchestrator.queued} />
-                    </span>
-                    <span className="chats-root-sub">Plans the project's work and hands it to its agents</span>
-                  </span>
-                </a>
-              ) : (
-                <div className="chats-root is-pending" aria-busy="true">
-                  <span className="chats-root-text">
-                    <span className="chats-root-title">Orchestrator</span>
-                    <span className="chats-root-sub">
-                      {projectRecord ? "Starting…" : "No such project"}
-                    </span>
-                  </span>
-                </div>
+        {onCreateProject && <NewProjectDialog open={makingProject} onClose={() => setMakingProject(false)} onCreate={onCreateProject} taken={projects.map((p) => p.name)} />}
+        {narrow &&
+          !agent &&
+          createPortal(
+            <AnimatePresence>
+              {listOpen && hasView && (
+                <m.div key="shade" className="chats-backdrop" aria-hidden="true" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={ease} onClick={() => setListOpen(false)} />
               )}
-            </div>
-            <div className="label chats-group-head">
-              <span>Agents</span>
-              {/* Like New chat: the thread opens empty and the first message
-                  names it. A form asking for a name, a brief and a task first
-                  was three fields in the way of saying what you wanted. */}
-              <button
-                type="button"
-                className="chats-group-add"
-                aria-label="New agent"
-                title="Start an agent: a chat for one piece of this project's work, named by its first message"
-                disabled={creating}
-                onClick={() => void startAgent()}
-              >
-                +
-              </button>
-            </div>
-            <ul className="chats-flat">
-              {shownAgents.map((c) => renderChat(c))}
-              {shownAgents.length === 0 && (
-                <li>
-                  {q ? (
-                    <EmptyState variant="inline" className="chats-empty" query={{ noun: "agents", onClear: () => setQuery("") }} />
-                  ) : (
-                    <EmptyState variant="inline" loading={loading} className="chats-empty">No agents yet. The orchestrator starts them as work comes up, or start one with +.</EmptyState>
-                  )}
-                </li>
+              {listOpen && hasView && (
+                <m.div
+                  key="drawer"
+                  ref={drawerBox}
+                  tabIndex={-1}
+                  className="chats-drawer"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={project ? "Chats in this project" : "Chats"}
+                  initial={{ x: "-100%" }}
+                  animate={{ x: 0 }}
+                  exit={{ x: "-100%" }}
+                  transition={ease}
+                >
+                  {/* Its own active bar, not one flown in from the list under the chat. */}
+                  <LayoutGroup id="chats-drawer">{rail(drawerScroll, true)}</LayoutGroup>
+                </m.div>
               )}
-            </ul>
-            {/* The project's schedule, under its agents: a job that works this
-                project belongs with it, as its agents do, rather than in one
-                list of everything KOS runs. The line between is the owner's
-                to drag: the two lists used to split the rail in half whatever
-                was in them, so a project with one job gave it half the column. */}
-            {!narrow && (
-              <Gutter
-                className="chats-gutter--sched"
-                label="the schedule"
-                value={schedH}
-                min={SCHED_H.min}
-                max={SCHED_H.max}
-                fallback={SCHED_H.fallback}
-                grows="up"
-                onChange={setSchedH}
-                onDone={(h) => saveWidth(SCHED_H, h)}
-                collapsed={schedShut}
-                onCollapse={() => setSchedShut(true)}
-                onExpand={() => setSchedShut(false)}
-              />
-            )}
-            <div className={`chats-sched ${schedShut ? "is-shut" : ""}`} style={!narrow && !schedShut ? { height: schedH } : undefined}>
-              <div className="label chats-group-head">
-                <button
-                  type="button"
-                  className="chats-group-fold"
-                  aria-expanded={!schedShut}
-                  title={schedShut ? "Show the schedule" : "Fold the schedule away"}
-                  onClick={() => setSchedShut((v) => !v)}
-                >
-                  Schedule
-                </button>
-                <button
-                  type="button"
-                  className="chats-group-add"
-                  aria-label="New schedule"
-                  title="A new schedule for this project"
-                  onClick={() => onEditCron(undefined, project.slug)}
-                >
-                  +
-                </button>
-              </div>
-              <ul className="chats-flat">
-                {crons
-                  .filter((c) => c.projectSlug === project.slug)
-                  .map((c) => (
-                    <li key={c.id}>
-                      <button type="button" className="chats-item chats-job" onClick={() => onEditCron(c)} title="Edit this schedule">
-                        <span className="chats-item-top">
-                          <StatusDot state={c.running ? "working" : c.enabled ? "on" : "off"} label={STATE_WORDS[c.running ? "running" : c.enabled ? "on" : "off"].word} />
-                          <span className="chats-item-title">{jobTitle(c.name)}</span>
-                          <span className="chats-item-when" title={c.schedule}>{scheduleWords(c.schedule)}</span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                {crons.every((c) => c.projectSlug !== project.slug) && (
-                  <li><EmptyState variant="inline" loading={loading} className="chats-empty">Nothing scheduled for this project. Add one with +, or ask the orchestrator.</EmptyState></li>
-                )}
-              </ul>
-            </div>
-          </aside>
-        ) : agent ? (
+            </AnimatePresence>,
+            document.body,
+          )}
+        {agent ? (
           /* No rail, but its place in the grid kept at 0 px, so the thread and the panel stay in their columns. */
           narrow ? null : <div className="chats-rail-none" aria-hidden="true" />
         ) : (
-          <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys}>
-            {/* On a phone the list is the page until a chat is open: it has the page's bar, and the menu in it. */}
-            {narrow && !(active || composing) && <PageBar className="chats-rail-bar" title="Chats" />}
-            <div className="chats-list-head chats-list-head--root">
-              <SearchField className="chats-find" noun={showArchived ? "archived chats" : "chats"} value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
-              {/* New chat opens the landing, where you choose a chat, a project,
-                  or hand it to KOS, rather than dropping into an empty thread.
-                  A square beside the search rather than a bar of its own: it
-                  took the rail's whole first row to say two words. */}
-              <IconButton
-                className="chats-compose"
-                label="New chat"
-                title="New chat"
-                onClick={() => {
-                  if (narrow) setListOpen(false);
-                  window.location.hash = hrefFor({ name: "chats", compose: true });
-                }}
-              >
-                <ComposeIcon />
-              </IconButton>
-            </div>
-            {onCreateProject && <NewProjectDialog open={makingProject} onClose={() => setMakingProject(false)} onCreate={onCreateProject} taken={projects.map((p) => p.name)} />}
-
-            {/* One scroll for the whole rail. The projects used to stand still
-                while only the chats under them scrolled, so with ten projects
-                the chats had a strip at the bottom of the screen. */}
-            <div className="chats-scroll" ref={railScroll}>
-              {showArchived ? (
-                <section className="rail-group is-open">
-                  <div className="rail-group-head">
-                    <span className="rail-group-fold">
-                      <span className="rail-group-title">Archived</span>
-                      {shownArchived.length > 0 && <Count n={shownArchived.length} />}
-                    </span>
-                  </div>
-                  <ul className="chats-flat">
-                    {shownArchived.map((c) => renderChat(c))}
-                    {shownArchived.length === 0 && <li>{q ? <EmptyState variant="inline" className="chats-empty" query={{ noun: "chats", onClear: () => setQuery("") }} /> : <EmptyState variant="inline" className="chats-empty">Nothing archived.</EmptyState>}</li>}
-                  </ul>
-                </section>
-              ) : loading ? (
-                /* The rail's rows' places until its chats and projects are both read: drawn group by group as each
-                   arrived, the Projects group grew under the pointer and pushed Chats down a hundred pixels. */
-                <EmptyState loading itemHeight={34} className="chats-rail-loading" />
-              ) : (
-                <>
-                  {/* The streams: KOS, which routes the work, and each surface's
-                      one continuous thread. Ways in rather than threads being
-                      worked in, so they lead and do not fold. */}
-                  {(shownKos || shownSurfaces.length > 0) && (
-                    <ul className="chats-streams">
-                      {orchestrator && shownKos && (
-                        <li>
-                          <a
-                            className={`chats-item ${orchestrator.id === activeId ? "is-active" : ""}`}
-                            href={hrefFor({ name: "chats", id: orchestrator.id })}
-                            title="Routes your work to projects and blobs"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              onOpen(orchestrator.id);
-                            }}
-                          >
-                            {orchestrator.id === activeId && (
-                              <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />
-                            )}
-                            <span className="chats-item-top">
-                              <span className="chats-lead">
-                                <Face seed={KOS_SEED} look={faceLookOf(kos)} size={18} mood={moodOf(orchestrator.activity)} label="KOS" />
-                              </span>
-                              <span className="chats-item-title chats-item-title--strong">{orchestrator.title}</span>
-                              {stirring(orchestrator) && <ThreadDot live={progress[orchestrator.id]} chat={orchestrator} waiting={waitingOn.has(orchestrator.id)} />}
-                            </span>
-                          </a>
-                        </li>
-                      )}
-                      {shownSurfaces.map((c) => (
-                        <li key={c.id}>
-                          <a
-                            className={`chats-item ${c.id === activeId ? "is-active" : ""}`}
-                            href={hrefFor({ name: "chats", id: c.id })}
-                            title={`Everything said on ${surfaceName(c.channel ?? c.title)} arrives here`}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              onOpen(c.id);
-                            }}
-                          >
-                            {c.id === activeId && <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />}
-                            <span className="chats-item-top">
-                              <span className="chats-lead chats-lead--glyph">
-                                <HashIcon />
-                              </span>
-                              <span className="chats-item-title">{surfaceName(c.channel ?? c.title)}</span>
-                              {stirring(c) && <ThreadDot live={progress[c.id]} chat={c} waiting={waitingOn.has(c.id)} />}
-                              <span className="chats-item-when"><When at={c.updatedAt} /></span>
-                            </span>
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {(!q || shownProjects.length > 0) && (
-                    <RailGroup
-                      title="Projects"
-                      count={shownProjects.length}
-                      open={q !== "" || folds.isOpen("projects")}
-                      {...(q ? {} : { onToggle: () => folds.toggle("projects") })}
-                      action={
-                        onCreateProject && (
-                          <IconButton
-                            className="rail-group-add"
-                            label="New project"
-                            title="Make an empty project: a chat of its own, and nothing else until something is put there"
-                            onClick={() => setMakingProject(true)}
-                          >
-                            +
-                          </IconButton>
-                        )
-                      }
-                    >
-                      {ownProjects === 0 ? (
-                        <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet. Make one with +, or ask KOS and it stands one up when the work needs its own space.</EmptyState>
-                      ) : (
-                        /* A row is the project. It opens as its own page, with
-                           its orchestrator and agents; nothing unfolds here. */
-                        <ul className="chats-projects">
-                          {shownProjects.map((p) => {
-                            // Keyed apart from the chats' menus: a project's own
-                            // thread is a conversation with an id of its own.
-                            const menuKey = `proj:${p.slug}`;
-                            return (
-                              <li key={p.slug}>
-                                <div className="chats-row">
-                                  {onDeleteProject && p.listed && (
-                                    <IconButton
-                                      className="chats-more"
-                                      label={`Actions for ${p.name}`}
-                                      aria-haspopup="menu"
-                                      aria-expanded={menuFor === menuKey}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        menuAnchor.current = e.currentTarget;
-                                        setMenuFor(menuFor === menuKey ? null : menuKey);
-                                      }}
-                                    >
-                                      <MoreIcon />
-                                    </IconButton>
-                                  )}
-                                  <Menu open={menuFor === menuKey} onClose={closeMenu} anchor={menuAnchor} label={`Actions for ${p.name}`}>
-                                    <ConfirmButton
-                                      role="menuitem"
-                                      className="kos-menu-row is-danger"
-                                      label="Delete project"
-                                      confirmLabel="Delete for good"
-                                      text={`Delete ${p.name}? Its chats, and what of it is in the trash, are kept; the rest goes.`}
-                                      onConfirm={() => {
-                                        setMenuFor(null);
-                                        void onDeleteProject!(p.slug).catch(() => undefined);
-                                      }}
-                                    />
-                                  </Menu>
-                                  <a
-                                    className={`chats-item ${p.thread?.id === activeId ? "is-active" : ""}`}
-                                    href={hrefFor({ name: "project", slug: p.slug })}
-                                    title={p.type}
-                                    aria-label={p.name}
-                                    onClick={(e) => {
-                                      e.preventDefault();
-                                      onOpenProject(p.slug);
-                                    }}
-                                  >
-                                    {p.thread?.id === activeId && (
-                                      <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />
-                                    )}
-                                    <span className="chats-item-top">
-                                      <span className="chats-lead">
-                                        <ProjectMark slug={p.slug} name={p.name} colour={p.colour} />
-                                      </span>
-                                      <span className="chats-item-title">{p.name}</span>
-                                      {p.busy && <StatusDot state="working" label="working" />}
-                                    </span>
-                                  </a>
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </RailGroup>
-                  )}
-
-                  {/* Threads a schedule runs in. Above the chats rather than under
-                      them, so reaching one does not mean scrolling past every
-                      chat. Open until folded: shut, it read as no way in. */}
-                  {scheduled.length > 0 && (
-                    <RailGroup
-                      title="Schedules"
-                      count={scheduled.length}
-                      {...(runningJobs > 0 ? { note: `${runningJobs} running` } : {})}
-                      // Open on the thread being read, whatever was folded: its row is where the reader is.
-                      open={q !== "" || folds.isOpen("scheduled") || scheduled.some((c) => c.id === activeId)}
-                      {...(q ? {} : { onToggle: () => folds.toggle("scheduled") })}
-                    >
-                      <ul className="chats-jobs">
-                        {scheduled.map((c) => (
-                          <li key={c.id}>
-                            <a
-                              className={`chats-item chats-item--job ${c.id === activeId ? "is-active" : ""}`}
-                              href={hrefFor({ name: "chats", id: c.id })}
-                              onClick={(e) => {
-                                e.preventDefault();
-                                onOpen(c.id);
-                              }}
-                            >
-                              {c.id === activeId && <m.span className="chats-active-bar" layoutId="chat-active" transition={spring} />}
-                              <span className="chats-item-top">
-                                <span className="chats-lead">
-                                  <ThreadDot live={progress[c.id]} chat={c} waiting={waitingOn.has(c.id)} />
-                                </span>
-                                <span className="chats-item-title">{c.title}</span>
-                                <QueuedMark n={c.queued} />
-                                <span className="chats-item-when"><When at={c.updatedAt} /></span>
-                              </span>
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
-                    </RailGroup>
-                  )}
-
-                  {(!q || filtered.length > 0) && (
-                    <RailGroup
-                      title="Chats"
-                      count={filtered.length}
-                      open={q !== "" || folds.isOpen("chats")}
-                      {...(q ? {} : { onToggle: () => folds.toggle("chats") })}
-                    >
-                      <ul className="chats-flat">
-                        {filtered.map((c) => renderChat(c))}
-                        {filtered.length === 0 && (
-                          <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats. Type on the landing, or let KOS route work to a project.</EmptyState></li>
-                        )}
-                      </ul>
-                    </RailGroup>
-                  )}
-
-                  {q && !shownKos && shownSurfaces.length === 0 && shownProjects.length === 0 && scheduled.length === 0 && filtered.length === 0 && (
-                    <EmptyState variant="inline" className="chats-empty" query={{ noun: "chats", onClear: () => setQuery("") }} />
-                  )}
-                </>
-              )}
-            </div>
-
-            {/* The places you go now and then, at the foot and staying there
-                while the rail scrolls: where KOS repairs itself, and the
-                archive. Neither is a filter on the list you are reading. */}
-            <div className="chats-foot">
-              {!showArchived &&
-                systemProjects.map((p) => (
-                  <a
-                    key={p.slug}
-                    className="chats-foot-btn"
-                    href={hrefFor({ name: "project", slug: p.slug })}
-                    title="Where KOS repairs itself"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onOpenProject(p.slug);
-                    }}
-                  >
-                    <WrenchIcon />
-                    {p.name}
-                    {p.busy && <StatusDot state="working" label="working" />}
-                  </a>
-                ))}
-              <button
-                type="button"
-                className={`chats-foot-btn ${showArchived ? "is-on" : ""}`}
-                onClick={() => setShowArchived((v) => !v)}
-              >
-                {showArchived ? <ChevronLeft size={14} /> : <ArchiveIcon />}
-                {showArchived ? "Back to chats" : "Archived"}
-              </button>
-            </div>
-          </aside>
+          rail(railScroll, false)
         )}
 
-        <section className={`chats-view${inline ? " has-inline" : ""}`}>
+        <section className={`chats-view${inline ? " has-inline" : ""}`} ref={viewRef}>
           {inline && (
             <div className="chats-inline" ref={inlineScroll}>
               <ArtifactViewer
@@ -2383,14 +2451,14 @@ export function ChatsPage({
                         />
                       ),
                     }}
-                    {...(kosOwn ? {} : { onRename: (title: string) => void api.renameConversation(active.id, title).then(() => onChanged()).catch((err: unknown) => toast.error(err)) })}
+                    {...(kosOwn || active.renamable === false ? {} : { onRename: (title: string) => void api.renameConversation(active.id, title).then(() => onChanged()).catch((err: unknown) => toast.error(err)) })}
                     {...(agent && blobBar
                       ? { menuRows: <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={`Delete ${blobBar.title}`} confirmLabel="Delete for good" text={`Delete ${blobBar.title}? Its thread stays as a chat.`} disabled={blobBar.running} onConfirm={blobBar.remove} /> }
                       : {})}
                     menu={[
                       ...(agent && blobBar?.run ? [{ label: "Run now", act: blobBar.run, narrow: true, disabled: blobBar.running }] : []),
                       ...(agent && blobBar ? [{ label: `Edit ${blobBar.title}`, act: blobBar.edit }] : []),
-                      { label: editing ? "Close settings" : "Configure…", act: () => setEditing((v) => !v) },
+                      { label: "Configure…", act: () => setEditing({ id: active.id, open: true }) },
                       ...(kosOwn
                         ? []
                         : [
@@ -2433,19 +2501,6 @@ export function ChatsPage({
                 );
               })()}
 
-              <Modal
-                open={editing}
-                title={`Configure “${active.title}”`}
-                onClose={() => setEditing(false)}
-              >
-                <ChatConfig
-                  key={active.id}
-                  conversation={active}
-                  onSaved={onChanged}
-                  onClose={() => setEditing(false)}
-                />
-              </Modal>
-
               {/* Undo a turn: what it changed, checked against now, and what it did beyond KOS. */}
               <UndoSheet
                 turn={undoing?.turn ?? null}
@@ -2485,7 +2540,21 @@ export function ChatsPage({
               <PictureGallery>
               <div className="chats-thread" ref={threadScroll} role="log" aria-live="polite" aria-relevant="additions" aria-busy={live !== undefined || sendingIn === activeId} aria-label={`Messages with ${threadWho}`}>
                 {cut.earlier > 0 && <EarlierButton count={cut.earlier} scroller={boxRef} onShow={showEarlier} />}
-                {visible.length === 0 && <EmptyState variant="inline">Nothing said yet.</EmptyState>}
+                {/* Once read: while it loads the thread is blank, not empty. As New chat's landing: a face and a title, no more. */}
+                {visible.length === 0 && active && loadedFor?.id === active.id && (() => {
+                  // A blob's own face; KOS's for everything KOS answers itself.
+                  const own = active.kind !== "orchestrator" ? active.role : undefined;
+                  return (
+                    <m.div className="chats-welcome chats-welcome--thread" variants={stagger} initial="hidden" animate="show">
+                      <m.span className="chats-welcome-glyph" variants={card}>
+                        <Face seed={own || KOS_SEED} {...(own ? {} : { look: faceLookOf(kos) })} size={56} mood={moodOf(active.activity)} label="" />
+                      </m.span>
+                      <m.h2 className="chats-welcome-title" variants={card}>
+                        {active.kind === "orchestrator" ? LANDING_WORDS.kos.title : active.title}
+                      </m.h2>
+                    </m.div>
+                  );
+                })()}
                 {(() => {
                   // Owner turns are numbered in order, because rewind addresses
                   // them by position rather than by any id a transcript keeps;

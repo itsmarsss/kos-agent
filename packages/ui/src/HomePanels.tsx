@@ -331,7 +331,8 @@ export function Panel({
                reads as a bad patch and a lone red tick as a lone one. */
             <Ticks items={[...data.runs].reverse().map(runTick)} />
           )}
-          {(report.recent.total > 0 || steps > 0) && (
+          {/* Only when something failed: with none, the ticks and "Everything is working" say it, and a count of none is a footnote. */}
+          {(report.recent.errors > 0 || stepsFailed > 0) && (
             // Labelled, because the count in the header is what is broken
             // right now and these are over time: "Everything is working"
             // above "4 failed" read as a contradiction unless each says what
@@ -347,11 +348,9 @@ export function Panel({
                   Steps in the last day: {stepsFailed} of {steps} failed.
                 </span>
               )}{" "}
-              {(stepsFailed > 0 || report.recent.errors > 0) && (
-                <button type="button" className="link" onClick={() => onGo("history")}>
-                  See them in Runs
-                </button>
-              )}
+              <button type="button" className="link" onClick={() => onGo("history")}>
+                See them in Runs
+              </button>
             </p>
           )}
         </div>

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { stopChrome } from "../chrometest.js";
 import { FRAME_QUERY_WAIT_MS, GUARD_SCRIPT, RTC_GUARD, pageDocument, wrapperDocument } from "@kos/shared";
 import { DONE_MS, REVEAL_MS, ownerIn, revealAllowed, saveAllowed } from "./frameheight.js";
 
@@ -200,7 +201,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     base = `http://127.0.0.1:${await listen(host)}`;
     profile = mkdtempSync(join(tmpdir(), "kos-artifact-chrome-"));
     const port = 9400 + Math.floor(Math.random() * 400);
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore" });
+    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "about:blank"], { stdio: "ignore", detached: true });
     let version: { webSocketDebuggerUrl: string } | undefined;
     for (let i = 0; i < 450 && !version; i++) {
       version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
@@ -232,19 +233,10 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
 
   afterAll(async () => {
     close();
-    // Chrome writes its profile as it goes; the folder goes once it has exited.
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
     evil?.close();
     host?.close();
-    // Chrome's helpers can still be writing the profile after the browser exits; a temp
-    // folder left behind must not fail the run, so the delete retries and then lets go.
-    if (profile) {
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        // The OS clears tmp; the test's verdict stands.
-      }
-    }
+    // Its whole group gone first, then the profile: a helper writes it until it has gone.
+    await stopChrome(chrome, profile);
   });
 
   const value = async (expression: string): Promise<unknown> => ((await send("Runtime.evaluate", { expression, returnByValue: true })).result as { value?: unknown } | undefined)?.value;

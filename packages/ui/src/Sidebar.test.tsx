@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 
+import { openLayer } from "@kos/kit";
+
 import type { Status } from "./api.js";
+import { position, startHistory } from "./navhistory.js";
 import { Sidebar } from "./Sidebar.js";
 
 beforeEach(() => vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} }));
@@ -70,6 +73,28 @@ describe("the sidebar", () => {
     const halt = screen.getByRole("menuitem", { name: /Halt KOS/ });
     expect(halt.classList.contains("is-divided")).toBe(true);
     expect(halt.classList.contains("is-danger")).toBe(true);
+  });
+
+  it("shuts the drawer before its Search opens the search, so the search is not under it", () => {
+    const onSearch = vi.fn();
+    render(<Shell route={{ name: "chats" }} status={null} down={false} inboxCount={0} busy={null} onSearch={onSearch} onBrowser={vi.fn()} browsing={false} onAsk={vi.fn()} onRefresh={vi.fn()} onSnapshot={vi.fn()} onOpenWorkspace={vi.fn()} onCopyWorkspace={vi.fn()} onToggleKill={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /menu/i }));
+    expect(document.querySelector(".side")?.classList.contains("is-open")).toBe(true);
+    fireEvent.click(screen.getByText("Search", { selector: ".side-label" }));
+    expect(onSearch).toHaveBeenCalledOnce();
+    expect(document.querySelector(".side")?.classList.contains("is-open")).toBe(false);
+  });
+
+  it("says Refresh once where nothing hovers: the drawer's own row, not again in More", () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(hover: none)", media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      show({ name: "chats" }, 0);
+      fireEvent.click(screen.getByText("More…"));
+      expect(screen.queryByRole("menuitem", { name: /^Refresh/ })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} });
+    }
   });
 
   it("names the commit KOS runs under the health line, linked to it on GitHub", () => {
@@ -149,5 +174,103 @@ describe("the sidebar", () => {
     const inbox = screen.getByRole("link", { name: /Inbox/ });
     expect(inbox.querySelector(".side-badge--dot")).not.toBeNull();
     expect(inbox.textContent).toContain("2 waiting");
+  });
+});
+
+describe("the menu drawer", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shuts, and lets the page go, when the window widens past a phone's", async () => {
+    let phone = true;
+    const heard = new Set<() => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      get matches() {
+        return phone && query.includes("max-width");
+      },
+      media: query,
+      addEventListener: (_: string, fn: () => void) => heard.add(fn),
+      removeEventListener: (_: string, fn: () => void) => heard.delete(fn),
+    }));
+    show({ name: "crons" });
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeTruthy();
+    phone = false;
+    await act(async () => heard.forEach((fn) => fn()));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    expect(document.documentElement.hasAttribute("data-scroll-lock")).toBe(false);
+  });
+});
+
+describe("the menu drawer and what is over the page", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("does not come out from the edge over an open sheet, and comes out once it has shut", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {} }));
+    show({ name: "crons" });
+    const swipe = (): void => {
+      const at = (x: number): Touch => ({ clientX: x, clientY: 300 }) as Touch;
+      document.dispatchEvent(Object.assign(new Event("touchstart"), { touches: [at(4)] }));
+      document.dispatchEvent(Object.assign(new Event("touchend"), { changedTouches: [at(160)] }));
+    };
+    const sheet = openLayer(() => null);
+    swipe();
+    await act(async () => undefined);
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    sheet.close();
+    swipe();
+    await act(async () => undefined);
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeTruthy();
+  });
+
+  it("takes a Back of its own: Back shuts it and leaves the page", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), media: query, addEventListener() {}, removeEventListener() {} }));
+    // What the tests before left to settle (a shut drawer's step off its entry) settles first.
+    await act(() => new Promise<void>((r) => setTimeout(r, 60)));
+    sessionStorage.clear();
+    history.replaceState(null, "", "#/schedule");
+    const stop = startHistory(window);
+    show({ name: "crons" });
+    const page = position();
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    expect(screen.getByRole("dialog", { name: "Menu" })).toBeTruthy();
+    expect(position()).toBe(page + 1);
+    history.back();
+    await act(() => new Promise<void>((r) => setTimeout(r, 60)));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    expect(position()).toBe(page);
+    expect(location.hash).toBe("#/schedule");
+    stop();
+  });
+});
+
+describe("the menu's page in view", () => {
+  it("is scrolled back into view once a section above it has opened and its height settled, and again as one shuts", () => {
+    const heard: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(fn: () => void) {
+          heard.push(fn);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+    show({ name: "crons" });
+    const nav = document.querySelector<HTMLElement>(".side-nav")!;
+    const here = nav.querySelector<HTMLElement>('[aria-current="page"]')!;
+    const rect = (top: number, bottom: number): DOMRect => ({ top, bottom, left: 0, right: 200, width: 200, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    nav.getBoundingClientRect = () => rect(0, 400);
+    // A section above opened: the page's row is pushed past the bottom.
+    here.getBoundingClientRect = () => rect(430, 470);
+    nav.scrollTop = 0;
+    act(() => heard.forEach((fn) => fn()));
+    expect(nav.scrollTop).toBe(70);
+    // One shut above it: the row is above the top now.
+    here.getBoundingClientRect = () => rect(-50, -10);
+    act(() => heard.forEach((fn) => fn()));
+    expect(nav.scrollTop).toBe(20);
+    vi.unstubAllGlobals();
   });
 });

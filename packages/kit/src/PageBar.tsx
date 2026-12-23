@@ -340,7 +340,6 @@ function DetailsBox({ id, onClose, anchor, title, details }: { id: string | unde
     setSpot({ left: place.left, top: place.top });
   }, [anchor]);
   const placed = spot !== null;
-  // The focus goes in: to the field a page marks to be typed into first (`data-autofocus`, the vault's passphrase), else the card.
   useLayoutEffect(() => {
     if (!placed) return;
     // The focus goes to what in it asks for it (`data-autofocus`: a month's picked day, the vault's passphrase field inside a marked form), else the card itself.
@@ -539,12 +538,19 @@ function useStuck(bar: RefObject<HTMLElement | null>): boolean {
   useEffect(() => {
     const el = bar.current;
     if (!el) return;
-    const scroller = scrollerOf(el);
-    const target: HTMLElement | Window = scroller ?? window;
-    const read = (): void => setStuck((scroller ? scroller.scrollTop : window.scrollY) > 0);
+    // The page's own scroller, while it scrolls: a phone's row page floats in a box of its own only while it moves, and is the window's at rest.
+    const own = scrollerOf(el);
+    const read = (): void => {
+      const box = own && own.isConnected && /auto|scroll/.test(getComputedStyle(own).overflowY) ? own : null;
+      setStuck((box ? box.scrollTop : window.scrollY) > 0);
+    };
     read();
-    target.addEventListener("scroll", read, { passive: true });
-    return () => target.removeEventListener("scroll", read);
+    own?.addEventListener("scroll", read, { passive: true });
+    window.addEventListener("scroll", read, { passive: true });
+    return () => {
+      own?.removeEventListener("scroll", read);
+      window.removeEventListener("scroll", read);
+    };
   }, [bar]);
   return stuck;
 }

@@ -8,7 +8,7 @@ import { ProjectMark } from "./ProjectMark.js";
 import { runsPages } from "./RunsTabs.js";
 import { errorLine, failingRuns, momentInLine, streakWords } from "./runview.js";
 import { scheduleWords } from "./schedule.js";
-import { jobTitle } from "./schedulewords.js";
+import { jobTitle, nextRunWords } from "./schedulewords.js";
 import { Select } from "./Select.js";
 
 /**
@@ -192,6 +192,8 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
               )
             }
             primary={newSchedule(narrow)}
+            // Narrow, the project leaves the filter row for the bar's menu, as on History.
+            {...(narrow ? { menu: projectOptions.map((o) => ({ label: o.label, act: () => setProject(o.value), checked: project === o.value })) } : {})}
           />
         }
         filter={<FilterBar pages={runsPages("crons")} chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} select={<Select className="runs-project" value={project} options={projectOptions} onChange={setProject} label="Project" />} />}
@@ -257,7 +259,8 @@ const ScheduleRow = memo(function ScheduleRow({ job: c, face, narrow, open, curr
       lead={blob ? <Face seed={blob} look={face ?? {}} size={30} label="" /> : isUpkeep(c) ? <WrenchIcon size={15} title="" /> : <ClockIcon size={15} title="" />}
       tone={isUpkeep(c) ? "muted" : "violet"}
       {...(blob ? { bareLead: true } : {})}
-      meta={narrow ? (failing ? [c.enabled ? "On" : "Off", why] : [scheduleWords(c.schedule)]) : [scheduleWords(c.schedule), outcomeWords(c), why, spendWords(c)]}
+      // Narrow, the next run is on the line under the name rather than in a column of its own, so the name keeps the row's width.
+      meta={narrow ? (failing ? [c.enabled ? "On" : "Off", why] : [scheduleWords(c.schedule), c.enabled && c.nextRunAt ? nextRunWords(c.nextRunAt) : null]) : [scheduleWords(c.schedule), outcomeWords(c), why, spendWords(c)]}
       status={
         running ? (
           <StatusPill state="running" />
@@ -265,11 +268,12 @@ const ScheduleRow = memo(function ScheduleRow({ job: c, face, narrow, open, curr
           <button type="button" className="btn btn--sm btn--ghost runs-fix" aria-disabled={fixing} onClick={() => !fixing && acts.fix(id)}>
             {fixing ? "Starting…" : "Fix in a chat"}
           </button>
-        ) : (
+        ) : narrow && c.enabled ? null : (
+          // Narrow, one that is on says so by its next run on its line; Off keeps its pill.
           <StatusPill state={c.enabled ? "on" : "off"} />
         )
       }
-      time={c.enabled && c.nextRunAt && !(narrow && failing) ? <When at={c.nextRunAt} say="moment" /> : ""}
+      time={c.enabled && c.nextRunAt && !narrow ? <When at={c.nextRunAt} say="moment" /> : ""}
       actions={
         <>
           {chat && (

@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { stopChrome } from "../chrometest.js";
 
 /**
  * The week's grid in a real Chrome with the dashboard's own stylesheets:
@@ -89,7 +91,7 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
     const base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-calendar-chrome-"));
     // Chrome picks a free port and writes it into the profile, so a test beside it never takes the same one.
-    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
     let port = 0;
     for (let i = 0; i < 300 && !port; i++) {
       port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
@@ -115,15 +117,9 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
 
   afterAll(async () => {
     ws?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
     host?.close();
-    if (profile) {
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        // The OS clears tmp.
-      }
-    }
+    // Its whole group gone first, then the profile: a helper writes it until it has gone.
+    await stopChrome(chrome, profile);
   });
 
   it("draws overlapping events side by side, none over another, inside their day", async () => {
@@ -204,6 +200,41 @@ describe.skipIf(!CHROME)("the week's grid, in a real Chrome", () => {
     const bar = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".cal-bar").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await swipe(bar, -300, 0);
     expect(await value("window.cancels")).toEqual(["block", "bar"]);
+    expect(await value("window.changes")).toEqual([]);
+  });
+
+  it("picks a block up with a finger that rests on it, then moves it with the finger while the grid holds still", async () => {
+    await value("window.changes = []");
+    await value(`document.querySelector(".cal-grid-scroll").scrollTop = 2 * 48`);
+    const at = await block("Gym");
+    const before = await value<number>(`document.querySelector(".cal-grid-scroll").scrollTop`);
+    const touch = (type: string, x: number, y: number): Promise<Record<string, unknown>> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await touch("touchStart", at.x, at.y);
+    await pause(700);
+    for (let i = 1; i <= 8; i += 1) await touch("touchMove", at.x, at.y + (48 * i) / 8);
+    await touch("touchEnd", at.x, at.y + 48);
+    await pause(100);
+    expect(await value("window.changes")).toEqual([["gym", "move", 60]]);
+    expect(await value<number>(`document.querySelector(".cal-grid-scroll").scrollTop`)).toBe(before);
+  });
+
+  it("lets the tap after a held-and-let-go block open it, and scrolls the grid by a finger anywhere but a held block", async () => {
+    await value("window.changes = []; window.opened = []");
+    await value(`document.querySelector(".cal-grid-scroll").scrollTop = 2 * 48`);
+    const at = await block("Gym");
+    const touch = (type: string, x: number, y: number): Promise<Record<string, unknown>> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    // Held and let go where it was: nothing moves and nothing opens.
+    await touch("touchStart", at.x, at.y);
+    await pause(700);
+    await touch("touchEnd", at.x, at.y);
+    await pause(100);
+    expect(await value("window.opened")).toEqual([]);
+    // The next tap is a tap.
+    await touch("touchStart", at.x, at.y);
+    await pause(40);
+    await touch("touchEnd", at.x, at.y);
+    await pause(100);
+    expect(await value("window.opened")).toEqual(["gym"]);
     expect(await value("window.changes")).toEqual([]);
   });
 

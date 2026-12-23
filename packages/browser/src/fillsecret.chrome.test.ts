@@ -307,6 +307,10 @@ document.getElementById('pw').addEventListener('input', (e) => { const v = e.tar
     await expect(act(tab, stepsOf([{ type: { target: pw, text: "x" } }]), "none")).rejects.toThrow(/typing into .* is refused/);
     await expect(act(tab, stepsOf([{ fill: { target: pw, text: "x" } }]), "none")).rejects.toThrow(/filling .* is refused/);
     await expect(act(tab, stepsOf([{ drag: { from: pw, to: refOf(seen, "Username") } }]), "none")).rejects.toThrow(/dragging is refused/);
+    // Nor is it set, which would write it and say what it holds; nor does a key pressed several times get by what one press is held to.
+    await expect(act(tab, stepsOf([{ set: { target: pw, value: 5 } }]), "none")).rejects.toThrow(/setting .* is refused: a secret was filled/);
+    expect(() => stepsOf([{ press: { key: "Meta+c", times: 3 } }])).toThrow(/pressed once a step/);
+    await expect(act(tab, stepsOf([{ click: pw }, { press: { key: "Backspace", times: 3 } }]), "none")).rejects.toThrow(/Backspace is refused/);
     // A copy key on a field that holds no secret goes through.
     await act(tab, stepsOf([{ click: refOf(seen, "Username") }, { press: "Meta+a" }]), "none");
     expect(await peek("document.getElementById('pw').value")).toBe(PASSWORD);
@@ -499,6 +503,8 @@ document.getElementById('pw').addEventListener('input', (e) => { const v = e.tar
     expect(await peek("location.pathname")).toBe("/token");
     await expect(evaluate(tab, "document.getElementById('tok').value")).rejects.toThrow(/browser\.eval is refused/);
     await expect(look(tab, "read", "#tok")).rejects.toThrow(/refused/);
+    // Which field held it is no longer known, so none on the page is set.
+    await expect(act(tab, stepsOf([{ set: { target: refOf(back.text, "API token"), value: 5 } }]), "none")).rejects.toThrow(/setting .* is refused: a secret was filled/);
     for (const text of [back.text, (await look(tab, "snapshot")).text]) expect(text).not.toContain(TOKEN);
   });
 

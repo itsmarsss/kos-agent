@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { stopChrome } from "./chrometest.js";
 
 /**
  * The Blobs page on the kit's list, in a real Chrome with the dashboard's
@@ -92,7 +94,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-blobs-chrome-"));
-    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
     let port = 0;
     for (let i = 0; i < 300 && !port; i++) {
       port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
@@ -115,15 +117,9 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
 
   afterAll(async () => {
     ws?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
     host?.close();
-    if (profile) {
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        // The OS clears tmp.
-      }
-    }
+    // Its whole group gone first, then the profile: a helper writes it until it has gone.
+    await stopChrome(chrome, profile);
   });
 
   it("at a desk, draws every row at one height and lets the actions take the time's place without moving it", async () => {
@@ -132,12 +128,16 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     expect(new Set(heights)).toEqual(new Set([56]));
     const end = '[data-row-id="recap"] .list-row-end';
     const before = await rect(end);
-    expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id="recap"] .list-row-acts')).visibility`)).toBe("hidden");
+    const acts = `getComputedStyle(document.querySelector('[data-row-id="recap"] .list-row-acts'))`;
+    const time = `getComputedStyle(document.querySelector('[data-row-id="recap"] .list-row-time')).visibility`;
+    // The swap is only where the pointer hovers (kit.css); CI's headless Chrome has no mouse, so there the time stays and the row's pane holds its verbs.
+    const hovers = await value<boolean>(`matchMedia("(hover: hover)").matches`);
+    expect(await value<string>(hovers ? `${acts}.visibility` : `${acts}.display`)).toBe(hovers ? "hidden" : "none");
     const main = await rect('[data-row-id="recap"] .list-row-main');
     await raw("Input.dispatchMouseEvent", { type: "mouseMoved", x: main!.left + 20, y: main!.top + main!.height / 2, button: "none", buttons: 0 });
     await pause(200);
-    expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id="recap"] .list-row-acts')).visibility`)).toBe("visible");
-    expect(await value<string>(`getComputedStyle(document.querySelector('[data-row-id="recap"] .list-row-time')).visibility`)).toBe("hidden");
+    expect(await value<string>(hovers ? `${acts}.visibility` : `${acts}.display`)).toBe(hovers ? "visible" : "none");
+    expect(await value<string>(time)).toBe(hovers ? "hidden" : "visible");
     expect(await rect(end)).toEqual(before);
     // A press on the row's words opens it.
     await raw("Input.dispatchMouseEvent", { type: "mousePressed", x: main!.left + 20, y: main!.top + 10, button: "left", buttons: 1, clickCount: 1 });
@@ -227,7 +227,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     expect(recap.title).toBeGreaterThan(90);
     await key("j");
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--page")`, "the page");
+    await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the page");
     expect(await value<number>(`document.querySelectorAll(".list-rows:not(.list-rows--bare) .list-row").length`)).toBe(0);
     const bottom = await rect(".list-pane-bottom");
     expect(Math.round(bottom!.bottom)).toBe(844);
@@ -244,7 +244,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     await key("Escape");
     await until(`document.querySelectorAll(".list-row").length === 4`, "the list again, by Escape");
     await key("Enter");
-    await until(`!!document.querySelector(".list-pane--page")`, "the page again");
+    await until(`!!document.querySelector(".list-pane--page") && !document.querySelector(".list-over.is-floating")`, "the page again");
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Blobs"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 4`, "the list again");
   });

@@ -7,6 +7,7 @@ import type { MenuItem } from "./ArtifactHead.js";
 import { ConfirmButton } from "./kit.js";
 import { Modal } from "./Modal.js";
 import { ProjectMark } from "./ProjectMark.js";
+import { isCoarse } from "./touch.js";
 
 /**
  * The owner's own handles on an artifact, wherever it is shown (its viewer's
@@ -286,7 +287,7 @@ export function useArtifactOps({ projects, onChanged, onError }: { projects: Pro
             }}
           >
             <Field label="Title" error={titleError}>
-              <input className="kos-input" value={dialog.title} autoFocus aria-invalid={titleError !== null} onFocus={(e) => e.target.select()} onChange={(e) => setDialog({ kind: "rename", record: dialog.record, description: dialog.description, title: e.target.value })} />
+              <input className="kos-input" value={dialog.title} autoFocus={!isCoarse()} aria-invalid={titleError !== null} onFocus={(e) => e.target.select()} onChange={(e) => setDialog({ kind: "rename", record: dialog.record, description: dialog.description, title: e.target.value })} />
             </Field>
             {dialog.record.kind === "html" && (
               <Field label="Description" hint="One sentence: what it is for.">

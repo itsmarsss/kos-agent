@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { stopChrome } from "./chrometest.js";
 
 /**
  * The Inbox on the kit's list, in a real Chrome with the dashboard's own
@@ -112,7 +114,7 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-inbox-chrome-"));
-    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
     let port = 0;
     for (let i = 0; i < 300 && !port; i++) {
       port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
@@ -135,15 +137,9 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
 
   afterAll(async () => {
     ws?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
     host?.close();
-    if (profile) {
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        // The OS clears tmp.
-      }
-    }
+    // Its whole group gone first, then the profile: a helper writes it until it has gone.
+    await stopChrome(chrome, profile);
   });
 
   it("at a desk, draws every row at one height, inset in its group, the soonest to lapse first", async () => {
@@ -207,7 +203,7 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     await value(`document.querySelector('[data-row-id="ask:32"] [data-row-main]').click(), true`);
-    await until(`!!document.querySelector(".list-pane--page .kos-ask")`, "the ask as the page");
+    await until(`!!document.querySelector(".list-pane--page .kos-ask") && !document.querySelector(".list-over.is-floating")`, "the ask as the page");
     // The name once, in the bar.
     expect(await value<string>(`document.querySelector(".list-pane--page .page-bar-title-text")?.textContent ?? ""`)).toBe("Write menus/weekend.md");
     // The name once, in the bar: the card's raw line is left to its Details.
@@ -221,4 +217,66 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await value(`document.querySelector('.list-pane--page .page-bar button[aria-label="Back to Inbox"]').click()`);
     await until(`document.querySelectorAll(".list-row").length === 5`, "the list again");
   });
+
+  it("on a narrow window, chooses an ask without moving the list, under a finger and a mouse", async () => {
+    for (const finger of [false, true]) {
+      await raw("Emulation.setTouchEmulationEnabled", finger ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+      try {
+        await open(375, 667);
+        expect(await value<boolean>(`matchMedia("(pointer: coarse)").matches`)).toBe(finger);
+        const top = `document.querySelector(".list-row").getBoundingClientRect().top`;
+        const before = await value<number>(top);
+        const chips = (await rect(".inbox-filters .list-filter-bar > .chips > button"))!;
+        await value(`document.querySelector('[data-row-id="ask:32"] button.list-row-lead').click(), true`);
+        await until(`!!document.querySelector(".list-bulk")`, "the bulk bar");
+        await pause(100);
+        expect(await value<number>(top)).toBe(before);
+        // The bar inside the filters' cell, on the chips' line under the tabs.
+        const cell = (await rect(".inbox-filters"))!;
+        const bulk = (await rect(".list-bulk"))!;
+        const tabs = (await rect(".inbox-filters .list-pages"))!;
+        expect(bulk.bottom).toBeLessThanOrEqual(cell.bottom);
+        expect(bulk.top).toBeGreaterThanOrEqual(tabs.bottom);
+        // On the chips' line exactly: its top and its height.
+        expect(Math.abs(bulk.top - chips.top)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(bulk.height - chips.height)).toBeLessThanOrEqual(0.5);
+        const verbs = `[document.querySelector(".list-bulk-verbs button"), document.querySelector('.list-bulk button[aria-label="Clear the choice"]')]`;
+        if (finger) {
+          // A finger's box round each verb is 44 tall, and at rest its overhang above the bar is the verb's, not a tab's.
+          const boxes = await value<{ h: number; hit: boolean }[]>(`${verbs}.map((b) => {
+            const r = b.getBoundingClientRect();
+            const bar = document.querySelector(".list-bulk").getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, bar.top - 8);
+            return { h: parseFloat(getComputedStyle(b, "::after").height), hit: !!hit && b.contains(hit) };
+          })`);
+          for (const b of boxes) {
+            expect(b.h).toBeGreaterThanOrEqual(44);
+            expect(b.hit).toBe(true);
+          }
+        }
+        // Stuck under the page bar with a row passing under it, a press just under the bar is the row's, not a verb's.
+        await value(`(() => { const room = document.createElement("div"); room.style.height = "2400px"; document.querySelector(".inbox-filters").parentElement.append(room); return true; })()`);
+        await value(`scrollTo(0, document.querySelector('[data-row-id="ask:33"]').getBoundingClientRect().top + scrollY - ${Math.round(bulk.height)} - 60)`);
+        await pause(200);
+        // Stuck first: scrolled past where it lay, and held at its own sticky top. Probed while it still lay in the flow, the rows under it would pass whatever the bar does.
+        const stuck = await value<{ top: number; stick: number; scrolled: number }>(`(() => { const bar = document.querySelector(".list-bulk"); return { top: bar.getBoundingClientRect().top, stick: parseFloat(getComputedStyle(bar).top), scrolled: scrollY }; })()`);
+        expect(stuck.scrolled).toBeGreaterThan(bulk.top - stuck.stick);
+        expect(Math.abs(stuck.top - stuck.stick)).toBeLessThanOrEqual(0.5);
+        const under = await value<{ deny: string; clear: string }>(`(() => {
+          const bar = document.querySelector(".list-bulk").getBoundingClientRect();
+          const at = (el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, bar.bottom + 3); return hit?.closest(".list-bulk") ? "bar" : hit?.closest(".list-row") ? "row" : String(hit?.className); };
+          const [deny, clear] = ${verbs};
+          return { deny: at(deny), clear: at(clear) };
+        })()`);
+        expect(under).toEqual({ deny: "row", clear: "row" });
+        await value("scrollTo(0, 0)");
+        await pause(100);
+        await value(`document.querySelector('.list-bulk button[aria-label="Clear the choice"]').click(), true`);
+        await until(`!document.querySelector(".list-bulk")`, "the choice cleared");
+        expect(await value<number>(top)).toBe(before);
+      } finally {
+        await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
+      }
+    }
+  }, 60_000);
 });

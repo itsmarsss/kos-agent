@@ -1,8 +1,9 @@
-import { CloseIcon, IconButton, When } from "@kos/kit";
+import { CloseIcon, IconButton, openLayer, useAutoGrow, useSheetDrag, useSheetMode, When } from "@kos/kit";
 import { namesKos, sameAnchor, type ArtifactKind, type PartAnchor } from "@kos/shared";
-import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
 import { api, type AnchorPlace, type ArtifactNote, type NoteWritten } from "./api.js";
+import { useBackCloses } from "./backcloses.js";
 import { ConfirmButton } from "./kit.js";
 import { socket } from "./socket.js";
 import type { Picked } from "./ArtifactAsk.js";
@@ -58,10 +59,20 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
   const [notes, setNotes] = useState<ArtifactNote[]>();
   const [error, setError] = useState<string>();
   const [draft, setDraft] = useState("");
+  // The new comment's box grows with its words, as the chat's does, rather than offering a grip to drag.
+  const draftBox = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(draftBox, draft, 8);
   const [showResolved, setShowResolved] = useState(false);
   const [waiting, setWaiting] = useState<Record<number, Waiting>>({});
   /** Comments KOS has not answered in NOTE_WAIT_MS: said so, and no longer timed. */
   const [late, setLate] = useState<ReadonlyMap<number, number>>(new Map());
+
+  // On a phone the panel is a sheet from the foot, as every phone's sheet: over the page, which holds still under it (a layer), shut by Back and by a finger pulling it down.
+  const panel = useRef<HTMLElement>(null);
+  const sheet = useSheetMode();
+  useEffect(() => (sheet ? openLayer(() => panel.current).close : undefined), [sheet]);
+  useBackCloses(sheet, onClose);
+  useSheetDrag(panel, sheet, onClose);
 
   const load = useCallback((): void => {
     api
@@ -135,7 +146,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
 
   const shown = showResolved ? [...open, ...resolved] : open;
   return (
-    <aside className="artifact-notes-panel" aria-label="Comments">
+    <aside ref={panel} className={sheet ? "artifact-notes-panel kos-sheet kos-sheet--rise" : "artifact-notes-panel"} aria-label="Comments">
       <header className="artifact-notes-head">
         <h2>
           Comments{open.length ? <span className="artifact-notes-count">{open.length}</span> : null}
@@ -153,6 +164,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
       >
         <span className="artifact-notes-on">On {picked ? picked.place?.label ?? "the part picked" : WHOLE[kind]}</span>
         <textarea
+          ref={draftBox}
           className="kos-input artifact-notes-input"
           rows={2}
           value={draft}

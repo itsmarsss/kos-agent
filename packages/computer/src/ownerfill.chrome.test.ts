@@ -1,12 +1,13 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { removeTree, stopChromeGroup } from "@kos/browser/testing";
 import { Kernel, SecretsRegistry, Vault, type GenerateRequest, type Inference, type ModelMessage, type ModelResponse } from "@kos/harness";
 import { drawingOf, lookOf } from "@kos/shared";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -218,15 +219,8 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
 
   afterAll(async () => {
     devtools?.close();
-    if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
-      const exited = new Promise((r) => chrome.once("exit", r));
-      try {
-        process.kill(-chrome.pid!, "SIGKILL");
-      } catch {
-        /* gone */
-      }
-      await exited;
-    }
+    // Its whole group, helpers and all, and none left when this resolves: nothing is still writing the profile when it is deleted.
+    if (chrome) await stopChromeGroup(chrome);
     try {
       await computer?.close();
       kernel?.close();
@@ -235,7 +229,7 @@ describe.skipIf(!CHROME || !BUILT)("a saved secret filled into the owner's Chrom
         s?.closeAllConnections();
         s?.close();
       }
-      for (const dir of [profile, root]) if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      for (const dir of [profile, root]) if (dir) await removeTree(dir);
     }
   });
 
