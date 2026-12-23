@@ -240,6 +240,26 @@ describe("the finder", () => {
     expect(trash).toHaveBeenCalledTimes(1);
   });
 
+  it("moves a folder alone from the menus too when what it holds is chosen with it", async () => {
+    const rename = vi.spyOn(api, "renameFile").mockImplementation(async (from, to) => {
+      if (from.includes("/beds/")) throw new Error("gone with its folder");
+      return { path: to };
+    });
+    await openGarden();
+    fireEvent.click(screen.getByRole("button", { name: "Open beds here" }));
+    await screen.findByText("bed-1.md");
+    box(`${G}/beds`);
+    box(`${G}/beds/bed-1.md`);
+    fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "More" }));
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Move to…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Move beds" });
+    fireEvent.click(dialog.querySelector('[data-place="."]')!);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(rename).toHaveBeenCalledWith(`${G}/beds`, "beds"));
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Could not/)).toBeNull();
+  });
+
   it("lets go of what a search no longer shows, and of everything on going elsewhere", async () => {
     vi.spyOn(api, "searchFiles").mockResolvedValue({ entries: [d(`${G}/b.txt`)], truncated: false });
     const trash = vi.spyOn(api, "trashFile").mockImplementation(async (path) => ({ id: path, path, name: path, kind: "file", size: 1, trashedAt: 1 }));

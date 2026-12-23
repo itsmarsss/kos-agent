@@ -590,7 +590,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     if (!kept) {
       items.push({ label: "Rename", act: () => one && rename(one.path), divided: true, disabled: !one, keys: "F2" });
       items.push({ label: "Duplicate", act: () => duplicate(paths), keys: "⌘D" });
-      items.push({ label: "Move to…", act: () => setMoving(paths) });
+      // The same set the bar's Move takes: a folder alone when what it holds is chosen with it.
+      items.push({ label: "Move to…", act: () => setMoving(changeable(paths)) });
     }
     if (filesChosen.length) items.push({ label: filesChosen.length > 1 ? `Download ${filesChosen.length} files` : "Download", act: () => ops.download(filesChosen.map((e) => e.path)) });
     items.push({ label: paths.length > 1 ? "Copy paths" : "Copy path", act: () => ops.copyPath(paths) });
