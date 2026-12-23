@@ -60,6 +60,8 @@ export interface RowProps {
   edit?: ReactNode;
   /** Rows it holds (a run's steps), folded under it: the chevron at its end opens them in the RowFold `controls` names. */
   fold?: RowFoldControl;
+  /** The row can be dragged (a file onto a folder): the list hears the drag as it bubbles, and finds the row by `data-row-id`. */
+  draggable?: boolean;
   className?: string;
 }
 
@@ -162,7 +164,7 @@ export function Row(props: RowProps): ReactElement {
     </>
   );
   return (
-    <li className={classes} data-row-id={id} {...longPress}>
+    <li className={classes} data-row-id={id} {...(props.draggable ? { draggable: true } : {})} {...longPress}>
       {props.onChoose ? (
         <button
           type="button"
