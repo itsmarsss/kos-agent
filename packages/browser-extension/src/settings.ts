@@ -202,6 +202,30 @@ export function asksAfterStop(stoppedAt: number | undefined, saidAt: number | un
   return stoppedAt !== undefined && !(saidAt !== undefined && saidAt > stoppedAt);
 }
 
+/** The owner's Stops and their own words since, per KOS, as kept across the worker's sleeps. */
+export interface Stops {
+  stoppedAt: Record<string, number>;
+  saidAt: Record<string, number>;
+}
+
+/** Stops from what was kept: times per KOS and nothing else. */
+export function readStops(raw: unknown): Stops {
+  const times = (v: unknown): Record<string, number> =>
+    Object.fromEntries(Object.entries(isRecord(v) ? v : {}).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1])));
+  const r = isRecord(raw) ? raw : {};
+  return { stoppedAt: times(r["stoppedAt"]), saidAt: times(r["saidAt"]) };
+}
+
+/**
+ * The Stops after the owner allowed a start for a KOS: that, and their own
+ * words to it, are the only things that end a Stop. A start that was asked
+ * and refused, or left unanswered, ends nothing: the next one asks again.
+ */
+export function afterAllowed(stops: Stops, kos: string): Stops {
+  const { [kos]: _gone, ...rest } = stops.stoppedAt;
+  return { ...stops, stoppedAt: rest };
+}
+
 /** Whether a KOS asks here before each session: yes unless the owner said otherwise for it. */
 export function asksFirst(settings: ExtensionSettings, kos: string): boolean {
   return settings.askFirst[kos] ?? true;

@@ -309,7 +309,7 @@ function useChat(windowId: number | undefined, online: boolean): {
       setChat((c) => sent(c, said));
       clearTimeout(taking.current);
       taking.current = setTimeout(() => giveBack("KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box."), TAKE_MS);
-      say({ type: "send", text: said, ...(about ? { quote: { text: about.text } } : {}), ...(spoken ? { voice: true } : {}) });
+      say({ type: "send", text: said, ...(about ? { quote: { text: about.text } } : {}), ...(spoken ? { voice: true, spoken: true } : {}) });
     },
     [say],
   );

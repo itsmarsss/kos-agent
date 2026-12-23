@@ -155,6 +155,12 @@ final class Settings {
     onChange?()
   }
 
+  /// The rules written to the Keychain as they stand: done when a KOS is first paired, so that from then on a
+  /// missing item is one that was taken away (OwnerRules.read).
+  func keepRules() {
+    _ = saveRules(rules)
+  }
+
   /// The owner's standing grants. Written only by their own choices on this Mac: Always allow on the ask, Remove
   /// in Settings, and unpairing a KOS, which takes its grants with it.
   var grants: GrantTable {

@@ -20,7 +20,7 @@ import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKos
 import { HandFrames } from "./handframes.js";
 import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, heldRefusal, hiddenValues, marked, maskedShot, movedWithin, readMasks, readPut, readTaints, typesText, type Reach, type SecretPut, type Send, type Shot, type TabTaint } from "./secret.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
-import { DEFAULTS, SENT_THEME_KEY, asksFirst, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type ExtensionSettings } from "./settings.js";
+import { DEFAULTS, SENT_THEME_KEY, asksFirst, afterAllowed, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readStops, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type Stops, type ExtensionSettings } from "./settings.js";
 import { VoiceHold } from "./voice.js";
 import { ChordHand, LATE_MS, chordHas } from "./talkchord.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
@@ -161,9 +161,14 @@ let settings: ExtensionSettings = DEFAULTS;
 let chosen: Chosen = {};
 /** The standing grant (an origin) the live session started on, when it did: removing it ends the session. */
 let grantInUse: string | undefined;
-/** When the owner last pressed Stop on each KOS's work here, and when they last typed to each in the panel. */
-const stoppedAt = new Map<string, number>();
-const saidAt = new Map<string, number>();
+/**
+ * When the owner last pressed Stop on each KOS's work here, and when they
+ * last typed to each in the panel. Kept in the session's storage: the
+ * worker sleeps after half a minute idle, and a Stop must outlast that.
+ */
+let stops: Stops = { stoppedAt: {}, saidAt: {} };
+const STOPS_KEY = "stops";
+const saveStops = (): Promise<void> => chrome.storage.session.set({ [STOPS_KEY]: stops });
 /** The dashboard's theme of the KOS the toolbar speaks of, as the pages are told it; none before that KOS has sent one. */
 let sentTheme: DashboardTheme | undefined;
 /** KOS the owner disconnected, kept across the worker's sleeps. */
@@ -262,7 +267,8 @@ async function load(): Promise<void> {
   settings = readSettings(chosen);
   sentTheme = readDashboardTheme(local[SENT_THEME_KEY]);
   held = new Set(Array.isArray(local["held"]) ? (local["held"] as unknown[]).filter((v): v is string => typeof v === "string") : []);
-  const kept = await chrome.storage.session.get(["handed", "bar", HELD_KEY, ENDED_KEY, WAITING_KEY, TAINTS_KEY]);
+  const kept = await chrome.storage.session.get(["handed", "bar", HELD_KEY, ENDED_KEY, WAITING_KEY, TAINTS_KEY, STOPS_KEY]);
+  stops = readStops(kept[STOPS_KEY]);
   taints = readTaints(kept[TAINTS_KEY]);
   lastEnded = readEnded(kept[ENDED_KEY]);
   waitingForLine = readWaiting(kept[WAITING_KEY]);
@@ -686,8 +692,7 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     let standing: string | undefined;
     if (asksFirst(settings, origin)) {
       // After the owner's Stop the next start asks once, grant or not, unless they have typed to this KOS here since.
-      const afterStop = asksAfterStop(stoppedAt.get(origin), saidAt.get(origin));
-      stoppedAt.delete(origin);
+      const afterStop = asksAfterStop(stops.stoppedAt[origin], stops.saidAt[origin]);
       if (!afterStop && grantCovers(settings, origin, front?.url)) {
         // The owner said Always for this site here: no ask, the border and the bar as the signs.
         alone = site;
@@ -700,6 +705,11 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
           return { granted: false, ...(decided.why ? { reason: decided.why } : {}) };
         }
         minutes = decided.minutes;
+        // Allowed: the one answer, beside their own words in the panel, that ends a Stop. A no or a lapse left it standing.
+        if (origin in stops.stoppedAt) {
+          stops = afterAllowed(stops, origin);
+          await saveStops();
+        }
         // What the owner allowed here, this time or always, is the site beside the panel: its ordinary steps are not asked one by one.
         alone = site;
         if (decided.always && front?.url && panel) {
@@ -1575,7 +1585,10 @@ async function fromFrames(tab: number, frame: string | undefined, method: string
  */
 async function stopByOwner(): Promise<void> {
   // Remembered for the KOS that was at work or asking: its next start asks, grant or not.
-  if (owner !== undefined) stoppedAt.set(owner, Date.now());
+  if (owner !== undefined) {
+    stops = { ...stops, stoppedAt: { ...stops.stoppedAt, [owner]: Date.now() } };
+    await saveStops();
+  }
   const chat = session?.info.conversation;
   if (chat) tell("chat.stop", { chat });
   await end("owner");
@@ -1773,8 +1786,10 @@ async function forgetLine(id: string, say: boolean): Promise<void> {
   delete settings.askFirst[id];
   // Its grants were given to it and go with it.
   chooseSettings({}, withoutGrant(settings.grantedSites, id));
-  stoppedAt.delete(id);
-  saidAt.delete(id);
+  const { [id]: _stopped, ...stoppedAt } = stops.stoppedAt;
+  const { [id]: _said, ...saidAt } = stops.saidAt;
+  stops = { stoppedAt, saidAt };
+  await saveStops();
 }
 
 async function unpair(id: string): Promise<void> {
@@ -1960,9 +1975,12 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const offered = str(record(message["quote"])["text"]).trim();
       const quoted = web && !hidden && front?.id !== undefined && offered && offered === selectionOf(front.id).trim() ? offered : "";
       const where = !front ? undefined : !web ? { kind: "other" } : hidden ? { kind: "hidden" } : { kind: "page", url, title: front.title ?? "" };
-      // The owner's own words to this KOS, typed in this Chrome's panel: what lifts a Stop (asksAfterStop). Words the
-      // microphone heard do not: a room can speak them.
-      if (panel.kos && message["voice"] !== true) saidAt.set(panel.kos, Date.now());
+      // The owner's own words to this KOS, typed in this Chrome's panel: what lifts a Stop (asksAfterStop). Typed
+      // only: words a microphone heard may be the room's, so a panel that says they were spoken lifts nothing.
+      if (panel.kos && message["spoken"] !== true && message["voice"] !== true) {
+        stops = { ...stops, saidAt: { ...stops.saidAt, [panel.kos]: Date.now() } };
+        await saveStops();
+      }
       // Heard by the microphone, not typed: KOS reads no command in it.
       const spoken = message["voice"] === true ? { voice: true } : {};
       link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });

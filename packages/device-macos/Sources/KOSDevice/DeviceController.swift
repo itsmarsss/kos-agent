@@ -251,7 +251,7 @@ final class DeviceController {
     let wanted = suggested.flatMap { Apps.grantTarget(pid: $0.pid) } ?? .screen
     let hidden: (String) -> Bool = { [settings] in settings.isHidden($0) }
     // After the owner's Stop this KOS's next start asks once, unless they have typed to it in this Mac's chat since.
-    let afterStop = stops.asksNext(origin, ownMessageAt: ownMessageAt(origin))
+    let afterStop = stops.asks(origin, ownMessageAt: ownMessageAt(origin))
     let gate = SessionGate.decide(paused: settings.pausedHere, askFirst: settings.askFirst(for: origin), afterStop: afterStop, target: wanted, kos: origin, grants: settings.grants, hidden: hidden)
     if gate == .refused {
       sessions.deny(params.session)
@@ -293,6 +293,8 @@ final class DeviceController {
       onChange?()
       switch answer {
       case .allowed(let chosen, let target, let always):
+        // Allowed: the one answer, beside their own words in the chat, that ends a Stop. A no or a lapse left it standing.
+        stops.allowed(origin)
         minutes = chosen
         picked = target
         // What they allowed is what they picked, not what KOS suggested.
@@ -367,8 +369,9 @@ final class DeviceController {
       // One that is not running is started only on its own grant (SessionGate.mayStart): a name nothing answers to changes nothing.
       if let suggested { await WindowCatalog.raise(suggested) } else if let asked = params.target?.app { _ = try? await open(asked, start: false, for: origin, in: session) }
     }
-    // The owner allowed it in KOS for Mac's own prompt or asked in its chat: the keyboard goes to what the session works in.
-    if ownKeyboard.held, !ownKeyboard.alert { await handKeys(to: session) }
+    // The owner allowed it in KOS for Mac's own prompt or asked in its chat: the keyboard goes to what the session
+    // works in, once their hands are off the keys; if they keep typing it stays theirs, and the first key step asks again.
+    if ownKeyboard.held, !ownKeyboard.alert, (try? await waitForOwnerTyping()) != nil { await handKeys(to: session) }
     owner.start(grace: Self.handOverGrace, takeover: settings.takeover)
     ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.tick() }
@@ -438,7 +441,15 @@ final class DeviceController {
     // Bringing a running app forward is one thing; starting one is another. An app that is not running is started
     // unasked only on its own grant, never the screen's: otherwise it is said not to be running, and KOS asks the owner.
     if Apps.running(found) == nil {
-      let target = Apps.grantTarget(of: found, asked: asked)
+      // Reading a signature hashes the app's files, which for a large one takes seconds: off the main thread, and
+      // the session checked again after, as every slow question is.
+      let target: GrantTarget
+      if let url = Apps.location(of: found, asked: asked) {
+        target = await Task.detached(priority: .userInitiated) { Apps.grantTarget(bundle: found.bundle, at: url) }.value
+      } else {
+        target = .app(bundle: found.bundle, team: nil)
+      }
+      if let stopped = interruption(for: session.id) { throw stopped }
       guard SessionGate.mayStart(target, for: kos, approved: approved, grants: settings.grants, hidden: { [settings] in settings.isHidden($0) }) else {
         return AppOpenResult(app: found.name, launched: false, front: false, running: false)
       }
@@ -601,9 +612,12 @@ final class DeviceController {
   }
 
   /// "Pause KOS on this Mac": on, whatever is live or being asked ends now, and nothing starts until it is off.
-  func setPausedHere(_ on: Bool) {
+  /// False when the change could not be kept (the Keychain refused it): the switch stays as it was.
+  @discardableResult
+  func setPausedHere(_ on: Bool) -> Bool {
     settings.pausedHere = on
     if ShutOff.ends(pausing: on) { stop() }
+    return settings.pausedHere == on
   }
 
   /// The owner gave KOS fifteen more minutes; KOS hears the new end.
@@ -733,6 +747,7 @@ final class DeviceController {
       let p = try call.params(SessionRef.self)
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
       await yieldKeys?()
+      try await waitForOwnerTyping()
       if ownKeyboard.held, !ownKeyboard.alert { await handKeys(to: session) }
       let scene = secretScene(in: session)
       if scene.own { throw DeviceError(.target, "KOS for Mac itself is in front; a secret is never typed into its windows or its menu.") }
@@ -745,6 +760,7 @@ final class DeviceController {
       let p = try call.params(SecretTypeParams.self)
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
       await yieldKeys?()
+      try await waitForOwnerTyping()
       if ownKeyboard.held, !ownKeyboard.alert { await handKeys(to: session) }
       do {
         let front = Targets.frontmost()

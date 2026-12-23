@@ -271,6 +271,8 @@ public final class HomeModel: ObservableObject {
   @Published public var grants: [GrantEntry] = []
   /// "Pause KOS on this Mac" is on.
   @Published public var pausedHere = false
+  /// Why the pause could not be changed, when the Keychain refused to keep it.
+  @Published public var pauseProblem: String?
   @Published public var stopKey: StopKey = .none
   @Published public var hidden: [AppEntry] = []
   /// Apps that could be hidden: those installed and those open, not hidden yet.
