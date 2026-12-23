@@ -38,7 +38,9 @@ It has its own bundle identifier (`com.itsmarsss.kos-device.test`), so its
 own settings and its own rows under Privacy & Security; its own Keychain
 service ("KOS Device Test"), so its own pairings and vault key; and its own
 link scheme, so a pairing link never opens it: paste the link into its
-window. It is always signed ad hoc and `--install` refuses it. ⌥⌘K and the
+window. It is always signed ad hoc and `--install` refuses it. With
+`KOS_DEVICE_OUT=build-2` it is built into that folder instead, so a copy
+running from `build/` is not replaced under itself. ⌥⌘K and the
 talk shortcut are one per Mac, so whichever copy opened first has them.
 
 `scripts/test.sh` is `swift test`, pointed at the Testing framework when only

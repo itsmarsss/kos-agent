@@ -12,7 +12,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 VARIANT="${KOS_DEVICE_VARIANT:-}"
 NAME="KOS for Mac${VARIANT:+ $VARIANT}"
-APP="build/$NAME.app"
+# KOS_DEVICE_OUT names another folder to build the app into, so a copy that is running from build/ is left whole.
+OUT="${KOS_DEVICE_OUT:-build}"
+APP="$OUT/$NAME.app"
 STAMP="../computer/dist/stamp.js"
 # KOS runs this with its own Node, which a launchd PATH may not have.
 NODE="${KOS_NODE:-node}"
@@ -20,13 +22,13 @@ INSTALL=false
 [[ "${1:-}" == "--install" ]] && INSTALL=true
 if [[ -n "$VARIANT" ]]; then
   [[ "$VARIANT" =~ ^[A-Za-z][A-Za-z0-9]*$ ]] || { echo "KOS_DEVICE_VARIANT is one word of letters and digits" >&2; exit 2; }
-  $INSTALL && { echo "A variant is not installed from here; open or copy build/$NAME.app yourself" >&2; exit 2; }
+  $INSTALL && { echo "A variant is not installed from here; open or copy $APP yourself" >&2; exit 2; }
 fi
 
 # shellcheck source=lock.sh
 source scripts/lock.sh
 LOCK="build/.install.lock"
-mkdir -p build
+mkdir -p build "$OUT"
 take_lock "$LOCK"
 KEYCHAINS=""
 # Whatever stops it: the lock goes, and the keychain search list is put back if signing changed it.
@@ -58,7 +60,7 @@ if [[ -n "$VARIANT" ]]; then
     -c "Add :KOSKeychainService string KOS Device $VARIANT" "$PLIST"
 fi
 
-ICONSET="build/AppIcon.iconset"
+ICONSET="$OUT/AppIcon.iconset"
 rm -rf "$ICONSET"
 swift scripts/icon.swift "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
