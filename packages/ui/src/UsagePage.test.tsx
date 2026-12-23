@@ -58,6 +58,19 @@ const open = async (onRates?: (open: boolean) => void): Promise<void> => {
   await screen.findByLabelText("In, $/M for alpha");
 };
 
+describe("the report", () => {
+  it("says nothing was spent under By schedule or blob when neither spent", async () => {
+    render(
+      <LazyMotion features={domMax}>
+        <Routed />
+      </LazyMotion>,
+    );
+    const section = (await screen.findByRole("heading", { name: "By schedule or blob" })).closest("section")!;
+    expect(section.querySelector("table")).toBeNull();
+    expect(section.textContent).toBe("By schedule or blobNothing spent.");
+  });
+});
+
 describe("the rates pane", () => {
   it("opens and closes by the address: Rates asks for #/usage/rates, closing for #/usage", async () => {
     const asked: boolean[] = [];
