@@ -113,11 +113,6 @@ export function browserLine(line: string): Record<string, unknown> | undefined {
   }
   const words = rest ? rest.split(/\s+/) : [];
   switch (verb) {
-    // A fill with what the page shows after a label, read as the step runs.
-    case "copy": {
-      const label = rest.slice(words[0]?.length ?? 0).trim();
-      return words.length >= 2 ? { fill: { target: words[0], after: label } } : undefined;
-    }
     case "press": {
       const times = Number(words[1]);
       if (words.length === 1) return { press: words[0] };

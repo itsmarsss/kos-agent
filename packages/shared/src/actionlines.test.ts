@@ -64,8 +64,6 @@ describe("a page step as a line", () => {
   });
 
   it("spells keys, values, moves, waits, reads and dialogs", () => {
-    expect(browserLine("copy @e1 Code:")).toEqual({ fill: { target: "@e1", after: "Code:" } });
-    expect(browserLine("copy @e1 Your reference is")).toEqual({ fill: { target: "@e1", after: "Your reference is" } });
     expect(browserLine("press Enter")).toEqual({ press: "Enter" });
     expect(browserLine("press ArrowDown 5")).toEqual({ press: { key: "ArrowDown", times: 5 } });
     expect(browserLine("press Tab 1")).toEqual({ press: "Tab" });
@@ -85,7 +83,7 @@ describe("a page step as a line", () => {
   });
 
   it("reads no step in a line that spells none", () => {
-    for (const line of ["", "click", "tap @e1", "Click @e1", "press", "press Enter twice", "press Enter 0", "press a b c", "set @e3", "select @e3", "scroll", "go", "go back now", "dialog", "wait", "wait soon", "wait text", "wait sleep long", "drag @e1 @e2", "open", "copy @e1", "copy"]) {
+    for (const line of ["", "click", "tap @e1", "Click @e1", "press", "press Enter twice", "press Enter 0", "press a b c", "set @e3", "select @e3", "scroll", "go", "go back now", "dialog", "wait", "wait soon", "wait text", "wait sleep long", "drag @e1 @e2", "open", "copy @e1 Code:"]) {
       expect(browserLine(line), line).toBeUndefined();
     }
   });
@@ -122,9 +120,6 @@ describe("a stored call whose actions are lines", () => {
     const { actionSteps, stepText } = await import("./format-action.js");
     const lines = (tool: string, actions: unknown[]): string[] => actionSteps(tool, { actions })!.map(stepText);
     expect(lines("computer.act", ["click 10,20", "type hello", "key Return"])).toEqual(lines("computer.act", [{ action: "left_click", coordinate: [10, 20] }, { action: "type", text: "hello" }, { action: "key", text: "Return" }]));
-    // A copy is said by the label it reads after, since what it will type is not known when the owner is asked.
-    expect(lines("browser.act", ["copy @e1 Code:"])).toEqual(lines("browser.act", [{ fill: { target: "@e1", after: "Code:" } }]));
-    expect(lines("browser.act", ["copy @e1 Code:"])[0]).toMatch(/^Copy what the page shows after “Code:” into/);
     expect(lines("browser.act", ["fill @e1 Ada", "click @e2", "read"])).toEqual(lines("browser.act", [{ fill: { target: "@e1", text: "Ada" } }, { click: "@e2" }, { read: true }]));
   });
 });

@@ -4,7 +4,7 @@ import { KEEP_DAYS, keptSessionCookies } from "./cookies.js";
 import { urlFor } from "./address.js";
 import { stepsOf } from "./hands.js";
 import { parseKeys } from "./keys.js";
-import { COPIED_MAX, parseStep, touchesPage, wordsAfter } from "./steps.js";
+import { parseStep, touchesPage } from "./steps.js";
 
 describe("a run of steps", () => {
   it("takes each gesture in its one shape, with the older selector key still read", () => {
@@ -148,34 +148,5 @@ describe("a text selector", () => {
     expect(textSelector(long)).toBeUndefined();
     expect(Date.now() - start).toBeLessThan(50);
     expect(textSelector("nav button")).toBeUndefined();
-  });
-});
-
-describe("words copied from the page", () => {
-  it("are the rest of the label's line, or the next line with words", () => {
-    expect(wordsAfter("Setup\nStep 1 of 6\nCode: HAZEL\nNext", "Code:")).toBe("HAZEL");
-    expect(wordsAfter("Your reference is REG-74227. Keep it.", "reference is")).toBe("REG-74227. Keep it.");
-    expect(wordsAfter("Code:\n\n  OPAL  \nNext", "Code:")).toBe("OPAL");
-    expect(wordsAfter("Code: A\nCode: B", "Code:")).toBe("A");
-    expect(wordsAfter("x".repeat(10) + "Code: " + "y".repeat(900), "Code:")).toHaveLength(COPIED_MAX);
-  });
-
-  it("are nothing when the label is not there, or nothing follows it", () => {
-    expect(wordsAfter("Step 1 of 6", "Code:")).toBeUndefined();
-    expect(wordsAfter("Code:", "Code:")).toBeUndefined();
-    expect(wordsAfter("Code:\n\n\n\nfar below", "Code:")).toBeUndefined();
-    // The label as written: another case is another label.
-    expect(wordsAfter("code: HAZEL", "Code:")).toBeUndefined();
-  });
-
-  it("are asked for by a fill or a type with after in place of text", () => {
-    expect(parseStep({ fill: { target: "@e1", after: "Code:" } }, 0)).toEqual({ fill: { target: "@e1", text: "", after: "Code:" } });
-    expect(parseStep({ type: { target: "#box", after: "Code:", text: "" } }, 0)).toEqual({ type: { target: "#box", text: "", after: "Code:" } });
-    expect(() => parseStep({ fill: { target: "@e1", after: "Code:", text: "x" } }, 0)).toThrow(/not both/);
-    expect(() => parseStep({ fill: { target: "@e1", after: "  " } }, 0)).toThrow(/label on the page/);
-    expect(() => parseStep({ fill: { target: "@e1", after: 5 } }, 0)).toThrow(/label on the page/);
-    expect(() => parseStep({ fill: { target: "@e1", after: "x".repeat(81) } }, 0)).toThrow(/at most 80/);
-    // A copy types into the page as any fill does: it asks as one.
-    expect(touchesPage({ actions: [{ fill: { target: "@e1", after: "Code:" } }] })).toBe(true);
   });
 });

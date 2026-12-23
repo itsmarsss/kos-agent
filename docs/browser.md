@@ -342,16 +342,6 @@ of the object. Lines are made into objects at the guard's door
 tier, the card and the run, and again by the registry for any caller that
 is not the guard; a line that spells no step stays a string, which counts
 as acting and is refused when it runs.
-
-`{fill: {target, after: "Code:"}}` (as a line, "copy @e1 Code:") types what
-the page shows after that label when the step runs, to the end of its
-line: for steps that are alike and each show what to type next, so one
-call fills, presses Next and fills again without a model call between.
-It reads the page's text as a `read` does (cleaned of the owner's
-secrets), at most 500 characters, and the result says how many were
-copied, never what. It asks as any fill does, no browsing grant covers it,
-and the step fails, stopping the run, when the label is not on the page.
-
 ## Tests
 
 `engine.chrome.test.ts` drives a real headless Chrome against pages it

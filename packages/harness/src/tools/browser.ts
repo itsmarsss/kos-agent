@@ -367,9 +367,6 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             "of {click: target}, {dblclick: target}, {rightclick: target}, {drag: {from, to}} (a card into a column, a handle along " +
             "its track; each end a target, or {target, x, y} for a place on it, 0 to 1 across and down), " +
             "{fill: {target, text}} (replaces what is there), {type: {target, text}} (adds to it), " +
-            "{fill: {target, after: \"Code:\"}} (copies in what the page shows after that label when the step runs, to the end of its line: " +
-            "for words you have not seen yet, so steps that are alike and each show what to type next, a code, a reference, fit one call: " +
-            "fill after the label, click Next, and the same again for every step; the run stops at the first step whose page is not as expected; as a line, \"copy @e1 Code:\"), " +
             '{press: "Enter" | "Meta+a" | ...} or {press: {key, times}} to press it several times (arrows, Tab, Backspace; never Enter, Space or a shortcut like Alt+x, ' +
             "and it stops at the press that sends the page elsewhere), " +
             "{set: {target, value}} (a slider, the browser's or one the page draws, to a number; a date, time, number or colour " +
@@ -384,7 +381,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             "A step may be written as a line instead, which is the quickest to write: \"fill @e4 Ada Lovelace\", \"click @e9\", \"check @e5\", " +
             "\"press Enter\", \"press ArrowDown 5\", \"select @e3 Next week\", \"set @e7 40\", \"scroll bottom\", \"read\", \"read table\", " +
             "\"wait text Report ready\", \"open https://example.org\": the verb, then the target, then everything after it as the text, spaces and all. " +
-            "Use the object only for a drag, and for a fill, type, copy, set or select whose target (not its text) has a space in it. " +
+            "Use the object only for a drag, and for a fill, type, set or select whose target (not its text) has a space in it. " +
             "Each step already waits for what it set off: a page it opened, the network going quiet. So do not add wait steps " +
             "after clicks or keys; each one is time the owner watches. Wait only for something you know is slow: for what you " +
             "expect, {wait: {text}}, or {wait: ms}, which is the most to wait: it ends as soon as the page has changed and gone still, " +

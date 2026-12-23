@@ -377,12 +377,9 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
       return words(`Drag${from ? `${from}` : ""}${to ? ` to${to}` : ""}`);
     }
     case "fill":
-    case "type": {
-      // Words copied from the page are not known when the step is worded: said by the label they follow.
-      const after = field("after");
-      if (typeof after === "string" && after) return words(`Copy what the page shows after “${quotedName(after)}”${into()}`);
-      return withTyped(key === "fill" ? "Fill in " : "Type ", field("text"), into());
-    }
+      return withTyped("Fill in ", field("text"), into());
+    case "type":
+      return withTyped("Type ", field("text"), into());
     case "press":
       return press(typeof v === "string" ? v : field("key"), platform);
     case "set": {

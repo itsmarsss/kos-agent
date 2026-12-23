@@ -18,8 +18,8 @@ export type Step =
   | { rightclick: string }
   | { drag: { from: DragEnd; to: DragEnd } }
   | { hover: string }
-  | { fill: Words }
-  | { type: Words }
+  | { fill: { target: string; text: string } }
+  | { type: { target: string; text: string } }
   | { press: string | { key: string; times: number } }
   | { set: { target: string; value: string } }
   | { select: { target: string; values: string[] } }
@@ -29,34 +29,6 @@ export type Step =
   | { wait: number | WaitFor | { sleep: number } }
   | { read: { scope?: string } }
   | { dialog: { accept: boolean; text?: string } };
-
-/**
- * What a fill or a type puts in a field: the text given, or, with `after`,
- * what the page shows after that label when the step runs, to the end of
- * its line (a code to copy, a reference). `text` is empty until then.
- */
-export interface Words {
-  target: string;
-  text: string;
-  after?: string;
-}
-
-/** The longest label a copy is found by, and the most it copies. */
-export const AFTER_MAX = 80;
-export const COPIED_MAX = 500;
-
-/**
- * The words after a label in a page's text, to the end of their line, or
- * the next line with words when the label ends its own. Nothing when the
- * label is not there or nothing follows it.
- */
-export function wordsAfter(text: string, label: string): string | undefined {
-  const at = text.indexOf(label);
-  if (at < 0) return undefined;
-  const [same = "", ...below] = text.slice(at + label.length).split("\n");
-  const found = [same, ...below].map((l) => l.trim()).find((l, i) => l !== "" || i > 1);
-  return found ? found.slice(0, COPIED_MAX) : undefined;
-}
 
 /**
  * Where a drag begins or ends: an element's middle, or a place on it given
@@ -177,13 +149,7 @@ export function parseStep(raw: unknown, at: number): Step {
     case "fill":
     case "type": {
       const words = record?.["text"];
-      const after = record?.["after"];
-      if (after !== undefined) {
-        if (words !== undefined && words !== "") throw new Error(`${where}: ${key} wants text, or after (a label on the page whose words to copy), not both`);
-        if (typeof after !== "string" || !after.trim() || after.length > AFTER_MAX) throw new Error(`${where}: ${key} wants after as the label on the page the words follow, like "Code:", at most ${AFTER_MAX} characters`);
-        return { [key]: { target: target(), text: "", after } } as Step;
-      }
-      if (typeof words !== "string") throw new Error(`${where}: ${key} wants {target, text}, or {target, after} to copy what the page shows after a label`);
+      if (typeof words !== "string") throw new Error(`${where}: ${key} wants {target, text}`);
       return { [key]: { target: target(), text: words } } as Step;
     }
     case "press": {
