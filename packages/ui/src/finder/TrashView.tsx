@@ -1,26 +1,29 @@
 import { useEffect, useState, type ReactElement } from "react";
 
-import { SheetFoot } from "@kos/kit";
+import { Menu, Row, RowGroup, SheetFoot, When } from "@kos/kit";
 import { bytesWords } from "@kos/shared";
 
 import { api, type TrashedFile } from "../api.js";
 import { FileIcon } from "../FileIcon.js";
 import { ConfirmButton } from "../kit.js";
 import { Modal } from "../Modal.js";
-import { TRASH_LAYOUT, useColumns } from "./columns.js";
-import { dateWords, parentOf } from "./model.js";
+import { parentOf } from "./model.js";
+import { toneOf } from "./rows.js";
 
 /**
- * The trash: what was moved there, from where and when, each with Restore
- * and Delete forever, as every trash has them; Empty trash asks once, in a
- * dialog that says it cannot be undone. Nothing leaves the trash any other way.
+ * The trash, on the kit's rows: what was moved there, from where and when,
+ * each with Restore and Delete forever, as every trash has them. At a desk
+ * the two verbs take the time's place under the pointer; a press on a row
+ * (the only way under a finger) opens them as its menu. Delete forever and
+ * Empty trash each ask once, saying it cannot be undone. Nothing leaves the
+ * trash any other way.
  */
-export function TrashView({ onChanged, onDone, onError, onCount, rootName }: { onChanged: () => void; onDone?: (text: string) => void; onError: (text: string) => void; onCount: (n: number) => void; rootName: string }): ReactElement {
+export function TrashView({ onChanged, onDone, onError, onCount, where }: { onChanged: () => void; onDone?: (text: string) => void; onError: (text: string) => void; onCount: (n: number) => void; /** A folder in words, as the bar says it: a project by its name. */ where: (dir: string) => string }): ReactElement {
   const [items, setItems] = useState<TrashedFile[] | null>(null);
   useEffect(() => onCount(items?.length ?? 0), [items, onCount]);
-  const [asking, setAsking] = useState(false);
-  const cols = useColumns(TRASH_LAYOUT);
-  const showing = (key: string): boolean => cols.shown.includes(key);
+  /** What is asked about before it goes for good: one thing, or all of it. */
+  const [asking, setAsking] = useState<TrashedFile | "all" | null>(null);
+  const [menu, setMenu] = useState<{ item: TrashedFile; at: { x: number; y: number } } | null>(null);
   const read = (): void => {
     void api
       .fileTrash()
@@ -37,90 +40,84 @@ export function TrashView({ onChanged, onDone, onError, onCount, rootName }: { o
       })
       .catch((err: unknown) => onError(err instanceof Error ? err.message : String(err)));
   };
+  const from = (item: TrashedFile): string => where(parentOf(item.path));
+  const restore = (item: TrashedFile): void => act(api.restoreFile(item.id), `Restored ${item.name} to ${from(item)}`);
+  const gone = asking === "all" ? `${items?.length ?? 0} item${items?.length === 1 ? "" : "s"} will be deleted for good.` : asking ? `${asking.name} will be deleted for good.` : "";
 
   return (
     <div className="finder-trash">
       <div className="finder-trash-bar">
-        <span className="hint">{items === null ? "Reading…" : items.length === 0 ? "The trash is empty." : `${items.length} item${items.length === 1 ? "" : "s"}. Nothing here is deleted until you empty the trash or delete it forever.`}</span>
-        <button type="button" className="btn btn--sm btn--danger" disabled={!items?.length} onClick={() => setAsking(true)}>
+        <span>{items === null ? "" : items.length === 0 ? "Empty" : `${items.length} item${items.length === 1 ? "" : "s"}`}</span>
+        <button type="button" className="btn btn--sm btn--danger" disabled={!items?.length} onClick={() => setAsking("all")}>
           Empty trash
         </button>
       </div>
       {items && items.length > 0 && (
-        <div className="finder-list" role="grid" aria-label="Trash" style={cols.style}>
-          <div className="finder-list-head finder-list-head--trash" role="row" ref={cols.headRef}>
-            <div role="columnheader" className="finder-col finder-col--name" data-head="name">
-              <span className="finder-col-label">Name</span>
-            </div>
-            {showing("trashed") && (
-              <div role="columnheader" className="finder-col" data-head="trashed">
-                {cols.divider("trashed")}
-                <span className="finder-col-label" data-col="trashed">Date trashed</span>
-              </div>
-            )}
-            {showing("size") && (
-              <div role="columnheader" className="finder-col finder-col--size" data-head="size">
-                {cols.divider("size")}
-                <span className="finder-col-label" data-col="size">Size</span>
-              </div>
-            )}
-            <div role="columnheader" className="finder-col" aria-label="Actions" />
-          </div>
+        <RowGroup label="Trash">
           {items.map((item) => (
-            <div key={item.id} role="row" className="finder-row finder-row--trash">
-              <span role="gridcell" className="finder-col finder-col--name">
-                <FileIcon name={item.name} kind={item.kind} size={16} />
-                <span className="finder-name-wrap">
-                  <span className="finder-name">{item.name}</span>
-                  <span className="finder-where">From {parentOf(item.path) === "." ? rootName : parentOf(item.path)}</span>
-                </span>
-              </span>
-              {showing("trashed") && (
-                <span role="gridcell" className="finder-col finder-col--modified" data-col="trashed">
-                  {dateWords(item.trashedAt)}
-                </span>
-              )}
-              {showing("size") && (
-                <span role="gridcell" className="finder-col finder-col--size" data-col="size">
-                  {item.kind === "file" ? bytesWords(item.size) : "--"}
-                </span>
-              )}
-              <span role="gridcell" className="finder-col finder-col--acts">
-                <button type="button" className="btn btn--sm" onClick={() => act(api.restoreFile(item.id), `Restored ${item.name} to ${parentOf(item.path) === "." ? rootName : parentOf(item.path)}`)}>
-                  Restore
-                </button>
-                <ConfirmButton label="Delete forever" text={`Delete ${item.name} for good? This cannot be undone.`} confirmLabel="Delete" onConfirm={() => act(api.emptyFileTrash([item.id]))} />
-              </span>
-            </div>
+            <Row
+              key={item.id}
+              id={item.id}
+              title={<span className="finder-name">{item.name}</span>}
+              label={`${item.name}, from ${from(item)}`}
+              lead={<FileIcon name={item.name} kind={item.kind} size={18} />}
+              tone={toneOf(item)}
+              meta={[`From ${from(item)}`, item.kind === "file" ? bytesWords(item.size) : "Folder"]}
+              time={<When at={item.trashedAt} />}
+              actions={
+                <>
+                  <button type="button" className="btn btn--sm" onClick={() => restore(item)}>
+                    Restore
+                  </button>
+                  <ConfirmButton label="Delete forever" text={`Delete ${item.name} for good? This cannot be undone.`} confirmLabel="Delete" onConfirm={() => act(api.emptyFileTrash([item.id]))} />
+                </>
+              }
+              onOpen={() => {
+                const r = [...document.querySelectorAll<HTMLElement>(".finder-trash [data-row-id]")].find((el) => el.dataset.rowId === item.id)?.getBoundingClientRect();
+                setMenu({ item, at: r ? { x: r.left + 24, y: r.bottom } : { x: 0, y: 0 } });
+              }}
+            />
           ))}
-        </div>
+        </RowGroup>
+      )}
+      {menu && (
+        <Menu
+          open
+          at={menu.at}
+          label={`Actions for ${menu.item.name}`}
+          className="finder-menu"
+          onClose={() => setMenu(null)}
+          items={[
+            { label: "Restore", act: () => restore(menu.item) },
+            { label: "Delete forever", act: () => setAsking(menu.item), danger: true, divided: true },
+          ]}
+        />
       )}
       <Modal
-        open={asking}
+        open={asking !== null}
         size="sm"
-        title="Empty the trash?"
-        onClose={() => setAsking(false)}
+        title={asking === "all" ? "Empty the trash?" : "Delete forever?"}
+        onClose={() => setAsking(null)}
         footer={
           <SheetFoot
-            onCancel={() => setAsking(false)}
+            onCancel={() => setAsking(null)}
             primary={
               <button
                 type="button"
                 className="btn btn--danger"
                 onClick={() => {
-                  setAsking(false);
-                  act(api.emptyFileTrash());
+                  const what = asking;
+                  setAsking(null);
+                  if (what) act(what === "all" ? api.emptyFileTrash() : api.emptyFileTrash([what.id]));
                 }}
               >
-                Empty trash
+                {asking === "all" ? "Empty trash" : "Delete forever"}
               </button>
             }
           />
         }
       >
-        <p className="file-dialog">
-          {items?.length ?? 0} item{items?.length === 1 ? "" : "s"} will be deleted for good. This cannot be undone.
-        </p>
+        <p className="file-dialog">{gone} This cannot be undone.</p>
       </Modal>
     </div>
   );

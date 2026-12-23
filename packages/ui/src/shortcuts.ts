@@ -86,8 +86,13 @@ export const SHORTCUTS: readonly ShortcutGroup[] = [
   {
     where: "Files",
     keys: [
+      { keys: "↓  ↑", does: "The next or the last row" },
+      { keys: "A to Z", does: "Go to the name that starts so" },
+      { keys: "↵", does: "Open" },
       { keys: "Space", does: "Quick Look" },
-      { keys: "↵", does: "Rename" },
+      { keys: "⇧↓  ⇧↑  ⌘A", does: "Choose on the way, choose all" },
+      { keys: "F2", does: "Rename" },
+      { keys: "→  ←", does: "Open a folder in place, and shut it" },
       { keys: "⌘↓  ⌘↑", does: "Open, and go up a folder" },
       { keys: "⌘D", does: "Duplicate" },
       { keys: "⌘⌫", does: "Move to the Trash" },

@@ -369,7 +369,7 @@ describe("useChoice", () => {
 });
 
 /** A list with the keys wired as a page wires them. */
-function Keyed({ onOpen, onPreview, onEdit, verb, extra }: { onOpen?: (id: string) => void; onPreview?: (id: string) => void; onEdit?: (id: string) => void; verb?: (id: string) => void; extra?: ReactElement }): ReactElement {
+function Keyed({ onOpen, onPreview, onEdit, verb, extra, letters }: { onOpen?: (id: string) => void; onPreview?: (id: string) => void; onEdit?: (id: string) => void; verb?: (id: string) => void; extra?: ReactElement; letters?: boolean }): ReactElement {
   const ids = ["a", "b", "c"];
   const [current, setCurrent] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -401,6 +401,7 @@ function Keyed({ onOpen, onPreview, onEdit, verb, extra }: { onOpen?: (id: strin
       return false;
     },
     ...(verb ? { verbs: { o: verb, Delete: verb } } : {}),
+    ...(letters !== undefined ? { letters } : {}),
   });
   return (
     <>
@@ -418,6 +419,25 @@ function Keyed({ onOpen, onPreview, onEdit, verb, extra }: { onOpen?: (id: strin
 const state = (): string => screen.getByTestId("state").textContent ?? "";
 
 describe("useListKeys", () => {
+  it("leaves every letter to a page that takes typing, and keeps the arrows, Enter, Escape and named keys", () => {
+    const onEdit = vi.fn();
+    const verb = vi.fn();
+    render(<Keyed letters={false} onEdit={onEdit} verb={verb} />);
+    for (const k of ["j", "k", "x", "e", "o"]) press(k);
+    expect(state()).toBe("-|-|");
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(verb).not.toHaveBeenCalled();
+    press("ArrowDown");
+    press("ArrowDown");
+    expect(state()).toBe("b|-|");
+    press("Enter");
+    expect(state()).toBe("b|b|");
+    press("Delete");
+    expect(verb).toHaveBeenCalledWith("b");
+    press("Escape");
+    expect(state()).toBe("b|-|");
+  });
+
   it("moves with j and k and the arrows, focusing the row, and stops at the ends", () => {
     render(<Keyed />);
     press("j");

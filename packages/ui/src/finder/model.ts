@@ -1,11 +1,11 @@
-import { momentWords } from "@kos/shared";
+import { momentWords, slugWords } from "@kos/shared";
 
 import type { DirEntry } from "../api.js";
 
 /**
  * The file manager's rules, apart from drawing them: how a folder sorts,
- * what a kind is called, how dates are said, and how selection
- * moves under the pointer and the keys, the way Finder does it.
+ * what a kind is called, how dates are said, where a folder is in words,
+ * and what the keys and a verb make of the rows.
  */
 
 export type FinderView = "list" | "columns" | "gallery";
@@ -107,60 +107,39 @@ export function freeName(taken: Iterable<string>, base: string): string {
   for (let n = 2; ; n++) if (!names.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
 }
 
-/* Selection: a set of paths, the anchor a Shift range runs from, and the lead the keys move. */
-
-export interface Selection {
-  paths: string[];
-  anchor: string | null;
-  lead: string | null;
-}
-
-export const EMPTY_SELECTION: Selection = { paths: [], anchor: null, lead: null };
-
-export function only(path: string): Selection {
-  return { paths: [path], anchor: path, lead: path };
-}
-
-/** A click: alone it selects one; Cmd adds or removes one; Shift selects the run from the anchor. */
-export function clickSelect(sel: Selection, path: string, order: string[], mods: { shift?: boolean; meta?: boolean }): Selection {
-  if (mods.shift && sel.anchor && order.includes(sel.anchor)) {
-    const a = order.indexOf(sel.anchor);
-    const b = order.indexOf(path);
-    const run = order.slice(Math.min(a, b), Math.max(a, b) + 1);
-    const kept = mods.meta ? sel.paths.filter((p) => !run.includes(p)) : [];
-    return { paths: [...kept, ...run], anchor: sel.anchor, lead: path };
-  }
-  if (mods.meta) {
-    const has = sel.paths.includes(path);
-    const paths = has ? sel.paths.filter((p) => p !== path) : [...sel.paths, path];
-    return { paths, anchor: path, lead: has ? (paths[paths.length - 1] ?? null) : path };
-  }
-  return only(path);
-}
-
-/**
- * A plain press let go on a row, with no drag between: a press on one of
- * several chosen kept them all so they could be dragged as one, and letting
- * go narrows the choice to that one, as Finder does.
+/*
+ * What is chosen is the kit's (useChoice): always among the rows shown. These
+ * are the explorer's own rules round it.
  */
-export function releaseSelect(sel: Selection, path: string, mods: { shift?: boolean; meta?: boolean }): Selection {
-  if (mods.shift || mods.meta || sel.paths.length < 2 || !sel.paths.includes(path)) return sel;
-  return only(path);
+
+/** The row `delta` on from `at` in the order drawn, held to its ends; from nowhere, the first going down and the last going up. */
+export function stepFrom(order: readonly string[], at: string | null, delta: number): string | null {
+  if (!order.length) return null;
+  const i = at === null ? -1 : order.indexOf(at);
+  return order[i < 0 ? (delta > 0 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, i + delta))]!;
 }
 
-/** The arrow keys: the lead moves by `delta` (a row, or a row of tiles); with Shift the selection grows from the anchor. */
-export function moveLead(sel: Selection, order: string[], delta: number, extend: boolean): Selection {
-  if (!order.length) return sel;
-  const at = sel.lead ? order.indexOf(sel.lead) : -1;
-  const next = order[at < 0 ? (delta > 0 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, at + delta))]!;
-  if (!extend || !sel.anchor) return only(next);
-  return clickSelect(sel, next, order, { shift: true });
+/** Of these paths, those not inside another of them: a folder chosen with what it holds is moved or trashed as the folder alone. */
+export function topmost(paths: readonly string[]): string[] {
+  return paths.filter((p) => !paths.some((q) => q !== p && within(p, q)));
 }
 
 /** Typing a name's first letters picks the first entry, in order, whose name starts so; nothing when none does. */
 export function typeSelect(entries: Pick<DirEntry, "name" | "path">[], typed: string): string | undefined {
   const q = typed.toLowerCase();
   return entries.find((e) => e.name.toLowerCase().startsWith(q))?.path;
+}
+
+/* Where a folder is, in words: projects by their names, never the `projects` folder or a slug. */
+
+/** The folders from `root` down to `path`, as the page's bar names them: a project by its name in the `projects` folder's place, a blob's folder by the blob's name. */
+export function namedTrail(path: string, root: string, rootName: string, projects: readonly { slug: string; name: string }[]): { path: string; name: string }[] {
+  const steps = trail(path, root, rootName);
+  if (root !== "." || !steps[2]) return steps;
+  if (steps[1]!.path === "blobs") return steps.map((s, i) => (i === 2 ? { ...s, name: slugWords(s.name) } : s));
+  const project = steps[1]!.path === "projects" ? projects.find((p) => `projects/${p.slug}` === steps[2]!.path) : undefined;
+  if (!project) return steps;
+  return [steps[0]!, { path: steps[2]!.path, name: project.name }, ...steps.slice(3)];
 }
 
 /* Remembered per folder: how it is looked at. */
