@@ -558,6 +558,9 @@ describe("refs after a step that ended with a response still coming", () => {
    */
   const late = (onClick: (page: Page, n: number, at: { clock: number; changedAt: number }) => void) => {
     const at = { clock: 100, changedAt: 0 };
+    // This side's clock: the real one, but held where it stood when the page's clock was last asked until `clock.run()`, so a test can have a thing heard in the very millisecond the page was last seen.
+    const clock = { last: 0, held: undefined as number | undefined, hold: false, run: (): void => void (clock.held = undefined) };
+    const now = (): number => (clock.last = clock.held ?? Math.max(clock.last, Date.now()));
     const made: { page?: Page } = {};
     let clicks = 0;
     const quiet = `(${inpage.domQuiet.toString()})(`;
@@ -571,7 +574,10 @@ describe("refs after a step that ended with a response still coming", () => {
         if (expression.includes(inpage.controls.toString())) return { result: { objectId: "found" } };
         const since = /kosChanged\?\.at \?\? 0\) > ([\d.]+)/.exec(expression);
         if (since) return { result: { value: at.changedAt > Number(since[1]) } };
-        if (expression.includes("performance.now()")) return { result: { value: at.clock } };
+        if (expression.includes("performance.now()")) {
+          if (clock.hold) clock.held = clock.last;
+          return { result: { value: at.clock } };
+        }
         return { result: { value: expression === "[scrollX, scrollY]" ? [0, 0] : true } };
       },
       "Runtime.getProperties": () => ({
@@ -590,8 +596,8 @@ describe("refs after a step that ended with a response still coming", () => {
         return {};
       },
     });
-    const page = (made.page = new Page(session));
-    return { page, at, clicks: () => clicks };
+    const page = (made.page = new Page(session, { now }));
+    return { page, at, clock, clicks: () => clicks };
   };
   const begins = (page: Page): void => {
     page.handle({ method: "Network.requestWillBeSent", params: { requestId: "1", type: "Fetch", request: { url: "https://shop.example/api/step" } } });
@@ -642,18 +648,22 @@ describe("refs after a step that ended with a response still coming", () => {
   });
 
   it("takes an answer read as it streams for landed once more of it has come, though it is still open", async () => {
-    const { page, at, clicks } = late((p, n, clock) => {
+    const { page, at, clock, clicks } = late((p, n, doc) => {
       if (n === 1) begins(p);
-      // A piece of the body comes as the second click lands, and the page draws it; the response stays open.
+      // A piece of the body comes as the second click lands, in the very millisecond the page was last seen, and the page draws it; the response stays open.
       if (n === 2) {
         p.handle({ method: "Network.dataReceived", params: { requestId: "1" } });
-        clock.changedAt = clock.clock + 1;
-        clock.clock += 50;
+        clock.run();
+        doc.changedAt = doc.clock + 1;
+        doc.clock += 50;
       }
     });
     await page.ready();
     await page.index();
+    // From the first step's end, this side's clock stands still until the piece has come.
+    clock.hold = true;
     expect(await page.step({ click: "@e1" })).toBe("clicked @e1");
+    clock.hold = false;
     at.clock = 200;
     // The step the piece came during ends after the page drew it: that end is not when the page was last seen.
     expect(await page.step({ click: "@e2" })).toBe("clicked @e2");

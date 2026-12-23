@@ -1519,10 +1519,10 @@ export class Page {
     this.late = landed ? { ...held, open, landed } : { loader: this.life.loader, seen: await this.pageClock(), at, open, landed };
   }
 
-  /** Whether a response left coming has ended, or more of it has been heard, since `at`. */
+  /** Whether a response left coming has ended, or more of it has been heard, since `at`: in the same millisecond counts, since a piece heard then may have come after. */
   private broughtSince(id: string, at: number): boolean {
     const heard = this.inflight.get(id)?.heard;
-    return heard === undefined || heard > at;
+    return heard === undefined || heard >= at;
   }
 
   /** The requests the action `since` set off whose response has begun and not ended, of addresses this document has not been seen to leave unread. */
@@ -1535,7 +1535,8 @@ export class Page {
    * Addresses the page sends to and does not read the answer of, so one more
    * such says nothing of loading: an address with several responses begun
    * and left open at once, or with one a later answer finished ahead of
-   * that has since sat past STALE_REQUEST_MS with no more of it heard. A
+   * that is still open STALE_REQUEST_MS after it began, no more of it heard
+   * since it was passed (the silence itself may be shorter). A
    * body that is only slow ends or goes on coming, and is not this: of two
    * calls at once to one endpoint, the slower is read like the other.
    */
