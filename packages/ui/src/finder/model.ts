@@ -1,4 +1,4 @@
-import { momentWords } from "@kos/shared";
+import { momentWords, slugWords } from "@kos/shared";
 
 import type { DirEntry } from "../api.js";
 
@@ -132,11 +132,12 @@ export function typeSelect(entries: Pick<DirEntry, "name" | "path">[], typed: st
 
 /* Where a folder is, in words: projects by their names, never the `projects` folder or a slug. */
 
-/** The folders from `root` down to `path`, as the page's bar names them: a project by its name in the `projects` folder's place. */
+/** The folders from `root` down to `path`, as the page's bar names them: a project by its name in the `projects` folder's place, a blob's folder by the blob's name. */
 export function namedTrail(path: string, root: string, rootName: string, projects: readonly { slug: string; name: string }[]): { path: string; name: string }[] {
   const steps = trail(path, root, rootName);
-  if (root !== ".") return steps;
-  const project = steps[2] && steps[1]?.path === "projects" ? projects.find((p) => `projects/${p.slug}` === steps[2]!.path) : undefined;
+  if (root !== "." || !steps[2]) return steps;
+  if (steps[1]!.path === "blobs") return steps.map((s, i) => (i === 2 ? { ...s, name: slugWords(s.name) } : s));
+  const project = steps[1]!.path === "projects" ? projects.find((p) => `projects/${p.slug}` === steps[2]!.path) : undefined;
   if (!project) return steps;
   return [steps[0]!, { path: steps[2]!.path, name: project.name }, ...steps.slice(3)];
 }

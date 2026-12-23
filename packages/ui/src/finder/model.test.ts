@@ -64,5 +64,7 @@ describe("the finder's rules", () => {
     expect(namedTrail("projects", ".", "Files", projects).map((s) => s.name)).toEqual(["Files", "projects"]);
     expect(namedTrail("projects/other/x", ".", "Files", projects).map((s) => s.name)).toEqual(["Files", "projects", "other", "x"]);
     expect(namedTrail("projects/garden/beds", "projects/garden", "Garden", projects).map((s) => s.name)).toEqual(["Garden", "beds"]);
+    // A blob's folder goes by the blob's name, never its slug.
+    expect(namedTrail("blobs/plant-watcher/notes", ".", "Files", projects).map((s) => s.name)).toEqual(["Files", "blobs", "Plant watcher", "notes"]);
   });
 });
