@@ -10,6 +10,7 @@ import { openedFileHref } from "./finder/open.js";
 import { parentOf } from "./finder/model.js";
 import { previousHash, replaceHash } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
+import { PHONE_DENSITY } from "./touch.js";
 
 /**
  * The workspace, browsed and kept in order.
@@ -40,8 +41,11 @@ export interface FilesPageProps {
 function shutFile(folder: string): void {
   const prev = previousHash();
   const was = prev === undefined ? undefined : parseRoute(prev);
-  if (was?.name === "files" && (was.path ?? ".") === folder) history.back();
-  else replaceHash(hrefFor({ name: "files", ...(folder === "." ? {} : { path: folder }) }));
+  // An address with no folder is the workspace at a desk, and a phone's places: not the folder a file there was opened over.
+  const rootIsPlaces = typeof window.matchMedia === "function" && window.matchMedia(PHONE_DENSITY).matches;
+  if (was?.name === "files" && (was.path ?? (rootIsPlaces ? undefined : ".")) === folder) history.back();
+  // The folder by its own address, the workspace's too: with none, a phone would land on its places.
+  else replaceHash(hrefFor({ name: "files", path: folder }));
 }
 
 /**
