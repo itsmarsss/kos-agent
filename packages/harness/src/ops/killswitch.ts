@@ -63,7 +63,7 @@ export class PersistentKillSwitch {
     this.set(false);
   }
 
-  /** Told when this process flips the switch; a flip from another process is seen by reading `halted`. */
+  /** Told of every halt made here, and of a resume that flips the switch; a flip from another process is seen by reading `halted`. */
   onChange(listener: (halted: boolean) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -72,15 +72,14 @@ export class PersistentKillSwitch {
   /**
    * One statement decides whether this is a flip and counts it, on the row
    * as it stands when it is written: two processes halting at once count
-   * one flip, and only the one that made it tells its listeners.
+   * one flip. A halt tells this process's listeners whoever made the flip:
+   * what they do (stop live turns, clear Auto) is wanted at once here too,
+   * and is safe done twice. A resume tells them only when it is the flip.
    */
   private set(halted: boolean): void {
     const to = halted ? 1 : 0;
     const flipped = this.db.prepare(`UPDATE kill_switch SET halted = ?, updated_at = ?, flips = flips + 1 WHERE id = 1 AND halted <> ?`).run(to, this.now(), to).changes === 1;
-    if (!flipped) {
-      this.db.prepare(`UPDATE kill_switch SET updated_at = ? WHERE id = 1`).run(this.now());
-      return;
-    }
-    for (const listener of this.listeners) listener(halted);
+    if (!flipped) this.db.prepare(`UPDATE kill_switch SET updated_at = ? WHERE id = 1`).run(this.now());
+    if (flipped || halted) for (const listener of this.listeners) listener(halted);
   }
 }

@@ -21,16 +21,19 @@ describe("PersistentKillSwitch", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("tells its listeners when it flips, and only then", () => {
+  it("tells its listeners of every halt, and of a resume only when it flips", () => {
     const ks = new PersistentKillSwitch(ws.db);
     const heard: boolean[] = [];
     const off = ks.onChange((halted) => heard.push(halted));
     ks.halt();
+    // Halted already, by this process or another: live turns here are stopped all the same.
     ks.halt();
+    ks.resume();
     ks.resume();
     off();
     ks.halt();
-    expect(heard).toEqual([true, false]);
+    expect(heard).toEqual([true, true, false]);
+    expect(ks.flips).toBe(3);
   });
 
   it("counts its flips, whichever switch on the store made them, and not a halt of what is halted", () => {
@@ -88,7 +91,7 @@ describe("PersistentKillSwitch", () => {
     ).toThrow("database is locked");
   });
 
-  it("counts one flip, told once, when two processes halt at the same moment", () => {
+  it("counts one flip when two processes halt at the same moment, and both tell their own listeners", () => {
     const cli = new PersistentKillSwitch(ws.db);
     let raced = false;
     // The other's halt lands after this one was asked to and before its write.
@@ -104,10 +107,11 @@ describe("PersistentKillSwitch", () => {
     here.halt();
     expect(here.halted).toBe(true);
     expect(here.flips).toBe(1);
-    expect(heard).toEqual([]);
+    // The other made the flip; this one's live turns are stopped at once all the same.
+    expect(heard).toEqual([true]);
     here.resume();
     expect(here.flips).toBe(2);
-    expect(heard).toEqual([false]);
+    expect(heard).toEqual([true, false]);
   });
 
   it("defaults to not halted and toggles", () => {
