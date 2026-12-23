@@ -1151,8 +1151,7 @@ model on both devices; one table on each, keyed by the KOS and the target.
   the device reads as one; `auto` is only ever said by the device, and
   KOS reads it only from a device whose hello says `grants`. On the Mac
   the grants, the pause and the stop key are kept in KOS for Mac's own
-  Keychain item (under the one service every item of the app uses,
-  `AppKeychain`), not in preferences, so another program running as the
+  Keychain item, not in preferences, so another program running as the
   owner cannot write them; what cannot be read there, or is missing on a
   Mac that is paired, is no grant, and paused. If the Keychain refuses to
   keep a change, Settings says so beside the switch.

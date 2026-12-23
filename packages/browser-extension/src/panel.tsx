@@ -309,7 +309,8 @@ function useChat(windowId: number | undefined, online: boolean): {
       setChat((c) => sent(c, said));
       clearTimeout(taking.current);
       taking.current = setTimeout(() => giveBack("KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box."), TAKE_MS);
-      say({ type: "send", text: said, ...(about ? { quote: { text: about.text } } : {}), ...(spoken ? { voice: true, spoken: true } : {}) });
+      // Typed in the box says so, since only typed words lift a Stop; words the microphone heard are marked spoken instead.
+      say({ type: "send", ...(spoken ? { voice: true, spoken: true } : { typed: true }), text: said, ...(about ? { quote: { text: about.text } } : {}) });
     },
     [say],
   );
