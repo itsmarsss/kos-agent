@@ -631,11 +631,21 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    */
   const stepsOf = (input: Record<string, unknown>): unknown[] => (hasActions(input) && Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
 
+  /** Why a call is held whatever lets its ordinary steps through (Auto, the owner's grant on the device), or false. */
+  const heldBy = (chat: string | undefined, input: Record<string, unknown>): string | false => {
+    const steps = stepsOf(input).filter((a): a is Record<string, unknown> => typeof a === "object" && a !== null);
+    if (chat && secureFocus.has(chat) && steps.some((a) => a.action === "type" || a.action === "fill")) return "types where the computer reported a password field";
+    return judge.gate(chat, input, str(input.intent));
+  };
+
   const actRisk: ToolRisk = {
     floor: "safe",
     escalate: (input) => {
       const chat = deps.caller();
       if (!chat || !hub.sessionOf(chat)) return false;
+      // The owner allowed this session on the computer itself (its ask, or a standing grant there): its ordinary steps
+      // are not asked one by one, whoever's turn it is. What is held by what it acts on still asks, in Ask and in Auto.
+      if (hub.sessionOf(chat)?.auto) return heldBy(chat, input);
       const ask = deps.asksEachStep?.(chat) === true;
       // In Auto a step is risky too, so the approval Auto gives it is kept in the Inbox like any other.
       if (!ask && deps.inAuto?.(chat) !== true) return false;
@@ -647,12 +657,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // The device refused typing into a password field in this session: typing again there is the owner's to allow.
     // And a step that cannot be taken back, by what it acts on (targetrisk.ts): a press of a control named for sending,
     // deleting or paying, a submit where a payment is being entered, the keys that do the same.
-    beyondAuto: (input) => {
-      const chat = deps.caller();
-      const steps = stepsOf(input).filter((a): a is Record<string, unknown> => typeof a === "object" && a !== null);
-      if (chat && secureFocus.has(chat) && steps.some((a) => a.action === "type" || a.action === "fill")) return "types where the computer reported a password field";
-      return judge.gate(chat, input, str(input.intent));
-    },
+    beyondAuto: (input) => heldBy(deps.caller(), input),
     why: "works the owner's screen: moves the pointer and types",
     audited: keptOfScreen,
   };
@@ -855,7 +860,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // One budget for the call: its waits, and the settle before its picture.
     const waits = new WaitBudget();
     // On a computer that indexes its screen each step is judged again, or held to what was approved, as it comes up (stepjudge.ts).
-    const judged = indexed(chat) ? judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true) : undefined;
+    const judged = indexed(chat) ? judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true || session.auto !== undefined) : undefined;
     const before = async (i: number): Promise<string | undefined> => {
       const held = await judged?.before(i);
       return held ? `${held}${await listedNow(chat).catch(() => "")}` : undefined;

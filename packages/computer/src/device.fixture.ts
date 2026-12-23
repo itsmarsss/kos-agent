@@ -44,6 +44,8 @@ export class FakeDevice {
   page: DomNode[] | undefined;
   /** The newest index this device knows: a later build's may be ahead of KOS's. */
   indexVersion: number = INDEX_VERSION;
+  /** The version of standing grants this device says it keeps; 0 for one that asks every session. */
+  grants = 0;
   /** The apps on this device, by name. */
   apps: string[] = ["TextEdit", "Preview"];
   /** An app that takes a press and does not answer in time: `element.act` says so. */
@@ -169,6 +171,7 @@ export class FakeDevice {
       signature: signText(this.key, deviceProof(this.challenge, this.id)),
       app: { version: "0.1.0", platform: "macos", os: "26.4.1" },
       ...(this.page ? { index: this.indexVersion } : {}),
+      ...(this.grants ? { grants: this.grants } : {}),
       ...this.state,
       ...over,
     });

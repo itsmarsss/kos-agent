@@ -6,7 +6,7 @@ import type { Build } from "./builds.js";
 import { publicKeyFromRaw, type HostKey } from "./keys.js";
 import { DeviceError, DeviceLink, type Refusal, type Socket } from "./link.js";
 import { PairingCodes, type CodeKind, type PairingCode } from "./pairing.js";
-import { BROWSER_PLATFORM, CLOSE, INDEX_VERSION, PHONE_PLATFORM, PROTOCOL_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type Size, type Target } from "./protocol.js";
+import { BROWSER_PLATFORM, CLOSE, INDEX_VERSION, PHONE_PLATFORM, PROTOCOL_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type SessionAuto, type Size, type Target, readSessionAuto } from "./protocol.js";
 import { MAX_ASK_MINUTES, type ComputerSettings, type Device, type DeviceStore } from "./store.js";
 
 /**
@@ -36,6 +36,8 @@ export interface Session {
   startedAt: number;
   /** The site the owner let this session act on without asking each step, when they did. */
   site?: string;
+  /** What the owner allowed on the computer, this time or always: the session's ordinary steps are not asked one by one. */
+  auto?: SessionAuto;
 }
 
 /** A paired device as the dashboard and the agent are told of it. */
@@ -630,6 +632,8 @@ export class DeviceHub {
       paused: false,
       startedAt: this.now(),
       ...(grant.site && !cloud ? { site: grant.site } : {}),
+      // What the owner allowed on the device is read only from one that said it keeps grants: an older one keeps asking, as it did.
+      ...(grant.auto && !cloud && (this.links.get(input.device.id)?.grants ?? 0) >= 1 ? { auto: grant.auto } : {}),
     };
     this.sessions.set(id, session);
     this.log(`devices: session ${id} on ${this.named(input.device.id)} for chat ${input.conversation} began, ${Math.round((session.until - this.now()) / 60_000)} min${session.site ? ", its site's steps unasked" : ""}`);
@@ -936,7 +940,8 @@ function readBrowserGrant(result: Record<string, unknown>): Grant | undefined {
 function readGrant(result: Record<string, unknown>): Grant | undefined {
   const space = result.space as Record<string, unknown> | undefined;
   if (result.granted !== true || typeof result.until !== "number" || typeof space?.width !== "number" || typeof space.height !== "number") return undefined;
-  return { granted: true, until: result.until, space: { width: space.width, height: space.height }, target: readTarget(result.target) };
+  const auto = readSessionAuto(result.auto);
+  return { granted: true, until: result.until, space: { width: space.width, height: space.height }, target: readTarget(result.target), ...(auto ? { auto } : {}) };
 }
 
 /** What the device says it shared; a device that does not say shared the screen. */

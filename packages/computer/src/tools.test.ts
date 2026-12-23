@@ -1224,6 +1224,88 @@ describe("a computer that indexes its screen", () => {
     await expect(t.call("computer.act", { action: "open", text: "Preview", ref: "@e1" })).rejects.toThrow(/open takes no ref/);
   });
 
+  /** A Mac that keeps standing grants, and what it says it allowed with each session. */
+  const granting = (t: ReturnType<typeof setup>, auto: unknown, grants = 1): FakeDevice => {
+    const fake = new FakeDevice();
+    fake.grants = grants;
+    fake.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: Date.now() + 15 * 60_000, space: { width: 1232, height: 800 }, ...(auto === undefined ? {} : { auto }) } }));
+    return t.pair("Studio MacBook", compose(), fake);
+  };
+
+  it("does not ask each ordinary step of a session the owner allowed on the computer, and still holds what a step acts on", async () => {
+    const t = setup({ asksEachStep: () => true });
+    granting(t, { app: "com.apple.mail" });
+    await t.call("computer.start", { task: "t" });
+    expect(t.hub.sessionOf("c1")?.auto).toEqual({ app: "com.apple.mail" });
+    const risk = t.tools.get("computer.act")!.risk!;
+    const asked = async (input: Record<string, unknown>): Promise<string | boolean> => risk.escalate!((await risk.stamp!(input)) as Record<string, unknown>);
+    // Ordinary steps run, in a chat set to Ask, whoever's turn it is.
+    expect(await asked({ action: "left_click", ref: "@e3" })).toBe(false);
+    expect(await asked({ actions: [{ action: "fill", ref: "@e2", text: "Hi" }, { action: "key", text: "Tab" }] })).toBe(false);
+    expect(await asked({ action: "open", text: "Preview" })).toBe(false);
+    // The holds are not the grant's to lift: a send, a delete, a Return on a default Send, unread keys, a typed tab.
+    expect(await asked({ action: "left_click", ref: "@e4" })).toMatch(/presses “Send”/);
+    expect(await asked({ action: "left_click", coordinate: [350, 310] })).toMatch(/presses “Send”/);
+    expect(await asked({ action: "double_click", ref: "@e5" })).toMatch(/deletes/);
+    expect(await asked({ action: "key", text: "cmd+Return" })).toMatch(/Command-Return/);
+    expect(await asked({ action: "key", text: "hyper+x" })).toMatch(/could not read/);
+    expect(await asked({ action: "type", text: "a\tb" })).toMatch(/types a tab/);
+    expect(await asked({ action: "pick", text: "Message > Send" })).toMatch(/presses “Send”/);
+  });
+
+  it("never types into a password field under a grant, and holds the next try", async () => {
+    const t = setup({ asksEachStep: () => true });
+    const fake = granting(t, { screen: true });
+    await t.call("computer.start", { task: "t" });
+    await expect(stampedCall(t, { action: "fill", ref: "@e6", text: "guess" })).rejects.toThrow(/password field/);
+    expect(fake.page![6]!.value).toBe("hunter2");
+    expect(t.tools.get("computer.act")!.risk!.escalate!({ action: "fill", ref: "@e6", text: "guess" })).toMatch(/password field/);
+  });
+
+  it("judges a granted session's steps again as they run, as under Auto", async () => {
+    const t = setup();
+    const fake = granting(t, { screen: true });
+    fake.page = compose().slice(0, 4);
+    await t.call("computer.start", { task: "t" });
+    const risk = t.tools.get("computer.act")!.risk!;
+    const call = (await risk.stamp!({ actions: [{ action: "left_click", ref: "@e3" }, { action: "key", text: "Return" }] })) as Record<string, unknown>;
+    expect(risk.escalate!(call)).toBe(false);
+    fake.answers.set("element.act", () => {
+      fake.page!.push({ key: 20, tag: "button", name: "Delete", submits: true, dialog: "Delete the draft?", box: { x: 300, y: 500, width: 80, height: 28 } });
+      return { ok: true, result: {} };
+    });
+    const stoppedAt = await t.call("computer.act", call).catch((e: Error) => e.message);
+    expect(stoppedAt).toMatch(/Step 2 was not done: as the screen is now it is a step the owner approves first/);
+    expect(fake.calls.some((c) => c.method === "keys.press")).toBe(false);
+  });
+
+  it("takes what was allowed only from the computer: not from a call's own words, an older computer, or a malformed answer", async () => {
+    // An older KOS for Mac says nothing of grants in its hello: whatever its answer carries, each step asks as before.
+    const old = setup({ asksEachStep: () => true });
+    granting(old, { screen: true }, 0);
+    await old.call("computer.start", { task: "t", auto: { screen: true } });
+    expect(old.hub.sessionOf("c1")?.auto).toBeUndefined();
+    const escalate = old.tools.get("computer.act")!.risk!.escalate!;
+    expect(escalate({ action: "left_click", coordinate: [1, 1] })).toMatch(/set to Ask/);
+    // Nothing a call writes makes or widens one.
+    expect(escalate({ action: "left_click", coordinate: [1, 1], auto: { screen: true }, grant: "always" })).toMatch(/set to Ask/);
+    // An answer that names nothing KOS reads allows nothing.
+    for (const auto of [true, "screen", { screen: "yes" }, { app: "" }, { app: "a b" }, { site: "mail.example" }, {}]) {
+      const t = setup({ asksEachStep: () => true });
+      granting(t, auto);
+      await t.call("computer.start", { task: "t" });
+      expect(t.hub.sessionOf("c1")?.auto, JSON.stringify(auto)).toBeUndefined();
+      expect(t.tools.get("computer.act")!.risk!.escalate!({ action: "left_click", coordinate: [1, 1] })).toMatch(/set to Ask/);
+    }
+  });
+
+  it("still keeps work nobody is at off a computer that would start it unasked", async () => {
+    const t = setup();
+    const fake = granting(t, { screen: true });
+    await expect(attendance.run(false, () => t.call("computer.start", { task: "nightly check" }))).rejects.toThrow(/may not use a computer/);
+    expect(fake.calls).toEqual([]);
+  });
+
   it("says a press the app had not answered, so it is not pressed twice", async () => {
     const t = setup();
     const fake = t.pair("Studio MacBook", compose());
