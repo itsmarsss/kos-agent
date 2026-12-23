@@ -38,6 +38,8 @@ public struct LiveSession: Equatable, Sendable {
   public fileprivate(set) var step: String?
   /// KOS said the session's chat waits on the owner for an approval.
   public fileprivate(set) var waiting = false
+  /// The pause began while KOS waited on the owner's answer: their hand was on its way to give it.
+  public fileprivate(set) var pausedToAnswer = false
 }
 
 /// The one session this device may be in, and every rule about it.
@@ -145,6 +147,19 @@ public struct Sessions: Sendable {
   public mutating func pause() -> String? {
     guard case .live(var session) = phase, !session.paused else { return nil }
     session.paused = true
+    session.pausedToAnswer = session.waiting
+    phase = .live(session)
+    return session.id
+  }
+
+  /// The owner answered what KOS was waiting on. An answer is never a takeover, wherever it was given (this Mac's
+  /// card, the dashboard in a browser here): a pause that began during the wait ends with it, and the session's id
+  /// is returned. One that began before the wait, or with no wait on, is the owner's to hand back.
+  public mutating func answered(now: Date) -> String? {
+    guard case .live(var session) = phase, session.paused, session.pausedToAnswer, !session.waiting else { return nil }
+    session.paused = false
+    session.pausedToAnswer = false
+    session.lastActivity = now
     phase = .live(session)
     return session.id
   }
@@ -169,6 +184,7 @@ public struct Sessions: Sendable {
   public mutating func resume(now: Date) -> String? {
     guard case .live(var session) = phase, session.paused else { return nil }
     session.paused = false
+    session.pausedToAnswer = false
     session.lastActivity = now
     phase = .live(session)
     return session.id

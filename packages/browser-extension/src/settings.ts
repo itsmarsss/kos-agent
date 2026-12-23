@@ -58,6 +58,13 @@ export interface ExtensionSettings {
   chromeSpeech: boolean;
   /** Sites KOS never opens, never acts on and never sees: hosts, each with its subdomains. */
   hiddenSites: string[];
+  /**
+   * The owner's standing grants: sites, each one origin, where a session
+   * starts without the ask and its ordinary steps are not asked one by one.
+   * Made only by the owner's own Always allow on this Chrome's ask, removed
+   * in its popup; nothing KOS sends reaches it.
+   */
+  grantedSites: string[];
   /** Per KOS, by this Chrome's device id there: false lets that KOS's approval queue decide. */
   askFirst: Record<string, boolean>;
   theme: ThemeChoice;
@@ -82,6 +89,7 @@ export const DEFAULTS: ExtensionSettings = {
   fullBar: true,
   chromeSpeech: false,
   hiddenSites: DEFAULT_HIDDEN,
+  grantedSites: [],
   askFirst: {},
   theme: "dashboard",
 };
@@ -106,6 +114,7 @@ export function readSettings(raw: unknown): ExtensionSettings {
     // Only a stored true turns it on: anything else keeps the owner's voice away from Google.
     chromeSpeech: r["chromeSpeech"] === true,
     hiddenSites: [...new Set(sites)],
+    grantedSites: [...new Set((Array.isArray(r["grantedSites"]) ? r["grantedSites"] : []).map((s) => (typeof s === "string" ? originOf(s) : undefined)).filter((s): s is string => s !== undefined))],
     askFirst,
     theme: THEME_CHOICES.find((t) => t === r["theme"]) ?? DEFAULTS.theme,
   };
@@ -127,6 +136,36 @@ export function readChosen(raw: unknown): Chosen {
 
 /** What to store for the owner's choices: those alone, so a setting never chosen follows the default. */
 export const storedOf = (chosen: Chosen): Record<string, unknown> => ({ ...chosen });
+
+/**
+ * A page's origin as a standing grant is keyed by it: scheme, host and
+ * port, of a web page only. One origin and no more: not its subdomains,
+ * not the same host on another scheme or port.
+ */
+export function originOf(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.hostname ? u.origin.toLowerCase() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether a standing grant covers a page: its origin is one the owner said
+ * Always for, and the site is not hidden. A hidden site is never covered,
+ * whatever was granted before it was hidden.
+ */
+export function grantCovers(settings: Pick<ExtensionSettings, "grantedSites" | "hiddenSites">, url: string | undefined): boolean {
+  const origin = url ? originOf(url) : undefined;
+  return origin !== undefined && !isHidden(url!, settings.hiddenSites) && settings.grantedSites.includes(origin);
+}
+
+/** The grants with one more: nothing added for a page that is no site, or a hidden one. */
+export function withGrant(settings: Pick<ExtensionSettings, "grantedSites" | "hiddenSites">, url: string): string[] {
+  const origin = originOf(url);
+  return origin === undefined || isHidden(url, settings.hiddenSites) || settings.grantedSites.includes(origin) ? settings.grantedSites : [...settings.grantedSites, origin];
+}
 
 /** Whether a KOS asks here before each session: yes unless the owner said otherwise for it. */
 export function asksFirst(settings: ExtensionSettings, kos: string): boolean {

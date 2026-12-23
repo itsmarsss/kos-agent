@@ -26,6 +26,10 @@ export interface DomNode {
   checked?: boolean;
   selected?: boolean;
   expanded?: boolean;
+  /** Says yes to a value set from outside and keeps what it held. */
+  ignoresSet?: boolean;
+  /** Takes no press of its own: the pointer presses it. */
+  noPress?: boolean;
   /** A form's submit: what Return presses. */
   submits?: boolean;
   /** The open dialog it sits in, by name. */

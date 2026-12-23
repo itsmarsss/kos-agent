@@ -52,6 +52,8 @@ public final class ConsentModel: ObservableObject {
   /// The app KOS asked to work in, when it said.
   public var suggested: String?
   public var allow: (Int, String) -> Void = { _, _ in }
+  /// Allowed, and from now on without asking: the chosen target is remembered on this Mac.
+  public var always: (Int, String) -> Void = { _, _ in }
   public var deny: () -> Void = {}
 
   var chosen: TargetChoice? { targets.first { $0.id == target } }
@@ -149,10 +151,13 @@ public struct ConsentView: View {
 
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 8) {
-          Button("Deny", action: model.deny)
+          Button("No", action: model.deny)
             .buttonStyle(KOSButtonStyle(.secondary))
             .keyboardShortcut(.cancelAction)
           Spacer()
+          Button("Always allow") { model.always(model.minutes, model.target) }
+            .buttonStyle(KOSButtonStyle(.secondary))
+            .help(alwaysHelp)
           Button(allowLabel) { model.allow(model.minutes, model.target) }
             .buttonStyle(KOSButtonStyle(.primary))
             .keyboardShortcut(.defaultAction)
@@ -198,8 +203,12 @@ struct Countdown: View {
 
 extension ConsentView {
   var allowLabel: String {
-    if let app = model.chosen?.app { return "Allow \(app) for \(minutesWords(model.minutes))" }
-    return "Allow for \(minutesWords(model.minutes))"
+    "This time, \(minutesWords(model.minutes))"
+  }
+
+  var alwaysHelp: String {
+    if let app = model.chosen?.app { return "\(app) starts without asking from now on. Remove it in Settings." }
+    return "The whole screen starts without asking from now on. Remove it in Settings."
   }
 }
 

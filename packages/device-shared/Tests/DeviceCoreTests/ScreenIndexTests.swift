@@ -75,7 +75,13 @@ final class FakeTree: TreeAccess {
     if focusLag > 0 { pendingFocus = element } else if !ignoresFocus { named[0, default: [:]]["AXFocusedUIElement"] = element }
     return true
   }
-  func setValue(_ text: String, of element: Int) -> Bool { act("set", element, text) }
+  /// Fields that say yes to a value set from outside and keep what they held.
+  var ignoresSet: Set<Int> = []
+  func setValue(_ text: String, of element: Int) -> Bool {
+    guard act("set", element, text) else { return false }
+    if !ignoresSet.contains(element) { values[element] = text }
+    return true
+  }
   func show(_ element: Int) -> ActOutcome { outcome("show", element) }
 
   private func outcome(_ what: String, _ element: Int) -> ActOutcome {
@@ -600,6 +606,54 @@ struct ScreenIndexTests {
     tree.foreign = [71]
     #expect(indexer.at(Point(x: 140, y: 320), in: scene()) == nil)
     #expect(throws: DeviceError.self) { try indexer.target(ref, expect: nil, in: scene()) }
+  }
+
+  @Test("every act says what the element read as afterwards: changed, the same, or gone")
+  func actEffects() throws {
+    let tree = compose()
+    let indexer = ScreenIndexer(tree)
+    _ = indexer.look(scene())
+    let hands = ElementHands(tree, pause: {})
+    let to = try indexer.target("e1", expect: nil, in: scene())
+    let read = { indexer.reading(of: to, in: scene()) }
+    // A set the field takes: it reads differently, and as what was set.
+    var before = read()
+    #expect(hands.set("grace@example.com", in: to))
+    #expect(hands.effect(since: before, read) == .changed)
+    #expect(read()?.holds("grace@example.com\n") == true)
+    // A field that says yes and keeps what it held: said as it is, the same and not holding the text.
+    tree.ignoresSet = [10]
+    before = read()
+    #expect(hands.set("ada", in: to))
+    #expect(hands.effect(since: before, read) == .same)
+    #expect(read()?.holds("ada") == false)
+    // A press that ticks a box changes it; one that changes nothing of the control says so; one that removes it, that.
+    let tick = try indexer.target("e3", expect: nil, in: scene())
+    let ticked = { indexer.reading(of: tick, in: scene()) }
+    before = ticked()
+    tree.values[12] = "0"
+    #expect(hands.effect(since: before, ticked) == .changed)
+    #expect(hands.effect(since: ticked(), ticked) == .same)
+    before = ticked()
+    tree.facts[12] = nil
+    #expect(hands.effect(since: before, ticked) == .gone)
+    #expect(hands.effect(since: nil, ticked) == nil)
+    // A change that shows a moment late is still seen.
+    let late = ElementHands(tree, pause: { tree.facts[13]?.title = "Sending" })
+    let send = try indexer.target("e4", expect: nil, in: scene())
+    #expect(late.effect(since: indexer.reading(of: send, in: scene())) { indexer.reading(of: send, in: scene()) } == .changed)
+  }
+
+  @Test("a password field's value is never read to tell an act's effect")
+  func actEffectsNeverReadSecrets() throws {
+    let tree = compose()
+    tree.add(90, under: 1, ElementFacts(role: "AXTextField", subrole: "AXSecureTextField", label: "Password", frame: at(500, 640, 200)), value: "hunter2")
+    let indexer = ScreenIndexer(tree)
+    let index = indexer.look(scene())
+    let ref = try #require(index.elements.first { $0.name == "Password" }?.ref)
+    let field = try indexer.target(ref, expect: nil, in: scene())
+    #expect(indexer.reading(of: field, in: scene())?.value == nil)
+    #expect(!tree.valuesAsked.contains(90))
   }
 
   @Test("the keyboard is looked for a few times before a field is said not to have taken it")

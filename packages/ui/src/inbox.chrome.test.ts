@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { stopChrome } from "./chrometest.js";
 
 /**
  * The Inbox on the kit's list, in a real Chrome with the dashboard's own
@@ -112,7 +114,7 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-inbox-chrome-"));
-    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    chrome = spawn(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
     let port = 0;
     for (let i = 0; i < 300 && !port; i++) {
       port = Number(existsSync(join(profile, "DevToolsActivePort")) ? readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0] : 0);
@@ -135,15 +137,9 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
 
   afterAll(async () => {
     ws?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
     host?.close();
-    if (profile) {
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        // The OS clears tmp.
-      }
-    }
+    // Its whole group gone first, then the profile: a helper writes it until it has gone.
+    await stopChrome(chrome, profile);
   });
 
   it("at a desk, draws every row at one height, inset in its group, the soonest to lapse first", async () => {
@@ -262,6 +258,10 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
         await value(`(() => { const room = document.createElement("div"); room.style.height = "2400px"; document.querySelector(".inbox-filters").parentElement.append(room); return true; })()`);
         await value(`scrollTo(0, document.querySelector('[data-row-id="ask:33"]').getBoundingClientRect().top + scrollY - ${Math.round(bulk.height)} - 60)`);
         await pause(200);
+        // Stuck first: scrolled past where it lay, and held at its own sticky top. Probed while it still lay in the flow, the rows under it would pass whatever the bar does.
+        const stuck = await value<{ top: number; stick: number; scrolled: number }>(`(() => { const bar = document.querySelector(".list-bulk"); return { top: bar.getBoundingClientRect().top, stick: parseFloat(getComputedStyle(bar).top), scrolled: scrollY }; })()`);
+        expect(stuck.scrolled).toBeGreaterThan(bulk.top - stuck.stick);
+        expect(Math.abs(stuck.top - stuck.stick)).toBeLessThanOrEqual(0.5);
         const under = await value<{ deny: string; clear: string }>(`(() => {
           const bar = document.querySelector(".list-bulk").getBoundingClientRect();
           const at = (el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, bar.bottom + 3); return hit?.closest(".list-bulk") ? "bar" : hit?.closest(".list-row") ? "row" : String(hit?.className); };

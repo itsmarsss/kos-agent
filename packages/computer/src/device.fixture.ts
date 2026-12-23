@@ -44,6 +44,10 @@ export class FakeDevice {
   page: DomNode[] | undefined;
   /** The newest index this device knows: a later build's may be ahead of KOS's. */
   indexVersion: number = INDEX_VERSION;
+  /** The version of standing grants this device says it keeps; 0 for one that asks every session. */
+  grants = 0;
+  /** The apps on this device, by name. */
+  apps: string[] = ["TextEdit", "Preview"];
   /** An app that takes a press and does not answer in time: `element.act` says so. */
   slow = false;
   /** Each action by ref that landed, oldest first: what was done, and to which node of the page. */
@@ -93,6 +97,11 @@ export class FakeDevice {
         return { ok: true, result: { cursor: { x: 1, y: 2 } } };
       });
     }
+    // An app by name, as KOS for Mac opens one: those in `apps`, and said as it went.
+    this.answers.set("app.open", (params) => {
+      const app = this.apps.find((a) => a.toLowerCase() === String(params.app).toLowerCase());
+      return app ? { ok: true, result: { app, launched: true, front: true } } : { ok: false, code: "bad_request", message: "No app on this Mac answers to that name." };
+    });
     this.answers.set("element.at", (params) => {
       const element = controlAt(this.page ?? [], { x: Number(params.x), y: Number(params.y) });
       return { ok: true, result: element ? { element } : {} };
@@ -118,9 +127,13 @@ export class FakeDevice {
     if (!stillIs(node, params.expect)) return { ok: false, code: "stale", message: `@${params.ref} is not what it was when you looked.` };
     const what = method === "element.act" ? String(params.do) : method;
     if ((what === "set" || what === "type") && node.type === "password") return { ok: false, code: "secure_input", message: "A password field. KOS does not type there." };
-    if (what === "set" && typeof params.text === "string") node.value = params.text;
+    const before = node.value;
+    if (what === "set" && typeof params.text === "string" && !node.ignoresSet) node.value = params.text;
     this.acted.push({ do: what, node, ...(typeof params.text === "string" ? { text: params.text } : {}) });
-    return done;
+    if (method !== "element.act" || this.slow) return done;
+    // What every act says, as KOS for Mac observes it: the means, and what the element read as afterwards.
+    const observed = { by: node.noPress && what !== "set" ? "pointer" : "accessibility", effect: node.value === before ? "same" : "changed", ...(what === "set" ? { holds: node.value === params.text } : {}) };
+    return { ok: true, result: { ...done.result, ...observed } };
   }
 
   /** The hub's end of the pair. */
@@ -158,6 +171,7 @@ export class FakeDevice {
       signature: signText(this.key, deviceProof(this.challenge, this.id)),
       app: { version: "0.1.0", platform: "macos", os: "26.4.1" },
       ...(this.page ? { index: this.indexVersion } : {}),
+      ...(this.grants ? { grants: this.grants } : {}),
       ...this.state,
       ...over,
     });

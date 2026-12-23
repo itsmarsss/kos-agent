@@ -105,6 +105,8 @@ export interface Hello extends DeviceState {
   session?: HeldSession;
   /** The version of the element index the device answers a look with; absent from one that only sends pictures. */
   index?: number;
+  /** The version of standing grants the device keeps; absent for one that asks every session and says nothing of what it allowed. */
+  grants?: number;
 }
 
 /** A session a device says in its hello it held: `ended` when it lost it while away (its worker restarted, its wait for the line ran out). */
@@ -186,6 +188,7 @@ export type Method =
   | "keys.secret"
   | "element.act"
   | "element.at"
+  | "app.open"
   | "tabs.list"
   | "tabs.open"
   | "tabs.close"
@@ -263,6 +266,25 @@ export interface Grant {
   target: Target;
   /** A Chrome's: the site the owner let the session act on without asking each step. */
   site?: string;
+  /** A computer's: what the owner allowed on it, this time or always, whose ordinary steps are not asked one by one. */
+  auto?: SessionAuto;
+}
+
+/**
+ * What a computer's owner allowed a session on the device, by its ask or
+ * by a standing grant kept there: the whole screen, or one app by bundle
+ * id. Only the device says it; KOS sends nothing that makes or widens one.
+ */
+export type SessionAuto = { screen: true } | { app: string };
+
+/** The version of standing grants this KOS reads in a hello and in `session.begin`'s `auto`. */
+export const GRANTS_VERSION = 1;
+
+/** `auto` as a computer sent it: the screen, or one app; anything else is none. */
+export function readSessionAuto(v: unknown): SessionAuto | undefined {
+  if (!isObject(v)) return undefined;
+  if (v.screen === true) return { screen: true };
+  return isString(v.app) && v.app.length > 0 && v.app.length <= 200 && !/\s/.test(v.app) ? { app: v.app } : undefined;
 }
 
 /** What `screen.capture` answers. */
@@ -534,6 +556,7 @@ export function readFrame(text: string): FromDevice | undefined {
         ...(isString(raw.here) && raw.here.length <= 64 ? { here: raw.here } : {}),
         ...(held ? { session: held } : {}),
         ...(typeof raw.index === "number" && Number.isInteger(raw.index) && raw.index > 0 ? { index: raw.index } : {}),
+        ...(typeof raw.grants === "number" && Number.isInteger(raw.grants) && raw.grants > 0 ? { grants: raw.grants } : {}),
         consent,
         permissions,
         displays,

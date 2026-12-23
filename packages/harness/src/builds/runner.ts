@@ -208,7 +208,13 @@ async function waitForDecision(
  *
  * `KOS_CLAUDE_HOME` names the home the login is in when it is not the host's
  * own: a scratch host in a home of its own (a benchmark, an eval) borrows the
- * machine's signed-in Claude Code and nothing else of that home.
+ * machine's signed-in Claude Code. The engine's process then runs with that
+ * home as its HOME: Claude Code writes its own files there (.claude.json,
+ * any transcripts), and whatever the engine itself starts sees it as `~`.
+ * KOS's own state (~/.kos, the vault, device keys) stays in the host's HOME,
+ * and `settingSources: []` keeps that home's Claude Code settings out of a
+ * turn. Read from the host's environment only; unset or empty, the host's
+ * own HOME, as before.
  */
 /** Where Claude Code keeps its own files for KOS when it signs in with a key: under ~/.kos, never in the workspace. */
 export function claudeConfigDir(source: NodeJS.ProcessEnv = process.env): string {

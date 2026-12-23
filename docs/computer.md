@@ -742,10 +742,12 @@ steps.
   sees the device as one of its own.
 - **Every connection** proves both keys: KOS signs the device's nonce, the
   device signs KOS's. A host that cannot sign is not KOS, whatever its address.
-- **Consent lives on the device.** By default every session is allowed by the
-  owner on the device itself. The owner may switch that off on the device for
-  unattended use; KOS then asks through its approval queue instead. Nothing
-  KOS sends can change the device's settings.
+- **Consent lives on the device.** A session is allowed by the owner on the
+  device itself: by its ask (Always allow, This time, No) or by a standing
+  grant they made there before (see [Standing grants](#standing-grants)).
+  The owner may instead leave starts to KOS's approval queue, per KOS, for
+  unattended use. Nothing KOS sends can change the device's settings, make
+  a grant or widen one.
 - **A session is bounded**: one at a time across every KOS the device is
   paired with (another that asks is answered `busy`), ended at its time limit,
   when idle, on Stop, when the app quits, and when the connection to the KOS
@@ -844,6 +846,13 @@ know (0, or newer than its own) it answers with the picture alone. A
 device that sends none is asked for pictures alone and is never sent a
 ref; a KOS that does not know the field never asks for an index, and the
 device then answers as it always has.
+
+`grants` is the version of [standing grants](#standing-grants) the device
+keeps (1). KOS reads what a session was allowed (`session.begin`'s `auto`)
+only from a device whose hello says it; from any other, `auto` is ignored
+and each step asks as the chat's mode says. A KOS that does not know the
+field ignores both, and the device's grants then only spare the owner the
+ask.
 
 `session`, when the device sends it, is `{ "id", "ended"?, "paused"? }`: the
 session it held for this KOS when its line last dropped. Without `ended` it
@@ -960,7 +969,7 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `session.begin` | `session`, `task`, `requester`, `conversation?`, `target? {app}`, `minutes`, `maxEdge?` | `granted`, `until`, `space {width,height}`, `target {kind, app?, title?}` |
+| `session.begin` | `session`, `task`, `requester`, `conversation?`, `target? {app}`, `minutes`, `maxEdge?` | `granted`, `until`, `space {width,height}`, `target {kind, app?, title?}`, `auto?` (what the owner allowed on the device, this time or always: `{screen: true}` or `{app: <bundle id>}` on a Mac, `{site: <host>}` in a Chrome) |
 | `session.end` | `session` | `{}` |
 | `session.status` | `session`, `step?` (the step under way, as its line says it), `waiting?` (true while the session's chat waits on the owner for an approval) | `{}` |
 | `screen.capture` | `session`, `region? {x,y,width,height}`, `settle?` (ms, at most 1000: after an action, look until two pictures 50 ms apart agree, once the screen has changed or 120 ms have passed, or the time is up), `index?` (the index version KOS reads; with no `region`), `picture?` (`always`, `thin`, `never`; with `index`) | `image?` (base64; left out as `picture` says), `mediaType`, `width`, `height`, `cursor {x,y}`, `app?`, `settled?` (true when it waited as asked; KOS then stops waiting on its side), `index?`, `digest?` |
@@ -968,7 +977,8 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 | `pointer.click` | `session`, `x`, `y` or `ref`, `expect? {role, name?}` (with `x`, `y`: what KOS judged to be at the point, role `none` for nothing listed), `button?` (left, right, middle), `count?` (1 to 3), `modifiers?` | `cursor` |
 | `pointer.drag` | `session`, `from {x,y}`, `to {x,y}`, `expect? {from?, to?}` (each `{role, name?}`, as a click's: what KOS judged to be at each end) | `cursor` |
 | `pointer.scroll` | `session`, `x`, `y` or `ref` with `expect?`, `dx`, `dy` (lines; positive is down and right) | `cursor` |
-| `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor`, `unconfirmed?` (true when the app was asked and had not answered in time) |
+| `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor`, `unconfirmed?` (true when the app was asked and had not answered in time), `by?` (`accessibility` or `pointer`), `effect?` (`changed`, `same`, `gone`), `holds?` (for `set`) |
+| `app.open` | `session`, `app` (its name as the Mac shows it, or its bundle id; exact, case aside) | `app`, `launched`, `front` (whether it is in front now) |
 | `element.at` | `session`, `x`, `y` | `element? {role, name?}`: the control the index would list at the point, named or not; none for another app, KOS for Mac's own windows, a hidden app, or nothing listed. Reads, and acts on nothing. |
 | `keys.type` | `session`, `text` (at most 4000 characters), `expect? {focused?, default?}` | `cursor` |
 | `keys.press` | `session`, `keys` (one combination, `cmd+shift+t`), `repeat?`, `expect? {focused?, default?}` (each `{role, name?}`: what KOS judged to have the keyboard, and the button Return presses) | `cursor` |
@@ -1093,6 +1103,52 @@ Key names: letters, digits, `return`, `tab`, `space`, `escape`, `backspace`,
 `cmd`, `shift`, `ctrl`, `alt` (`option`), `fn`. xdotool spellings
 (`Return`, `super+c`, `Page_Down`) are read too.
 
+### Standing grants
+
+Permission is asked beforehand, on the device, and then it works. One
+model on both devices; one table on each, keyed by target.
+
+- **The ask.** The first time a session needs a target the device asks
+  once: Always allow, This time, or No. The target is what the owner
+  picks there: on a Mac the whole screen or one app's window; in a Chrome
+  the site beside the panel.
+- **A grant.** Always keeps the target on the device: an app as its
+  bundle id with the team that signed it (read from the running code's
+  signature, and only from one that checks out), the whole screen as
+  itself, a site as one origin (scheme, host and port). A different app
+  with the same name, the same bundle id under another signer, another
+  origin, a subdomain: none inherits it. The screen's grant covers a
+  window on that screen; an app's covers nothing but the app.
+- **What it does.** With a grant in place a session on that target starts
+  without the ask (a chime and the border are the signs), and the answer
+  carries `auto`. This time carries `auto` too, for that session alone.
+  KOS does not ask the session's ordinary steps one by one, whoever's
+  turn it is, in Ask as in Auto.
+- **What it never does.** Everything in [Held in Auto](#held-in-auto)
+  still asks (send, post, delete, pay, a submit with payment fields, the
+  key rules), judged at arrival and again as each step runs. Nothing is
+  typed into a password field but by `keys.secret`. Apps and sites on the
+  hidden list can never be granted, and a grant made before one was
+  hidden is dead while it is. The border, the bar, the time limit (the
+  owner's longest session at most) and the audit of every start and step
+  are as ever. Work nobody is at (a schedule) still needs the owner's
+  unattended setting in Settings, Devices before any start is sent.
+- **Who can make one.** Only the owner's own answer on the device. No
+  call adds, widens or lists a grant; `session.begin` carries no field
+  the device reads as one; `auto` is only ever said by the device, and
+  KOS reads it only from a device whose hello says `grants`.
+- **Shutting it off**, all on the device and all at once, mid-step too
+  (the step in flight ends as with Stop): Stop on the bar; Escape twice;
+  Stop KOS, first in the menu bar menu whenever a session is live or
+  asked for; a stop key the owner may set (Control-Option-Command with
+  Period or Escape, which KOS itself never presses); Pause KOS on this
+  Mac, which ends every session and refuses every start (`denied`) until
+  turned off. Settings lists the grants, each with Remove, and Remove
+  all; removing one ends a live session that started on it.
+
+An older device says no `grants` and keeps asking each session; an older
+KOS ignores `auto` and keeps asking each step.
+
 ### The element index
 
 A look may answer with the screen in words beside the picture, or in place
@@ -1194,12 +1250,54 @@ since the look it was approved on.
 
 | `do` | |
 | --- | --- |
-| `press` | The element's own press action; where it has none, or the app refuses it, one click at the middle of its frame. An app that does not answer the press in time is neither clicked again nor taken as done: the result says `unconfirmed`, and KOS tells the model "pressed, the app had not answered; look before repeating". |
-| `focus` | The keyboard put in it, by Accessibility or a click. |
-| `set` | A field's value replaced with `text`; where the app takes no value from outside, the field is focused, all selected, and `text` typed. |
-| `type` | The field focused, then `text` typed at the caret. Before anything is typed (here and in `set`'s fallback) the device confirms the keyboard is in that field, looking up to six times a twentieth of a second apart for an app that moves it late; an app that said yes to a focus it did not move gets `stale` and no keys. |
+| `press` | The element's own press action; where it has none, or the app refuses it, one click at the middle of its frame, and the result says which (`by`). An app that does not answer the press in time is neither clicked again nor taken as done: the result says `unconfirmed`, and KOS tells the model "pressed, the app had not answered; look before repeating". |
+| `focus` | The keyboard put in it, by Accessibility or a click (`by`). |
+| `set` | A field's value replaced with `text` through Accessibility, and nothing else: an app that refuses the value is an error (`bad_request`), and nothing is typed in its place. Whether the field then reads as `text` is read back and said (`holds`). |
+| `type` | The field focused (`by`), then `text` typed at the caret. Before anything is typed the device confirms the keyboard is in that field, looking up to six times a twentieth of a second apart for an app that moves it late; an app that said yes to a focus it did not move gets `stale` and no keys. |
 | `show` | Scrolled into view. |
 | `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu. A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
+
+**Getting to an app.** `app.open` brings an app to the front by its name
+or bundle id, starting it if it is not running: the one way a session with
+the whole screen gets to an app, in place of finding its icon. The name is
+matched exactly (case aside), never guessed: no app, or two apps of one
+name, is `bad_request`. A session given one window opens only that
+window's own app (`target` for any other); an app on the hidden list is
+`hidden_app`; KOS for Mac itself is `target`. `session.begin`'s
+`target.app` does the same once at the start when the app has no window
+open. `computer.act`'s `open` is this call; opening is never held, and is
+audited as every step is.
+
+**What is a takeover.** The owner's own input pauses the session, with
+two rules about what is not theirs taking over. Input inside KOS for
+Mac's own windows never is: the pointer over the bar, the chat, a card or
+the menu, and keys typed to KOS. And an answer to the ask KOS is waiting
+on never is, wherever it is given: a pause that begins while the
+session's chat waits on the owner (`session.status` `waiting`) ends when
+the wait does, and `session.resumed` then carries `answered: true`, so
+KOS goes on with the step in place of looking again. A pause that began
+before the wait, or with none on, is the owner's to hand back.
+
+**Where the keys go.** A session's keys go to what the session works in:
+its window's app, or for the whole screen the app the owner was last in.
+When KOS for Mac itself has the keyboard (the owner just typed in its
+chat, or answered its prompt), the device brings that app to the front
+itself, at the start of a session and before any key, and types only
+once the keyboard has gone. It refuses (`target`) only when an alert or
+menu of KOS for Mac's own is open, which a key could answer, or when the
+app could not be brought forward, and says which.
+
+**What an act came to.** Every act by ref answers the same way, and none
+is judged or repaired by the device. `by` is the means: Accessibility's
+own action, or the pointer where the element has none. `effect` is what
+the element read as afterwards against before (its role, name, value and
+states, by the index's rules, so a password field's value is never read):
+`changed`, `same`, or `gone`, read up to three times over a tenth of a
+second. `holds`, for `set`, is whether the field reads as the text set.
+KOS says each to the model in the step's line ("Clicked @e3, by a click
+at its middle. It reads as before."); a `set` that does not hold is a
+failed step, which stops the run and lists the screen. The device does
+nothing a second way: what to try next is the model's choice.
 
 `pointer.click` and `pointer.scroll` take a `ref` in place of `x` and `y`
 for what `press` does not cover (a right, double or modified click, a

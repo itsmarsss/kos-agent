@@ -103,6 +103,7 @@ const ACTIONS = [
   "focus",
   "scroll_to",
   "pick",
+  "open",
 ] as const;
 type Action = (typeof ACTIONS)[number];
 
@@ -630,11 +631,21 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    */
   const stepsOf = (input: Record<string, unknown>): unknown[] => (hasActions(input) && Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
 
+  /** Why a call is held whatever lets its ordinary steps through (Auto, the owner's grant on the device), or false. */
+  const heldBy = (chat: string | undefined, input: Record<string, unknown>): string | false => {
+    const steps = stepsOf(input).filter((a): a is Record<string, unknown> => typeof a === "object" && a !== null);
+    if (chat && secureFocus.has(chat) && steps.some((a) => a.action === "type" || a.action === "fill")) return "types where the computer reported a password field";
+    return judge.gate(chat, input, str(input.intent));
+  };
+
   const actRisk: ToolRisk = {
     floor: "safe",
     escalate: (input) => {
       const chat = deps.caller();
       if (!chat || !hub.sessionOf(chat)) return false;
+      // The owner allowed this session on the computer itself (its ask, or a standing grant there): its ordinary steps
+      // are not asked one by one, whoever's turn it is. What is held by what it acts on still asks, in Ask and in Auto.
+      if (hub.sessionOf(chat)?.auto) return heldBy(chat, input);
       const ask = deps.asksEachStep?.(chat) === true;
       // In Auto a step is risky too, so the approval Auto gives it is kept in the Inbox like any other.
       if (!ask && deps.inAuto?.(chat) !== true) return false;
@@ -646,12 +657,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // The device refused typing into a password field in this session: typing again there is the owner's to allow.
     // And a step that cannot be taken back, by what it acts on (targetrisk.ts): a press of a control named for sending,
     // deleting or paying, a submit where a payment is being entered, the keys that do the same.
-    beyondAuto: (input) => {
-      const chat = deps.caller();
-      const steps = stepsOf(input).filter((a): a is Record<string, unknown> => typeof a === "object" && a !== null);
-      if (chat && secureFocus.has(chat) && steps.some((a) => a.action === "type" || a.action === "fill")) return "types where the computer reported a password field";
-      return judge.gate(chat, input, str(input.intent));
-    },
+    beyondAuto: (input) => heldBy(deps.caller(), input),
     why: "works the owner's screen: moves the pointer and types",
     audited: keptOfScreen,
   };
@@ -854,7 +860,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // One budget for the call: its waits, and the settle before its picture.
     const waits = new WaitBudget();
     // On a computer that indexes its screen each step is judged again, or held to what was approved, as it comes up (stepjudge.ts).
-    const judged = indexed(chat) ? judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true) : undefined;
+    const judged = indexed(chat) ? judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true || session.auto !== undefined) : undefined;
     const before = async (i: number): Promise<string | undefined> => {
       const held = await judged?.before(i);
       return held ? `${held}${await listedNow(chat).catch(() => "")}` : undefined;
@@ -942,7 +948,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "(start_coordinate to coordinate); scroll (scroll_direction up, down, left or right, scroll_amount in lines, at ref or coordinate); " +
           "scroll_to (bring ref into view); focus (ref); fill (ref, text: replaces what the field holds); type (text, into ref when given, else " +
           "where the keyboard is); key (one combination in text, like \"cmd+s\" or \"Return\"); pick (a menu item by its path in text, like " +
-          "\"File > Save As…\" from the menu bar, or an item of the pop-up at ref); " +
+          "\"File > Save As…\" from the menu bar, or an item of the pop-up at ref); open (an app by its name or bundle id in text: " +
+          "brings it to the front, starting it if it is not running); " +
           "wait (duration in seconds, at most 60): for something slow, such as a build or a test run, wait once for about as long as it " +
           "should take, not a few seconds at a time. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
           "list says too little of it (a canvas, a game, a video) or the computer lists nothing, and says so in words when nothing changed; " +
@@ -1173,9 +1180,26 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       if (!ref || !judged || !elementOf(judge.indexOf(chat), ref)) throw new DeviceError("stale", `@${ref ?? ""} is not in your last look.`);
       return { ref, expect: judged };
     };
-    /** What was done, or that the app was asked and had not answered: it may have done it, or may yet, so it is not done again unseen. */
-    const said = (done: string, result: unknown): string =>
-      typeof result === "object" && result !== null && (result as Record<string, unknown>).unconfirmed === true ? `${done.replace(/\.$/, "")}: pressed, the app had not answered; look before repeating.` : done;
+    /**
+     * What an act by ref came to, as the computer observed it, said the same
+     * way for every act: that the app had not answered (it may have done it,
+     * or may yet, so it is not done again unseen); that the pointer did it
+     * where the element has no action of its own; and what the element read
+     * as afterwards. A value that was set and does not read back is a step
+     * that did not do what it says, so the run stops there with the screen
+     * as it is. What to do about any of it is the model's to choose.
+     */
+    const said = (done: string, result: unknown): string => {
+      const r = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
+      const stem = done.replace(/\.$/, "");
+      if (r.unconfirmed === true) return `${stem}: pressed, the app had not answered; look before repeating.`;
+      const reads = r.effect === "same" ? "it reads as before" : r.effect === "gone" ? "it is no longer on the screen" : "";
+      if (r.holds === false) {
+        staleIn.add(chat);
+        throw new Error(`@${ref ?? ""} took the value and does not read back what was set${reads ? `: ${reads}` : ""}.`);
+      }
+      return `${stem}${r.by === "pointer" ? ", by a click at its middle" : ""}.${reads ? ` ${reads[0]!.toUpperCase()}${reads.slice(1)}.` : ""}`;
+    };
     const click = CLICKS[action];
     if (click) {
       const modifiers = str(input.text)?.split(/[+\s,]+/).filter(Boolean) ?? [];
@@ -1192,8 +1216,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     }
     switch (action) {
       case "focus": {
-        await call("element.act", { ...named(), do: "focus" });
-        return `Focused @${ref}.`;
+        return said(`Focused @${ref}.`, await call("element.act", { ...named(), do: "focus" }));
       }
       case "scroll_to": {
         return said(`Scrolled @${ref} into view.`, await call("element.act", { ...named(), do: "show" }));
@@ -1202,14 +1225,23 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         const text = typeof input.text === "string" ? input.text : undefined;
         if (text === undefined) throw new Error("fill needs text");
         if (text.length > 4000) throw new Error("fill at most 4000 characters at a time");
-        await call("element.act", { ...named(), do: "set", text });
-        return `Filled @${ref} with ${text.length} character${text.length === 1 ? "" : "s"}.`;
+        return said(`Filled @${ref} with ${text.length} character${text.length === 1 ? "" : "s"}.`, await call("element.act", { ...named(), do: "set", text }));
       }
       case "pick": {
         const item = str(input.text);
         if (!item || !menuItemOf(item)) throw new Error("pick needs the menu item's path in text, like \"File > Save As…\"");
         if (!indexed(chat)) throw new Error("this computer picks no menu items by name; click the menu on its picture");
         return said(`Picked ${item}.`, await call("element.act", { ...(ref ? named() : {}), do: "pick", item }));
+      }
+      case "open": {
+        const app = str(input.text)?.trim();
+        if (!app) throw new Error("open needs the app's name or bundle id in text, like \"TextEdit\"");
+        if (app.length > 200) throw new Error("open takes an app's name, at most 200 characters");
+        const opened = await call("app.open", { app });
+        // The name as the computer has it, when it says: one line, short, since an app names itself. And what it saw happen.
+        const r = typeof opened === "object" && opened !== null ? (opened as Record<string, unknown>) : {};
+        const name = (typeof r.app === "string" && r.app.trim() ? r.app : app).replace(/\s+/g, " ").trim().slice(0, 80);
+        return `${r.launched === true ? "Started" : "Opened"} ${name}.${r.front === false ? " It has not come to the front." : ""}`;
       }
       case "mouse_move": {
         if (!at) throw new Error("mouse_move needs a coordinate");
@@ -1238,9 +1270,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         const text = typeof input.text === "string" ? input.text : "";
         if (!text) throw new Error("type needs text");
         if (text.length > 4000) throw new Error("type at most 4000 characters at a time");
-        if (ref) await call("element.act", { ...named(), do: "type", text });
-        else await call("keys.type", { text, ...(expect.keys ? { expect: expect.keys } : {}) });
-        return `Typed ${text.length} character${text.length === 1 ? "" : "s"}${ref ? ` into @${ref}` : ""}.`;
+        const typed = `Typed ${text.length} character${text.length === 1 ? "" : "s"}${ref ? ` into @${ref}` : ""}.`;
+        if (ref) return said(typed, await call("element.act", { ...named(), do: "type", text }));
+        await call("keys.type", { text, ...(expect.keys ? { expect: expect.keys } : {}) });
+        return typed;
       }
       case "key": {
         const keys = str(input.text);

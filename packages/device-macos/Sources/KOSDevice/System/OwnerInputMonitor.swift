@@ -35,6 +35,10 @@ final class OwnerInputMonitor {
   var isFromKOS: (CGEvent) -> Bool = { _ in false }
   /// The key held to talk, which speaks to KOS and takes nothing over.
   var talkKey: () -> KeyCombo? = { nil }
+  /// Whether the pointer is over one of KOS for Mac's own windows that takes it, and whether one has the keyboard:
+  /// input there is the owner talking to KOS, never a takeover (`OwnerHand`).
+  var overOwnWindow: () -> Bool = { false }
+  var ownHasKeyboard: () -> Bool = { false }
 
   func start(grace: TimeInterval, takeover: Takeover) {
     stop()
@@ -64,6 +68,14 @@ final class OwnerInputMonitor {
 
   private func handle(_ event: NSEvent) {
     if let raw = event.cgEvent, isFromKOS(raw) { return }
+    let kind: OwnerHand.Kind
+    switch event.type {
+    case .scrollWheel: kind = .scroll
+    case .mouseMoved, .leftMouseDragged, .rightMouseDragged: kind = .move
+    case .keyDown: kind = .key
+    default: kind = .click
+    }
+    guard OwnerHand.takesOver(kind, overOwnWindow: overOwnWindow(), ownHasKeyboard: ownHasKeyboard()) else { return }
     switch event.type {
     case .scrollWheel:
       if takeover.scrollTakesOver { onOwnerInput?() } else { onOwnerScroll?() }

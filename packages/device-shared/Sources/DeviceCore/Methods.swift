@@ -21,6 +21,8 @@ public enum CallMethod: String, CaseIterable, Sendable {
   case elementAct = "element.act"
   /// What the index would list at a point: asked before a click there is judged.
   case elementAt = "element.at"
+  /// An app brought to the front by its name or bundle id, started if it is not running.
+  case appOpen = "app.open"
   /// The clipboard read once, outside any session: a preview for the owner's card, then the text they said yes to.
   case clipboardRead = "clipboard.read"
   /// This Mac's vault key's point, made the first time: only for the KOS on this Mac (docs/secrets.md, Device slots).
@@ -107,6 +109,25 @@ public struct ClickParams: Decodable, Sendable {
   public let modifiers: [String]?
 }
 
+public struct AppOpenParams: Decodable, Sendable {
+  public let session: String
+  /// The app's name as the Mac shows it, or its bundle id.
+  public let app: String
+}
+
+/// `app.open`'s answer: the app as the Mac names it, whether it had to be started, and whether it is in front now.
+public struct AppOpenResult: Encodable, Sendable {
+  public let app: String
+  public let launched: Bool
+  public let front: Bool
+
+  public init(app: String, launched: Bool, front: Bool) {
+    self.app = app
+    self.launched = launched
+    self.front = front
+  }
+}
+
 public struct DragParams: Decodable, Sendable {
   public let session: String
   public let from: Point
@@ -155,11 +176,15 @@ public struct SessionBeginResult: Encodable, Sendable {
   public let space: Size
   /// What the owner gave KOS: the screen, or one window.
   public let target: TargetInfo
+  /// What the owner allowed on this Mac, this time or always: its ordinary steps are not asked one by one. None when
+  /// the start was left to KOS's own approvals.
+  public let auto: SessionAuto?
 
-  public init(until: Int64, space: Size, target: TargetInfo) {
+  public init(until: Int64, space: Size, target: TargetInfo, auto: SessionAuto? = nil) {
     self.until = until
     self.space = space
     self.target = target
+    self.auto = auto
   }
 }
 
@@ -279,9 +304,13 @@ public struct SessionPausedEvent: Encodable, Sendable {
 
 public struct SessionResumedEvent: Encodable, Sendable {
   public let session: String
+  /// True when the pause was only the owner on their way to answer an ask, and ended with the answer: nothing was
+  /// taken over, so KOS has nothing to look at again.
+  public let answered: Bool?
 
-  public init(session: String) {
+  public init(session: String, answered: Bool = false) {
     self.session = session
+    self.answered = answered ? true : nil
   }
 }
 

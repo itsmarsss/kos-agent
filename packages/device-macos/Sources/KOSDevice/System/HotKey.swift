@@ -90,4 +90,15 @@ final class HotKey {
         && key[kHISymbolicHotKeyModifiers as String] as? Int == modifiers
     }
   }
+
+  deinit {
+    if let ref { UnregisterEventHotKey(ref) }
+    if let handler { RemoveEventHandler(handler) }
+  }
+
+  /// The owner's key to stop KOS, as Carbon takes it.
+  static func stop(_ key: StopKey, pressed: @escaping () -> Void) -> HotKey? {
+    guard let combo = key.combo else { return nil }
+    return HotKey(code: UInt32(combo.code), modifiers: UInt32(controlKey | optionKey | cmdKey), pressed: pressed)
+  }
 }

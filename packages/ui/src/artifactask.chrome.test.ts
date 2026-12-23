@@ -368,13 +368,25 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
 
   it("fills the window exactly, and sends keys typed after the deck's arrows to the bar while a part is picked", async () => {
     await openArtifact("plan-deck", "Plan");
-    // Nothing to scroll: the view is the window's height.
-    expect(await value<number>("document.scrollingElement.scrollHeight - innerHeight")).toBeLessThanOrEqual(0);
+    // Nothing to scroll: the view is the window's height, the slide over the Ask bar with the page's foot under it.
+    const fit = `(() => { const css = (e) => getComputedStyle(e); const main = document.querySelector(".artifact-view-main"); const stage = document.querySelector('.artifact-stage[data-layout="deck"]').getBoundingClientRect(); const bar = document.querySelector(".ask-bar").getBoundingClientRect(); return { over: document.scrollingElement.scrollHeight - innerHeight, end: Math.round(main.getBoundingClientRect().bottom + parseFloat(css(document.querySelector(".ops-page")).paddingBottom)), window: innerHeight, stage: stage.height, bar: bar.height, apart: bar.top - stage.bottom }; })()`;
+    interface Fit { over: number; end: number; window: number; stage: number; bar: number; apart: number }
+    const rest = await value<Fit>(fit);
+    expect(rest.over).toBe(0);
+    expect(rest.end).toBe(rest.window);
+    expect(rest.apart).toBeGreaterThanOrEqual(12);
     await value("document.querySelector('button[aria-label=\"Next slide\"]').click()");
     await pause(400);
     await tap(".ask-bar-pick");
     await pressIn('[data-kos-part="two"] h2');
     await until("document.querySelector('.ask-bar-chip-words')?.textContent === 'Slide 2'");
+    // The bar is taller by the chip's row: the slide gives it the room, and there is still nothing to scroll.
+    await until(`(${fit}).stage < ${rest.stage}`);
+    const picked = await value<Fit>(fit);
+    expect(picked.bar).toBeGreaterThan(rest.bar + 10);
+    expect(picked.over).toBe(0);
+    expect(picked.end).toBe(picked.window);
+    expect(picked.apart).toBeGreaterThanOrEqual(12);
     // Focus on the page bar's arrow, as after pressing it; then words typed.
     await value("document.querySelector('button[aria-label=\"Previous slide\"]').focus()");
     for (const key of ["a", "b"]) for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key, ...(type === "keyDown" ? { text: key } : {}) });

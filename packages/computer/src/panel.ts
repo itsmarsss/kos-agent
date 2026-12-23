@@ -407,15 +407,19 @@ export class DevicePanel implements ChannelAdapter {
     // Each says which of the owner's messages it is about: two can be on the go at once, one running and one said meanwhile.
     const status = async (params: Record<string, unknown>): Promise<void> => void (await this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...params })));
     // Taken: the panel stops waiting to hear that anyone has its words. A command is never in the chat's words, and says so.
-    await status({ taken: true, command: !msg.spoken && Boolean(parseChatCommand(msg.text)) });
+    const command = !msg.spoken && Boolean(parseChatCommand(msg.text));
+    await status({ taken: true, command });
+    // A command's answer is shown in the chat the panel is in once it has run: /new and /switch move it, and the chat
+    // they were said in is the one left. A turn's answer is its own chat's, never drawn over one the owner moved to.
+    const ended = (): string | undefined => (command ? undefined : chatOf());
     return {
       update: (story) => status({ story }),
       // A wait on the owner, or words the running turn took in: true until the chat moves on.
-      complete: (reply, how) => this.showFor(chatOf(), device, reply, how?.waiting === true || how?.heard === true, msg.text),
+      complete: (reply, how) => this.showFor(ended(), device, reply, how?.waiting === true || how?.heard === true, msg.text),
       // Said, then the chat as it stands: the owner's words may be in it or not, and the panel tells which.
       fail: async (message) => {
         await status({ story: null, error: message });
-        await this.showFor(chatOf(), device);
+        await this.showFor(ended(), device);
       },
     };
   }

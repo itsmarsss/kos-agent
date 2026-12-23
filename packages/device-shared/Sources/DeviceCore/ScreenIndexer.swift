@@ -441,6 +441,14 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
     return nil
   }
 
+  /// What a control reads as now, for an act's effect to be told from: nil once it is gone or is no control.
+  public func reading(of target: IndexTarget<Access.Element>, in scene: IndexScene<Access.Element>) -> ElementReading? {
+    guard let facts = access.facts(of: target.element), let found = described(target.element, facts, scene.withheld) else { return nil }
+    return ElementReading(
+      role: found.role.rawValue, name: found.name, value: found.secure ? nil : access.value(of: target.element),
+      enabled: facts.enabled, focused: facts.focused, selected: facts.selected, expanded: facts.expanded)
+  }
+
   // MARK: What a key or a click at a point would act on
 
   /// What has the keyboard in the app, and the button Return presses: the front sheet's default, else the window's.

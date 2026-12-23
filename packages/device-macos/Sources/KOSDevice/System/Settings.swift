@@ -48,6 +48,9 @@ final class Settings {
     static let dismissedUpdate = "dismissedUpdate"
     static let talkKey = "talkKey"
     static let speechServers = "speechOnAppleServers"
+    static let grants = "grants"
+    static let pausedHere = "pausedHere"
+    static let stopKey = "stopKey"
   }
 
   static let promptWaitChoices = [30, 60, 120, 300]
@@ -133,6 +136,28 @@ final class Settings {
 
   private var askFirstByKOS: [String: Bool] {
     defaults.dictionary(forKey: Key.askFirstByKOS) as? [String: Bool] ?? [:]
+  }
+
+  /// The owner's standing grants (DeviceCore, GrantTable). Written only by their own choices on this Mac: Always
+  /// allow on the ask, Remove in Settings. Nothing unreadable is ever read as a grant.
+  var grants: GrantTable {
+    get { defaults.data(forKey: Key.grants).flatMap { try? JSONDecoder().decode(GrantTable.self, from: $0) } ?? GrantTable() }
+    set {
+      defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.grants)
+      onChange?()
+    }
+  }
+
+  /// "Pause KOS on this Mac": every session ends and none starts until the owner turns it off.
+  var pausedHere: Bool {
+    get { defaults.bool(forKey: Key.pausedHere) }
+    set { flag(newValue, Key.pausedHere) }
+  }
+
+  /// The key that stops KOS from any app, when the owner set one.
+  var stopKey: StopKey {
+    get { defaults.string(forKey: Key.stopKey).flatMap(StopKey.init(rawValue:)) ?? .none }
+    set { flag(newValue.rawValue, Key.stopKey) }
   }
 
   /// The longest a session may run, whatever KOS asks for.

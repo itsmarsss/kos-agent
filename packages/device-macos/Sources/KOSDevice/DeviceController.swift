@@ -67,6 +67,13 @@ final class DeviceController {
   /// While KOS works in one window: keeps the session's coordinates and the border on it.
   private var follower: Timer?
 
+  /// The app in front most recently that was not KOS for Mac itself.
+  private var lastOther: NSRunningApplication? = NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == getpid() ? nil : $0 }
+  private var activations: NSObjectProtocol?
+
+  /// The standing grant the live session started on, when it did: removing it ends the session.
+  private var grantInUse: GrantTarget?
+
   /// How long after the owner hands control over that the pointer is not watched.
   private static let handOverGrace: TimeInterval = 3
   /// The longest one pointer call may take; a drag, the slowest, takes about a second at the shown pace.
@@ -85,6 +92,16 @@ final class DeviceController {
     owner.talkKey = { [weak self] in self?.talkKey().exempt }
     owner.onOwnerScroll = { [weak self] in self?.scrolled() }
     owner.isFromKOS = { [weak injector] event in injector?.posted(event) ?? false }
+    owner.overOwnWindow = {
+      let at = NSEvent.mouseLocation
+      return NSApp.windows.contains { $0.isVisible && !$0.ignoresMouseEvents && $0.frame.contains(at) }
+    }
+    owner.ownHasKeyboard = { NSApp.keyWindow != nil }
+    // The app the owner was last in that is not KOS for Mac: what a whole-screen session's keys go to.
+    activations = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+      let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+      MainActor.assumeIsolated { if let app, app.processIdentifier != getpid() { self?.lastOther = app } }
+    }
     overlay.onPause = { [weak self] in self?.ownerPaused() }
     overlay.onResume = { [weak self] in self?.resume() }
     overlay.onStop = { [weak self] in self?.stop() }
@@ -184,6 +201,8 @@ final class DeviceController {
     let task = params.task.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !task.isEmpty else { throw DeviceError.badRequest("Say what the session is for in task.") }
     Log.session.notice("asked by \(params.requester, privacy: .public) for \(params.minutes, privacy: .public) min: \(task, privacy: .private)")
+    // Paused on this Mac by the owner: nothing starts, whoever asks and whatever was allowed before.
+    if settings.pausedHere { throw DeviceError(.denied, "KOS is paused on this Mac. The owner turns it back on in KOS for Mac.") }
     try sessions.ask(params.session, from: origin)
     if let missing = SystemPermissions.missing(SystemPermissions.current()) {
       sessions.deny(params.session)
@@ -197,7 +216,20 @@ final class DeviceController {
     let windows = await WindowCatalog.windows(hiding: settings)
     let hint = params.target?.app?.trimmingCharacters(in: .whitespaces).lowercased()
     let suggested = hint.flatMap { h in windows.first { $0.app.lowercased().contains(h) || $0.bundle.lowercased() == h } }
-    if settings.askFirst(for: origin) {
+    // What is asked for, as a standing grant names it: the suggested window's app, else the whole screen.
+    let wanted = suggested.flatMap { Apps.grantTarget(pid: $0.pid) } ?? .screen
+    let gate = SessionGate.decide(paused: false, askFirst: settings.askFirst(for: origin), target: wanted, grants: settings.grants, hidden: { settings.isHidden($0) })
+    var allowed: GrantTarget?
+    var standing = false
+    if case .granted(let by) = gate {
+      // The owner said Always for this on this Mac: no ask, a sound and the border as the signs, their longest session at most.
+      minutes = Durations.unattended(requested: params.minutes, longest: longest)
+      picked = suggested.map { String($0.id) } ?? TargetChoice.screen
+      allowed = by
+      standing = true
+      Log.session.notice("starts on a standing grant")
+      if settings.sounds { NSSound(named: "Tink")?.play() }
+    } else if gate == .ask {
       let choices = [TargetChoice(id: TargetChoice.screen, title: "Entire screen", app: nil, icon: nil)]
         + windows.map { TargetChoice(id: String($0.id), title: $0.title, app: $0.app, icon: NSRunningApplication(processIdentifier: $0.pid)?.icon) }
       let request = ConsentPrompt.Request(
@@ -212,9 +244,21 @@ final class DeviceController {
       asking = nil
       onChange?()
       switch answer {
-      case .allowed(let chosen, let target):
+      case .allowed(let chosen, let target, let always):
         minutes = chosen
         picked = target
+        // What they allowed is what they picked, not what KOS suggested.
+        let target = windows.first { String($0.id) == picked }.flatMap { Apps.grantTarget(pid: $0.pid) } ?? (picked == TargetChoice.screen ? GrantTarget.screen : nil)
+        allowed = target
+        if always, let target {
+          var table = settings.grants
+          let name = windows.first { String($0.id) == picked }?.app ?? ""
+          if table.allow(target, name: name, now: Date(), hidden: { settings.isHidden($0) }) {
+            settings.grants = table
+            standing = true
+            Log.session.notice("the owner made a standing grant")
+          }
+        }
       case .denied:
         Log.session.notice("declined by the owner")
         sessions.deny(params.session)
@@ -256,6 +300,7 @@ final class DeviceController {
       target: target, space: space, now: Date())
     display = id
     maxEdge = edge
+    grantInUse = standing ? allowed : nil
     Log.session.notice("live for \(minutes, privacy: .public) min in \(picked == TargetChoice.screen ? "the screen" : "one window", privacy: .public)")
     if case .window = target {
       overlay.show(display: id, task: task, until: session.until, face: faceOf(origin), window: frame)
@@ -264,8 +309,11 @@ final class DeviceController {
     } else {
       overlay.show(display: id, task: task, until: session.until, face: faceOf(origin))
       // The app KOS said it would work in, up front once, so its first look is at it; the screen is still all shared.
-      if let suggested { await WindowCatalog.raise(suggested) }
+      // One with no window open is started, as `app.open` would: a name nothing answers to changes nothing.
+      if let suggested { await WindowCatalog.raise(suggested) } else if let named = params.target?.app { _ = try? await open(named, in: session) }
     }
+    // The owner allowed it in KOS for Mac's own prompt or asked in its chat: the keyboard goes to what the session works in.
+    if ownKeyboard.held, !ownKeyboard.alert { await handKeys(to: session) }
     owner.start(grace: Self.handOverGrace, takeover: settings.takeover)
     ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.tick() }
@@ -276,7 +324,7 @@ final class DeviceController {
       }
     }
     onChange?()
-    return SessionBeginResult(until: Int64(session.until.timeIntervalSince1970 * 1000), space: space.size, target: target.info)
+    return SessionBeginResult(until: Int64(session.until.timeIntervalSince1970 * 1000), space: space.size, target: target.info, auto: allowed.map(SessionAuto.init))
   }
 
   private static func display(at point: CGPoint) -> CGDirectDisplayID {
@@ -313,9 +361,49 @@ final class DeviceController {
     return sessions.live ?? session
   }
 
+  /// An app brought to the front by its name or bundle id, started if it is not running: how a session that has the
+  /// whole screen gets to an app. A session given one window opens nothing but that window's own app. Never an app
+  /// on the hidden list, never KOS for Mac itself. The answer says whether the app is in front now.
+  private func open(_ asked: String, in session: LiveSession) async throws -> AppOpenResult {
+    let found: AppCandidate
+    switch Apps.find(asked) {
+    case .one(let app): found = app
+    case .none: throw DeviceError.badRequest("No app on this Mac answers to that name. Give its name as the Mac shows it, or its bundle id.")
+    case .several: throw DeviceError.badRequest("More than one app on this Mac has that name. Give its bundle id.")
+    }
+    if found.bundle == Bundle.main.bundleIdentifier { throw DeviceError(.target, "KOS opens nothing of KOS for Mac itself.") }
+    if settings.isHidden(found.bundle) { throw DeviceError(.hiddenApp, "\(found.name) is hidden from KOS on this Mac.") }
+    if case .window(_, let pid, _, _) = session.target {
+      guard NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == found.bundle else {
+        throw DeviceError(.target, "This session was given one window; it opens no other app.")
+      }
+      _ = try await bringForward(session)
+      return AppOpenResult(app: found.name, launched: false, front: Targets.frontmost()?.processIdentifier == pid)
+    }
+    let (app, launched) = try await Apps.open(found, asked: asked)
+    // A moment for it to come to the front; whether it did is said, not assumed.
+    for _ in 0..<Self.frontChecks where Targets.frontmost()?.processIdentifier != app.processIdentifier {
+      try await Task.sleep(nanoseconds: 100_000_000)
+    }
+    if let stopped = interruption(for: session.id) { throw stopped }
+    Log.session.notice("opened \(found.bundle, privacy: .public)\(launched ? ", started" : "", privacy: .public)")
+    return AppOpenResult(app: found.name, launched: launched, front: Targets.frontmost()?.processIdentifier == app.processIdentifier)
+  }
+
+  /// How many times, a tenth of a second apart, an app is looked for in front after it is asked there.
+  private static let frontChecks = 30
+
   /// What KOS says the session is at: the bar and the menu bar say it. A status for a session this KOS does not hold is let be.
   private func status(_ params: SessionStatusParams, from origin: String) throws -> EmptyResult {
-    guard sessions.status(params.session, from: origin, step: params.step, waiting: params.waiting), let session = sessions.live else { return EmptyResult() }
+    let changed = sessions.status(params.session, from: origin, step: params.step, waiting: params.waiting)
+    // The owner answered what KOS waited on: a pause that began on the way to the answer ends with it.
+    if changed, let id = sessions.answered(now: Date()) {
+      Log.session.notice("resumed: the pause was the owner answering")
+      overlay.setPaused(false)
+      owner.ignorePointer(for: Self.handOverGrace)
+      emit(.sessionResumed, SessionResumedEvent(session: id, answered: true), to: sessions.origin)
+    }
+    guard changed, let session = sessions.live else { return EmptyResult() }
     overlay.setStatus(step: session.step, waiting: session.waiting)
     onChange?()
     return EmptyResult()
@@ -350,6 +438,7 @@ final class DeviceController {
     follower?.invalidate()
     follower = nil
     display = nil
+    grantInUse = nil
     secrets.end()
     indexer.forget()
     kosHosts = []
@@ -403,6 +492,29 @@ final class DeviceController {
     end(.owner)
   }
 
+  // MARK: The owner's grants and their pause
+
+  /// A standing grant removed in Settings: gone at once, and a live session started on it ends with it.
+  func removeGrant(_ target: GrantTarget) {
+    var table = settings.grants
+    guard table.remove(target) else { return }
+    settings.grants = table
+    if ShutOff.ends(sessionOn: grantInUse, removed: target) { stop() }
+  }
+
+  func removeAllGrants() {
+    var table = settings.grants
+    table.removeAll()
+    settings.grants = table
+    if ShutOff.ends(sessionOn: grantInUse, removed: nil) { stop() }
+  }
+
+  /// "Pause KOS on this Mac": on, whatever is live or being asked ends now, and nothing starts until it is off.
+  func setPausedHere(_ on: Bool) {
+    settings.pausedHere = on
+    if ShutOff.ends(pausing: on) { stop() }
+  }
+
   /// The owner gave KOS fifteen more minutes; KOS hears the new end.
   func extend() {
     guard let id = sessions.live?.id, let until = sessions.extend(now: Date()) else { return }
@@ -441,8 +553,12 @@ final class DeviceController {
     case .elementAct:
       let p = try call.params(ElementActParams.self)
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
-      let confirmed = try await elementAct(p, in: session)
-      return ElementActResult(cursor: cursor(in: session).cursor, unconfirmed: !confirmed)
+      let acted = try await elementAct(p, in: session)
+      return ElementActResult(cursor: cursor(in: session).cursor, unconfirmed: !acted.confirmed, by: acted.by, effect: acted.effect, holds: acted.holds)
+
+    case .appOpen:
+      let p = try call.params(AppOpenParams.self)
+      return try await open(p.app, in: try authorize(p.session, from: origin, needs: .input))
 
     case .elementAt:
       let p = try call.params(ElementAtParams.self)
@@ -499,7 +615,7 @@ final class DeviceController {
       guard p.text.count <= Limits.typedCharacters else {
         throw DeviceError.badRequest("text is at most \(Limits.typedCharacters) characters; send it in parts.")
       }
-      try await refuseKeys()
+      try await refuseKeys(in: session)
       try secrets.refuseTyping(pid: Targets.frontmost()?.processIdentifier)
       try await checkKeys(p.expect, in: session)
       try await injector.type(Typing.steps(for: p.text))
@@ -517,7 +633,7 @@ final class DeviceController {
       await yieldKeys?()
       // In a field KOS typed a secret into, only moving on from it goes through, a password field or not.
       let movesOn = try secrets.allowsPress(combo, pid: Targets.frontmost()?.processIdentifier)
-      try await refuseKeys(secureAllowed: movesOn)
+      try await refuseKeys(in: session, secureAllowed: movesOn)
       try await checkKeys(p.expect, in: session)
       try await injector.press(combo, times: times)
       return cursor(in: session)
@@ -526,6 +642,7 @@ final class DeviceController {
       let p = try call.params(SessionRef.self)
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
       await yieldKeys?()
+      if ownKeyboard.held, !ownKeyboard.alert { await handKeys(to: session) }
       let scene = secretScene(in: session)
       if scene.own { throw DeviceError(.target, "KOS for Mac itself is in front; a secret is never typed into its windows or its menu.") }
       if scene.hidden { throw DeviceError(.hiddenApp, "\(scene.front?.name ?? "The app in front") is hidden from KOS on this Mac.") }
@@ -537,6 +654,7 @@ final class DeviceController {
       let p = try call.params(SecretTypeParams.self)
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
       await yieldKeys?()
+      if ownKeyboard.held, !ownKeyboard.alert { await handKeys(to: session) }
       do {
         let front = Targets.frontmost()
         try secrets.refuseOwnPage(focusedIn: front?.processIdentifier, hosts: ownHosts, browser: Browsers.contains(front?.bundleIdentifier))
@@ -751,80 +869,96 @@ final class DeviceController {
     }
   }
 
-  /// Something done to the element a ref names; false when the app was asked and had not answered. Through
-  /// Accessibility where the app takes it, since that needs no pointer and does not miss; by a click at its middle
-  /// or by the keys where it does not, held to every rule a click and the keys are. A password field, and a field
-  /// KOS typed a secret into, is pressed and focused but never set or typed into: keys.secret is the only way in.
-  private func elementAct(_ p: ElementActParams, in session: LiveSession) async throws -> Bool {
+  /// What an act on an element came to: whether the app answered, the means used, and what the element read as after.
+  private struct Acted {
+    var confirmed = true
+    var by: ActMeans?
+    var effect: ActEffect?
+    var holds: Bool?
+  }
+
+  /// Something done to the element a ref names, and what came of it, said the same way for every act: the means
+  /// (Accessibility's own action, or the pointer at its middle where the element has none), whether the app
+  /// answered, and what the element read as afterwards. Nothing is done a second way unasked: a value the app does
+  /// not take is said so, never typed instead. Every act is held to every rule a click and the keys are. A password
+  /// field, and a field KOS typed a secret into, is pressed and focused but never set or typed into.
+  private func elementAct(_ p: ElementActParams, in session: LiveSession) async throws -> Acted {
     if let stopped = interruption(for: session.id) { throw stopped }
     guard let ref = p.ref else {
       guard p.do == .pick else { throw DeviceError.badRequest("\(p.do.rawValue) needs a ref from your last look.") }
-      return try await pickFromMenuBar(p.item, in: session)
+      return Acted(confirmed: try await pickFromMenuBar(p.item, in: session))
     }
     let (target, scene) = try await element(ref, expect: p.expect, in: session)
     guard target.enabled else { throw DeviceError.badRequest("\(target.said) is disabled.") }
     let hands = ElementHands(tree)
+    let read: @Sendable () -> ElementReading? = { [indexer] in indexer.reading(of: target, in: scene) }
+    let before = try await offMain(session, read)
+    var acted = Acted()
     switch p.do {
     case .press:
-      return try await press(target, in: session)
+      (acted.confirmed, acted.by) = try await press(target, in: session)
     case .focus:
-      try await focus(target, pid: scene.pid, in: session)
-      return true
+      acted.by = try await focus(target, pid: scene.pid, in: session)
     case .show:
       switch try await offMain(session, { hands.show(target) }) {
-      case .done: return true
-      case .unconfirmed: return false
-      case .byHand: throw DeviceError.badRequest("\(target.said) cannot be scrolled to by its ref here. Scroll the screen instead.")
+      case .done: acted.by = .accessibility
+      case .unconfirmed: (acted.confirmed, acted.by) = (false, .accessibility)
+      case .byHand: throw DeviceError.badRequest("\(target.said) cannot be scrolled to by its ref here.")
       }
     case .set:
       let text = try target.taking(p.text)
-      if try await offMain(session, { hands.set(text, in: target) }) { return true }
-      // An app that takes no value set from outside has it typed over what the field holds, once the field has the keyboard.
-      try await typing(into: target, pid: scene.pid, in: session)
-      try await injector.press(KeyCombo.parse("cmd+a"), times: 1)
-      try await injector.type(Typing.steps(for: text))
-      return true
+      guard try await offMain(session, { hands.set(text, in: target) }) else {
+        throw DeviceError.badRequest("\(target.said) takes no value set from outside. Nothing was typed.")
+      }
+      acted.by = .accessibility
     case .type:
       let text = try target.taking(p.text)
-      try await typing(into: target, pid: scene.pid, in: session)
+      acted.by = try await typing(into: target, pid: scene.pid, in: session)
       try await injector.type(Typing.steps(for: text))
-      return true
     case .pick:
-      return try await pick(p.item, from: target, pid: scene.pid, in: session)
+      (acted.confirmed, acted.by) = try await pick(p.item, from: target, pid: scene.pid, in: session)
     }
+    // An app that had not answered is not asked again what its element reads: it is busy with the act.
+    guard acted.confirmed else { return acted }
+    acted.effect = try await offMain(session) { hands.effect(since: before, read) }
+    if p.do == .set, let text = p.text { acted.holds = try await offMain(session) { read()?.holds(text) } }
+    return acted
   }
 
-  /// A press by the element's own action. While a field KOS typed a secret into has focus it is a click instead,
-  /// which is held to what may be clicked meanwhile.
-  private func press(_ target: IndexTarget<AXUIElement>, in session: LiveSession) async throws -> Bool {
+  /// A press by the element's own action; by the pointer where it has none or the app refuses it, and while a field
+  /// KOS typed a secret into has focus, when a click is held to what may be clicked meanwhile.
+  private func press(_ target: IndexTarget<AXUIElement>, in session: LiveSession) async throws -> (confirmed: Bool, by: ActMeans) {
     if !secrets.typedHasFocus(pid: Targets.frontmost()?.processIdentifier) {
       if let centre = target.centre?.cg { overlay.pointer(at: centre) }
       switch try await offMain(session, { [tree] in ElementHands(tree).press(target) }) {
       case .done:
         if let centre = target.centre?.cg { overlay.ripple(at: centre) }
-        return true
+        return (true, .accessibility)
       case .unconfirmed:
-        return false
+        return (false, .accessibility)
       case .byHand:
         break
       }
     }
     try await click(target)
-    return true
+    return (true, .pointer)
   }
 
-  private func focus(_ target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws {
-    if try await offMain(session, { [tree] in ElementHands(tree).focus(target, pid: pid) }) { return }
+  /// The keyboard put in the element by Accessibility, or by a click at its middle where the app does not move it.
+  private func focus(_ target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> ActMeans {
+    if try await offMain(session, { [tree] in ElementHands(tree).focus(target, pid: pid) }) { return .accessibility }
     try await click(target)
+    return .pointer
   }
 
   /// The keyboard put in a field and confirmed there, with every rule the keys are held to, before anything is typed:
   /// an app may say yes to a focus it did not move, and what is typed would then land in whatever has it.
-  private func typing(into target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws {
-    try await focus(target, pid: pid, in: session)
-    try await refuseKeys()
+  private func typing(into target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> ActMeans {
+    let by = try await focus(target, pid: pid, in: session)
+    try await refuseKeys(in: session)
     try secrets.refuseTyping(pid: Targets.frontmost()?.processIdentifier)
     try await offMain(session) { [tree] in try ElementHands(tree).requireFocus(target, pid: pid) }
+    return by
   }
 
   /// One plain click at the element's middle, as pointer.click makes it, once it is seen to be what is there.
@@ -842,11 +976,11 @@ final class DeviceController {
   private static let menuWait = 6
 
   /// An item of the menu an element opens (a pop-up, a menu button): pressed open, then the item picked by name.
-  private func pick(_ item: String?, from target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> Bool {
+  private func pick(_ item: String?, from target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> (confirmed: Bool, by: ActMeans) {
     let names = MenuPath.names(item ?? "")
     guard !names.isEmpty else { throw DeviceError.badRequest("Name the item to pick, as it reads in the menu.") }
     // The press that opens a menu is often not answered until the menu closes: the menu is looked for either way.
-    _ = try await press(target, in: session)
+    let by = try await press(target, in: session).by
     for _ in 0..<Self.menuWait {
       try await Task.sleep(for: Settle.beat * 3)
       let found = try await offMain(session) { [tree] in
@@ -854,7 +988,7 @@ final class DeviceController {
       }
       guard let found else { continue }
       guard found.facts.enabled else { throw DeviceError.badRequest("That item of \(target.said) is disabled.") }
-      return try await offMain(session) { [tree] in try ElementHands(tree).pick(found.element) } == .done
+      return (try await offMain(session) { [tree] in try ElementHands(tree).pick(found.element) } == .done, by)
     }
     throw DeviceError(.stale, "\(target.said) shows no such item. Its menu may be open: look again.")
   }
@@ -996,14 +1130,51 @@ final class DeviceController {
       window: window)
   }
 
-  /// Before KOS types: never into KOS for Mac itself, the chat's box above all, nor its menu or an alert. Its windows
-  /// give up the keyboard first; if it still has it, the keys are refused. Never into KOS's own dashboard or a browser
+  /// Where the keyboard is as far as KOS for Mac's own windows go.
+  private var ownKeyboard: OwnKeyboard {
+    OwnKeyboard(
+      alert: NSApp.modalWindow != nil || ownMenuOpen(),
+      held: NSApp.keyWindow != nil || Targets.frontmost()?.processIdentifier == getpid())
+  }
+
+  /// The app a session's keys go to: its window's, or for the whole screen the app the owner was last in.
+  private func app(of session: LiveSession) -> NSRunningApplication? {
+    if case .window(_, let pid, _, _) = session.target { return NSRunningApplication(processIdentifier: pid) }
+    return lastOther.flatMap { $0.isTerminated ? nil : $0 }
+  }
+
+  /// How many times, a twentieth of a second apart, the keyboard is looked for to have left KOS for Mac.
+  private static let handOverChecks = 20
+
+  /// The session's app brought to the front, so the keyboard leaves KOS for Mac's own windows: asked the way AppKit
+  /// gives it up, and once more by standing down, with a moment after each. Whether it went is the caller's to read.
+  private func handKeys(to session: LiveSession) async {
+    guard let app = app(of: session) else { return }
+    for attempt in 0..<2 where ownKeyboard.held {
+      if attempt > 0 { NSApp.deactivate() }
+      NSApp.yieldActivation(to: app)
+      app.activate()
+      var waited = 0
+      while ownKeyboard.held, waited < Self.handOverChecks {
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        waited += 1
+      }
+    }
+  }
+
+  /// Before KOS types: the keyboard goes to what the session works in. Never into KOS for Mac itself, the chat's
+  /// box above all: its windows give the keyboard back first, and only an alert or menu of its own, or a keyboard
+  /// that would not go, refuses the keys. Never into KOS's own dashboard or a browser
   /// extension's page either. `secureAllowed`: a key that moves on from a field KOS typed a secret into goes through
   /// though a password field has focus.
-  private func refuseKeys(secureAllowed: Bool = false) async throws {
+  private func refuseKeys(in session: LiveSession, secureAllowed: Bool = false) async throws {
     await yieldKeys?()
-    if ownInFront {
-      throw DeviceError(.badRequest, "KOS for Mac's own window, menu or alert has the keyboard. Click into the app first, then type.")
+    switch KeyboardHandOver.before(ownKeyboard) {
+    case .type: break
+    case .refuse(let error): throw error
+    case .handOver:
+      await handKeys(to: session)
+      if let error = KeyboardHandOver.after(ownKeyboard) { throw error }
     }
     if !secureAllowed, Targets.passwordFieldHasFocus {
       throw DeviceError(.secureInput, "A password field has focus. KOS does not type there.")

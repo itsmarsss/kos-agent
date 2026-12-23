@@ -72,6 +72,7 @@ export {
   summarizeAction,
   type StepLine,
   type StepPiece,
+  PRESS_TIMES_MAX,
 } from "./format-action.js";
 
 export { formatDuration, waitWords } from "./duration.js";
@@ -352,6 +353,7 @@ export {
   type ModelEffort,
   type ModelPick,
 } from "./chatmodel.js";
+export type { ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsPart, ChatSettingsRefusal } from "./chatsettings.js";
 export type {
   Cell as ViewCell,
   DocView,

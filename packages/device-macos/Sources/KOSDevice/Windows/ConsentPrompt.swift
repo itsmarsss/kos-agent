@@ -32,7 +32,8 @@ final class ConsentPrompt: NSObject {
   }
 
   enum Answer: Equatable {
-    case allowed(minutes: Int, target: String)
+    /// `always`: the owner chose Always allow, so the target is theirs to keep as a standing grant.
+    case allowed(minutes: Int, target: String, always: Bool)
     case denied
     case unanswered
     case withdrawn
@@ -63,7 +64,8 @@ final class ConsentPrompt: NSObject {
     model.targets = request.targets
     model.target = request.target
     model.suggested = request.suggested
-    model.allow = { [weak self] minutes, target in self?.finish(.allowed(minutes: minutes, target: target)) }
+    model.allow = { [weak self] minutes, target in self?.finish(.allowed(minutes: minutes, target: target, always: false)) }
+    model.always = { [weak self] minutes, target in self?.finish(.allowed(minutes: minutes, target: target, always: true)) }
     // Each choice's picture, as it comes: the prompt does not wait on them.
     for (index, choice) in request.targets.enumerated() {
       Task { [weak model] in

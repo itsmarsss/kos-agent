@@ -118,6 +118,8 @@ export class DeviceLink {
   install: string | undefined;
   /** The version of the element index it said it speaks; 0 for a device that only sends pictures. */
   index = 0;
+  /** The version of standing grants it said it keeps; 0 for a device that asks every session. */
+  grants = 0;
   private here = false;
   state: DeviceState | undefined;
   /** The session the device said in its hello it holds, or lost while away and why. */
@@ -202,6 +204,7 @@ export class DeviceLink {
       this.build = frame.build;
       this.install = frame.install;
       this.index = frame.index ?? 0;
+      this.grants = frame.grants ?? 0;
       this.held = frame.session;
       // A Mac is reinstalled from here, so its word alone is not enough: it proves it can read this computer's secret.
       const mac = device.platform === "macos";

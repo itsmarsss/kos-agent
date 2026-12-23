@@ -14,10 +14,49 @@ describe("a run of steps", () => {
     expect(parseStep({ drag: { from: "@e1", to: " #bin " } }, 0)).toEqual({ drag: { from: "@e1", to: "#bin" } });
     expect(() => parseStep({ drag: { from: "@e1" } }, 0)).toThrow(/drag wants \{from, to\}/);
     expect(touchesPage({ steps: [{ drag: { from: "@e1", to: "@e2" } }] })).toBe(true);
+    // A drag's end may be a place on an element, as fractions of its box; the middle when none is given.
+    expect(parseStep({ drag: { from: "@e1", to: { target: "@e2", x: 0.8 } } }, 0)).toEqual({ drag: { from: "@e1", to: { target: "@e2", x: 0.8, y: 0.5 } } });
+    expect(() => parseStep({ drag: { from: "@e1", to: { target: "@e2", x: 1.5, y: 0 } } }, 0)).toThrow(/x and y from 0 to 1/);
+    // A key pressed several times in one step, within a bound; once is the plain press.
+    expect(parseStep({ press: { key: "ArrowRight", times: 12 } }, 0)).toEqual({ press: { key: "ArrowRight", times: 12 } });
+    expect(parseStep({ press: { key: "Tab" } }, 0)).toEqual({ press: "Tab" });
+    for (const key of ["Shift+Tab", "Shift+ArrowDown", "Alt+ArrowLeft", "a", "Backspace"]) expect(parseStep({ press: { key, times: 2 } }, 0)).toEqual({ press: { key, times: 2 } });
+    expect(() => parseStep({ press: { key: "Tab", times: 101 } }, 0)).toThrow(/times from 1 to 100/);
+    expect(() => parseStep({ press: { key: "Tab", times: 2.5 } }, 0)).toThrow(/times from 1 to 100/);
+    // A key that activates what has the keyboard is pressed once a step, alone or with others held: the first press may change what the next would land on.
+    // So is a shortcut a page may answer wherever the keyboard is: a letter or digit with Alt, Control or Meta.
+    for (const key of ["Enter", "Return", "Space", "Shift+Enter", "Meta+Enter", "Control+Space", "Alt+x", "Control+s", "Meta+Shift+k", "Alt+1"]) {
+      expect(() => parseStep({ press: { key, times: 2 } }, 0)).toThrow(/pressed once a step/);
+      expect(parseStep({ press: { key, times: 1 } }, 0)).toEqual({ press: key });
+    }
+    // A control set to a value, a number or a string; it touches the page like any other act.
+    expect(parseStep({ set: { target: "@e3", value: 70 } }, 0)).toEqual({ set: { target: "@e3", value: "70" } });
+    expect(parseStep({ set: { target: "#when", value: " 2027-03-14 " } }, 0)).toEqual({ set: { target: "#when", value: "2027-03-14" } });
+    expect(() => parseStep({ set: { target: "@e3" } }, 0)).toThrow(/set wants \{target, value\}/);
+    expect(touchesPage({ actions: [{ set: { target: "@e3", value: 70 } }] })).toBe(true);
+    expect(touchesPage({ actions: [{ press: { key: "ArrowRight", times: 3 } }] })).toBe(true);
+    // A read in the middle of a run: the page's text, or one part's. It only reads, so a run of moves and reads asks nobody.
+    expect(parseStep({ read: true }, 0)).toEqual({ read: {} });
+    expect(parseStep({ read: " table " }, 0)).toEqual({ read: { scope: "table" } });
+    expect(parseStep({ scroll: "bottom" }, 0)).toEqual({ scroll: "bottom" });
+    expect(touchesPage({ actions: [{ scroll: "bottom" }, { read: true }] })).toBe(false);
+    expect(() => parseStep({ read: false }, 0)).toThrow(/read wants true/);
+    // A run checks its steps as the call did: every step reads the same once checked.
+    for (const raw of [{ read: true }, { read: "table" }, { press: { key: "ArrowRight", times: 3 } }, { set: { target: "@e1", value: 5 } }, { drag: { from: "@e1", to: { target: "@e2", x: 0.2 } } }, { wait: 500 }, { wait: { text: "Done" } }, { select: { target: "@e1", value: "a" } }]) {
+      const once = parseStep(raw, 0);
+      expect(parseStep(once, 0)).toEqual(once);
+    }
+    expect(touchesPage({ actions: [{ scroll: "down" }, { read: true }] })).toBe(false);
+    expect(touchesPage({ actions: [{ click: "@e1" }, { read: true }] })).toBe(true);
     expect(parseStep({ fill: { target: "#q", text: "shoes" } }, 0)).toEqual({ fill: { target: "#q", text: "shoes" } });
     expect(parseStep({ fill: { selector: "#q", text: "" } }, 0)).toEqual({ fill: { target: "#q", text: "" } });
     expect(parseStep({ select: { target: "@e2", value: "Toronto" } }, 0)).toEqual({ select: { target: "@e2", values: ["Toronto"] } });
     expect(parseStep({ wait: { text: "Saved" } }, 0)).toEqual({ wait: { text: "Saved" } });
+    // A plain pause, bounded like any wait, and the same once checked.
+    expect(parseStep({ wait: { sleep: 2_000 } }, 0)).toEqual({ wait: { sleep: 2_000 } });
+    expect(parseStep(parseStep({ wait: { sleep: 2_000 } }, 0), 0)).toEqual({ wait: { sleep: 2_000 } });
+    expect(() => parseStep({ wait: { sleep: 60_000 } }, 0)).toThrow(/sleep: milliseconds/);
+    expect(touchesPage({ actions: [{ wait: { sleep: 500 } }] })).toBe(false);
     expect(parseStep({ wait: 500 }, 0)).toEqual({ wait: 500 });
     expect(parseStep({ dialog: "accept" }, 0)).toEqual({ dialog: { accept: true } });
     expect(parseStep({ dialog: { accept: true, text: "yes" } }, 0)).toEqual({ dialog: { accept: true, text: "yes" } });
@@ -97,9 +136,17 @@ describe("keeping sign-ins", () => {
 describe("a text selector", () => {
   it("reads the way a model writes one, and leaves CSS alone", async () => {
     const { textSelector } = await import("./page.js");
-    expect(textSelector("button:has-text('High Confidence')")).toEqual({ base: "button", text: "High Confidence" });
-    expect(textSelector('text="Next"')).toEqual({ base: "", text: "Next" });
-    expect(textSelector("text=Next")).toEqual({ base: "", text: "Next" });
+    expect(textSelector("button:has-text('High Confidence')")).toEqual({ base: "button", text: "High Confidence", exact: false });
+    expect(textSelector('text="Next"')).toEqual({ base: "", text: "Next", exact: false });
+    expect(textSelector("text=Next")).toEqual({ base: "", text: "Next", exact: false });
+    // Playwright's other two spellings: words held, and words that are exactly the text.
+    expect(textSelector("button:text('Next')")).toEqual({ base: "button", text: "Next", exact: false });
+    expect(textSelector("button:text-is('18')")).toEqual({ base: "button", text: "18", exact: true });
+    // One longer than a person would write is no text selector, and is quick to say so.
+    const long = `${"a:text(".repeat(40_000)}'x')`;
+    const start = Date.now();
+    expect(textSelector(long)).toBeUndefined();
+    expect(Date.now() - start).toBeLessThan(50);
     expect(textSelector("nav button")).toBeUndefined();
   });
 });
