@@ -963,7 +963,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     ];
   };
   const body = (): ReactElement => {
-    if (place.kind === "trash") return <TrashView key={trashTick} rootName={rootName} onChanged={() => folders.reload()} onDone={ops.say} onError={(text) => toast.error(text)} onCount={setTrashCount} />;
+    if (place.kind === "trash") return <TrashView key={trashTick} rootName={rootName} onChanged={() => folders.reload()} onDone={ops.say} onError={(text) => toast.error(text)} onCount={setTrashCount} narrow={narrow} />;
     if (view === "gallery" && listed) return <GalleryView entries={ordered} h={h} empty={empty} reading={reading} />;
     if (view === "columns" && listed) return <ColumnsView columns={columns} rootName={rootName} h={h} />;
     return (
@@ -1002,7 +1002,7 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     </BulkBar>
   ) : query ? (
     <FilterBar chips={{ label: "Search in", value: contents ? "contents" : "names", onChange: (v) => setContents(v === "contents"), options: SEARCH_IN }} {...(found ? { tail: counted } : {})} />
-  ) : phone && inFolder && !opened ? (
+  ) : phone && inFolder && !opened && count > 0 ? (
     <FilterBar chips={{ label: "Sort by", value: sort.key, onChange: (key) => setSort(sortBy(sort, key)), options: SORT_CHIPS }} tail={counted} />
   ) : null;
 

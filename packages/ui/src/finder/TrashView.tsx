@@ -15,7 +15,7 @@ import { dateWords, parentOf } from "./model.js";
  * and Delete forever, as every trash has them; Empty trash asks once, in a
  * dialog that says it cannot be undone. Nothing leaves the trash any other way.
  */
-export function TrashView({ onChanged, onDone, onError, onCount, rootName }: { onChanged: () => void; onDone?: (text: string) => void; onError: (text: string) => void; onCount: (n: number) => void; rootName: string }): ReactElement {
+export function TrashView({ onChanged, onDone, onError, onCount, rootName, narrow = false }: { onChanged: () => void; onDone?: (text: string) => void; onError: (text: string) => void; onCount: (n: number) => void; rootName: string; /** No room for columns: each thing is its words over its two verbs. */ narrow?: boolean }): ReactElement {
   const [items, setItems] = useState<TrashedFile[] | null>(null);
   useEffect(() => onCount(items?.length ?? 0), [items, onCount]);
   const [asking, setAsking] = useState(false);
@@ -38,6 +38,15 @@ export function TrashView({ onChanged, onDone, onError, onCount, rootName }: { o
       .catch((err: unknown) => onError(err instanceof Error ? err.message : String(err)));
   };
 
+  const from = (item: TrashedFile): string => (parentOf(item.path) === "." ? rootName : parentOf(item.path));
+  const verbs = (item: TrashedFile): ReactElement => (
+    <>
+      <button type="button" className="btn btn--sm" onClick={() => act(api.restoreFile(item.id), `Restored ${item.name} to ${from(item)}`)}>
+        Restore
+      </button>
+      <ConfirmButton label="Delete forever" text={`Delete ${item.name} for good? This cannot be undone.`} confirmLabel="Delete" onConfirm={() => act(api.emptyFileTrash([item.id]))} />
+    </>
+  );
   return (
     <div className="finder-trash">
       <div className="finder-trash-bar">
@@ -46,7 +55,21 @@ export function TrashView({ onChanged, onDone, onError, onCount, rootName }: { o
           Empty trash
         </button>
       </div>
-      {items && items.length > 0 && (
+      {items && items.length > 0 && narrow && (
+        <ul className="finder-trash-list" aria-label="Trash">
+          {items.map((item) => (
+            <li key={item.id} className="finder-trash-item">
+              <FileIcon name={item.name} kind={item.kind} size={18} />
+              <span className="finder-trash-words">
+                <span className="finder-name">{item.name}</span>
+                <span className="finder-trash-meta">{[`From ${from(item)}`, dateWords(item.trashedAt), item.kind === "file" ? bytesWords(item.size) : ""].filter(Boolean).join(" · ")}</span>
+              </span>
+              <span className="finder-trash-acts">{verbs(item)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {items && items.length > 0 && !narrow && (
         <div className="finder-list" role="grid" aria-label="Trash" style={cols.style}>
           <div className="finder-list-head finder-list-head--trash" role="row" ref={cols.headRef}>
             <div role="columnheader" className="finder-col finder-col--name" data-head="name">
@@ -72,7 +95,7 @@ export function TrashView({ onChanged, onDone, onError, onCount, rootName }: { o
                 <FileIcon name={item.name} kind={item.kind} size={16} />
                 <span className="finder-name-wrap">
                   <span className="finder-name">{item.name}</span>
-                  <span className="finder-where">From {parentOf(item.path) === "." ? rootName : parentOf(item.path)}</span>
+                  <span className="finder-where">From {from(item)}</span>
                 </span>
               </span>
               {showing("trashed") && (
@@ -86,10 +109,7 @@ export function TrashView({ onChanged, onDone, onError, onCount, rootName }: { o
                 </span>
               )}
               <span role="gridcell" className="finder-col finder-col--acts">
-                <button type="button" className="btn btn--sm" onClick={() => act(api.restoreFile(item.id), `Restored ${item.name} to ${parentOf(item.path) === "." ? rootName : parentOf(item.path)}`)}>
-                  Restore
-                </button>
-                <ConfirmButton label="Delete forever" text={`Delete ${item.name} for good? This cannot be undone.`} confirmLabel="Delete" onConfirm={() => act(api.emptyFileTrash([item.id]))} />
+                {verbs(item)}
               </span>
             </div>
           ))}

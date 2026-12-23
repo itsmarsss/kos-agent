@@ -7494,7 +7494,8 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
    whole over up to two lines, a folder's set apart by weight, the size and
    date quiet at the right only where there is room. Rows grow with their names. */
 .finder-list--compact .list-row { align-items: start; }
-.finder-list--compact .list-row > :is(.list-row-lead, .list-row-trail) { margin-top: 8px; }
+.finder-list--compact .list-row > .list-row-lead { margin-top: 8px; }
+.finder-list--compact .list-row > .list-row-trail { margin-top: 5px; }
 .finder-list--compact .list-row-title { white-space: normal; align-items: flex-start; }
 .finder-name--wrap {
   flex: 1 1 auto;
@@ -7603,6 +7604,15 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-row .finder-col--acts { display: flex; justify-content: flex-end; gap: 0.35rem; overflow: visible; }
 .finder-name-wrap { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; flex: 1; }
 .finder-list-head--trash .finder-col--name .finder-col-label { padding-left: 0.6rem; }
+/* With no room for columns: each thing's words, its two verbs under them. */
+.finder-trash-list { list-style: none; margin: 0; padding: 0; }
+.finder-trash-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: start; padding: 10px var(--finder-pad-r) 10px var(--finder-pad-l); }
+.finder-trash-item + .finder-trash-item { border-top: 1px solid var(--line); }
+.finder-trash-item > .fi { margin-top: 2px; }
+.finder-trash-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.finder-trash-words .finder-name { flex: none; font-size: var(--text-md); font-weight: 500; }
+.finder-trash-meta { color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-trash-acts { grid-column: 2; display: flex; gap: 12px; }
 
 /* A narrow window between a phone's and a desk's: smaller cards. */
 @container finder (max-width: 640px) {
@@ -7621,7 +7631,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder--phone .finder-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 4px 0 0; }
 .finder--phone .finder-fileview { min-height: calc(100dvh - var(--page-bar-h) - 2rem); margin-inline: calc(-1 * var(--page-gutter)); }
 .finder--phone .finder-trash-bar { padding-inline: 0; }
-.finder--phone .finder-row { padding-inline: 0; }
+.finder--phone .finder-trash-item { padding-inline: 0; }
 .finder-places { display: flex; flex-direction: column; gap: var(--stack-gap, 14px); }
 .finder-places .list-row-tile .project-mark { width: 20px; height: 20px; }
 

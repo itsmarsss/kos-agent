@@ -101,13 +101,13 @@ export function FilesPage({ path: named, onOpen, onAsk }: FilesPageProps): React
   if (!at)
     return (
       <div className="finder finder--loading" aria-busy="true">
-        <PageBar title="Files" />
+        <PageBar className="finder-bar" title="Files" />
       </div>
     );
   if ("gone" in at)
     return (
       <>
-        <PageBar title="Not found" crumbs={[{ label: "Files", onClick: () => onOpen(".") }]} />
+        <PageBar className="finder-bar" title="Not found" crumbs={[{ label: "Files", onClick: () => onOpen(".") }]} />
         <NotFound what="file or folder" name={at.gone} back={{ label: "Back to Files", onClick: () => onOpen(".") }} />
       </>
     );
