@@ -262,6 +262,10 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
         await value(`(() => { const room = document.createElement("div"); room.style.height = "2400px"; document.querySelector(".inbox-filters").parentElement.append(room); return true; })()`);
         await value(`scrollTo(0, document.querySelector('[data-row-id="ask:33"]').getBoundingClientRect().top + scrollY - ${Math.round(bulk.height)} - 60)`);
         await pause(200);
+        // Stuck first: scrolled past where it lay, and held at its own sticky top. Probed while it still lay in the flow, the rows under it would pass whatever the bar does.
+        const stuck = await value<{ top: number; stick: number; scrolled: number }>(`(() => { const bar = document.querySelector(".list-bulk"); return { top: bar.getBoundingClientRect().top, stick: parseFloat(getComputedStyle(bar).top), scrolled: scrollY }; })()`);
+        expect(stuck.scrolled).toBeGreaterThan(bulk.top - stuck.stick);
+        expect(Math.abs(stuck.top - stuck.stick)).toBeLessThanOrEqual(0.5);
         const under = await value<{ deny: string; clear: string }>(`(() => {
           const bar = document.querySelector(".list-bulk").getBoundingClientRect();
           const at = (el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, bar.bottom + 3); return hit?.closest(".list-bulk") ? "bar" : hit?.closest(".list-row") ? "row" : String(hit?.className); };
