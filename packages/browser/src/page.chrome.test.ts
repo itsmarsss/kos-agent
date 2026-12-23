@@ -548,11 +548,12 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     const seen = await visit(tab, [`${base}/secrets`], { then: "look" });
     for (const label of ["Password", "Number", "Code", "Security", "Your PIN", "API token"]) expect(seen.text).toContain(`textbox "${label}" = "(hidden)"`);
     expect(seen.text).toContain('"Email" = "ada@example.com"');
-    // The test server's random port is in the page's address and can hold these digits (37377); only the page's own words are judged.
-    const words = (text: string): string => text.replaceAll(base, "").replaceAll(new URL(base).host, "");
-    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(words(seen.text)).not.toContain(leaked);
+    // Only the page's own words are judged: the test server's port is in the page's address and the fence's id is random hex, and
+    // either can hold these digits (37377, a7373b1c). A failure says the whole text, so a value that did get through is seen.
+    const words = (text: string): string => text.replaceAll(base, "").replaceAll(new URL(base).host, "").replace(/(\[(?:end of )?page content) [0-9a-f]{8}/g, "$1");
+    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(words(seen.text), `the look holds ${leaked}:\n${seen.text}`).not.toContain(leaked);
     const outline = await tab.page.tree();
-    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(words(outline.text)).not.toContain(leaked);
+    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(words(outline.text), `the outline holds ${leaked}:\n${outline.text}`).not.toContain(leaked);
   });
 
   it("reads open shadow roots, the frames it can reach and those of other processes through their own sessions, and acts in them", async () => {
