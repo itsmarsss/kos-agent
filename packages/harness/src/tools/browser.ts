@@ -1,5 +1,5 @@
 import { STEPS_MAX, VISIT_MAX, act, evaluate, look, stepsOf, touchesPage, urlFor, visit, whereOrNowhere, type OffLimits, type SeeOptions, type Seen, type Tab, type Then } from "@kos/browser";
-import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SEARCH_MAX, GRANT_SEARCHES_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSearch, grantSite } from "@kos/shared";
+import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SEARCH_MAX, GRANT_SEARCHES_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSearch, grantSite, withLines } from "@kos/shared";
 
 import { caller, guestOrigin, isOwnerTurn, onGrant, onSite, scheduledJob, turnStop } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
@@ -378,6 +378,10 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             '{dialog: "accept" | "dismiss"} (how to answer the next dialog; by default an alert is closed and a confirm dismissed). ' +
             "A target is a @ref from the last look, a CSS selector, or a text selector: button:has-text('Submit'), text=Submit, " +
             "button:text-is('18') for words that are exactly that. " +
+            "A step may be written as a line instead, which is the quickest to write: \"fill @e4 Ada Lovelace\", \"click @e9\", \"check @e5\", " +
+            "\"press Enter\", \"press ArrowDown 5\", \"select @e3 Next week\", \"set @e7 40\", \"scroll bottom\", \"read\", \"read table\", " +
+            "\"wait text Report ready\", \"open https://example.org\": the verb, then the target, then the text as it is; use the object " +
+            "for a drag, and for a fill, type, set or select whose target has a space in it. " +
             "Each step already waits for what it set off: a page it opened, the network going quiet. So do not add wait steps " +
             "after clicks or keys; each one is time the owner watches. Wait only for something you know is slow: for what you " +
             "expect, {wait: {text}}, or {wait: ms}, which is the most to wait: it ends as soon as the page has changed and gone still, " +
@@ -394,7 +398,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
           inputSchema: {
             type: "object",
             properties: {
-              actions: { type: "array", items: { type: "object" }, minItems: 1, maxItems: STEPS_MAX, description: "the steps in order, each one key" },
+              actions: { type: "array", items: {}, minItems: 1, maxItems: STEPS_MAX, description: "the steps in order, each a line like \"click @e9\" or an object with one key" },
               then: THEN,
               intent: { type: "string", description: "What these steps do, in a few words the owner will read, like 'open the Quizzes tab' or 'search for the engagement form'." },
             },
@@ -413,7 +417,8 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         },
         // Asks only when a step touches the page. A watcher that waits four
         // seconds for a table to render was asking the owner every six hours.
-        { floor: "safe", escalate: (input) => (touchesPage(input) ? "clicks, types or fills on the page" : false), refuse: notKos },
+        // A step written as a line is its object form before the refusal, the tier and the run read the call.
+        { floor: "safe", shape: (input) => withLines("browser.act", input), escalate: (input) => (touchesPage(input) ? "clicks, types or fills on the page" : false), refuse: notKos },
       );
 
       if (deps.grant) {

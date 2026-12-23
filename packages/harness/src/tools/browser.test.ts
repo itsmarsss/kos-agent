@@ -124,6 +124,22 @@ describe("what each tool costs in trust", () => {
     expect(tier("browser.act", { steps: [{ wait: 500, click: "@e1" }] })).toBe("risky");
   });
 
+  it("judges a step written as a line as the object it spells", async () => {
+    const { registry, ready } = harness();
+    await ready;
+    const tier = (actions: unknown[]): string => registry.classify("browser.act", { actions }).tier;
+    expect(tier(["wait 4000", "scroll down", "read", "read table", "hover @e1", "open https://x", "go back", "dialog accept", "wait text Done"])).toBe("safe");
+    for (const line of ["click @e1", "fill @e1 x", "type @e1 x", "press Enter", "press ArrowDown 3", "select @e1 a", "set @e1 4", "check @e1", "uncheck @e1", "dblclick @e1", "rightclick @e1"]) {
+      expect(tier([line]), line).toBe("risky");
+      expect(tier(["read", line]), line).toBe("risky");
+    }
+    // A line that spells no step is no look: asked, and refused when it runs.
+    for (const line of ["look around", "Read", "scroll", ""]) expect(tier([line]), line).toBe("risky");
+    expect(await registry.refusal("browser.act", { actions: ["open 127.0.0.1:4317", "click @e1"] })).toBe(KOS_PAGE_REFUSED);
+    expect(await registry.refusal("browser.act", { actions: ["open http://localhost:4317/#/inbox"] })).toBe(KOS_PAGE_REFUSED);
+    expect(await registry.refusal("browser.act", { actions: ["open https://example.com"] })).toBeUndefined();
+  });
+
   it("never opens KOS's own dashboard, whose page holds the key a change needs", async () => {
     const { registry, ready } = harness();
     await ready;

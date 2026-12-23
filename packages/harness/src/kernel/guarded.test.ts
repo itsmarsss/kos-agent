@@ -582,6 +582,70 @@ describe("GuardedTools", () => {
     warn.mockRestore();
   });
 
+  describe("a tool that takes a shorter spelling", () => {
+    /** Steps as lines or as {do}: the rules below read only the object form, as a real tool's do. */
+    const shape = (input: Record<string, unknown>): Record<string, unknown> =>
+      Array.isArray(input["steps"]) ? { ...input, steps: (input["steps"] as unknown[]).map((s) => (typeof s === "string" && s.startsWith("do ") ? { do: s.slice(3) } : s)) } : input;
+    const does = (input: Record<string, unknown>): string[] => ((input["steps"] ?? []) as unknown[]).map((s) => (typeof s === "object" && s !== null ? String((s as { do?: unknown }).do) : "?"));
+    let ran: Record<string, unknown>[];
+    beforeEach(() => {
+      ran = [];
+      registry.register(
+        { name: "steps", description: "", inputSchema: { type: "object", properties: {} } },
+        (input) => {
+          ran.push(input);
+          return "ran";
+        },
+        {
+          floor: "safe",
+          shape,
+          refuse: (input) => (does(input).includes("forbidden") ? "that step is never done" : false),
+          escalate: (input) => does(input).some((d) => d !== "look"),
+          beyondAuto: (input) => (does(input).includes("pay") ? "pays" : false),
+        },
+      );
+    });
+
+    it("refuses a line as it refuses the object it spells", async () => {
+      expect(await guarded().execute("steps", { steps: ["do forbidden"] })).toEqual({ content: "that step is never done", isError: true });
+      expect(ran).toEqual([]);
+    });
+
+    it("judges a line by the tier of the object it spells: a look runs, an act asks", async () => {
+      expect((await guarded().execute("steps", { steps: ["do look"] })).content).toBe("ran");
+      await guarded({ waitForApproval: false }).execute("steps", { steps: ["do look", "do press"] });
+      expect(ran).toHaveLength(1);
+      // The owner is asked about the object form: the card never shows a spelling the rules did not read.
+      expect(approvals.pending().map((a) => JSON.parse(String(a.args)))).toEqual([{ steps: [{ do: "look" }, { do: "press" }] }]);
+    });
+
+    it("counts a line it cannot read as acting, never as a look", async () => {
+      await guarded({ waitForApproval: false }).execute("steps", { steps: ["look"] });
+      expect(ran).toEqual([]);
+      expect(approvals.pending()).toHaveLength(1);
+    });
+
+    it("keeps Auto away from a line that spells what Auto never covers", async () => {
+      const auto = { chatMode: () => ({ mode: "auto" as const }), owner: true, ownWords: true, conversationId: "c1", waitForApproval: false };
+      await guarded(auto).execute("steps", { steps: ["do press"] });
+      expect(ran).toHaveLength(1);
+      await guarded(auto).execute("steps", { steps: ["do pay"] });
+      expect(ran).toHaveLength(1);
+      expect(approvals.pending().map((a) => JSON.parse(String(a.args)))).toEqual([{ steps: [{ do: "pay" }] }]);
+    });
+
+    it("runs and audits the object form", async () => {
+      await guarded().execute("steps", { steps: ["do look"] });
+      expect(ran).toEqual([{ steps: [{ do: "look" }] }]);
+      expect(JSON.parse(String(audit.recent()[0]!.args))).toEqual({ steps: [{ do: "look" }] });
+    });
+
+    it("shapes a call run straight from the registry too", async () => {
+      await registry.execute("steps", { steps: ["do look"] });
+      expect(ran).toEqual([{ steps: [{ do: "look" }] }]);
+    });
+  });
+
   it("refuses a call its rule refuses, before the owner is asked", async () => {
     const ran: string[] = [];
     registry.register(

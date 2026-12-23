@@ -634,6 +634,29 @@ describe("the computer tools", () => {
     expect(risk.beyondAuto!({ action: "left_click", coordinate: [5, 5], intent: "open the payroll report" })).toBe(false);
   });
 
+  it("judge an action written as a line as the object it spells, and run it the same", async () => {
+    const { call, pair, tools } = setup({ inAuto: () => true });
+    const fake = pair();
+    const risk = tools.get("computer.act")!.risk!;
+    const shaped = (input: Record<string, unknown>): Record<string, unknown> => risk.shape!(input);
+    await call("computer.start", { task: "t" });
+    expect(risk.escalate!(shaped({ actions: ["click 1,1"] }))).toBe("a step on the screen, under Auto");
+    expect(risk.escalate!(shaped({ actions: ["wait 1", "screenshot"] }))).toBe(false);
+    // A line that spells nothing is no look.
+    expect(risk.escalate!(shaped({ actions: ["look"] }))).toBe("a step on the screen, under Auto");
+    expect(risk.beyondAuto!(shaped({ actions: ["click 5,5"], intent: "Place order" }))).toMatch(/places an order or pays/);
+    expect(risk.beyondAuto!(shaped({ actions: ["type x"], intent: "fill the name" }))).toBe(false);
+    fake.calls.length = 0;
+    const done = await call("computer.act", shaped({ actions: ["click 10,20", "type hi there", "key Return"], then: "none" }));
+    expect(textOf(done)).toMatch(/Clicked at \(10, 20\); Typed 8 characters; Pressed Return/);
+    expect(fake.calls.filter((c) => c.method !== "screen.capture").map((c) => c.method)).toEqual(["pointer.click", "keys.type", "keys.press"]);
+    await expect(call("computer.act", shaped({ actions: ["dance"] }))).rejects.toThrow(/step 1: each is one of/);
+    // Typing as a line where the computer reported a password field is held back as the object is.
+    fake.answers.set("keys.type", () => ({ ok: false, code: "secure_input", message: "secure input" }));
+    await call("computer.act", shaped({ actions: ["type hunter2"] })).catch(() => undefined);
+    expect(risk.beyondAuto!(shaped({ actions: ["type x"] }))).toMatch(/password field/);
+  });
+
   it("ask for the owner's default length, and refuse work the owner did not start unless allowed", async () => {
     const { call, pair, hub } = setup();
     const fake = pair();

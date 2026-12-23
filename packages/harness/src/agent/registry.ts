@@ -111,18 +111,28 @@ export class ToolRegistry {
   classify(name: string, input: Record<string, unknown>): RiskAssessment {
     const tool = this.tools.get(name);
     if (!tool) return { tier: "risky", escalated: false };
-    return classifyRisk(tool.risk, input);
+    return classifyRisk(tool.risk, this.shaped(name, input));
+  }
+
+  /**
+   * The call in the one form its tool's rules read (ToolRisk.shape); as it
+   * came for a tool with one spelling. The guard shapes a call once at its
+   * door; the tier, the stamp, the refusal and the run shape it here as well,
+   * so no caller of this registry can judge a spelling the rules do not read.
+   */
+  shaped(name: string, input: Record<string, unknown>): Record<string, unknown> {
+    return this.tools.get(name)?.risk.shape?.(input) ?? input;
   }
 
   /** The call as it is judged and asked about: with whatever the tool's stamp sets on it. */
   async stamp(name: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const stamp = this.tools.get(name)?.risk.stamp;
-    return stamp ? stamp(input) : input;
+    return stamp ? stamp(this.shaped(name, input)) : this.shaped(name, input);
   }
 
   /** Why a call is refused outright, before its tier is judged; nothing for a call that may be judged. */
   async refusal(name: string, input: Record<string, unknown>): Promise<string | undefined> {
-    const refused = await this.tools.get(name)?.risk.refuse?.(input);
+    const refused = await this.tools.get(name)?.risk.refuse?.(this.shaped(name, input));
     return refused || undefined;
   }
 
@@ -223,7 +233,7 @@ export class ToolRegistry {
       return { content: `unknown tool: ${name}`, isError: true };
     }
     try {
-      const out = await tool.handler(input);
+      const out = await tool.handler(this.shaped(name, input));
       if (typeof out === "string") return { content: out, isError: false };
       return { content: out.text, isError: false, ...(out.images?.length ? { images: out.images } : {}), ...(out.endUnseen ? { endUnseen: true } : {}), ...(out.page ? { page: out.page } : {}) };
     } catch (err) {

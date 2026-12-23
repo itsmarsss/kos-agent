@@ -18,6 +18,14 @@ export interface ToolRisk {
   floor: RiskTier;
   escalate?: Escalation;
   /**
+   * The call's arguments in the one form the tool's rules read, for a tool
+   * that also takes a shorter spelling (an action written as a line). Applied
+   * at the door, before the call is refused, judged, shown to the owner, run
+   * or kept, so nothing downstream ever reads the short spelling. It leaves
+   * what it cannot read as it came, and a call already in that form unchanged.
+   */
+  shape?: (input: Record<string, unknown>) => Record<string, unknown>;
+  /**
    * Arguments that bring a risky floor down to safe: a shell command that
    * only reads, say. The mirror of escalation, and as deterministic:
    * consulted only on a risky floor, and only ever true for a call the

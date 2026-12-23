@@ -596,11 +596,13 @@ export class GuardedTools implements ToolBox {
 
   private async call(
     name: string,
-    called: Record<string, unknown>,
+    asked: Record<string, unknown>,
     started: { ran: boolean },
   ): Promise<ToolExecution> {
     const { registry, secrets, audit, approvals, userId, conversationId } =
       this.deps;
+    // In its tool's one form from here on: every rule below, the owner's card and the audit read that, never a shorter spelling.
+    const called = registry.shaped(name, asked);
 
     // Every handler runs inside the caller store, so a tool that asks which
     // conversation is calling gets this one, not whichever turn started last.
