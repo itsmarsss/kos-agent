@@ -1213,6 +1213,15 @@ window's own app (`target` for any other); an app on the hidden list is
 open. `computer.act`'s `open` is this call; opening is never held, and is
 audited as every step is.
 
+**Where the keys go.** A session's keys go to what the session works in:
+its window's app, or for the whole screen the app the owner was last in.
+When KOS for Mac itself has the keyboard (the owner just typed in its
+chat, or answered its prompt), the device brings that app to the front
+itself, at the start of a session and before any key, and types only
+once the keyboard has gone. It refuses (`target`) only when an alert or
+menu of KOS for Mac's own is open, which a key could answer, or when the
+app could not be brought forward, and says which.
+
 **What an act came to.** Every act by ref answers the same way, and none
 is judged or repaired by the device. `by` is the means: Accessibility's
 own action, or the pointer where the element has none. `effect` is what

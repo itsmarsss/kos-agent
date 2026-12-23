@@ -62,6 +62,10 @@ final class DeviceController {
   /// While KOS works in one window: keeps the session's coordinates and the border on it.
   private var follower: Timer?
 
+  /// The app in front most recently that was not KOS for Mac itself.
+  private var lastOther: NSRunningApplication? = NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == getpid() ? nil : $0 }
+  private var activations: NSObjectProtocol?
+
   /// How long after the owner hands control over that the pointer is not watched.
   private static let handOverGrace: TimeInterval = 3
   /// The longest one pointer call may take; a drag, the slowest, takes about a second at the shown pace.
@@ -78,6 +82,11 @@ final class DeviceController {
     owner.onOwnerInput = { [weak self] in self?.pause() }
     owner.onOwnerScroll = { [weak self] in self?.scrolled() }
     owner.isFromKOS = { [weak injector] event in injector?.posted(event) ?? false }
+    // The app the owner was last in that is not KOS for Mac: what a whole-screen session's keys go to.
+    activations = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+      let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+      MainActor.assumeIsolated { if let app, app.processIdentifier != getpid() { self?.lastOther = app } }
+    }
     overlay.onPause = { [weak self] in self?.pause() }
     overlay.onResume = { [weak self] in self?.resume() }
     overlay.onStop = { [weak self] in self?.stop() }
@@ -260,6 +269,8 @@ final class DeviceController {
       // One with no window open is started, as `app.open` would: a name nothing answers to changes nothing.
       if let suggested { await WindowCatalog.raise(suggested) } else if let named = params.target?.app { _ = try? await open(named, in: session) }
     }
+    // The owner allowed it in KOS for Mac's own prompt or asked in its chat: the keyboard goes to what the session works in.
+    if ownKeyboard.held, !ownKeyboard.alert { await handKeys(to: session) }
     owner.start(grace: Self.handOverGrace, takeover: settings.takeover)
     ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.tick() }
@@ -522,7 +533,7 @@ final class DeviceController {
       guard p.text.count <= Limits.typedCharacters else {
         throw DeviceError.badRequest("text is at most \(Limits.typedCharacters) characters; send it in parts.")
       }
-      try await refuseKeys()
+      try await refuseKeys(in: session)
       try secrets.refuseTyping(pid: Targets.frontmost()?.processIdentifier)
       try await checkKeys(p.expect, in: session)
       try await injector.type(Typing.steps(for: p.text))
@@ -540,7 +551,7 @@ final class DeviceController {
       await yieldKeys?()
       // In a field KOS typed a secret into, only moving on from it goes through, a password field or not.
       let movesOn = try secrets.allowsPress(combo, pid: Targets.frontmost()?.processIdentifier)
-      try await refuseKeys(secureAllowed: movesOn)
+      try await refuseKeys(in: session, secureAllowed: movesOn)
       try await checkKeys(p.expect, in: session)
       try await injector.press(combo, times: times)
       return cursor(in: session)
@@ -549,6 +560,7 @@ final class DeviceController {
       let p = try call.params(SessionRef.self)
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
       await yieldKeys?()
+      if ownKeyboard.held, !ownKeyboard.alert { await handKeys(to: session) }
       let scene = secretScene(in: session)
       if scene.own { throw DeviceError(.target, "KOS for Mac itself is in front; a secret is never typed into its windows or its menu.") }
       if scene.hidden { throw DeviceError(.hiddenApp, "\(scene.front?.name ?? "The app in front") is hidden from KOS on this Mac.") }
@@ -560,6 +572,7 @@ final class DeviceController {
       let p = try call.params(SecretTypeParams.self)
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
       await yieldKeys?()
+      if ownKeyboard.held, !ownKeyboard.alert { await handKeys(to: session) }
       do {
         let front = Targets.frontmost()
         try secrets.refuseOwnPage(focusedIn: front?.processIdentifier, hosts: ownHosts, browser: Browsers.contains(front?.bundleIdentifier))
@@ -860,7 +873,7 @@ final class DeviceController {
   /// an app may say yes to a focus it did not move, and what is typed would then land in whatever has it.
   private func typing(into target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> ActMeans {
     let by = try await focus(target, pid: pid, in: session)
-    try await refuseKeys()
+    try await refuseKeys(in: session)
     try secrets.refuseTyping(pid: Targets.frontmost()?.processIdentifier)
     try await offMain(session) { [tree] in try ElementHands(tree).requireFocus(target, pid: pid) }
     return by
@@ -1035,14 +1048,51 @@ final class DeviceController {
       window: window)
   }
 
-  /// Before KOS types: never into KOS for Mac itself, the chat's box above all, nor its menu or an alert. Its windows
-  /// give up the keyboard first; if it still has it, the keys are refused. Never into KOS's own dashboard or a browser
+  /// Where the keyboard is as far as KOS for Mac's own windows go.
+  private var ownKeyboard: OwnKeyboard {
+    OwnKeyboard(
+      alert: NSApp.modalWindow != nil || ownMenuOpen(),
+      held: NSApp.keyWindow != nil || Targets.frontmost()?.processIdentifier == getpid())
+  }
+
+  /// The app a session's keys go to: its window's, or for the whole screen the app the owner was last in.
+  private func app(of session: LiveSession) -> NSRunningApplication? {
+    if case .window(_, let pid, _, _) = session.target { return NSRunningApplication(processIdentifier: pid) }
+    return lastOther.flatMap { $0.isTerminated ? nil : $0 }
+  }
+
+  /// How many times, a twentieth of a second apart, the keyboard is looked for to have left KOS for Mac.
+  private static let handOverChecks = 20
+
+  /// The session's app brought to the front, so the keyboard leaves KOS for Mac's own windows: asked the way AppKit
+  /// gives it up, and once more by standing down, with a moment after each. Whether it went is the caller's to read.
+  private func handKeys(to session: LiveSession) async {
+    guard let app = app(of: session) else { return }
+    for attempt in 0..<2 where ownKeyboard.held {
+      if attempt > 0 { NSApp.deactivate() }
+      NSApp.yieldActivation(to: app)
+      app.activate()
+      var waited = 0
+      while ownKeyboard.held, waited < Self.handOverChecks {
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        waited += 1
+      }
+    }
+  }
+
+  /// Before KOS types: the keyboard goes to what the session works in. Never into KOS for Mac itself, the chat's
+  /// box above all: its windows give the keyboard back first, and only an alert or menu of its own, or a keyboard
+  /// that would not go, refuses the keys. Never into KOS's own dashboard or a browser
   /// extension's page either. `secureAllowed`: a key that moves on from a field KOS typed a secret into goes through
   /// though a password field has focus.
-  private func refuseKeys(secureAllowed: Bool = false) async throws {
+  private func refuseKeys(in session: LiveSession, secureAllowed: Bool = false) async throws {
     await yieldKeys?()
-    if ownInFront {
-      throw DeviceError(.badRequest, "KOS for Mac's own window, menu or alert has the keyboard. Click into the app first, then type.")
+    switch KeyboardHandOver.before(ownKeyboard) {
+    case .type: break
+    case .refuse(let error): throw error
+    case .handOver:
+      await handKeys(to: session)
+      if let error = KeyboardHandOver.after(ownKeyboard) { throw error }
     }
     if !secureAllowed, Targets.passwordFieldHasFocus {
       throw DeviceError(.secureInput, "A password field has focus. KOS does not type there.")
