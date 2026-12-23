@@ -118,9 +118,13 @@ export class FakeDevice {
     if (!stillIs(node, params.expect)) return { ok: false, code: "stale", message: `@${params.ref} is not what it was when you looked.` };
     const what = method === "element.act" ? String(params.do) : method;
     if ((what === "set" || what === "type") && node.type === "password") return { ok: false, code: "secure_input", message: "A password field. KOS does not type there." };
-    if (what === "set" && typeof params.text === "string") node.value = params.text;
+    const before = node.value;
+    if (what === "set" && typeof params.text === "string" && !node.ignoresSet) node.value = params.text;
     this.acted.push({ do: what, node, ...(typeof params.text === "string" ? { text: params.text } : {}) });
-    return done;
+    if (method !== "element.act" || this.slow) return done;
+    // What every act says, as KOS for Mac observes it: the means, and what the element read as afterwards.
+    const observed = { by: node.noPress && what !== "set" ? "pointer" : "accessibility", effect: node.value === before ? "same" : "changed", ...(what === "set" ? { holds: node.value === params.text } : {}) };
+    return { ok: true, result: { ...done.result, ...observed } };
   }
 
   /** The hub's end of the pair. */

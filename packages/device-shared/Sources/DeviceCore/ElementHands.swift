@@ -11,6 +11,9 @@ public struct ElementHands<Access: TreeAccess> {
   /// How many times the keyboard is looked for in an element before it is said not to be there: an app (a web
   /// page, an Electron window) may move it a moment after it says it will.
   static var looks: Int { 6 }
+  /// How many times an element is read after an act before it is said to read the same: a tenth of a second in all,
+  /// so every act by ref costs that at most.
+  static var effectLooks: Int { 3 }
   /// What passes between two looks.
   private let pause: () -> Void
 
@@ -89,8 +92,21 @@ public struct ElementHands<Access: TreeAccess> {
     }
   }
 
-  /// A field's value replaced, where the app takes one from outside.
+  /// A field's value replaced from outside; true when the app says it took it. Whether the field then holds it is
+  /// read apart and said (`ElementReading.holds`), never assumed.
   public func set(_ text: String, in target: IndexTarget<Access.Element>) -> Bool {
     access.setValue(text, of: target.element)
+  }
+
+  /// What an act did to the element it was done to, as far as the element says: read a few short looks apart, since
+  /// an app may show a change a moment late. None when it could not be read before the act.
+  public func effect(since before: ElementReading?, _ read: () -> ElementReading?) -> ActEffect? {
+    guard let before else { return nil }
+    for look in 0..<Self.effectLooks {
+      if look > 0 { pause() }
+      guard let now = read() else { return .gone }
+      if now != before { return .changed }
+    }
+    return .same
   }
 }

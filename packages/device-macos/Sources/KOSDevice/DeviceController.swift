@@ -427,8 +427,8 @@ final class DeviceController {
     case .elementAct:
       let p = try call.params(ElementActParams.self)
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
-      let confirmed = try await elementAct(p, in: session)
-      return ElementActResult(cursor: cursor(in: session).cursor, unconfirmed: !confirmed)
+      let acted = try await elementAct(p, in: session)
+      return ElementActResult(cursor: cursor(in: session).cursor, unconfirmed: !acted.confirmed, by: acted.by, effect: acted.effect, holds: acted.holds)
 
     case .elementAt:
       let p = try call.params(ElementAtParams.self)
@@ -737,80 +737,96 @@ final class DeviceController {
     }
   }
 
-  /// Something done to the element a ref names; false when the app was asked and had not answered. Through
-  /// Accessibility where the app takes it, since that needs no pointer and does not miss; by a click at its middle
-  /// or by the keys where it does not, held to every rule a click and the keys are. A password field, and a field
-  /// KOS typed a secret into, is pressed and focused but never set or typed into: keys.secret is the only way in.
-  private func elementAct(_ p: ElementActParams, in session: LiveSession) async throws -> Bool {
+  /// What an act on an element came to: whether the app answered, the means used, and what the element read as after.
+  private struct Acted {
+    var confirmed = true
+    var by: ActMeans?
+    var effect: ActEffect?
+    var holds: Bool?
+  }
+
+  /// Something done to the element a ref names, and what came of it, said the same way for every act: the means
+  /// (Accessibility's own action, or the pointer at its middle where the element has none), whether the app
+  /// answered, and what the element read as afterwards. Nothing is done a second way unasked: a value the app does
+  /// not take is said so, never typed instead. Every act is held to every rule a click and the keys are. A password
+  /// field, and a field KOS typed a secret into, is pressed and focused but never set or typed into.
+  private func elementAct(_ p: ElementActParams, in session: LiveSession) async throws -> Acted {
     if let stopped = interruption(for: session.id) { throw stopped }
     guard let ref = p.ref else {
       guard p.do == .pick else { throw DeviceError.badRequest("\(p.do.rawValue) needs a ref from your last look.") }
-      return try await pickFromMenuBar(p.item, in: session)
+      return Acted(confirmed: try await pickFromMenuBar(p.item, in: session))
     }
     let (target, scene) = try await element(ref, expect: p.expect, in: session)
     guard target.enabled else { throw DeviceError.badRequest("\(target.said) is disabled.") }
     let hands = ElementHands(tree)
+    let read: @Sendable () -> ElementReading? = { [indexer] in indexer.reading(of: target, in: scene) }
+    let before = try await offMain(session, read)
+    var acted = Acted()
     switch p.do {
     case .press:
-      return try await press(target, in: session)
+      (acted.confirmed, acted.by) = try await press(target, in: session)
     case .focus:
-      try await focus(target, pid: scene.pid, in: session)
-      return true
+      acted.by = try await focus(target, pid: scene.pid, in: session)
     case .show:
       switch try await offMain(session, { hands.show(target) }) {
-      case .done: return true
-      case .unconfirmed: return false
-      case .byHand: throw DeviceError.badRequest("\(target.said) cannot be scrolled to by its ref here. Scroll the screen instead.")
+      case .done: acted.by = .accessibility
+      case .unconfirmed: (acted.confirmed, acted.by) = (false, .accessibility)
+      case .byHand: throw DeviceError.badRequest("\(target.said) cannot be scrolled to by its ref here.")
       }
     case .set:
       let text = try target.taking(p.text)
-      if try await offMain(session, { hands.set(text, in: target) }) { return true }
-      // An app that takes no value set from outside has it typed over what the field holds, once the field has the keyboard.
-      try await typing(into: target, pid: scene.pid, in: session)
-      try await injector.press(KeyCombo.parse("cmd+a"), times: 1)
-      try await injector.type(Typing.steps(for: text))
-      return true
+      guard try await offMain(session, { hands.set(text, in: target) }) else {
+        throw DeviceError.badRequest("\(target.said) takes no value set from outside. Nothing was typed.")
+      }
+      acted.by = .accessibility
     case .type:
       let text = try target.taking(p.text)
-      try await typing(into: target, pid: scene.pid, in: session)
+      acted.by = try await typing(into: target, pid: scene.pid, in: session)
       try await injector.type(Typing.steps(for: text))
-      return true
     case .pick:
-      return try await pick(p.item, from: target, pid: scene.pid, in: session)
+      (acted.confirmed, acted.by) = try await pick(p.item, from: target, pid: scene.pid, in: session)
     }
+    // An app that had not answered is not asked again what its element reads: it is busy with the act.
+    guard acted.confirmed else { return acted }
+    acted.effect = try await offMain(session) { hands.effect(since: before, read) }
+    if p.do == .set, let text = p.text { acted.holds = try await offMain(session) { read()?.holds(text) } }
+    return acted
   }
 
-  /// A press by the element's own action. While a field KOS typed a secret into has focus it is a click instead,
-  /// which is held to what may be clicked meanwhile.
-  private func press(_ target: IndexTarget<AXUIElement>, in session: LiveSession) async throws -> Bool {
+  /// A press by the element's own action; by the pointer where it has none or the app refuses it, and while a field
+  /// KOS typed a secret into has focus, when a click is held to what may be clicked meanwhile.
+  private func press(_ target: IndexTarget<AXUIElement>, in session: LiveSession) async throws -> (confirmed: Bool, by: ActMeans) {
     if !secrets.typedHasFocus(pid: Targets.frontmost()?.processIdentifier) {
       if let centre = target.centre?.cg { overlay.pointer(at: centre) }
       switch try await offMain(session, { [tree] in ElementHands(tree).press(target) }) {
       case .done:
         if let centre = target.centre?.cg { overlay.ripple(at: centre) }
-        return true
+        return (true, .accessibility)
       case .unconfirmed:
-        return false
+        return (false, .accessibility)
       case .byHand:
         break
       }
     }
     try await click(target)
-    return true
+    return (true, .pointer)
   }
 
-  private func focus(_ target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws {
-    if try await offMain(session, { [tree] in ElementHands(tree).focus(target, pid: pid) }) { return }
+  /// The keyboard put in the element by Accessibility, or by a click at its middle where the app does not move it.
+  private func focus(_ target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> ActMeans {
+    if try await offMain(session, { [tree] in ElementHands(tree).focus(target, pid: pid) }) { return .accessibility }
     try await click(target)
+    return .pointer
   }
 
   /// The keyboard put in a field and confirmed there, with every rule the keys are held to, before anything is typed:
   /// an app may say yes to a focus it did not move, and what is typed would then land in whatever has it.
-  private func typing(into target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws {
-    try await focus(target, pid: pid, in: session)
+  private func typing(into target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> ActMeans {
+    let by = try await focus(target, pid: pid, in: session)
     try await refuseKeys()
     try secrets.refuseTyping(pid: Targets.frontmost()?.processIdentifier)
     try await offMain(session) { [tree] in try ElementHands(tree).requireFocus(target, pid: pid) }
+    return by
   }
 
   /// One plain click at the element's middle, as pointer.click makes it, once it is seen to be what is there.
@@ -828,11 +844,11 @@ final class DeviceController {
   private static let menuWait = 6
 
   /// An item of the menu an element opens (a pop-up, a menu button): pressed open, then the item picked by name.
-  private func pick(_ item: String?, from target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> Bool {
+  private func pick(_ item: String?, from target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> (confirmed: Bool, by: ActMeans) {
     let names = MenuPath.names(item ?? "")
     guard !names.isEmpty else { throw DeviceError.badRequest("Name the item to pick, as it reads in the menu.") }
     // The press that opens a menu is often not answered until the menu closes: the menu is looked for either way.
-    _ = try await press(target, in: session)
+    let by = try await press(target, in: session).by
     for _ in 0..<Self.menuWait {
       try await Task.sleep(for: Settle.beat * 3)
       let found = try await offMain(session) { [tree] in
@@ -840,7 +856,7 @@ final class DeviceController {
       }
       guard let found else { continue }
       guard found.facts.enabled else { throw DeviceError.badRequest("That item of \(target.said) is disabled.") }
-      return try await offMain(session) { [tree] in try ElementHands(tree).pick(found.element) } == .done
+      return (try await offMain(session) { [tree] in try ElementHands(tree).pick(found.element) } == .done, by)
     }
     throw DeviceError(.stale, "\(target.said) shows no such item. Its menu may be open: look again.")
   }

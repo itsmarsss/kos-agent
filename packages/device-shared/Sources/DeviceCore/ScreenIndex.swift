@@ -198,15 +198,59 @@ public struct ElementAtResult: Encodable, Equatable, Sendable {
   }
 }
 
-/// `element.act`'s answer.
+/// What the device used to act on an element: Accessibility's own action on it, or the pointer at its middle.
+public enum ActMeans: String, Encodable, Sendable {
+  case accessibility, pointer
+}
+
+/// What the element read as after an act, against what it read as before: its role, name, value and states.
+public enum ActEffect: String, Encodable, Sendable {
+  case changed, same
+  /// No longer there to read.
+  case gone
+}
+
+/// `element.act`'s answer: what was done, by what means, and what the element read as afterwards. Said of every
+/// act alike; nothing here is a judgment of whether the act did what was meant.
 public struct ElementActResult: Encodable, Sendable {
   public let cursor: Point
   /// True when the app was asked and had not answered: it may have acted, or may yet. KOS looks before repeating.
   public let unconfirmed: Bool?
+  /// How the element was acted on; none for a pick from the menu bar, which names no element.
+  public let by: ActMeans?
+  /// Whether the element reads differently now; none when it could not be read before, or the app had not answered.
+  public let effect: ActEffect?
+  /// For `set`: whether the field now reads as the text set. None where its value cannot be read.
+  public let holds: Bool?
 
-  public init(cursor: Point, unconfirmed: Bool) {
+  public init(cursor: Point, unconfirmed: Bool, by: ActMeans? = nil, effect: ActEffect? = nil, holds: Bool? = nil) {
     self.cursor = cursor
     self.unconfirmed = unconfirmed ? true : nil
+    self.by = by
+    self.effect = effect
+    self.holds = holds
+  }
+}
+
+/// What a control reads as at one moment, by the index's own rules: what an act's effect is told from.
+public struct ElementReading: Equatable, Sendable {
+  public let role: String
+  public let name: String
+  /// Never a password field's, nor a field's KOS typed a secret into. Kept on the device: only whether it changed,
+  /// or reads as what was set, is ever said.
+  public let value: String?
+  public let enabled: Bool
+  public let focused: Bool
+  public let selected: Bool
+  public let expanded: Bool?
+
+  /// Whether the value reads as `text`: line ends, and the space around the whole, are the field's own.
+  public func holds(_ text: String) -> Bool? {
+    value.map { Self.plain($0) == Self.plain(text) }
+  }
+
+  private static func plain(_ text: String) -> String {
+    text.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
   }
 }
 

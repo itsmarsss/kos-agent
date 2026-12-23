@@ -968,7 +968,7 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 | `pointer.click` | `session`, `x`, `y` or `ref`, `expect? {role, name?}` (with `x`, `y`: what KOS judged to be at the point, role `none` for nothing listed), `button?` (left, right, middle), `count?` (1 to 3), `modifiers?` | `cursor` |
 | `pointer.drag` | `session`, `from {x,y}`, `to {x,y}`, `expect? {from?, to?}` (each `{role, name?}`, as a click's: what KOS judged to be at each end) | `cursor` |
 | `pointer.scroll` | `session`, `x`, `y` or `ref` with `expect?`, `dx`, `dy` (lines; positive is down and right) | `cursor` |
-| `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor`, `unconfirmed?` (true when the app was asked and had not answered in time) |
+| `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor`, `unconfirmed?` (true when the app was asked and had not answered in time), `by?` (`accessibility` or `pointer`), `effect?` (`changed`, `same`, `gone`), `holds?` (for `set`) |
 | `element.at` | `session`, `x`, `y` | `element? {role, name?}`: the control the index would list at the point, named or not; none for another app, KOS for Mac's own windows, a hidden app, or nothing listed. Reads, and acts on nothing. |
 | `keys.type` | `session`, `text` (at most 4000 characters), `expect? {focused?, default?}` | `cursor` |
 | `keys.press` | `session`, `keys` (one combination, `cmd+shift+t`), `repeat?`, `expect? {focused?, default?}` (each `{role, name?}`: what KOS judged to have the keyboard, and the button Return presses) | `cursor` |
@@ -1194,12 +1194,24 @@ since the look it was approved on.
 
 | `do` | |
 | --- | --- |
-| `press` | The element's own press action; where it has none, or the app refuses it, one click at the middle of its frame. An app that does not answer the press in time is neither clicked again nor taken as done: the result says `unconfirmed`, and KOS tells the model "pressed, the app had not answered; look before repeating". |
-| `focus` | The keyboard put in it, by Accessibility or a click. |
-| `set` | A field's value replaced with `text`; where the app takes no value from outside, the field is focused, all selected, and `text` typed. |
-| `type` | The field focused, then `text` typed at the caret. Before anything is typed (here and in `set`'s fallback) the device confirms the keyboard is in that field, looking up to six times a twentieth of a second apart for an app that moves it late; an app that said yes to a focus it did not move gets `stale` and no keys. |
+| `press` | The element's own press action; where it has none, or the app refuses it, one click at the middle of its frame, and the result says which (`by`). An app that does not answer the press in time is neither clicked again nor taken as done: the result says `unconfirmed`, and KOS tells the model "pressed, the app had not answered; look before repeating". |
+| `focus` | The keyboard put in it, by Accessibility or a click (`by`). |
+| `set` | A field's value replaced with `text` through Accessibility, and nothing else: an app that refuses the value is an error (`bad_request`), and nothing is typed in its place. Whether the field then reads as `text` is read back and said (`holds`). |
+| `type` | The field focused (`by`), then `text` typed at the caret. Before anything is typed the device confirms the keyboard is in that field, looking up to six times a twentieth of a second apart for an app that moves it late; an app that said yes to a focus it did not move gets `stale` and no keys. |
 | `show` | Scrolled into view. |
 | `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu. A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
+
+**What an act came to.** Every act by ref answers the same way, and none
+is judged or repaired by the device. `by` is the means: Accessibility's
+own action, or the pointer where the element has none. `effect` is what
+the element read as afterwards against before (its role, name, value and
+states, by the index's rules, so a password field's value is never read):
+`changed`, `same`, or `gone`, read up to three times over a tenth of a
+second. `holds`, for `set`, is whether the field reads as the text set.
+KOS says each to the model in the step's line ("Clicked @e3, by a click
+at its middle. It reads as before."); a `set` that does not hold is a
+failed step, which stops the run and lists the screen. The device does
+nothing a second way: what to try next is the model's choice.
 
 `pointer.click` and `pointer.scroll` take a `ref` in place of `x` and `y`
 for what `press` does not cover (a right, double or modified click, a

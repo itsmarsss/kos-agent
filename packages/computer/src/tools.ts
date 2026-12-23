@@ -103,6 +103,7 @@ const ACTIONS = [
   "focus",
   "scroll_to",
   "pick",
+  "open",
 ] as const;
 type Action = (typeof ACTIONS)[number];
 
@@ -942,7 +943,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "(start_coordinate to coordinate); scroll (scroll_direction up, down, left or right, scroll_amount in lines, at ref or coordinate); " +
           "scroll_to (bring ref into view); focus (ref); fill (ref, text: replaces what the field holds); type (text, into ref when given, else " +
           "where the keyboard is); key (one combination in text, like \"cmd+s\" or \"Return\"); pick (a menu item by its path in text, like " +
-          "\"File > Save As…\" from the menu bar, or an item of the pop-up at ref); " +
+          "\"File > Save As…\" from the menu bar, or an item of the pop-up at ref); open (an app by its name or bundle id in text, like " +
+          "\"TextEdit\": brings it to the front, starting it if it is not running; the way to get to an app, never Spotlight or the Dock); " +
           "wait (duration in seconds, at most 60): for something slow, such as a build or a test run, wait once for about as long as it " +
           "should take, not a few seconds at a time. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
           "list says too little of it (a canvas, a game, a video) or the computer lists nothing, and says so in words when nothing changed; " +
@@ -1173,9 +1175,26 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       if (!ref || !judged || !elementOf(judge.indexOf(chat), ref)) throw new DeviceError("stale", `@${ref ?? ""} is not in your last look.`);
       return { ref, expect: judged };
     };
-    /** What was done, or that the app was asked and had not answered: it may have done it, or may yet, so it is not done again unseen. */
-    const said = (done: string, result: unknown): string =>
-      typeof result === "object" && result !== null && (result as Record<string, unknown>).unconfirmed === true ? `${done.replace(/\.$/, "")}: pressed, the app had not answered; look before repeating.` : done;
+    /**
+     * What an act by ref came to, as the computer observed it, said the same
+     * way for every act: that the app had not answered (it may have done it,
+     * or may yet, so it is not done again unseen); that the pointer did it
+     * where the element has no action of its own; and what the element read
+     * as afterwards. A value that was set and does not read back is a step
+     * that did not do what it says, so the run stops there with the screen
+     * as it is. What to do about any of it is the model's to choose.
+     */
+    const said = (done: string, result: unknown): string => {
+      const r = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
+      const stem = done.replace(/\.$/, "");
+      if (r.unconfirmed === true) return `${stem}: pressed, the app had not answered; look before repeating.`;
+      const reads = r.effect === "same" ? "it reads as before" : r.effect === "gone" ? "it is no longer on the screen" : "";
+      if (r.holds === false) {
+        staleIn.add(chat);
+        throw new Error(`@${ref ?? ""} took the value and does not read back what was set${reads ? `: ${reads}` : ""}.`);
+      }
+      return `${stem}${r.by === "pointer" ? ", by a click at its middle" : ""}.${reads ? ` ${reads[0]!.toUpperCase()}${reads.slice(1)}.` : ""}`;
+    };
     const click = CLICKS[action];
     if (click) {
       const modifiers = str(input.text)?.split(/[+\s,]+/).filter(Boolean) ?? [];
@@ -1192,8 +1211,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     }
     switch (action) {
       case "focus": {
-        await call("element.act", { ...named(), do: "focus" });
-        return `Focused @${ref}.`;
+        return said(`Focused @${ref}.`, await call("element.act", { ...named(), do: "focus" }));
       }
       case "scroll_to": {
         return said(`Scrolled @${ref} into view.`, await call("element.act", { ...named(), do: "show" }));
@@ -1202,14 +1220,22 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         const text = typeof input.text === "string" ? input.text : undefined;
         if (text === undefined) throw new Error("fill needs text");
         if (text.length > 4000) throw new Error("fill at most 4000 characters at a time");
-        await call("element.act", { ...named(), do: "set", text });
-        return `Filled @${ref} with ${text.length} character${text.length === 1 ? "" : "s"}.`;
+        return said(`Filled @${ref} with ${text.length} character${text.length === 1 ? "" : "s"}.`, await call("element.act", { ...named(), do: "set", text }));
       }
       case "pick": {
         const item = str(input.text);
         if (!item || !menuItemOf(item)) throw new Error("pick needs the menu item's path in text, like \"File > Save As…\"");
         if (!indexed(chat)) throw new Error("this computer picks no menu items by name; click the menu on its picture");
         return said(`Picked ${item}.`, await call("element.act", { ...(ref ? named() : {}), do: "pick", item }));
+      }
+      case "open": {
+        const app = str(input.text)?.trim();
+        if (!app) throw new Error("open needs the app's name or bundle id in text, like \"TextEdit\"");
+        if (app.length > 200) throw new Error("open takes an app's name, at most 200 characters");
+        const opened = await call("app.open", { app });
+        // The name as the computer has it, when it says: one line, short, since an app names itself.
+        const its = typeof opened === "object" && opened !== null ? (opened as Record<string, unknown>).app : undefined;
+        return `Opened ${(typeof its === "string" && its.trim() ? its : app).replace(/\s+/g, " ").trim().slice(0, 80)}.`;
       }
       case "mouse_move": {
         if (!at) throw new Error("mouse_move needs a coordinate");
@@ -1238,9 +1264,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         const text = typeof input.text === "string" ? input.text : "";
         if (!text) throw new Error("type needs text");
         if (text.length > 4000) throw new Error("type at most 4000 characters at a time");
-        if (ref) await call("element.act", { ...named(), do: "type", text });
-        else await call("keys.type", { text, ...(expect.keys ? { expect: expect.keys } : {}) });
-        return `Typed ${text.length} character${text.length === 1 ? "" : "s"}${ref ? ` into @${ref}` : ""}.`;
+        const typed = `Typed ${text.length} character${text.length === 1 ? "" : "s"}${ref ? ` into @${ref}` : ""}.`;
+        if (ref) return said(typed, await call("element.act", { ...named(), do: "type", text }));
+        await call("keys.type", { text, ...(expect.keys ? { expect: expect.keys } : {}) });
+        return typed;
       }
       case "key": {
         const keys = str(input.text);

@@ -910,7 +910,7 @@ describe("a computer that indexes its screen", () => {
     // The Send button is replaced under the run: its ref no longer holds.
     fake.page!.splice(4, 1, { key: 9, tag: "button", name: "Send later", box: { x: 340, y: 300, width: 80, height: 28 } });
     const failed = await t.call("computer.act", call as Record<string, unknown>).catch((e: Error) => e.message);
-    expect(failed).toMatch(/^Done: Clicked @e3\. Step 2 \(left_click\) failed: @e4 is no longer on the screen\. Nothing was done: act on what is listed now\./);
+    expect(failed).toMatch(/^Done: Clicked @e3\. It reads as before\. Step 2 \(left_click\) failed: @e4 is no longer on the screen\. Nothing was done: act on what is listed now\./);
     expect(failed).toContain('button "Send later" @e7');
     expect(String(failed).split("\n").slice(1).join("\n")).not.toContain("@e4");
     // A ref the last look never listed was never judged: refused before the device hears of it.
@@ -1168,6 +1168,25 @@ describe("a computer that indexes its screen", () => {
     await expect(t.call("computer.act", call)).rejects.toThrow(/Step 2 \(key\) failed: The owner scrolled/);
     expect(fake.calls.some((c) => c.method === "screen.capture" && c.params.picture === "never")).toBe(true);
     expect(fake.calls.some((c) => c.method === "keys.press")).toBe(false);
+  });
+
+  it("says what each act by ref came to, and stops on a value that does not read back", async () => {
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    // The control read the same after the press, and that is said, not judged.
+    expect(await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" })).toBe("Done: Clicked @e3. It reads as before.");
+    // An element with no press of its own is pressed by the pointer, and the result says which it was.
+    fake.page![3]!.noPress = true;
+    expect(await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" })).toBe("Done: Clicked @e3, by a click at its middle. It reads as before.");
+    expect(await stampedCall(t, { action: "fill", ref: "@e2", text: "Hello", then: "none" })).toBe("Done: Filled @e2 with 5 characters.");
+    // A field that says yes and keeps what it held: the fill is not said done, the run stops, and nothing is typed in its place.
+    fake.page![1]!.ignoresSet = true;
+    const failed = await stampedCall(t, { actions: [{ action: "fill", ref: "@e1", text: "grace@example.com" }, { action: "left_click", ref: "@e3" }] }).catch((e: Error) => e.message);
+    expect(failed).toMatch(/^Step 1 \(fill\) failed: @e1 took the value and does not read back what was set: it reads as before\./);
+    expect(failed).toContain('textbox "To" = "ada@example.com" @e1');
+    expect(fake.calls.some((c) => c.method === "keys.type" || c.method === "keys.press")).toBe(false);
+    expect(fake.acted.at(-1)).toMatchObject({ do: "set" });
   });
 
   it("says a press the app had not answered, so it is not pressed twice", async () => {
