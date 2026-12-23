@@ -733,7 +733,14 @@ export function ArtifactViewer({
     };
     fit();
     window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    // The Ask bar grows with a part picked, a longer request or a reply: measured again as it does, so the slide gives it the room.
+    const bar = el.querySelector<HTMLElement>(":scope > .ask-bar");
+    const watch = bar && typeof ResizeObserver === "function" ? new ResizeObserver(fit) : undefined;
+    if (bar) watch?.observe(bar);
+    return () => {
+      window.removeEventListener("resize", fit);
+      watch?.disconnect();
+    };
   }, [page, preview, notesOpen, edit?.editing, record?.id]);
   /*
    * With a part picked, what the owner types goes to the Ask bar, wherever
