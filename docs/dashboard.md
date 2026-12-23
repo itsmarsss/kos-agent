@@ -502,11 +502,13 @@ blob's panel, kept inside its folder.
   the viewers below, sound and video in a player); the arrows step, Space
   or Escape closes. On a phone it is a sheet from the bottom.
 - **Choosing**: a press points at one thing. A press on a row's mark, Cmd
-  or Shift with a press, `x`, or Shift with the arrows picks; what is
-  picked shows its box, and the bar under the page's holds Move, Download,
-  Trash and a ⋯. The list's keys (`j`, `k`, the arrows, Return to open,
-  Space, `x`, Cmd+A, Escape, `e` or F2 to rename in place, Delete to the
-  Trash) and the explorer's own: Cmd+Down to open, Cmd+Up to go up, the
+  or Shift with a press (Cmd adds to the row already pointed at), Shift
+  with the arrows, or Cmd+A picks; what is picked shows its box, and the
+  bar under the page's holds Move, Download, Trash and More. What is picked
+  is always among the rows shown: shutting a folder, searching or going
+  elsewhere lets go of the rest. The keys: the arrows, Return to open,
+  Space, Escape, typing a name's first letters to go to it, F2 to rename in
+  place, Cmd+Delete to the Trash, Cmd+Down to open, Cmd+Up to go up, the
   left and right arrows to shut and open a folder in place, Cmd+I for Info,
   Cmd+D to duplicate, Shift+Cmd+N for a new folder, Cmd+1 to 3 for the
   views.
@@ -514,13 +516,16 @@ blob's panel, kept inside its folder.
   file), download, rename, new folder, move by a drag (or Move to…),
   duplicate, copy the path, Ask KOS about this (KOS's chat, or the
   project's beside it, with the file referenced in the composer), and Move
-  to trash with Undo. The Trash lists what is there with Restore and
-  Delete forever; Empty trash asks first. Nothing is deleted any other
+  to trash with Undo. A drop on a folder of the bar's path moves there
+  too. The Trash lists what is there with Restore and Delete forever, each
+  asked once; Empty trash asks first. Nothing is deleted any other
   way. The workspace's own files (`.kos`, the database, its settings) and
   its top-level folders are not moved.
 - **On a phone** it drills in: Files opens on the list of places, a folder
   is pushed, back goes up a level, and a tapped file is its own page with
   Ask KOS and Open at the thumb. A long press, or Select in the ⋯, picks.
+  Between a phone's width and 860 px the bar's crumbs are folded away, and
+  its back goes up a level.
 
 A file opened by its address (`#/files/<path>`) opens its folder with the
 file chosen and in Quick Look; `?line=<n>` on it shows the text as written

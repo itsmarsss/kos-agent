@@ -44,7 +44,8 @@ const tree = {
   "blobs/recap": [],
   downloads: [],
   [B]: [e(B + "/menus", "dir"), e(B + "/recipes", "dir"), e(B + "/README.md", "file", 60, 19), e(B + "/a-very-long-file-name-for-the-quarterly-supplier-price-comparison-2026.md", "file", 31, 5), e(B + "/supplier-contacts.csv", "file", 111, 23)],
-  [B + "/menus"]: [e(B + "/menus/weekend-dec-19.md", "file", 235, 0.1), e(B + "/menus/holiday-hours.md", "file", 81, 8)],
+  // The second's name holds a right-to-left override, as a file made to pass for another kind does.
+  [B + "/menus"]: [e(B + "/menus/weekend-dec-19.md", "file", 235, 0.1), e(B + "/menus/holiday-hours.md", "file", 81, 8), e(B + "/menus/notes\u202Etxt.exe", "file", 9, 2)],
   [B + "/recipes"]: [],
 };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -65,8 +66,9 @@ window.fetch = async (input, init) => {
     return found ? json({ ...found, createdAt: now - 864e6 }) : tree[path] ? json({ ...e(path, "dir"), createdAt: now, items: tree[path].length }) : json({ error: "gone" }, 404);
   }
   if (url.pathname === "/api/file") return json({ path, size: 235, modifiedAt: now, text: "# Weekend menu\\n\\nRye sourdough, seeded batch loaf, honey oat rolls.", language: "markdown" });
+  if (url.pathname === "/api/file/office") return json({ kind: "sheet", format: "csv", notes: [], sheets: [{ name: "Sheet", rows: [[{ v: "supplier", t: "s" }, { v: "phone", t: "s" }]], cols: 2, totalRows: 1, totalCols: 2, widths: [], merges: [] }] });
   if (url.pathname === "/api/projects") return json([{ id: 1, slug: "bakery", name: "Bakery", type: "tracker", status: "active", lastTouchedAt: now }]);
-  if (url.pathname === "/api/files/trash") return json({ items: [] });
+  if (url.pathname === "/api/files/trash") return json({ items: [{ id: "t1", path: B + "/menus/old-menu.md", name: "old-menu.md", kind: "file", size: 21, trashedAt: now - 36e5 }, { id: "t2", path: B + "/draft-prices.csv", name: "draft-prices.csv", kind: "file", size: 8, trashedAt: now - 72e5 }] });
   if (url.pathname === "/api/files/recents") return json({ entries: tree[B + "/menus"] });
   if (url.pathname === "/api/artifacts") return json([]);
   return json({});
@@ -129,12 +131,14 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
   const until = async (expression: string, what: string): Promise<void> => {
     for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
   };
-  const CODES: Record<string, number> = { Enter: 13, Escape: 27, " ": 32, j: 74, k: 75, x: 88, F2: 113 };
-  const key = async (k: string): Promise<void> => {
+  const CODES: Record<string, number> = { Enter: 13, Escape: 27, " ": 32, ArrowUp: 38, ArrowDown: 40, j: 74, s: 83, F2: 113 };
+  /** A key; `shift` held with it. */
+  const key = async (k: string, shift = false): Promise<void> => {
     const text = k === "Enter" ? "\r" : k.length === 1 ? k : undefined;
     const code = k === " " ? "Space" : k.length === 1 ? `Key${k.toUpperCase()}` : k;
-    await raw("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: CODES[k] ?? 0, ...(text ? { text } : {}) });
-    await raw("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: CODES[k] ?? 0 });
+    const modifiers = shift ? 8 : 0;
+    await raw("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: CODES[k] ?? 0, modifiers, ...(text ? { text } : {}) });
+    await raw("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: CODES[k] ?? 0, modifiers });
     await pause(80);
   };
   const rect = (el: string): Promise<Box | null> => value(`(() => { const e = ${el}; if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; })()`);
@@ -255,13 +259,13 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
     expect(await adrift()).toBeLessThanOrEqual(0.5);
     expect(await wider()).toBeLessThanOrEqual(0);
 
-    // The list's keys: k moves up and the pane follows; x picks, and the bulk bar takes the row under the page's bar.
-    await key("k");
+    // The keys: an arrow moves and the pane follows; a letter goes to the name that starts with it; Shift with an arrow picks, and the bulk bar takes the row under the page's bar.
+    await key("ArrowUp");
     expect(await value<string>(`document.querySelector(".list-row.is-open")?.dataset.rowId ?? ""`)).toMatch(/price-comparison-2026\.md$/);
     expect(await value<string>(`document.activeElement?.closest(".list-row")?.dataset.rowId ?? ""`)).toMatch(/price-comparison-2026\.md$/);
-    await key("x");
-    await key("j");
-    await key("x");
+    await key("s");
+    expect(await value<string>(`document.querySelector(".list-row.is-open")?.dataset.rowId ?? ""`)).toMatch(/supplier-contacts\.csv$/);
+    await key("ArrowUp", true);
     await until(`!!document.querySelector(".list-bulk")`, "the bulk bar");
     expect(await value<string>(`document.querySelector(".list-bulk-count").textContent`)).toBe("2 items chosen");
     expect(await value<number>(`document.querySelectorAll(".list-row.is-chosen .list-row-box").length`)).toBe(2);
@@ -296,7 +300,9 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
   it("at a desk, opens a folder in place with its cells under their heads, and makes the pane the columns' last column", async () => {
     await open(1280, 800, "/files/projects%2Fbakery", `document.querySelectorAll(".finder-list .list-row").length === 5`);
     await press(`${row("menus")}?.querySelector(".list-row-fold-btn")`);
-    await until(`document.querySelectorAll(".finder-list .list-row").length === 7`, "the folder's rows");
+    await until(`document.querySelectorAll(".finder-list .list-row").length === 8`, "the folder's rows");
+    // A name with a direction override of its own is isolated: its row's cells and the rows round it keep their order and place.
+    expect(await value<string>(`getComputedStyle([...document.querySelectorAll(".finder-list .finder-name")].find((n) => n.title.includes("\u202E"))).unicodeBidi`)).toBe("plaintext");
     await pause(400);
     const lefts = await value<number[]>(`["menus", "weekend-dec-19.md"].map((n) => [...document.querySelectorAll("[data-row-id]")].find((r) => r.dataset.rowId.endsWith(n)).querySelector(".finder-name").getBoundingClientRect().left)`);
     expect(lefts[1]! - lefts[0]!).toBeGreaterThanOrEqual(16);
@@ -401,6 +407,52 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
       await until(`location.hash === "#/files" && document.querySelectorAll(".finder-places .list-row").length >= 4`, "the places again");
     }, 60_000);
   }
+
+  it("at 768, where the bar draws no crumbs, gives it a back that goes up a level", async () => {
+    await open(768, 900, "/files/projects%2Fbakery%2Fmenus", `document.querySelectorAll(".finder-list .list-row").length === 3`);
+    // The kit has folded the crumbs away; the places are still beside the files.
+    expect(await value<string>(`getComputedStyle(document.querySelector(".page-bar .crumbs")).display`)).toBe("none");
+    expect(await value<boolean>(`!!document.querySelector(".finder-side")`)).toBe(true);
+    expect(await value<boolean>(`!!document.querySelector('.page-bar [aria-label="Forward"]')`)).toBe(false);
+    const back = q('.page-bar [aria-label="Back to Bakery"]');
+    const at = (await rect(back))!;
+    expect(at.width).toBeGreaterThan(0);
+    expect(at.left).toBeGreaterThanOrEqual(0);
+    await press(back);
+    await until(`location.hash === "#/files/projects%2Fbakery" && document.querySelectorAll(".finder-list .list-row").length === 5`, "the folder above");
+    expect(await value<boolean>(`!!document.querySelector('.page-bar [aria-label="Back to projects"]')`)).toBe(true);
+    expect(await wider()).toBeLessThanOrEqual(0);
+  }, 60_000);
+
+  it("at 390, draws the trash as flush rows a finger opens for their two verbs", async () => {
+    await open(390, 780, "/files", `document.querySelectorAll(".finder-places .list-row").length >= 4`);
+    const inner = await value<number>("innerWidth");
+    await press(words("trash"));
+    await until(`document.querySelectorAll(".finder-trash .list-row").length === 2`, "the trash");
+    const rows = await value<{ h: number; l: number; r: number }[]>(`[...document.querySelectorAll(".finder-trash .list-row")].map((r) => { const b = r.getBoundingClientRect(); return { h: Math.round(b.height), l: Math.round(b.left), r: Math.round(b.right) }; })`);
+    expect(rows.every((r) => r.h >= TAP && r.l === 0 && r.r === inner)).toBe(true);
+    // A project by its name, never its slug.
+    expect(await value<string>(`document.querySelector(".finder-trash .list-row").textContent`)).toContain("From Bakery / menus");
+    // No verbs drawn in the row under a finger: a tap opens them.
+    expect(await value<number>(`[...document.querySelectorAll(".finder-trash .list-row-acts")].filter((a) => getComputedStyle(a).display !== "none").length`)).toBe(0);
+    expect(await wider()).toBeLessThanOrEqual(0);
+    expect(await smallBoxes(".finder")).toEqual([]);
+    await press(`document.querySelector(".finder-trash .list-row [data-row-main]")`);
+    await until(`!!document.querySelector(".kos-menu")`, "the row's menu");
+    expect(await value<string[]>(`[...document.querySelectorAll(".kos-menu-row")].map((r) => r.textContent)`)).toEqual(["Restore", "Delete forever"]);
+    const menu = (await rect(q(".kos-menu")))!;
+    expect(menu.left).toBeGreaterThanOrEqual(0);
+    expect(menu.right).toBeLessThanOrEqual(inner);
+    await press(`[...document.querySelectorAll(".kos-menu-row")].find((r) => r.textContent === "Delete forever")`);
+    await until(`!!document.querySelector('[role="dialog"]')`, "the question");
+    expect(await value<string[]>(`window.sent`)).toEqual([]);
+    // Cancel takes the question away with nothing gone; Back then shuts the trash, its one layer.
+    await press(`[...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "Cancel")`);
+    await until(`!document.querySelector('[role="dialog"]') && document.querySelectorAll(".finder-trash .list-row").length === 2`, "the question to go");
+    expect(await value<string[]>(`window.sent`)).toEqual([]);
+    await value(`history.back(), true`);
+    await until(`document.querySelectorAll(".finder-places .list-row").length >= 4`, "the places");
+  }, 60_000);
 
   it("says so, with the way back, when the address names nothing", async () => {
     await open(1280, 800, "/files/projects%2Fnope", `document.body.textContent.includes("Back to Files")`);
