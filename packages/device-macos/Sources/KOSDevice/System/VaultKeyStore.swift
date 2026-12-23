@@ -23,8 +23,8 @@ struct EnclaveVaultKey: VaultKey {
 /// use it, else the login keychain, where a reinstall asks the owner to allow KOS for Mac again, as the pairings do.
 /// Nothing here runs in tests: VaultUnwrapTests stand in a SoftwareVaultKey.
 enum VaultKeyStore {
-  private static let service = "KOS Device"
-  private static let account = "vault-key"
+  private static let service = AppKeychain.service
+  private static let account = AppKeychain.Item.vaultKey.rawValue
 
   private struct Kept: Codable {
     let store: String

@@ -137,8 +137,8 @@ public enum SessionGate {
 /// The owner's Stop, remembered: Stop means stop until they say otherwise.
 ///
 /// After a Stop on a KOS's work every start from that KOS asks, grant or not, until the owner allows one or types
-/// their own message to that KOS in this Mac's own chat window, which the device knows by itself. A No is not
-/// saying otherwise. Pause KOS on this Mac is the stronger switch: it refuses every start until turned off.
+/// their own message to that KOS in this Mac's own chat window, which the device knows by itself. Typed, never
+/// spoken: a microphone hears the room. A No is not saying otherwise. Pause KOS on this Mac is the stronger switch: it refuses every start until turned off.
 public struct Stops: Equatable, Sendable {
   private var at: [String: Date] = [:]
 

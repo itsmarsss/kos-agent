@@ -1151,7 +1151,8 @@ model on both devices; one table on each, keyed by the KOS and the target.
   the device reads as one; `auto` is only ever said by the device, and
   KOS reads it only from a device whose hello says `grants`. On the Mac
   the grants, the pause and the stop key are kept in KOS for Mac's own
-  Keychain item, not in preferences, so another program running as the
+  Keychain item (under the one service every item of the app uses,
+  `AppKeychain`), not in preferences, so another program running as the
   owner cannot write them; what cannot be read there, or is missing on a
   Mac that is paired, is no grant, and paused. If the Keychain refuses to
   keep a change, Settings says so beside the switch.
@@ -1168,7 +1169,9 @@ model on both devices; one table on each, keyed by the KOS and the target.
 - **Stop lasts.** After the owner's Stop on a KOS's work, every start
   from that KOS asks, grant or not, until the owner allows one or types
   their own message to it in the device's own chat (the KOS for Mac
-  window, the Chrome side panel), which the device knows by itself. A No
+  window, the Chrome side panel), which the device knows by itself.
+  Typed words only: spoken ones do not lift a Stop, since a microphone
+  hears the room. A No
   or an ask left unanswered ends nothing. Stop from the menu and the stop
   key end whatever is live or asked for, an idle session of the window's
   own chat included. The Chrome keeps its Stops across its worker's

@@ -1940,8 +1940,9 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const offered = str(record(message["quote"])["text"]).trim();
       const quoted = web && !hidden && front?.id !== undefined && offered && offered === selectionOf(front.id).trim() ? offered : "";
       const where = !front ? undefined : !web ? { kind: "other" } : hidden ? { kind: "hidden" } : { kind: "page", url, title: front.title ?? "" };
-      // The owner's own words to this KOS, typed in this Chrome's panel: what lifts a Stop (asksAfterStop).
-      if (panel.kos) {
+      // The owner's own words to this KOS, typed in this Chrome's panel: what lifts a Stop (asksAfterStop). Typed
+      // only: words a microphone heard may be the room's, so a panel that says they were spoken lifts nothing.
+      if (panel.kos && message["spoken"] !== true) {
         stops = { ...stops, saidAt: { ...stops.saidAt, [panel.kos]: Date.now() } };
         await saveStops();
       }

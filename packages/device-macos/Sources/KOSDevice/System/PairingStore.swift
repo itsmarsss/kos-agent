@@ -8,14 +8,12 @@ import Security
 /// its one pairing under another account; it is moved into the list the
 /// first time it is read.
 enum PairingStore {
-  // The Keychain item keeps the app's first name, so the pairings made under it are found.
-  private static let service = "KOS Device"
-  private static let account = "pairings"
-  /// Where the one pairing lived before a device could pair with several KOS.
-  private static let legacyAccount = "pairing"
+  // The service and each item's account are AppKeychain's: the one place this app names them.
+  private static let account = AppKeychain.Item.pairings
+  private static let legacyAccount = AppKeychain.Item.legacyPairing
 
-  private static func query(_ account: String) -> [String: Any] {
-    [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+  private static func query(_ account: AppKeychain.Item) -> [String: Any] {
+    [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: AppKeychain.service, kSecAttrAccount as String: account.rawValue]
   }
 
   /// The saved pairings, none when none were saved. A Keychain that will not
@@ -76,7 +74,7 @@ enum PairingStore {
   }
 
   /// The item's data, nothing when there is no such item; throws when the Keychain refuses.
-  private static func read(_ account: String) throws -> Data? {
+  private static func read(_ account: AppKeychain.Item) throws -> Data? {
     var lookup = query(account)
     lookup[kSecReturnData as String] = true
     lookup[kSecMatchLimit as String] = kSecMatchLimitOne

@@ -6,16 +6,17 @@ import Security
 /// pairings. A preference file any program running as the owner can write would let one of them (a KOS host on this
 /// Mac, driven by a steered model) make a grant or lift the pause; the Keychain gives this item to this app alone.
 enum OwnerRulesStore {
-  private static let service = "KOS Device"
-  private static let account = "owner-rules"
-
-  private static var query: [String: Any] {
-    [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+  // The service is AppKeychain's, the one the pairings are kept under: never named here.
+  private static func item(_ item: AppKeychain.Item) -> [String: Any] {
+    [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: AppKeychain.service, kSecAttrAccount as String: item.rawValue]
   }
+
+  private static var query: [String: Any] { item(.ownerRules) }
 
   /// Whether this Mac is paired with any KOS, by the pairings' own item being there: asked without reading it.
   private static var paired: Bool {
-    let lookup: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "pairings", kSecMatchLimit as String: kSecMatchLimitOne]
+    var lookup = item(.pairings)
+    lookup[kSecMatchLimit as String] = kSecMatchLimitOne
     return SecItemCopyMatching(lookup as CFDictionary, nil) != errSecItemNotFound
   }
 
