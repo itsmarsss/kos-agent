@@ -6803,10 +6803,13 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
  * A deck is its slide: the stage is the slide's 16:9, as wide as the room and
  * never taller than the view, and the frame fills it, the deck held with no
  * ground or bar of its own (deck.css.ts, deck-hosted). Its controls are the
- * viewer's head, its notes the dashboard's own, under it.
+ * viewer's head, its notes the dashboard's own, under it. --artifact-foot is
+ * what the view holds under it: the viewer measures its Ask bar and the
+ * page's foot (ArtifactsPage.tsx), so the slide and the bar fit the window
+ * with nothing to scroll.
  */
 .artifact-stage[data-layout="deck"] {
-  width: min(100%, calc((100dvh - var(--artifact-top) - 1.5rem) * 16 / 9));
+  width: min(100%, calc((100dvh - var(--artifact-top) - var(--artifact-foot, 1.5rem)) * 16 / 9));
   aspect-ratio: 16 / 9;
   min-height: 12rem;
   margin-inline: auto;
@@ -6817,7 +6820,7 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
 /* With its notes on, the slide leaves them room in the view: they take up to --notes-room under it, and scroll past that.
    They are as wide as the slide and centred with it, so they read as its own, however far it shrinks. */
 .artifact { --notes-room: min(30dvh, 220px); }
-.artifact[data-notes] { --slide-width: min(100%, calc((100dvh - var(--artifact-top) - 1.5rem - var(--notes-room) - 0.6rem) * 16 / 9)); }
+.artifact[data-notes] { --slide-width: min(100%, calc((100dvh - var(--artifact-top) - var(--artifact-foot, 1.5rem) - var(--notes-room) - 0.6rem) * 16 / 9)); }
 .artifact[data-notes] .artifact-stage[data-layout="deck"] { width: var(--slide-width); }
 .artifact-notes { box-sizing: border-box; width: var(--slide-width, 100%); margin-inline: auto; display: flex; flex-direction: column; gap: 6px; max-height: var(--notes-room); overflow-y: auto; padding-top: 4px; font-size: var(--text-md); line-height: 1.5; overscroll-behavior: contain; }
 .artifact:fullscreen .artifact-notes { display: none; }

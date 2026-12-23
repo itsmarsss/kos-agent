@@ -726,6 +726,10 @@ export function ArtifactViewer({
       }
       const top = el.getBoundingClientRect().top + window.scrollY;
       el.style.minHeight = `${Math.max(0, Math.floor(window.innerHeight - top - below))}px`;
+      // A deck's slide is as tall as the view leaves it: what it must leave is that, the Ask bar and the gap over it (styles.css, --artifact-foot).
+      const bar = el.querySelector<HTMLElement>(":scope > .ask-bar");
+      const under = bar ? bar.getBoundingClientRect().height + (parseFloat(getComputedStyle(el).rowGap) || 0) : 0;
+      el.style.setProperty("--artifact-foot", `${Math.ceil(below + under)}px`);
     };
     fit();
     window.addEventListener("resize", fit);
