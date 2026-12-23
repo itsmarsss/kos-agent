@@ -22,7 +22,7 @@ import { changed } from "./marks.js";
 import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
-import { allowsTool, approvedAs, attendance, caller, guested, onGrant, onSite, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type TurnOrigin } from "./caller.js";
+import { allowsTool, approvedAs, attendance, caller, guested, onGrant, onSite, onStepGate, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
 
 export interface GuardedToolsDeps {
   /** A big result set aside as it comes back: whole with its handle, or its start and an outline when huge (in an SDK query). */
@@ -163,6 +163,14 @@ export interface GuardedToolsDeps {
    * arguments alone cannot show. The reason, or undefined.
    */
   beyondAutoNow?: (tool: string, input: Record<string, unknown>) => Promise<string | undefined>;
+  /**
+   * The same reading, for each later step of a run: a call let through
+   * because its page was no checkout (by Auto, by a learned yes, or by the
+   * owner's own yes to a card that said so) is held to that as it runs, so a
+   * step part way that opens a checkout does not carry the yes onto it.
+   * Nothing for a tool that is no run of steps on a page.
+   */
+  stepGate?: (tool: string) => StepGate | undefined;
   /** Whether a call allowed on `site` alone sets out for another, so it is asked about instead. */
   leavesSite?: (tool: string, input: Record<string, unknown>, site: string) => boolean;
   /** A picture of what a call would act on, for the approval; base64 JPEG. */
@@ -678,6 +686,12 @@ export class GuardedTools implements ToolBox {
       return { content, isError: true };
     };
 
+    /** A run let through on what its page was: held to it step by step (GuardedToolsDeps.stepGate). */
+    const stepGated = <T>(work: () => Promise<T>): Promise<T> => {
+      const gate = this.deps.stepGate?.(name);
+      return gate ? onStepGate.run(gate, work) : work();
+    };
+
     const repeated = this.repeatGuard(name, called);
     if (repeated) return refuse(repeated);
 
@@ -850,7 +864,7 @@ export class GuardedTools implements ToolBox {
         );
         this.deps.onAutoRan?.();
         this.spendGrant(name, input);
-        const ran = await underAuto.run(true, () => run(name, input));
+        const ran = await stepGated(() => underAuto.run(true, () => run(name, input)));
         audit.record({ tool: name, ...audited(ran), ...(turnId ? { turnId } : {}), riskTier: "risky", approvedBy: AUTO_DECIDER, decidedVia: "auto", approvalId: settled.id, ...(userId ? { userId } : {}) });
         this.deps.onExecuted?.(name, ran);
         return autoResult(ran);
@@ -883,7 +897,8 @@ export class GuardedTools implements ToolBox {
         const unready = await readyNow();
         if (unready) return unready;
         this.spendGrant(name, input);
-        const allowedResult = await run(name, input, bound);
+        // A learned yes was read for a checkout; a standing rule or a session's yes is the owner's for the site, checkout or not.
+        const allowedResult = await (learned !== false && !standing ? stepGated(() => run(name, input, bound)) : run(name, input, bound));
         audit.record({
           tool: name,
           ...audited(allowedResult),
@@ -1014,7 +1029,9 @@ export class GuardedTools implements ToolBox {
       const decided = approvals.get(action.id);
       this.spendGrant(name, input);
       const approvedInput = createOnly ? { ...input, createOnly: true } : input;
-      const approvedRun = await run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner" });
+      // The owner's yes was to these steps on the page the card showed: one that said checkout covers it, one that did not is held to that.
+      const approved = (): Promise<ToolExecution> => run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner" });
+      const approvedRun = await (pageSays ? approved() : stepGated(approved));
       audit.record({
         tool: name,
         ...audited(approvedRun),

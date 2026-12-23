@@ -3,7 +3,7 @@ import { ScreenMemory } from "@kos/shared";
 import { describe, expect, it } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
-import { caller, ownership } from "../kernel/caller.js";
+import { caller, onStepGate, ownership } from "../kernel/caller.js";
 import { EventBus } from "../modules/events.js";
 import { createBrowserModule, KOS_PAGE_REFUSED, type BrowserToolsDeps } from "./browser.js";
 
@@ -202,6 +202,33 @@ describe("what each tool costs in trust", () => {
     expect(res.content).toContain(KOS_PAGE_REFUSED);
     expect(res.content).not.toContain("the dashboard's own words");
     expect(navigations(script)).toEqual(["https://bounce.example/", "about:blank"]);
+  });
+
+  it("holds a run to the gate its call was let through with, step by step, and to none without one", async () => {
+    const tools = harness();
+    await tools.ready;
+    await tools.registry.execute("browser.visit", { url: "https://shop.example/cart" });
+    const asked: string[] = [];
+    // The page is a checkout once the run has opened it.
+    const gate = async (step: Record<string, unknown>): Promise<string | undefined> => {
+      asked.push(Object.keys(step)[0]!);
+      return tools.script.url.includes("pay") ? "acts on a checkout or payment page" : undefined;
+    };
+    const keys = (): number => tools.script.sent.filter((m) => m.method === "Input.dispatchKeyEvent").length;
+    const actions = ["press Tab", "read", "press Tab", { open: "https://shop.example/pay" }, "scroll down", "press Tab", "press Tab"];
+    const res = await onStepGate.run(gate, () => tools.registry.execute("browser.act", { actions }));
+    expect(res.isError).toBe(true);
+    expect(res.content).toMatch(/Step 6 was not run: by now it acts on a checkout or payment page, which this call was let through without/);
+    // The first step is the call's own, judged before it ran; steps that only look or move are never asked about.
+    expect(asked).toEqual(["press", "press"]);
+    const pressed = keys();
+    expect(pressed).toBeGreaterThan(0);
+    // No gate: the call runs whole, as one a standing yes or no rule at all let through does.
+    const whole = await tools.registry.execute("browser.act", { actions: ["press Tab", "press Tab"] });
+    expect(whole.isError).toBe(false);
+    expect(keys()).toBeGreaterThan(pressed);
+    // A copy types into the page: it asks as any fill does.
+    expect(tools.registry.classify("browser.act", { actions: ["copy @e1 Code:"] }).tier).toBe("risky");
   });
 
   it("runs no step of an act once a step took the tab to KOS", async () => {

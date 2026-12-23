@@ -36,6 +36,21 @@ const HOOKED = page(
    </script>`,
 );
 
+/** Three steps that each show a code to type before Next, then a pay button where Next was: what a run planned ahead meets. */
+const CODES = page(
+  "Codes",
+  `<main><p id=at></p><p>Code: <code id=code></code></p><input id=box><button id=next>Next</button><p id=out></p></main>
+   <script>
+     const codes = ["HAZEL", "OPAL", "QUILL"]; let i = 0; window.typed = []; window.paid = 0;
+     const show = () => {
+       if (i >= codes.length) { document.querySelector("main").innerHTML = "<h1>Checkout</h1><input id=box><button id=next onclick='window.paid++'>Pay now</button>"; return; }
+       document.getElementById("at").textContent = "Step " + (i + 1) + " of 3"; document.getElementById("code").textContent = codes[i]; document.getElementById("box").value = "";
+     };
+     document.getElementById("next").onclick = () => { const v = document.getElementById("box").value; window.typed.push(v); if (v === codes[i]) { i++; show(); } };
+     show();
+   </script>`,
+);
+
 /** Markup like the grant's real stores: an Indigo-like search form, a Shopify search and collection filters, a formless search box, and a form submitted through a default button that sends elsewhere. */
 const FIXTURES = page(
   "Fixtures",
@@ -325,7 +340,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/late": LATE, "/hostile": HOSTILE, "/keynav": KEYNAV, "/keycount": KEYCOUNT, "/jobs": JOBS, "/endless": ENDLESS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
+    const pages: Record<string, string> = { "/codes": CODES, "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/late": LATE, "/hostile": HOSTILE, "/keynav": KEYNAV, "/keycount": KEYCOUNT, "/jobs": JOBS, "/endless": ENDLESS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -669,6 +684,40 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     // Its range is read and written by the browser's own type and value, not the ones the page put in their place.
     expect((await act(tab, stepsOf([{ set: { target: "#r", value: 72 } }]), "none")).text).toBe("Done: set #r; it holds 70, the nearest it takes to 72.");
     expect((await act(tab, stepsOf([{ set: { target: "#r", value: 30 } }]), "none")).text).toBe("Done: set #r to 30.");
+  }, 30_000);
+
+  it("copies what the page shows after a label into a field, step after step, each read as it runs", async () => {
+    await visit(tab, [`${base}/codes`], { then: "none" });
+    const copy = { fill: { target: "#box", after: "Code:" } };
+    const seen = await act(tab, stepsOf([copy, { click: "#next" }, copy, { click: "#next" }, copy]), "none");
+    // How much was copied, never what: the page's words reach the model only inside a read's fence.
+    expect(seen.text).toBe("Done: filled #box with the 5 characters the page shows after “Code:”; clicked #next; filled #box with the 4 characters the page shows after “Code:”; clicked #next; filled #box with the 5 characters the page shows after “Code:”.");
+    expect(await tab.page.evaluate("JSON.stringify([window.typed, document.getElementById('box').value])")).toContain('[["HAZEL","OPAL"],"QUILL"]');
+    // A page that no longer shows the label stops the run there, before anything else is pressed.
+    const failed = await act(tab, stepsOf([{ click: "#next" }, copy, { click: "#next" }]), "none").catch((err: Error) => err.message);
+    expect(failed).toMatch(/^Done: clicked #next\. Step 2 \(fill\) failed: the page shows nothing after “Code:” to copy\./);
+    expect(await tab.page.evaluate("String(window.paid)")).toContain("0");
+  }, 30_000);
+
+  it("asks the call's gate before each later step that acts, on the page as it is by then, and runs nothing past its no", async () => {
+    await visit(tab, [`${base}/codes`], { then: "none" });
+    const copy = { fill: { target: "#box", after: "Code:" } };
+    const asked: string[] = [];
+    // The gate reads the page as the harness's does: a button that pays is there once the codes are done.
+    const gate = async (step: object): Promise<string | undefined> => {
+      asked.push(Object.keys(step)[0]!);
+      return (await tab.page.evaluate("document.getElementById('next').textContent")).includes("Pay now") ? "acts on a page with a button that pays" : undefined;
+    };
+    const plan = stepsOf([copy, { click: "#next" }, { read: {} }, copy, { click: "#next" }, copy, { click: "#next" }, { scroll: "down" }, { click: "#next" }, { click: "#next" }]);
+    const stopped = await act(tab, plan, "none", undefined, { gate }).catch((err: Error) => err.message);
+    expect(stopped).toMatch(/Step 9 was not run: by now it acts on a page with a button that pays, which this call was let through without, so it and the steps after it need the owner's OK\. Call again for them and the owner is asked\./);
+    // The first step is the call's own; a read and a scroll are never asked about.
+    expect(asked).toEqual(["click", "fill", "click", "fill", "click", "click"]);
+    expect(await tab.page.evaluate("String(window.paid)")).toContain("0");
+    // Without a gate the same steps run on, as an owner's standing yes for the site lets them.
+    const ran = await act(tab, stepsOf([{ click: "#next" }]), "none");
+    expect(ran.text).toBe("Done: clicked #next.");
+    expect(await tab.page.evaluate("String(window.paid)")).toContain("1");
   }, 30_000);
 
   it("presses a key several times in one step, and drags a handle to a place on its track", async () => {

@@ -14,7 +14,7 @@ import { fileMarks, tableMarks } from "./marks.js";
 import { RISKY } from "../risk/tiers.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
-import { caller, isAttended, isOwnerTurn, onGrant, onSite, turnStop, turnTaint } from "./caller.js";
+import { caller, isAttended, isOwnerTurn, onGrant, onSite, onStepGate, turnStop, turnTaint } from "./caller.js";
 import { AUTO_PREFIX, GuardedTools, STOPPED_RESULT, approvedResult, autoCovers, finishedAfterStop, isUndone, undoneResult, type GuardedToolsDeps } from "./guarded.js";
 
 describe("GuardedTools", () => {
@@ -166,6 +166,57 @@ describe("GuardedTools", () => {
     expect(approvals.pending()[0]).toMatchObject({ attended: false, waits: true });
     stop.abort();
     await asking;
+  });
+
+  describe("a run of steps let through on what its page was", () => {
+    const site = { browser: { prefix: "browser.", site: "shop.example" } };
+    const gate = async (): Promise<string | undefined> => undefined;
+    /** A run that says whether it was held to a gate as it ran. */
+    const steps = (): void => registry.register({ name: "browser.act", description: "b", inputSchema: { type: "object" } }, () => (onStepGate.getStore() === gate ? "held to its gate" : "ran free"), { floor: "safe", escalate: (input) => input["acts"] === true });
+    const asked = { tool: "", n: 0 };
+    const stepGate = (tool: string): typeof gate => {
+      asked.tool = tool;
+      asked.n += 1;
+      return gate;
+    };
+
+    it("is held to its gate when Auto let it through", async () => {
+      steps();
+      const ran = await guarded({ conversationId: "c1", chatMode: () => ({ mode: "auto" }), owner: true, ownWords: true, beyondAutoNow: async () => undefined, stepGate }).execute("browser.act", { acts: true });
+      expect(ran.content).toBe(`${AUTO_PREFIX}\nheld to its gate`);
+      expect(asked.tool).toBe("browser.act");
+    });
+
+    it("is held to its gate when a learned yes let it through, and not when the owner's standing yes for the site did", async () => {
+      steps();
+      const permissions = new PermissionStore(ws.db);
+      permissions.holdBurst("c1", "browser.act", { acts: true }, site);
+      const learned = await guarded({ conversationId: "c1", permissions, permissionContext: () => site, beyondAutoNow: async () => undefined, stepGate, waitForApproval: false }).execute("browser.act", { acts: true });
+      expect(learned.content).toBe("held to its gate");
+      const standing = await guarded({ conversationId: "c2", permissions: { allows: () => true }, permissionContext: () => site, stepGate, waitForApproval: false }).execute("browser.act", { acts: true });
+      expect(standing.content).toBe("ran free");
+      const session = await guarded({ conversationId: "c3", autoApproves: () => "site", permissionContext: () => site, stepGate, waitForApproval: false }).execute("browser.act", { acts: true });
+      expect(session.content).toBe("ran free");
+    });
+
+    it("is held to its gate when the owner said yes to a card that named no checkout, and not when the card did", async () => {
+      steps();
+      const plain = guarded({ conversationId: "c1", beyondAutoNow: async () => undefined, stepGate }).execute("browser.act", { acts: true });
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+      expect((await plain).content).toMatch(/held to its gate$/);
+      const paying = guarded({ conversationId: "c2", beyondAutoNow: async () => "acts on a page with a card field", stepGate }).execute("browser.act", { acts: true });
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+      expect((await paying).content).toMatch(/ran free$/);
+    });
+
+    it("is not gated when it only looks, or when its tool has no gate", async () => {
+      steps();
+      expect((await guarded({ conversationId: "c1", stepGate }).execute("browser.act", {})).content).toBe("ran free");
+      const none = await guarded({ conversationId: "c1", chatMode: () => ({ mode: "auto" }), owner: true, ownWords: true, stepGate: () => undefined }).execute("browser.act", { acts: true });
+      expect(none.content).toBe(`${AUTO_PREFIX}\nran free`);
+    });
   });
 
   describe("a learned yes", () => {

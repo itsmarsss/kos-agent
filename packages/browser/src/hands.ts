@@ -5,7 +5,7 @@ import { RunError, UNCHANGED, WAIT_BUDGET_MS, doneText, runActions, type ActThen
 import { urlFor } from "./address.js";
 import type { FieldSpot, FillExpect, Page, TargetFacts } from "./page.js";
 import type { RefNames } from "./snapshot.js";
-import { WAIT_FOR_MS, parseStep, type Step } from "./steps.js";
+import { WAIT_FOR_MS, actsOnPage, parseStep, wordsAfter, type Step } from "./steps.js";
 
 /**
  * The browser in few calls.
@@ -267,6 +267,15 @@ function webSteps(page: Page, reads: string[], held?: (index: number) => Promise
           waits.refund(ms - (Date.now() - from));
         }
       }
+      // Words copied from the page are read as the step runs: what the page shows now, which the model has not seen.
+      const copy = "fill" in step ? step.fill : "type" in step ? step.type : undefined;
+      if (copy?.after !== undefined) {
+        const text = wordsAfter(await page.read(), copy.after);
+        if (text === undefined) throw new Error(`the page shows nothing after “${copy.after}” to copy`);
+        const words = { target: copy.target, text };
+        const said = await page.step("fill" in step ? { fill: words } : { type: words }, signal, next, held ? () => held(index) : undefined);
+        return `${said.replace(/\.$/, "")} with the ${text.length} characters the page shows after “${copy.after}”`;
+      }
       return page.step(step, signal, next, held ? () => held(index) : undefined);
     },
     // Only a wait ends where it is at Stop; input already sent to the page (a click, a key, a scroll) cannot be taken back.
@@ -297,6 +306,14 @@ export interface ActOptions extends SeeOptions {
   grant?: GrantHold;
   /** Pages the run keeps off (KOS's own dashboard): checked before each step and before the look after, whatever else holds the run. */
   offLimits?: OffLimits;
+  /**
+   * What the call was let through as, judged again as the run goes: asked
+   * before each step after the first that acts on the page, with the step,
+   * on the page as it is by then. It says why that step is not the call's to
+   * take (the page has become a checkout), or nothing. A run of steps is let
+   * through on the page it starts on, and a step part way may open another.
+   */
+  gate?: (step: Step) => Promise<string | undefined>;
 }
 
 /** What a browsing grant holds a run to. */
@@ -325,6 +342,11 @@ export function grantStopped(why: string, index: number): string {
   return `Step ${index + 1} ${why}, which the browsing grant does not cover, so it and the steps after it were not run. Call again for them and the owner is asked.`;
 }
 
+/** Why a run stopped before the step at `index`, which the call was not let through for. */
+export function gateStopped(why: string, index: number): string {
+  return `Step ${index + 1} was not run: by now it ${why}, which this call was let through without, so it and the steps after it need the owner's OK. Call again for them and the owner is asked.`;
+}
+
 /** Why a run allowed on `site` alone stopped before the step at `index`, on `here`. */
 export function leftSite(site: string, here: string, index: number): string {
   return `The tab left ${site}${here ? ` for ${here}` : ""}, and this call was allowed on ${site} alone, so step ${index + 1} and those after it were not run: they need the owner's OK. Call again for them and the owner is asked.`;
@@ -339,9 +361,13 @@ export function leftSite(site: string, here: string, index: number): string {
  */
 export async function act(tab: Tab, steps: Step[], then: Then, signal?: AbortSignal, options: ActOptions = {}): Promise<Seen> {
   const page = tab.page;
-  const { site, grant, offLimits, ...see } = options;
-  const held = site || grant
+  const { site, grant, offLimits, gate, ...see } = options;
+  const held = site || grant || gate
     ? async (index: number): Promise<string | undefined> => {
+        // The first step runs on the page the call was judged on; a later one that acts is judged on the page as it is now.
+        const barred = gate && index > 0 && actsOnPage(steps[index]!) ? await gate(steps[index]!) : undefined;
+        if (barred) return gateStopped(barred, index);
+        if (!site && !grant) return undefined;
         const url = (await whereOrNowhere(page)).url;
         const here = hostOf(url);
         if (site && here !== site) return leftSite(site, here, index);
