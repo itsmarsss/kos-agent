@@ -133,8 +133,21 @@ describe("what each tool costs in trust", () => {
       expect(tier([line]), line).toBe("risky");
       expect(tier(["read", line]), line).toBe("risky");
     }
-    // A line that spells no step is no look: asked, and refused when it runs.
-    for (const line of ["look around", "Read", "scroll", ""]) expect(tier([line]), line).toBe("risky");
+    // A line that spells no step is no look, and is refused before anyone is asked about it.
+    for (const line of ["look around", "Read", "scroll", ""]) {
+      expect(tier([line]), line).toBe("risky");
+      expect(await registry.refusal("browser.act", { actions: ["read", line] }), line).toMatch(/^step 2: .* spells no action/);
+    }
+    // One list, judged and run: the older name alone is read as `actions`; both at once are refused, whichever holds the click.
+    expect(registry.classify("browser.act", { steps: ["read"] }).tier).toBe("safe");
+    expect(registry.classify("browser.act", { steps: ["click @e1"] }).tier).toBe("risky");
+    expect(await registry.refusal("browser.act", { steps: ["open 127.0.0.1:4317"] })).toBe(KOS_PAGE_REFUSED);
+    for (const twice of [{ actions: ["read"], steps: ["click @e1"] }, { actions: ["click @e1"], steps: ["read"] }, { actions: "read", steps: ["click @e1"] }]) {
+      expect(await registry.refusal("browser.act", twice)).toMatch(/`actions` alone, not with `steps`/);
+      const ran = await registry.execute("browser.act", twice);
+      expect(ran.isError).toBe(true);
+      expect(ran.content).toMatch(/`actions` alone/);
+    }
     expect(await registry.refusal("browser.act", { actions: ["open 127.0.0.1:4317", "click @e1"] })).toBe(KOS_PAGE_REFUSED);
     expect(await registry.refusal("browser.act", { actions: ["open http://localhost:4317/#/inbox"] })).toBe(KOS_PAGE_REFUSED);
     expect(await registry.refusal("browser.act", { actions: ["open https://example.com"] })).toBeUndefined();

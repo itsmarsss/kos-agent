@@ -17,24 +17,24 @@
 const POINT = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
 
 /** The verbs a line may begin with, each with its action; an action's own name is taken too. */
-const VERBS: Record<string, string> = {
-  click: "left_click",
-  left_click: "left_click",
-  right_click: "right_click",
-  middle_click: "middle_click",
-  double_click: "double_click",
-  triple_click: "triple_click",
-  move: "mouse_move",
-  mouse_move: "mouse_move",
-  drag: "left_click_drag",
-  left_click_drag: "left_click_drag",
-  scroll: "scroll",
-  type: "type",
-  key: "key",
-  wait: "wait",
-  screenshot: "screenshot",
-  zoom: "zoom",
-};
+const VERBS: ReadonlyMap<string, string> = new Map([
+  ["click", "left_click"],
+  ["left_click", "left_click"],
+  ["right_click", "right_click"],
+  ["middle_click", "middle_click"],
+  ["double_click", "double_click"],
+  ["triple_click", "triple_click"],
+  ["move", "mouse_move"],
+  ["mouse_move", "mouse_move"],
+  ["drag", "left_click_drag"],
+  ["left_click_drag", "left_click_drag"],
+  ["scroll", "scroll"],
+  ["type", "type"],
+  ["key", "key"],
+  ["wait", "wait"],
+  ["screenshot", "screenshot"],
+  ["zoom", "zoom"],
+]);
 
 const DIRECTIONS = new Set(["up", "down", "left", "right"]);
 
@@ -47,7 +47,8 @@ function point(word: string | undefined): [number, number] | undefined {
 export function computerLine(line: string): Record<string, unknown> | undefined {
   const space = line.search(/\s/);
   const verb = (space < 0 ? line : line.slice(0, space)).toLowerCase();
-  const action = VERBS[verb];
+  // A map, not an object: "constructor" and "__proto__" are no verbs.
+  const action = VERBS.get(verb);
   if (!action) return undefined;
   // What is typed is everything after the verb's one space, as written.
   if (action === "type") return space < 0 || line.length === space + 1 ? undefined : { action, text: line.slice(space + 1) };
@@ -145,19 +146,45 @@ export function browserLine(line: string): Record<string, unknown> | undefined {
 }
 
 /** How each tool that takes a run of actions reads a line. */
-const READERS: Record<string, (line: string) => Record<string, unknown> | undefined> = {
-  "computer.act": computerLine,
-  "browser.act": browserLine,
-};
+const READERS: ReadonlyMap<string, (line: string) => Record<string, unknown> | undefined> = new Map([
+  ["computer.act", computerLine],
+  ["browser.act", browserLine],
+]);
 
 /** One action of a tool's run as its object form: a line read, anything else (an object, a line that spells nothing) as it came. */
 export function actionOf(tool: string, item: unknown): unknown {
-  return typeof item === "string" ? (READERS[tool]?.(item) ?? item) : item;
+  return typeof item === "string" ? (READERS.get(tool)?.(item) ?? item) : item;
 }
 
-/** A call with each line of its `actions` (or `steps`) made into its object form; the same call when it holds none. */
+/**
+ * A call's run in its one form: under `actions`, each line made into its
+ * object. `steps`, the browser's older name for the list, is moved to
+ * `actions` when it came alone, so every rule and the runner read one field.
+ * A call that gives both, or a computer's call that says `steps`, is left
+ * for runRefusal to refuse. The same call when it is already in that form.
+ */
 export function withLines(tool: string, input: Record<string, unknown>): Record<string, unknown> {
-  const key = Array.isArray(input["actions"]) ? "actions" : Array.isArray(input["steps"]) ? "steps" : undefined;
-  if (!key || !(input[key] as unknown[]).some((a) => typeof a === "string")) return input;
-  return { ...input, [key]: (input[key] as unknown[]).map((a) => actionOf(tool, a)) };
+  const { steps, ...rest } = input;
+  const older = tool === "browser.act" && input["actions"] === undefined && Array.isArray(steps);
+  const run = older ? steps : input["actions"];
+  if (!Array.isArray(run)) return input;
+  if (!older && !run.some((a) => typeof a === "string")) return input;
+  return { ...(older ? rest : input), actions: run.map((a) => actionOf(tool, a)) };
+}
+
+/**
+ * Why a call's run is refused before anything is judged, asked or done: its
+ * list said twice or under a name its tool does not take (rules would read
+ * one and the runner the other), a single action given beside a run, or a
+ * line that spells no action. Nothing for a call that may be judged. Read on
+ * the call as withLines left it.
+ */
+export function runRefusal(tool: string, input: Record<string, unknown>): string | undefined {
+  if (input["actions"] !== undefined && input["steps"] !== undefined) return "give the actions as `actions` alone, not with `steps`";
+  if (tool === "computer.act" && input["steps"] !== undefined) return "computer.act takes a run as `actions`; `steps` is not read";
+  if (tool === "computer.act" && input["actions"] !== undefined && input["action"] !== undefined) return "give one `action`, or a run as `actions`, not both";
+  const run = input["actions"];
+  if (!Array.isArray(run)) return undefined;
+  const at = run.findIndex((a) => typeof a === "string");
+  return at < 0 ? undefined : `step ${at + 1}: "${String(run[at]).slice(0, 60)}" spells no action; nothing was done. Write it as a line the tool lists, or as an object.`;
 }

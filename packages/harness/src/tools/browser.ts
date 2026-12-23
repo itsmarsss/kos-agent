@@ -1,5 +1,5 @@
 import { STEPS_MAX, VISIT_MAX, act, evaluate, look, stepsOf, touchesPage, urlFor, visit, whereOrNowhere, type OffLimits, type SeeOptions, type Seen, type Tab, type Then } from "@kos/browser";
-import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SEARCH_MAX, GRANT_SEARCHES_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSearch, grantSite, withLines } from "@kos/shared";
+import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SEARCH_MAX, GRANT_SEARCHES_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSearch, grantSite, runRefusal, withLines } from "@kos/shared";
 
 import { caller, guestOrigin, isOwnerTurn, onGrant, onSite, onStepGate, scheduledJob, turnStop } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
@@ -405,6 +405,9 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
           },
         },
         async (input) => {
+          // Refused here as at the guard's door: a call that reaches the tool another way is read no differently.
+          const refused = runRefusal("browser.act", input);
+          if (refused) throw new Error(refused);
           const steps = stepsOf(actionsOf(input, STEPS_MAX));
           const tab = await awayFromKos(await deps.tab());
           const before = new Set(deps.mine?.() ?? []);
@@ -419,7 +422,7 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
         // Asks only when a step touches the page. A watcher that waits four
         // seconds for a table to render was asking the owner every six hours.
         // A step written as a line is its object form before the refusal, the tier and the run read the call.
-        { floor: "safe", shape: (input) => withLines("browser.act", input), escalate: (input) => (touchesPage(input) ? "clicks, types or fills on the page" : false), refuse: notKos },
+        { floor: "safe", shape: (input) => withLines("browser.act", input), escalate: (input) => (touchesPage(input) ? "clicks, types or fills on the page" : false), refuse: (input) => runRefusal("browser.act", input) ?? notKos(input) },
       );
 
       if (deps.grant) {

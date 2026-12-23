@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { actionOf, browserLine, computerLine, withLines } from "./actionlines.js";
+import { actionOf, browserLine, computerLine, runRefusal, withLines } from "./actionlines.js";
 
 describe("a computer action as a line", () => {
   it("spells each click with its place, and the keys held", () => {
@@ -94,7 +94,14 @@ describe("a call's lines", () => {
     const object = { action: "key", text: "Return" };
     expect(withLines("computer.act", { intent: "x", actions: ["click 1,2", object, "dance"] })).toEqual({ intent: "x", actions: [{ action: "left_click", coordinate: [1, 2] }, object, "dance"] });
     expect(withLines("browser.act", { actions: ["click @e1", { read: true }] })).toEqual({ actions: [{ click: "@e1" }, { read: true }] });
-    expect(withLines("browser.act", { steps: ["press Enter"] })).toEqual({ steps: [{ press: "Enter" }] });
+    // The browser's older name for the list is moved to the one name every rule and the runner read.
+    expect(withLines("browser.act", { steps: ["press Enter"], then: "read" })).toEqual({ then: "read", actions: [{ press: "Enter" }] });
+    expect(withLines("browser.act", { steps: [{ click: "@e1" }] })).toEqual({ actions: [{ click: "@e1" }] });
+    // Said twice, or under a name a computer's call does not take, it is left as it came, to be refused.
+    const twice = { actions: [{ read: true }], steps: ["click @e1"] };
+    expect(withLines("browser.act", twice)).toBe(twice);
+    const misnamed = { action: "screenshot", steps: ["click 400,300"] };
+    expect(withLines("computer.act", misnamed)).toBe(misnamed);
     // A computer's line is no page step, and the other way round.
     expect(withLines("browser.act", { actions: ["click 1,2"] })).toEqual({ actions: [{ click: "1,2" }] });
     expect(withLines("computer.act", { actions: ["click @e1"] })).toEqual({ actions: ["click @e1"] });
@@ -106,6 +113,34 @@ describe("a call's lines", () => {
     expect(withLines("computer.act", plain)).toBe(plain);
     const objects = { actions: [{ action: "key", text: "Return" }] };
     expect(withLines("computer.act", objects)).toBe(objects);
+  });
+
+  it("reads no verb in a name every object has", () => {
+    for (const line of ["constructor 1,1", "__proto__ 1,1", "toString 1,1", "hasOwnProperty 1,1", "valueOf"]) {
+      expect(computerLine(line), line).toBeUndefined();
+      expect(browserLine(line), line).toBeUndefined();
+      expect(actionOf("computer.act", line)).toBe(line);
+    }
+    expect(actionOf("constructor", "click 1,1")).toBe("click 1,1");
+  });
+
+  it("refuses a run said twice or under a name its tool does not take, and a line that spells nothing", () => {
+    const shaped = (tool: string, input: Record<string, unknown>): string | undefined => runRefusal(tool, withLines(tool, input));
+    // What the rules would read and what the runner would do must be one list.
+    expect(shaped("computer.act", { action: "screenshot", steps: ["click 400,300"], intent: "Place order" })).toMatch(/`steps` is not read/);
+    expect(shaped("computer.act", { action: "screenshot", actions: ["click 400,300"] })).toMatch(/one `action`, or a run as `actions`, not both/);
+    expect(shaped("computer.act", { actions: ["click 1,1"], steps: ["click 2,2"] })).toMatch(/`actions` alone/);
+    expect(shaped("browser.act", { actions: ["read"], steps: ["click @e1"] })).toMatch(/`actions` alone/);
+    expect(shaped("browser.act", { actions: "read", steps: ["click @e1"] })).toMatch(/`actions` alone/);
+    expect(shaped("computer.act", { actions: ["click 1,1", "dance about"] })).toBe('step 2: "dance about" spells no action; nothing was done. Write it as a line the tool lists, or as an object.');
+    expect(shaped("browser.act", { steps: ["tap @e1"] })).toMatch(/^step 1: "tap @e1" spells no action/);
+    for (const [tool, input] of [
+      ["computer.act", { action: "left_click", coordinate: [1, 1] }],
+      ["computer.act", { actions: ["click 1,1", { action: "key", text: "Return" }] }],
+      ["browser.act", { steps: ["click @e1"] }],
+      ["browser.act", { actions: [{ click: "@e1" }, "read"] }],
+      ["browser.act", {}],
+    ] as const) expect(shaped(tool, input), JSON.stringify(input)).toBeUndefined();
   });
 
   it("reads one action for whoever words a stored call", () => {

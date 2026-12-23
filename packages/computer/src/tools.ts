@@ -1,6 +1,6 @@
 import { fenced } from "@kos/browser";
 import { isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
-import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, hasActions, runActions, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
+import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, runActions, runRefusal, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
 
 import type { OwnerChrome } from "./chrome.js";
 import type { DeviceHub, Session } from "./hub.js";
@@ -540,11 +540,15 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * approvals, once a session is live (the first call only starts one, and
    * the Mac asks for that itself).
    */
-  const stepsOf = (input: Record<string, unknown>): unknown[] => (hasActions(input) && Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
+  /** The run a call carries, by the one name it is read under; none for a single action. What is judged and what is run both come from here. */
+  const runOf = (input: Record<string, unknown>): unknown[] | undefined => (input.actions === undefined ? undefined : actionsOf({ actions: input.actions }, RUN_MAX));
+  const stepsOf = (input: Record<string, unknown>): unknown[] => (Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
   const actRisk: ToolRisk = {
     floor: "safe",
     // An action written as a line is its object form before anything below reads the call.
     shape: (input) => withLines("computer.act", input),
+    // A run said under another name or twice, or a line that spells nothing, is refused before the owner is asked about it.
+    refuse: (input) => runRefusal("computer.act", input) ?? false,
     escalate: (input) => {
       const chat = deps.caller();
       if (!chat || !hub.sessionOf(chat)) return false;
@@ -855,7 +859,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       },
       async (input) => {
         const chat = conversation();
-        const raw = hasActions(input) ? actionsOf(input, RUN_MAX) : undefined;
+        // Refused here as at the guard's door: a call that reaches the tool another way is read no differently.
+        const refused = runRefusal("computer.act", input);
+        if (refused) throw new Error(refused);
+        const raw = runOf(input);
         const action = input.action as Action;
         if (!raw && !ACTIONS.includes(action)) throw new Error(`action is one of: ${ACTIONS.join(", ")}`);
         try {
