@@ -134,7 +134,7 @@ public enum OwnerHand {
 
 /// The key that stops KOS from whichever app is in front, when the owner set one: a few combinations nothing else
 /// on a Mac uses, so none needs recording and none is another app's.
-public enum StopKey: String, CaseIterable, Sendable {
+public enum StopKey: String, CaseIterable, Codable, Sendable {
   case none
   /// Control-Option-Command-Period.
   case period

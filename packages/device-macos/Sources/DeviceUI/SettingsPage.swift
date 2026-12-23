@@ -43,7 +43,7 @@ struct SettingsPage: View {
           } else {
             FlowRow(spacing: 6) {
               ForEach(model.grants) { grant in
-                Tag(grant.name, remove: (label: "Remove \(grant.name)", action: { model.actions.removeGrant(grant.target) })) {
+                Tag(grant.label, remove: (label: "Remove \(grant.name)", action: { model.actions.removeGrant(grant.target, grant.kos) })) {
                   if let icon = grant.icon {
                     Image(nsImage: icon).resizable().frame(width: 14, height: 14)
                   } else {

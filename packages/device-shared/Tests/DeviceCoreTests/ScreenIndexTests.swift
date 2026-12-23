@@ -656,6 +656,16 @@ struct ScreenIndexTests {
     #expect(!tree.valuesAsked.contains(90))
   }
 
+  @Test("an app shows web pages when something under it is a web area, whichever app it is")
+  func webContent() {
+    let tree = compose()
+    #expect(!WebContent.shows(under: 0, tree))
+    tree.add(70, under: 1, ElementFacts(role: "AXGroup", frame: at(120, 300, 400, 200)))
+    tree.add(71, under: 70, ElementFacts(role: "AXWebArea", frame: at(120, 300, 400, 200)))
+    #expect(WebContent.shows(under: 0, tree))
+    #expect(!WebContent.shows(under: 10, tree))
+  }
+
   @Test("the keyboard is looked for a few times before a field is said not to have taken it")
   func focusSettles() throws {
     let tree = compose()

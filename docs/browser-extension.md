@@ -82,7 +82,11 @@ line you can open, and an approval the chat asks for is decided in place.
   origin, as a standing grant in this Chrome, so the next session on it
   starts without the ask. The popup lists them under Always allowed, each
   with Remove, and Remove all; removing one ends a session that started on
-  it. A hidden site can never be granted. See computer.md, Standing grants. After a no, an ask left unanswered (told to KOS as not
+  it. A grant belongs to the KOS it was given to (the list says whose when
+  there are several) and goes when that KOS is unpaired. After your Stop,
+  that KOS's next start asks once even on a granted site, unless you have
+  typed to it in the panel since. A hidden site can never be granted. See
+  computer.md, Standing grants. After a no, an ask left unanswered (told to KOS as not
   answered), or Stop, the turn does not ask again. It never falls back to
   KOS's own browser: a session that cannot start refuses the call, and the
   chat says why. A Chrome set to leave sessions to KOS's approvals is the

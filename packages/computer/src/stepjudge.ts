@@ -58,6 +58,8 @@ const isStep = (v: unknown): v is Record<string, unknown> => typeof v === "objec
 
 const stepsOf = (input: Record<string, unknown>): unknown[] => (hasActions(input) && Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
 
+const appKey = (name: unknown): string => (typeof name === "string" ? name.trim().toLowerCase() : "");
+
 const spotKey = (p: Point): string => `${p.x},${p.y}`;
 
 export class StepJudge {
@@ -66,6 +68,9 @@ export class StepJudge {
   private readonly current = new Set<string>();
   /** What the device said is at a point, per chat, since the last step there: its word outranks the look's geometry. */
   private readonly spots = new Map<string, Map<string, StepTarget | undefined>>();
+
+  /** Apps each chat's computer said are not running, by name as asked: opening one starts it, which the owner approves. */
+  private readonly closed = new Map<string, Set<string>>();
 
   constructor(private readonly deps: JudgeDeps) {}
 
@@ -89,6 +94,7 @@ export class StepJudge {
 
   /** The chat's session is over. */
   forget(chat: string): void {
+    this.closed.delete(chat);
     this.indexes.delete(chat);
     this.acted(chat);
   }
@@ -128,17 +134,31 @@ export class StepJudge {
   gate(chat: string | undefined, input: Record<string, unknown>, intent: string | undefined): string | false {
     const facts = factsOf(chat ? this.indexes.get(chat) : undefined);
     for (const step of stepsOf(input)) {
-      const held = isStep(step) && stepGate(step, facts, intent);
+      const held = isStep(step) && this.held(chat, step, facts, intent);
       if (held) return held;
     }
     return false;
+  }
+
+  /** Why one step is held: by what it acts on, or because it would start an app the computer said is not running. */
+  private held(chat: string | undefined, step: Record<string, unknown>, facts: ScreenFacts | undefined, intent: string | undefined): string | false {
+    if (step.action === "open" && chat && this.closed.get(chat)?.has(appKey(step.text))) return "starts an app that is not running";
+    return stepGate(step, facts, intent);
+  }
+
+  /** The computer said an app is not running, so starting it is the owner's to approve; or it is open now. */
+  notRunning(chat: string, app: unknown, closed: boolean): void {
+    const apps = this.closed.get(chat) ?? new Set<string>();
+    this.closed.set(chat, apps);
+    if (closed) apps.add(appKey(app));
+    else apps.delete(appKey(app));
   }
 
   /** A run of steps about to start. `auto`: under Auto, where a step runs unasked unless held; elsewhere the owner approved every one. */
   begin(chat: string, actions: readonly unknown[], intent: string | undefined, auto: boolean): StepRun {
     const facts = factsOf(this.indexes.get(chat));
     // A step held on the look the call was judged by was the owner's to approve, and they did: it is not judged again.
-    const approved = new Set(actions.filter((step) => !auto || (isStep(step) && stepGate(step, facts, intent) !== false)));
+    const approved = new Set(actions.filter((step) => !auto || (isStep(step) && this.held(chat, step, facts, intent) !== false)));
     return new StepRun(this, chat, actions, intent, approved);
   }
 
@@ -247,6 +267,11 @@ export class StepRun {
     if (facts && !byRef(raw) && !expect.point && !expect.from && needsScreen(raw)) expect.keys = keysOf(facts);
     this.expects.set(raw, expect);
     return undefined;
+  }
+
+  /** Whether the owner approved this step: asked about it and said yes, or, outside Auto, approved every step. */
+  wasApproved(step: unknown): boolean {
+    return this.approved.has(step);
   }
 
   /** What the step was judged to act on, for the device to check; nothing for one that was not judged here. */

@@ -113,6 +113,8 @@ public struct AppOpenParams: Decodable, Sendable {
   public let session: String
   /// The app's name as the Mac shows it, or its bundle id.
   public let app: String
+  /// KOS says the owner approved starting it: an app that is not running is otherwise started only on its own grant.
+  public let start: Bool?
 }
 
 /// `app.open`'s answer: the app as the Mac names it, whether it had to be started, and whether it is in front now.
@@ -120,11 +122,14 @@ public struct AppOpenResult: Encodable, Sendable {
   public let app: String
   public let launched: Bool
   public let front: Bool
+  /// False when it is not running and was not started: starting it is the owner's to approve.
+  public let running: Bool
 
-  public init(app: String, launched: Bool, front: Bool) {
+  public init(app: String, launched: Bool, front: Bool, running: Bool = true) {
     self.app = app
     self.launched = launched
     self.front = front
+    self.running = running
   }
 }
 

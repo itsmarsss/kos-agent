@@ -169,6 +169,9 @@ public struct SessionSummary: Equatable {
 
 /// One thing the owner said KOS may always use on this Mac, as Settings lists it.
 public struct GrantEntry: Identifiable, Equatable {
+  /// The KOS it was given to, by id, and by name when this Mac is paired with several.
+  public let kos: String
+  public let kosName: String?
   public let target: GrantTarget
   /// "Whole screen", or the app's name.
   public let name: String
@@ -176,12 +179,17 @@ public struct GrantEntry: Identifiable, Equatable {
 
   public var id: String {
     switch target {
-    case .screen: return "screen"
-    case .app(let bundle, let team): return "\(bundle)|\(team ?? "")"
+    case .screen: return "\(kos)|screen"
+    case .app(let bundle, let team): return "\(kos)|\(bundle)|\(team ?? "")"
     }
   }
 
-  public init(target: GrantTarget, name: String, icon: NSImage?) {
+  /// As the list says it: the target, and whose it is when that needs saying.
+  public var label: String { kosName.map { "\(name) · \($0)" } ?? name }
+
+  public init(kos: String, kosName: String?, target: GrantTarget, name: String, icon: NSImage?) {
+    self.kos = kos
+    self.kosName = kosName
     self.target = target
     self.name = name
     self.icon = icon
@@ -199,7 +207,8 @@ public struct HomeActions {
   /// Read the pairing from the Keychain again, after it refused.
   public var retryKeychain: () -> Void = {}
   public var grant: (Grant) -> Void = { _ in }
-  public var removeGrant: (GrantTarget) -> Void = { _ in }
+  /// A grant, by its target and the KOS it was given to.
+  public var removeGrant: (GrantTarget, String) -> Void = { _, _ in }
   public var removeAllGrants: () -> Void = {}
   public var setPausedHere: (Bool) -> Void = { _ in }
   public var setStopKey: (StopKey) -> Void = { _ in }

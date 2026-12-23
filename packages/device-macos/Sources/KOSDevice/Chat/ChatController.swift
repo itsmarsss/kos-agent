@@ -214,7 +214,12 @@ final class ChatController {
 
   // MARK: The owner
 
+  /// When the owner last sent their own words to each KOS from this window: what lifts a Stop (DeviceCore, Stops).
+  /// Typed words only: what the microphone heard may not be theirs.
+  private(set) var saidAt: [String: Date] = [:]
+
   private func say(_ text: String, quote: ChatModel.Quote?, spoken: Bool) {
+    if !spoken, let kos = talkingTo { saidAt[kos] = Date() }
     // A picture from the clipboard goes ahead of the words, in parts, as a phone's files do.
     let files = clipboardPicture.map { [$0] } ?? []
     clipboardPicture = nil

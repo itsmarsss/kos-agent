@@ -20,7 +20,7 @@ import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKos
 import { HandFrames } from "./handframes.js";
 import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, heldRefusal, hiddenValues, marked, maskedShot, movedWithin, readMasks, readPut, readTaints, typesText, type Reach, type SecretPut, type Send, type Shot, type TabTaint } from "./secret.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
-import { DEFAULTS, SENT_THEME_KEY, asksFirst, grantCovers, isHidden, originOf, readChosen, readSettings, siteOf, storedOf, themeOf, withGrant, type Chosen, type ExtensionSettings } from "./settings.js";
+import { DEFAULTS, SENT_THEME_KEY, asksFirst, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type ExtensionSettings } from "./settings.js";
 import { VoiceHold } from "./voice.js";
 import { ChordHand, LATE_MS, chordHas } from "./talkchord.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
@@ -161,6 +161,9 @@ let settings: ExtensionSettings = DEFAULTS;
 let chosen: Chosen = {};
 /** The standing grant (an origin) the live session started on, when it did: removing it ends the session. */
 let grantInUse: string | undefined;
+/** When the owner last pressed Stop on each KOS's work here, and when they last typed to each in the panel. */
+const stoppedAt = new Map<string, number>();
+const saidAt = new Map<string, number>();
 /** The dashboard's theme of the KOS the toolbar speaks of, as the pages are told it; none before that KOS has sent one. */
 let sentTheme: DashboardTheme | undefined;
 /** KOS the owner disconnected, kept across the worker's sleeps. */
@@ -662,7 +665,8 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     const asked = Math.min(settings.longestMinutes, Math.max(1, Math.round(Number(params["minutes"]) || 15)));
     // Asked in the panel beside a web page: that page's site may be let act without asking.
     const front = panel ? await besideTab(panel) : undefined;
-    const site = front?.url ? new URL(front.url).host : undefined;
+    // The site as a grant and the unasked scope both mean it: one origin, scheme and port included.
+    const site = front?.url ? originOf(front.url) : undefined;
     const request: ConsentRequest = {
       id,
       task: str(params["task"]) || "a task",
@@ -681,7 +685,10 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     let alone: string | undefined;
     let standing: string | undefined;
     if (asksFirst(settings, origin)) {
-      if (grantCovers(settings, front?.url)) {
+      // After the owner's Stop the next start asks once, grant or not, unless they have typed to this KOS here since.
+      const afterStop = asksAfterStop(stoppedAt.get(origin), saidAt.get(origin));
+      stoppedAt.delete(origin);
+      if (!afterStop && grantCovers(settings, origin, front?.url)) {
         // The owner said Always for this site here: no ask, the border and the bar as the signs.
         alone = site;
         standing = originOf(front!.url!);
@@ -696,13 +703,13 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
         // What the owner allowed here, this time or always, is the site beside the panel: its ordinary steps are not asked one by one.
         alone = site;
         if (decided.always && front?.url && panel) {
-          const grants = withGrant(settings, front.url);
+          const grants = withGrant(settings, origin, front.url);
           if (grants !== settings.grantedSites) {
             chooseSettings({}, grants);
             await saveSettings();
             note("the owner made a standing grant");
           }
-          if (grantCovers(settings, front.url)) standing = originOf(front.url);
+          if (grantCovers(settings, origin, front.url)) standing = originOf(front.url);
         }
       }
     }
@@ -1567,6 +1574,8 @@ async function fromFrames(tab: number, frame: string | undefined, method: string
  * ends as theirs to end.
  */
 async function stopByOwner(): Promise<void> {
+  // Remembered for the KOS that was at work or asking: its next start asks, grant or not.
+  if (owner !== undefined) stoppedAt.set(owner, Date.now());
   const chat = session?.info.conversation;
   if (chat) tell("chat.stop", { chat });
   await end("owner");
@@ -1762,6 +1771,10 @@ async function forgetLine(id: string, say: boolean): Promise<void> {
   linkStates.delete(id);
   held.delete(id);
   delete settings.askFirst[id];
+  // Its grants were given to it and go with it.
+  chooseSettings({}, withoutGrant(settings.grantedSites, id));
+  stoppedAt.delete(id);
+  saidAt.delete(id);
 }
 
 async function unpair(id: string): Promise<void> {
@@ -1805,18 +1818,18 @@ async function setAskFirst(id: string, on: boolean): Promise<void> {
  * standing grants are never part of a patch: they change only by `grants`,
  * which the ask's Always allow and the popup's Remove pass.
  */
-function chooseSettings(patch: Record<string, unknown>, grants: string[] = settings.grantedSites): void {
+function chooseSettings(patch: Record<string, unknown>, grants: Record<string, string[]> = settings.grantedSites): void {
   chosen = readChosen(storedOf({ ...chosen, ...patch, askFirst: settings.askFirst, grantedSites: grants }));
   settings = readSettings(chosen);
 }
 
-/** A standing grant removed in the popup, or all of them: gone at once, and a session started on one ends with it. */
-async function ungrant(site: string | undefined): Promise<void> {
-  const left = site === undefined ? [] : settings.grantedSites.filter((s) => s !== site);
+/** A standing grant removed in the popup, a KOS's, or all of them: gone at once, and a session started on one ends with it. */
+async function ungrant(kos: string | undefined, site: string | undefined): Promise<void> {
+  const left = withoutGrant(settings.grantedSites, kos, site);
   chooseSettings({}, left);
   await saveSettings();
-  note(site === undefined ? "removed every standing grant" : "removed a standing grant");
-  if (grantInUse !== undefined && !left.includes(grantInUse)) await stopByOwner();
+  note(kos === undefined ? "removed every standing grant" : "removed a standing grant");
+  if (grantInUse !== undefined && owner !== undefined && !(left[owner] ?? []).includes(grantInUse)) await stopByOwner();
 }
 
 async function changeSettings(patch: Record<string, unknown>): Promise<void> {
@@ -1947,6 +1960,9 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const offered = str(record(message["quote"])["text"]).trim();
       const quoted = web && !hidden && front?.id !== undefined && offered && offered === selectionOf(front.id).trim() ? offered : "";
       const where = !front ? undefined : !web ? { kind: "other" } : hidden ? { kind: "hidden" } : { kind: "page", url, title: front.title ?? "" };
+      // The owner's own words to this KOS, typed in this Chrome's panel: what lifts a Stop (asksAfterStop). Words the
+      // microphone heard do not: a room can speak them.
+      if (panel.kos && message["voice"] !== true) saidAt.set(panel.kos, Date.now());
       // Heard by the microphone, not typed: KOS reads no command in it.
       const spoken = message["voice"] === true ? { voice: true } : {};
       link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
@@ -2286,7 +2302,7 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, sender, 
         await unhide(str(message["site"]));
         return popupState();
       case "ungrant":
-        await ungrant(typeof message["site"] === "string" ? message["site"] : undefined);
+        await ungrant(typeof message["kos"] === "string" ? message["kos"] : undefined, typeof message["site"] === "string" ? message["site"] : undefined);
         return popupState();
       case "hand":
         await hand(Number(message["tab"]), message["give"] === true);

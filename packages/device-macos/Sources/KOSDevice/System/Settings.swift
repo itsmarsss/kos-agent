@@ -48,9 +48,6 @@ final class Settings {
     static let dismissedUpdate = "dismissedUpdate"
     static let talkKey = "talkKey"
     static let speechServers = "speechOnAppleServers"
-    static let grants = "grants"
-    static let pausedHere = "pausedHere"
-    static let stopKey = "stopKey"
   }
 
   static let promptWaitChoices = [30, 60, 120, 300]
@@ -60,8 +57,13 @@ final class Settings {
   /// Told whenever a setting changes, so KOS hears the new consent and captures leave the right apps out.
   var onChange: (() -> Void)?
 
-  init(defaults: UserDefaults = .standard) {
+  init(
+    defaults: UserDefaults = .standard, loadRules: @escaping () -> OwnerRules = OwnerRulesStore.load,
+    saveRules: @escaping (OwnerRules) -> Bool = OwnerRulesStore.save
+  ) {
     self.defaults = defaults
+    self.loadRules = loadRules
+    self.saveRules = saveRules
     defaults.register(defaults: [
       Key.askFirst: true, Key.hiddenApps: Self.defaultHiddenApps, Key.longest: Durations.defaultLongest,
       Key.promptWait: 60, Key.idle: 3, Key.connect: true,
@@ -89,6 +91,7 @@ final class Settings {
 
   /// A KOS unpaired: nothing of it is kept.
   func forget(kos: String) {
+    change { $0.grants.forget(kos: kos) }
     var map = askFirstByKOS
     map[kos] = nil
     defaults.set(map, forKey: Key.askFirstByKOS)
@@ -138,26 +141,37 @@ final class Settings {
     defaults.dictionary(forKey: Key.askFirstByKOS) as? [String: Bool] ?? [:]
   }
 
-  /// The owner's standing grants (DeviceCore, GrantTable). Written only by their own choices on this Mac: Always
-  /// allow on the ask, Remove in Settings. Nothing unreadable is ever read as a grant.
+  /// The owner's grants, pause and stop key (DeviceCore, OwnerRules): read once from this app's Keychain item and
+  /// written back there, never to preferences. A write the Keychain refuses changes nothing.
+  private lazy var rules = loadRules()
+  private let loadRules: () -> OwnerRules
+  private let saveRules: (OwnerRules) -> Bool
+
+  private func change(_ edit: (inout OwnerRules) -> Void) {
+    var next = rules
+    edit(&next)
+    guard next != rules, saveRules(next) else { return }
+    rules = next
+    onChange?()
+  }
+
+  /// The owner's standing grants. Written only by their own choices on this Mac: Always allow on the ask, Remove
+  /// in Settings, and unpairing a KOS, which takes its grants with it.
   var grants: GrantTable {
-    get { defaults.data(forKey: Key.grants).flatMap { try? JSONDecoder().decode(GrantTable.self, from: $0) } ?? GrantTable() }
-    set {
-      defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.grants)
-      onChange?()
-    }
+    get { rules.grants }
+    set { change { $0.grants = newValue } }
   }
 
   /// "Pause KOS on this Mac": every session ends and none starts until the owner turns it off.
   var pausedHere: Bool {
-    get { defaults.bool(forKey: Key.pausedHere) }
-    set { flag(newValue, Key.pausedHere) }
+    get { rules.paused }
+    set { change { $0.paused = newValue } }
   }
 
   /// The key that stops KOS from any app, when the owner set one.
   var stopKey: StopKey {
-    get { defaults.string(forKey: Key.stopKey).flatMap(StopKey.init(rawValue:)) ?? .none }
-    set { flag(newValue.rawValue, Key.stopKey) }
+    get { rules.stopKey }
+    set { change { $0.stopKey = newValue } }
   }
 
   /// The longest a session may run, whatever KOS asks for.

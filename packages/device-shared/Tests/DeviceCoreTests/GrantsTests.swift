@@ -7,111 +7,203 @@ import Testing
 struct GrantsTests {
   let now = Date(timeIntervalSince1970: 1_700_000_000)
   let hidden: (String) -> Bool = { $0 == "com.1password.1password" }
-  let textEdit = GrantTarget.app(bundle: "com.apple.TextEdit", team: "APPLE")
+  let figma = GrantTarget.app(bundle: "com.figma.Desktop", team: "T8RA8NE3B7")
+  let safari = GrantTarget.app(bundle: "com.apple.Safari", team: GrantTarget.appleSigner)
+  let home = "dev_home"
+  let work = "dev_work"
+
+  func table(_ targets: GrantTarget..., for kos: String = "dev_home") -> GrantTable {
+    var table = GrantTable()
+    for target in targets { table.allow(target, for: kos, name: "", now: now, hidden: hidden) }
+    return table
+  }
 
   @Test("cover exactly the target the owner allowed")
   func exact() {
-    var table = GrantTable()
-    #expect(!table.covers(textEdit, hidden: hidden))
-    let did1 = table.allow(textEdit, name: "TextEdit", now: now, hidden: hidden)
-    #expect(did1)
-    #expect(table.covers(textEdit, hidden: hidden))
-    // One app's grant is not the screen's, nor another app's.
-    #expect(!table.covers(.screen, hidden: hidden))
-    #expect(!table.covers(.app(bundle: "com.apple.Preview", team: "APPLE"), hidden: hidden))
-    // The whole screen is a grant of its own, and covers no app's one-window session by itself.
-    let did2 = table.allow(.screen, name: "", now: now, hidden: hidden)
-    #expect(did2)
-    #expect(table.covers(.screen, hidden: hidden))
-    #expect(!table.covers(.app(bundle: "com.apple.Preview", team: "APPLE"), hidden: hidden))
+    let one = table(figma)
+    #expect(one.covers(figma, for: home, hidden: hidden))
+    #expect(!one.covers(.screen, for: home, hidden: hidden))
+    #expect(!one.covers(safari, for: home, hidden: hidden))
+    let whole = table(.screen)
+    #expect(whole.covers(.screen, for: home, hidden: hidden))
+    #expect(!whole.covers(figma, for: home, hidden: hidden))
+    #expect(!GrantTable().covers(figma, for: home, hidden: hidden))
   }
 
-  @Test("are not inherited by an app that takes the name, or the bundle id under another signer")
+  @Test("belong to the KOS they were given to, and go when it is unpaired")
+  func perKOS() {
+    var both = table(figma, .screen)
+    // Another KOS paired with this Mac starts nothing on them.
+    #expect(!both.covers(figma, for: work, hidden: hidden))
+    #expect(!both.covers(.screen, for: work, hidden: hidden))
+    #expect(SessionGate.decide(paused: false, askFirst: true, target: figma, kos: work, grants: both, hidden: hidden) == .ask)
+    #expect(SessionGate.decide(paused: false, askFirst: true, target: .screen, kos: work, grants: both, hidden: hidden) == .ask)
+    both.allow(safari, for: work, name: "Safari", now: now, hidden: hidden)
+    #expect(!both.covers(safari, for: home, hidden: hidden))
+    // Removing one KOS's grant leaves the other's of the same target.
+    both.allow(figma, for: work, name: "Figma", now: now, hidden: hidden)
+    let removed = both.remove(figma, for: home)
+    #expect(removed)
+    #expect(both.covers(figma, for: work, hidden: hidden))
+    both.forget(kos: work)
+    #expect(!both.covers(figma, for: work, hidden: hidden))
+    #expect(!both.covers(safari, for: work, hidden: hidden))
+    #expect(both.covers(.screen, for: home, hidden: hidden))
+    // No KOS, no grant.
+    let nobody = both.allow(figma, for: "", name: "Figma", now: now, hidden: hidden)
+    #expect(!nobody)
+  }
+
+  @Test("are not inherited by an app that takes the name, the bundle id under another signer, or Apple's id unsigned")
   func identity() {
-    var table = GrantTable()
-    table.allow(textEdit, name: "TextEdit", now: now, hidden: hidden)
+    let granted = table(figma, safari)
     // The name is only what the list shows.
-    #expect(!table.covers(.app(bundle: "com.evil.TextEdit", team: "EVIL"), hidden: hidden))
+    #expect(!granted.covers(.app(bundle: "com.evil.Figma", team: "EVIL000000"), for: home, hidden: hidden))
     // The same bundle id, signed by someone else, or by no one.
-    #expect(!table.covers(.app(bundle: "com.apple.TextEdit", team: "EVIL"), hidden: hidden))
-    #expect(!table.covers(.app(bundle: "com.apple.TextEdit", team: nil), hidden: hidden))
-    // And one allowed unsigned does not cover a signed app of that id, or the other way.
-    var unsigned = GrantTable()
-    unsigned.allow(.app(bundle: "dev.local.tool", team: nil), name: "Tool", now: now, hidden: hidden)
-    #expect(unsigned.covers(.app(bundle: "dev.local.tool", team: nil), hidden: hidden))
-    #expect(!unsigned.covers(.app(bundle: "dev.local.tool", team: "X"), hidden: hidden))
+    #expect(!granted.covers(.app(bundle: "com.figma.Desktop", team: "EVIL000000"), for: home, hidden: hidden))
+    #expect(!granted.covers(.app(bundle: "com.figma.Desktop", team: nil), for: home, hidden: hidden))
+    // Apple's own apps name no team: Apple's anchor stands for it, so a local build claiming Safari's id is not Safari.
+    #expect(granted.covers(safari, for: home, hidden: hidden))
+    #expect(!granted.covers(.app(bundle: "com.apple.Safari", team: nil), for: home, hidden: hidden))
+    #expect(!granted.covers(.app(bundle: "com.apple.Safari", team: "EVIL000000"), for: home, hidden: hidden))
+  }
+
+  @Test("can never be made for an app nobody signed: this time only")
+  func unsigned() {
+    var table = GrantTable()
+    let tool = GrantTarget.app(bundle: "dev.local.tool", team: nil)
+    #expect(!tool.keepable)
+    #expect(!GrantTarget.app(bundle: "dev.local.tool", team: "").keepable)
+    #expect(GrantTarget.screen.keepable)
+    let kept = table.allow(tool, for: home, name: "Tool", now: now, hidden: hidden)
+    #expect(!kept)
+    #expect(table.grants.isEmpty)
+    // One written there some other way covers nothing either.
+    let forged = #"{"grants":[{"kos":"dev_home","target":{"app":{"bundle":"dev.local.tool"}},"name":"Tool","since":0}]}"#
+    if let read = try? JSONDecoder().decode(GrantTable.self, from: Data(forged.utf8)) {
+      #expect(!read.covers(tool, for: home, hidden: hidden))
+    }
+    // This time, it is still said as what was allowed.
+    #expect(SessionAuto.of(tool) == SessionAuto(tool))
+    #expect(SessionAuto.of(.app(bundle: "", team: nil)) == nil)
+    #expect(SessionAuto.of(nil) == nil)
   }
 
   @Test("can never be made for an app on the hidden list, and one made before it was hidden is dead while it is")
   func hiddenApps() {
     var table = GrantTable()
-    let vault = GrantTarget.app(bundle: "com.1password.1password", team: "AGILE")
-    let did3 = table.allow(vault, name: "1Password", now: now, hidden: hidden)
-    #expect(!did3)
+    let vault = GrantTarget.app(bundle: "com.1password.1password", team: "2BUA8C4S2C")
+    let kept = table.allow(vault, for: home, name: "1Password", now: now, hidden: hidden)
+    #expect(!kept)
     #expect(table.grants.isEmpty)
-    let did4 = table.allow(vault, name: "1Password", now: now, hidden: { _ in false })
-    #expect(did4)
-    #expect(!table.covers(vault, hidden: hidden))
-    #expect(SessionGate.decide(paused: false, askFirst: true, target: vault, grants: table, hidden: hidden) == .ask)
-    // An app with no bundle id is no target.
-    let did5 = table.allow(.app(bundle: "", team: nil), name: "?", now: now, hidden: hidden)
-    #expect(!did5)
-  }
-
-  @Test("are removed one at a time or all at once")
-  func removed() {
-    var table = GrantTable()
-    table.allow(textEdit, name: "TextEdit", now: now, hidden: hidden)
-    table.allow(.screen, name: "", now: now, hidden: hidden)
-    table.allow(textEdit, name: "TextEdit", now: now.addingTimeInterval(5), hidden: hidden)
-    #expect(table.grants.count == 2)
-    let did6 = table.remove(textEdit)
-    #expect(did6)
-    let did7 = table.remove(textEdit)
-    #expect(!did7)
-    #expect(!table.covers(textEdit, hidden: hidden))
-    table.removeAll()
-    #expect(table.grants.isEmpty)
+    table.allow(vault, for: home, name: "1Password", now: now, hidden: { _ in false })
+    #expect(!table.covers(vault, for: home, hidden: hidden))
+    #expect(SessionGate.decide(paused: false, askFirst: true, target: vault, kos: home, grants: table, hidden: hidden) == .ask)
   }
 
   @Test("removing a grant ends the session that started on it, at once; pausing ends any")
   func shutOff() {
-    #expect(ShutOff.ends(sessionOn: textEdit, removed: textEdit))
-    #expect(ShutOff.ends(sessionOn: textEdit, removed: nil))
-    #expect(ShutOff.ends(sessionOn: .screen, removed: nil))
-    // Another grant's removal, and a session the owner allowed only this time, are not it.
-    #expect(!ShutOff.ends(sessionOn: textEdit, removed: .screen))
-    #expect(!ShutOff.ends(sessionOn: nil, removed: textEdit))
-    #expect(!ShutOff.ends(sessionOn: nil, removed: nil))
+    #expect(ShutOff.ends(sessionOn: figma, of: home, removed: figma, from: home))
+    #expect(ShutOff.ends(sessionOn: figma, of: home, removed: nil, from: home))
+    #expect(ShutOff.ends(sessionOn: .screen, of: home, removed: nil, from: nil))
+    // Another grant's removal, another KOS's, and a session the owner allowed only this time, are not it.
+    #expect(!ShutOff.ends(sessionOn: figma, of: home, removed: .screen, from: home))
+    #expect(!ShutOff.ends(sessionOn: figma, of: home, removed: figma, from: work))
+    #expect(!ShutOff.ends(sessionOn: figma, of: home, removed: nil, from: work))
+    #expect(!ShutOff.ends(sessionOn: nil, of: home, removed: figma, from: home))
+    #expect(!ShutOff.ends(sessionOn: nil, of: nil, removed: nil, from: nil))
     #expect(ShutOff.ends(pausing: true))
     #expect(!ShutOff.ends(pausing: false))
   }
 
-  @Test("survive being stored, and nothing else is read as one")
-  func stored() throws {
-    var table = GrantTable()
-    table.allow(textEdit, name: "TextEdit", now: now, hidden: hidden)
-    table.allow(.screen, name: "", now: now, hidden: hidden)
-    let back = try JSONDecoder().decode(GrantTable.self, from: JSONEncoder().encode(table))
-    #expect(back == table)
-  }
-
   @Test("decide how a session begins: paused refuses, the KOS's own approvals pass it on, a grant starts it, else the owner is asked")
   func gate() {
-    var table = GrantTable()
-    #expect(SessionGate.decide(paused: false, askFirst: true, target: textEdit, grants: table, hidden: hidden) == .ask)
-    #expect(SessionGate.decide(paused: false, askFirst: false, target: textEdit, grants: table, hidden: hidden) == .byKOS)
-    table.allow(textEdit, name: "TextEdit", now: now, hidden: hidden)
-    #expect(SessionGate.decide(paused: false, askFirst: true, target: textEdit, grants: table, hidden: hidden) == .granted(by: textEdit))
+    #expect(SessionGate.decide(paused: false, askFirst: true, target: figma, kos: home, grants: GrantTable(), hidden: hidden) == .ask)
+    #expect(SessionGate.decide(paused: false, askFirst: false, target: figma, kos: home, grants: GrantTable(), hidden: hidden) == .byKOS)
+    let one = table(figma)
+    #expect(SessionGate.decide(paused: false, askFirst: true, target: figma, kos: home, grants: one, hidden: hidden) == .granted(by: figma))
     // An app's grant is never the screen's; the screen's covers a window on it, and never a hidden app's.
-    #expect(SessionGate.decide(paused: false, askFirst: true, target: .screen, grants: table, hidden: hidden) == .ask)
-    var whole = GrantTable()
-    whole.allow(.screen, name: "", now: now, hidden: hidden)
-    #expect(SessionGate.decide(paused: false, askFirst: true, target: textEdit, grants: whole, hidden: hidden) == .granted(by: .screen))
-    #expect(SessionGate.decide(paused: false, askFirst: true, target: .app(bundle: "com.1password.1password", team: "AGILE"), grants: whole, hidden: hidden) == .ask)
-    // Paused, nothing starts: not by a grant, not by the KOS's approvals.
-    #expect(SessionGate.decide(paused: true, askFirst: true, target: textEdit, grants: table, hidden: hidden) == .refused)
-    #expect(SessionGate.decide(paused: true, askFirst: false, target: textEdit, grants: table, hidden: hidden) == .refused)
+    #expect(SessionGate.decide(paused: false, askFirst: true, target: .screen, kos: home, grants: one, hidden: hidden) == .ask)
+    let whole = table(.screen)
+    #expect(SessionGate.decide(paused: false, askFirst: true, target: figma, kos: home, grants: whole, hidden: hidden) == .granted(by: .screen))
+    #expect(SessionGate.decide(paused: false, askFirst: true, target: .app(bundle: "com.1password.1password", team: "2BUA8C4S2C"), kos: home, grants: whole, hidden: hidden) == .ask)
+  }
+
+  @Test("paused always wins: over a grant, over the KOS's approvals, and when it comes as a granted start is on its way")
+  func pausedWins() {
+    let one = table(figma, .screen)
+    // Decided when the start arrives: a grant would start it.
+    #expect(SessionGate.decide(paused: false, askFirst: true, target: figma, kos: home, grants: one, hidden: hidden) == .granted(by: figma))
+    // The owner pauses while the windows are being read; decided again as the session is about to be given.
+    #expect(SessionGate.decide(paused: true, askFirst: true, target: figma, kos: home, grants: one, hidden: hidden) == .refused)
+    #expect(SessionGate.decide(paused: true, askFirst: false, target: figma, kos: home, grants: one, hidden: hidden) == .refused)
+    #expect(SessionGate.decide(paused: true, askFirst: true, afterStop: true, target: .screen, kos: home, grants: one, hidden: hidden) == .refused)
+  }
+
+  @Test("after the owner's Stop the next start asks once, unless they typed to that KOS here since")
+  func afterStop() {
+    let one = table(figma)
+    #expect(SessionGate.decide(paused: false, askFirst: true, afterStop: true, target: figma, kos: home, grants: one, hidden: hidden) == .ask)
+    // Starts left to the KOS's own approvals are gated there, as they were.
+    #expect(SessionGate.decide(paused: false, askFirst: false, afterStop: true, target: figma, kos: home, grants: one, hidden: hidden) == .byKOS)
+    var stops = Stops()
+    let asks101 = stops.asksNext(home, ownMessageAt: nil)
+    #expect(!asks101)
+    stops.stopped(home, now: now)
+    // Another KOS's start is not this Stop's.
+    let asks102 = stops.asksNext(work, ownMessageAt: nil)
+    #expect(!asks102)
+    let asks103 = stops.asksNext(home, ownMessageAt: nil)
+    #expect(asks103)
+    // Once: asked, the Stop is spent.
+    let asks104 = stops.asksNext(home, ownMessageAt: nil)
+    #expect(!asks104)
+    // Words typed before the Stop do not lift it; words after do.
+    stops.stopped(home, now: now)
+    let asks105 = stops.asksNext(home, ownMessageAt: now.addingTimeInterval(-3))
+    #expect(asks105)
+    stops.stopped(home, now: now)
+    let asks106 = stops.asksNext(home, ownMessageAt: now)
+    #expect(asks106)
+    stops.stopped(home, now: now)
+    let asks107 = stops.asksNext(home, ownMessageAt: now.addingTimeInterval(2))
+    #expect(!asks107)
+    stops.stopped(home, now: now)
+    stops.forget(kos: home)
+    let asks108 = stops.asksNext(home, ownMessageAt: nil)
+    #expect(!asks108)
+  }
+
+  @Test("an app that is not running is started unasked only on its own grant, never the screen's")
+  func starting() {
+    let whole = table(.screen)
+    #expect(!SessionGate.mayStart(figma, for: home, approved: false, grants: whole, hidden: hidden))
+    #expect(SessionGate.mayStart(figma, for: home, approved: true, grants: whole, hidden: hidden))
+    #expect(SessionGate.mayStart(figma, for: home, approved: false, grants: table(figma), hidden: hidden))
+    #expect(!SessionGate.mayStart(figma, for: work, approved: false, grants: table(figma), hidden: hidden))
+    // A hidden app is never started, approved or not; nor is something that is no app.
+    #expect(!SessionGate.mayStart(.app(bundle: "com.1password.1password", team: "2BUA8C4S2C"), for: home, approved: true, grants: whole, hidden: hidden))
+    #expect(!SessionGate.mayStart(.screen, for: home, approved: true, grants: whole, hidden: hidden))
+    // An unsigned app has no grant to start on: it is started only when the owner approved the step.
+    #expect(!SessionGate.mayStart(.app(bundle: "dev.local.tool", team: nil), for: home, approved: false, grants: whole, hidden: hidden))
+    #expect(SessionGate.mayStart(.app(bundle: "dev.local.tool", team: nil), for: home, approved: true, grants: whole, hidden: hidden))
+  }
+
+  @Test("are kept with the pause and the stop key where only KOS for Mac writes; what cannot be read is no grant, and paused")
+  func kept() throws {
+    var rules = OwnerRules()
+    rules.grants = table(figma, .screen)
+    rules.stopKey = .period
+    let back = OwnerRules.read(rules.kept())
+    #expect(back == rules)
+    // Never kept: the start.
+    #expect(OwnerRules.read(nil) == OwnerRules())
+    // Kept and unreadable, or not what KOS for Mac writes: nothing granted, and paused until the owner says.
+    for junk in ["", "{", #"{"grants":"all","paused":false}"#, #"[1,2]"#] {
+      let read = OwnerRules.read(Data(junk.utf8))
+      #expect(read.grants.grants.isEmpty)
+      #expect(read.paused)
+    }
   }
 
   @Test("no call KOS can make carries a grant: a session's request names no answer to its own ask")
@@ -128,8 +220,22 @@ struct GrantsTests {
     let screen = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SessionAuto(.screen))) as? [String: Any]
     #expect(screen?["screen"] as? Bool == true)
     #expect(screen?["app"] == nil)
-    let app = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SessionAuto(textEdit))) as? [String: Any]
-    #expect(app?["app"] as? String == "com.apple.TextEdit")
+    let app = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SessionAuto(figma))) as? [String: Any]
+    #expect(app?["app"] as? String == "com.figma.Desktop")
     #expect(app?["team"] == nil)
+  }
+}
+
+@Suite("The owner typing")
+struct OwnerTypingTests {
+  let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+  @Test("holds KOS's keys until their hands have been off the keyboard a second")
+  func waits() {
+    #expect(OwnerTyping.wait(lastKey: nil, now: now) == 0)
+    #expect(OwnerTyping.wait(lastKey: now, now: now) == OwnerTyping.quiet)
+    #expect(OwnerTyping.wait(lastKey: now.addingTimeInterval(-0.4), now: now) > 0.5)
+    #expect(OwnerTyping.wait(lastKey: now.addingTimeInterval(-1), now: now) == 0)
+    #expect(OwnerTyping.wait(lastKey: now.addingTimeInterval(-30), now: now) == 0)
   }
 }

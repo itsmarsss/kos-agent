@@ -48,6 +48,8 @@ export class FakeDevice {
   grants = 0;
   /** The apps on this device, by name. */
   apps: string[] = ["TextEdit", "Preview"];
+  /** Those of them that are running. */
+  running = new Set<string>(["Preview"]);
   /** An app that takes a press and does not answer in time: `element.act` says so. */
   slow = false;
   /** Each action by ref that landed, oldest first: what was done, and to which node of the page. */
@@ -100,7 +102,12 @@ export class FakeDevice {
     // An app by name, as KOS for Mac opens one: those in `apps`, and said as it went.
     this.answers.set("app.open", (params) => {
       const app = this.apps.find((a) => a.toLowerCase() === String(params.app).toLowerCase());
-      return app ? { ok: true, result: { app, launched: true, front: true } } : { ok: false, code: "bad_request", message: "No app on this Mac answers to that name." };
+      if (!app) return { ok: false, code: "bad_request", message: "No app on this Mac answers to that name." };
+      // One that is not running is started only when KOS says the owner approved it, as on the Mac with no grant for it.
+      if (!this.running.has(app) && params.start !== true) return { ok: true, result: { app, launched: false, front: false, running: false } };
+      const launched = !this.running.has(app);
+      this.running.add(app);
+      return { ok: true, result: { app, launched, front: true } };
     });
     this.answers.set("element.at", (params) => {
       const element = controlAt(this.page ?? [], { x: Number(params.x), y: Number(params.y) });

@@ -26,7 +26,8 @@ final class OwnerInputMonitor {
   private var travelStarted = Date.distantPast
   private var escapes = DoubleEscape()
 
-  var onOwnerInput: (() -> Void)?
+  /// The owner's own hand, by what it was: a takeover, and while paused what tells an answer from work.
+  var onOwnerInput: ((OwnerHand.Kind) -> Void)?
   /// The owner scrolled without taking over.
   var onOwnerScroll: (() -> Void)?
   /// Escape, twice in a row: the owner's Stop.
@@ -78,7 +79,7 @@ final class OwnerInputMonitor {
     guard OwnerHand.takesOver(kind, overOwnWindow: overOwnWindow(), ownHasKeyboard: ownHasKeyboard()) else { return }
     switch event.type {
     case .scrollWheel:
-      if takeover.scrollTakesOver { onOwnerInput?() } else { onOwnerScroll?() }
+      if takeover.scrollTakesOver { onOwnerInput?(kind) } else { onOwnerScroll?() }
     case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
       guard let travel = takeover.travel else { return }
       let now = Date()
@@ -88,14 +89,20 @@ final class OwnerInputMonitor {
         travelled = 0
       }
       travelled += hypot(event.deltaX, event.deltaY)
-      if travelled >= travel { onOwnerInput?() }
+      if travelled >= travel { onOwnerInput?(kind) }
     case .keyDown:
       // The talk key is the owner speaking, not taking over, only while it is KOS's own: one another app has is a key like any other.
       if let talk = talkKey(), event.keyCode == talk.code, Self.held(event) == talk.modifiers { return }
-      if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() } else { onOwnerInput?() }
+      if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() } else { onOwnerInput?(kind) }
     default:
-      onOwnerInput?()
+      onOwnerInput?(kind)
     }
+  }
+
+  /// A key typed to one of KOS for Mac's own windows, which the watch over other apps never hears: no takeover,
+  /// but Escape twice is still the owner's Stop.
+  func ownKey(_ event: NSEvent) {
+    if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() }
   }
 
   private static let escape: UInt16 = 53

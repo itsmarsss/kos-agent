@@ -1076,7 +1076,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     // One ask, three answers: this time, always (the site kept as a standing grant), or no. This time allows the site for the session.
     expect(await devtools.evaluate(panel, `[...${consentCard}.querySelectorAll('.row .btn')].map((b) => b.textContent.trim())`)).toEqual(["This time", "Always allow", "No"]);
     await devtools.evaluate(panel, `${consentCard}.querySelector('.btn--primary').click()`);
-    expect(await begun).toMatchObject({ ok: true, result: { granted: true, auto: { site: new URL(site).host } } });
+    expect(await begun).toMatchObject({ ok: true, result: { granted: true, auto: { site: new URL(site).origin } } });
     const listed = (await call("tabs.list", { session: "p1" }))["result"] as { tabs: { url: string; focus?: boolean; handed?: boolean }[] };
     expect(listed.tabs).toEqual([expect.objectContaining({ url: `${site}/beside`, focus: true, handed: true })]);
     expect(await call("session.end", { session: "p1" })).toMatchObject({ ok: true });

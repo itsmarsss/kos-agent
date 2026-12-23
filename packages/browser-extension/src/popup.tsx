@@ -479,17 +479,24 @@ function PairForm({ first = false, again, cancel, act }: { first?: boolean; agai
   );
 }
 
-/** The owner's standing grants on this Chrome: each removed by its cross, or all at once. Removing one in use ends its session. */
+/**
+ * The owner's standing grants on this Chrome, each with the KOS it was given
+ * to when there are several: removed by its cross, or all at once. Removing
+ * one in use ends its session.
+ */
 function GrantsSection({ state, act }: { state: PopupState; act: Act }): ReactElement | null {
-  const sites = state.settings.grantedSites;
-  if (!sites.length) return null;
+  const grants = Object.entries(state.settings.grantedSites).flatMap(([kos, sites]) => sites.map((site) => ({ kos, site })));
+  if (!grants.length) return null;
+  const several = state.kos.length > 1;
+  const nameOf = (kos: string): string => state.kos.find((k) => k.id === kos)?.host ?? "a KOS no longer paired";
   return (
     <Section label="Always allowed">
       <div className="card">
         <div className="tags">
-          {sites.map((site) => (
-            <Tag key={site} remove={{ label: `Remove ${site}`, onRemove: () => void act({ type: "ungrant", site }) }}>
+          {grants.map(({ kos, site }) => (
+            <Tag key={`${kos} ${site}`} remove={{ label: `Remove ${site}`, onRemove: () => void act({ type: "ungrant", kos, site }) }}>
               {site.replace(/^https:\/\//, "")}
+              {several ? ` · ${nameOf(kos)}` : ""}
             </Tag>
           ))}
         </div>

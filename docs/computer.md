@@ -978,7 +978,7 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 | `pointer.drag` | `session`, `from {x,y}`, `to {x,y}`, `expect? {from?, to?}` (each `{role, name?}`, as a click's: what KOS judged to be at each end) | `cursor` |
 | `pointer.scroll` | `session`, `x`, `y` or `ref` with `expect?`, `dx`, `dy` (lines; positive is down and right) | `cursor` |
 | `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor`, `unconfirmed?` (true when the app was asked and had not answered in time), `by?` (`accessibility` or `pointer`), `effect?` (`changed`, `same`, `gone`), `holds?` (for `set`) |
-| `app.open` | `session`, `app` (its name as the Mac shows it, or its bundle id; exact, case aside) | `app`, `launched`, `front` (whether it is in front now) |
+| `app.open` | `session`, `app` (its name as the Mac shows it, or its bundle id; exact, case aside), `start?` (the owner approved starting it) | `app`, `launched`, `front` (whether it is in front now), `running` (false when it is not running and was not started) |
 | `element.at` | `session`, `x`, `y` | `element? {role, name?}`: the control the index would list at the point, named or not; none for another app, KOS for Mac's own windows, a hidden app, or nothing listed. Reads, and acts on nothing. |
 | `keys.type` | `session`, `text` (at most 4000 characters), `expect? {focused?, default?}` | `cursor` |
 | `keys.press` | `session`, `keys` (one combination, `cmd+shift+t`), `repeat?`, `expect? {focused?, default?}` (each `{role, name?}`: what KOS judged to have the keyboard, and the button Return presses) | `cursor` |
@@ -1106,19 +1106,31 @@ Key names: letters, digits, `return`, `tab`, `space`, `escape`, `backspace`,
 ### Standing grants
 
 Permission is asked beforehand, on the device, and then it works. One
-model on both devices; one table on each, keyed by target.
+model on both devices; one table on each, keyed by the KOS and the target.
 
 - **The ask.** The first time a session needs a target the device asks
-  once: Always allow, This time, or No. The target is what the owner
-  picks there: on a Mac the whole screen or one app's window; in a Chrome
-  the site beside the panel.
-- **A grant.** Always keeps the target on the device: an app as its
-  bundle id with the team that signed it (read from the running code's
-  signature, and only from one that checks out), the whole screen as
-  itself, a site as one origin (scheme, host and port). A different app
-  with the same name, the same bundle id under another signer, another
-  origin, a subdomain: none inherits it. The screen's grant covers a
-  window on that screen; an app's covers nothing but the app.
+  once: Always allow, This time, or No, the button naming what is kept
+  ("Always allow Safari", "Always allow the screen"). The target is what
+  the owner picks there: on a Mac the whole screen or one app's window;
+  in a Chrome the site beside the panel.
+- **A grant.** Always keeps the target on the device, for the KOS that
+  asked: another KOS paired with the device has no part in it, the list
+  says whose each is, and unpairing a KOS removes its grants. An app is
+  its bundle id with who signed it, read from the code's signature and
+  only from one that checks out: a developer's team, or Apple's anchor
+  for the apps that come with the Mac (which name no team). A different
+  app with the same name, the same bundle id under another signer, or a
+  local build claiming Apple's bundle id does not inherit it. An app
+  nobody signed (unsigned, or signed ad hoc) can be allowed This time and
+  never Always. The whole screen is a grant of its own; it covers a
+  window on that screen, and an app's covers nothing but the app. A site
+  is one origin (scheme, host and port), which is also what the Chrome
+  tells KOS it allowed.
+- **A browser on the Mac.** A grant for an app that shows web pages is a
+  grant for every site in it; the ask says so when the app is showing
+  pages (read from what the app shows, a web area, not from a list of
+  browsers). The Mac's hidden list is by app. Hidden sites are KOS for
+  Chrome's and do not apply to a Mac session in that browser.
 - **What it does.** With a grant in place a session on that target starts
   without the ask (a chime and the border are the signs), and the answer
   carries `auto`. This time carries `auto` too, for that session alone.
@@ -1126,25 +1138,41 @@ model on both devices; one table on each, keyed by target.
   turn it is, in Ask as in Auto.
 - **What it never does.** Everything in [Held in Auto](#held-in-auto)
   still asks (send, post, delete, pay, a submit with payment fields, the
-  key rules), judged at arrival and again as each step runs. Nothing is
-  typed into a password field but by `keys.secret`. Apps and sites on the
-  hidden list can never be granted, and a grant made before one was
-  hidden is dead while it is. The border, the bar, the time limit (the
-  owner's longest session at most) and the audit of every start and step
-  are as ever. Work nobody is at (a schedule) still needs the owner's
-  unattended setting in Settings, Devices before any start is sent.
+  key rules, starting an app that is not running), judged at arrival and
+  again as each step runs. Nothing is typed into a password field but by
+  `keys.secret`. Apps and sites on the hidden list can never be granted,
+  and a grant made before one was hidden is dead while it is. The border,
+  the bar, the time limit (the owner's longest session at most) and the
+  audit of every start and step are as ever. Work nobody is at (a
+  schedule) still needs the owner's unattended setting in Settings,
+  Devices before any start is sent.
 - **Who can make one.** Only the owner's own answer on the device. No
   call adds, widens or lists a grant; `session.begin` carries no field
   the device reads as one; `auto` is only ever said by the device, and
-  KOS reads it only from a device whose hello says `grants`.
+  KOS reads it only from a device whose hello says `grants`. On the Mac
+  the grants, the pause and the stop key are kept in KOS for Mac's own
+  Keychain item, not in preferences, so another program running as the
+  owner cannot write them; what cannot be read there is no grant, and
+  paused.
 - **Shutting it off**, all on the device and all at once, mid-step too
   (the step in flight ends as with Stop): Stop on the bar; Escape twice;
   Stop KOS, first in the menu bar menu whenever a session is live or
   asked for; a stop key the owner may set (Control-Option-Command with
   Period or Escape, which KOS itself never presses); Pause KOS on this
-  Mac, which ends every session and refuses every start (`denied`) until
-  turned off. Settings lists the grants, each with Remove, and Remove
-  all; removing one ends a live session that started on it.
+  Mac, which ends every session and refuses everything KOS asks of the
+  Mac (`denied`: a start, a clipboard read, the vault calls) until turned
+  off, and wins over a start already on its way. Settings lists the
+  grants, each with Remove, and Remove all; removing one ends a live
+  session that started on it.
+- **Stop lasts.** After the owner's Stop on a KOS's work, that KOS's next
+  start asks once, grant or not. Their own message typed to it in the
+  device's own chat (the KOS for Mac window, the Chrome side panel) after
+  the Stop lifts that, which the device knows by itself. Pause is the
+  lasting switch.
+
+A whole-screen grant with a terminal in reach is unattended shell: KOS
+can bring a running terminal forward and type a line. Starting one asks;
+hiding it (the hidden list) closes it off.
 
 An older device says no `grants` and keeps asking each session; an older
 KOS ignores `auto` and keeps asking each step.
@@ -1258,34 +1286,47 @@ since the look it was approved on.
 | `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu. A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
 
 **Getting to an app.** `app.open` brings an app to the front by its name
-or bundle id, starting it if it is not running: the one way a session with
-the whole screen gets to an app, in place of finding its icon. The name is
-matched exactly (case aside), never guessed: no app, or two apps of one
-name, is `bad_request`. A session given one window opens only that
-window's own app (`target` for any other); an app on the hidden list is
-`hidden_app`; KOS for Mac itself is `target`. `session.begin`'s
-`target.app` does the same once at the start when the app has no window
-open. `computer.act`'s `open` is this call; opening is never held, and is
-audited as every step is.
+or bundle id: the one way a session with the whole screen gets to an app,
+in place of finding its icon. The name is matched exactly (case aside),
+never guessed: no app, or two apps of one name, is `bad_request`. A
+session given one window opens only that window's own app (`target` for
+any other); an app on the hidden list is `hidden_app`; KOS for Mac itself
+is `target`. Bringing a running app forward is never held. Starting one
+that is not running is: the device starts it only when the app itself
+holds this KOS's standing grant, or the call says the owner approved the
+step (`start: true`); otherwise it answers `running: false` and starts
+nothing, and KOS holds the next `open` of that app for the owner ("starts
+an app that is not running"), in Auto and under a grant alike.
+`session.begin`'s `target.app` is matched the same exact way and follows
+the same rule for an app that is not running. Opening is audited as every
+step is.
 
-**What is a takeover.** The owner's own input pauses the session, with
-two rules about what is not theirs taking over. Input inside KOS for
-Mac's own windows never is: the pointer over the bar, the chat, a card or
-the menu, and keys typed to KOS. And an answer to the ask KOS is waiting
-on never is, wherever it is given: a pause that begins while the
-session's chat waits on the owner (`session.status` `waiting`) ends when
-the wait does, and `session.resumed` then carries `answered: true`, so
-KOS goes on with the step in place of looking again. A pause that began
-before the wait, or with none on, is the owner's to hand back.
+**What is a takeover.** The owner's own input pauses the session, and
+only the owner hands it back: nothing KOS sends lifts a pause. Two rules
+say what is not a takeover. Input inside KOS for Mac's own windows never
+is: the pointer over the bar, the chat, a card or the menu, and keys
+typed to KOS. And the owner's hand on its way to answer an ask is not,
+when the device itself can tell: a pause that begins from their input
+(never from Pause on the bar, the menu or the window) while this Mac is
+showing them an ask of the session's ends when this Mac sees that ask
+answered, in its own card or menu, or as KOS says the ask it was showing
+is settled, provided nothing but the pointer moved since, within 20
+seconds, and once per ask. `session.resumed` then carries
+`answered: true`, and KOS goes on with the step in place of looking
+again. Any other pause is the owner's to hand back.
 
 **Where the keys go.** A session's keys go to what the session works in:
 its window's app, or for the whole screen the app the owner was last in.
 When KOS for Mac itself has the keyboard (the owner just typed in its
 chat, or answered its prompt), the device brings that app to the front
 itself, at the start of a session and before any key, and types only
-once the keyboard has gone. It refuses (`target`) only when an alert or
-menu of KOS for Mac's own is open, which a key could answer, or when the
-app could not be brought forward, and says which.
+once the keyboard has gone. It never takes the keyboard from under the
+owner's hands: while they pressed a key within the last second, in KOS's
+own windows or anywhere, the hand-over and the keys wait, up to ten
+seconds, and then the step is given up untyped. It never raises an app on
+the hidden list. It refuses (`target`) when an alert or menu of KOS for
+Mac's own is open, which a key could answer, when the owner kept typing,
+or when the app could not be brought forward, and says which.
 
 **What an act came to.** Every act by ref answers the same way, and none
 is judged or repaired by the device. `by` is the means: Accessibility's
