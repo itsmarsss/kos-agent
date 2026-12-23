@@ -1144,6 +1144,15 @@ export class ChatSettingsError extends Error {
   }
 }
 
+/** What a settings route answers when it says no: a refusal's fields, any of them. */
+type SettingsAnswer = Partial<ChatSettingsRefusal>;
+
+/** A settings route's no as an error: a `ChatSettingsError` when it gave its reason, else its words or its status. */
+function settingsRefusal(status: number, body: SettingsAnswer): Error {
+  if (body.reason && typeof body.error === "string") return new ChatSettingsError({ error: body.error, reason: body.reason, ...(body.part ? { part: body.part } : {}), ...(body.settings ? { settings: body.settings } : {}) });
+  return new Error(typeof body.error === "string" && body.error.trim() ? body.error : `KOS answered ${status}`);
+}
+
 export interface ChatTurn {
   role: "you" | "kos";
   text: string;
@@ -2525,10 +2534,9 @@ export const api = {
   /** A chat's settings changed as one, over the version they were read at: all of the change or none, a `ChatSettingsError` saying why. */
   changeChatSettings: async (id: string, expected: number, change: ChatSettingsChange): Promise<ChatSettings> => {
     const res = await kosFetch("/api/conversations/settings", { method: "POST", headers: changeHeaders(), body: JSON.stringify({ id, expected, change }) });
-    const body = (await res.json().catch(() => ({}))) as { settings?: ChatSettings; error?: string; reason?: ChatSettingsRefusal["reason"]; part?: ChatSettingsRefusal["part"] };
+    const body = (await res.json().catch(() => ({}))) as SettingsAnswer & { settings?: ChatSettings };
     if (res.ok && body.settings) return body.settings;
-    if (body.reason && typeof body.error === "string") throw new ChatSettingsError({ error: body.error, reason: body.reason, ...(body.part ? { part: body.part } : {}), ...(body.settings ? { settings: body.settings } : {}) });
-    throw new Error(typeof body.error === "string" && body.error.trim() ? body.error : `KOS answered ${res.status}`);
+    throw settingsRefusal(res.status, body);
   },
   newConversation: (title?: string, projectSlug?: string) =>
     post<Conversation>("/api/conversations/new", {
@@ -2575,7 +2583,13 @@ export const api = {
   /** Put back what the owner chose on the sheet. */
   undoTurn: (choice: UndoChoice) => post<UndoOutcome>("/api/undo/apply", choice),
   /** Set a chat's mode: Ask, or Auto with its bounds. */
-  setChatMode: (id: string, mode: ChatMode) => post<{ id: string; mode: ChatMode }>("/api/conversations/mode", { id, mode }),
+  /** A chat's mode set from its chip; refused (Auto while KOS is halted), a `ChatSettingsError` saying why. */
+  setChatMode: async (id: string, mode: ChatMode): Promise<{ id: string; mode: ChatMode }> => {
+    const res = await kosFetch("/api/conversations/mode", { method: "POST", headers: changeHeaders(), body: JSON.stringify({ id, mode }) });
+    const body = (await res.json().catch(() => ({}))) as SettingsAnswer & { id?: string; mode?: ChatMode };
+    if (res.ok && body.id && body.mode) return { id: body.id, mode: body.mode };
+    throw settingsRefusal(res.status, body);
+  },
   trustChat: (id: string) => post<{ id: string; trusted: boolean }>("/api/conversations/trust", { id }),
   endBrowsing: (id: string) => post<{ id: string; ended: boolean }>("/api/conversations/browsing/end", { id }),
   renameConversation: (id: string, title: string) =>

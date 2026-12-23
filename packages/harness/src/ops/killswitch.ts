@@ -23,7 +23,14 @@ export class PersistentKillSwitch {
     this.db.exec(SCHEMA);
     // A workspace from before flips were counted gets the column in place, at 0.
     const columns = this.db.prepare(`PRAGMA table_info(kill_switch)`).all() as { name: string }[];
-    if (!columns.some((c) => c.name === "flips")) this.db.exec(`ALTER TABLE kill_switch ADD COLUMN flips INTEGER NOT NULL DEFAULT 0`);
+    if (!columns.some((c) => c.name === "flips")) {
+      try {
+        this.db.exec(`ALTER TABLE kill_switch ADD COLUMN flips INTEGER NOT NULL DEFAULT 0`);
+      } catch (err) {
+        // Another process on its first boot after the upgrade added it between the look and this: the column is there, which is all that was wanted.
+        if (!(err instanceof Error && /duplicate column name/i.test(err.message))) throw err;
+      }
+    }
     this.db
       .prepare(
         `INSERT OR IGNORE INTO kill_switch (id, halted, updated_at) VALUES (1, 0, ?)`,
@@ -62,11 +69,18 @@ export class PersistentKillSwitch {
     return () => this.listeners.delete(listener);
   }
 
+  /**
+   * One statement decides whether this is a flip and counts it, on the row
+   * as it stands when it is written: two processes halting at once count
+   * one flip, and only the one that made it tells its listeners.
+   */
   private set(halted: boolean): void {
-    const was = this.halted;
-    this.db
-      .prepare(`UPDATE kill_switch SET halted = ?, updated_at = ?, flips = flips + ? WHERE id = 1`)
-      .run(halted ? 1 : 0, this.now(), was === halted ? 0 : 1);
-    if (was !== halted) for (const listener of this.listeners) listener(halted);
+    const to = halted ? 1 : 0;
+    const flipped = this.db.prepare(`UPDATE kill_switch SET halted = ?, updated_at = ?, flips = flips + 1 WHERE id = 1 AND halted <> ?`).run(to, this.now(), to).changes === 1;
+    if (!flipped) {
+      this.db.prepare(`UPDATE kill_switch SET updated_at = ? WHERE id = 1`).run(this.now());
+      return;
+    }
+    for (const listener of this.listeners) listener(halted);
   }
 }

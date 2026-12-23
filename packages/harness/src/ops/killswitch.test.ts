@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import type { Db } from "../store/db.js";
 import { Workspace } from "../store/workspace.js";
 import { PersistentKillSwitch } from "./killswitch.js";
 
@@ -52,6 +53,61 @@ describe("PersistentKillSwitch", () => {
     expect(up.flips).toBe(0);
     up.resume();
     expect(new PersistentKillSwitch(ws.db).flips).toBe(1);
+  });
+
+  /** The store with something done just before a statement that matches is run, as another process would between two of this one's. */
+  const between = (matches: RegExp, first: () => void): Db =>
+    new Proxy(ws.db, {
+      get(db, prop) {
+        const run = (name: "exec" | "prepare") => (sql: string) => {
+          if (matches.test(sql)) first();
+          return name === "exec" ? db.exec(sql) : db.prepare(sql);
+        };
+        if (prop === "exec" || prop === "prepare") return run(prop);
+        const value: unknown = Reflect.get(db, prop, db);
+        return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(db) : value;
+      },
+    });
+
+  it("boots when another process adds the flips column first, and passes on any other failure to add it", () => {
+    new PersistentKillSwitch(ws.db).halt();
+    ws.db.exec(`ALTER TABLE kill_switch DROP COLUMN flips`);
+    const add = /^ALTER TABLE kill_switch ADD COLUMN flips/;
+    // Both looked and saw no column; the other added it first.
+    const second = new PersistentKillSwitch(between(add, () => void ws.db.exec(`ALTER TABLE kill_switch ADD COLUMN flips INTEGER NOT NULL DEFAULT 0`)));
+    expect(second.halted).toBe(true);
+    expect(second.flips).toBe(0);
+    ws.db.exec(`ALTER TABLE kill_switch DROP COLUMN flips`);
+    expect(
+      () =>
+        new PersistentKillSwitch(
+          between(add, () => {
+            throw new Error("database is locked");
+          }),
+        ),
+    ).toThrow("database is locked");
+  });
+
+  it("counts one flip, told once, when two processes halt at the same moment", () => {
+    const cli = new PersistentKillSwitch(ws.db);
+    let raced = false;
+    // The other's halt lands after this one was asked to and before its write.
+    const here = new PersistentKillSwitch(
+      between(/^UPDATE kill_switch/, () => {
+        if (raced) return;
+        raced = true;
+        cli.halt();
+      }),
+    );
+    const heard: boolean[] = [];
+    here.onChange((halted) => heard.push(halted));
+    here.halt();
+    expect(here.halted).toBe(true);
+    expect(here.flips).toBe(1);
+    expect(heard).toEqual([]);
+    here.resume();
+    expect(here.flips).toBe(2);
+    expect(heard).toEqual([false]);
   });
 
   it("defaults to not halted and toggles", () => {
