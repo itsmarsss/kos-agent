@@ -81,6 +81,9 @@ describe("a browsing grant, by the text a step types", () => {
     ]) {
       expect(asks(act([{ fill: { target: "@e9", text } }, { press: "Enter" }])), text).toBe("types text that is not one of the searches you approved");
     }
+    // Words copied from the page are no search the owner approved, whatever the page shows there.
+    expect(asks(act([{ fill: { target: "@e9", after: "Code:" } }, { press: "Enter" }]))).toBe("types text that is not one of the searches you approved");
+    expect(asks(act([{ fill: { target: "@e9", text: "", after: "Search for:" } }]))).toBe("types text that is not one of the searches you approved");
   });
 
   it("aims only at refs a look listed, never a selector", () => {
