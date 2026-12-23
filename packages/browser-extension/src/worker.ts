@@ -20,7 +20,7 @@ import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKos
 import { HandFrames } from "./handframes.js";
 import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, heldRefusal, hiddenValues, marked, maskedShot, movedWithin, readMasks, readPut, readTaints, typesText, type Reach, type SecretPut, type Send, type Shot, type TabTaint } from "./secret.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
-import { DEFAULTS, SENT_THEME_KEY, asksFirst, isHidden, readChosen, readSettings, siteOf, storedOf, themeOf, type Chosen, type ExtensionSettings } from "./settings.js";
+import { DEFAULTS, SENT_THEME_KEY, asksFirst, grantCovers, isHidden, originOf, readChosen, readSettings, siteOf, storedOf, themeOf, withGrant, type Chosen, type ExtensionSettings } from "./settings.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
 
 /**
@@ -90,7 +90,7 @@ export interface ConsentRequest {
   kos?: string;
   /** The face of the KOS that asks. */
   face: FaceDrawing;
-  /** Asked in a side panel beside a web page: its site, which the owner may let the session act on without asking each step. */
+  /** Asked in a side panel beside a web page: its site, which the owner may allow this time or always. */
   site?: string;
   /** When the ask lapses unanswered, epoch ms. */
   expiresAt: number;
@@ -100,8 +100,8 @@ export interface ConsentRequest {
 interface Decided {
   allowed: boolean;
   minutes: number;
-  /** Allowed with the site's steps unasked for this session. */
-  site?: boolean;
+  /** Allowed from now on: the site beside the panel becomes a standing grant. */
+  always?: boolean;
   why?: "unanswered" | "withdrawn";
 }
 
@@ -145,6 +145,8 @@ let pairings: Paired[] = [];
 let settings: ExtensionSettings = DEFAULTS;
 /** What of the settings the owner chose, all that is stored: the rest follow the defaults. */
 let chosen: Chosen = {};
+/** The standing grant (an origin) the live session started on, when it did: removing it ends the session. */
+let grantInUse: string | undefined;
 /** The dashboard's theme of the KOS the toolbar speaks of, as the pages are told it; none before that KOS has sent one. */
 let sentTheme: DashboardTheme | undefined;
 /** KOS the owner disconnected, kept across the worker's sleeps. */
@@ -663,20 +665,39 @@ async function begin(params: Record<string, unknown>, origin: string): Promise<R
     note(`${hostOf(pairingOf(origin) ?? { url: origin })} asks for ${asked} min${conversation ? ` for chat ${conversation}` : ""}`);
     let minutes = asked;
     let alone: string | undefined;
+    let standing: string | undefined;
     if (asksFirst(settings, origin)) {
-      const decided = await askOwner(request, origin, panel);
-      if (!decided.allowed) {
-        note(decided.why === "withdrawn" ? "the ask was withdrawn" : decided.why === "unanswered" ? "not answered" : "not allowed");
-        return { granted: false, ...(decided.why ? { reason: decided.why } : {}) };
+      if (grantCovers(settings, front?.url)) {
+        // The owner said Always for this site here: no ask, the border and the bar as the signs.
+        alone = site;
+        standing = originOf(front!.url!);
+        note("starts on a standing grant");
+      } else {
+        const decided = await askOwner(request, origin, panel);
+        if (!decided.allowed) {
+          note(decided.why === "withdrawn" ? "the ask was withdrawn" : decided.why === "unanswered" ? "not answered" : "not allowed");
+          return { granted: false, ...(decided.why ? { reason: decided.why } : {}) };
+        }
+        minutes = decided.minutes;
+        // What the owner allowed here, this time or always, is the site beside the panel: its ordinary steps are not asked one by one.
+        alone = site;
+        if (decided.always && front?.url && panel) {
+          const grants = withGrant(settings, front.url);
+          if (grants !== settings.grantedSites) {
+            chooseSettings({}, grants);
+            await saveSettings();
+            note("the owner made a standing grant");
+          }
+          if (grantCovers(settings, front.url)) standing = originOf(front.url);
+        }
       }
-      minutes = decided.minutes;
-      if (decided.site && site) alone = site;
     }
     // The line may have gone while the owner decided.
     if (!links.get(origin)?.online) throw new CallError("no_session", "KOS went away before the session started");
     const now = Date.now();
     const there = panel ? await besideTab(panel) : undefined;
     session = new Session({ id, task: request.task, requester: request.requester, ...(conversation ? { conversation } : {}), until: now + minutes * 60_000 }, now);
+    grantInUse = standing;
     for (const tab of handed) session.tabs.add(tab);
     if (there?.id !== undefined) {
       beside = there.id;
@@ -800,6 +821,7 @@ async function end(reason: EndReason): Promise<void> {
   const ended = session;
   if (!ended) return;
   session = undefined;
+  grantInUse = undefined;
   clearInterval(ticker);
   // Every tab let go of together: the overlay off each frame, then the debugger.
   await Promise.all(
@@ -1746,10 +1768,23 @@ async function setAskFirst(id: string, on: boolean): Promise<void> {
   note(`${hostOf(pairingOf(id) ?? { url: id })}: ${on ? "asks here first" : "its approvals decide"}`);
 }
 
-/** The owner chose these: kept as chosen, and the settings follow. */
-function chooseSettings(patch: Record<string, unknown>): void {
-  chosen = readChosen(storedOf({ ...chosen, ...patch, askFirst: settings.askFirst }));
+/**
+ * The owner chose these: kept as chosen, and the settings follow. The
+ * standing grants are never part of a patch: they change only by `grants`,
+ * which the ask's Always allow and the popup's Remove pass.
+ */
+function chooseSettings(patch: Record<string, unknown>, grants: string[] = settings.grantedSites): void {
+  chosen = readChosen(storedOf({ ...chosen, ...patch, askFirst: settings.askFirst, grantedSites: grants }));
   settings = readSettings(chosen);
+}
+
+/** A standing grant removed in the popup, or all of them: gone at once, and a session started on one ends with it. */
+async function ungrant(site: string | undefined): Promise<void> {
+  const left = site === undefined ? [] : settings.grantedSites.filter((s) => s !== site);
+  chooseSettings({}, left);
+  await saveSettings();
+  note(site === undefined ? "removed every standing grant" : "removed a standing grant");
+  if (grantInUse !== undefined && !left.includes(grantInUse)) await stopByOwner();
 }
 
 async function changeSettings(patch: Record<string, unknown>): Promise<void> {
@@ -1916,7 +1951,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const asked = consents.get(str(message["id"]));
       if (asked?.panel !== panel) return;
       const minutes = Math.min(settings.longestMinutes, Math.max(1, Math.round(Number(message["minutes"]) || 0)));
-      asked.answer({ allowed: message["allowed"] === true && minutes > 0, minutes, ...(message["site"] === true ? { site: true } : {}) });
+      asked.answer({ allowed: message["allowed"] === true && minutes > 0, minutes, ...(message["always"] === true ? { always: true } : {}) });
       return;
     }
     case "stop": {
@@ -2148,6 +2183,9 @@ chrome.runtime.onMessage.addListener((message: Record<string, unknown>, sender, 
         return popupState();
       case "unhide":
         await unhide(str(message["site"]));
+        return popupState();
+      case "ungrant":
+        await ungrant(typeof message["site"] === "string" ? message["site"] : undefined);
         return popupState();
       case "hand":
         await hand(Number(message["tab"]), message["give"] === true);

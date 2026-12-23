@@ -1066,15 +1066,15 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(await call("session.end", { session: "p0" })).toMatchObject({ ok: true });
     expect(await withdrawn).toMatchObject({ ok: true, result: { granted: false, reason: "withdrawn" } });
     // The panel's chat asks for a session: asked in the panel, no window of its own, with how long it waits, and granted for the
-    // tab beside it, its site's steps unasked when the owner says so.
+    // tab beside it, its site's ordinary steps unasked.
     const begun = call("session.begin", { session: "p1", task: "add the mug", requester: "Chrome", conversation: "chrome:owner", minutes: 15 });
     const cards = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelectorAll('.ask-card--consent').length");
     const before = (await cards()) as number;
     for (let i = 0; i < 100 && ((await cards()) as number) <= before; i++) await until(() => false, 100);
     expect(await text()).toContain("add the mug");
     expect(await devtools.evaluate(panel, `${consentCard}.querySelector('.countdown').textContent`)).toMatch(/^expires in (\d+s|1m 0s)$/);
-    expect(await devtools.evaluate(panel, `${consentCard}.querySelector('.check').textContent`)).toBe(`And act on ${new URL(site).host} this session without asking`);
-    await devtools.evaluate(panel, `${consentCard}.querySelector('.check input').click()`);
+    // One ask, three answers: this time, always (the site kept as a standing grant), or no. This time allows the site for the session.
+    expect(await devtools.evaluate(panel, `[...${consentCard}.querySelectorAll('.row .btn')].map((b) => b.textContent.trim())`)).toEqual(["This time", "Always allow", "No"]);
     await devtools.evaluate(panel, `${consentCard}.querySelector('.btn--primary').click()`);
     expect(await begun).toMatchObject({ ok: true, result: { granted: true, auto: { site: new URL(site).host } } });
     const listed = (await call("tabs.list", { session: "p1" }))["result"] as { tabs: { url: string; focus?: boolean; handed?: boolean }[] };
