@@ -218,17 +218,20 @@ describe("what each tool costs in trust", () => {
     const actions = ["press Tab", "read", "press Tab", { open: "https://shop.example/pay" }, "scroll down", "press Tab", "press Tab"];
     const res = await onStepGate.run(gate, () => tools.registry.execute("browser.act", { actions }));
     expect(res.isError).toBe(true);
-    expect(res.content).toMatch(/Step 6 was not run: by now it acts on a checkout or payment page, which this call was let through without/);
-    // The first step is the call's own, judged before it ran; steps that only look or move are never asked about.
-    expect(asked).toEqual(["press", "press"]);
+    expect(res.content).toMatch(/Step 6 was not run: the page as it is now is not what this call was let through on \(acts on a checkout or payment page\), so it and the steps after it need the owner's OK/);
+    // Every step that acts is asked about, the first too; steps that only look or move never are.
+    expect(asked).toEqual(["press", "press", "press"]);
+    // A gate that speaks at the first step runs nothing at all.
+    const sent = keys();
+    const first = await onStepGate.run(async () => "could not read the page to rule out a checkout", () => tools.registry.execute("browser.act", { actions: ["press Tab"] }));
+    expect(first.content).toMatch(/Step 1 was not run: .*\(could not read the page to rule out a checkout\)/);
+    expect(keys()).toBe(sent);
     const pressed = keys();
     expect(pressed).toBeGreaterThan(0);
     // No gate: the call runs whole, as one a standing yes or no rule at all let through does.
     const whole = await tools.registry.execute("browser.act", { actions: ["press Tab", "press Tab"] });
     expect(whole.isError).toBe(false);
     expect(keys()).toBeGreaterThan(pressed);
-    // A copy types into the page: it asks as any fill does.
-    expect(tools.registry.classify("browser.act", { actions: ["copy @e1 Code:"] }).tier).toBe("risky");
   });
 
   it("runs no step of an act once a step took the tab to KOS", async () => {

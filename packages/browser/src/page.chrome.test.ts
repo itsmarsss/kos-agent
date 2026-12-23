@@ -686,35 +686,26 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     expect((await act(tab, stepsOf([{ set: { target: "#r", value: 30 } }]), "none")).text).toBe("Done: set #r to 30.");
   }, 30_000);
 
-  it("copies what the page shows after a label into a field, step after step, each read as it runs", async () => {
+  it("asks the call's gate before each step that acts, on the page as it is by then, and runs nothing past its no", async () => {
     await visit(tab, [`${base}/codes`], { then: "none" });
-    const copy = { fill: { target: "#box", after: "Code:" } };
-    const seen = await act(tab, stepsOf([copy, { click: "#next" }, copy, { click: "#next" }, copy]), "none");
-    // How much was copied, never what: the page's words reach the model only inside a read's fence.
-    expect(seen.text).toBe("Done: filled #box with the 5 characters the page shows after “Code:”; clicked #next; filled #box with the 4 characters the page shows after “Code:”; clicked #next; filled #box with the 5 characters the page shows after “Code:”.");
-    expect(await tab.page.evaluate("JSON.stringify([window.typed, document.getElementById('box').value])")).toContain('[["HAZEL","OPAL"],"QUILL"]');
-    // A page that no longer shows the label stops the run there, before anything else is pressed.
-    const failed = await act(tab, stepsOf([{ click: "#next" }, copy, { click: "#next" }]), "none").catch((err: Error) => err.message);
-    expect(failed).toMatch(/^Done: clicked #next\. Step 2 \(fill\) failed: the page shows nothing after “Code:” to copy\./);
-    expect(await tab.page.evaluate("String(window.paid)")).toContain("0");
-  }, 30_000);
-
-  it("asks the call's gate before each later step that acts, on the page as it is by then, and runs nothing past its no", async () => {
-    await visit(tab, [`${base}/codes`], { then: "none" });
-    const copy = { fill: { target: "#box", after: "Code:" } };
+    const code = (text: string): object => ({ fill: { target: "#box", text } });
     const asked: string[] = [];
     // The gate reads the page as the harness's does: a button that pays is there once the codes are done.
     const gate = async (step: object): Promise<string | undefined> => {
       asked.push(Object.keys(step)[0]!);
       return (await tab.page.evaluate("document.getElementById('next').textContent")).includes("Pay now") ? "acts on a page with a button that pays" : undefined;
     };
-    const plan = stepsOf([copy, { click: "#next" }, { read: {} }, copy, { click: "#next" }, copy, { click: "#next" }, { scroll: "down" }, { click: "#next" }, { click: "#next" }]);
+    const plan = stepsOf([code("HAZEL"), { click: "#next" }, { read: {} }, code("OPAL"), { click: "#next" }, code("QUILL"), { click: "#next" }, { scroll: "down" }, { click: "#next" }, { click: "#next" }]);
     const stopped = await act(tab, plan, "none", undefined, { gate }).catch((err: Error) => err.message);
-    expect(stopped).toMatch(/Step 9 was not run: by now it acts on a page with a button that pays, which this call was let through without, so it and the steps after it need the owner's OK\. Call again for them and the owner is asked\./);
-    // The first step is the call's own; a read and a scroll are never asked about.
-    expect(asked).toEqual(["click", "fill", "click", "fill", "click", "click"]);
+    expect(stopped).toMatch(/Step 9 was not run: the page as it is now is not what this call was let through on \(acts on a page with a button that pays\), so it and the steps after it need the owner's OK\. Call again for them and the owner is asked\./);
+    // Every step that acts is asked about, the first too; a read and a scroll never are.
+    expect(asked).toEqual(["fill", "click", "fill", "click", "fill", "click", "click"]);
     expect(await tab.page.evaluate("String(window.paid)")).toContain("0");
-    // Without a gate the same steps run on, as an owner's standing yes for the site lets them.
+    // A call judged before the page became a checkout is stopped at its first step: the yes may be minutes old.
+    const late = await act(tab, stepsOf([{ click: "#next" }]), "none", undefined, { gate }).catch((err: Error) => err.message);
+    expect(late).toMatch(/^Step 1 was not run/);
+    expect(await tab.page.evaluate("String(window.paid)")).toContain("0");
+    // Without a gate the same step runs, as an owner's standing yes for the site lets it.
     const ran = await act(tab, stepsOf([{ click: "#next" }]), "none");
     expect(ran.text).toBe("Done: clicked #next.");
     expect(await tab.page.evaluate("String(window.paid)")).toContain("1");

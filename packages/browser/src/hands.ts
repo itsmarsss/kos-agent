@@ -5,7 +5,7 @@ import { RunError, UNCHANGED, WAIT_BUDGET_MS, doneText, runActions, type ActThen
 import { urlFor } from "./address.js";
 import type { FieldSpot, FillExpect, Page, TargetFacts } from "./page.js";
 import type { RefNames } from "./snapshot.js";
-import { WAIT_FOR_MS, actsOnPage, parseStep, wordsAfter, type Step } from "./steps.js";
+import { WAIT_FOR_MS, actsOnPage, parseStep, type Step } from "./steps.js";
 
 /**
  * The browser in few calls.
@@ -267,15 +267,6 @@ function webSteps(page: Page, reads: string[], held?: (index: number) => Promise
           waits.refund(ms - (Date.now() - from));
         }
       }
-      // Words copied from the page are read as the step runs: what the page shows now, which the model has not seen.
-      const copy = "fill" in step ? step.fill : "type" in step ? step.type : undefined;
-      if (copy?.after !== undefined) {
-        const text = wordsAfter(await page.read(), copy.after);
-        if (text === undefined) throw new Error(`the page shows nothing after “${copy.after}” to copy`);
-        const words = { target: copy.target, text };
-        const said = await page.step("fill" in step ? { fill: words } : { type: words }, signal, next, held ? () => held(index) : undefined);
-        return `${said.replace(/\.$/, "")} with the ${text.length} characters the page shows after “${copy.after}”`;
-      }
       return page.step(step, signal, next, held ? () => held(index) : undefined);
     },
     // Only a wait ends where it is at Stop; input already sent to the page (a click, a key, a scroll) cannot be taken back.
@@ -308,10 +299,11 @@ export interface ActOptions extends SeeOptions {
   offLimits?: OffLimits;
   /**
    * What the call was let through as, judged again as the run goes: asked
-   * before each step after the first that acts on the page, with the step,
-   * on the page as it is by then. It says why that step is not the call's to
-   * take (the page has become a checkout), or nothing. A run of steps is let
-   * through on the page it starts on, and a step part way may open another.
+   * before each step that acts on the page, the first too, with the step, on
+   * the page as it is by then. It says why that step is not the call's to
+   * take (the page is a checkout by now, or could not be read), or nothing.
+   * A call is let through on the page as it was when it was judged; a yes
+   * may come minutes later, and a step part way may open another page.
    */
   gate?: (step: Step) => Promise<string | undefined>;
 }
@@ -342,9 +334,9 @@ export function grantStopped(why: string, index: number): string {
   return `Step ${index + 1} ${why}, which the browsing grant does not cover, so it and the steps after it were not run. Call again for them and the owner is asked.`;
 }
 
-/** Why a run stopped before the step at `index`, which the call was not let through for. */
+/** Why a run stopped before the step at `index`, which the call was not let through for; `why` is the reading's own words. */
 export function gateStopped(why: string, index: number): string {
-  return `Step ${index + 1} was not run: by now it ${why}, which this call was let through without, so it and the steps after it need the owner's OK. Call again for them and the owner is asked.`;
+  return `Step ${index + 1} was not run: the page as it is now is not what this call was let through on (${why}), so it and the steps after it need the owner's OK. Call again for them and the owner is asked.`;
 }
 
 /** Why a run allowed on `site` alone stopped before the step at `index`, on `here`. */
@@ -364,8 +356,8 @@ export async function act(tab: Tab, steps: Step[], then: Then, signal?: AbortSig
   const { site, grant, offLimits, gate, ...see } = options;
   const held = site || grant || gate
     ? async (index: number): Promise<string | undefined> => {
-        // The first step runs on the page the call was judged on; a later one that acts is judged on the page as it is now.
-        const barred = gate && index > 0 && actsOnPage(steps[index]!) ? await gate(steps[index]!) : undefined;
+        // Every step that acts is judged on the page as it is now: the call was judged on the page as it was.
+        const barred = gate && actsOnPage(steps[index]!) ? await gate(steps[index]!) : undefined;
         if (barred) return gateStopped(barred, index);
         if (!site && !grant) return undefined;
         const url = (await whereOrNowhere(page)).url;

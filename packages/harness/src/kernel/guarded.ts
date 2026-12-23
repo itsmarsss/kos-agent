@@ -9,7 +9,7 @@ import { defang, type HeardWords } from "../models/heard.js";
 import type { AuditLog } from "../ops/audit.js";
 import type { ApprovalQueue, PendingAction } from "../ops/approvals.js";
 import type { Caller, PermissionContext } from "../ops/permissions.js";
-import { mcpBrowserStep, withBeyondAuto } from "../risk/beyondauto.js";
+import { PAGE_UNCHECKED, mcpBrowserStep, namesCheckout, withBeyondAuto } from "../risk/beyondauto.js";
 import { learnable } from "../risk/learned.js";
 import { GRANT_COUNTED, grantAllows, grantChooses, grantCovers, grantStep, grantSteps, type GrantRun, type GrantScope } from "../risk/browsegrant.js";
 import { noteFollowed, READ_OUTSIDE, Taint, TAINT_REASON, taintBars, taintRaises, type TaintBar } from "../risk/taint.js";
@@ -686,10 +686,17 @@ export class GuardedTools implements ToolBox {
       return { content, isError: true };
     };
 
-    /** A run let through on what its page was: held to it step by step (GuardedToolsDeps.stepGate). */
-    const stepGated = <T>(work: () => Promise<T>): Promise<T> => {
+    /**
+     * A run let through on what its page was: held to it step by step
+     * (GuardedToolsDeps.stepGate). A page that cannot be read holds a step as
+     * a checkout does, unless `unreadKnown`: the owner said yes to a card that
+     * told them the page could not be read (a sign-in page KOS runs no script
+     * on), and only a checkout named since holds that run.
+     */
+    const stepGated = <T>(work: () => Promise<T>, unreadKnown = false): Promise<T> => {
       const gate = this.deps.stepGate?.(name);
-      return gate ? onStepGate.run(gate, work) : work();
+      if (!gate) return work();
+      return onStepGate.run(unreadKnown ? async (step) => { const why = await gate(step); return namesCheckout(why) ? why : undefined; } : gate, work);
     };
 
     const repeated = this.repeatGuard(name, called);
@@ -798,7 +805,7 @@ export class GuardedTools implements ToolBox {
           : undefined;
       const stopped = grant !== undefined && name === "browser.act" && this.grantRefused.size > 0 && refusedBefore(input, this.grantRefused);
       const verdict = grant ? (stopped ? { covers: false as const, why: "repeats a step the grant stopped before on the page" } : grantCovers({ tool: name, input, ...(tabSite ? { site: tabSite } : {}), ...(this.seen.targetsOf(input) ? { targets: this.seen.targetsOf(input)! } : {}) }, this.grantScope(grant, said))) : undefined;
-      const grantPays = verdict?.covers ? await this.deps.beyondAutoNow?.(name, verdict.input).catch(() => "could not check the page for a checkout") : undefined;
+      const grantPays = verdict?.covers ? await this.deps.beyondAutoNow?.(name, verdict.input).catch(() => PAGE_UNCHECKED) : undefined;
       // Past the grant's cap on steps, a step asks: what a choice among the page's links can spell is held to it.
       const full = grant && verdict?.covers && !grantPays ? !this.deps.browseGrants!.take(grant.id, verdict.steps) : false;
       if (grant && verdict?.covers === true && !grantPays && !full) {
@@ -841,7 +848,7 @@ export class GuardedTools implements ToolBox {
       const mode = this.deps.chatMode?.();
       const covered = !bar && autoCovers({ mode, assessment, ownWords: owner && this.deps.ownWords === true, strict, secret, halted: this.deps.halted?.() === true });
       // Why Auto held back after all, from what the call would act on: said on the card, so the owner knows why it asked.
-      const heldBack = covered ? await this.deps.beyondAutoNow?.(name, input).catch(() => "could not check the page for a checkout") : undefined;
+      const heldBack = covered ? await this.deps.beyondAutoNow?.(name, input).catch(() => PAGE_UNCHECKED) : undefined;
       // Why a chat in Auto asks anyway, from its rules or what the call acts on: the card says so and offers no remembered yes.
       const beyond = heldBack ?? (mode?.mode === "auto" ? assessment.beyondAuto : undefined);
       if (covered && !heldBack) {
@@ -888,7 +895,7 @@ export class GuardedTools implements ToolBox {
       const mayLearn = learnable(learnedCall);
       const learned = standing || always || !mayLearn || bar ? false : this.deps.permissions?.learned?.(name, input, asker, context) || false;
       // A browser step a learned yes would let through is read for a checkout first, as Auto's is: money is never learned.
-      const pays = learned ? await this.deps.beyondAutoNow?.(name, input).catch(() => "could not check the page for a checkout") : undefined;
+      const pays = learned ? await this.deps.beyondAutoNow?.(name, input).catch(() => PAGE_UNCHECKED) : undefined;
       const yes = standing || (learned !== false && !pays);
       // A yes kept for a site holds on that site alone: the run checks each step against it, and one setting out elsewhere asks.
       const bound = yes ? context?.browser?.site : undefined;
@@ -898,7 +905,7 @@ export class GuardedTools implements ToolBox {
         if (unready) return unready;
         this.spendGrant(name, input);
         // A learned yes was read for a checkout; a standing rule or a session's yes is the owner's for the site, checkout or not.
-        const allowedResult = await (learned !== false && !standing ? stepGated(() => run(name, input, bound)) : run(name, input, bound));
+        const allowedResult = await (learned !== false ? stepGated(() => run(name, input, bound)) : run(name, input, bound));
         audit.record({
           tool: name,
           ...audited(allowedResult),
@@ -932,7 +939,7 @@ export class GuardedTools implements ToolBox {
       // The turn's own judgment, kept on the ask whatever the chat's mode: its path rules read the turn's home, and a
       // browser step's page is read now, which a surface listing the ask later cannot do. A page not read is said so.
       const pageSays =
-        heldBack ?? pays ?? (name.startsWith("browser.") || mcpBrowserStep(name) ? await this.deps.beyondAutoNow?.(name, input).catch(() => "could not check the page for a checkout") : undefined);
+        heldBack ?? pays ?? (name.startsWith("browser.") || mcpBrowserStep(name) ? await this.deps.beyondAutoNow?.(name, input).catch(() => PAGE_UNCHECKED) : undefined);
       const assessed = { beyond: assessment.beyondAuto ?? null, reached: assessment.reached === true, checkout: pageSays ?? null };
       // The picture takes a moment; a stop in it leaves nobody to show a card to.
       if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
@@ -1029,9 +1036,10 @@ export class GuardedTools implements ToolBox {
       const decided = approvals.get(action.id);
       this.spendGrant(name, input);
       const approvedInput = createOnly ? { ...input, createOnly: true } : input;
-      // The owner's yes was to these steps on the page the card showed: one that said checkout covers it, one that did not is held to that.
+      // The owner's yes was to these steps on the page the card showed. A card that named a checkout covers one; a card that
+      // named none, or whose page could not be read, is held to a reading at each step, the first too: the yes may be minutes old.
       const approved = (): Promise<ToolExecution> => run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner" });
-      const approvedRun = await (pageSays ? approved() : stepGated(approved));
+      const approvedRun = await (namesCheckout(pageSays) ? approved() : stepGated(approved, pageSays !== undefined));
       audit.record({
         tool: name,
         ...audited(approvedRun),

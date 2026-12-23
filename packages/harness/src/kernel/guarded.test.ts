@@ -11,6 +11,7 @@ import { PermissionStore } from "../ops/permissions.js";
 import { RunsLog } from "../ops/runs.js";
 import { Taint } from "../risk/taint.js";
 import { fileMarks, tableMarks } from "./marks.js";
+import { PAGE_UNCHECKED, PAGE_UNREAD } from "../risk/beyondauto.js";
 import { RISKY } from "../risk/tiers.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
@@ -170,49 +171,78 @@ describe("GuardedTools", () => {
 
   describe("a run of steps let through on what its page was", () => {
     const site = { browser: { prefix: "browser.", site: "shop.example" } };
-    const gate = async (): Promise<string | undefined> => undefined;
-    /** A run that says whether it was held to a gate as it ran. */
-    const steps = (): void => registry.register({ name: "browser.act", description: "b", inputSchema: { type: "object" } }, () => (onStepGate.getStore() === gate ? "held to its gate" : "ran free"), { floor: "safe", escalate: (input) => input["acts"] === true });
-    const asked = { tool: "", n: 0 };
-    const stepGate = (tool: string): typeof gate => {
-      asked.tool = tool;
-      asked.n += 1;
-      return gate;
+    const CHECKOUT = "acts on a page with a card field";
+    /** What the page reads as when a step of the run asks its gate. */
+    let reading: string | undefined;
+    const stepGate = (): ((step: Record<string, unknown>) => Promise<string | undefined>) => async () => reading;
+    /** A run that asks its gate about a step, as the browser's hands do, and says what it was told. */
+    const steps = (): void =>
+      registry.register(
+        { name: "browser.act", description: "b", inputSchema: { type: "object" } },
+        async () => {
+          const gate = onStepGate.getStore();
+          return gate ? `gated: ${(await gate({ click: "@e1" })) ?? "clear"}` : "ran free";
+        },
+        { floor: "safe", escalate: (input) => input["acts"] === true },
+      );
+    const approve = async (call: Promise<{ content: string }>): Promise<string> => {
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+      return (await call).content.split("\n").at(-1)!;
     };
-
-    it("is held to its gate when Auto let it through", async () => {
+    beforeEach(() => {
+      reading = undefined;
       steps();
-      const ran = await guarded({ conversationId: "c1", chatMode: () => ({ mode: "auto" }), owner: true, ownWords: true, beyondAutoNow: async () => undefined, stepGate }).execute("browser.act", { acts: true });
-      expect(ran.content).toBe(`${AUTO_PREFIX}\nheld to its gate`);
-      expect(asked.tool).toBe("browser.act");
+    });
+
+    it("is held to its gate when Auto let it through, and a page that cannot be read then holds it as a checkout does", async () => {
+      const auto = (): GuardedTools => guarded({ conversationId: "c1", chatMode: () => ({ mode: "auto" }), owner: true, ownWords: true, beyondAutoNow: async () => undefined, stepGate });
+      expect((await auto().execute("browser.act", { acts: true })).content).toBe(`${AUTO_PREFIX}\ngated: clear`);
+      reading = CHECKOUT;
+      expect((await auto().execute("browser.act", { acts: true })).content).toBe(`${AUTO_PREFIX}\ngated: ${CHECKOUT}`);
+      reading = PAGE_UNREAD;
+      expect((await auto().execute("browser.act", { acts: true })).content).toBe(`${AUTO_PREFIX}\ngated: ${PAGE_UNREAD}`);
     });
 
     it("is held to its gate when a learned yes let it through, and not when the owner's standing yes for the site did", async () => {
-      steps();
       const permissions = new PermissionStore(ws.db);
       permissions.holdBurst("c1", "browser.act", { acts: true }, site);
+      reading = PAGE_UNCHECKED;
       const learned = await guarded({ conversationId: "c1", permissions, permissionContext: () => site, beyondAutoNow: async () => undefined, stepGate, waitForApproval: false }).execute("browser.act", { acts: true });
-      expect(learned.content).toBe("held to its gate");
+      expect(learned.content).toBe(`gated: ${PAGE_UNCHECKED}`);
       const standing = await guarded({ conversationId: "c2", permissions: { allows: () => true }, permissionContext: () => site, stepGate, waitForApproval: false }).execute("browser.act", { acts: true });
       expect(standing.content).toBe("ran free");
       const session = await guarded({ conversationId: "c3", autoApproves: () => "site", permissionContext: () => site, stepGate, waitForApproval: false }).execute("browser.act", { acts: true });
       expect(session.content).toBe("ran free");
     });
 
-    it("is held to its gate when the owner said yes to a card that named no checkout, and not when the card did", async () => {
-      steps();
-      const plain = guarded({ conversationId: "c1", beyondAutoNow: async () => undefined, stepGate }).execute("browser.act", { acts: true });
-      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
-      approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
-      expect((await plain).content).toMatch(/held to its gate$/);
-      const paying = guarded({ conversationId: "c2", beyondAutoNow: async () => "acts on a page with a card field", stepGate }).execute("browser.act", { acts: true });
-      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
-      approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
-      expect((await paying).content).toMatch(/ran free$/);
+    it("is held to its gate when the owner said yes to a card that named no checkout: a checkout or an unread page since then holds it", async () => {
+      const asked = (): Promise<{ content: string }> => guarded({ conversationId: "c1", beyondAutoNow: async () => undefined, stepGate }).execute("browser.act", { acts: true });
+      expect(await approve(asked())).toBe("gated: clear");
+      reading = CHECKOUT;
+      expect(await approve(asked())).toBe(`gated: ${CHECKOUT}`);
+      reading = PAGE_UNREAD;
+      expect(await approve(asked())).toBe(`gated: ${PAGE_UNREAD}`);
+    });
+
+    it("runs free when the owner said yes to a card that named the checkout", async () => {
+      reading = CHECKOUT;
+      expect(await approve(guarded({ conversationId: "c1", beyondAutoNow: async () => CHECKOUT, stepGate }).execute("browser.act", { acts: true }))).toBe("ran free");
+    });
+
+    it("is still held when the card's page could not be read: the owner's yes covers a page that still cannot be, never a checkout named since", async () => {
+      for (const unread of [async () => PAGE_UNREAD, async () => Promise.reject(new Error("page gone"))]) {
+        const asked = (): Promise<{ content: string }> => guarded({ conversationId: "c1", beyondAutoNow: unread, stepGate }).execute("browser.act", { acts: true });
+        reading = PAGE_UNREAD;
+        expect(await approve(asked())).toBe("gated: clear");
+        reading = PAGE_UNCHECKED;
+        expect(await approve(asked())).toBe("gated: clear");
+        reading = CHECKOUT;
+        expect(await approve(asked())).toBe(`gated: ${CHECKOUT}`);
+      }
     });
 
     it("is not gated when it only looks, or when its tool has no gate", async () => {
-      steps();
       expect((await guarded({ conversationId: "c1", stepGate }).execute("browser.act", {})).content).toBe("ran free");
       const none = await guarded({ conversationId: "c1", chatMode: () => ({ mode: "auto" }), owner: true, ownWords: true, stepGate: () => undefined }).execute("browser.act", { acts: true });
       expect(none.content).toBe(`${AUTO_PREFIX}\nran free`);

@@ -72,7 +72,7 @@ import { Taint } from "../risk/taint.js";
 import { privateMatcher } from "../risk/exposes.js";
 import { fileTainted, readsPrivate } from "../risk/untrusted.js";
 import { tokensOf } from "../risk/words.js";
-import { addressesIn, CHECKOUT_WORDS, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
+import { addressesIn, CHECKOUT_WORDS, checkoutGate, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
 
 /** What a checkout check reads of a page: the first checkout phrase anywhere in its words, a card field, a payment provider's frame. */
 const CHECKOUT_LOOK = `(() => {
@@ -5222,7 +5222,7 @@ export class Kernel {
       },
       beyondAutoNow: (tool, input) => (opts.conversationId && (tool.startsWith(BROWSER_PREFIX) || mcpBrowserStep(tool)) ? this.checkoutSays(opts.conversationId, input) : Promise.resolve(undefined)),
       // Each later step of a run of browser steps, read as the call was: on the page as it is by then.
-      stepGate: (tool) => (opts.conversationId && tool === `${BROWSER_PREFIX}act` ? (step) => this.checkoutSays(opts.conversationId!, { actions: [step] }) : undefined),
+      stepGate: (tool) => (opts.conversationId && tool === `${BROWSER_PREFIX}act` ? checkoutGate((input) => this.checkoutSays(opts.conversationId!, input)) : undefined),
       halted: () => this.killSwitch.halted,
       autoApproves: (tool, context) => (opts.conversationId !== undefined && actsInYourChrome(tool, context) ? this.sessionAllows(opts.conversationId, context?.browser?.site) : false),
       leavesSite: (tool, input, site) => tool.startsWith(BROWSER_PREFIX) && opensElsewhere(input, site),
