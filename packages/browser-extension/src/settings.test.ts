@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULTS, grantCovers, originOf, readChosen, readSettings, storedOf, withGrant } from "./settings.js";
+import { DEFAULTS, asksAfterStop, grantCovers, originOf, readChosen, readSettings, storedOf, withGrant, withoutGrant } from "./settings.js";
 
 describe("settings defaults and what is stored", () => {
   it("gives an owner who never chose the shared defaults", () => {
@@ -24,37 +24,64 @@ describe("settings defaults and what is stored", () => {
 });
 
 describe("standing grants for sites", () => {
-  const none = { grantedSites: [] as string[], hiddenSites: ["1password.com"] };
+  const none = { grantedSites: {} as Record<string, string[]>, hiddenSites: ["1password.com"] };
+  const A = "dev_a";
+  const B = "dev_b";
 
   it("are one origin each: not a subdomain, another scheme, another port, or a look-alike", () => {
-    const granted = { ...none, grantedSites: withGrant(none, "https://mail.example.com/inbox?x=1#top") };
-    expect(granted.grantedSites).toEqual(["https://mail.example.com"]);
-    expect(grantCovers(granted, "https://mail.example.com/compose")).toBe(true);
+    const granted = { ...none, grantedSites: withGrant(none, A, "https://mail.example.com/inbox?x=1#top") };
+    expect(granted.grantedSites).toEqual({ [A]: ["https://mail.example.com"] });
+    expect(grantCovers(granted, A, "https://mail.example.com/compose")).toBe(true);
     for (const other of ["https://example.com/", "https://evil.mail.example.com/", "http://mail.example.com/", "https://mail.example.com:8443/", "https://mail.example.com.evil.test/", "https://mail-example.com/", "about:blank", "chrome://settings", undefined]) {
-      expect(grantCovers(granted, other), String(other)).toBe(false);
+      expect(grantCovers(granted, A, other), String(other)).toBe(false);
     }
   });
 
+  it("belong to the KOS they were given to, and go with it", () => {
+    const granted = { ...none, grantedSites: withGrant(none, A, "https://mail.example.com/") };
+    // Another KOS paired with this Chrome starts nothing on it.
+    expect(grantCovers(granted, B, "https://mail.example.com/")).toBe(false);
+    expect(grantCovers(granted, "", "https://mail.example.com/")).toBe(false);
+    expect(withGrant(none, "", "https://mail.example.com/")).toBe(none.grantedSites);
+    const both = withGrant(granted, B, "https://shop.example/");
+    // One removed, a KOS unpaired, all removed.
+    expect(withoutGrant(both, A, "https://mail.example.com")).toEqual({ [B]: ["https://shop.example"] });
+    expect(withoutGrant(both, B)).toEqual({ [A]: ["https://mail.example.com"] });
+    expect(withoutGrant(both)).toEqual({});
+    expect(withoutGrant(both, A, "https://other.example")).toEqual(both);
+  });
+
   it("are never made for a hidden site, and one made before a site was hidden is dead while it is", () => {
-    expect(withGrant(none, "https://my.1password.com/vault")).toEqual([]);
-    const granted = { grantedSites: ["https://my.1password.com"], hiddenSites: [] as string[] };
-    expect(grantCovers(granted, "https://my.1password.com/")).toBe(true);
-    expect(grantCovers({ ...granted, hiddenSites: ["1password.com"] }, "https://my.1password.com/")).toBe(false);
+    expect(withGrant(none, A, "https://my.1password.com/vault")).toEqual({});
+    const granted = { grantedSites: { [A]: ["https://my.1password.com"] }, hiddenSites: [] as string[] };
+    expect(grantCovers(granted, A, "https://my.1password.com/")).toBe(true);
+    expect(grantCovers({ ...granted, hiddenSites: ["1password.com"] }, A, "https://my.1password.com/")).toBe(false);
   });
 
   it("are made for web pages only, once each", () => {
-    expect(withGrant(none, "chrome-extension://abc/panel.html")).toEqual([]);
-    expect(withGrant(none, "file:///etc/hosts")).toEqual([]);
-    expect(withGrant(none, "not a url")).toEqual([]);
-    const once = withGrant(none, "https://a.example/");
-    expect(withGrant({ ...none, grantedSites: once }, "https://a.example/other")).toBe(once);
+    expect(withGrant(none, A, "chrome-extension://abc/panel.html")).toEqual({});
+    expect(withGrant(none, A, "file:///etc/hosts")).toEqual({});
+    expect(withGrant(none, A, "not a url")).toEqual({});
+    const once = withGrant(none, A, "https://a.example/");
+    expect(withGrant({ ...none, grantedSites: once }, A, "https://a.example/other")).toBe(once);
     expect(originOf("HTTPS://A.Example/")).toBe("https://a.example");
   });
 
-  it("read from storage as origins and nothing else", () => {
-    const read = readSettings({ grantedSites: ["https://a.example/path", "https://a.example", "javascript:alert(1)", 7, "b.example", null] });
-    expect(read.grantedSites).toEqual(["https://a.example"]);
-    expect(readSettings({ grantedSites: "https://a.example" }).grantedSites).toEqual([]);
-    expect(DEFAULTS.grantedSites).toEqual([]);
+  it("read from storage as origins per KOS and nothing else", () => {
+    const read = readSettings({ grantedSites: { [A]: ["https://a.example/path", "https://a.example", "javascript:alert(1)", 7, "b.example", null], [B]: "https://a.example", c: [] } });
+    expect(read.grantedSites).toEqual({ [A]: ["https://a.example"] });
+    // The list an earlier build of this branch kept for the whole Chrome is no KOS's: read as none.
+    expect(readSettings({ grantedSites: ["https://a.example"] }).grantedSites).toEqual({});
+    expect(DEFAULTS.grantedSites).toEqual({});
+  });
+
+  it("ask again after the owner's Stop, until they type to that KOS here", () => {
+    expect(asksAfterStop(undefined, undefined)).toBe(false);
+    expect(asksAfterStop(undefined, 5)).toBe(false);
+    expect(asksAfterStop(10, undefined)).toBe(true);
+    // Typed before the Stop, or at the same moment, is not saying otherwise.
+    expect(asksAfterStop(10, 9)).toBe(true);
+    expect(asksAfterStop(10, 10)).toBe(true);
+    expect(asksAfterStop(10, 11)).toBe(false);
   });
 });
