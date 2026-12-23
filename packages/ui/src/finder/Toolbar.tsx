@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 
-import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, FolderPlusIcon, GridIcon, IconButton, ListIcon, MoreIcon, PageBar, PanelIcon, SearchField, SearchIcon, UploadIcon, type Crumb, type OverflowItem } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, FolderPlusIcon, GridIcon, IconButton, ListIcon, MoreIcon, PageBar, PanelIcon, SearchField, SearchIcon, UploadIcon, useCrumbsFolded, type Crumb, type OverflowItem } from "@kos/kit";
 
 import type { FinderView, SortKey } from "./model.js";
 
@@ -10,7 +10,8 @@ import type { FinderView, SortKey } from "./model.js";
  * On the Files page it is the page's bar (kit PageBar): the history arrows
  * lead, the path is its crumbs ending in the folder, then the view, the
  * search, New folder, the preview's toggle, a ⋯ for the rest and Upload
- * last. On a phone it is back, the folder's name, the search and the ⋯.
+ * last. Where the kit folds the crumbs away (860 px and under) back, up a
+ * level, takes the arrows' place; on a phone the tools are the ⋯'s too.
  *
  * In a panel beside a chat (`PanelBar`) it is the panel's own row: back and
  * forward, where you are, the search behind a button, and one ⋯.
@@ -53,9 +54,9 @@ function Arrows({ back, forward }: History): ReactElement {
 export interface FilesBarProps extends History {
   title: string;
   crumbs: Crumb[];
-  /** A phone: back goes up a level, and the tools are the ⋯'s. */
+  /** A phone: the tools are the ⋯'s. */
   phone: boolean;
-  /** Up a level, on a phone; absent at the root, where the shell's menu button leads. */
+  /** Up a level, where the bar draws no crumbs (a phone, a narrow window): its back, in the history arrows' place. Absent at the root. */
   up?: { label: string; onBack: () => void } | undefined;
   /** The views offered, and the one shown; absent where there is nothing to view another way (the trash, a file open). */
   view?: { shown: FinderView; onView: (view: FinderView) => void } | undefined;
@@ -71,10 +72,12 @@ export interface FilesBarProps extends History {
 }
 
 export function FilesBar(p: FilesBarProps): ReactElement {
+  // At the width the kit folds the crumbs away there is no other way up by a pointer: back is up a level, the parents a long press on it.
+  const folded = useCrumbsFolded();
   return (
     <PageBar
       className="finder-bar"
-      {...(p.phone ? (p.up ? { back: p.up } : {}) : { lead: <span className="finder-nav"><Arrows back={p.back} forward={p.forward} /></span> })}
+      {...(p.phone || folded ? (p.up ? { back: p.up } : {}) : { lead: <span className="finder-nav"><Arrows back={p.back} forward={p.forward} /></span> })}
       crumbs={p.crumbs}
       title={p.title}
       {...(p.search ? { search: p.search } : {})}
