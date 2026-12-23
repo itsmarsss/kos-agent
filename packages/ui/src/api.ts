@@ -2582,8 +2582,7 @@ export const api = {
   undoSheet: (turn: string) => post<UndoSheet>("/api/undo/sheet", { turn }),
   /** Put back what the owner chose on the sheet. */
   undoTurn: (choice: UndoChoice) => post<UndoOutcome>("/api/undo/apply", choice),
-  /** Set a chat's mode: Ask, or Auto with its bounds. */
-  /** A chat's mode set from its chip; refused (Auto while KOS is halted), a `ChatSettingsError` saying why. */
+  /** Set a chat's mode, from its chip: Ask, or Auto with its bounds. Refused (Auto while KOS is halted), a `ChatSettingsError` says why. */
   setChatMode: async (id: string, mode: ChatMode): Promise<{ id: string; mode: ChatMode }> => {
     const res = await kosFetch("/api/conversations/mode", { method: "POST", headers: changeHeaders(), body: JSON.stringify({ id, mode }) });
     const body = (await res.json().catch(() => ({}))) as SettingsAnswer & { id?: string; mode?: ChatMode };
