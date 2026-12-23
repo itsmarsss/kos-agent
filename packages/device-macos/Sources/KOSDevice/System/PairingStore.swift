@@ -82,7 +82,7 @@ enum PairingStore {
     let status = SecItemCopyMatching(lookup as CFDictionary, &found)
     if status == errSecItemNotFound { return nil }
     guard status == errSecSuccess, let data = found as? Data else {
-      Log.pairing.error("the Keychain refused \(account, privacy: .public): \(status, privacy: .public) \(describe(status), privacy: .public)")
+      Log.pairing.error("the Keychain refused \(account.rawValue, privacy: .public): \(status, privacy: .public) \(describe(status), privacy: .public)")
       throw DeviceError(.internal, "The Keychain would not give KOS for Mac its pairings (\(describe(status))).")
     }
     return data
