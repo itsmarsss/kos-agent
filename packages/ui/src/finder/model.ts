@@ -4,8 +4,8 @@ import type { DirEntry } from "../api.js";
 
 /**
  * The file manager's rules, apart from drawing them: how a folder sorts,
- * what a kind is called, how dates are said, and how selection
- * moves under the pointer and the keys, the way Finder does it.
+ * what a kind is called, how dates are said, where a folder is in words,
+ * and how the selection moves under the pointer and the keys.
  */
 
 export type FinderView = "list" | "columns" | "gallery";
@@ -107,48 +107,52 @@ export function freeName(taken: Iterable<string>, base: string): string {
   for (let n = 2; ; n++) if (!names.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
 }
 
-/* Selection: a set of paths, the anchor a Shift range runs from, and the lead the keys move. */
+/* Selection: a set of paths, the anchor a Shift range runs from, the lead the keys move, and whether it was picked for a verb. */
 
 export interface Selection {
   paths: string[];
   anchor: string | null;
   lead: string | null;
+  /**
+   * Picked on purpose for a verb on several (a press on a row's lead, Cmd or
+   * Shift with a press or a move, x, a long press): the rows show their
+   * boxes and the bulk bar its verbs. A plain press or move only points at
+   * one, which the preview pane follows.
+   */
+  picked: boolean;
 }
 
-export const EMPTY_SELECTION: Selection = { paths: [], anchor: null, lead: null };
+export const EMPTY_SELECTION: Selection = { paths: [], anchor: null, lead: null, picked: false };
 
 export function only(path: string): Selection {
-  return { paths: [path], anchor: path, lead: path };
+  return { paths: [path], anchor: path, lead: path, picked: false };
 }
 
-/** A click: alone it selects one; Cmd adds or removes one; Shift selects the run from the anchor. */
+/** Every path given, picked: Cmd+A, or copies just made. */
+export function pickAll(paths: string[]): Selection {
+  return { paths, anchor: paths[0] ?? null, lead: paths[paths.length - 1] ?? null, picked: paths.length > 0 };
+}
+
+/** A press: alone it points at one; Cmd adds or removes one; Shift picks the run from the anchor. */
 export function clickSelect(sel: Selection, path: string, order: string[], mods: { shift?: boolean; meta?: boolean }): Selection {
   if (mods.shift && sel.anchor && order.includes(sel.anchor)) {
     const a = order.indexOf(sel.anchor);
     const b = order.indexOf(path);
     const run = order.slice(Math.min(a, b), Math.max(a, b) + 1);
     const kept = mods.meta ? sel.paths.filter((p) => !run.includes(p)) : [];
-    return { paths: [...kept, ...run], anchor: sel.anchor, lead: path };
+    return { paths: [...kept, ...run], anchor: sel.anchor, lead: path, picked: true };
   }
-  if (mods.meta) {
-    const has = sel.paths.includes(path);
-    const paths = has ? sel.paths.filter((p) => p !== path) : [...sel.paths, path];
-    return { paths, anchor: path, lead: has ? (paths[paths.length - 1] ?? null) : path };
+  if (mods.meta || mods.shift) {
+    // What was only pointed at is not part of a choice begun now, as on every list page: the first one picked is the one pressed.
+    const held = sel.picked ? sel.paths : [];
+    const has = held.includes(path);
+    const paths = has ? held.filter((p) => p !== path) : [...held, path];
+    return { paths, anchor: path, lead: has ? (paths[paths.length - 1] ?? null) : path, picked: paths.length > 0 };
   }
   return only(path);
 }
 
-/**
- * A plain press let go on a row, with no drag between: a press on one of
- * several chosen kept them all so they could be dragged as one, and letting
- * go narrows the choice to that one, as Finder does.
- */
-export function releaseSelect(sel: Selection, path: string, mods: { shift?: boolean; meta?: boolean }): Selection {
-  if (mods.shift || mods.meta || sel.paths.length < 2 || !sel.paths.includes(path)) return sel;
-  return only(path);
-}
-
-/** The arrow keys: the lead moves by `delta` (a row, or a row of tiles); with Shift the selection grows from the anchor. */
+/** The arrow keys: the lead moves by `delta` (a row, or a row of cards); with Shift the selection grows from the anchor. */
 export function moveLead(sel: Selection, order: string[], delta: number, extend: boolean): Selection {
   if (!order.length) return sel;
   const at = sel.lead ? order.indexOf(sel.lead) : -1;
@@ -157,10 +161,15 @@ export function moveLead(sel: Selection, order: string[], delta: number, extend:
   return clickSelect(sel, next, order, { shift: true });
 }
 
-/** Typing a name's first letters picks the first entry, in order, whose name starts so; nothing when none does. */
-export function typeSelect(entries: Pick<DirEntry, "name" | "path">[], typed: string): string | undefined {
-  const q = typed.toLowerCase();
-  return entries.find((e) => e.name.toLowerCase().startsWith(q))?.path;
+/* Where a folder is, in words: projects by their names, never the `projects` folder or a slug. */
+
+/** The folders from `root` down to `path`, as the page's bar names them: a project by its name in the `projects` folder's place. */
+export function namedTrail(path: string, root: string, rootName: string, projects: readonly { slug: string; name: string }[]): { path: string; name: string }[] {
+  const steps = trail(path, root, rootName);
+  if (root !== ".") return steps;
+  const project = steps[2] && steps[1]?.path === "projects" ? projects.find((p) => `projects/${p.slug}` === steps[2]!.path) : undefined;
+  if (!project) return steps;
+  return [steps[0]!, { path: steps[2]!.path, name: project.name }, ...steps.slice(3)];
 }
 
 /* Remembered per folder: how it is looked at. */

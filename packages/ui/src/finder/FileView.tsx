@@ -22,6 +22,8 @@ export interface FileViewProps {
   path: string;
   /** What Back says it goes back to: the folder's name. */
   backTo: string;
+  /** Off where the bar over it says the name and has the way back (the Files page): the head keeps the file's facts and verbs alone. */
+  named?: boolean;
   onBack: () => void;
   /** The buttons at the right of its head: Quick Look, Download, Show in Finder, Ask KOS. */
   actions?: ReactNode;
@@ -36,7 +38,7 @@ export interface FileViewProps {
   backCloses?: boolean;
 }
 
-export function FileView({ path, backTo, onBack, actions, line, paused = false, backCloses = false }: FileViewProps): ReactElement {
+export function FileView({ path, backTo, onBack, actions, line, paused = false, backCloses = false, named = true }: FileViewProps): ReactElement {
   useBackCloses(backCloses, onBack);
   const { file, error } = useFileContent(path, paused);
   const [raw, setRaw] = useState(false);
@@ -59,25 +61,31 @@ export function FileView({ path, backTo, onBack, actions, line, paused = false, 
         onBack();
       }}
     >
-      <header className="preview-head finder-fileview-head">
-        <IconButton label={`Back to ${backTo}`} onClick={onBack}>
-          <ChevronLeft size={14} title="" />
-        </IconButton>
-        <FileIcon name={name} kind="file" />
-        <span className="preview-name" title={path}>
-          {name}
-        </span>
-        {file && (
-          <span className="preview-meta">
-            {bytesWords(file.size)}
-            {file.modifiedAt ? ` · ${timeWords(file.modifiedAt)}` : ""}
+      {(named || actions || (file && rawable(file))) && (
+        <header className="preview-head finder-fileview-head">
+          {named && (
+            <>
+              <IconButton label={`Back to ${backTo}`} onClick={onBack}>
+                <ChevronLeft size={14} title="" />
+              </IconButton>
+              <FileIcon name={name} kind="file" />
+              <span className="preview-name" title={path}>
+                {name}
+              </span>
+            </>
+          )}
+          {file && (
+            <span className="preview-meta">
+              {bytesWords(file.size)}
+              {file.modifiedAt ? ` · ${timeWords(file.modifiedAt)}` : ""}
+            </span>
+          )}
+          <span className="preview-acts">
+            {file && rawable(file) && <RawToggle raw={raw} onChange={setRaw} />}
+            {actions}
           </span>
-        )}
-        <span className="preview-acts">
-          {file && rawable(file) && <RawToggle raw={raw} onChange={setRaw} />}
-          {actions}
-        </span>
-      </header>
+        </header>
+      )}
       <div className={`preview-body finder-fileview-body${previewable(path) ? " preview-body--image" : ""}${office && !raw ? " preview-body--office" : ""}`}>
         <FileShown path={path} file={file} error={error} raw={raw} {...(line !== undefined ? { line } : {})} />
       </div>

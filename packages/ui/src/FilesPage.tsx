@@ -16,14 +16,17 @@ import { hrefFor, parseRoute } from "./routes.js";
  *
  * KOS's whole premise is that everything is one folder you own, so being
  * able to see that folder is not a convenience. This is the file manager
- * over the whole workspace: its sidebar, views, Quick Look and trash. The
- * address names a folder, or a file, which opens its folder with the file
- * chosen and looked at; with `?open=1` the file is opened, in the file view.
+ * over the whole workspace: its places, views, preview pane, Quick Look and
+ * trash. The address names a folder, or a file, which opens its folder with
+ * the file chosen and looked at; with `?open=1` the file is opened, in the
+ * file view. With no folder named it is the workspace, or on a phone the
+ * list of places a folder is pushed from.
  */
 
 export interface FilesPageProps {
+  /** The folder or file the address names; none is the root: the workspace, or on a phone the places. */
   path?: string;
-  onOpen: (path: string) => void;
+  onOpen: (path?: string) => void;
   /** Ask KOS about these, in a chat that references them. */
   onAsk?: (paths: string[]) => void;
 }
@@ -42,6 +45,17 @@ function shutFile(folder: string): void {
 }
 
 /**
+ * A phone's back, up a level (null: to the places): the entry before, when
+ * it is that very address, so the way down is not walked twice by Back;
+ * else this entry becomes it.
+ */
+function upTo(folder: string | null): void {
+  const href = hrefFor({ name: "files", ...(folder === null ? {} : { path: folder }) });
+  if (previousHash() === href) history.back();
+  else replaceHash(href);
+}
+
+/**
  * The file the file view is open on, or null, by the address: the path,
  * while the address that names it opens it (`?open=1`). The page's path
  * follows the address a render apart from its query, either way round, so
@@ -57,7 +71,8 @@ export function stillOpened(was: string | null, path: string, hash: string): str
   return hashParam(hash, "open") === "1" ? path : null;
 }
 
-export function FilesPage({ path = ".", onOpen, onAsk }: FilesPageProps): ReactElement {
+export function FilesPage({ path: named, onOpen, onAsk }: FilesPageProps): ReactElement {
+  const path = named ?? ".";
   /** The address as a folder, and the file in it it names, once known. */
   const [at, setAt] = useState<{ folder: string; focus?: string } | { gone: string } | null>(null);
   /** The line a search found in the file (`?line=` on the address). */
@@ -102,15 +117,17 @@ export function FilesPage({ path = ".", onOpen, onAsk }: FilesPageProps): ReactE
       {/* The file only while the address still names it: read for an address since left (the file view shut to its folder), it would open Quick Look on the way out. Opened, it is the address's at once, not once the file is read: a Back before then left the file view up over its folder. */}
       <Finder
         page
-        path={at.folder}
+        {...(named === undefined ? {} : { path: at.folder })}
         {...(opened ? { opened: path } : at.focus && at.focus === path ? { focus: at.focus } : {})}
         {...(at.focus && Number.isInteger(shown) && shown > 0 ? { focusLine: shown } : {})}
         onNavigate={(to, opening) => {
-          if (opening) window.location.hash = openedFileHref(to);
+          if (to === null) onOpen();
+          else if (opening) window.location.hash = openedFileHref(to);
           // The file view put away: back to the folder it was opened over, never a new entry that Back would open it again from.
           else if (opened) shutFile(to);
           else onOpen(to);
         }}
+        onUp={upTo}
         {...(onAsk ? { onAsk } : {})}
       />
     </>

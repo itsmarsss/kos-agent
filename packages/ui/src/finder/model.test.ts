@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DirEntry } from "../api.js";
-import { EMPTY_SELECTION, clickSelect, dateWords, freeName, kindOf, moveLead, only, releaseSelect, sortEntries, trail, typeSelect } from "./model.js";
+import { EMPTY_SELECTION, clickSelect, dateWords, freeName, kindOf, moveLead, namedTrail, only, pickAll, sortEntries, trail } from "./model.js";
 
 const e = (name: string, kind: "dir" | "file" = "file", size = 0, modifiedAt = 0): DirEntry => ({ name, path: `p/${name}`, kind, size, modifiedAt });
 
@@ -25,38 +25,54 @@ describe("the finder's rules", () => {
     expect(dateWords(0, now)).toBe("");
   });
 
-  it("selects by click, Cmd and Shift, and moves the lead with the keys", () => {
+  it("points at one by a press, picks by Cmd and Shift, and moves the lead with the keys", () => {
     const order = ["a", "b", "c", "d"];
     let sel = clickSelect(EMPTY_SELECTION, "b", order, {});
     expect(sel).toEqual(only("b"));
+    expect(sel.picked).toBe(false);
     sel = clickSelect(sel, "d", order, { shift: true });
     expect(sel.paths).toEqual(["b", "c", "d"]);
+    expect(sel.picked).toBe(true);
     sel = clickSelect(sel, "c", order, { meta: true });
     expect(sel.paths).toEqual(["b", "d"]);
     sel = clickSelect(sel, "a", order, { meta: true });
     expect(sel.paths).toEqual(["b", "d", "a"]);
+    // A plain press on one of several picked points at it alone.
+    expect(clickSelect(sel, "d", order, {})).toEqual(only("d"));
     expect(moveLead(only("b"), order, 1, false)).toEqual(only("c"));
     expect(moveLead(only("d"), order, 1, false)).toEqual(only("d"));
     expect(moveLead(only("b"), order, 2, true).paths).toEqual(["b", "c", "d"]);
+    expect(moveLead(only("b"), order, 2, true).picked).toBe(true);
     expect(moveLead(EMPTY_SELECTION, order, -1, false)).toEqual(only("d"));
   });
 
-  it("narrows several chosen to the one a plain press lets go on, and keeps them for a modified one", () => {
-    const sel = { paths: ["a", "b", "c"], anchor: "a", lead: "c" };
-    expect(releaseSelect(sel, "b", {})).toEqual(only("b"));
-    expect(releaseSelect(sel, "b", { shift: true })).toBe(sel);
-    expect(releaseSelect(sel, "b", { meta: true })).toBe(sel);
-    expect(releaseSelect(sel, "d", {})).toBe(sel);
-    expect(releaseSelect(only("a"), "a", {})).toEqual(only("a"));
+  it("begins a choice with the row pressed, whatever was pointed at", () => {
+    const order = ["a", "b", "c"];
+    // x, or a press on the lead, of the row pointed at: picked, not let go.
+    expect(clickSelect(only("a"), "a", order, { meta: true })).toEqual({ paths: ["a"], anchor: "a", lead: "a", picked: true });
+    // Cmd on another row: that row alone, as on every list page; the pane's row is not chosen by being shown.
+    expect(clickSelect(only("a"), "b", order, { meta: true }).paths).toEqual(["b"]);
+    // Pressed again, a picked one is let go; the last one gone, nothing is picked.
+    const none = clickSelect(clickSelect(only("a"), "a", order, { meta: true }), "a", order, { meta: true });
+    expect(none.paths).toEqual([]);
+    expect(none.picked).toBe(false);
+    expect(pickAll(order)).toEqual({ paths: order, anchor: "a", lead: "c", picked: true });
+    expect(pickAll([]).picked).toBe(false);
   });
 
-  it("types to select, names new folders, and writes references", () => {
-    const list = [e("apple"), e("banana"), e("Bandit")];
-    expect(typeSelect(list, "ban")).toBe("p/banana");
-    expect(typeSelect(list, "BAND")).toBe("p/Bandit");
-    expect(typeSelect(list, "x")).toBeUndefined();
+  it("names new folders, and the way to a folder: a project by its name, never the projects folder", () => {
     expect(freeName(["untitled folder", "Untitled Folder 2"], "untitled folder")).toBe("untitled folder 3");
     expect(trail("projects/garden/plans", "projects/garden", "Garden").map((s) => s.name)).toEqual(["Garden", "plans"]);
     expect(trail("a/b", ".", "Workspace").map((s) => s.path)).toEqual([".", "a", "a/b"]);
+    const projects = [{ slug: "garden", name: "Garden plans" }];
+    expect(namedTrail("projects/garden/beds", ".", "Files", projects)).toEqual([
+      { path: ".", name: "Files" },
+      { path: "projects/garden", name: "Garden plans" },
+      { path: "projects/garden/beds", name: "beds" },
+    ]);
+    // The folder itself, a folder that is no project's, and a panel inside a project's folder keep their names.
+    expect(namedTrail("projects", ".", "Files", projects).map((s) => s.name)).toEqual(["Files", "projects"]);
+    expect(namedTrail("projects/other/x", ".", "Files", projects).map((s) => s.name)).toEqual(["Files", "projects", "other", "x"]);
+    expect(namedTrail("projects/garden/beds", "projects/garden", "Garden", projects).map((s) => s.name)).toEqual(["Garden", "beds"]);
   });
 });

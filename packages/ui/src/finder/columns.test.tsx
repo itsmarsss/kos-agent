@@ -6,11 +6,12 @@ import { api, type DirEntry } from "../api.js";
 import { columnsTemplate, FILES_NAME_MIN, fitColumns, LIST_COLUMNS, LIST_WIDTHS_KEY, NAME_MIN, PANEL_COLUMNS, PANEL_LAYOUT, PANEL_WIDTHS_KEY, readStripWidths, readWidths, saveWidths, STRIP_DEPTHS, STRIP_MAX, STRIP_MIN, STRIP_WIDTH, STRIP_WIDTHS_KEY, TRASH_COLUMNS, TRASH_WIDTHS_KEY, widestOf, withStripWidth } from "./columns.js";
 import { ColumnsView } from "./ColumnsView.js";
 import { ListView } from "./ListView.js";
+import { EMPTY_SELECTION } from "./model.js";
 import type { RowHandlers } from "./rows.js";
 import { TrashView } from "./TrashView.js";
 
 /**
- * The list's columns, resized as Finder's are: a divider at each column's
+ * The list's columns, resized by hand: a divider at each column's
  * left edge, dragged or moved by the keys, the widths kept per browser,
  * the same in the trash. Fitting and narrow Finders need layout: they are
  * in columns.chrome.test.ts.
@@ -18,22 +19,23 @@ import { TrashView } from "./TrashView.js";
 
 const entry = (name: string): DirEntry => ({ name, path: name, kind: "file", size: 10, modifiedAt: 1 });
 const h: RowHandlers = {
-  selected: new Set(),
-  lead: null,
+  sel: EMPTY_SELECTION,
+  choosing: false,
+  current: null,
   editing: null,
   over: null,
+  dragged: new Set(),
+  focus: () => undefined,
   press: () => undefined,
-  release: () => undefined,
-  open: () => undefined,
-  menu: () => undefined,
+  choose: () => undefined,
   renamed: () => undefined,
-  drag: () => ({ draggable: true, onDragStart: () => undefined, onDragEnd: () => undefined }),
-  drop: () => ({ onDragOver: () => undefined, onDragLeave: () => undefined, onDrop: () => undefined }),
 };
 const list = (): void => {
-  render(<ListView rows={[{ entry: entry("a.md"), depth: 0 }, { entry: entry("b.md"), depth: 0 }]} sort={{ key: "name", desc: false }} onSort={() => undefined} h={h} empty="Empty" />);
+  render(<ListView rows={[{ entry: entry("a.md") }, { entry: entry("b.md") }]} sort={{ key: "name", desc: false }} onSort={() => undefined} h={h} empty="Empty" />);
 };
 const cols = (): string => (document.querySelector<HTMLElement>(".finder-list")!.style.getPropertyValue("--finder-cols"));
+/** A row's cells: the same widths, less Name. */
+const cells = (): string => (document.querySelector<HTMLElement>(".finder-list")!.style.getPropertyValue("--finder-tail"));
 const kept = (key: string): unknown => JSON.parse(localStorage.getItem(key) ?? "null");
 
 beforeEach(() => localStorage.clear());
@@ -44,17 +46,17 @@ afterEach(() => {
 
 describe("the widths a browser keeps", () => {
   it("starts from the defaults, holds kept widths to their bounds and ignores what it cannot read", () => {
-    expect(readWidths(LIST_WIDTHS_KEY, LIST_COLUMNS)).toEqual({ modified: 184, size: 88, kind: 152 });
+    expect(readWidths(LIST_WIDTHS_KEY, LIST_COLUMNS)).toEqual({ modified: 132, size: 88, kind: 96 });
     localStorage.setItem(LIST_WIDTHS_KEY, JSON.stringify({ modified: 10, size: 9000, kind: "wide", other: 3 }));
-    expect(readWidths(LIST_WIDTHS_KEY, LIST_COLUMNS)).toEqual({ modified: 96, size: 480, kind: 152 });
+    expect(readWidths(LIST_WIDTHS_KEY, LIST_COLUMNS)).toEqual({ modified: 96, size: 480, kind: 96 });
     localStorage.setItem(LIST_WIDTHS_KEY, "{not json");
-    expect(readWidths(LIST_WIDTHS_KEY, LIST_COLUMNS)).toEqual({ modified: 184, size: 88, kind: 152 });
+    expect(readWidths(LIST_WIDTHS_KEY, LIST_COLUMNS)).toEqual({ modified: 132, size: 88, kind: 96 });
   });
 
   it("keeps what it saves, one surface apart from another", () => {
     saveWidths(PANEL_WIDTHS_KEY, { modified: 120, size: 64, kind: 90 });
     expect(readWidths(PANEL_WIDTHS_KEY, PANEL_COLUMNS)).toEqual({ modified: 120, size: 64, kind: 90 });
-    expect(readWidths(LIST_WIDTHS_KEY, LIST_COLUMNS)).toEqual({ modified: 184, size: 88, kind: 152 });
+    expect(readWidths(LIST_WIDTHS_KEY, LIST_COLUMNS)).toEqual({ modified: 132, size: 88, kind: 96 });
   });
 
   it("falls back to the defaults where the browser keeps nothing at all", () => {
@@ -66,7 +68,7 @@ describe("the widths a browser keeps", () => {
     });
     list();
     fireEvent.keyDown(screen.getByRole("separator", { name: "Resize Kind" }), { key: "ArrowLeft" });
-    expect(cols()).toBe("minmax(0, 1fr) 184px 88px 160px");
+    expect(cols()).toBe("minmax(0, 1fr) 132px 88px 104px");
   });
 
   it("lays Name out flexible and the rest at their widths", () => {
@@ -128,30 +130,31 @@ describe("the columns that fit", () => {
 describe("a divider in the list's head", () => {
   it("is one per column after Name, in that column's head, a focusable separator that says the width", () => {
     list();
-    expect(screen.getAllByRole("columnheader").map((c) => [c.textContent, c.querySelector('[role="separator"]')?.getAttribute("aria-label") ?? null])).toEqual([
+    expect([...document.querySelectorAll(".finder-list-head [data-head]")].map((c) => [c.textContent, c.querySelector('[role="separator"]')?.getAttribute("aria-label") ?? null])).toEqual([
       ["Name", null],
-      ["Date modified", "Resize Date modified"],
+      ["Modified", "Resize Modified"],
       ["Size", "Resize Size"],
       ["Kind", "Resize Kind"],
     ]);
     const dividers = screen.getAllByRole("separator");
-    expect(dividers.map((d) => d.getAttribute("aria-label"))).toEqual(["Resize Date modified", "Resize Size", "Resize Kind"]);
-    expect(dividers.map((d) => d.getAttribute("aria-valuenow"))).toEqual(["184", "88", "152"]);
+    expect(dividers.map((d) => d.getAttribute("aria-label"))).toEqual(["Resize Modified", "Resize Size", "Resize Kind"]);
+    expect(dividers.map((d) => d.getAttribute("aria-valuenow"))).toEqual(["132", "88", "96"]);
     expect(dividers.every((d) => d.tabIndex === 0 && d.getAttribute("aria-orientation") === "vertical")).toBe(true);
-    expect(cols()).toBe("minmax(0, 1fr) 184px 88px 152px");
+    expect(cols()).toBe("minmax(0, 1fr) 132px 88px 96px");
+    expect(cells()).toBe("132px 88px 96px");
   });
 
   it("moves with the arrows, further with Shift, never under the column's least, and keeps the width", () => {
     list();
-    const modified = screen.getByRole("separator", { name: "Resize Date modified" });
+    const modified = screen.getByRole("separator", { name: "Resize Modified" });
     fireEvent.keyDown(modified, { key: "ArrowLeft" });
-    expect(modified.getAttribute("aria-valuenow")).toBe("192");
+    expect(modified.getAttribute("aria-valuenow")).toBe("140");
     fireEvent.keyDown(modified, { key: "ArrowRight", shiftKey: true });
-    expect(modified.getAttribute("aria-valuenow")).toBe("160");
+    expect(modified.getAttribute("aria-valuenow")).toBe("108");
     for (let i = 0; i < 5; i++) fireEvent.keyDown(modified, { key: "ArrowRight", shiftKey: true });
     expect(modified.getAttribute("aria-valuenow")).toBe("96");
-    expect(cols()).toBe("minmax(0, 1fr) 96px 88px 152px");
-    expect(kept(LIST_WIDTHS_KEY)).toEqual({ modified: 96, size: 88, kind: 152 });
+    expect(cols()).toBe("minmax(0, 1fr) 96px 88px 96px");
+    expect(kept(LIST_WIDTHS_KEY)).toEqual({ modified: 96, size: 88, kind: 96 });
   });
 
   it("follows a drag, its column growing as the divider goes left, and keeps the width when let go", () => {
@@ -159,15 +162,16 @@ describe("a divider in the list's head", () => {
     const size = screen.getByRole("separator", { name: "Resize Size" });
     fireEvent.pointerDown(size, { button: 0, clientX: 600, pointerId: 1 });
     fireEvent.pointerMove(size, { clientX: 560, pointerId: 1 });
-    expect(cols()).toBe("minmax(0, 1fr) 184px 128px 152px");
+    expect(cols()).toBe("minmax(0, 1fr) 132px 128px 96px");
+    expect(cells()).toBe("132px 128px 96px");
     expect(size.classList.contains("is-dragging")).toBe(true);
     expect(kept(LIST_WIDTHS_KEY)).toBeNull();
     fireEvent.pointerUp(size, { clientX: 550, pointerId: 1 });
-    expect(kept(LIST_WIDTHS_KEY)).toEqual({ modified: 184, size: 138, kind: 152 });
+    expect(kept(LIST_WIDTHS_KEY)).toEqual({ modified: 132, size: 138, kind: 96 });
     expect(size.classList.contains("is-dragging")).toBe(false);
     // A move after letting go changes nothing.
     fireEvent.pointerMove(size, { clientX: 300, pointerId: 1 });
-    expect(cols()).toBe("minmax(0, 1fr) 184px 138px 152px");
+    expect(cols()).toBe("minmax(0, 1fr) 132px 138px 96px");
   });
 
   it("does not let a sort happen under it: the head's own button keeps its press", () => {
@@ -175,7 +179,7 @@ describe("a divider in the list's head", () => {
     render(<ListView rows={[]} sort={{ key: "name", desc: false }} onSort={onSort} h={h} empty="Empty" />);
     fireEvent.click(screen.getByRole("separator", { name: "Resize Kind" }));
     expect(onSort).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Kind" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Kind" }));
     expect(onSort).toHaveBeenCalledWith({ key: "kind", desc: false });
   });
 
@@ -216,7 +220,6 @@ describe("the columns view's panes", () => {
           { path: ".", entries: [dir("school")], chosen: "school" },
           { path: "school", entries: [entry("2026 Fall Budget Plan Updated.pdf")], chosen: null },
         ]}
-        preview={null}
         rootName="Workspace"
         h={h}
       />,

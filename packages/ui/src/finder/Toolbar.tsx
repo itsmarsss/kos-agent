@@ -1,125 +1,162 @@
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 
-import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, FolderPlusIcon, GridIcon, IconButton, InfoIcon, ListIcon, MoreIcon, PageBar, SearchField, SearchIcon, UploadIcon, type Crumb } from "@kos/kit";
+import { ChevronLeft, ChevronRight, Chips, ColumnsIcon, FolderPlusIcon, GridIcon, IconButton, ListIcon, MoreIcon, PageBar, PanelIcon, SearchField, SearchIcon, UploadIcon, type Crumb, type OverflowItem } from "@kos/kit";
 
-import { Select } from "../Select.js";
-import type { FinderView, Sort, SortKey } from "./model.js";
+import type { FinderView, SortKey } from "./model.js";
 
 /**
- * The bar over the files: back and forward, where you are, how it is shown
- * and sorted, what can be done here, and the search. It is one row at any
- * width: in a narrow Finder (a container query on the Finder, not the
- * window) the tools fold into one ⋯ menu and the search into a button that
- * opens the field in the title's place.
+ * The bar over the files.
  *
  * On the Files page it is the page's bar (kit PageBar): the history arrows
- * lead, the path is its crumbs ending in the folder, and the tools are its
- * actions. In a panel beside a chat it is the panel's own row.
+ * lead, the path is its crumbs ending in the folder, then the view, the
+ * search, New folder, the preview's toggle, a ⋯ for the rest and Upload
+ * last. On a phone it is back, the folder's name, the search and the ⋯.
+ *
+ * In a panel beside a chat (`PanelBar`) it is the panel's own row: back and
+ * forward, where you are, the search behind a button, and one ⋯.
  */
-
-export interface ToolbarProps {
-  title: ReactNode;
-  back?: () => void;
-  forward?: () => void;
-  view?: FinderView;
-  views: FinderView[];
-  onView: (view: FinderView) => void;
-  sort: Sort;
-  onSort: (sort: Sort) => void;
-  /** The sort as a menu: only where nothing else sorts (icons, columns); the list's headers sort it. */
-  sortMenu: boolean;
-  /** Off where there is nothing to search: the trash. */
-  searchable: boolean;
-  query: string;
-  onQuery: (q: string) => void;
-  contents: boolean;
-  onContents: (contents: boolean) => void;
-  /** Absent where nothing can be made: the trash, Recents. */
-  onNewFolder?: () => void;
-  onUpload?: () => void;
-  uploading: { done: number; total: number } | null;
-  onInfo?: () => void;
-  onActions?: (button: HTMLElement) => void;
-  /** The narrow bar's one menu: the view, the sort, and what the wide bar's buttons do. */
-  onMore?: (button: HTMLElement) => void;
-  /** The page's own bar, on the Files page: the path's parents as crumbs, the place's name, and what leads (a phone's places). */
-  page?: { crumbs: Crumb[]; title: string; lead?: ReactNode };
-}
 
 const VIEW_CHOICES: Record<FinderView, [FinderView, ReactNode, string]> = {
   // Named in words a screen reader says, beside the mark: an icon alone left the button nameless.
   list: ["list", <><ListIcon title="" /><span className="sr-only">View as a list</span></>, "View as a list (Cmd+1)"],
   columns: ["columns", <><ColumnsIcon title="" /><span className="sr-only">View as columns</span></>, "View as columns (Cmd+2)"],
-  gallery: ["gallery", <><GridIcon title="" /><span className="sr-only">View as icons</span></>, "View as icons (Cmd+3)"],
+  gallery: ["gallery", <><GridIcon title="" /><span className="sr-only">View as a gallery</span></>, "View as a gallery (Cmd+3)"],
 };
+
+export const VIEW_WORDS: Record<FinderView, string> = { list: "List", columns: "Columns", gallery: "Gallery" };
 
 export const SORT_CHOICES: { value: SortKey; label: string }[] = [
   { value: "name", label: "Name" },
-  { value: "kind", label: "Kind" },
-  { value: "modified", label: "Date modified" },
+  { value: "modified", label: "Modified" },
   { value: "size", label: "Size" },
+  { value: "kind", label: "Kind" },
 ];
 
-export function Toolbar(p: ToolbarProps): ReactElement {
-  const [searchOpen, setSearchOpen] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  const searching = searchOpen || p.query !== "";
-  const nav = (
+interface History {
+  back?: (() => void) | undefined;
+  forward?: (() => void) | undefined;
+}
+
+function Arrows({ back, forward }: History): ReactElement {
+  return (
     <>
-      <IconButton label="Back" disabled={!p.back} onClick={p.back}>
+      <IconButton label="Back" disabled={!back} onClick={back}>
         <ChevronLeft size={15} title="" />
       </IconButton>
-      <IconButton label="Forward" disabled={!p.forward} onClick={p.forward}>
+      <IconButton label="Forward" disabled={!forward} onClick={forward}>
         <ChevronRight size={15} title="" />
       </IconButton>
     </>
   );
-  const tools = (
-    <div className="finder-tools">
-      <div className="finder-tools-wide">
-        {p.view && <Chips small label="View" options={p.views.map((v) => VIEW_CHOICES[v])} selected={p.view} onChoose={p.onView} />}
-        {p.sortMenu && <Select className="finder-sortby" label="Sort by" value={p.sort.key} options={SORT_CHOICES} onChange={(key) => p.onSort({ key: key as SortKey, desc: key === "modified" || key === "size" })} />}
-        {p.onActions && (
-          <IconButton label="Actions" onClick={(e) => p.onActions?.(e.currentTarget)}>
-            <MoreIcon />
-          </IconButton>
-        )}
-        {p.onNewFolder && (
-          <IconButton label="New folder" onClick={p.onNewFolder}>
-            <FolderPlusIcon />
-          </IconButton>
-        )}
-        {p.onUpload && (
-          <IconButton label={p.uploading ? `Uploading ${p.uploading.done} of ${p.uploading.total}` : "Upload"} disabled={p.uploading !== null} onClick={p.onUpload}>
-            <UploadIcon size={15} />
-          </IconButton>
-        )}
-        {p.onInfo && (
-          <IconButton label="Get Info" onClick={p.onInfo}>
-            <InfoIcon />
-          </IconButton>
+}
+
+export interface FilesBarProps extends History {
+  title: string;
+  crumbs: Crumb[];
+  /** A phone: back goes up a level, and the tools are the ⋯'s. */
+  phone: boolean;
+  /** Up a level, on a phone; absent at the root, where the shell's menu button leads. */
+  up?: { label: string; onBack: () => void } | undefined;
+  /** The views offered, and the one shown; absent where there is nothing to view another way (the trash, a file open). */
+  view?: { shown: FinderView; onView: (view: FinderView) => void } | undefined;
+  /** Absent where there is nothing to search: the trash, a file open, the places. */
+  search?: { value: string; onChange: (q: string) => void; noun: string; onEscape: () => void } | undefined;
+  /** Absent where nothing can be made: the trash, Recents. */
+  onNewFolder?: (() => void) | undefined;
+  onUpload?: (() => void) | undefined;
+  uploading: { done: number; total: number } | null;
+  /** The preview pane beside the list, shown or not; absent where there is no room for one. */
+  preview?: { on: boolean; onToggle: () => void } | undefined;
+  menu: OverflowItem[];
+}
+
+export function FilesBar(p: FilesBarProps): ReactElement {
+  return (
+    <PageBar
+      className="finder-bar"
+      {...(p.phone ? (p.up ? { back: p.up } : {}) : { lead: <span className="finder-nav"><Arrows back={p.back} forward={p.forward} /></span> })}
+      crumbs={p.crumbs}
+      title={p.title}
+      {...(p.search ? { search: p.search } : {})}
+      actions={
+        // A phone's bar keeps the search and the ⋯, where these are rows.
+        !p.phone && (
+        <>
+          {p.view && (
+            <span className="page-bar-wide finder-views">
+              <Chips small label="View" options={(["list", "columns", "gallery"] as const).map((v) => VIEW_CHOICES[v])} selected={p.view.shown} onChoose={p.view.onView} />
+            </span>
+          )}
+          {p.onNewFolder && (
+            <IconButton className="page-bar-wide" label="New folder" onClick={p.onNewFolder}>
+              <FolderPlusIcon />
+            </IconButton>
+          )}
+          {p.preview && (
+            <IconButton className="page-bar-wide" label="Preview" aria-pressed={p.preview.on} onClick={p.preview.onToggle}>
+              <PanelIcon />
+            </IconButton>
+          )}
+        </>
+        )
+      }
+      menu={p.menu}
+      {...(p.onUpload && !p.phone
+        ? {
+            primary: (
+              <button type="button" className="btn btn--primary btn--sm" disabled={p.uploading !== null} onClick={p.onUpload}>
+                <UploadIcon size={14} />
+                {p.uploading ? `Uploading ${p.uploading.done} of ${p.uploading.total}` : "Upload"}
+              </button>
+            ),
+          }
+        : {})}
+    />
+  );
+}
+
+export interface PanelBarProps extends History {
+  title: ReactNode;
+  searchable: boolean;
+  query: string;
+  onQuery: (q: string) => void;
+  onMore?: ((button: HTMLElement) => void) | undefined;
+}
+
+export function PanelBar(p: PanelBarProps): ReactElement {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const searching = searchOpen || p.query !== "";
+  return (
+    <div className={`finder-toolbar${searching ? " is-searching" : ""}`}>
+      <div className="finder-nav">
+        <Arrows back={p.back} forward={p.forward} />
+        {!searching && (
+          <div className="finder-title" role="heading" aria-level={2}>
+            {p.title}
+          </div>
         )}
       </div>
-      {p.searchable && (
-        <SearchField
-          className="finder-search"
-          inputRef={field}
-          noun="this folder"
-          label="Search this folder and below"
-          value={p.query}
-          onChange={p.onQuery}
-          onBlur={() => setSearchOpen(false)}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Escape") {
-              e.preventDefault();
-              p.onQuery("");
-              setSearchOpen(false);
-            }
-          }}
-        />
-      )}
-      <div className="finder-tools-narrow">
+      <div className="finder-tools">
+        {p.searchable && searching && (
+          <SearchField
+            className="finder-search"
+            inputRef={field}
+            noun="this folder"
+            label="Search this folder and below"
+            value={p.query}
+            onChange={p.onQuery}
+            onBlur={() => setSearchOpen(false)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Escape") {
+                e.preventDefault();
+                p.onQuery("");
+                setSearchOpen(false);
+              }
+            }}
+          />
+        )}
         {p.searchable && !searching && (
           <IconButton
             label="Search"
@@ -138,38 +175,6 @@ export function Toolbar(p: ToolbarProps): ReactElement {
           </IconButton>
         )}
       </div>
-    </div>
-  );
-  const searchIn = p.query && <Chips small label="Search in" options={[["names", "Names"], ["contents", "Contents", "Search inside text files too"]]} selected={p.contents ? "contents" : "names"} onChoose={(v) => p.onContents(v === "contents")} />;
-  if (p.page) {
-    return (
-      <>
-        <PageBar
-          className={`finder-toolbar finder-bar${searching ? " is-searching" : ""}${p.page.lead ? " has-places" : ""}`}
-          lead={
-            <span className="finder-nav">
-              {nav}
-              {p.page.lead}
-            </span>
-          }
-          crumbs={p.page.crumbs}
-          title={p.page.title}
-          actions={tools}
-        />
-        {searchIn && <div className="finder-search-in">{searchIn}</div>}
-      </>
-    );
-  }
-  return (
-    <div className={`finder-toolbar${searching ? " is-searching" : ""}`}>
-      <div className="finder-nav">
-        {nav}
-        <div className="finder-title" role="heading" aria-level={2}>
-          {p.title}
-        </div>
-      </div>
-      {tools}
-      {searchIn}
     </div>
   );
 }

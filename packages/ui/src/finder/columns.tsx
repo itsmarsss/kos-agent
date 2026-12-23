@@ -40,23 +40,25 @@ export const NAME_MIN = 160;
 /**
  * The Files page's Name keeps more: at 160 its icon and padding left a name
  * about 100 px of text, "quart…n-001.csv", while Date, Size and Kind all
- * stayed. Kind, then Date, then Size go before Name is cut that far.
+ * stayed. Kind, then Date, then Size go before Name is cut that far. With
+ * the places and the preview pane beside it on a 1280 window the list is
+ * some 560 px, where all three still show.
  */
-export const FILES_NAME_MIN = 260;
+export const FILES_NAME_MIN = 180;
 /** No column grows past this, however far it is dragged. */
 export const COLUMN_MAX = 480;
 /** A press of an arrow on a divider; Shift moves four times as far. */
 export const KEY_STEP = 8;
 
 export const LIST_COLUMNS: readonly ColumnSpec[] = [
-  { key: "modified", label: "Date modified", width: 184, min: 96, rank: 2 },
+  { key: "modified", label: "Modified", width: 132, min: 96, rank: 2 },
   { key: "size", label: "Size", width: 88, min: 56, rank: 3 },
-  { key: "kind", label: "Kind", width: 152, min: 72, rank: 1 },
+  { key: "kind", label: "Kind", width: 96, min: 72, rank: 1 },
 ];
 
 /** A panel beside a chat starts narrower: a short date, a short kind; Size as the page's, since "209 bytes" did not fit in 80. */
 export const PANEL_COLUMNS: readonly ColumnSpec[] = [
-  { key: "modified", label: "Date modified", width: 140, min: 96, rank: 2 },
+  { key: "modified", label: "Modified", width: 140, min: 96, rank: 2 },
   { key: "size", label: "Size", width: 88, min: 56, rank: 3 },
   { key: "kind", label: "Kind", width: 108, min: 72, rank: 1 },
 ];
@@ -162,9 +164,11 @@ export function fitColumns(room: number, specs: readonly ColumnSpec[], widths: C
   return specs.filter((s) => shown.has(s.key)).map((s) => s.key);
 }
 
+/** The columns after Name, each its width: a row's cells, at its trail. */
+export const cellsTemplate = (shown: readonly ColumnSpec[], widths: ColumnWidths): string => shown.map((s) => `${widths[s.key] ?? s.width}px`).join(" ");
+
 /** The grid's columns: Name takes the rest, each shown column its width, then any fixed tail. */
-export const columnsTemplate = (shown: readonly ColumnSpec[], widths: ColumnWidths, tail = 0): string =>
-  ["minmax(0, 1fr)", ...shown.map((s) => `${widths[s.key] ?? s.width}px`), ...(tail ? [`${tail}px`] : [])].join(" ");
+export const columnsTemplate = (shown: readonly ColumnSpec[], widths: ColumnWidths, tail = 0): string => ["minmax(0, 1fr)", cellsTemplate(shown, widths), ...(tail ? [`${tail}px`] : [])].filter(Boolean).join(" ");
 
 /** As wide as a column may go in `room`: what Name and the other shown columns leave it. Unbounded where nothing is laid out. */
 export function widestOf(spec: ColumnSpec, room: number, shown: readonly ColumnSpec[], widths: ColumnWidths, tail = 0, nameMin = NAME_MIN): number {
@@ -182,7 +186,7 @@ export function contentWidth(cell: HTMLElement): number {
 }
 
 export interface Columns {
-  /** On the list: its grid, as `--finder-cols`. */
+  /** On the list: its head's grid, as `--finder-cols`, and its rows' cells, as `--finder-tail`. */
   style: CSSProperties;
   /** On the list's head row: its width is the room the columns fit in. */
   headRef: RefObject<HTMLDivElement | null>;
@@ -224,7 +228,10 @@ export function useColumns({ storeKey, specs, tail = 0, nameMin = NAME_MIN }: Co
   /** Mid-drag the grid is set on the list itself, so the rows are not drawn again for every move; let go, the width is kept. */
   const preview = useCallback(
     (key: string, width: number): void => {
-      headRef.current?.parentElement?.style.setProperty("--finder-cols", columnsTemplate(shown, { ...kept.current, [key]: width }, tail));
+      const list = headRef.current?.parentElement;
+      const now = { ...kept.current, [key]: width };
+      list?.style.setProperty("--finder-cols", columnsTemplate(shown, now, tail));
+      list?.style.setProperty("--finder-tail", cellsTemplate(shown, now));
     },
     [shown, tail],
   );
@@ -252,7 +259,7 @@ export function useColumns({ storeKey, specs, tail = 0, nameMin = NAME_MIN }: Co
     [shown, widths, maxOf, preview, commit, fit],
   );
 
-  const style = useMemo(() => ({ "--finder-cols": columnsTemplate(shown, widths, tail) }) as CSSProperties, [shown, widths, tail]);
+  const style = useMemo(() => ({ "--finder-cols": columnsTemplate(shown, widths, tail), "--finder-tail": cellsTemplate(shown, widths) }) as CSSProperties, [shown, widths, tail]);
   return { style, headRef, shown: shownKeys, divider };
 }
 
