@@ -6607,7 +6607,7 @@ a.panel-row:hover .panel-row-main { color: var(--accent); }
 textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem; line-height: 1.45; resize: vertical; }
 .kos-input::placeholder { color: var(--faint); }
 .kos-input:hover:not(:disabled):not(:focus), .sel-button:hover:not(:disabled) { border-color: var(--line-strong); background: var(--bg); color: var(--text); }
-.kos-input:focus, .sel-button:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.kos-input:focus, .sel-button:focus-visible:not([data-focus-quiet]) { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 .kos-input:disabled, .sel-button:disabled { opacity: 0.6; cursor: default; }
 .kos-mono, .kos-input.kos-mono { font-family: var(--mono); font-size: var(--text-base); }
 .kos-input--num { height: 2.25rem; }
