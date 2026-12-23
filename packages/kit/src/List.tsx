@@ -84,7 +84,7 @@ const LONG_PRESS_SLOP = 10;
  * moving off, and the press that ends it does nothing more (no click, no
  * callout). A scroll takes the finger away first, so it never chooses.
  */
-function useLongPress(act: (() => void) | undefined): {
+export function useLongPress(act: (() => void) | undefined): {
   /** What pressed the row last: a finger, a mouse, a pen. */
   by: { readonly current: string };
   onPointerDown: (e: ReactPointerEvent) => void;
