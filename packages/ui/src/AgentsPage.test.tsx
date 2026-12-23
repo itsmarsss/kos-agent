@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { clearToasts, ToastHost } from "@kos/kit";
 
@@ -218,6 +219,35 @@ describe("the Blobs page", () => {
     expect(onOpen).toHaveBeenCalledWith("recap");
     fireEvent.click(within(pane).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("complementary", { name: "Recap" })).toBeNull();
+  });
+
+  it("keeps the pane beside the list through New blob and its Cancel, and shuts it on Back to the list's own address", async () => {
+    const go = (hash: string): void => {
+      window.history.replaceState(null, "", hash);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    };
+    const at = (open?: string): ReactElement => <AgentsPage open={open} onOpen={() => undefined} onChanged={() => undefined} crons={CRONS} />;
+    window.history.replaceState(null, "", "#/blobs?open=recap");
+    vi.spyOn(api, "agents").mockResolvedValue({ agents: BLOBS, invalid: [] });
+    try {
+      const view = render(at());
+      await screen.findByRole("complementary", { name: "Recap" });
+      // New blob has an address of its own, with no `?open=`.
+      act(() => {
+        go("#/blobs/new");
+        view.rerender(at("new"));
+      });
+      fireEvent.click(within(screen.getByRole("dialog", { name: "New blob" })).getByRole("button", { name: "Cancel" }));
+      expect(window.location.hash).toBe("#/blobs");
+      act(() => view.rerender(at()));
+      expect(screen.getByRole("complementary", { name: "Recap" })).toBeTruthy();
+      await waitFor(() => expect(window.location.hash).toBe("#/blobs?open=recap"));
+      // Back onto the list's own entry shuts it.
+      act(() => go("#/blobs"));
+      expect(screen.queryByRole("complementary", { name: "Recap" })).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "#");
+    }
   });
 
   it("walks the rows with j and k, opens with Enter, shuts with Escape, and o opens the chat", async () => {
