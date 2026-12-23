@@ -393,8 +393,10 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
    * count and what its verbs act on are one set.
    */
   const drawn = view === "columns" && listed ? columns.flatMap((c) => (c.entries ?? []).map((e) => e.path)) : order;
-  const drawnKey = drawn.join("\n");
-  const choice = useChoice(useMemo(() => drawn, [drawnKey]));
+  // KOS's own files are never among them: no verb may change one, so none can be ticked, by its box, a run or Cmd+A, and the count is what the verbs will act on.
+  const tickable = drawn.filter((p) => !byPath.get(p)?.reserved);
+  const tickableKey = tickable.join("\n");
+  const choice = useChoice(useMemo(() => tickable, [tickableKey]));
   /** The row pointed at, while it is drawn. */
   const lead = leadPath ? byPath.get(leadPath) : undefined;
   const choosing = selecting || choice.chosen.size > 0;
@@ -728,12 +730,13 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
    * list has it; a press on a row's box ticks that row alone.
    */
   const choose = (at: string, extend: boolean): void => {
+    if (byPath.get(at)?.reserved) return;
     const from = pickedAt.current && byPath.has(pickedAt.current) ? pickedAt.current : (lead?.path ?? at);
     if (extend) {
       if (view === "columns" && listed && parentOf(from) !== parentOf(at)) return;
       choice.extend(at, from);
     } else {
-      if (!choosing && withCmd.current && lead && lead.path !== at) choice.toggle(lead.path);
+      if (!choosing && withCmd.current && lead && lead.path !== at && !lead.reserved) choice.toggle(lead.path);
       choice.toggle(at);
     }
     pickedAt.current = at;

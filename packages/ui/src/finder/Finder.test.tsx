@@ -286,19 +286,35 @@ describe("the finder", () => {
     expect(screen.queryByRole("toolbar")).toBeNull();
   });
 
-  it("can never act on one of KOS's own files once it is hidden", async () => {
+  it("never ticks one of KOS's own files, by its mark, Cmd, a run or Cmd+A: the bar counts only what its verbs act on", async () => {
     const trash = vi.spyOn(api, "trashFile").mockImplementation(async (path) => ({ id: path, path, name: path, kind: "dir", size: 1, trashedAt: 1 }));
     const rename = vi.spyOn(api, "renameFile").mockResolvedValue({ path: "x" });
     localStorage.setItem("kos.finder.showOwn", "1");
     render(<Finder page path="." />);
     await screen.findByText("kos.sqlite");
-    box("kos.sqlite");
+    // Its mark is no box to press.
+    expect(row("kos.sqlite").querySelector("[role=checkbox]")).toBeNull();
+    expect(row("downloads").querySelector("[role=checkbox]")).toBeTruthy();
+    press("kos.sqlite", { metaKey: true });
+    expect(picked()).toEqual([]);
+    expect(screen.queryByRole("toolbar")).toBeNull();
+    // Pointed at, it does not join a choice begun with Cmd on another row.
+    press("kos.sqlite");
+    press("downloads", { metaKey: true });
+    expect(picked()).toEqual(["downloads"]);
+    key("Escape");
+    // Every row: every one but KOS's own, and the count says so.
+    press("downloads");
+    key("a", { metaKey: true });
+    expect(picked()).toEqual(["blobs", "downloads", "projects"]);
+    expect(screen.getByRole("toolbar", { name: "3 items chosen" })).toBeTruthy();
+    key("Escape");
     box("downloads");
-    expect(screen.getByRole("toolbar", { name: "2 items chosen" })).toBeTruthy();
+    expect(screen.getByRole("toolbar", { name: "1 item chosen" })).toBeTruthy();
     fireEvent.click(within(document.querySelector<HTMLElement>(".page-bar")!).getByRole("button", { name: "More" }));
     fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitemcheckbox", { name: "Show KOS's files" }));
     await waitFor(() => expect(screen.queryByText("kos.sqlite")).toBeNull());
-    await waitFor(() => expect(screen.getByRole("toolbar", { name: "1 item chosen" })).toBeTruthy());
+    expect(screen.getByRole("toolbar", { name: "1 item chosen" })).toBeTruthy();
     fireEvent.click(within(screen.getByRole("toolbar")).getByRole("button", { name: "Trash" }));
     await waitFor(() => expect(trash).toHaveBeenCalledWith("downloads"));
     expect(trash).toHaveBeenCalledTimes(1);

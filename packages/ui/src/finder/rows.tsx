@@ -124,7 +124,8 @@ export function EntryRow({ entry, h, size, cells = [], meta, note, fold, wrap = 
       current={h.current === entry.path}
       onFocus={h.focus}
       onOpen={h.press}
-      onChoose={h.choose}
+      // KOS's own files are pointed at and looked at, never ticked: their mark is no box.
+      {...(entry.reserved ? {} : { onChoose: h.choose })}
       draggable={!entry.reserved && !editing}
       {...(editing ? { edit: <RenameField entry={entry} onDone={(name, byKey) => h.renamed(entry, name, byKey)} /> } : {})}
       {...(fold ? { fold } : {})}
