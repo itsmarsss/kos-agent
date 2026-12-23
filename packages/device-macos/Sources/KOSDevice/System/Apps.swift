@@ -5,21 +5,29 @@ import Security
 /// The apps on this Mac, running or installed, and the one way KOS brings one to the front.
 @MainActor
 enum Apps {
-  /// Where apps are installed, as the Finder shows them.
-  private static let folders = ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities", "~/Applications"]
+  /// Where apps are installed, as the system itself says: its Applications folders in every domain, and one
+  /// folder down (Utilities).
+  private static func folders() -> [URL] {
+    let files = FileManager.default
+    let tops = files.urls(for: .applicationDirectory, in: [.userDomainMask, .localDomainMask, .systemDomainMask])
+    let inside = tops.flatMap { top in
+      ((try? files.contentsOfDirectory(at: top, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? [])
+        .filter { $0.pathExtension != "app" && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+    }
+    return tops + inside
+  }
 
-  /// An installed app that answers to a name, with where it is.
+  /// An installed app that answers to a name, with where it is: by its bundle id as Launch Services has it, else by
+  /// the name of its file in the system's Applications folders.
   private static func installed(named asked: String) -> [(candidate: AppCandidate, url: URL)] {
     let files = FileManager.default
     var found: [(AppCandidate, URL)] = []
     if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: asked.trimmingCharacters(in: .whitespaces)), let bundle = Bundle(url: url)?.bundleIdentifier {
       found.append((AppCandidate(name: files.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""), bundle: bundle), url))
     }
-    for folder in folders {
-      let path = (folder as NSString).expandingTildeInPath
-      for file in (try? files.contentsOfDirectory(atPath: path)) ?? [] where file.hasSuffix(".app") {
-        let url = URL(fileURLWithPath: path).appendingPathComponent(file)
-        let name = String(file.dropLast(4))
+    for folder in folders() {
+      for url in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] where url.pathExtension == "app" {
+        let name = url.deletingPathExtension().lastPathComponent
         // Only a file whose name could be the one asked for is opened to read its bundle id.
         guard AppNames.pick(asked, from: [AppCandidate(name: name, bundle: "?")]) != .none, let bundle = Bundle(url: url)?.bundleIdentifier else { continue }
         found.append((AppCandidate(name: name, bundle: bundle), url))
@@ -42,7 +50,7 @@ enum Apps {
 
   /// The app in front, started first if it is not running: the running app, and whether it had to be started.
   static func open(_ candidate: AppCandidate, asked: String) async throws -> (app: NSRunningApplication, launched: Bool) {
-    if let app = running().first(where: { $0.candidate.bundle == candidate.bundle })?.app {
+    if let app = running(candidate) {
       app.activate()
       return (app, false)
     }
@@ -54,24 +62,45 @@ enum Apps {
     return (try await NSWorkspace.shared.openApplication(at: url, configuration: configuration), true)
   }
 
-  /// What a standing grant for a running app is keyed by: its bundle id and the team that signed it, as the system
-  /// reads its signature from the running code. Nil for an app with no bundle id.
-  static func grantTarget(pid: pid_t) -> GrantTarget? {
-    guard let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, !bundle.isEmpty else { return nil }
-    return .app(bundle: bundle, team: team(pid: pid))
+  /// The running app of a candidate, when it is running.
+  static func running(_ candidate: AppCandidate) -> NSRunningApplication? {
+    running().first { $0.candidate.bundle == candidate.bundle }?.app
   }
 
-  /// The team identifier in a running app's code signature; nil for one unsigned or signed ad hoc.
-  private static func team(pid: pid_t) -> String? {
+  /// What a standing grant for a running app is keyed by: its bundle id and who signed it, as the system reads the
+  /// running code's signature. Nil for an app with no bundle id.
+  static func grantTarget(pid: pid_t) -> GrantTarget? {
+    guard let bundle = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier, !bundle.isEmpty else { return nil }
     var code: SecCode?
     let attributes = [kSecGuestAttributePid: pid] as CFDictionary
-    guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else { return nil }
-    // Only a signature that checks out names a team: a claimed one over changed code names none.
-    guard SecCodeCheckValidity(code, [], nil) == errSecSuccess else { return nil }
+    guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else { return .app(bundle: bundle, team: nil) }
     var still: SecStaticCode?
-    guard SecCodeCopyStaticCode(code, [], &still) == errSecSuccess, let still else { return nil }
+    guard SecCodeCheckValidity(code, [], nil) == errSecSuccess, SecCodeCopyStaticCode(code, [], &still) == errSecSuccess, let still else {
+      return .app(bundle: bundle, team: nil)
+    }
+    return .app(bundle: bundle, team: signer(of: still) { SecCodeCheckValidity(code, [], $0) == errSecSuccess })
+  }
+
+  /// The same for an app that is not running, from its files: what it would be were it started.
+  static func grantTarget(of candidate: AppCandidate, asked: String) -> GrantTarget {
+    guard let url = installed(named: asked).first(where: { $0.candidate.bundle == candidate.bundle })?.url else { return .app(bundle: candidate.bundle, team: nil) }
+    var still: SecStaticCode?
+    guard SecStaticCodeCreateWithPath(url as CFURL, [], &still) == errSecSuccess, let still, SecStaticCodeCheckValidity(still, [], nil) == errSecSuccess else {
+      return .app(bundle: candidate.bundle, team: nil)
+    }
+    return .app(bundle: candidate.bundle, team: signer(of: still) { SecStaticCodeCheckValidity(still, [], $0) == errSecSuccess })
+  }
+
+  /// Who signed code whose signature checks out: its team, else Apple where the signature is anchored at Apple and
+  /// names none (the apps that come with the Mac), else no one (unsigned, or signed ad hoc).
+  private static func signer(of code: SecStaticCode, meets: (SecRequirement) -> Bool) -> String? {
     var info: CFDictionary?
-    guard SecCodeCopySigningInformation(still, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return nil }
-    return (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
+    if SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+       let team = (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty {
+      return team
+    }
+    var apple: SecRequirement?
+    guard SecRequirementCreateWithString("anchor apple" as CFString, [], &apple) == errSecSuccess, let apple, meets(apple) else { return nil }
+    return GrantTarget.appleSigner
   }
 }

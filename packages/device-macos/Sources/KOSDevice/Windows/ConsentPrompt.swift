@@ -29,6 +29,8 @@ final class ConsentPrompt: NSObject {
     let suggested: String?
     /// The owner wants a sound when KOS asks.
     let chime: Bool
+    /// Whether a choice's app shows web pages now, read off the main thread as the prompt is up.
+    var showsWeb: (String) async -> Bool = { _ in false }
   }
 
   enum Answer: Equatable {
@@ -75,8 +77,10 @@ final class ConsentPrompt: NSObject {
         } else {
           picture = await WindowCatalog.thumbnail(display: Displays.underCursor())
         }
+        let web = await request.showsWeb(choice.id)
         guard let model, model.targets.indices.contains(index), model.targets[index].id == choice.id else { return }
         model.targets[index].thumbnail = picture
+        model.targets[index].web = web
       }
     }
     model.deny = { [weak self] in self?.finish(.denied) }

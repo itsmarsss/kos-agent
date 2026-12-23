@@ -5,67 +5,90 @@ public enum GrantVersion {
   public static let current = 1
 }
 
-/// What a standing grant is for: the whole screen, or one app. An app is its bundle id together with the team that
-/// signed it, where it is signed: a different app that takes the same name, or the same bundle id from another
-/// signer, is not the app the owner allowed.
+/// What a standing grant is for: the whole screen, or one app. An app is its bundle id together with who signed it:
+/// a developer's team, or Apple itself for the apps that come with the Mac (`appleSigner`). A different app that
+/// takes the same name, or the same bundle id from another signer, is not the app the owner allowed. An app nobody
+/// signed (`team` nil) has only a bundle id anyone can claim: it is a target for this time, never for Always.
 public enum GrantTarget: Hashable, Codable, Sendable {
   case screen
   case app(bundle: String, team: String?)
+
+  /// What stands for a team on an app whose signature is anchored at Apple and names none. No team id reads so.
+  public static let appleSigner = "anchor apple"
 
   /// The bundle id, for an app's.
   public var bundle: String? {
     if case .app(let bundle, _) = self { return bundle }
     return nil
   }
+
+  /// Whether the owner may say Always for it: the screen, or an app whose signer is known.
+  public var keepable: Bool {
+    switch self {
+    case .screen: return true
+    case .app(let bundle, let team): return !bundle.isEmpty && !(team ?? "").isEmpty
+    }
+  }
 }
 
-/// One thing the owner said KOS may always use on this Mac, and when they said it.
+/// One thing the owner said one KOS may always use on this Mac, and when they said it.
 public struct StandingGrant: Codable, Equatable, Sendable {
+  /// The KOS it was given to, by its pairing's device id: no other KOS this Mac is paired with has any part in it.
+  public let kos: String
   public let target: GrantTarget
   /// The app's name as the Mac showed it when it was allowed, for the list in Settings: never what is matched.
   public let name: String
   public let since: Date
 
-  public init(target: GrantTarget, name: String, since: Date) {
+  public init(kos: String, target: GrantTarget, name: String, since: Date) {
+    self.kos = kos
     self.target = target
     self.name = name
     self.since = since
   }
 }
 
-/// The owner's standing grants on this Mac: one table, keyed by target.
+/// The owner's standing grants on this Mac: one table, keyed by the KOS and the target.
 ///
-/// Consent lives on the device. A grant is made only by the owner's own answer to the device's ask (`allow`), and
-/// nothing KOS sends reaches this table: no call adds to it, widens it or names what it holds. With one in place a
-/// session on that target starts without the ask and its ordinary steps are not asked one by one; what is held by
-/// what it acts on, the password fields, the hidden list, the border, the time limit and the audit are as ever.
+/// Consent lives on the device. A grant is made only by the owner's own answer to the device's ask (`allow`), to
+/// the KOS that asked, and nothing KOS sends reaches this table: no call adds to it, widens it or names what it
+/// holds. With one in place that KOS's session on that target starts without the ask and its ordinary steps are not
+/// asked one by one; what is held by what it acts on, the password fields, the hidden list, the border, the time
+/// limit and the audit are as ever.
 public struct GrantTable: Codable, Equatable, Sendable {
   public private(set) var grants: [StandingGrant] = []
 
   public init() {}
 
-  /// Whether a session on `target` may start unasked. Never for an app on the hidden list, whatever is stored: a
-  /// grant made before the app was hidden is dead while it is.
-  public func covers(_ target: GrantTarget, hidden: (String) -> Bool) -> Bool {
+  /// Whether `kos`'s session on `target` may start unasked. Never for an app on the hidden list, whatever is
+  /// stored: a grant made before the app was hidden is dead while it is.
+  public func covers(_ target: GrantTarget, for kos: String, hidden: (String) -> Bool) -> Bool {
     if let bundle = target.bundle, hidden(bundle) { return false }
-    return grants.contains { $0.target == target }
+    return target.keepable && grants.contains { $0.kos == kos && $0.target == target }
   }
 
-  /// The owner chose Always for `target`. False, and nothing kept, for an app on the hidden list.
+  /// The owner chose Always for `target`, asked by `kos`. False, and nothing kept, for an app on the hidden list
+  /// or one nobody signed.
   @discardableResult
-  public mutating func allow(_ target: GrantTarget, name: String, now: Date, hidden: (String) -> Bool) -> Bool {
-    if let bundle = target.bundle, hidden(bundle) || bundle.isEmpty { return false }
-    grants.removeAll { $0.target == target }
-    grants.append(StandingGrant(target: target, name: name, since: now))
+  public mutating func allow(_ target: GrantTarget, for kos: String, name: String, now: Date, hidden: (String) -> Bool) -> Bool {
+    guard !kos.isEmpty, target.keepable else { return false }
+    if let bundle = target.bundle, hidden(bundle) { return false }
+    grants.removeAll { $0.kos == kos && $0.target == target }
+    grants.append(StandingGrant(kos: kos, target: target, name: name, since: now))
     return true
   }
 
   /// True when there was one to remove.
   @discardableResult
-  public mutating func remove(_ target: GrantTarget) -> Bool {
+  public mutating func remove(_ target: GrantTarget, for kos: String) -> Bool {
     let before = grants.count
-    grants.removeAll { $0.target == target }
+    grants.removeAll { $0.kos == kos && $0.target == target }
     return grants.count != before
+  }
+
+  /// A KOS unpaired: what it was given goes with it.
+  public mutating func forget(kos: String) {
+    grants.removeAll { $0.kos == kos }
   }
 
   public mutating func removeAll() {
@@ -87,23 +110,101 @@ public enum SessionGate {
     case ask
   }
 
-  public static func decide(paused: Bool, askFirst: Bool, target: GrantTarget, grants: GrantTable, hidden: (String) -> Bool) -> Decision {
+  /// `afterStop`: the owner pressed Stop on this KOS's work and has not typed to it on this Mac since (`Stops`):
+  /// the start asks, whatever is granted. Decided again as the session is about to be given, since the owner may
+  /// have paused KOS meanwhile: paused always wins.
+  public static func decide(
+    paused: Bool, askFirst: Bool, afterStop: Bool = false, target: GrantTarget, kos: String, grants: GrantTable, hidden: (String) -> Bool
+  ) -> Decision {
     if paused { return .refused }
     if !askFirst { return .byKOS }
-    if grants.covers(target, hidden: hidden) { return .granted(by: target) }
+    if afterStop { return .ask }
+    if grants.covers(target, for: kos, hidden: hidden) { return .granted(by: target) }
     // An app on the hidden list is no part of the screen KOS was given: the screen's grant never starts a session on it.
-    if let bundle = target.bundle, !hidden(bundle), grants.covers(.screen, hidden: hidden) { return .granted(by: .screen) }
+    if let bundle = target.bundle, !hidden(bundle), grants.covers(.screen, for: kos, hidden: hidden) { return .granted(by: .screen) }
     return .ask
+  }
+
+  /// Whether an app that is not running may be started for KOS without the owner being asked: only when that app
+  /// itself holds this KOS's grant. Bringing a running app forward is not this; starting one is, and the screen's
+  /// grant is not the app's. `approved`: KOS says the owner approved this very step.
+  public static func mayStart(_ app: GrantTarget, for kos: String, approved: Bool, grants: GrantTable, hidden: (String) -> Bool) -> Bool {
+    guard let bundle = app.bundle, !hidden(bundle) else { return false }
+    return approved || grants.covers(app, for: kos, hidden: hidden)
+  }
+}
+
+/// The owner's Stop, remembered: Stop means stop until they say otherwise.
+///
+/// After a Stop on a KOS's work the next start from that KOS asks, grant or not, once. Their own message typed to
+/// that KOS in this Mac's own chat window after the Stop is them saying otherwise, which the device knows by
+/// itself. Pause KOS on this Mac is the stronger switch: it refuses every start until turned off.
+public struct Stops: Equatable, Sendable {
+  private var at: [String: Date] = [:]
+
+  public init() {}
+
+  public mutating func stopped(_ kos: String, now: Date) {
+    at[kos] = now
+  }
+
+  /// Whether `kos`'s next start asks, read once: asked or lifted, the Stop is spent.
+  public mutating func asksNext(_ kos: String, ownMessageAt said: Date?) -> Bool {
+    guard let stopped = at.removeValue(forKey: kos) else { return false }
+    return !(said.map { $0 > stopped } ?? false)
+  }
+
+  public mutating func forget(kos: String) {
+    at[kos] = nil
+  }
+}
+
+/// What the owner keeps on this Mac that consent rests on: their grants, the pause and the stop key. Kept where
+/// only KOS for Mac writes (its Keychain item), since any program running as the owner can write a preference.
+public struct OwnerRules: Codable, Equatable, Sendable {
+  public var grants = GrantTable()
+  public var paused = false
+  public var stopKey = StopKey.none
+
+  public init() {}
+
+  /// As kept. Never kept is the start: no grants, not paused. Kept and unreadable is not trusted to be the
+  /// owner's: no grants, and paused until they turn it back on.
+  public static func read(_ kept: Data?) -> OwnerRules {
+    guard let kept else { return OwnerRules() }
+    if let rules = try? JSONDecoder().decode(OwnerRules.self, from: kept) { return rules }
+    var locked = OwnerRules()
+    locked.paused = true
+    return locked
+  }
+
+  public func kept() -> Data? {
+    try? JSONEncoder().encode(self)
+  }
+}
+
+/// The owner typing on this Mac, to KOS or to anything: KOS never takes the keyboard from under their hands.
+public enum OwnerTyping {
+  /// How long after their last key KOS waits before it moves the keyboard or types.
+  public static let quiet: TimeInterval = 1
+  /// The longest KOS waits for them to stop before it gives the step up.
+  public static let patience: TimeInterval = 10
+
+  /// How much longer to wait, 0 when their hands are off the keys.
+  public static func wait(lastKey: Date?, now: Date) -> TimeInterval {
+    guard let lastKey else { return 0 }
+    return max(0, quiet - now.timeIntervalSince(lastKey))
   }
 }
 
 /// What ends a live session at once, from the owner's shut-offs on this Mac.
 public enum ShutOff {
-  /// A standing grant removed (`removed`), or all of them (nil): the session ends when it started on one that is gone.
-  /// One the owner allowed this time, or that started on another grant, goes on.
-  public static func ends(sessionOn inUse: GrantTarget?, removed: GrantTarget?) -> Bool {
-    guard let inUse else { return false }
-    return removed == nil || removed == inUse
+  /// A standing grant removed, a KOS's grants dropped (no target), or all of them (neither): the session ends
+  /// when it started on one that is gone. One the owner allowed this time, or that started on another grant, goes on.
+  public static func ends(sessionOn inUse: GrantTarget?, of kos: String?, removed: GrantTarget?, from removedKOS: String?) -> Bool {
+    guard let inUse, let kos else { return false }
+    guard let removedKOS else { return true }
+    return removedKOS == kos && (removed == nil || removed == inUse)
   }
 
   /// "Pause KOS on this Mac" turned on ends whatever is live or being asked; turned off it ends nothing.
@@ -126,5 +227,11 @@ public struct SessionAuto: Encodable, Equatable, Sendable {
       screen = nil
       app = bundle
     }
+  }
+
+  /// Nothing said for a target that names no app.
+  public static func of(_ target: GrantTarget?) -> SessionAuto? {
+    guard let target, target == .screen || !(target.bundle ?? "").isEmpty else { return nil }
+    return SessionAuto(target)
   }
 }

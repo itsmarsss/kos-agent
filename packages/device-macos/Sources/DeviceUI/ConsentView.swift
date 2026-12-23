@@ -12,13 +12,18 @@ public struct TargetChoice: Identifiable, Equatable {
   public let app: String?
   public let icon: NSImage?
   public var thumbnail: NSImage?
+  /// Whether the owner may say Always for it: not an app nobody signed, which anything could claim to be.
+  public let keepable: Bool
+  /// The app shows web pages now: allowing it is allowing every site in it.
+  public var web = false
 
-  public init(id: String, title: String, app: String?, icon: NSImage?, thumbnail: NSImage? = nil) {
+  public init(id: String, title: String, app: String?, icon: NSImage?, thumbnail: NSImage? = nil, keepable: Bool = true) {
     self.id = id
     self.title = title
     self.app = app
     self.icon = icon
     self.thumbnail = thumbnail
+    self.keepable = keepable
   }
 }
 
@@ -149,15 +154,24 @@ public struct ConsentView: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
 
+      if model.chosen?.web == true, let app = model.chosen?.app {
+        Text("\(app) shows web pages: allowing it is allowing every site in it.")
+          .font(.kos(.small))
+          .foregroundStyle(Theme.warn)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 8) {
           Button("No", action: model.deny)
             .buttonStyle(KOSButtonStyle(.secondary))
             .keyboardShortcut(.cancelAction)
           Spacer()
-          Button("Always allow") { model.always(model.minutes, model.target) }
-            .buttonStyle(KOSButtonStyle(.secondary))
-            .help(alwaysHelp)
+          if model.chosen?.keepable ?? true {
+            Button(alwaysLabel) { model.always(model.minutes, model.target) }
+              .buttonStyle(KOSButtonStyle(.secondary))
+          }
           Button(allowLabel) { model.allow(model.minutes, model.target) }
             .buttonStyle(KOSButtonStyle(.primary))
             .keyboardShortcut(.defaultAction)
@@ -206,9 +220,10 @@ extension ConsentView {
     "This time, \(minutesWords(model.minutes))"
   }
 
-  var alwaysHelp: String {
-    if let app = model.chosen?.app { return "\(app) starts without asking from now on. Remove it in Settings." }
-    return "The whole screen starts without asking from now on. Remove it in Settings."
+  /// What Always keeps, said on the button: the app by name, or the screen.
+  var alwaysLabel: String {
+    if let app = model.chosen?.app { return "Always allow \(app)" }
+    return "Always allow the screen"
   }
 }
 

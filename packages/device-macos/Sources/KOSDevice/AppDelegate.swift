@@ -85,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.setIdle = { [unowned self] in settings.idleMinutes = $0 }
     model.actions.setConnectWhenOpened = { [unowned self] in settings.connectWhenOpened = $0 }
     model.actions.setTakeover = { [unowned self] in settings.takeover = $0 }
-    model.actions.removeGrant = { [unowned self] in controller.removeGrant($0) }
+    model.actions.removeGrant = { [unowned self] target, kos in controller.removeGrant(target, for: kos) }
     model.actions.removeAllGrants = { [unowned self] in controller.removeAllGrants() }
     model.actions.setPausedHere = { [unowned self] in controller.setPausedHere($0) }
     model.actions.setStopKey = { [unowned self] in
@@ -157,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.onPause = { [unowned self] in controller.pause() }
     menu.onResume = { [unowned self] in controller.resume() }
     menu.onStop = { [unowned self] in stopFromMenu() }
+    controller.ownMessageAt = { [unowned self] kos in chat.saidAt[kos] }
     controller.askShowing = { [unowned self] in
       guard let origin = controller.liveOrigin, chat.isMine(origin: origin, conversation: controller.live?.conversation) else { return nil }
       return chat.model.asks.first?.id
@@ -314,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       lines.removeValue(forKey: old.deviceId)?.unpair {}
       lastState[old.deviceId] = nil
       settings.forget(kos: old.deviceId)
+      controller.forgot(kos: old.deviceId)
       FaceStore.forget(old.deviceId)
     }
     pairings = next
@@ -346,6 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     updates[id] = nil
     pairings = Pairings.removing(id, from: pairings)
     settings.forget(kos: id)
+    controller.forgot(kos: id)
     FaceStore.forget(id)
     do {
       try PairingStore.save(pairings)
