@@ -69,7 +69,8 @@ final class ChatController {
   private static let showWithin: TimeInterval = 6
 
   init() {
-    model.send = { [weak self] text, quote in self?.say(text, quote: quote) }
+    // What the owner types into the window's box: this path carries typed words only.
+    model.send = { [weak self] text, quote in self?.say(text, quote: quote, spoken: false) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
     model.decide = { [weak self] id, approved, remember, code in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code)) }
@@ -179,7 +180,8 @@ final class ChatController {
   /// Typed only: words a microphone heard may be the room's, so spoken ones never count.
   private(set) var saidAt: [String: Date] = [:]
 
-  private func say(_ text: String, quote: ChatModel.Quote?, spoken: Bool = false) {
+  /// `spoken` has no default: whoever sends says which it was, so words a microphone heard are never taken for typed.
+  private func say(_ text: String, quote: ChatModel.Quote?, spoken: Bool) {
     if !spoken, let kos = talkingTo { saidAt[kos] = Date() }
     // A picture from the clipboard goes ahead of the words, in parts, as a phone's files do.
     let files = clipboardPicture.map { [$0] } ?? []
