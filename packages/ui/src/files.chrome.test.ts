@@ -387,7 +387,7 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
 
       // Rename, from the bar's ⋯ with one chosen: the one field that takes the focus unasked.
       await press(words("supplier-contacts.csv"));
-      await press(q('.list-bulk [aria-label="More"]'));
+      await press(`[...document.querySelectorAll(".list-bulk button")].find((b) => b.textContent === "More")`);
       await until(`!!document.querySelector(".kos-menu")`, "the menu");
       await press(`[...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Rename"))`);
       await until(`document.activeElement?.classList.contains("finder-rename")`, "the rename field");

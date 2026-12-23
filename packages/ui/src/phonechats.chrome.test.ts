@@ -318,24 +318,39 @@ for (const width of [375, 390]) {
       }
     }, 60_000);
 
-    it("Back from a file opened in Files lands on its folder, where it was, not on Quick Look", async () => {
+    it("Back from a file's page in Files, and from the file opened, lands on its folder, where it was, not on Quick Look", async () => {
+      const rows = `document.querySelectorAll(".finder-list--phone .list-row").length`;
+      const settled = `!document.querySelector(".list-over.is-floating")`;
       await open(`/files/${FOLDER}`);
-      await until(`document.querySelectorAll(".finder-row--file").length === 40`);
-      await value(`(document.querySelector(".finder-main").scrollTop = 600, true)`);
+      await until(`${rows} === 40`);
+      // The page scrolls, not a box in it.
+      await value(`(scrollTo(0, 600), true)`);
       await pause(300);
-      const top = await value<number>(`document.querySelector(".finder-main").scrollTop`);
+      const top = await value<number>(`scrollY`);
       expect(top).toBeGreaterThan(300);
-      await value(`(() => { const row = [...document.querySelectorAll(".finder-row--file")].find((r) => r.getBoundingClientRect().top > 200); row.id = "the-file"; return true; })()`);
-      // Back once the page has had the address, as a finger's is: its hashchange lands a task after the step.
-      await value(`(window.heard_ = false, addEventListener("hashchange", () => (window.heard_ ||= location.hash.includes("open=1"))), true)`);
+      await value(`(() => { const row = [...document.querySelectorAll(".finder-list--phone .list-row [data-row-main]")].find((r) => r.getBoundingClientRect().top > 200); row.id = "the-file"; return true; })()`);
+      // A tap pushes the file's page; Back takes it off, the folder where it was.
       await tap("#the-file");
-      await until(`window.heard_ && !document.querySelector(".finder-main")`);
+      await until(`!!document.querySelector(".list-pane--page") && ${settled}`);
+      expect(await value<string>("decodeURIComponent(location.hash)")).toBe(`#/files/${FOLDER}`);
       await value("(history.back(), true)");
-      await until(`!location.hash.includes("open=1") && !!document.querySelector(".finder-main")`);
+      await until(`!document.querySelector(".list-pane--page") && ${settled} && ${rows} === 40`);
+      await pause(500);
+      expect(await value<boolean>(`!!document.querySelector(".preview")`)).toBe(false);
+      expect(Math.abs((await value<number>("scrollY")) - top)).toBeLessThan(2);
+      // Open, from its page: the file itself, at its own address. Back once the page has had the address, as a finger's is.
+      await value(`(() => { const row = [...document.querySelectorAll(".finder-list--phone .list-row [data-row-main]")].find((r) => r.getBoundingClientRect().top > 200); row.id = "the-file"; return true; })()`);
+      await tap("#the-file");
+      await until(`!!document.querySelector(".list-pane-bottom .btn--primary") && ${settled}`);
+      await value(`(window.heard_ = false, addEventListener("hashchange", () => (window.heard_ ||= location.hash.includes("open=1"))), true)`);
+      await tap(".list-pane-bottom .btn--primary");
+      await until(`window.heard_ && !!document.querySelector(".finder-fileview") && !document.querySelector(".list-pane--page")`);
+      await pause(300);
+      await value("(history.back(), true)");
+      await until(`!location.hash.includes("open=1") && !document.querySelector(".finder-fileview") && ${rows} === 40`);
       await pause(800);
-      const back = await value<{ look: boolean; top: number }>(`({ look: !!document.querySelector(".preview"), top: document.querySelector(".finder-main").scrollTop })`);
-      expect(back.look).toBe(false);
-      expect(Math.abs(back.top - top)).toBeLessThan(2);
+      expect(await value<{ look: boolean; page: boolean }>(`({ look: !!document.querySelector(".preview"), page: !!document.querySelector(".list-pane--page") })`)).toEqual({ look: false, page: false });
+      expect(await value<string>("decodeURIComponent(location.hash)")).toBe(`#/files/${FOLDER}`);
     }, 60_000);
 
     it("Back shuts the list's drawer over a chat, and leaves the chat open", async () => {
@@ -388,7 +403,7 @@ for (const width of [375, 390]) {
         await until(`!!document.querySelector(".preview")`);
         // Return, as the search's Enter does: the same file, opened.
         await value(`(location.hash = ${JSON.stringify(`${chosen}?open=1`)}, true)`);
-        await until(`!document.querySelector(".finder-main") && !document.querySelector(".preview")`);
+        await until(`!!document.querySelector(".finder-fileview") && !document.querySelector(".preview")`);
         await pause(300);
         if (!close) {
           // Back steps to the file as the search chose it.
@@ -398,11 +413,11 @@ for (const width of [375, 390]) {
         }
         // Its own Back lands on the folder, the file chosen in it, and opens nothing over it.
         await tap(".finder [aria-label^='Back to ']");
-        await until(`!location.hash.includes("open=1") && !!document.querySelector(".finder-main")`);
+        await until(`!location.hash.includes("open=1") && !document.querySelector(".finder-fileview") && !!document.querySelector(".finder-main")`);
         await pause(500);
         expect(await value<string>("decodeURIComponent(location.hash)")).toBe(`#/files/${FOLDER}`);
         expect(await value<boolean>(`!!document.querySelector(".preview")`)).toBe(false);
-        expect(await value<string | null>(`document.querySelector('.finder-row[aria-selected="true"]')?.dataset.path ?? null`)).toBe(FILE(3));
+        expect(await value<string | null>(`document.querySelector(".finder .list-row.is-open")?.dataset.rowId ?? null`)).toBe(FILE(3));
       }
     }, 60_000);
 

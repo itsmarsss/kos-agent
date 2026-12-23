@@ -7625,7 +7625,8 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
    of its own: a page pushed over it floats on the window, not on this box. */
 .ops-page.ops-page--files:has(.finder--phone) { height: auto; min-height: calc(100dvh - var(--safe-top, 0px)); padding: 0 var(--page-gutter) 2rem; --bar-bleed: var(--page-gutter); }
 .finder.finder--phone { container: none; display: block; height: auto; overflow: visible; }
-.finder--phone .finder-bar.page-bar { padding: 0; }
+/* Its bar stands off what is under it as a list page's does, so a finger's box on the bar and one on the row under it do not meet. */
+.finder--phone .finder-bar.page-bar { padding: 0; margin-bottom: calc(0.75rem - var(--stack, 0px)); }
 .finder--phone .finder-main { display: block; overflow: visible; }
 .finder--phone .finder-list .list-row { padding-block: 0; }
 .finder--phone .finder-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 4px 0 0; }

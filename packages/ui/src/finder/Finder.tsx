@@ -990,15 +990,19 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
       <button type="button" className="btn btn--sm" disabled={changeable(sel.paths).length === 0} onClick={() => setMoving(changeable(sel.paths))}>
         Move
       </button>
-      <button type="button" className="btn btn--sm" disabled={!chosen.some((e) => e.kind === "file")} onClick={() => ops.download(chosen.filter((e) => e.kind === "file").map((e) => e.path))}>
-        Download
-      </button>
+      {/* A phone's bar has room for two verbs and the rest: Download is among the rest. */}
+      {!phone && (
+        <button type="button" className="btn btn--sm" disabled={!chosen.some((e) => e.kind === "file")} onClick={() => ops.download(chosen.filter((e) => e.kind === "file").map((e) => e.path))}>
+          Download
+        </button>
+      )}
       <button type="button" className="btn btn--sm" disabled={changeable(sel.paths).length === 0} onClick={() => trashChosen()}>
         Trash
       </button>
-      <IconButton label="More" disabled={chosen.length === 0} onClick={(e) => menuUnder(e.currentTarget, itemsFor(chosen), `Actions for ${chosen.length} items`)}>
-        <MoreIcon />
-      </IconButton>
+      {/* In words, as its neighbours are: an icon's finger box would lie over the × beside it. */}
+      <button type="button" className="btn btn--sm" disabled={chosen.length === 0} onClick={(e) => menuUnder(e.currentTarget, itemsFor(chosen), `Actions for ${chosen.length === 1 ? chosen[0]!.name : `${chosen.length} items`}`)}>
+        More
+      </button>
     </BulkBar>
   ) : query ? (
     <FilterBar chips={{ label: "Search in", value: contents ? "contents" : "names", onChange: (v) => setContents(v === "contents"), options: SEARCH_IN }} {...(found ? { tail: counted } : {})} />
