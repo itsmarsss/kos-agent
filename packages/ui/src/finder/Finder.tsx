@@ -818,7 +818,8 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     },
     // Every row of the list, or of the column the keys are in.
     onChooseAll: () => {
-      const [first, last] = [order[0], order[order.length - 1]];
+      const rows = order.filter((p) => tickable.includes(p));
+      const [first, last] = [rows[0], rows[rows.length - 1]];
       if (first === undefined || last === undefined) return;
       choice.clear();
       choice.extend(last, first);
