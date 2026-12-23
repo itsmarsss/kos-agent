@@ -36,7 +36,7 @@ KOS_DEVICE_VARIANT=Test ./scripts/bundle.sh   # builds build/KOS for Mac Test.ap
 
 It has its own bundle identifier (`com.itsmarsss.kos-device.test`), so its
 own settings and its own rows under Privacy & Security; its own Keychain
-service ("KOS Device Test"), so its own pairings and vault key; and its own
+service ("KOS Device Test"), so its own pairings, vault key and grants; and its own
 link scheme, so a pairing link never opens it: paste the link into its
 window. It is always signed ad hoc and `--install` refuses it. With
 `KOS_DEVICE_OUT=build-2` it is built into that folder instead, so a copy

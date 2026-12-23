@@ -6,7 +6,7 @@ import Security
 /// pairings. A preference file any program running as the owner can write would let one of them (a KOS host on this
 /// Mac, driven by a steered model) make a grant or lift the pause; the Keychain gives this item to this app alone.
 enum OwnerRulesStore {
-  private static let service = "KOS Device"
+  private static let service = Variant.keychainService
   private static let account = "owner-rules"
 
   private static var query: [String: Any] {
@@ -37,7 +37,7 @@ enum OwnerRulesStore {
       var item = query
       item[kSecValueData as String] = data
       item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-      item[kSecAttrLabel as String] = "KOS Device owner rules"
+      item[kSecAttrLabel as String] = "\(service) owner rules"
       status = SecItemAdd(item as CFDictionary, nil)
     }
     if status != errSecSuccess { Log.app.error("the Keychain would not keep the owner's rules: \(status, privacy: .public)") }
