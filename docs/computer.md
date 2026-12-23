@@ -108,7 +108,9 @@ While KOS is in control:
   hello", "key cmd+a", "scroll down 5 400,300", "drag 1,2 30,40", "wait
   2"): the same action in a fifth of the tokens, made into its object at
   the guard's door, before the call is judged, shown or run
-  (`ToolRisk.shape`). A zoom as the run's last action is its picture, closer (to read
+  (`ToolRisk.shape`). The run is read under `actions` alone, by the rules
+  and the runner alike: `steps`, a run beside a single `action`, or a line
+  that spells no action is refused before anyone is asked. A zoom as the run's last action is its picture, closer (to read
   what the run brought up); anywhere else in a run it is refused before
   anything is done. Stop in a step a device cannot take back says no more than
   "step 3 may have finished on the device";

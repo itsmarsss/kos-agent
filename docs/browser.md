@@ -325,23 +325,35 @@ nobody named, a query, a path no page linked) asks, and so does a step
 under a site's trust unless the owner named that site this turn and the
 turn read only it and nothing of theirs.
 
-A run of steps is let through on the page it starts on, and is held to
-that as it goes. A call that Auto, a learned yes or the owner's own yes let
-through with its page read as no checkout is read again before each later
-step that acts (`ActOptions.gate`, the same reading: an address, a card
-field, a payment frame, a button that pays); the step whose page has become
-one is not run, nor any after it, and the result says to call again, which
-asks. A standing yes for the site (a rule, a session's "this site") is the
+A call is let through on its page as it was when it was judged, and its
+run is held to that as it goes. A call that Auto, a learned yes or the
+owner's own yes let through without a checkout named is read again before
+each step that acts, the first too (`ActOptions.gate`, the same reading: an
+address, a card field, a payment frame, a button that pays): the owner's yes
+may come minutes after the card, and a step part way may open another page.
+The step whose page is a checkout by then is not run, nor any after it, and
+the result says to call again, which asks. A page that cannot be read then
+holds the step as a checkout does, with one exception: the owner said yes
+to a card that told them the page could not be read (a sign-in page, where
+KOS runs no script), and that run is held only by a checkout named since.
+A standing yes for the site (a rule, a session's "this site") is the
 owner's for the site and runs as before, and a yes to a card that named the
-checkout covers it.
+checkout covers it. Not held either, as before: a run under a browsing
+grant, which has its own hold (navigation only, read once for a checkout);
+a call its tool's own grant lets through; and an approval decided after its
+turn has gone.
 
 A step may be written as a line ("fill @e4 Ada Lovelace", "click @e9",
 "press Enter", "read"), which the model writes in a fraction of the tokens
-of the object. Lines are made into objects at the guard's door
-(`ToolRisk.shape`, `withLines` in `@kos/shared`), before the refusal, the
-tier, the card and the run, and again by the registry for any caller that
-is not the guard; a line that spells no step stays a string, which counts
-as acting and is refused when it runs.
+of the object. A call's run is put in its one form at the guard's door
+(`ToolRisk.shape`, `withLines` in `@kos/shared`): under `actions` (the
+older `steps` moved there when it came alone), each line made into its
+object, before the refusal, the tier, the card and the run, and again by
+the registry for any caller that is not the guard. A run given under both
+names, or holding a line that spells no step, is refused before anyone is
+asked about it (`runRefusal`), and by the tool itself however it is
+reached.
+
 ## Tests
 
 `engine.chrome.test.ts` drives a real headless Chrome against pages it
