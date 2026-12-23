@@ -1152,8 +1152,9 @@ model on both devices; one table on each, keyed by the KOS and the target.
   KOS reads it only from a device whose hello says `grants`. On the Mac
   the grants, the pause and the stop key are kept in KOS for Mac's own
   Keychain item, not in preferences, so another program running as the
-  owner cannot write them; what cannot be read there is no grant, and
-  paused.
+  owner cannot write them; what cannot be read there, or is missing on a
+  Mac that is paired, is no grant, and paused. If the Keychain refuses to
+  keep a change, Settings says so beside the switch.
 - **Shutting it off**, all on the device and all at once, mid-step too
   (the step in flight ends as with Stop): Stop on the bar; Escape twice;
   Stop KOS, first in the menu bar menu whenever a session is live or
@@ -1164,15 +1165,26 @@ model on both devices; one table on each, keyed by the KOS and the target.
   off, and wins over a start already on its way. Settings lists the
   grants, each with Remove, and Remove all; removing one ends a live
   session that started on it.
-- **Stop lasts.** After the owner's Stop on a KOS's work, that KOS's next
-  start asks once, grant or not. Their own message typed to it in the
-  device's own chat (the KOS for Mac window, the Chrome side panel) after
-  the Stop lifts that, which the device knows by itself. Pause is the
+- **Stop lasts.** After the owner's Stop on a KOS's work, every start
+  from that KOS asks, grant or not, until the owner allows one or types
+  their own message to it in the device's own chat (the KOS for Mac
+  window, the Chrome side panel), which the device knows by itself. A No
+  or an ask left unanswered ends nothing. Stop from the menu and the stop
+  key end whatever is live or asked for, an idle session of the window's
+  own chat included. The Chrome keeps its Stops across its worker's
+  sleeps; the Mac loses them only when the app restarts. Pause is the
   lasting switch.
 
-A whole-screen grant with a terminal in reach is unattended shell: KOS
-can bring a running terminal forward and type a line. Starting one asks;
-hiding it (the hidden list) closes it off.
+A whole-screen grant includes any app already open. It reaches a terminal
+that is already running, and apps started the ways a person starts them
+(Spotlight, the Dock, Finder), so on a Mac with a terminal it is close to
+an unattended shell unless the terminal is on the hidden list. Only
+`open` of an app that is not running is held. The ask for the whole
+screen says "that includes any app already open".
+
+Outside Auto and outside a grant KOS counts every step as the owner's
+(they approve each, or left the session's start and steps to KOS's own
+approvals), so an `open` there carries `start: true`.
 
 An older device says no `grants` and keeps asking each session; an older
 KOS ignores `auto` and keeps asking each step.
@@ -1301,9 +1313,10 @@ an app that is not running"), in Auto and under a grant alike.
 the same rule for an app that is not running. Opening is audited as every
 step is.
 
-**What is a takeover.** The owner's own input pauses the session, and
-only the owner hands it back: nothing KOS sends lifts a pause. Two rules
-say what is not a takeover. Input inside KOS for Mac's own windows never
+**What is a takeover.** The owner's own input pauses the session, and the
+owner hands it back. One narrow thing a paired KOS can do about a pause is
+stated below; it can never undo the Pause button, a key press, Stop or
+Pause KOS on this Mac. Two rules say what is not a takeover. Input inside KOS for Mac's own windows never
 is: the pointer over the bar, the chat, a card or the menu, and keys
 typed to KOS. And the owner's hand on its way to answer an ask is not,
 when the device itself can tell: a pause that begins from their input
@@ -1313,7 +1326,11 @@ answered, in its own card or menu, or as KOS says the ask it was showing
 is settled, provided nothing but the pointer moved since, within 20
 seconds, and once per ask. `session.resumed` then carries
 `answered: true`, and KOS goes on with the step in place of looking
-again. Any other pause is the owner's to hand back.
+again. Any other pause is the owner's to hand back. Said as it is: since
+"settled" is KOS's word, a paired KOS that shows an ask in this Mac's chat
+and then settles it can end a pause made by the pointer alone, within 20
+seconds, once for that ask. That is the dashboard-in-a-browser approval,
+and its whole reach.
 
 **Where the keys go.** A session's keys go to what the session works in:
 its window's app, or for the whole screen the app the owner was last in.

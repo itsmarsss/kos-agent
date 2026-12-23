@@ -81,19 +81,24 @@ enum Apps {
     return .app(bundle: bundle, team: signer(of: still) { SecCodeCheckValidity(code, [], $0) == errSecSuccess })
   }
 
-  /// The same for an app that is not running, from its files: what it would be were it started.
-  static func grantTarget(of candidate: AppCandidate, asked: String) -> GrantTarget {
-    guard let url = installed(named: asked).first(where: { $0.candidate.bundle == candidate.bundle })?.url else { return .app(bundle: candidate.bundle, team: nil) }
+  /// Where an installed app is.
+  static func location(of candidate: AppCandidate, asked: String) -> URL? {
+    installed(named: asked).first { $0.candidate.bundle == candidate.bundle }?.url
+  }
+
+  /// The same for an app that is not running, from its files: what it would be were it started. Slow for a large
+  /// app (its files are hashed), so it is asked away from the main thread.
+  nonisolated static func grantTarget(bundle: String, at url: URL) -> GrantTarget {
     var still: SecStaticCode?
     guard SecStaticCodeCreateWithPath(url as CFURL, [], &still) == errSecSuccess, let still, SecStaticCodeCheckValidity(still, [], nil) == errSecSuccess else {
-      return .app(bundle: candidate.bundle, team: nil)
+      return .app(bundle: bundle, team: nil)
     }
-    return .app(bundle: candidate.bundle, team: signer(of: still) { SecStaticCodeCheckValidity(still, [], $0) == errSecSuccess })
+    return .app(bundle: bundle, team: signer(of: still) { SecStaticCodeCheckValidity(still, [], $0) == errSecSuccess })
   }
 
   /// Who signed code whose signature checks out: its team, else Apple where the signature is anchored at Apple and
   /// names none (the apps that come with the Mac), else no one (unsigned, or signed ad hoc).
-  private static func signer(of code: SecStaticCode, meets: (SecRequirement) -> Bool) -> String? {
+  private nonisolated static func signer(of code: SecStaticCode, meets: (SecRequirement) -> Bool) -> String? {
     var info: CFDictionary?
     if SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
        let team = (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty {

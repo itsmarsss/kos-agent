@@ -147,31 +147,44 @@ struct GrantsTests {
     // Starts left to the KOS's own approvals are gated there, as they were.
     #expect(SessionGate.decide(paused: false, askFirst: false, afterStop: true, target: figma, kos: home, grants: one, hidden: hidden) == .byKOS)
     var stops = Stops()
-    let asks101 = stops.asksNext(home, ownMessageAt: nil)
-    #expect(!asks101)
+    let none = stops.asks(home, ownMessageAt: nil)
+    #expect(!none)
     stops.stopped(home, now: now)
     // Another KOS's start is not this Stop's.
-    let asks102 = stops.asksNext(work, ownMessageAt: nil)
-    #expect(!asks102)
-    let asks103 = stops.asksNext(home, ownMessageAt: nil)
-    #expect(asks103)
-    // Once: asked, the Stop is spent.
-    let asks104 = stops.asksNext(home, ownMessageAt: nil)
-    #expect(!asks104)
-    // Words typed before the Stop do not lift it; words after do.
+    let other = stops.asks(work, ownMessageAt: nil)
+    #expect(!other)
+    // Asked, and the owner says No or lets it lapse: the Stop stands, and the next start asks again.
+    let first = stops.asks(home, ownMessageAt: nil)
+    let second = stops.asks(home, ownMessageAt: nil)
+    #expect(first && second)
+    // Allowed: that ends it.
+    stops.allowed(home)
+    let after = stops.asks(home, ownMessageAt: nil)
+    #expect(!after)
+    // Words typed before the Stop, or at its moment, do not lift it; words after do, for good.
     stops.stopped(home, now: now)
-    let asks105 = stops.asksNext(home, ownMessageAt: now.addingTimeInterval(-3))
-    #expect(asks105)
-    stops.stopped(home, now: now)
-    let asks106 = stops.asksNext(home, ownMessageAt: now)
-    #expect(asks106)
-    stops.stopped(home, now: now)
-    let asks107 = stops.asksNext(home, ownMessageAt: now.addingTimeInterval(2))
-    #expect(!asks107)
+    let before = stops.asks(home, ownMessageAt: now.addingTimeInterval(-3))
+    let same = stops.asks(home, ownMessageAt: now)
+    #expect(before && same)
+    let said = stops.asks(home, ownMessageAt: now.addingTimeInterval(2))
+    let again = stops.asks(home, ownMessageAt: nil)
+    #expect(!said && !again)
     stops.stopped(home, now: now)
     stops.forget(kos: home)
-    let asks108 = stops.asksNext(home, ownMessageAt: nil)
-    #expect(!asks108)
+    let forgotten = stops.asks(home, ownMessageAt: nil)
+    #expect(!forgotten)
+  }
+
+  @Test("Stop from the menu or the key ends whatever is live, an idle session of the window's own chat too")
+  func stopReach() {
+    // Between turns, the window's own chat's session still live: it ends.
+    #expect(ShutOff.stop(sessionLive: true, sessionIsChats: true, chatBusy: false) == (true, false))
+    // Its turn running: ending the session tells the turn; no second word needed.
+    #expect(ShutOff.stop(sessionLive: true, sessionIsChats: true, chatBusy: true) == (true, false))
+    // Another chat's session, with a turn of the window's chat running: both stop.
+    #expect(ShutOff.stop(sessionLive: true, sessionIsChats: false, chatBusy: true) == (true, true))
+    #expect(ShutOff.stop(sessionLive: false, sessionIsChats: false, chatBusy: true) == (false, true))
+    #expect(ShutOff.stop(sessionLive: false, sessionIsChats: false, chatBusy: false) == (false, false))
   }
 
   @Test("an app that is not running is started unasked only on its own grant, never the screen's")
@@ -196,8 +209,13 @@ struct GrantsTests {
     rules.stopKey = .period
     let back = OwnerRules.read(rules.kept())
     #expect(back == rules)
-    // Never kept: the start.
+    // Never kept, on a Mac paired with nothing: the start.
     #expect(OwnerRules.read(nil) == OwnerRules())
+    // Missing on a paired Mac: it was kept from the first pairing, so it was taken away. Paused, nothing granted.
+    let missing = OwnerRules.read(nil, paired: true)
+    #expect(missing.paused)
+    #expect(missing.grants.grants.isEmpty)
+    #expect(OwnerRules.read(rules.kept(), paired: true) == rules)
     // Kept and unreadable, or not what KOS for Mac writes: nothing granted, and paused until the owner says.
     for junk in ["", "{", #"{"grants":"all","paused":false}"#, #"[1,2]"#] {
       let read = OwnerRules.read(Data(junk.utf8))

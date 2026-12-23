@@ -147,7 +147,7 @@ public struct ConsentView: View {
       if model.targets.count > 1 { TargetPicker(model: model) }
 
       Text(model.target == TargetChoice.screen
-        ? "It will see this screen and use the mouse and keyboard. Touch either to pause it. It never types into password fields or sees the apps you hid."
+        ? "It will see this screen and use the mouse and keyboard: that includes any app already open. Touch either to pause it. It never types into password fields or sees the apps you hid."
         : "It will see only this window and act only in it, bringing it to the front first. Touch the mouse or keyboard to pause it.")
         .font(.kos(.small))
         .foregroundStyle(Theme.muted)

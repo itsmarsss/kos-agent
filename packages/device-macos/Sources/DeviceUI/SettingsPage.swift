@@ -64,6 +64,9 @@ struct SettingsPage: View {
           SwitchRow(
             "Pause KOS on this Mac", model.pausedHere ? "On: nothing starts here." : "Ends every session, and none starts.",
             isOn: model.pausedHere, set: model.actions.setPausedHere)
+          if let problem = model.pauseProblem {
+            Text(problem).font(.kos(.small)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+          }
           Hairline()
           setting("Stop key", "Stops KOS from any app.") {
             KOSChoices(StopKey.allCases.map { ($0, $0.label) }, selected: model.stopKey, choose: model.actions.setStopKey)

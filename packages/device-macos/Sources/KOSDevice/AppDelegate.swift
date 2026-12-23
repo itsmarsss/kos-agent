@@ -87,7 +87,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.setTakeover = { [unowned self] in settings.takeover = $0 }
     model.actions.removeGrant = { [unowned self] target, kos in controller.removeGrant(target, for: kos) }
     model.actions.removeAllGrants = { [unowned self] in controller.removeAllGrants() }
-    model.actions.setPausedHere = { [unowned self] in controller.setPausedHere($0) }
+    model.actions.setPausedHere = { [unowned self] on in
+      // A Keychain that will not keep the change leaves the switch where it was: said, so the owner knows why.
+      model.pauseProblem = controller.setPausedHere(on) ? nil : "The Keychain would not keep this. Allow KOS for Mac its Keychain item, then try again."
+    }
     model.actions.setStopKey = { [unowned self] in
       settings.stopKey = $0
       armStopKey()
@@ -319,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       FaceStore.forget(old.deviceId)
     }
     pairings = next
+    settings.keepRules()
     settings.setAskFirst(askFirst, for: paired.deviceId)
     line(for: paired).start(paired)
     Log.app.notice("paired with \(paired.kos, privacy: .public)\(replaced.isEmpty ? "" : ", in place of the old pairing", privacy: .public)")
@@ -498,9 +502,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private func stopFromMenu() {
     let session = controller.liveOrigin ?? controller.asking?.origin
     let conversation = controller.live?.conversation ?? controller.asking?.conversation
-    // Another chat's session ends here, and its turn is told by its KOS's own Stop.
-    if let session, !chat.isMine(origin: session, conversation: conversation) { controller.stop() }
-    if chat.model.busy { stopChat() }
+    let mine = session.map { chat.isMine(origin: $0, conversation: conversation) } ?? false
+    // Whatever is live or asked for ends here, an idle session of the window's own chat too; its KOS is told by
+    // the Stop itself. A turn of the window's chat that Stop did not reach is told as well (ShutOff.stop).
+    let does = ShutOff.stop(sessionLive: session != nil, sessionIsChats: mine, chatBusy: chat.model.busy)
+    if does.endSession { controller.stop() }
+    if does.tellChat { chat.tellStop() }
   }
 
   private func snapshot() -> StatusMenu.Snapshot {

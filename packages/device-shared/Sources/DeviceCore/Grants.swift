@@ -136,9 +136,9 @@ public enum SessionGate {
 
 /// The owner's Stop, remembered: Stop means stop until they say otherwise.
 ///
-/// After a Stop on a KOS's work the next start from that KOS asks, grant or not, once. Their own message typed to
-/// that KOS in this Mac's own chat window after the Stop is them saying otherwise, which the device knows by
-/// itself. Pause KOS on this Mac is the stronger switch: it refuses every start until turned off.
+/// After a Stop on a KOS's work every start from that KOS asks, grant or not, until the owner allows one or types
+/// their own message to that KOS in this Mac's own chat window, which the device knows by itself. A No is not
+/// saying otherwise. Pause KOS on this Mac is the stronger switch: it refuses every start until turned off.
 public struct Stops: Equatable, Sendable {
   private var at: [String: Date] = [:]
 
@@ -148,10 +148,18 @@ public struct Stops: Equatable, Sendable {
     at[kos] = now
   }
 
-  /// Whether `kos`'s next start asks, read once: asked or lifted, the Stop is spent.
-  public mutating func asksNext(_ kos: String, ownMessageAt said: Date?) -> Bool {
-    guard let stopped = at.removeValue(forKey: kos) else { return false }
-    return !(said.map { $0 > stopped } ?? false)
+  /// Whether `kos`'s start asks. Their own words since the Stop end it; nothing else read here does, so a start
+  /// that is asked and refused, or left unanswered, leaves the Stop standing and the next one asks again.
+  public mutating func asks(_ kos: String, ownMessageAt said: Date?) -> Bool {
+    guard let stopped = at[kos] else { return false }
+    guard let said, said > stopped else { return true }
+    at[kos] = nil
+    return false
+  }
+
+  /// The owner allowed a start for `kos`: the one answer that ends a Stop.
+  public mutating func allowed(_ kos: String) {
+    at[kos] = nil
   }
 
   public mutating func forget(kos: String) {
@@ -168,10 +176,16 @@ public struct OwnerRules: Codable, Equatable, Sendable {
 
   public init() {}
 
-  /// As kept. Never kept is the start: no grants, not paused. Kept and unreadable is not trusted to be the
-  /// owner's: no grants, and paused until they turn it back on.
-  public static func read(_ kept: Data?) -> OwnerRules {
-    guard let kept else { return OwnerRules() }
+  /// As kept. Never kept on a Mac that is paired with nothing is the start: no grants, not paused. Kept and
+  /// unreadable is not trusted to be the owner's: no grants, and paused until they turn it back on. Missing on a
+  /// Mac that is paired is the same: the rules are kept from the first pairing on, so one gone since was taken
+  /// away, and taking it away must not lift the pause.
+  public static func read(_ kept: Data?, paired: Bool = false) -> OwnerRules {
+    guard let kept else {
+      var start = OwnerRules()
+      start.paused = paired
+      return start
+    }
     if let rules = try? JSONDecoder().decode(OwnerRules.self, from: kept) { return rules }
     var locked = OwnerRules()
     locked.paused = true
@@ -199,6 +213,13 @@ public enum OwnerTyping {
 
 /// What ends a live session at once, from the owner's shut-offs on this Mac.
 public enum ShutOff {
+  /// What Stop from the menu or the stop key does. Whenever a session is live or being asked for it ends here, an
+  /// idle one of the window's own chat between turns included; and a turn running in the window's chat is told to
+  /// stop too, unless ending its own session already told it.
+  public static func stop(sessionLive: Bool, sessionIsChats: Bool, chatBusy: Bool) -> (endSession: Bool, tellChat: Bool) {
+    (sessionLive, chatBusy && !(sessionLive && sessionIsChats))
+  }
+
   /// A standing grant removed, a KOS's grants dropped (no target), or all of them (neither): the session ends
   /// when it started on one that is gone. One the owner allowed this time, or that started on another grant, goes on.
   public static func ends(sessionOn inUse: GrantTarget?, of kos: String?, removed: GrantTarget?, from removedKOS: String?) -> Bool {
