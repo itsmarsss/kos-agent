@@ -86,9 +86,10 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   hide it. It never writes a field that is typed into, a password least of
   all; nor one a person could not set (disabled, read-only, not drawn),
   saying which; nor a field holding a filled secret, nor any field of a
-  page one was filled in and come back to. (`fill` still falls back to the
-  native setter for a field typing does not reach, hidden or read-only
-  ones among them: left as it was.) `press` takes
+  page one was filled in and come back to. `fill` types, and sets a field
+  directly only when typing did not take; it refuses that too for a field
+  a person could not type into (disabled, read-only, not drawn), saying
+  which. `press` takes
   `{key, times}` (100 at most) to press a key several times in one step:
   one press at a time, each only while the tab still holds the document
   the step began on and is not loading another, with what holds the run

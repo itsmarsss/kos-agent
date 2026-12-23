@@ -650,6 +650,9 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     await expect(act(tab, stepsOf([{ set: { target: "#ro", value: 7 } }]), "none")).rejects.toThrow(/#ro is read-only, so it cannot be set/);
     await expect(act(tab, stepsOf([{ set: { target: "#gone", value: "2027-03-14" } }]), "none")).rejects.toThrow(/#gone is hidden, so it cannot be set/);
     expect(await tab.page.evaluate("[off.value, ro.value, gone.value].join()")).toBe("50,1,");
+    // Nor does fill set one directly when typing could not reach it.
+    await expect(act(tab, stepsOf([{ fill: { target: "#ro", text: "7" } }]), "none")).rejects.toThrow(/#ro is read-only, so it cannot be filled/);
+    expect(await tab.page.evaluate("ro.value")).toBe("1");
     expect((await act(tab, stepsOf([{ set: { target: "#lazy", value: 80 } }]), "none")).text).toBe("Done: set #lazy to 80.");
     expect(await out()).toBe("lazy 80");
     // The value sits under the banner: refused as a click there would be, naming it, and the banner is never pressed.

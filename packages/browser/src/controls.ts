@@ -75,11 +75,16 @@ const finite = (v: unknown): v is number => typeof v === "number" && Number.isFi
  */
 export function checkedControl(raw: unknown): SetControl {
   const c = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const word = c["off"];
-  const off: { off?: ControlOff } = word === "disabled" || word === "read-only" || word === "hidden" ? { off: word } : {};
+  const word = checkedOff(c["off"]);
+  const off: { off?: ControlOff } = word ? { off: word } : {};
   if (c["kind"] === "input" && typeof c["type"] === "string" && /^[a-z-]{1,20}$/.test(c["type"])) return { kind: "input", type: c["type"], ...off };
   if (c["kind"] === "slider" && finite(c["min"]) && finite(c["max"]) && (c["now"] === null || finite(c["now"]))) return { kind: "slider", min: c["min"], max: c["max"], now: c["now"], vertical: c["vertical"] === true, ...off };
   return { kind: "other" };
+}
+
+/** Why a field cannot be set or filled, as the frame's own world said it (inpage.fieldOff, controlOf): one of the known words, or nothing. */
+export function checkedOff(raw: unknown): ControlOff | undefined {
+  return raw === "disabled" || raw === "read-only" || raw === "hidden" ? raw : undefined;
 }
 
 /** A value a control holds, as a step may say it: only one of the shape its type takes, and not one KOS's cleaning changes (a filled secret's digits). */

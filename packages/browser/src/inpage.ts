@@ -8,7 +8,7 @@
  * text is sent.)
  */
 
-import type { SetControl } from "./controls.js";
+import type { ControlOff, SetControl } from "./controls.js";
 
 /** The element text goes into: this one, the control a label is for, or the first field inside. */
 export function editableOf(this: Element): Element | null {
@@ -95,6 +95,19 @@ export function controlOf(this: Element): SetControl {
     return Number.isFinite(n) ? n : or;
   };
   return { kind: "slider", min: num("aria-valuemin", 0)!, max: num("aria-valuemax", 100)!, now: num("aria-valuenow", null), vertical: this.getAttribute("aria-orientation") === "vertical", ...off };
+}
+
+/**
+ * Why a person could not put text in a field, when they could not: it is
+ * disabled, read-only or not drawn. Checked again by the host
+ * (controls.checkedOff).
+ */
+export function fieldOff(this: Element): ControlOff | null {
+  const field = this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement ? this : undefined;
+  if (field?.disabled) return "disabled";
+  if (field?.readOnly) return "read-only";
+  const box = this.getBoundingClientRect();
+  return this.checkVisibility({ visibilityProperty: true }) && box.width > 0 && box.height > 0 ? null : "hidden";
 }
 
 /** The keyboard put on an element, as a click on it would without the click; whether it took it. */

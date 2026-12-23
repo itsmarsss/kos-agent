@@ -1,6 +1,6 @@
 import { isDataUrl, urlFor } from "./address.js";
 import type { CdpEvent } from "./cdp.js";
-import { setControl } from "./controls.js";
+import { checkedOff, setControl } from "./controls.js";
 import { scrollToEnd, seconds, waitForChange, type CallArg, type PageHands, type Spot } from "./pagehands.js";
 import * as inpage from "./inpage.js";
 import { copyKey, parseKeys, type KeyPress } from "./keys.js";
@@ -460,16 +460,20 @@ export class Page {
   private readonly inflight = new Map<string, { at: number; pattern: string; heard?: number }>();
   /** Addresses whose responses this document has been seen to leave unread (learnUnread); forgotten with the document. */
   private readonly unread = new Set<string>();
+  /** Open responses a later one from the same address finished ahead of, and when: left unread, or only slower (learnUnread). */
+  private readonly overtaken = new Map<string, number>();
   /** When the document the tab holds came: what an earlier one asked for and left open says nothing of this one. */
   private documentAt = -Infinity;
   /**
    * Set when a step ended with a response still coming, and kept until the
    * page is next looked at: the document it was on, the requests that were
    * open, and its clock when the page was last seen with them all still
-   * open. Once one of them has ended, that moment stands: what changed
-   * after it may be what the response brought.
+   * open and silent (`at` by this clock). Once one of them has ended, or
+   * more of one has come (a response read as it streams changes the page
+   * while still open), that moment stands: what changed after it may be
+   * what the response brought.
    */
-  private late: { loader: string; seen: number | undefined; open: Set<string>; landed: boolean } | undefined;
+  private late: { loader: string; seen: number | undefined; at: number; open: Set<string>; landed: boolean } | undefined;
   /** Requests ended lately: when each started and ended, and its address, for giving the page time to show its answer. */
   private readonly ended: { at: number; pattern: string; end: number }[] = [];
   /** When the page last asked each address, and whether KOS was at work on the page then, for telling a poll from an answer. */
@@ -607,6 +611,7 @@ export class Page {
         if (frame?.id && !frame.parentId) {
           // A new document: the frames of other processes it holds are read afresh, and what the last one left unread is not held against it.
           this.unread.clear();
+          this.overtaken.clear();
           this.documentAt = this.now();
           this.vias.clear();
           this.holders.clear();
@@ -667,8 +672,13 @@ export class Page {
         const request = this.inflight.get(id);
         if (!request) break;
         this.inflight.delete(id);
-        // A later answer from an address has come whole while an earlier one, begun, is still open: the page did not read that one.
-        if (event.method === "Network.loadingFinished" && [...this.inflight.values()].some((r) => r.pattern === request.pattern && r.heard !== undefined && r.at < request.at && r.at >= this.documentAt)) this.leftUnread(request.pattern);
+        // It ended, so it was read, however many finished ahead of it.
+        this.overtaken.delete(id);
+        // A later answer from an address has come whole while an earlier one, begun, is still open: left unread, or one of two calls at once that is only slower. Which is told later (learnUnread).
+        if (event.method === "Network.loadingFinished") {
+          const now = this.now();
+          for (const [earlier, r] of this.inflight) if (r.pattern === request.pattern && r.heard !== undefined && r.at < request.at && r.at >= this.documentAt && !this.overtaken.has(earlier)) this.overtaken.set(earlier, now);
+        }
         this.ended.push({ at: request.at, pattern: request.pattern, end: this.now() });
         if (this.ended.length > ENDED_MAX) this.ended.shift();
         break;
@@ -1497,14 +1507,22 @@ export class Page {
     const begun = this.begunOpen(since);
     if ((arriving || begun.length) && !this.heard.some((n) => n.text === STILL_LOADING)) this.note(STILL_LOADING);
     const held = this.late?.loader === this.life.loader ? this.late : undefined;
-    // One of the responses an earlier step left coming has ended since: what the page was seen as before it stands, whatever this step did.
-    const landed = held !== undefined && (held.landed || [...held.open].some((id) => !this.inflight.has(id)));
+    // One of the responses an earlier step left coming has ended since, or brought more: what the page was seen as before it stands, whatever this step did.
+    const landed = held !== undefined && (held.landed || [...held.open].some((id) => this.broughtSince(id, held.at)));
     const open = new Set([...(held?.open ?? []), ...begun].filter((id) => this.inflight.has(id)));
     if (!held && open.size === 0) {
       this.late = undefined;
       return;
     }
-    this.late = { loader: this.life.loader, seen: landed ? held.seen : await this.pageClock(), open, landed };
+    // Dated before the page's clock is asked: what comes while it answers counts as come since.
+    const at = this.now();
+    this.late = landed ? { ...held, open, landed } : { loader: this.life.loader, seen: await this.pageClock(), at, open, landed };
+  }
+
+  /** Whether a response left coming has ended, or more of it has been heard, since `at`. */
+  private broughtSince(id: string, at: number): boolean {
+    const heard = this.inflight.get(id)?.heard;
+    return heard === undefined || heard > at;
   }
 
   /** The requests the action `since` set off whose response has begun and not ended, of addresses this document has not been seen to leave unread. */
@@ -1516,12 +1534,24 @@ export class Page {
   /**
    * Addresses the page sends to and does not read the answer of, so one more
    * such says nothing of loading: an address with several responses begun
-   * and left open at once. A body that is only slow ends, and is not this.
+   * and left open at once, or with one a later answer finished ahead of
+   * that has since sat past STALE_REQUEST_MS with no more of it heard. A
+   * body that is only slow ends or goes on coming, and is not this: of two
+   * calls at once to one endpoint, the slower is read like the other.
    */
   private learnUnread(): void {
+    const t = this.now();
     const open = new Map<string, number>();
     for (const { at, pattern, heard } of this.inflight.values()) if (heard !== undefined && at >= this.documentAt) open.set(pattern, (open.get(pattern) ?? 0) + 1);
     for (const [pattern, count] of open) if (count >= UNREAD_OPEN) this.leftUnread(pattern);
+    for (const [id, since] of this.overtaken) {
+      const request = this.inflight.get(id);
+      if (!request || (request.heard ?? 0) > since) this.overtaken.delete(id);
+      else if (t - request.at >= STALE_REQUEST_MS) {
+        this.overtaken.delete(id);
+        this.leftUnread(request.pattern);
+      }
+    }
   }
 
   private leftUnread(pattern: string): void {
@@ -1550,7 +1580,7 @@ export class Page {
     if (!late) return;
     const t = this.now();
     const open = new Set([...late.open].filter((id) => t - (this.inflight.get(id)?.at ?? -Infinity) < STALE_REQUEST_MS));
-    this.late = late.loader === this.life.loader && open.size > 0 ? { loader: late.loader, seen: await this.pageClock(), open, landed: false } : undefined;
+    this.late = late.loader === this.life.loader && open.size > 0 ? { loader: late.loader, seen: await this.pageClock(), at: t, open, landed: false } : undefined;
   }
 
   /**
@@ -1778,7 +1808,13 @@ export class Page {
     }
   }
 
-  /** Text into a field: in place of what is there, or after it. A field that ignores typing is set directly. */
+  /**
+   * Text into a field: in place of what is there, or after it. A field that
+   * ignores typing is set directly, unless a person could not have typed
+   * into it at all (disabled, read-only, not drawn): the direct way would
+   * change what the form sends while the picture shows nothing, so it is
+   * refused there, as `set` refuses it (controls.setControl).
+   */
   private async write(node: Spot, label: string, text: string, replace: boolean): Promise<void> {
     const field = (await this.nodeVia(node, inpage.editableOf)) ?? node;
     const taint = this.tainted();
@@ -1790,6 +1826,8 @@ export class Page {
     if (!replace) return;
     const now = await this.call<string | null>(field, inpage.valueOf);
     if (now === null || now === text) return;
+    const off = checkedOff(await this.call<unknown>(field, inpage.fieldOff));
+    if (off) throw new Error(`${label} is ${off}, so it cannot be filled`);
     const set = await this.call<string>(field, inpage.setValue, [{ value: text }]).catch((err: unknown) => {
       throw new Error(`${label} would not take the text: ${err instanceof Error ? err.message : String(err)}`);
     });
