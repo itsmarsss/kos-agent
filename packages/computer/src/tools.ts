@@ -805,7 +805,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   };
 
   /** A computer's actions as the shared runner does them, over the device protocol. */
-  const deviceActions = (chat: string, session: Session, judged?: StepRun): RunAdapter<DeviceAction> => ({
+  const deviceActions = (chat: string, session: Session, judged: StepRun): RunAdapter<DeviceAction> => ({
     parse: (raw, i) => {
       const input = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
       const action = input.action as Action;
@@ -824,7 +824,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     perform: async (a, ctx) => {
       // Whatever the step does, the screen is no longer known to be as the last look left it.
       judge.acted(chat);
-      const done = await perform(chat, session, a.action, a.input, ctx.waits, judged?.expectOf(a.input) ?? {}, ctx.signal);
+      const done = await perform(chat, session, a.action, a.input, ctx.waits, { ...judged.expectOf(a.input), approved: judged.wasApproved(a.input) }, ctx.signal);
       // A click or a key that went through moves focus on from the password field the computer reported.
       if (a.action !== "type" && a.action !== "fill" && a.action !== "wait" && a.action !== "mouse_move") secureFocus.delete(chat);
       return done;
@@ -860,12 +860,13 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // One budget for the call: its waits, and the settle before its picture.
     const waits = new WaitBudget();
     // On a computer that indexes its screen each step is judged again, or held to what was approved, as it comes up (stepjudge.ts).
-    const judged = indexed(chat) ? judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true || session.auto !== undefined) : undefined;
+    const stepRun = judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true || session.auto !== undefined);
+    const judged = indexed(chat) ? stepRun : undefined;
     const before = async (i: number): Promise<string | undefined> => {
       const held = await judged?.before(i);
       return held ? `${held}${await listedNow(chat).catch(() => "")}` : undefined;
     };
-    const done = actions.length ? await runActions(deviceActions(chat, session, judged), actions, { sleep, waits, ...(judged ? { before } : {}), ...(signal ? { signal } : {}) }) : [];
+    const done = actions.length ? await runActions(deviceActions(chat, session, stepRun), actions, { sleep, waits, ...(judged ? { before } : {}), ...(signal ? { signal } : {}) }) : [];
     const said = doneText(done);
     if (zoom) {
       const settle = waits.take(deps.settleMs ?? SETTLE_MS);
@@ -1165,7 +1166,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * a device call cannot be taken back once sent, so the runner stops
    * waiting on it rather than on the device.
    */
-  const perform = async (chat: string, session: Session, action: Action, input: Record<string, unknown>, waits: WaitBudget, expect: StepExpect, signal?: AbortSignal): Promise<string> => {
+  const perform = async (chat: string, session: Session, action: Action, input: Record<string, unknown>, waits: WaitBudget, expect: StepExpect & { approved: boolean }, signal?: AbortSignal): Promise<string> => {
     const call = (method: Parameters<DeviceHub["act"]>[1], params: Record<string, unknown>): Promise<unknown> => abortable(hub.act(chat, method, params, undefined, signal), signal);
     const at = pair(input.coordinate, "coordinate");
     const ref = refOf(input.ref);
@@ -1237,10 +1238,14 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         const app = str(input.text)?.trim();
         if (!app) throw new Error("open needs the app's name or bundle id in text, like \"TextEdit\"");
         if (app.length > 200) throw new Error("open takes an app's name, at most 200 characters");
-        const opened = await call("app.open", { app });
+        // Bringing a running app forward is unheld. Starting one is the owner's to approve, unless the app itself holds
+        // their grant on the computer: `start` says they approved this step.
+        const opened = await call("app.open", { app, ...(expect.approved ? { start: true } : {}) });
         // The name as the computer has it, when it says: one line, short, since an app names itself. And what it saw happen.
         const r = typeof opened === "object" && opened !== null ? (opened as Record<string, unknown>) : {};
         const name = (typeof r.app === "string" && r.app.trim() ? r.app : app).replace(/\s+/g, " ").trim().slice(0, 80);
+        judge.notRunning(chat, app, r.running === false);
+        if (r.running === false) throw new Error(`${name} is not running, and starting an app is the owner's to approve. Nothing was started.`);
         return `${r.launched === true ? "Started" : "Opened"} ${name}.${r.front === false ? " It has not come to the front." : ""}`;
       }
       case "mouse_move": {

@@ -1209,15 +1209,28 @@ describe("a computer that indexes its screen", () => {
     expect(fake.acted.at(-1)).toMatchObject({ do: "set" });
   });
 
-  it("opens an app by name as one step, unheld, and says what the computer saw", async () => {
+  it("brings a running app forward unheld, and holds starting one that is not running", async () => {
     const t = setup({ inAuto: () => true });
     const fake = t.pair("Studio MacBook", compose());
     await t.call("computer.start", { task: "t" });
-    const { held, call } = await autoCall(t, { action: "open", text: "textedit", intent: "delete the draft there" });
-    expect(held).toBe(false);
-    expect(await t.call("computer.act", { ...call, then: "none" })).toBe("Done: Started TextEdit.");
-    expect(fake.calls.at(-1)).toMatchObject({ method: "app.open", params: { app: "textedit" } });
-    // Said as it went: an app that did not come forward is not said to be in front.
+    // Running: one step, unheld, said as the computer saw it.
+    const front = await autoCall(t, { action: "open", text: "preview", intent: "delete the draft there" });
+    expect(front.held).toBe(false);
+    expect(await t.call("computer.act", { ...front.call, then: "none" })).toBe("Done: Opened Preview.");
+    expect(fake.calls.at(-1)).toMatchObject({ method: "app.open", params: { app: "preview" } });
+    expect(fake.calls.at(-1)!.params).not.toHaveProperty("start");
+    // Not running: under Auto nothing is started; the computer says so, and the next try is the owner's to approve.
+    const first = await autoCall(t, { action: "open", text: "TextEdit" });
+    expect(first.held).toBe(false);
+    await expect(t.call("computer.act", first.call)).rejects.toThrow(/TextEdit is not running, and starting an app is the owner's to approve\. Nothing was started\./);
+    expect(fake.running.has("TextEdit")).toBe(false);
+    const again = await autoCall(t, { action: "open", text: "textedit " });
+    expect(again.held).toBe("starts an app that is not running");
+    // Approved, it is started, and said so.
+    expect(await t.call("computer.act", { ...again.call, then: "none" })).toBe("Done: Started TextEdit.");
+    expect(fake.calls.at(-1)).toMatchObject({ method: "app.open", params: { start: true } });
+    expect((await autoCall(t, { action: "open", text: "TextEdit" })).held).toBe(false);
+    // An app that did not come forward is not said to be in front.
     fake.answers.set("app.open", () => ({ ok: true, result: { app: "Preview", launched: false, front: false } }));
     expect(await t.call("computer.act", { action: "open", text: "Preview", then: "none" })).toBe("Done: Opened Preview. It has not come to the front.");
     await expect(t.call("computer.act", { action: "open" })).rejects.toThrow(/open needs the app's name/);
@@ -1304,6 +1317,23 @@ describe("a computer that indexes its screen", () => {
     const fake = granting(t, { screen: true });
     await expect(attendance.run(false, () => t.call("computer.start", { task: "nightly check" }))).rejects.toThrow(/may not use a computer/);
     expect(fake.calls).toEqual([]);
+  });
+
+  it("holds starting an app under a grant too, and starts it outside Auto where the owner approves each step", async () => {
+    const granted = setup({ asksEachStep: () => true });
+    const mac = granting(granted, { screen: true });
+    await granted.call("computer.start", { task: "t" });
+    const risk = granted.tools.get("computer.act")!.risk!;
+    expect(risk.escalate!({ action: "open", text: "TextEdit" })).toBe(false);
+    await expect(granted.call("computer.act", { action: "open", text: "TextEdit" })).rejects.toThrow(/is not running/);
+    expect(mac.running.has("TextEdit")).toBe(false);
+    expect(risk.escalate!({ action: "open", text: "TextEdit" })).toBe("starts an app that is not running");
+    // No grant, a chat that asks each step: the owner's yes to the step is the approval.
+    const asked = setup({ asksEachStep: () => true });
+    const other = asked.pair("Studio MacBook", compose());
+    await asked.call("computer.start", { task: "t" });
+    expect(await asked.call("computer.act", { action: "open", text: "TextEdit", then: "none" })).toBe("Done: Started TextEdit.");
+    expect(other.running.has("TextEdit")).toBe(true);
   });
 
   it("says a press the app had not answered, so it is not pressed twice", async () => {
