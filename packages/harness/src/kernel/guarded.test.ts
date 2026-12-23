@@ -44,6 +44,12 @@ describe("GuardedTools", () => {
     return new GuardedTools({ registry, secrets, audit, approvals, ...over });
   }
 
+  it("times a tool only for a host that logs step times", async () => {
+    registry.register({ name: "probe", description: "p", inputSchema: { type: "object" } }, () => "ok");
+    expect(await guarded().execute("probe", {})).toEqual({ content: "ok", isError: false });
+    expect((await guarded({ timeTools: true }).execute("probe", {})).ranMs).toBeGreaterThanOrEqual(0);
+  });
+
   it("tells a tool whether the owner started the turn calling it", async () => {
     registry.register({ name: "probe", description: "p", inputSchema: { type: "object" } }, () => (isAttended() ? "attended" : "unattended"));
     expect((await guarded({ conversationId: "c1" }).execute("probe", {})).content).toBe("attended");

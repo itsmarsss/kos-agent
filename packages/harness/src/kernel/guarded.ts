@@ -171,6 +171,8 @@ export interface GuardedToolsDeps {
    * Nothing for a tool that is no run of steps on a page.
    */
   stepGate?: (tool: string) => StepGate | undefined;
+  /** Put how long each tool itself ran on its result (ToolExecution.ranMs), for a host that logs step times; off, no result carries it. */
+  timeTools?: boolean;
   /** Whether a call allowed on `site` alone sets out for another, so it is asked about instead. */
   leavesSite?: (tool: string, input: Record<string, unknown>, site: string) => boolean;
   /** A picture of what a call would act on, for the approval; base64 JPEG. */
@@ -652,11 +654,12 @@ export class GuardedTools implements ToolBox {
         } finally {
           journaled?.();
         }
-        const ranMs = Date.now() - began;
+        // Only for a host that logs step times: how long the tool itself ran, apart from the gate before it.
+        const timed = this.deps.timeTools ? { ranMs: Date.now() - began } : {};
         const changed = !done.isError && rows ? rows() : [];
         // A page's element names are scrubbed as its words are: a field's label can echo what was filled in.
         const refs = done.page?.refs;
-        const scrubbed = { ...done, ranMs, content: secrets.scrub(done.content), ...(refs ? { page: { ...done.page, refs: Object.fromEntries(Object.entries(refs).map(([ref, t]) => [ref, t.name !== undefined ? { ...t, name: secrets.scrub(t.name) } : t])) } } : {}) };
+        const scrubbed = { ...done, ...timed, content: secrets.scrub(done.content), ...(refs ? { page: { ...done.page, refs: Object.fromEntries(Object.entries(refs).map(([ref, t]) => [ref, t.name !== undefined ? { ...t, name: secrets.scrub(t.name) } : t])) } } : {}) };
         this.noteRead(n, placed.input, scrubbed, changed);
         watched?.();
         return scrubbed;
