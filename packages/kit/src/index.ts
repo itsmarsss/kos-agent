@@ -48,6 +48,7 @@ export { Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, OverflowMenu, PageBar, Pa
 export { PlacePicker, type Place } from "./PlacePicker.js";
 export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type AskCardProps, type AskPress } from "./AskCard.js";
 export { useDismiss, type DismissOptions } from "./useDismiss.js";
+export { Tile, type TileProps } from "./Tile.js";
 export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from "./HeldMenu.js";
 export { Menu, menuPlace, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
 export { ModeChip } from "./ModeChip.js";

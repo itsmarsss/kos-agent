@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 
 import { LONG_PRESS_MS, LONG_PRESS_SLOP, PHONE_WIDTH } from "./List.js";
 import { Menu, type MenuItem } from "./Menu.js";
@@ -17,6 +17,8 @@ import { Menu, type MenuItem } from "./Menu.js";
 export interface HeldMenuOf {
   label: string;
   items: readonly MenuItem[];
+  /** Rows of its own after the items: a destructive verb that asks once (a confirm), each a `.kos-menu-row` with a menu role. */
+  rows?: ReactNode;
 }
 
 /** What a page gives its rows and draws once. */
@@ -61,9 +63,32 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
   const build = useRef(of);
   build.current = of;
   const shown = held ? of(held.id) : undefined;
-  const open = shown !== undefined && shown.items.length > 0;
+  const some = (m: HeldMenuOf | undefined): m is HeldMenuOf => m !== undefined && (m.items.length > 0 || Boolean(m.rows));
+  const open = some(shown);
+  // The press that opens the menu is still down as it is drawn, under the finger: until that press ends the menu takes none, or the finger's lift would press whatever row lies under it.
+  const down = useRef(false);
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    const press = (): void => void (down.current = true);
+    const lift = (): void => {
+      down.current = false;
+      // After the lift's own click has gone where it was going.
+      window.setTimeout(() => setWaiting(false), 0);
+    };
+    window.addEventListener("pointerdown", press, true);
+    window.addEventListener("pointerup", lift, true);
+    window.addEventListener("pointercancel", lift, true);
+    return () => {
+      window.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("pointerup", lift, true);
+      window.removeEventListener("pointercancel", lift, true);
+    };
+  }, []);
   const onHold = useCallback((id: string, at: { x: number; y: number }): void => {
-    if ((build.current(id)?.items.length ?? 0) > 0) setHeld({ id, at });
+    const m = build.current(id);
+    if (m === undefined || (m.items.length === 0 && !m.rows)) return;
+    setWaiting(down.current);
+    setHeld({ id, at });
   }, []);
   const close = useCallback(() => setHeld(null), []);
 
@@ -108,13 +133,17 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
       if (press.current || fired.current) return void e.preventDefault();
       const id = idAt(e.target);
       if (e.defaultPrevented || id === undefined || touched.current || !window.matchMedia?.(PHONE_WIDTH).matches) return;
-      if ((build.current(id)?.items.length ?? 0) === 0) return;
+      if (!some(build.current(id))) return;
       e.preventDefault();
       onHold(id, { x: e.clientX, y: e.clientY });
     },
   };
 
-  const menu = <Menu open={open} onClose={close} label={shown?.label ?? "More"} {...(held ? { at: held.at } : {})} items={open ? [...shown.items] : []} className="kos-menu--held" />;
+  const menu = (
+    <Menu open={open} onClose={close} label={shown?.label ?? "More"} {...(held ? { at: held.at } : {})} items={open ? [...shown.items] : []} className={`kos-menu--held${waiting ? " is-waiting" : ""}`}>
+      {open ? shown.rows : null}
+    </Menu>
+  );
   return { held: open && held ? held.id : null, onHold, area, menu, close };
 }
 
