@@ -48,6 +48,7 @@ export { Crumbs, CRUMBS_FOLD, DetailsCard, NARROW_BAR, OverflowMenu, PageBar, Pa
 export { PlacePicker, type Place } from "./PlacePicker.js";
 export { ASK_SETTLE_MS, AskCard, AskDetails, AskSecretBlock, AskStepList, type AskCardProps, type AskPress } from "./AskCard.js";
 export { useDismiss, type DismissOptions } from "./useDismiss.js";
+export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from "./HeldMenu.js";
 export { Menu, menuPlace, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
 export { ModeChip } from "./ModeChip.js";
 export { ChatFlags, type ChatFlagsProps } from "./ChatFlags.js";
@@ -63,7 +64,7 @@ export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";
 export { DangerZone, ScopePill, SCOPE_WORDS, SettingRow, SettingRowsLoading, SettingsCard, SettingsLoading, StatusStrip, type ScopeKind, type SettingRowProps, type SettingsCardProps, type StatusFact } from "./Settings.js";
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";
 export { MonthPicker, type MonthPickerProps } from "./MonthPicker.js";
-export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, useChoice, useLongPress, type Choice, type ListChoice, type ListToggles, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
+export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, LONG_PRESS_MS, LONG_PRESS_SLOP, PHONE_WIDTH, useChoice, useLongPress, type Choice, type ListChoice, type ListToggles, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";
 export { DetailPane, Facts, ListLayout, PANE_BESIDE_MIN, PANE_SHEET_MIN, PaneSection, paneModeOf, usePaneMode, type DetailPaneProps, type ListLayoutProps, type PaneMode } from "./DetailPane.js";
 export { useListKeys, type ListKeys } from "./useListKeys.js";
 export * from "./icons.js";
