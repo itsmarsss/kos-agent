@@ -36,9 +36,6 @@
 }
 
 @media (pointer: coarse) {
-  /* A group's head action in a word (All, New): the word at the head's edge, its box 44 wide inside the page, not hung past the gutter, and over the first row where the two share a strip. */
-  .group-head .link { position: relative; z-index: 1; min-width: var(--tap); text-align: end; }
-
   /* Buttons are drawn at two heights (design.test.ts); under a finger both are a finger's. */
   :root {
     --control-h: var(--tap);
@@ -244,6 +241,8 @@
   .project-panel .finder-main {
     overscroll-behavior: auto;
   }
+  /* A row's lead sits at its first line there, its box 5 px over the row: room at the list's head, so the first row's is whole. */
+  .project-panel .finder-list--tree { padding-top: 6px; }
   .chats.is-panel-drawer .project-files .finder {
     max-height: clamp(14rem, 45dvh, 24rem);
   }

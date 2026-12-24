@@ -75,6 +75,9 @@ const FILES = `async (name, then) => {
 const ROUTES: Array<[string, string, string?]> = [
   ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
   ["a project's chat", "/project/bakery/project%3Abakery"],
+  // Scrolled to its foot, so its files are whole: a sheet at rest cuts the row at its edge, as any scroller does.
+  ["a project's panel, a sheet", "/project/bakery/project%3Abakery", `(async () => { document.querySelector(".chats-panel-toggle")?.click(); await new Promise((r) => setTimeout(r, 900)); const p = document.querySelector(".project-panel"); p.scrollTop = p.scrollHeight; })()`],
+  ["a project's menu", "/project/bakery", `document.querySelector('.page-bar [aria-label="More"]')?.click()`],
   ["a project's details", "/projects", `document.querySelector('[aria-label="Details of Bakery"]')?.click()`],
   ["a project edited", "/project/bakery", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent === "Edit")?.click(); })()`],
   ["Files' workspace folder", "/files/."],
@@ -211,12 +214,19 @@ const MEASURE = `(() => {
   const boxed = boxes.filter((x) => prose(x) && getComputedStyle(x.e, "::after").content !== "none").map((x) => x.n);
   const small = boxes.filter((x) => !field(x) && !prose(x) && (x.r - x.l < TAP - SLACK || x.b - x.t < TAP - SLACK)).map((x) => x.n + " " + Math.round(x.r - x.l) + "x" + Math.round(x.b - x.t));
   const compact = (x) => x.r - x.l <= 120 && x.b - x.t <= 60;
+  const floats = (x) => x.e.closest(".kos-pop, [role='menu']");
   const over = [];
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
     const A = boxes[i], B = boxes[j];
     if (A.e.contains(B.e) || B.e.contains(A.e) || prose(A) || prose(B)) continue;
     const w = Math.min(A.r, B.r) - Math.max(A.l, B.l), hh = Math.min(A.b, B.b) - Math.max(A.t, B.t);
     if (!(w > SLACK && hh > SLACK)) continue;
+    // What floats over the page (a menu, a popover) takes what it covers: a control of the page under it shares nothing with a row of it.
+    const fa = floats(A), fb = floats(B);
+    if (fa !== fb) {
+      const top = document.elementFromPoint((Math.max(A.l, B.l) + Math.min(A.r, B.r)) / 2, (Math.max(A.t, B.t) + Math.min(A.b, B.b)) / 2);
+      if (top && (fa ?? fb).contains(top)) continue;
+    }
     if (!(compact(A) && compact(B))) {
       const at = document.elementFromPoint((Math.max(A.l, B.l) + Math.min(A.r, B.r)) / 2, (Math.max(A.t, B.t) + Math.min(A.b, B.b)) / 2);
       const less = (A.r - A.l) * (A.b - A.t) <= (B.r - B.l) * (B.b - B.t) ? A : B;
@@ -347,7 +357,8 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       if (press) {
         for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".page-bar")`)) && Date.now() < end; await pause(100));
         await pause(600);
-        await value(`(${press}, true)`);
+        // A press that takes several steps is waited for, so what is measured is where it ends.
+        await value(`Promise.resolve(${press}).then(() => true)`);
       }
       let m: Taps | undefined;
       // Drawn once its reads are in: the same controls twice running.
