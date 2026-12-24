@@ -15,6 +15,12 @@ RUN apt-get update \
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json tsconfig.base.json ./
 COPY packages ./packages
+# The checkout's modes never reach the image. One written under a private
+# umask (files 0600, folders 0700) would leave /app closed to the runtime
+# user, and KOS would not start. Readable and traversable by all here,
+# executables kept; what the install and the builds below write is too
+# (root's umask in a build is 022), and the runtime stage checks it.
+RUN chmod -R a+rX /src
 RUN pnpm install --frozen-lockfile
 RUN pnpm build
 RUN pnpm -C packages/ui build
@@ -80,8 +86,16 @@ ENV KOS_VERSION_SHA="$KOS_VERSION_SHA" \
   KOS_VERSION_BRANCH="$KOS_VERSION_BRANCH" \
   KOS_VERSION_REPO="$KOS_VERSION_REPO"
 
+# Whatever an install or a build still left closed to the runtime user is
+# opened, and only that, so the layer holds nothing when there is none.
+RUN find /app -xdev ! -type l \( -type d ! -perm -0555 -o ! -type d ! -perm -0444 -o ! -type d -perm /0111 ! -perm -0111 \) -exec chmod a+rX {} +
+
 USER kos
 WORKDIR /app
+# As the runtime user: a file under /app it cannot read, or a folder it
+# cannot enter, fails the build here, never the start of KOS.
+RUN closed="$(find /app -xdev ! -type l \( ! -readable -o -type d ! -executable \) -print 2>&1 | head -n 20)"; \
+  if [ -n "$closed" ]; then echo "the runtime user cannot read these under /app:" >&2; printf '%s\n' "$closed" >&2; exit 1; fi
 VOLUME ["/workspace"]
 EXPOSE 4317 4318
 
