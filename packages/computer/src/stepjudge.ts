@@ -54,6 +54,8 @@ const same = (a: StepTarget | undefined, b: StepTarget | undefined): boolean => 
 
 /** How many stream events' readings a chat keeps for telling what the model had seen. */
 const STREAM_KEPT = 32;
+/** What a control is, as a step is held to it: its role and its name. */
+const whatItIs = (e: { role: string; name?: string }): string => JSON.stringify([e.role, e.name ?? ""]);
 const isStep = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const stepsOf = (input: Record<string, unknown>): unknown[] => (Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
@@ -142,7 +144,7 @@ export class StepJudge {
   passedOn(chat: string, seq: number): void {
     const events = this.streamed.get(chat) ?? new Map<number, Map<string, string>>();
     this.streamed.set(chat, events);
-    events.set(seq, new Map((this.indexes.get(chat)?.elements ?? []).filter((e) => e.ref !== undefined).map((e) => [e.ref!, JSON.stringify([e.role, e.name, e.value, e.states])])));
+    events.set(seq, new Map((this.indexes.get(chat)?.elements ?? []).filter((e) => e.ref !== undefined).map((e) => [e.ref!, whatItIs(e)])));
     for (const old of [...events.keys()].slice(0, -STREAM_KEPT)) events.delete(old);
   }
 
@@ -153,18 +155,21 @@ export class StepJudge {
   }
 
   /**
-   * Whether a ref reads now as it did on the screen the model decided on.
-   * True outside a live session's act. A ref the model had not been shown,
-   * one that reads differently since ("Mute" now "Unmute"), and a decision
-   * on an event too old to be kept are all stale: the model acts on what it
-   * saw, never on what the stream showed after.
+   * Whether a ref is now what it was on the screen the model decided on:
+   * the same role and name, which is what the device checks a step against
+   * (`expect`). Not its value or state: typing elsewhere moves focus and
+   * fills fields without making a button another button. True outside a
+   * live session's act. A ref the model had not been shown, one that is
+   * something else since ("Mute" now "Unmute"), and a decision on an event
+   * too old to be kept are all stale: the model acts on what it saw, never
+   * on what the stream showed after.
    */
   asDecided(chat: string, ref: string): boolean {
     const seq = this.decidedAt.get(chat);
     if (seq === undefined) return true;
     const then = this.streamed.get(chat)?.get(seq)?.get(ref);
     const e = elementOf(this.indexes.get(chat), ref);
-    return then !== undefined && e !== undefined && then === JSON.stringify([e.role, e.name, e.value, e.states]);
+    return then !== undefined && e !== undefined && then === whatItIs(e);
   }
 
   /** A step went to the device: the screen is no longer known to be as the last look left it. */
