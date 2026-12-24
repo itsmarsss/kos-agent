@@ -976,9 +976,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "settles, so do not add waits after clicks; wait only for something you know is slow. `actions` does several in one call, in " +
           `order, with one look at the end (at most ${RUN_MAX}): fill a field, fill the next, press a button; ` +
           "a zoom as the last of them is that look, closer. Write each as a line, which is the quickest to write: " +
-          "\"click 261,230\" (also double_click, triple_click, right_click, middle_click; keys to hold after it, \"click 261,230 cmd\"), " +
-          "\"type the text as it is\", \"key cmd+a\", \"scroll down 5 400,300\", \"drag 100,200 300,200\", \"move 50,60\", \"wait 3\", " +
-          "\"zoom 0,0,512,320\"; or as {action, ref, coordinate, text, ...} when a line cannot say it (a step by ref, text that begins or ends with a line break). " +
+          "\"click @e12\" or \"click 261,230\" (also double_click, triple_click, right_click, middle_click; keys to hold after it, \"click @e12 cmd\"), " +
+          "\"fill @e4 the text as it is\", \"focus @e4\", \"scroll_to @e30\", \"pick File > Save As…\", \"pick @e9 the item\", \"open TextEdit\", " +
+          "\"type the text as it is\", \"key cmd+a\", \"scroll down 5 @e7\" or \"scroll down 5 400,300\", \"drag 100,200 300,200\", \"move 50,60\", \"wait 3\", " +
+          "\"zoom 0,0,512,320\"; or as {action, ref, coordinate, text, ...} when a line cannot say it (typing into a ref, text that begins or ends with a line break). " +
           "Their refs and coordinates are from the look you last had, so chain only what you can already see. " +
           "Say what the call is for in `intent`, a few words the owner reads as the step, like \"open the Quizzes tab\" or " +
           "\"search for the engagement form\": without it they see only clicks and keys. When the owner speaks in the KOS for Mac window, the first call " +
@@ -998,7 +999,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
             region: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4 },
             then: { type: "string", enum: ["look", "picture", "none"] },
             intent: { type: "string", description: "What this does, in a few words the owner will read, like 'open the Quizzes tab' or 'search for the engagement form'. For the whole call, one action or several." },
-            actions: { type: "array", items: {}, maxItems: RUN_MAX, description: "several actions in order, each a line like \"click 261,230\" or an object with its own fields, and one picture at the end" },
+            actions: { type: "array", items: {}, maxItems: RUN_MAX, description: "several actions in order, each a line like \"click @e12\" or an object with its own fields, and one look at the end" },
           },
         },
       },
