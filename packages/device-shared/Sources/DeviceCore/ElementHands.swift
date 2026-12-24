@@ -63,6 +63,12 @@ public struct ElementHands<Access: TreeAccess> {
     access.focus(target.element) && takesFocus(target, pid: pid)
   }
 
+  /// Whether a control that did not take the keyboard by Accessibility may be clicked to give it: only a field,
+  /// where a click puts the caret and does nothing else. A click on any other control is a press of it.
+  public static func clicksForFocus(_ role: IndexRole) -> Bool {
+    role.isField
+  }
+
   /// Whether the element has the keyboard now or within a few short looks.
   public func takesFocus(_ target: IndexTarget<Access.Element>, pid: Int32) -> Bool {
     for look in 0..<Self.looks {

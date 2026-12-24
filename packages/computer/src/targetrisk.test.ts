@@ -89,8 +89,23 @@ describe("a press, judged by what is pressed", () => {
     expect(stepGate({ action: "pick", text: "File > Move to Trash" }, undefined, undefined)).toMatch(/presses “Move to Trash”, which deletes/);
     expect(stepGate({ action: "pick", text: "Message>Send" }, undefined, undefined)).toMatch(/sends/);
     expect(stepGate({ action: "pick", text: "File > Save As…" }, undefined, undefined)).toBe(false);
-    // The pop-up the pick opens is not what is pressed: its item is.
-    expect(stepGate({ action: "pick", ref: "@e3", text: "Delete", target: { role: "combobox", name: "Actions" } }, undefined, undefined)).toMatch(/deletes/);
+    // A pick by ref presses its control open and then the item: both are judged, each by its own name.
+    expect(stepGate({ action: "pick", ref: "@e3", text: "Delete", target: { role: "combobox", name: "Actions" } }, undefined, undefined)).toMatch(/presses “Delete”, which deletes/);
+    expect(stepGate({ action: "pick", ref: "@e3", text: "Large", target: { role: "combobox", name: "Size" } }, undefined, undefined)).toBe(false);
+    // The control is pressed whatever the item is called: a pick aimed at a Send or Place order button is a press of it.
+    expect(stepGate({ action: "pick", ref: "@e12", text: "OK", target: { role: "button", name: "Send" } }, undefined, undefined)).toMatch(/presses “Send”, which sends/);
+    expect(stepGate({ action: "pick", ref: "@e12", text: "OK", target: { role: "button", name: "Place order" } }, undefined, undefined)).toMatch(/pays or places an order/);
+    expect(stepGate({ action: "pick", ref: "@e12", text: "OK", target: { role: "button", name: "Continue" } }, { payment: true }, undefined)).toMatch(/on a form with payment fields/);
+    // A ref the look did not name is judged as any unread click is.
+    expect(stepGate({ action: "pick", ref: "@e99", text: "OK" }, undefined, "send the email")).toMatch(/said to send/);
+    // And it is looked at again as it runs, as a click on that control is.
+    expect(needsScreen({ action: "pick", ref: "@e12", text: "OK", target: { role: "button", name: "Continue" } })).toBe(true);
+    expect(needsScreen({ action: "pick", ref: "@e99", text: "OK" })).toBe(true);
+    expect(needsScreen({ action: "pick", text: "File > Save" })).toBe(false);
+    // A focus by ref may be a click on the control: held as one, and free on a field.
+    expect(stepGate({ action: "focus", ref: "@e12", target: { role: "button", name: "Send" } }, undefined, undefined)).toMatch(/presses “Send”/);
+    expect(stepGate({ action: "focus", ref: "@e2", target: { role: "textbox", name: "Message" } }, undefined, "send it")).toBe(false);
+    expect(needsScreen({ action: "focus", ref: "@e12", target: { role: "button", name: "Continue" } })).toBe(true);
     expect(menuItemOf(" Edit > Find > Find… ")).toBe("Find…");
   });
 
@@ -212,7 +227,7 @@ describe("a key, judged by what it would press", () => {
 describe("what never asks", () => {
   it("lets looks, moves, scrolls, waits and plain typing through", () => {
     const paying: ScreenFacts = { payment: true, default: { role: "button", name: "Pay" } };
-    for (const step of [{ action: "screenshot" }, { action: "zoom", region: [0, 0, 5, 5] }, { action: "wait", duration: 2 }, { action: "mouse_move", coordinate: [1, 1] }, { action: "scroll", scroll_direction: "down" }, { action: "scroll_to", ref: "@e1" }, { action: "focus", ref: "@e1" }, { action: "fill", ref: "@e1", text: "4242" }]) {
+    for (const step of [{ action: "screenshot" }, { action: "zoom", region: [0, 0, 5, 5] }, { action: "wait", duration: 2 }, { action: "mouse_move", coordinate: [1, 1] }, { action: "scroll", scroll_direction: "down" }, { action: "scroll_to", ref: "@e1" }, { action: "focus", ref: "@e1", target: { role: "textbox", name: "Card number" } }, { action: "fill", ref: "@e1", text: "4242" }]) {
       expect(stepGate(step, paying, "pay and send and delete"), step.action).toBe(false);
     }
     // A drag puts the button down and up, so it is a click's to answer for.
