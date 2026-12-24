@@ -18,8 +18,9 @@ export type ScriptStep =
   /**
    * An act, and by default a wait for its result. `wait: false` goes straight on; `epoch` pins the epoch it claims.
    * `find` names its control by words of its line on the screen as streamed (`button "Next"`): its ref goes in as `ref`.
+   * Of several that fit it means the last listed, or the one at `nth` (0 the first).
    */
-  | { act: string; input: Record<string, unknown>; wait?: false; epoch?: number; id?: string; find?: string }
+  | { act: string; input: Record<string, unknown>; wait?: false; epoch?: number; id?: string; find?: string; nth?: number }
   | { say: string }
   | { look: true }
   | { alive: true }
@@ -134,9 +135,9 @@ export class ScriptedSession implements LiveSession {
     }
   }
 
-  /** The ref of the control whose line holds `words`: the last listed, as the newest is what a step means. */
-  private refOf(words: string): string {
-    const found = [...this.lines].filter(([, line]) => line.includes(words)).at(-1);
+  /** The ref of the control whose line holds `words`: the one at `nth` of those listed, else the last, as the newest is what a step means. */
+  private refOf(words: string, nth = -1): string {
+    const found = [...this.lines].filter(([, line]) => line.includes(words)).at(nth);
     if (!found) throw new Error(`the script looked for ${words} on the screen, and it is not there`);
     return `@${found[0]}`;
   }
@@ -178,7 +179,7 @@ export class ScriptedSession implements LiveSession {
       if (this.stop.signal.aborted) return;
       if ("act" in step) {
         const id = step.id ?? `act_${++this.acts}`;
-        const input = step.find === undefined ? step.input : { ...step.input, ref: this.refOf(step.find) };
+        const input = step.find === undefined ? step.input : { ...step.input, ref: this.refOf(step.find, step.nth) };
         await this.say({ kind: "act", id, epoch: step.epoch ?? this.epoch, name: step.act, input });
         if (step.wait !== false) await this.result(id);
       } else if ("say" in step) await this.say({ kind: "say", text: step.say });
