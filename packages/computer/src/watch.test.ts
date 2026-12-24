@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { approvedAs, callKey, openDatabase, type LiveScreenEvent, type LiveWatch, type ModuleContext, type ToolRisk } from "@kos/harness";
+import { approvedAs, callKey, callOrder, openDatabase, type LiveScreenEvent, type LiveWatch, type ModuleContext, type ToolRisk } from "@kos/harness";
 
 import { OwnerChrome } from "./chrome.js";
 import { FakeDevice } from "./device.fixture.js";
@@ -616,7 +616,7 @@ describe("what the owner approved, on a watched screen", () => {
     await expect(t.call("computer.act", call)).rejects.toThrow(/was not done: as the screen is now/);
     // Asked again, and on the owner's recorded yes with the screen as the card showed it, it goes, with what it was judged on for the device to check.
     expect(risk.held!((await risk.stamp!(call)) as Record<string, unknown>)).toMatch(/payment fields/);
-    expect(await approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call) }, () => t.call("computer.act", call))).toMatch(/^Done: /);
+    expect(await approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call), askedOrder: callOrder() }, () => t.call("computer.act", call))).toMatch(/^Done: /);
     expect(t.mac.calls.at(-1)).toMatchObject({ method: "keys.press", params: { expect: { focused: { role: "textbox", name: "Card number" }, default: { role: "button", name: "Pay" } } } });
   });
 
@@ -645,36 +645,40 @@ describe("what the owner approved, on a watched screen", () => {
     }
     expect(t.mac.acted).toHaveLength(0);
     await risk.stamp!(call);
-    expect(await approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call) }, () => t.call("computer.act", call))).toMatch(/^Done: /);
+    expect(await approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call), askedOrder: callOrder() }, () => t.call("computer.act", call))).toMatch(/^Done: /);
   });
 
   it("asks again, and says why, when the screen a yes was given on is no longer kept: never that it was not approved", async () => {
     const t = await watching({ inAuto: true, page: [...SEARCH().slice(2), ...PAYMENT] });
     const risk = t.tools.get("computer.act")!.risk!;
-    const yes = (call: Record<string, unknown>): Promise<unknown> => approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call) }, () => t.call("computer.act", call));
+    const yes = (call: Record<string, unknown>): Promise<unknown> => approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call), askedOrder: callOrder() }, () => t.call("computer.act", call));
     const moved = /Step 1 was not done: the screen has moved since the owner approved this.*Call it again: it asks them to approve it again/;
     // Never judged here: a yes decided after the host restarted, or after the session it was given in ended.
     await expect(yes({ action: "key", text: "Return", then: "none" })).rejects.toThrow(moved);
-    // A yes asked for before the only reading KOS has of the call was made: its own card's screen is gone.
+    // A yes asked for before the only reading KOS has of the call was made (or by a host that has since restarted): its own card's screen is gone.
+    const firstAsk = callOrder();
     const call = (await risk.stamp!({ action: "key", text: "Return", then: "none", intent: "pay" })) as Record<string, unknown>;
-    const old = { id: 7, by: "owner", call: callKey("computer.act", call), askedAt: Date.now() - 60_000 };
+    const old = { id: 7, by: "owner", call: callKey("computer.act", call), askedOrder: 0 };
     await expect(approvedAs.run(old, () => t.call("computer.act", call))).rejects.toThrow(moved);
     expect(t.mac.calls.some((c) => c.method === "keys.press")).toBe(false);
+    // A copy asked again from Runs carries the first ask's place. The first ask's reading went when it ran; a reading a
+    // later identical call left (refused, say) is of another screen, and is not the copy's card.
+    await expect(approvedAs.run({ id: 9, by: "owner", call: callKey("computer.act", call), askedOrder: firstAsk }, () => t.call("computer.act", call))).rejects.toThrow(moved);
+    expect(t.mac.calls.some((c) => c.method === "keys.press")).toBe(false);
     // The very same call judged twice, on two screens, each with its own ask: each yes is held to its own card.
-    const first = Date.now();
+    // The order is the host's own count: the clock set back between the two changes nothing.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1);
     await risk.stamp!(call);
-    await new Promise((r) => setTimeout(r, 5));
-    const asked = Date.now();
-    await new Promise((r) => setTimeout(r, 5));
+    const asked = callOrder();
     t.mac.page![1]!.focused = false;
     t.mac.page!.push({ key: 21, tag: "input", type: "text", name: "Promo code", focused: true, box: { x: 20, y: 420, width: 200, height: 24 } });
     await t.call("computer.act", { action: "screenshot" });
     await risk.stamp!(call);
-    expect(asked).toBeGreaterThan(first);
     // The earlier ask's yes is for the earlier screen, which is not the screen now: refused as not what was approved.
-    await expect(approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call), askedAt: asked }, () => t.call("computer.act", call))).rejects.toThrow(/what is there now is not what the owner approved/);
+    await expect(approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call), askedOrder: asked }, () => t.call("computer.act", call))).rejects.toThrow(/what is there now is not what the owner approved/);
     // The later ask's yes is for the screen as it is: it runs.
-    expect(await approvedAs.run({ id: 8, by: "owner", call: callKey("computer.act", call), askedAt: Date.now() }, () => t.call("computer.act", call))).toMatch(/^Done: /);
+    expect(await approvedAs.run({ id: 8, by: "owner", call: callKey("computer.act", call), askedOrder: callOrder() }, () => t.call("computer.act", call))).toMatch(/^Done: /);
+    clock.mockRestore();
     expect(t.mac.calls.filter((c) => c.method === "keys.press")).toHaveLength(1);
   });
 
@@ -691,7 +695,7 @@ describe("what the owner approved, on a watched screen", () => {
     t.mac.page!.splice(1, 2, { key: 11, tag: "input", type: "text", name: "Amount", focused: true, box: { x: 20, y: 380, width: 200, height: 24 } }, { key: 12, tag: "button", name: "Transfer", submits: true, box: { x: 240, y: 380, width: 90, height: 28 } });
     watch.resume();
     await settle();
-    await expect(approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call) }, () => t.call("computer.act", call))).rejects.toThrow(/Step 1 was not done: what is there now is not what the owner approved/);
+    await expect(approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call), askedOrder: callOrder() }, () => t.call("computer.act", call))).rejects.toThrow(/Step 1 was not done: what is there now is not what the owner approved/);
     expect(t.mac.calls.some((c) => c.method === "keys.press")).toBe(false);
   });
 
@@ -706,7 +710,7 @@ describe("what the owner approved, on a watched screen", () => {
     t.mac.page![1]!.focused = false;
     t.mac.page!.push({ key: 13, tag: "input", type: "text", name: "Promo code", focused: true, box: { x: 20, y: 420, width: 200, height: 24 } });
     // Approved before the stream is back: nothing told KOS the keyboard moved.
-    await expect(approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call) }, () => t.call("computer.act", call))).rejects.toThrow(/what is there now is not what the owner approved/);
+    await expect(approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call), askedOrder: callOrder() }, () => t.call("computer.act", call))).rejects.toThrow(/what is there now is not what the owner approved/);
     expect(t.mac.calls.some((c) => c.method === "keys.press")).toBe(false);
   });
 
@@ -724,7 +728,7 @@ describe("what the owner approved, on a watched screen", () => {
     t.mac.page![t.mac.page!.length - 1] = { key: 14, tag: "button", name: "Delete all", box: SEND.box };
     watch.resume();
     await settle();
-    await expect(approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call) }, () => t.call("computer.act", call))).rejects.toThrow(/what is there now is not what the owner approved/);
+    await expect(approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call), askedOrder: callOrder() }, () => t.call("computer.act", call))).rejects.toThrow(/what is there now is not what the owner approved/);
     expect(t.mac.calls.some((c) => c.method === "pointer.click")).toBe(false);
   });
 });

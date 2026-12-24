@@ -82,16 +82,16 @@ export type StepRegime = "judged" | "asked" | "unheld";
 export interface RunUnder {
   regime: StepRegime;
   approval?: number;
-  /** When that approval was asked for: the call's reading it was asked on is the last one made before then. */
-  askedAt?: number;
+  /** Where in the host's order that approval was asked for: the reading it was asked on is the last one made before it. Absent, it is before every reading. */
+  askedOrder?: number;
 }
 
 /** The screen a call was judged on at the gate, kept for its run: its index then, and which reading of the chat's screen that was. */
 interface Frozen {
   index: ScreenIndex | undefined;
   rev: number;
-  /** When it was read for the call: an ask raised for the call is raised after this. */
-  at: number;
+  /** Where in the host's order of calls and asks it was read: an ask raised for the call comes after it. */
+  order: number;
 }
 
 /** How many readings of the very same call a chat keeps: one for each ask of it that may still be answered. */
@@ -258,7 +258,7 @@ export class StepJudge {
    * arrives between them (a watched screen streams at any moment) can make
    * a step stale, and never one the owner is taken to have approved.
    */
-  stamp(chat: string | undefined, input: Record<string, unknown>): Record<string, unknown> {
+  stamp(chat: string | undefined, input: Record<string, unknown>, order = 0): Record<string, unknown> {
     const stamped = Array.isArray(input.actions) ? { ...input, actions: (input.actions as unknown[]).map((a) => this.withTarget(chat, a)) } : (this.withTarget(chat, input) as Record<string, unknown>);
     if (chat) {
       const calls = this.frozen.get(chat) ?? new Map<string, Frozen[]>();
@@ -266,7 +266,7 @@ export class StepJudge {
       const key = JSON.stringify(stamped);
       // The very same call judged again is judged on the screen as it is now. The readings before it are kept beside it,
       // each for the ask that may have been raised on it, so a yes is only ever taken as given on its own card's screen.
-      const readings = [...(calls.get(key) ?? []), { index: this.indexes.get(chat), rev: this.rev(chat), at: Date.now() }].slice(-SAME_CALL_KEPT);
+      const readings = [...(calls.get(key) ?? []), { index: this.indexes.get(chat), rev: this.rev(chat), order }].slice(-SAME_CALL_KEPT);
       calls.delete(key);
       calls.set(key, readings);
       for (const old of [...calls.keys()].slice(0, -FROZEN_KEPT)) calls.delete(old);
@@ -282,17 +282,17 @@ export class StepJudge {
   /**
    * The screen a call was judged on, taken as its run begins. A run on the
    * owner's yes takes the reading its card was raised on: the last one made
-   * before the approval was asked for. So a call the owner refused or let
+   * before the approval was asked for, by the host's own count and not the clock. So a call the owner refused or let
    * lapse, or that was answered with a look, and that is made again and
    * approved, runs on the card it was approved on; and of two asks for the
    * very same call, each yes finds its own. That reading and the ones before
    * it are then done with. A run on no yes takes the newest.
    */
-  private takeFrozen(chat: string, input: Record<string, unknown>, askedAt: number | undefined): Frozen | undefined {
+  private takeFrozen(chat: string, input: Record<string, unknown>, askedOrder: number | undefined): Frozen | undefined {
     const key = JSON.stringify(input);
     const calls = this.frozen.get(chat);
     const readings = calls?.get(key) ?? [];
-    const at = askedAt === undefined ? readings.length - 1 : readings.reduce((found, r, i) => (r.at <= askedAt ? i : found), -1);
+    const at = askedOrder === undefined ? readings.length - 1 : readings.reduce((found, r, i) => (r.order < askedOrder ? i : found), -1);
     const left = readings.slice(at + 1);
     if (left.length) calls?.set(key, left);
     else calls?.delete(key);
@@ -338,7 +338,7 @@ export class StepJudge {
    * it was: held to its stamps while the last look is current.
    */
   begin(chat: string, input: Record<string, unknown>, actions: readonly unknown[], intent: string | undefined, under: RunUnder): StepRun {
-    const at = this.takeFrozen(chat, input, under.approval === undefined ? undefined : (under.askedAt ?? Date.now()));
+    const at = this.takeFrozen(chat, input, under.approval === undefined ? undefined : (under.askedOrder ?? 0));
     const yes = under.approval !== undefined && at !== undefined;
     // The owner did say yes, and what they said it on is gone: held steps are asked again, and told why.
     const lost = under.approval !== undefined && at === undefined && under.regime !== "unheld";

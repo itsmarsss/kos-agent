@@ -22,7 +22,7 @@ import { changed } from "./marks.js";
 import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
-import { allowsTool, approvedAs, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
+import { allowsTool, approvedAs, askOrder, askRaised, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
 
 export interface GuardedToolsDeps {
   /** A big result set aside as it comes back: whole with its handle, or its start and an outline when huge (in an SDK query). */
@@ -639,7 +639,7 @@ export class GuardedTools implements ToolBox {
     const taint = this.taint;
     const within = <T>(work: () => Promise<T>): Promise<T> =>
       upkeepRun.run(this.deps.upkeep === true, () => tainting.run(taint, () => toolScope.run(scope, () => scheduled.run(job, () => guested.run(guest, () => attendance.run(attended, () => ownership.run(owner, () => placed(() => (conversationId ? caller.run(conversationId, () => inTurn(work)) : inTurn(work))))))))));
-    const run = async (n: string, i: Record<string, unknown>, site?: string, yes?: { id: number; by: string; askedAt?: number }, hold?: GrantHold): Promise<ToolExecution> => {
+    const run = async (n: string, i: Record<string, unknown>, site?: string, yes?: { id: number; by: string; askedOrder?: number }, hold?: GrantHold): Promise<ToolExecution> => {
       // Placed at the last moment, so a key changed while the owner was asked is the one sent.
       const placed = placeSecrets(n, i, registry.secretSlots(n), secrets, who);
       if ("refused" in placed) return { content: placed.refused, isError: true };
@@ -983,6 +983,7 @@ export class GuardedTools implements ToolBox {
         waits: this.deps.waitForApproval !== false,
         ...(context?.browser?.yours ? { yours: true } : {}),
       });
+      askRaised(action.id);
       this.deps.onQueued?.(action);
       // Asked about: if it never runs (a no, a lapse, a stop), making it again is asking again, not a repeat.
       started.asked = repeatKey;
@@ -1051,7 +1052,7 @@ export class GuardedTools implements ToolBox {
       const approvedInput = createOnly ? { ...input, createOnly: true } : input;
       // The owner's yes was to these steps on the page the card showed. A card that named a checkout covers one; a card that
       // named none, or whose page could not be read, is held to a reading at each step, the first too: the yes may be minutes old.
-      const approved = (): Promise<ToolExecution> => run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner", askedAt: action.requestedAt });
+      const approved = (): Promise<ToolExecution> => run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner", askedOrder: askOrder(action.id) });
       const approvedRun = await (namesCheckout(pageSays) ? approved() : stepGated(approved, pageSays !== undefined));
       audit.record({
         tool: name,

@@ -10,7 +10,7 @@ import { deletesData } from "../risk/learned.js";
 import { readFrom } from "../risk/untrusted.js";
 import { Taint } from "../risk/taint.js";
 import type { RowWrites } from "./rowmarks.js";
-import { approvedAs, attendance, callKey, caller, guested, ownership, scheduled, tainting } from "./caller.js";
+import { approvedAs, askOrder, attendance, callKey, caller, guested, ownership, scheduled, tainting } from "./caller.js";
 import { primarySessionId } from "./session.js";
 
 /**
@@ -413,7 +413,7 @@ export class Decisions {
             const journaled = d.undo?.(action, stored);
             try {
               const ran = createOnly ? { ...placed.input, createOnly: true } : placed.input;
-              const done = await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedAt: action.requestedAt }, () => d.registry.execute(action.tool, ran));
+              const done = await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedOrder: askOrder(id, action.againOf ?? undefined) }, () => d.registry.execute(action.tool, ran));
               if (!done.isError) rows?.();
               return done;
             } finally {

@@ -1,5 +1,5 @@
 import { fenced } from "@kos/browser";
-import { approvalOf, isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type LiveScreens, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
+import { approvalOf, callOrder, isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type LiveScreens, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
 import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, runActions, runRefusal, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
 
 import type { OwnerChrome } from "./chrome.js";
@@ -672,7 +672,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       return acts ? (ask ? "this chat is set to Ask: each step on the screen asks first" : "a step on the screen, under Auto") : false;
     },
     // Each step's target as the chat's last look named it, whatever the model wrote there (stepjudge.ts).
-    stamp: (input) => judge.stamp(deps.caller(), input),
+    stamp: (input) => judge.stamp(deps.caller(), input, callOrder()),
     // The device refused typing into a password field in this session: typing again there is the owner's to allow.
     // And a step that cannot be taken back, by what it acts on (targetrisk.ts): a press of a control named for sending,
     // deleting or paying, a submit where a payment is being entered, the keys that do the same.
@@ -890,7 +890,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const regime = deps.inAuto?.(chat) === true || session.auto !== undefined ? "judged" : deps.asksEachStep?.(chat) === true ? "asked" : "unheld";
     // The yes recorded for this very call, by what it was recorded for: never one a call around it runs on.
     const yes = approvalOf("computer.act", input);
-    const stepRun = judge.begin(chat, input, actions, intent, { regime, ...(yes ? { approval: yes.id, ...(yes.askedAt !== undefined ? { askedAt: yes.askedAt } : {}) } : {}) });
+    const stepRun = judge.begin(chat, input, actions, intent, { regime, ...(yes ? { approval: yes.id, ...(yes.askedOrder !== undefined ? { askedOrder: yes.askedOrder } : {}) } : {}) });
     const judged = indexed(chat) ? stepRun : undefined;
     const before = async (i: number): Promise<string | undefined> => {
       const held = await judged?.before(i);

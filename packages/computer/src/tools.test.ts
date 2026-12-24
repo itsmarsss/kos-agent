@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
-import { approvedAs, attendance, callKey, openDatabase, origin, ownership, turnStop, type ModuleContext, type ToolRisk } from "@kos/harness";
+import { approvedAs, attendance, callKey, callOrder, openDatabase, origin, ownership, turnStop, type ModuleContext, type ToolRisk } from "@kos/harness";
 
 import { FakeDevice } from "./device.fixture.js";
 import type { DomNode } from "./dom.fixture.js";
@@ -95,7 +95,7 @@ function setup(opts: { settleMs?: number; sleep?: (ms: number) => Promise<void>;
   /** A call run on the owner's recorded yes, as the guard runs one they approved: stamped, then run under that approval. */
   const approved = async (name: string, input: Record<string, unknown>): Promise<Result> => {
     const stamped = (await tools.get(name)!.risk!.stamp!(input)) as Record<string, unknown>;
-    return approvedAs.run({ id: 1, by: "owner", call: callKey(name, stamped) }, () => call(name, stamped));
+    return approvedAs.run({ id: 1, by: "owner", call: callKey(name, stamped), askedOrder: callOrder() }, () => call(name, stamped));
   };
   return { hub, tools, call, approved, pair, halts, module: mod, stop: (chat: string) => stops.forEach((s) => s(chat)), fresh: (chat: string) => freshes.forEach((f) => f(chat)), endTurn: (chat: string) => ends.forEach((e) => e(chat)), hear: (chat: string) => heards.forEach((h) => h(chat)) };
 }
