@@ -142,11 +142,6 @@ export function actionsOf(input: Record<string, unknown>, max: number): unknown[
   return list;
 }
 
-/** Whether a call was given a run of actions at all, under either name. */
-export function hasActions(input: Record<string, unknown>): boolean {
-  return Array.isArray(input["actions"]) || Array.isArray(input["steps"]);
-}
-
 /**
  * Actions in order. Every one is checked before the first runs, so a
  * malformed run never half-happens. Once the signal aborts no further action

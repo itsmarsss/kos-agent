@@ -1,6 +1,6 @@
 import { fenced } from "@kos/browser";
 import { isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
-import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, hasActions, runActions, summarizeAction, type RunAdapter } from "@kos/shared";
+import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, runActions, runRefusal, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
 
 import type { OwnerChrome } from "./chrome.js";
 import type { DeviceHub, Session } from "./hub.js";
@@ -540,9 +540,15 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * approvals, once a session is live (the first call only starts one, and
    * the Mac asks for that itself).
    */
-  const stepsOf = (input: Record<string, unknown>): unknown[] => (hasActions(input) && Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
+  /** The run a call carries, by the one name it is read under; none for a single action. What is judged and what is run both come from here. */
+  const runOf = (input: Record<string, unknown>): unknown[] | undefined => (input.actions === undefined ? undefined : actionsOf({ actions: input.actions }, RUN_MAX));
+  const stepsOf = (input: Record<string, unknown>): unknown[] => (Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
   const actRisk: ToolRisk = {
     floor: "safe",
+    // An action written as a line is its object form before anything below reads the call.
+    shape: (input) => withLines("computer.act", input),
+    // A run said under another name or twice, or a line that spells nothing, is refused before the owner is asked about it.
+    refuse: (input) => runRefusal("computer.act", input) ?? false,
     escalate: (input) => {
       const chat = deps.caller();
       if (!chat || !hub.sessionOf(chat)) return false;
@@ -824,8 +830,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "should take, not a few seconds at a time. `then` \"look\" (the default) sends the picture when the screen changed since your last one " +
           "and says so in words when it did not; \"none\" skips it. The picture after an action is taken once the screen " +
           "settles, so do not add waits after clicks; wait only for something you know is slow. `actions` does several in one call, in " +
-          `order, each {action, coordinate, text, ...}, with one picture at the end (at most ${RUN_MAX}): click a field, type, press Return; ` +
-          "a zoom as the last of them is that picture, closer. " +
+          `order, with one picture at the end (at most ${RUN_MAX}): click a field, type, press Return; ` +
+          "a zoom as the last of them is that picture, closer. Write each as a line, which is the quickest to write: " +
+          "\"click 261,230\" (also double_click, triple_click, right_click, middle_click; keys to hold after it, \"click 261,230 cmd\"), " +
+          "\"type the text as it is\", \"key cmd+a\", \"scroll down 5 400,300\", \"drag 100,200 300,200\", \"move 50,60\", \"wait 3\", " +
+          "\"zoom 0,0,512,320\"; or as {action, coordinate, text, ...} when a line cannot say it (text that begins or ends with a line break). " +
           "Their coordinates are in the picture you last saw, so chain only what you can already see. " +
           "Say what the call is for in `intent`, a few words the owner reads as the step, like \"open the Quizzes tab\" or " +
           "\"search for the engagement form\": without it they see only clicks and keys. When the owner speaks in the KOS for Mac window, the first call " +
@@ -844,13 +853,16 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
             region: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4 },
             then: { type: "string", enum: ["look", "none"] },
             intent: { type: "string", description: "What this does, in a few words the owner will read, like 'open the Quizzes tab' or 'search for the engagement form'. For the whole call, one action or several." },
-            actions: { type: "array", items: { type: "object" }, maxItems: RUN_MAX, description: "several actions in order, each with its own fields, and one picture at the end" },
+            actions: { type: "array", items: {}, maxItems: RUN_MAX, description: "several actions in order, each a line like \"click 261,230\" or an object with its own fields, and one picture at the end" },
           },
         },
       },
       async (input) => {
         const chat = conversation();
-        const raw = hasActions(input) ? actionsOf(input, RUN_MAX) : undefined;
+        // Refused here as at the guard's door: a call that reaches the tool another way is read no differently.
+        const refused = runRefusal("computer.act", input);
+        if (refused) throw new Error(refused);
+        const raw = runOf(input);
         const action = input.action as Action;
         if (!raw && !ACTIONS.includes(action)) throw new Error(`action is one of: ${ACTIONS.join(", ")}`);
         try {

@@ -3,6 +3,7 @@
  * Keeps raw JSON out of the user's face.
  */
 
+import { actionOf } from "./actionlines.js";
 import { placePath, reachWords, type FileHome } from "./filehome.js";
 import { showInvisible } from "./invisible.js";
 import { keyCaps, keyPlatformOf, type KeyPlatform } from "./keys.js";
@@ -436,7 +437,9 @@ function actParts(tool: string, a: Record<string, unknown>, platform: KeyPlatfor
   const computer = tool === "computer.act";
   const keys = keyPlatformOf(tool, platform);
   const list = Array.isArray(a.actions) ? a.actions : Array.isArray(a.steps) ? a.steps : computer ? [a] : [];
-  const parts = list.flatMap((item: unknown) => {
+  const parts = list.flatMap((written: unknown) => {
+    // A stored call holds what the model wrote: an action written as a line is read as the guard read it.
+    const item = actionOf(tool, written);
     const action = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
     const part = { ...(computer ? computerAction(action, keys) : browserStep(action, keys, targets)), raw: item };
     // A press repeated in one step reads as that many presses, counted like presses given one by one.

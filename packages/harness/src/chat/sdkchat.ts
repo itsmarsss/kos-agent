@@ -22,6 +22,7 @@ import { beforeReply } from "../kernel/voice.js";
 import { replyFrom, type SaidCall, type TurnEnd } from "../agent/reply.js";
 import { NO_CLAUDE_AI_MCP, ONLY_OWN_MCP, credentials } from "../builds/runner.js";
 import { toZodShape } from "./schema.js";
+import { StepClock, type StepTime } from "./steptimes.js";
 
 /**
  * A chat turn run by the Claude Agent SDK instead of the model API.
@@ -197,6 +198,8 @@ export interface SdkChatOptions {
    * Unset, the turn does its screen work itself, as before.
    */
   screen?: { model: string; effort?: Effort };
+  /** Each model call as it ends, with where its time went: for a host that logs them. */
+  onStep?: (step: StepTime) => void;
 }
 
 /**
@@ -426,6 +429,7 @@ function serverFor(
   record: (call: SdkToolCall, images: { data: string; mediaType: string }[]) => void,
   /** What the model said before this call, taken as it starts. */
   narration: (name: string, id: string) => string | undefined,
+  clock?: StepClock,
 ) {
   // An id per call, unique across turns: it is the call's id in the stored
   // history, and what keeps the picture a step took with that step's card.
@@ -442,10 +446,13 @@ function serverFor(
         const id = `sdk-${turn}-${++n}`;
         const said = narration(spec.name, id);
         running.set(id, { name: spec.name, input: args ?? {}, ...(said ? { said } : {}) });
+        clock?.toolStarted(id, spec.name);
         const result = await toolUse.run(id, () => tools.execute(spec.name, args ?? {})).catch((err: unknown) => {
           running.delete(id);
+          clock?.toolEnded(id);
           throw err;
         });
+        clock?.toolEnded(id, (result.images ?? []).reduce((n, i) => n + i.data.length, 0), result.ranMs);
         // Recorded and let go in one step, so a stop never finds it in neither.
         running.delete(id);
         record({
@@ -543,6 +550,19 @@ function seenUsage(model: string, raw: Record<string, unknown> | undefined, befo
   };
 }
 
+/** A stream event, told to the turn's clock. */
+function timeStep(clock: StepClock, event: { type?: string; content_block?: { type?: string } }, usage: SeenUsage | undefined): void {
+  const { type } = event;
+  const used = usage
+    ? { model: usage.model, inputTokens: usage.inputTokens + usage.cacheReadInputTokens + usage.cacheCreationInputTokens, cachedTokens: usage.cacheReadInputTokens, outputTokens: usage.outputTokens }
+    : {};
+  if (type === "message_start") clock.began(used);
+  else if (type === "content_block_start") clock.blockBegan(event.content_block?.type === "tool_use");
+  else if (type === "content_block_delta") clock.token();
+  else if (type === "content_block_stop") clock.blockEnded();
+  else if (type === "message_delta") clock.ended(used);
+}
+
 export async function runSdkChat(options: SdkChatOptions): Promise<SdkChatResult> {
   const { onCall } = options;
   /** The turn has returned or thrown: a call that ends after it is no longer the turn's to tell. */
@@ -568,6 +588,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
   const cap = split.agent ? undefined : options.picturesPerQuery;
   /** What the turn has said, split at its steps: the reply is what follows the last. */
   const words = new TurnWords();
+  const clock = options.onStep ? new StepClock(options.onStep) : undefined;
   const { server, running } = serverFor(options.tools, (done, images) => {
     const call = { ...done, at: Date.now() };
     calls.push(call);
@@ -577,7 +598,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
       lastPicture = images.at(-1);
       pictured += 1;
     }
-  }, (name, id) => words.call(name, id));
+  }, (name, id) => words.call(name, id), clock);
   const allowed = split.main;
   const { env, home } = credentials(options.cwd, options.env ?? process.env);
 
@@ -631,6 +652,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
     /** This query has taken its share of pictures: it ends once the last one is back, and the turn goes on in a new one. */
     let full = false;
 
+    clock?.asked();
     const stream = query({
       prompt,
       options: {
@@ -726,6 +748,8 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
           } else if (event?.type === "message_delta" && streaming && seen.has(streaming)) {
             seen.set(streaming, seenUsage(seen.get(streaming)!.model, event.usage, seen.get(streaming)));
           }
+          // The turn's own calls are timed; a subagent's ride inside the tool call that started it.
+          if (clock && typeof m["parent_tool_use_id"] !== "string") timeStep(clock, event as { type?: string; content_block?: { type?: string } }, streaming ? seen.get(streaming) : undefined);
         }
         const said = m["type"] === "assistant" ? (m["message"] as { id?: string; model?: string; usage?: Record<string, unknown>; content?: unknown[] } | undefined) : undefined;
         if (said?.id) seen.set(said.id, seenUsage(said.model ?? "", said.usage, seen.get(said.id)));
@@ -860,6 +884,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
 
   // A copy: a call stopped under the turn still records itself when it ends, after this has gone.
   // The narration that became the reply is the reply's, not also its step's.
+  clock?.flush();
   const { text, fromId } = words.answer(stopped ? "cut" : "done");
   const kept = calls.map(({ said, ...call }) => (said && call.id !== fromId ? { ...call, said } : call));
   return { text: text.trim(), calls: kept, usage, models, costUSD, stopped };
