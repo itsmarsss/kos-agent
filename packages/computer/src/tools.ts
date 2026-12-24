@@ -1,5 +1,5 @@
 import { fenced } from "@kos/browser";
-import { approvedAs, isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type LiveScreens, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
+import { approvalOf, isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type LiveScreens, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
 import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, runActions, runRefusal, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
 
 import type { OwnerChrome } from "./chrome.js";
@@ -677,6 +677,9 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // And a step that cannot be taken back, by what it acts on (targetrisk.ts): a press of a control named for sending,
     // deleting or paying, a submit where a payment is being entered, the keys that do the same.
     beyondAuto: (input) => heldBy(deps.caller(), input),
+    // And beyond every saved rule: a standing "Always" for this tool covers a session's ordinary steps, never one held
+    // by what it acts on. That step raises its own card each time, and runs once on that card's yes.
+    held: (input) => heldBy(deps.caller(), input),
     why: "works the owner's screen: moves the pointer and types",
     audited: keptOfScreen,
   };
@@ -885,7 +888,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // On a computer that indexes its screen each step is judged again, or held to what was approved, as it comes up (stepjudge.ts).
     // Approved only where the guard recorded the owner's yes for this very call: never read off the screen.
     const regime = deps.inAuto?.(chat) === true || session.auto !== undefined ? "judged" : deps.asksEachStep?.(chat) === true ? "asked" : "unheld";
-    const yes = approvedAs.getStore()?.id;
+    // The yes recorded for this very call, by what it was recorded for: never one a call around it runs on.
+    const yes = approvalOf("computer.act", input)?.id;
     const stepRun = judge.begin(chat, input, actions, intent, { regime, ...(yes !== undefined ? { approval: yes } : {}) });
     const judged = indexed(chat) ? stepRun : undefined;
     const before = async (i: number): Promise<string | undefined> => {
