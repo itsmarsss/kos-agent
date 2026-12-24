@@ -137,7 +137,7 @@
     content: "";
   }
   /* A control that unsets all of its own (all: unset) unset what its box hangs from too, and the box hung from the row or the page round it instead: set again here. */
-  :is(.crumb-link, .page-bar-title-btn, .list-row-fold-btn, .mention-picker button, .new-artifact-kind, .trash-row-open, .artifact-step-thumb, .artifact-card, .artifact-rail-row, .finder-col-label, .month-picker-day, .cal-week-day) {
+  :is(.crumb-link, .page-bar-title-btn, .list-row-fold-btn, .mention-picker button, .new-artifact-kind, .trash-row-open, .artifact-step-thumb, .artifact-card, .finder-col-label, .month-picker-day, .cal-week-day) {
     position: relative;
   }
   /* A long press on something to tap opens no callout and selects nothing: it is a press held, not words. Words (a message, a claim's text, a field) keep both. */
@@ -241,6 +241,12 @@
   .project-panel .finder-main {
     overscroll-behavior: auto;
   }
+  /* A panel's file rows are a finger tall with their lead and fold in the row's middle: set at its first line, each one's box hung 5 px over the row above and was cut at the list's head. */
+  .project-panel .finder-list--tree .list-row { align-items: center; }
+  /* Each is its own 44 box, the room taken back by as much margin so the row is laid out as before: a box hung round the drawn mark reached over the name beside it. */
+  .project-panel .finder-list--tree .list-row > button.list-row-lead { width: var(--tap); height: var(--tap); margin: 0 -13px; }
+  .project-panel .finder-list--tree .list-row .list-row-fold-btn { width: var(--tap); height: var(--tap); margin: 0 -10px; }
+  .project-panel .finder-list--tree .list-row > button.list-row-lead::after, .project-panel .finder-list--tree .list-row .list-row-fold-btn::after { content: none; }
   .chats.is-panel-drawer .project-files .finder {
     max-height: clamp(14rem, 45dvh, 24rem);
   }

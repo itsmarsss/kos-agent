@@ -3,6 +3,7 @@ import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type Html
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 
 import { api, HttpError, type AnchorPlace, type AnyPagePayload, type ArtifactSummary, type PageSummary, type PageVersion, type Project } from "./api.js";
+import { hashParam } from "./hashparams.js";
 import { chatIdOf, KIND_WORD, ownerOf, type ArtifactOwner } from "./artifactowner.js";
 import { Drawer } from "./Drawer.js";
 import { ProjectMark } from "./ProjectMark.js";
@@ -88,7 +89,7 @@ const kindWord = (a: ArtifactSummary): string => (isWidgetPage(a) ? WIDGET_PAGE_
  * line of description when it has one, then one quiet line of kind, owner and
  * time. Its menu sits over the capture's corner, beside the card's button.
  */
-function ArtifactCard({ a, projects, theme, onOpen, menu }: { a: ArtifactSummary; projects: Project[]; theme: "light" | "dark"; onOpen: () => void; menu: MenuItem[] }): ReactElement {
+export function ArtifactCard({ a, projects, theme, onOpen, menu }: { a: ArtifactSummary; /** Every project, to name its owner; none where the page is its owner's own. */ projects?: Project[]; theme: "light" | "dark"; onOpen: () => void; /** Its verbs, over the capture's corner; none where the card only opens (a project's page). */ menu?: MenuItem[] }): ReactElement {
   return (
     <div className="artifact-card-wrap">
       <button type="button" className="artifact-card" onClick={onOpen}>
@@ -110,15 +111,17 @@ function ArtifactCard({ a, projects, theme, onOpen, menu }: { a: ArtifactSummary
             <span className="artifact-card-kind" {...(isWidgetPage(a) ? { title: WIDGET_PAGE_HINT } : {})}>
               {kindWord(a)}
             </span>
-            <span className="artifact-card-owner">
-              <OwnerMark record={a} projects={projects} />
-            </span>
+            {projects && (
+              <span className="artifact-card-owner">
+                <OwnerMark record={a} projects={projects} />
+              </span>
+            )}
             <span className="artifact-card-time"><When at={a.updatedAt} /></span>
           </span>
         </span>
       </button>
       {/* Beside the card's button, not in it: a button holds no other. */}
-      <ArtifactMenu className="artifact-card-menu" label={`Actions for ${a.title}`} items={menu} />
+      {menu && <ArtifactMenu className="artifact-card-menu" label={`Actions for ${a.title}`} items={menu} />}
     </div>
   );
 }
@@ -187,7 +190,8 @@ export function ArtifactsPage({
   /** What was just put in the trash, with a way to take it back. */
   const [trashed, setTrashed] = useState<ArtifactSummary>();
   const [kind, setKind] = useState<ArtifactKind | "all">("all");
-  const [project, setProject] = useState(ALL_PROJECTS);
+  // One owner's, when the address asks for it (`?owner=<slug>`, a project's All); the select changes it from there.
+  const [project, setProject] = useState(() => hashParam(window.location.hash, "owner") ?? ALL_PROJECTS);
   const [query, setQuery] = useState("");
   const [grouping, setGrouping] = useState<Grouping>("recent");
   const [making, setMaking] = useState(false);
@@ -438,13 +442,18 @@ export function rootChatId(): Promise<string> {
 }
 
 /**
- * Where "Edit with KOS" takes the owner after asking: the project's page, the
- * blob's, or the root chat the request went to; the chat list when the root
+ * Where "Edit with KOS" takes the owner after asking: the project's
+ * orchestrator's chat, the blob's page, or the root chat the request went to; the chat list when the root
  * chat cannot be named (the settings did not load), rather than nowhere.
  */
 export async function chatOf(owner: ArtifactOwner): Promise<Route> {
   if (!owner) return rootChatId().then((id): Route => ({ name: "chats", id }), (): Route => ({ name: "chats" }));
-  return "project" in owner ? { name: "project", slug: owner.project } : { name: "blobs", blob: owner.blob };
+  return "project" in owner ? { name: "project", slug: owner.project, id: `project:${owner.project}` } : { name: "blobs", blob: owner.blob };
+}
+
+/** Where an artifact's owner crumb goes: the project's own page, the blob's, or the root chat. */
+export async function ownerPlace(owner: ArtifactOwner): Promise<Route> {
+  return owner && "project" in owner ? { name: "project", slug: owner.project } : chatOf(owner);
 }
 
 /** Whether the route shows the owner's chat, where a request sent to it says its own failure; the root chat unnamed is not shown. */

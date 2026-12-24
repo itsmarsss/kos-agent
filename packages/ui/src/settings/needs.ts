@@ -49,6 +49,15 @@ export function needsYou(d: Pick<SettingsData, "accounts" | "vault" | "status" |
       action: { label: "Open System", href: hrefFor({ name: "settings", section: "system" }) },
     });
   }
+  const claude = d.status?.claudeCode;
+  if (claude?.unavailable || claude?.warning) {
+    out.push({
+      id: "claude-code",
+      title: claude.unavailable ? "Claude Code is unavailable" : "Check the host's Claude Code",
+      detail: claude.unavailable ?? claude.warning ?? "",
+      action: { label: "Open Models", href: hrefFor({ name: "settings", section: "models" }) },
+    });
+  }
   if (d.status?.imessage?.state === "failed") {
     out.push({ id: "imessage", title: "iMessage is not running", detail: d.status.imessage.detail ?? "It could not start.", action: { label: "Open", href: hrefFor({ name: "settings", section: "connections", sub: "channels" }) } });
   }

@@ -69,9 +69,11 @@ describe("the conversation tree", () => {
   });
 
   it("opens a project's threads inside the project and the rest in Chats", () => {
+    // The orchestrator's chat has an address of its own: the project's bare address is its page.
     expect(placeOf("project:pantry", convo("project:pantry", { kind: "project", projectSlug: "pantry" }))).toEqual({
       name: "project",
       slug: "pantry",
+      id: "project:pantry",
     });
     expect(placeOf("shelves", convo("shelves", { projectSlug: "pantry" }))).toEqual({
       name: "project",
@@ -79,7 +81,7 @@ describe("the conversation tree", () => {
       id: "shelves",
     });
     // Just made, so not in the list yet: the id still says whose it is.
-    expect(placeOf("project:pantry")).toEqual({ name: "project", slug: "pantry" });
+    expect(placeOf("project:pantry")).toEqual({ name: "project", slug: "pantry", id: "project:pantry" });
     expect(placeOf("mine", convo("mine"))).toEqual({ name: "chats", id: "mine" });
     // A standing agent's thread lives on the agent's page, not in Chats.
     expect(placeOf("agent:research", convo("agent:research", { kind: "agent", role: "research" }))).toEqual({ name: "blobs", blob: "research" });

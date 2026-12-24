@@ -6,6 +6,7 @@ import { childEnv } from "../sandbox/env.js";
 import { resolvePath } from "../jail/resolvePath.js";
 import type { ApprovalQueue } from "../ops/approvals.js";
 import type { Workspace } from "../store/workspace.js";
+import { claudeProgram } from "./claudecode.js";
 import { decide, type Decision } from "./scope.js";
 
 /**
@@ -300,8 +301,9 @@ export function prepareScope(workspace: Workspace, dir: string): string {
 export async function runBuild(options: BuildOptions): Promise<BuildResult> {
   const scopeDir = prepareScope(options.workspace, options.dir);
   const auth = credentials(scopeDir);
+  const program = claudeProgram();
   // The build's shells get no credential of the session's: Claude Code strips them from what it spawns.
-  const env = { ...childEnv({ home: auth.home }), ...auth.env, ...NO_CLAUDE_AI_MCP, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" };
+  const env = { ...childEnv({ home: auth.home }), ...auth.env, ...program.env, ...NO_CLAUDE_AI_MCP, CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1" };
 
   const controller = new AbortController();
   // Both a timeout and the owner abort the same controller, so the reason has
@@ -468,6 +470,7 @@ export async function runBuild(options: BuildOptions): Promise<BuildResult> {
     const stream = query({
       prompt: prompts(),
       options: {
+        ...program.options,
         cwd: scopeDir,
         // Additional directories are how a sub-agent is granted reach beyond
         // cwd. It is granted none.

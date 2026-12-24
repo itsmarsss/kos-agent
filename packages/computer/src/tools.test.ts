@@ -1429,6 +1429,59 @@ describe("a computer that indexes its screen", () => {
     expect(textOf(await whole.call("computer.start", { task: "t" }))).toMatch(/^Using Studio MacBook /);
   });
 
+  it("holds a pick aimed at a Send button as the press of Send it is, under Auto and under a grant", async () => {
+    const size: DomNode = { key: 9, tag: "select", name: "Size", value: "Medium", box: { x: 440, y: 300, width: 90, height: 28 } };
+    // Under Auto: asks, whatever the item is called; a real pop-up is held only when its item is.
+    const auto = setup({ inAuto: () => true });
+    const mac = auto.pair("Studio MacBook", [...compose(), size]);
+    await auto.call("computer.start", { task: "t" });
+    const aimed = await autoCall(auto, { action: "pick", ref: "@e4", text: "OK", intent: "choose a size" });
+    expect(aimed.call).toMatchObject({ target: { role: "button", name: "Send" } });
+    expect(aimed.held).toMatch(/presses “Send”, which sends/);
+    expect((await autoCall(auto, { action: "pick", ref: "@e5", text: "OK" })).held).toMatch(/presses “Delete Draft”, which deletes/);
+    expect((await autoCall(auto, { action: "focus", ref: "@e4" })).held).toMatch(/presses “Send”/);
+    const popup = await autoCall(auto, { action: "pick", ref: "@e7", text: "Large" });
+    expect(popup.call).toMatchObject({ target: { role: "combobox", name: "Size" } });
+    expect(popup.held).toBe(false);
+    expect((await autoCall(auto, { action: "pick", ref: "@e7", text: "Delete" })).held).toMatch(/presses “Delete”, which deletes/);
+    // Let through, it carries what was judged, for the computer to check.
+    await auto.call("computer.act", { ...popup.call, then: "none" });
+    expect(mac.calls.at(-1)).toMatchObject({ method: "element.act", params: { ref: "e7", do: "pick", item: "Large", expect: { role: "combobox", name: "Size" } } });
+    // And the computer itself presses nothing but a menu open: a pick aimed at a plain button is refused there.
+    const before = mac.acted.length;
+    await expect(stampedCall(auto, { action: "pick", ref: "@e3", text: "OK" })).rejects.toThrow(/@e3 is a button, not a menu: nothing was pressed/);
+    expect(mac.acted).toHaveLength(before);
+
+    // Under a standing grant, in a chat that asks: the same hold is the one thing that asks.
+    const granted = setup({ asksEachStep: () => true });
+    const fake = new FakeDevice();
+    fake.grants = 1;
+    fake.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: Date.now() + 15 * 60_000, space: { width: 1232, height: 800 }, auto: { screen: true } } }));
+    granted.pair("Studio MacBook", [...compose(), size], fake);
+    await granted.call("computer.start", { task: "t" });
+    const risk = granted.tools.get("computer.act")!.risk!;
+    const asked = async (input: Record<string, unknown>): Promise<string | boolean> => risk.escalate!((await risk.stamp!(input)) as Record<string, unknown>);
+    expect(await asked({ action: "pick", ref: "@e4", text: "OK" })).toMatch(/presses “Send”, which sends/);
+    expect(await asked({ actions: [{ action: "fill", ref: "@e2", text: "Hi" }, { action: "pick", ref: "@e4", text: "OK" }] })).toMatch(/presses “Send”/);
+    expect(await asked({ action: "pick", ref: "@e7", text: "Large" })).toBe(false);
+  });
+
+  it("judges a pick by ref again as it runs, when the control became one that is held", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", [...compose().slice(0, 4), { key: 9, tag: "button", name: "Continue", box: { x: 440, y: 300, width: 90, height: 28 } }]);
+    await t.call("computer.start", { task: "t" });
+    const { held, call } = await autoCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "pick", ref: "@e4", text: "Later" }] });
+    expect(held).toBe(false);
+    // The first step brings up a card form: the control's press is now a submit where a payment is being entered.
+    fake.answers.set("element.act", () => {
+      fake.page!.push({ key: 30, tag: "input", type: "text", name: "Card number", box: { x: 20, y: 500, width: 200, height: 24 } });
+      return { ok: true, result: {} };
+    });
+    const stoppedAt = await t.call("computer.act", call).catch((e: Error) => e.message);
+    expect(stoppedAt).toMatch(/Step 2 was not done: as the screen is now it is a step the owner approves first/);
+    expect(fake.calls.filter((c) => c.method === "element.act")).toHaveLength(1);
+  });
+
   it("says a press the app had not answered, so it is not pressed twice", async () => {
     const t = setup();
     const fake = t.pair("Studio MacBook", compose());

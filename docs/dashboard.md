@@ -70,7 +70,7 @@ The list on the left, in one scroll:
   in a project and it hands the work on. Under it, each messaging surface's
   own thread (Discord, iMessage), with when it last spoke.
 - **Projects**, by name, each with its mark in its colour. A row opens the
-  project's page, with its orchestrator and agents. A dot says one of its
+  project's page, its overview. A dot says one of its
   threads is working. The + beside the heading makes an empty project, the
   same dialog the Projects page has; hover a row for Delete project (asked
   once beside it).
@@ -100,12 +100,8 @@ In a chat:
   under it, marked queued and with where it came from, editable until its
   turn starts; the list says how many wait in each chat, beside the dot,
   as Discord says queued on the message itself.
-- In a project, the rail lists the orchestrator, its agents and its
-  schedule. The line above Schedule drags, so the schedule takes the room
-  you give it and the agents the rest; pushed down past its smallest it
-  folds to its heading, and the heading opens it again. Like the column
-  handles, it remembers, moves with the arrow keys, and double-clicks back
-  to its default.
+- In a project, the rail lists its overview, its orchestrator and its
+  chats; its schedules are in the panel on the right.
 - KOS answers in a house voice on every surface: the answer first, short
   sentences, bullets and headings only where a reply has parts, no
   preamble and no em dashes. An em dash it writes anyway is rewritten on
@@ -391,34 +387,75 @@ the answer is nothing.
 
 ## Projects
 
-The list pages' head (the count, a search over names, kinds and what each
-is for, the sort, Recent or Name, and New project), then a card per project,
-one shape each: its mark in its colour, its name and kind, what it is for in
-two lines, the figure a page offers, and a foot of what it holds (agents,
-tables, artifacts) and when anything in it last moved. A card says when the
-project wants the owner, and is otherwise quiet: Job failing (one of its
-schedules, its reason said under the name), Needs you, Chat failed, Working, or a status
-other than active. Projects are grouped by status only when there is more
-than one, Maintenance last. The card's name is a link over the whole card,
-so a press opens the project and a modified one a tab; Details opens the drawer:
-rows and tables, pages, sites, schedules, status, type, which module it came
-from, its chat, its folder, and the schema history. A project made from a
-blueprint says so.
+The list pages' bar (the count, a search over names, kinds and what each is
+for, and New project), then a card per project, because each has a figure:
+its mark in its colour, its name and kind, what it is for in two lines, the
+figure a page offers, and a foot of what it holds (chats, tables, artifacts)
+and when anything in it last moved. A card says when the project wants the
+owner, and is otherwise quiet: Schedule failing (its reason said under the
+name), Needs you, Chat failed, Working, or a status other than active.
+Projects are grouped by status only when there is more than one, by name,
+Maintenance last. The card's name is a link over the whole card, so a press
+opens the project and a modified one a tab. The list's keys walk the cards
+(j and k, Enter to open, Space for the details, e to edit, Escape).
+**Details** opens the kit's pane ([components.md](components.md), Lists):
+beside the cards at a desk, a sheet when narrower, the page on a phone. It
+holds the status (a select, saved as it is picked, with Undo in the toast),
+the kind, the folder, when it was made and last touched, its tables,
+artifacts (a row opens one), schedules (the live list, each saying Failed,
+Running or Off; a row opens the editor), sites, skills, the schema's history and
+what was last done in it, then Open, Edit, and Delete at its foot, asked
+once: its tables, artifacts and files go for good, its chats are kept,
+archived at the root, and its schedules are turned off. Maintenance has
+neither Edit nor Delete.
 
-A project's own page is its chat between two columns: its orchestrator,
-agents and schedule on the left, and on the right who it is (the mark, name,
-kind and status, what it is for, and how many agents, artifacts, tables and
-scheduled jobs it has) over its folder, artifacts, tables and sites, each a
-section under a hairline; the artifacts and tables figures go to their
-sections. Where the page has no room for that column (a container query on
-it, so the nav open or shut counts) the panel toggle opens it as a drawer
-over the chat, shut by the toggle, its backdrop or Escape. **Colour**, there beside Open in Files, gives it a colour of its own, a swatch or anything from the picker; it tints the project's column and its mark, and From the name lets it go. **New project** makes an empty one: a name and a kind,
-then a chat of its own and nothing else until you or KOS put something
-there. **Edit**, in the drawer's head, changes the name, what it is for, the
-kind and the colour; the slug stays, since it names the folder and the
-tables. The drawer ends in **Delete project**, asked once beside the button: its tables, pages and files go for good, its chats are kept,
-archived at the root, and its jobs are turned off. Archiving, from the
-status control, is the reversible way to set one aside.
+**A project's own page** (`#/project/<slug>`) is its overview: what its
+orchestrator last said and a box to ask it for more (the words go to the
+orchestrator and its chat opens on the turn), then what the project holds,
+each a group of the kit's rows under its count: Chats (the orchestrator
+first, then newest first, each with its state; the first few, the rest
+behind All; the count is of the rows, the orchestrator's among them),
+Schedules (when each runs and next runs, a failing one marked with why, one
+running or off said so, New; a row opens the editor), Blobs working for it (a row opens
+that work on the blob's page), Artifacts (cards, having pictures; All goes
+to Artifacts with this project chosen as the owner, `#/artifacts?owner=<slug>`), Tables (rows and columns), Files (the folder's newest, Open
+in Files) and Sites. The list's keys walk the rows that open something. The
+bar: Projects / the name with its mark; one chip while something wants the
+owner or the status is not active; the title's details card (what it is
+for, kind, status, the headline figure, colour, created); the title renamed
+in place; Open in Files; a ⋯ (Edit, New schedule, Archive or Unarchive,
+which act at once with Undo, and Delete project, asked once); and New chat,
+which starts a chat for one piece of the project's work, named by its first
+message. On a phone New chat is in the ⋯, so the name stays whole. What is
+asked and does not reach the orchestrator is back in the box. A quick
+question asked on this page is asked beside the project's orchestrator. A
+back named for a place goes to it: a chat's "Back to <project>" opens this
+page and this page's "Back to Projects" opens Projects, wherever the chat
+was reached from.
+**Edit** is one sheet: the name, what it is for, the kind and the colour (a
+swatch, anything from the picker, or From the name), nothing written until
+Save and then only what the owner changed in the sheet: a field they did
+not touch follows the project, so a change made elsewhere meanwhile is
+never written back over, and one made to a field they did change is said
+before Save ("Changed elsewhere: Name. Save keeps yours."). A changed sheet
+asks before it is left, by the ×, Cancel, Escape or Back, and a pull does
+not shut it. The slug stays, since it names the folder
+and the tables. **New project** makes an empty one: a name and a kind, then
+a chat of its own and nothing else until you or KOS put something there.
+
+**A chat in a project** (`#/project/<slug>/<chat>`, the orchestrator's
+included) is the chat between two columns. On the left its rail: Overview
+first, the way back to the project's page, then the orchestrator, then its
+chats with a + for a new one. On the right the project's panel, the
+overview's sections compact, in the same rows: Artifacts (one opens in
+place of the thread), Schedules (New; a row opens the editor), Tables, its
+folder browsed in place, and Sites; its head names the project and links to
+the overview. The bar's crumbs are Projects / the project / the chat. Where
+the page has no room for the panel (a container query on it, so the nav
+open or shut counts) the panel toggle opens it as a drawer over the chat,
+shut by the toggle, its backdrop or Escape; on a phone it is a sheet from
+the foot, pulled down or shut by Back, and the chat has no rail: its back
+goes to the project's page, which lists the chats.
 
 ## Blobs
 

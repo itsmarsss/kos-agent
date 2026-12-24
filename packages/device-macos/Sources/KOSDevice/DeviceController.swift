@@ -1131,9 +1131,14 @@ final class DeviceController {
     return (true, .pointer)
   }
 
-  /// The keyboard put in the element by Accessibility, or by a click at its middle where the app does not move it.
+  /// The keyboard put in the element by Accessibility; by a click at its middle where the app does not move it, and
+  /// only into a field, where a click puts the caret. Any other control a click would press: it is not clicked for
+  /// the keyboard's sake, and the focus is said not to have taken.
   private func focus(_ target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> ActMeans {
     if try await offMain(session, { [tree] in ElementHands(tree).focus(target, pid: pid) }) { return .accessibility }
+    guard ElementHands<ScreenTree>.clicksForFocus(target.role) else {
+      throw DeviceError(.badRequest, "\(target.said) did not take the keyboard, and KOS does not click a \(target.role.rawValue) to give it: nothing was pressed.")
+    }
     try await click(target)
     return .pointer
   }
@@ -1166,6 +1171,9 @@ final class DeviceController {
   private func pick(_ item: String?, from target: IndexTarget<AXUIElement>, pid: Int32, in session: LiveSession) async throws -> (confirmed: Bool, by: ActMeans) {
     let names = MenuPath.names(item ?? "")
     guard !names.isEmpty else { throw DeviceError.badRequest("Name the item to pick, as it reads in the menu.") }
+    // Only a control that shows a menu or a list is pressed open. A pick aimed at any other (a button that sends, a
+    // link) presses nothing: the press would be that control's own, done under a pick's name.
+    guard target.opensMenu else { throw MenuPath.notAMenu(target.said, role: target.role) }
     // The press that opens a menu is often not answered until the menu closes: the menu is looked for either way.
     let by = try await press(target, in: session).by
     for _ in 0..<Self.menuWait {

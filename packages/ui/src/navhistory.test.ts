@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrivedByStep, closeTo, goBack, keepPlace, keptPlace, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
+import { arrivedByStep, closeTo, goBack, goUp, keepPlace, keptPlace, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
@@ -65,6 +65,34 @@ describe("the tab's history", () => {
     expect(heard).toHaveBeenCalledTimes(1);
     expect(position()).toBe(start);
     expect(window.location.hash).toBe("#/blobs/recap/c1");
+  });
+
+  it("goes up to the place a back is named for: a step back only when the entry before is that place", async () => {
+    // From the project's page into one of its chats: up is a step back, the page as it was left.
+    await link("#/project/bakery");
+    const page = position();
+    await link("#/project/bakery/c1");
+    goUp("#/project/bakery");
+    await settle();
+    expect(window.location.hash).toBe("#/project/bakery");
+    expect(position()).toBe(page);
+    expect(arrivedByStep()).toBe(true);
+    // Arrived in the chat from the Inbox: up is still the project's page, a new entry, never the Inbox.
+    await link("#/inbox");
+    await link("#/project/bakery/c1");
+    const chat = position();
+    goUp("#/project/bakery");
+    await settle();
+    expect(window.location.hash).toBe("#/project/bakery");
+    expect(position()).toBe(chat + 1);
+    // And from there, up again is Projects, not back into the chat.
+    goUp("#/projects");
+    await settle();
+    expect(window.location.hash).toBe("#/projects");
+    // Opened straight on an address: up goes there as well.
+    goUp("#/chats");
+    await settle();
+    expect(window.location.hash).toBe("#/chats");
   });
 
   it("goes back for a page's own back, or to its parent when there is nothing before", async () => {

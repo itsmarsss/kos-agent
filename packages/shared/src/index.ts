@@ -348,6 +348,7 @@ export {
   MODEL_EFFORTS,
   parseModelPick,
   pickLabel,
+  type ClaudeCodeStatus,
   type EngineChoice,
   type EngineModel,
   type ModelEffort,
