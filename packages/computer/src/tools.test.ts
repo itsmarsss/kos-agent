@@ -1257,6 +1257,37 @@ describe("a computer that indexes its screen", () => {
     expect(await judged({ action: "left_click", ref: "@e3" })).toBe(false);
   });
 
+  it("holds a step written as a line by ref exactly as its object, through the guard's own order: shaped, stamped, judged", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", [...compose().slice(0, 4), { key: 4, tag: "button", name: "Send", submits: true, box: { x: 340, y: 300, width: 80, height: 28 } }]);
+    await t.call("computer.start", { task: "t" });
+    const risk = t.tools.get("computer.act")!.risk!;
+    // What GuardedTools does with a call before anyone is asked: its one form, the device's word for each target, then the hold.
+    const judged = async (input: Record<string, unknown>): Promise<string | boolean> => risk.beyondAuto!((await risk.stamp!(risk.shape!(input))) as Record<string, unknown>);
+    const same = async (line: string, object: Record<string, unknown>): Promise<string | boolean> => {
+      const held = await judged({ actions: [line] });
+      expect(held, line).toBe(await judged({ actions: [object] }));
+      expect((await risk.stamp!(risk.shape!({ actions: [line] }))) as unknown, line).toEqual(await risk.stamp!({ actions: [object] }));
+      return held;
+    };
+    // A press of Send asks, by the control its ref names.
+    expect(await same("click @e4", { action: "left_click", ref: "@e4" })).toMatch(/presses “Send”, which sends or posts/);
+    expect(await same("double_click @e4 cmd", { action: "double_click", ref: "@e4", text: "cmd" })).toMatch(/presses “Send”/);
+    expect(await same("click @e3", { action: "left_click", ref: "@e3" })).toBe(false);
+    // A fill whose text ends a line presses the default button, which is Send: held, break and all.
+    expect(await same("fill @e2 Hello\nthere", { action: "fill", ref: "@e2", text: "Hello\nthere" })).toMatch(/presses “Send”/);
+    expect(await same("fill @e2 Hello there", { action: "fill", ref: "@e2", text: "Hello there" })).toBe(false);
+    // A fill with a tab in it is held as typed control characters are.
+    expect(await same("fill @e2 a\tb", { action: "fill", ref: "@e2", text: "a\tb" })).toMatch(/types a tab or a control character/);
+    // Opening an app the computer said is not running starts it: the owner's to approve, by line as by object.
+    expect(await same("open TextEdit", { action: "open", text: "TextEdit" })).toBe(false);
+    await expect(t.call("computer.act", (await risk.stamp!(risk.shape!({ actions: ["open TextEdit"] }))) as Record<string, unknown>)).rejects.toThrow(/TextEdit is not running/);
+    expect(await same("open TextEdit", { action: "open", text: "TextEdit" })).toBe("starts an app that is not running");
+    expect(fake.running.has("TextEdit")).toBe(false);
+    // And it is a step that acts, so Auto's yes to it is kept as any step's is.
+    expect(risk.escalate!(risk.shape!({ actions: ["click @e3"] }))).toBe("a step on the screen, under Auto");
+  });
+
   it("does not press a Return whose screen changed under the run into one Auto holds", async () => {
     const t = setup({ inAuto: () => true });
     const fake = t.pair("Studio MacBook", compose().slice(0, 4));
