@@ -889,8 +889,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // Approved only where the guard recorded the owner's yes for this very call: never read off the screen.
     const regime = deps.inAuto?.(chat) === true || session.auto !== undefined ? "judged" : deps.asksEachStep?.(chat) === true ? "asked" : "unheld";
     // The yes recorded for this very call, by what it was recorded for: never one a call around it runs on.
-    const yes = approvalOf("computer.act", input)?.id;
-    const stepRun = judge.begin(chat, input, actions, intent, { regime, ...(yes !== undefined ? { approval: yes } : {}) });
+    const yes = approvalOf("computer.act", input);
+    const stepRun = judge.begin(chat, input, actions, intent, { regime, ...(yes ? { approval: yes.id, ...(yes.askedAt !== undefined ? { askedAt: yes.askedAt } : {}) } : {}) });
     const judged = indexed(chat) ? stepRun : undefined;
     const before = async (i: number): Promise<string | undefined> => {
       const held = await judged?.before(i);

@@ -576,9 +576,12 @@ export class GuardedTools implements ToolBox {
   async execute(name: string, input: Record<string, unknown>): Promise<ToolExecution> {
     const { signal } = this.deps;
     if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
-    const started = { ran: false };
     const { runId } = this.deps;
-    const calling = runId !== undefined ? ranIn.run(runId, () => this.call(name, input, started)) : this.call(name, input, started);
+    const started: { ran: boolean; asked?: string } = { ran: false };
+    const calling = (runId !== undefined ? ranIn.run(runId, () => this.call(name, input, started)) : this.call(name, input, started)).finally(() => {
+      // A call the owner was asked about and that did not run was not a try at it: the same call made again may be asked, and approved, and run.
+      if (started.asked !== undefined && !started.ran) this.repeats.set(started.asked, Math.max(0, (this.repeats.get(started.asked) ?? 1) - 1));
+    });
     /*
      * A stop answers now rather than when the call ends.
      *
@@ -607,7 +610,7 @@ export class GuardedTools implements ToolBox {
   private async call(
     name: string,
     asked: Record<string, unknown>,
-    started: { ran: boolean },
+    started: { ran: boolean; asked?: string },
   ): Promise<ToolExecution> {
     const { registry, secrets, audit, approvals, userId, conversationId } =
       this.deps;
@@ -633,7 +636,7 @@ export class GuardedTools implements ToolBox {
     const taint = this.taint;
     const within = <T>(work: () => Promise<T>): Promise<T> =>
       upkeepRun.run(this.deps.upkeep === true, () => tainting.run(taint, () => toolScope.run(scope, () => scheduled.run(job, () => guested.run(guest, () => attendance.run(attended, () => ownership.run(owner, () => placed(() => (conversationId ? caller.run(conversationId, () => inTurn(work)) : inTurn(work))))))))));
-    const run = async (n: string, i: Record<string, unknown>, site?: string, yes?: { id: number; by: string }, hold?: GrantHold): Promise<ToolExecution> => {
+    const run = async (n: string, i: Record<string, unknown>, site?: string, yes?: { id: number; by: string; askedAt?: number }, hold?: GrantHold): Promise<ToolExecution> => {
       // Placed at the last moment, so a key changed while the owner was asked is the one sent.
       const placed = placeSecrets(n, i, registry.secretSlots(n), secrets, who);
       if ("refused" in placed) return { content: placed.refused, isError: true };
@@ -705,6 +708,7 @@ export class GuardedTools implements ToolBox {
 
     const repeated = this.repeatGuard(name, called);
     if (repeated) return refuse(repeated);
+    const repeatKey = `${name}:${JSON.stringify(called)}`;
 
     this.deps.onStarted?.(name, called);
 
@@ -977,6 +981,8 @@ export class GuardedTools implements ToolBox {
         ...(context?.browser?.yours ? { yours: true } : {}),
       });
       this.deps.onQueued?.(action);
+      // Asked about: if it never runs (a no, a lapse, a stop), making it again is asking again, not a repeat.
+      started.asked = repeatKey;
 
       /*
        * Nobody is waiting on an unattended run, so it does not wait either.
@@ -1042,7 +1048,7 @@ export class GuardedTools implements ToolBox {
       const approvedInput = createOnly ? { ...input, createOnly: true } : input;
       // The owner's yes was to these steps on the page the card showed. A card that named a checkout covers one; a card that
       // named none, or whose page could not be read, is held to a reading at each step, the first too: the yes may be minutes old.
-      const approved = (): Promise<ToolExecution> => run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner" });
+      const approved = (): Promise<ToolExecution> => run(name, approvedInput, undefined, { id: action.id, by: decided?.decidedBy ?? userId ?? "owner", askedAt: action.requestedAt });
       const approvedRun = await (namesCheckout(pageSays) ? approved() : stepGated(approved, pageSays !== undefined));
       audit.record({
         tool: name,

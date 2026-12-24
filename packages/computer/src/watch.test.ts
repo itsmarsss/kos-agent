@@ -655,20 +655,27 @@ describe("what the owner approved, on a watched screen", () => {
     const moved = /Step 1 was not done: the screen has moved since the owner approved this.*Call it again: it asks them to approve it again/;
     // Never judged here: a yes decided after the host restarted, or after the session it was given in ended.
     await expect(yes({ action: "key", text: "Return", then: "none" })).rejects.toThrow(moved);
-    // The very same call judged twice, on two screens: nothing says which screen the yes was for.
+    // A yes asked for before the only reading KOS has of the call was made: its own card's screen is gone.
     const call = (await risk.stamp!({ action: "key", text: "Return", then: "none", intent: "pay" })) as Record<string, unknown>;
+    const old = { id: 7, by: "owner", call: callKey("computer.act", call), askedAt: Date.now() - 60_000 };
+    await expect(approvedAs.run(old, () => t.call("computer.act", call))).rejects.toThrow(moved);
+    expect(t.mac.calls.some((c) => c.method === "keys.press")).toBe(false);
+    // The very same call judged twice, on two screens, each with its own ask: each yes is held to its own card.
+    const first = Date.now();
+    await risk.stamp!(call);
+    await new Promise((r) => setTimeout(r, 5));
+    const asked = Date.now();
+    await new Promise((r) => setTimeout(r, 5));
     t.mac.page![1]!.focused = false;
+    t.mac.page!.push({ key: 21, tag: "input", type: "text", name: "Promo code", focused: true, box: { x: 20, y: 420, width: 200, height: 24 } });
     await t.call("computer.act", { action: "screenshot" });
     await risk.stamp!(call);
-    await expect(yes(call)).rejects.toThrow(moved);
-    expect(t.mac.calls.some((c) => c.method === "keys.press")).toBe(false);
-    // Asked again, on one screen, the yes runs it.
-    const again = (await risk.stamp!(call)) as Record<string, unknown>;
-    expect(risk.held!(again)).toMatch(/payment fields|pay/i);
-    t.mac.page![1]!.focused = true;
-    await t.call("computer.act", { action: "screenshot" });
-    const fresh = (await risk.stamp!({ ...call, intent: "pay now" })) as Record<string, unknown>;
-    expect(await yes(fresh)).toMatch(/^Done: /);
+    expect(asked).toBeGreaterThan(first);
+    // The earlier ask's yes is for the earlier screen, which is not the screen now: refused as not what was approved.
+    await expect(approvedAs.run({ id: 7, by: "owner", call: callKey("computer.act", call), askedAt: asked }, () => t.call("computer.act", call))).rejects.toThrow(/what is there now is not what the owner approved/);
+    // The later ask's yes is for the screen as it is: it runs.
+    expect(await approvedAs.run({ id: 8, by: "owner", call: callKey("computer.act", call), askedAt: Date.now() }, () => t.call("computer.act", call))).toMatch(/^Done: /);
+    expect(t.mac.calls.filter((c) => c.method === "keys.press")).toHaveLength(1);
   });
 
   it("holds an approved key to its card: the stream was off while the owner decided, and the keyboard moved", async () => {

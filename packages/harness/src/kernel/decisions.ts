@@ -413,7 +413,7 @@ export class Decisions {
             const journaled = d.undo?.(action, stored);
             try {
               const ran = createOnly ? { ...placed.input, createOnly: true } : placed.input;
-              const done = await approvedAs.run({ id, by, call: callKey(action.tool, ran) }, () => d.registry.execute(action.tool, ran));
+              const done = await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedAt: action.requestedAt }, () => d.registry.execute(action.tool, ran));
               if (!done.isError) rows?.();
               return done;
             } finally {

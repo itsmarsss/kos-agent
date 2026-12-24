@@ -39,8 +39,8 @@ const page = (): DomNode[] => [
 interface Rig {
   kernel: Kernel;
   mac: FakeDevice;
-  /** One of the owner's turns in which the model makes this one call. */
-  turn(input: Record<string, unknown>): ReturnType<Kernel["handleMessage"]>;
+  /** One of the owner's turns in which the model makes these calls, one after another. */
+  turn(...inputs: Record<string, unknown>[]): ReturnType<Kernel["handleMessage"]>;
   /** How many times the device was told to do what a step does. */
   done(method: string): number;
   close(): void;
@@ -82,8 +82,8 @@ async function rig(rule: boolean): Promise<Rig> {
   const made: Rig = {
     kernel,
     mac,
-    turn: (input) => {
-      queue.push({ input });
+    turn: (...inputs) => {
+      queue.push(...inputs.map((input) => ({ input })));
       return kernel.handleMessage("go on", { sessionId: CHAT, owner: true });
     },
     done: (method) => mac.calls.filter((c) => c.method === method && (method !== "app.open" || c.params.start === true)).length,
@@ -163,3 +163,67 @@ for (const rule of [false, true]) {
     });
   });
 }
+
+describe("a held step the owner is asked about again", () => {
+  const RETURN = { action: "key", text: "Return" };
+  const pressed = (r: Rig): number => r.done("keys.press");
+  /** Until the chat has an ask open, and that ask. */
+  const asked = async (r: Rig): Promise<{ id: number }> => {
+    for (let i = 0; i < 200 && !r.kernel.approvals.pending().length; i += 1) await new Promise((done) => setTimeout(done, 10));
+    expect(r.kernel.approvals.pending()).toHaveLength(1);
+    return r.kernel.approvals.pending()[0]!;
+  };
+
+  it("runs once on the yes to the same call made again after a no: one approval, and nothing said about a moved screen", async () => {
+    const r = await rig(false);
+    // One turn: the Return, refused; a look; the very same Return, approved.
+    const turn = await r.turn(RETURN, { action: "screenshot" }, RETURN);
+    await r.kernel.deny((await asked(r)).id, undefined, { surface: "dashboard" });
+    expect(pressed(r)).toBe(0);
+    await r.kernel.approve((await asked(r)).id, undefined, { surface: "dashboard" });
+    await turn.ended;
+    expect(pressed(r)).toBe(1);
+    expect(r.kernel.approvals.pending()).toHaveLength(0);
+    const said = JSON.stringify(r.kernel.sessions.get(CHAT));
+    expect(said).not.toContain("the screen has moved since the owner approved");
+    expect(said).not.toContain("with these exact arguments");
+  });
+
+  it("runs once on the yes to the same call made again after the first ask lapsed", async () => {
+    const r = await rig(false);
+    const turn = await r.turn(RETURN, { action: "screenshot" }, RETURN);
+    r.kernel.approvals.lapse((await asked(r)).id, "stopped");
+    // The lapse is settled as the kernel settles one: the turn waiting on it goes on.
+    await new Promise((done) => setTimeout(done, 50));
+    expect(pressed(r)).toBe(0);
+    const again = r.kernel.approvals.pending()[0] ?? (await asked(r));
+    await r.kernel.approve(again.id, undefined, { surface: "dashboard" });
+    await turn.ended;
+    expect(pressed(r)).toBe(1);
+  });
+
+  it("runs once on the yes to the same call made again after the first yes was answered with a look", async () => {
+    const r = await rig(false);
+    const turn = await r.turn(RETURN, RETURN);
+    const first = await asked(r);
+    // The owner scrolled while the card was up: the approved call shows the screen and does nothing else.
+    r.mac.event("session.scrolled", { session: r.mac.calls.find((c) => c.method === "session.begin")!.params.session as string });
+    await r.kernel.approve(first.id, undefined, { surface: "dashboard" });
+    for (let i = 0; i < 200 && r.kernel.approvals.pending().every((a) => a.id === first.id); i += 1) await new Promise((done) => setTimeout(done, 10));
+    expect(pressed(r)).toBe(0);
+    await r.kernel.approve((await asked(r)).id, undefined, { surface: "dashboard" });
+    await turn.ended;
+    expect(pressed(r)).toBe(1);
+    expect(JSON.stringify(r.kernel.sessions.get(CHAT))).not.toContain("the screen has moved since the owner approved");
+  });
+
+  it("may be asked a third time in one turn where the first two were refused: a call that never ran is not a repeat", async () => {
+    const r = await rig(false);
+    const turn = await r.turn(RETURN, RETURN, RETURN);
+    await r.kernel.deny((await asked(r)).id, undefined, { surface: "dashboard" });
+    await r.kernel.deny((await asked(r)).id, undefined, { surface: "dashboard" });
+    await r.kernel.approve((await asked(r)).id, undefined, { surface: "dashboard" });
+    await turn.ended;
+    expect(pressed(r)).toBe(1);
+  });
+});

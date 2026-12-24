@@ -1552,12 +1552,15 @@ computer that indexes its screen, live session or not:
   call's tool and arguments go together; a call made from inside an
   approved one runs on no yes of its own.
 - **A yes is for the screen its card showed.** KOS keeps that reading with
-  the call. If it is gone when the yes comes (the host restarted, the
-  session ended, sixteen later calls were judged in the chat, or the very
-  same call was judged again on another screen), the step is not run and
-  says so: "the screen has moved since the owner approved this"; calling
-  it again asks them again. So a yes given long after its card may need
-  giving twice. Where no step is asked or judged (no Auto, no grant, not
+  the call, by when the ask was raised. A call the owner refused, let
+  lapse, or that was answered with a look, and that is made again and
+  approved, runs once on the card it was approved on; a call that was
+  asked about and never ran is not counted as a repeat. If the reading is
+  gone when the yes comes (the host restarted, the session ended, sixteen
+  later calls were judged in the chat), the step is not run and says so:
+  "the screen has moved since the owner approved this"; calling it again
+  asks them again. So a yes given long after its card may need giving
+  twice. Where no step is asked or judged (no Auto, no grant, not
   Ask), a run is as it was.
 
 A change never counts as a fresh look for the judge, so a step whose
