@@ -136,7 +136,9 @@ the run fails.
   after an action as the app does (two pictures 50 ms apart that agree, once
   the screen has changed or 120 ms have passed) and answers an act by ref with
   what the element read as afterwards; `--no-settle` makes it take each
-  picture at once and leave a fixed wait to KOS. Its screen is the same
+  picture at once and leave a fixed wait to KOS. A table's row is listed as
+  a row named by its words, as the app lists one, and the page has the
+  keyboard, as the window in front does. Its screen is the same
   page in a browser window over a busy terminal. It is not the Mac app:
   capture, the Accessibility walk, input and settling on a real Mac are not
   measured.

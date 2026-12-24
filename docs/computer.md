@@ -126,8 +126,11 @@ While KOS is in control:
   "step 3 may have finished on the device";
 - `read` as a step of a run lists the screen in words as it is at that
   point, with no picture, and the result hands back every read in order
-  ("Read 1: ...", each in its own fence): scroll, read, scroll, read goes
-  through a long page or list in one call where it took a call a screen.
+  ("Read 1: ...", each in its own fence): Page Down, read, Page Down, read
+  goes through a long page or list in one call where it took a call a
+  screen (a page key moves one screenful, so nothing is passed unread as
+  a long scroll can), and press Next, read, press Next, read goes through
+  the pages a button turns, its ref holding while the button is there.
   A read is a look: it acts on nothing and asks nobody, the steps after it
   are held to what it listed (a ref it no longer lists fails as stale), a
   run that ends on one has had its look, and one that stops part way keeps
