@@ -38,4 +38,20 @@ describe("a build's query", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("runs the Claude Code KOS_CLAUDE_BIN names, told not to update itself", async () => {
+    const root = mkdtempSync(join(tmpdir(), "kos-build-"));
+    const ws = Workspace.open(root);
+    // Any absolute executable stands in: the SDK is a stub here, and nothing is started.
+    vi.stubEnv("KOS_CLAUDE_BIN", process.execPath);
+    try {
+      await runBuild({ workspace: ws, approvals: {} as ApprovalQueue, dir: "sites/x", task: "make it", timeoutMs: 5_000 });
+      expect(seen.options?.["pathToClaudeCodeExecutable"]).toBe(process.execPath);
+      expect(seen.options?.["env"]).toMatchObject({ DISABLE_AUTOUPDATER: "1", DISABLE_UPDATES: "1" });
+    } finally {
+      vi.unstubAllEnvs();
+      ws.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

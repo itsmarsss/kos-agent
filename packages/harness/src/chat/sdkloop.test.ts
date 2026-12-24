@@ -112,6 +112,21 @@ describe("a turn on the SDK", () => {
     expect((options["env"] as Record<string, string>)["ENABLE_CLAUDEAI_MCP_SERVERS"]).toBe("false");
   });
 
+  it("runs the Claude Code KOS_CLAUDE_BIN names, told not to update itself, and the SDK's own without one", async () => {
+    run.queries.length = 0;
+    run.script = async function* () {
+      yield { type: "result", subtype: "success", result: "ok", num_turns: 1, usage: {} };
+    };
+    // Any absolute executable stands in: the SDK is a stub here, and nothing is started.
+    await runSdkChat({ prompt: "go", system: "s", tools: box(["notify"], () => ({ content: "ok" })), cwd: process.cwd(), env: { HOME: process.cwd(), KOS_CLAUDE_BIN: process.execPath } });
+    await runSdkChat({ prompt: "go", system: "s", tools: box(["notify"], () => ({ content: "ok" })), cwd: process.cwd(), env: { HOME: process.cwd() } });
+    const [options, own] = run.queries.map((q) => q.options);
+    expect(options!["pathToClaudeCodeExecutable"]).toBe(process.execPath);
+    expect(options!["env"]).toMatchObject({ DISABLE_AUTOUPDATER: "1", DISABLE_UPDATES: "1" });
+    expect(own).not.toHaveProperty("pathToClaudeCodeExecutable");
+    expect(own!["env"]).not.toHaveProperty("DISABLE_UPDATES");
+  });
+
   it("refuses a claude.ai connector's tool by name, should one reach the model anyway", async () => {
     for (const screen of [undefined, { model: "claude-sonnet-5-5" }]) {
       run.queries = [];
