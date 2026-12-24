@@ -1379,6 +1379,21 @@ describe("repeated calls", () => {
     expect(calls).toBe(2);
   });
 
+  it("does not call a repeat a loop while a tool that says what it came to comes to something new", async () => {
+    // A scroll with the same arguments brings up a new screen each time, until the list ends.
+    const registry = new ToolRegistry();
+    const screens = ["one", "two", "three", "end", "end", "end"];
+    let at = 0;
+    registry.register({ name: "scroll", description: "scroll a list", inputSchema: { type: "object", properties: {} } }, () => screens[at++] ?? "end", { floor: "safe", outcome: (result) => result.content });
+    const moving = new GuardedTools({ registry, secrets: new SecretsRegistry(), audit: new AuditLog(ws.db), approvals: new ApprovalQueue(ws.db) });
+    for (const screen of ["one", "two", "three", "end", "end"]) expect(await moving.execute("scroll", { down: 5 })).toMatchObject({ content: screen, isError: false });
+    // It came to the same twice: the next is the loop, and is not run.
+    const stuck = await moving.execute("scroll", { down: 5 });
+    expect(stuck.isError).toBe(true);
+    expect(stuck.content).toMatch(/already called scroll/);
+    expect(at).toBe(5);
+  });
+
   it("counts arguments, not just the tool", async () => {
     await tools.execute("peek", { q: "x" });
     await tools.execute("peek", { q: "x" });

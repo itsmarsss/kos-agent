@@ -1054,6 +1054,21 @@ describe("a computer that indexes its screen", () => {
     await expect(stampedCall(t, { actions: [{ action: "read", ref: "@e1" }] })).rejects.toThrow(/step 1: read takes no ref/);
   });
 
+  it("tells one outcome of a call from another by the screen it came to, whatever the fence's id", async () => {
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    const outcome = t.tools.get("computer.act")!.risk!.outcome!;
+    const look = async (): Promise<string> => outcome({ content: textOf(await t.call("computer.act", { action: "screenshot" })), isError: false });
+    const first = await look();
+    // The same screen listed again reads the same; a screen that moved does not.
+    expect(await look()).toBe(first);
+    fake.page!.push({ key: 9, tag: "button", name: "Next", box: { x: 20, y: 380, width: 80, height: 28 } });
+    expect(await look()).not.toBe(first);
+    // Where only the picture says it, the picture tells them apart.
+    expect(outcome({ content: "The screen, 10x10.", isError: false, images: [{ data: "AAAA" }] })).not.toBe(outcome({ content: "The screen, 10x10.", isError: false, images: [{ data: "AAAB" }] }));
+  });
+
   it("fails a stale ref with why and the screen as it is now", async () => {
     const t = setup();
     const fake = t.pair("Studio MacBook", compose());

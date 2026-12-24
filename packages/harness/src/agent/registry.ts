@@ -162,6 +162,11 @@ export class ToolRegistry {
     return audited ? audited(input, result) : { args: input, result: result.content };
   }
 
+  /** What of a result tells one outcome of a call from another, for a tool whose same call is not the same act (ToolRisk.outcome); undefined for the rest. */
+  outcome(name: string, result: ToolExecution): string | undefined {
+    return this.tools.get(name)?.risk.outcome?.(result);
+  }
+
   /** Whether the audit keeps less of a tool's calls than they carried (ToolRisk.audited). */
   keepsLess(name: string): boolean {
     return this.tools.get(name)?.risk.audited !== undefined;

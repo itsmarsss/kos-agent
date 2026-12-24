@@ -94,6 +94,15 @@ export interface ToolRisk {
    */
   audited?: (input: Record<string, unknown>, result: { content: string; isError: boolean }) => { args: Record<string, unknown>; result: string };
   /**
+   * For a tool that works something which moves under it (a screen): what
+   * of a result tells one outcome from another. The same call made again is
+   * then a loop only when it also came to the same; one that got somewhere
+   * new (a scroll that brought up the next screen) is not counted against
+   * it. Without this a call with the same arguments is taken to answer the
+   * same, and the third is refused.
+   */
+  outcome?: (result: { content: string; isError: boolean; images?: readonly { data: string }[] }) => string;
+  /**
    * What outside text this call's result carries, when only the tool can
    * tell (a kept result brought back is whatever it was read from): the
    * turn is tainted with it (risk/taint.ts). Most tools are read from their

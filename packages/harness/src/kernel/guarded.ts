@@ -338,6 +338,9 @@ const DEFAULT_APPROVAL_WAIT_MS = 30 * 60_000;
 /** Identical calls allowed in one turn before the harness calls it a loop. */
 const REPEAT_LIMIT = 2;
 
+/** One call by what it asked: the tool and its arguments in their one form. */
+const repeatKey = (name: string, input: Record<string, unknown>): string => `${name}:${JSON.stringify(input)}`;
+
 /** The pending-action id in a queued tool result, if that is what this is. */
 export function parseQueuedApproval(result: string): string | null {
   const match = /^queued for approval \(pending #([^)]+)\)/.exec(result);
@@ -370,6 +373,8 @@ function refusedBefore(input: Record<string, unknown>, refused: ReadonlySet<stri
 export class GuardedTools implements ToolBox {
   /** Identical calls made this turn, keyed by tool name and arguments. */
   private readonly repeats = new Map<string, number>();
+  /** What each such call last came to, for the tools that say (ToolRisk.outcome). */
+  private readonly outcomes = new Map<string, string>();
 
   /**
    * Set by an SDK query: there a result over the SDK's file limit is cut to
@@ -557,7 +562,7 @@ export class GuardedTools implements ToolBox {
    * instance, and an instance is one turn.
    */
   private repeatGuard(name: string, input: Record<string, unknown>): string | null {
-    const key = `${name}:${JSON.stringify(input)}`;
+    const key = repeatKey(name, input);
     const seen = (this.repeats.get(key) ?? 0) + 1;
     this.repeats.set(key, seen);
     if (seen <= REPEAT_LIMIT) return null;
@@ -566,6 +571,21 @@ export class GuardedTools implements ToolBox {
       "It returns the same thing every time, so calling it again cannot make progress.",
       "Do something different, or tell the owner what is blocking you.",
     ].join(" ");
+  }
+
+  /**
+   * A call's result, noted for the repeat guard. Only for a tool whose same
+   * call is not the same act (ToolRisk.outcome): one that came to something
+   * new did something, so the call counts as its first again; one that came
+   * to the same as last time keeps its count, and the next is the loop.
+   */
+  private noteOutcome(name: string, input: Record<string, unknown>, result: ToolExecution): void {
+    const outcome = this.deps.registry.outcome(name, result);
+    if (outcome === undefined) return;
+    const key = repeatKey(name, input);
+    const last = this.outcomes.get(key);
+    this.outcomes.set(key, outcome);
+    if (last !== undefined && last !== outcome) this.repeats.set(key, 1);
   }
 
   /**
@@ -604,7 +624,13 @@ export class GuardedTools implements ToolBox {
     return heard ? { ...result, heard } : result;
   }
 
-  private async call(
+  private async call(name: string, asked: Record<string, unknown>, started: { ran: boolean }): Promise<ToolExecution> {
+    const result = await this.judged(name, asked, started);
+    if (started.ran) this.noteOutcome(name, this.deps.registry.shaped(name, asked), result);
+    return result;
+  }
+
+  private async judged(
     name: string,
     asked: Record<string, unknown>,
     started: { ran: boolean },

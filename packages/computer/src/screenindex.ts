@@ -31,6 +31,15 @@ export function withoutScreen(text: string): string {
   return text.replace(/\[screen content ([0-9a-f]{8}): [^\]\n]*\]\n[\s\S]*?\n\[end of screen content \1\]/g, "[the screen as listed: not kept]");
 }
 
+/**
+ * A tool result with the fences' ids taken out: the ids are new each time,
+ * so two results that list the same screen read the same only without them.
+ * For telling one outcome from another, never for showing.
+ */
+export function withoutFenceIds(text: string): string {
+  return text.replace(/\[(end of )?screen content [0-9a-f]{8}/g, "[$1screen content");
+}
+
 function quoted(s: string): string {
   return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }

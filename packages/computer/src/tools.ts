@@ -1,13 +1,13 @@
 import { fenced } from "@kos/browser";
 import { isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
-import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, runActions, runRefusal, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
+import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, digestOf, doneText, runActions, runRefusal, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
 
 import type { OwnerChrome } from "./chrome.js";
 import type { DeviceHub, Session } from "./hub.js";
 import { CHROME_PANEL, MAC_PANEL } from "./panel.js";
 import { DeviceError } from "./link.js";
 import { readElementAt, readIndex, type Capture, type Point } from "./protocol.js";
-import { elementOf, indexText, refOf, withoutScreen } from "./screenindex.js";
+import { elementOf, indexText, refOf, withoutFenceIds, withoutScreen } from "./screenindex.js";
 import { macSecrets } from "./secretmac.js";
 import { StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
 import { NO_REF, menuItemOf, readTarget, type StepTarget } from "./targetrisk.js";
@@ -693,6 +693,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     beyondAuto: (input) => heldBy(deps.caller(), input),
     why: "works the owner's screen: moves the pointer and types",
     audited: keptOfScreen,
+    // The same scroll, key or press of Next is a new act on a screen that moved: a repeat is a loop only when the screen it came to is the same.
+    outcome: (result) => `${withoutFenceIds(result.content)}\n${(result.images ?? []).map((image) => digestOf(image.data)).join(" ")}`,
   };
   /** Chats whose computer last answered that a password field has focus, until a step there goes through. */
   const secureFocus = new Set<string>();
