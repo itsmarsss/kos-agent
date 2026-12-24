@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CHART_COLOURS, COLOURS, FILL_COLOURS, LIGHT_COLOURS, SERIES_TOKENS, seriesColour } from "./design.js";
+import { CHART_COLOURS, COLOURS, FILL_COLOURS, LIGHT_COLOURS, SERIES_OTHER_TOKEN, SERIES_TOKENS, seriesColour } from "./design.js";
 
 /**
  * The chart slots and state tints, measured rather than eyeballed: the
@@ -113,6 +113,14 @@ for (const [theme, palette] of [["light", LIGHT_COLOURS], ["dark", COLOURS]] as 
 
   describe(`the ${theme} report series`, () => {
     const series = SERIES_TOKENS.map((token) => seriesColour(token, theme));
+
+    it("draw Other's neutral at 3:1 or more on the panel, the ground and a meter's track", () => {
+      const other = seriesColour(SERIES_OTHER_TOKEN, theme);
+      for (const ground of [palette.panel, palette.bg, palette["panel-2"]]) expect(contrast(other, ground), `${other} on ${ground}`).toBeGreaterThanOrEqual(3);
+      // And apart from the series it sits beside: a grey, not a fourth hue.
+      const [, a, b] = oklab(linear(other));
+      expect(Math.hypot(a, b)).toBeLessThan(CHROMA_FLOOR);
+    });
     // In light a fill is a mark at 2:1 or more, as every fill's dot is (below), and Usage edges its marks to 3:1 (usage.test.ts).
     it("each stand out on the panel and the ground: 3:1 in dark, a fill's 2:1 in light", () => {
       for (const c of series) {

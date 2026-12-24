@@ -124,7 +124,7 @@
   --series-1: var(--accent);
   --series-2: var(--ok-fill);
   --series-3: var(--warn-fill);
-  --series-other: var(--line-strong);
+  --series-other: var(--faint);
 }
 :root[data-theme="light"] {
   --chart-1: #3558d6;
