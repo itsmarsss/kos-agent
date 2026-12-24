@@ -145,6 +145,14 @@ export interface ConfirmButtonProps {
 }
 
 /**
+ * A destructive verb as the last row of a menu (a ⋯, a held row's): in
+ * danger after a rule, asking once before it acts, as every delete does.
+ */
+export function ConfirmRow({ label, text, confirmLabel, onConfirm }: Pick<ConfirmButtonProps, "label" | "text" | "confirmLabel" | "onConfirm">): ReactElement {
+  return <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={label} text={text} {...(confirmLabel !== undefined ? { confirmLabel } : {})} onConfirm={onConfirm} />;
+}
+
+/**
  * Something that cannot be undone asks once, right where it was pressed:
  * a small window beside the button with one line and the choice. Not a
  * dialog in the middle of the page, and not a button that changes its

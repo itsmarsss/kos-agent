@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { EmptyState, GroupHead, ListLayout, PageBar, StatusChip, useListKeys, usePaneMode, When } from "@kos/kit";
+import { EmptyState, GroupHead, heldItems, HoldMore, ListLayout, PageBar, StatusChip, Tile, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
 import { kindWord } from "@kos/shared";
 
 import { api, type Conversation, type CronJob, type PageSummary, type Project, type ProjectDetail } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
 import { useCreateParam } from "./hashparams.js";
+import { ConfirmRow } from "./kit.js";
 import { NewProjectDialog } from "./NewProjectDialog.js";
 import { ProjectEdit } from "./ProjectEdit.js";
 import { markLetter, markStyle } from "./ProjectMark.js";
 import { useProjectOps } from "./projectops.js";
-import { ProjectPane } from "./ProjectPane.js";
+import { deleteWords, ProjectPane } from "./ProjectPane.js";
 import { attentionOf, chatsOf, groupWords, lastMoved, projectGroups, statusChip, useFailingJobs } from "./projectstate.js";
 import { hrefFor } from "./routes.js";
 
@@ -20,6 +21,11 @@ import { hrefFor } from "./routes.js";
  * and is otherwise quiet. Its name, a link over the whole card, opens the
  * project; Details (or Space) opens the kit's pane beside the cards, and
  * the list's keys walk them.
+ *
+ * On a phone each is the kit's `Tile`: the mark, the name alone on its line,
+ * one line of kind, what it holds and when it moved, and a third line only
+ * when it wants the owner. What it is for and Details are a long press away
+ * (`useHeldMenu`), with the verbs the pane and a project's own ⋯ have.
  */
 
 export interface ProjectsPageProps {
@@ -33,7 +39,8 @@ export interface ProjectsPageProps {
   /** An empty project of the owner's own, with nothing in it until they or KOS put something there. */
   onCreate?: (input: { name: string; type: string }) => Promise<void>;
   onDelete: (slug: string) => Promise<void>;
-  onEditCron: (job: CronJob) => void;
+  /** A job's form; with no job, a new one for the project named. */
+  onEditCron: (job?: CronJob, projectSlug?: string) => void;
   /** A project was changed: the lists the rest of the dashboard holds are read again. */
   onChanged: () => void | Promise<void>;
   /** The projects have not been read yet: where the cards will be, never "No projects yet". */
@@ -124,11 +131,70 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
       .finally(() => setDeleting(false));
   };
 
+  // Status heads only where the owner's own fall into more than one.
+  const several = groups.filter(([group]) => group !== "system").length > 1;
+  const phone = mode === "page";
+  const held = useHeldMenu((slug) => {
+    const p = projects.find((each) => each.slug === slug);
+    if (!p) return undefined;
+    const own = p.type !== "system";
+    const archived = p.status === "archived";
+    return {
+      label: p.name,
+      items: heldItems([
+        { label: "Open", act: () => onOpen(p.slug) },
+        { label: "Details", act: () => setShown(p.slug) },
+        own && { label: "Edit", act: () => setEditing(p.slug) },
+        { label: "New schedule", act: () => onEditCron(undefined, p.slug) },
+        { label: "Open in Files", act: () => void (location.hash = hrefFor({ name: "files", path: `projects/${p.slug}` })) },
+        own && { label: archived ? "Unarchive" : "Archive", act: () => void ops.setStatus(p, archived ? "active" : "archived") },
+      ]),
+      rows: own ? <ConfirmRow label="Delete project" confirmLabel="Delete for good" text={deleteWords(p.name)} onConfirm={() => remove(p.slug)} /> : null,
+    };
+  });
+
   const cardOf = (p: Project): ReactElement => {
     const live = (pagesByProject.get(p.slug) ?? []).filter((pg) => pg.trashedAt === undefined);
     const headline = live.find((pg) => pg.headline);
     const chip = attentionOf(p.slug, conversations, crons, failing) ?? statusChip(p.status);
     const holds = [many(chatsOf(conversations, p.slug).length, "chat"), many(p.tableCount ?? 0, "table"), many(live.length, "artifact")].filter(Boolean);
+    if (phone) {
+      const why = chip && "why" in chip ? chip.why : undefined;
+      // A state its group's head already says (Paused, Archived) is not said again on each tile.
+      const said = chip && (why || !several);
+      return (
+        <Tile
+          key={p.slug}
+          id={p.slug}
+          title={p.name}
+          href={hrefFor({ name: "project", slug: p.slug })}
+          current={keyAt === p.slug}
+          onFocus={setCurrent}
+          held={held.held === p.slug}
+          quiet={p.status === "archived"}
+          lead={
+            <span className="hero-mark hero-mark--sm hero-mark--letter project-tile-mark" aria-hidden="true" style={markStyle(p.slug, p.colour)}>
+              {markLetter(p.name)}
+            </span>
+          }
+          meta={[kindWord(p.type), ...holds]}
+          time={<When at={lastMoved(p, conversations)} />}
+          {...(said
+            ? {
+                tone: chip.tone === "failed" ? "danger" : chip.tone === "warn" || chip.tone === "needs" ? "warn" : "muted",
+                note: (
+                  <>
+                    <StatusChip tone={chip.tone} word={chip.word} quiet />
+                    {why && <span>{why}</span>}
+                  </>
+                ),
+              }
+            : {})}
+        >
+          <HoldMore id={p.slug} name={p.name} menu={held} />
+        </Tile>
+      );
+    }
     return (
       <li key={p.slug} className={`card card--opens project-card${shown === p.slug ? " is-open" : ""}`} data-row-id={p.slug}>
         <div className="project-card-head">
@@ -167,8 +233,6 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
     );
   };
 
-  // Status heads only where the owner's own fall into more than one.
-  const several = groups.filter(([group]) => group !== "system").length > 1;
   const editingProject = editing === null ? null : (projects.find((p) => p.slug === editing) ?? null);
   return (
     <div className="projects-page" ref={list}>
@@ -216,11 +280,14 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         {groups.map(([group, items]) => (
           <section key={group} className="projects-group" aria-label={group === "system" || several ? groupWords(group) : "Projects"}>
             {(several || group === "system") && <GroupHead title={groupWords(group)} count={items.length} />}
-            <ul className="project-grid arrive">{items.map(cardOf)}</ul>
+            <ul className={`project-grid arrive${phone ? " tiles" : ""}`} {...(phone ? held.area : {})}>
+              {items.map(cardOf)}
+            </ul>
           </section>
         ))}
       </ListLayout>
 
+      {held.menu}
       {onCreate && <NewProjectDialog open={making} onClose={() => setMaking(false)} onCreate={onCreate} taken={projects.map((p) => p.name)} />}
       <ProjectEdit project={editingProject} taken={projects.map((p) => p.name)} onSave={ops.save} onClose={() => setEditing(null)} />
     </div>

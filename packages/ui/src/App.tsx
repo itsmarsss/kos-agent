@@ -1334,7 +1334,7 @@ export function App(): React.ReactElement {
         onOpen={(slug) => go({ name: "project", slug })}
         onCreate={createProject}
         onDelete={deleteProject}
-        onEditCron={(job) => setEditingCron({ job })}
+        onEditCron={(job, projectSlug) => setEditingCron(job ? { job } : { ...(projectSlug ? { projectSlug } : {}) })}
         onChanged={refresh}
       />,
     );
