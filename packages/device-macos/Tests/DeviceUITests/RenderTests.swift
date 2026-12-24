@@ -516,20 +516,57 @@ struct RenderTests {
     #expect(try render("bar-waiting", SessionBar(model: model)) == size)
   }
 
-  /// The menu bar's menu at its head, in each state: every row one height, the head over them.
-  @Test func turnMenu() throws {
+  /// The menu bar item's panel in each state: every row one height, Stop first whenever KOS has the Mac.
+  @Test func statusPanel() throws {
+    let connected = StatusLine(id: "1", host: "home.local:4417", words: "Connected as Studio MacBook", tone: .ok)
     let ask = ChatModel.Ask(id: "a1", tool: "computer.act", summary: "Click Submit on the engagement form", chat: "mac:owner")
-    let turns: [(String, MenuTurn)] = [
-      ("working", MenuTurn(state: .working, step: "Open the Quizzes tab (click)", task: "Fill in the form", session: true)),
-      ("working-chat", MenuTurn(state: .working, step: "Thinking")),
-      ("waiting", MenuTurn(state: .waiting, step: "Click Submit (click)", task: "Fill in the form", ask: ask, session: true)),
-      ("paused", MenuTurn(state: .paused, task: "Fill in the form", kos: "home.local", session: true)),
-    ]
-    for (name, turn) in turns {
-      // On the menu's own ground, which the menu bar draws under it.
-      let size = try render("menu-\(name)", TurnMenu(turn: turn, actions: MenuTurnActions()).background(Theme.panel))
-      #expect(size.width == TurnMenu.width)
+    func state(_ edit: (inout StatusPanelState) -> Void) -> StatusPanelState {
+      var state = StatusPanelState()
+      state.kos = [connected]
+      state.canDisconnect = true
+      edit(&state)
+      return state
     }
+    let states: [(String, StatusPanelState, Int?)] = [
+      ("idle", state { _ in }, nil),
+      ("session", state {
+        $0.turn = MenuTurn(state: .working, step: "Open the Quizzes tab (click)", task: "Fill in the form", session: true)
+        $0.sessionLive = true
+      }, nil),
+      ("waiting", state {
+        $0.turn = MenuTurn(state: .waiting, step: "Click Submit (click)", task: "Fill in the form", ask: ask, session: true)
+        $0.sessionLive = true
+      }, 1),
+      ("paused", state { $0.pausedHere = true }, nil),
+      ("disconnected", state {
+        $0.kos = [StatusLine(id: "1", host: "home.local:4417", words: "Disconnected", tone: .off)]
+        $0.canDisconnect = false
+        $0.canConnect = true
+      }, nil),
+      ("two-kos", state {
+        $0.kos = [connected, StatusLine(id: "2", host: "a-rather-long-host-name.tailnet.example:4417", words: "Offline: the line dropped", tone: .warn)]
+        $0.canRetry = true
+      }, 3),
+      ("unpaired", StatusPanelState(), nil),
+    ]
+    var heights: [String: CGFloat] = [:]
+    for (name, state, picked) in states {
+      let size = try render("status-\(name)", StatusPanel(state: state, actions: StatusPanelActions(), picked: picked))
+      #expect(size.width == StatusPanel.width)
+      heights[name] = size.height
+    }
+    // The pause switch changes no height; Stop and what the turn offers add rows.
+    #expect(heights["idle"] == heights["paused"])
+    #expect((heights["session"] ?? 0) > (heights["idle"] ?? 0))
+  }
+
+  /// The mode's menu by itself, in Ask and in Auto: labels and controls, short enough to need no scroll.
+  @Test func modeMenu() throws {
+    let ask = try render("mode-menu-ask", ModeMenu(mode: .ask) { _ in }.padding(14).frame(width: ChatView.modeMenuWidth).background(Theme.panel))
+    let auto = try render("mode-menu-auto", ModeMenu(mode: ChatMode(.auto, until: .task, sessions: true)) { _ in }.padding(14).frame(width: ChatView.modeMenuWidth).background(Theme.panel))
+    #expect(ask.height < 110)
+    #expect(auto.height < 200)
+    #expect(ask.width == ChatView.modeMenuWidth)
   }
 
   @Test func consent() throws {

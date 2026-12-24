@@ -22,7 +22,8 @@ struct EditMenuTests {
     // A text view answers every one of them itself: paste is the field's own, and nothing of KOS reads the pasteboard.
     let field = NSTextView()
     for item in edit.items where item.title != "Undo" && item.title != "Redo" {
-      #expect(field.responds(to: try #require(item.action)), "\(item.title)")
+      let action = try #require(item.action)
+      #expect(field.responds(to: action), "\(item.title)")
     }
     // Undo and redo are the window's undo manager's, reached the same way.
     #expect(NSWindow().responds(to: Selector(("undo:"))))
@@ -38,8 +39,11 @@ struct EditMenuTests {
     field.string = "hello"
     let edit = try #require(EditMenu.main().items.first?.submenu)
     let selectAll = try #require(edit.items.first { $0.title == "Select All" })
-    // What the menu does with ⌘A: the action, to no target, from the window's first responder up.
-    #expect(NSApplication.shared.sendAction(try #require(selectAll.action), to: selectAll.target, from: field) || field.tryToPerform(try #require(selectAll.action), with: nil))
+    // What the menu does with ⌘A: the action, to no target, taken by the window's first responder.
+    let action = try #require(selectAll.action)
+    #expect(selectAll.target == nil)
+    #expect(window.firstResponder === field)
+    #expect(field.tryToPerform(action, with: nil))
     #expect(field.selectedRange() == NSRange(location: 0, length: 5))
   }
 }
