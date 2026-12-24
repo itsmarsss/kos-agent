@@ -730,6 +730,19 @@ image_exists() {
   have docker && docker image inspect kos:local >/dev/null 2>&1
 }
 
+# Whether KOS's container runs kos:local: by image id, else by the commit
+# both were built from (their label), as the updater knows it.
+runs_local() {
+  local label='{{ index .Config.Labels "org.opencontainers.image.revision" }}' running image rev
+  have docker || return 1
+  running="$(docker inspect -f '{{.Image}}' kos 2>/dev/null || true)"
+  image="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
+  [[ -n "$image" ]] || return 1
+  [[ "$running" != "$image" ]] || return 0
+  rev="$(docker inspect -f "$label" kos 2>/dev/null || true)"
+  [[ "$rev" =~ ^[0-9a-f]{40}$ && "$rev" == "$(docker image inspect -f "$label" kos:local 2>/dev/null || true)" ]]
+}
+
 want_rev="$(git_src rev-parse HEAD 2>/dev/null || echo new)"
 built_rev="$(cat "$BUILT_MARK" 2>/dev/null || true)"
 REBUILT=0
@@ -738,9 +751,13 @@ if [[ "$ENV_READY" -eq 0 ]]; then
 elif image_exists && [[ "$built_rev" == "$want_rev" ]]; then
   ok "kos:local is built from ${want_rev:0:12}"
 else
-  # The image before stays as kos:previous, the way back (docs/setup.md, 5d, Updating).
-  if image_exists; then
-    act "keep the current image as kos:previous" docker tag kos:local kos:previous
+  # The image KOS runs stays as kos:previous, the way back (docs/vm.md,
+  # Updates). One built and never started is not a way back: it never
+  # takes that name from an image that ran.
+  if runs_local; then
+    act "keep the image KOS runs as kos:previous" docker tag kos:local kos:previous
+  elif image_exists; then
+    note "kos:previous stays as it is: KOS's container does not run kos:local"
   fi
   export_version
   act "build kos:local (kosc build; a few minutes the first time)" compose build

@@ -69,4 +69,4 @@ export { FILE_MAX_BYTES, isReadable, type Attachment } from "./kernel/attachment
 export { imageTypeOf } from "./files/images.js";
 export { loadVapidKey, PushStore, pushStorePath, tokenTag, vapidSubject, WebPush, webPushRoutes, type PushBrowser, type PushLive, type PushNote } from "./webpush/index.js";
 export { watchClaudeCode } from "./builds/claudecode.js";
-export { heldNotice, readUpdateStatus, readVersion, updateDir, updateNotice, updateRoutes, availableUpdate, type KosVersion, type UpdateView } from "./update/index.js";
+export { failedNotice, heldNotice, readUpdateStatus, readVersion, updateDir, updateNotice, updateRoutes, availableUpdate, type KosVersion, type UpdateView } from "./update/index.js";

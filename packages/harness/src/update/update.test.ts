@@ -7,7 +7,7 @@ import type { Inference } from "../agent/loop.js";
 import { Kernel } from "../kernel/kernel.js";
 import { handleApiRequest } from "../kernel/server.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
-import { availableUpdate, heldNotice, readUpdateConfig, readUpdateStatus, requestUpdate, saveUpdateConfig, updateNotice, updateView, UPDATER_STALE_MS } from "./files.js";
+import { availableUpdate, failedNotice, heldNotice, readUpdateConfig, readUpdateStatus, requestUpdate, saveUpdateConfig, updateNotice, updateView, UPDATER_STALE_MS } from "./files.js";
 import { updateRoutes } from "./routes.js";
 import { githubRepo, readVersion, versionFromCheckout, versionFromEnv, type KosVersion } from "./version.js";
 
@@ -142,6 +142,36 @@ describe("the updater's files, on KOS's side", () => {
     expect(updateNotice(now, readUpdateStatus(dir), dir, true, NOW + 7 * 3_600_000)).toBeNull();
     hostStatus({ last: { ...updated.last, result: "failed" } });
     expect(updateNotice(now, readUpdateStatus(dir), dir, true, NOW)).toBeNull();
+  });
+});
+
+describe("an update that failed", () => {
+  const stopped = "not tried: 3 updates in a row failed while keeping the image before; Update now tries again (journalctl -u kos-update)";
+  const failed = (error: string, to: string | null = NEW): void => hostStatus({ last: { result: "failed", from: OLD, to, started: 1, finished: 2, error } });
+
+  it("is told once, in the host's words, and again only after something else happened", () => {
+    failed("the updater stopped while keeping the image before (exit 1); see journalctl -u kos-update");
+    expect(failedNotice(readUpdateStatus(dir), dir)).toBe("KOS's update to 2222222 failed: the updater stopped while keeping the image before (exit 1); see journalctl -u kos-update. Settings, System has it.");
+    expect(failedNotice(readUpdateStatus(dir), dir)).toBeNull();
+    // The night it stops trying is another thing to hear, once, however many nights say it.
+    failed(stopped);
+    expect(failedNotice(readUpdateStatus(dir), dir)).toBe(`KOS's update to 2222222 failed: ${stopped}. Settings, System has it.`);
+    hostStatus({ tick: NOW / 1000 + 86_400, last: { result: "failed", from: OLD, to: NEW, started: 3, finished: 4, error: stopped } });
+    expect(failedNotice(readUpdateStatus(dir), dir)).toBeNull();
+    // An update in between, and the same failure is news again.
+    hostStatus({ last: { result: "updated", from: OLD, to: NEW, started: 5, finished: 6, error: null } });
+    expect(failedNotice(readUpdateStatus(dir), dir)).toBeNull();
+    failed(stopped);
+    expect(failedNotice(readUpdateStatus(dir), dir)).not.toBeNull();
+  });
+
+  it("says nothing of other results, a failure with no commit plainly, and forgets nothing on a status it cannot read", () => {
+    hostStatus({ last: { result: "refused", from: OLD, to: NEW, started: 1, finished: 2, error: "the checks did not all pass" } });
+    expect(failedNotice(readUpdateStatus(dir), dir)).toBeNull();
+    failed("the updater stopped while reading the checkout (exit 1); see journalctl -u kos-update", null);
+    expect(failedNotice(readUpdateStatus(dir), dir)).toBe("KOS's update failed: the updater stopped while reading the checkout (exit 1); see journalctl -u kos-update. Settings, System has it.");
+    expect(failedNotice(null, dir)).toBeNull();
+    expect(failedNotice(readUpdateStatus(dir), dir)).toBeNull();
   });
 });
 

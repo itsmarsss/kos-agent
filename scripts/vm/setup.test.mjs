@@ -76,11 +76,13 @@ owner=$(cat "$state/owner/$(echo "$p" | tr / _)" 2>/dev/null || echo 0:0)
 mode=$(/usr/bin/stat -c %a "$p" 2>/dev/null || /usr/bin/stat -f %Lp "$p")
 echo "$owner $mode"`,
   docker: `[ -e "$state/pkg/docker-ce-cli" ] || { echo "docker: not found" >&2; exit 127; }
-sub=""; for a; do case "$a" in --version|version|image|tag|build|ps|up|config) sub="$sub $a" ;; esac; done
+sub=""; for a; do case "$a" in --version|version|image|inspect|tag|build|ps|up|config) sub="$sub $a" ;; esac; done
 case "$sub" in
   " --version") echo "Docker version 99.0.0" ;;
   " version") [ -e "$state/pkg/docker-compose-plugin" ] ;;
-  " image") [ -e "$state/image" ] ;;
+  # kos:local is <state>/image; KOS's container runs <state>/container-image, with no commit label on either.
+  " image inspect") [ -e "$state/image" ] || exit 1; case "$*" in *.Id*) echo sha256:built ;; esac ;;
+  " inspect") case "$*" in *.Image*) cat "$state/container-image" 2>/dev/null || exit 1 ;; esac ;;
   " tag") true ;;
   " build") touch "$state/image" ;;
   " ps") [ -e "$state/running" ] && echo c0ffee || true ;;
@@ -285,9 +287,28 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     const { code, out } = setup(["--dry-run", "--host", "kos.example.net"]);
     expect(code, out).toBe(0);
     expect(planned(out).join("\n")).toContain("pull main in /srv/kos/src");
+    // KOS runs the image built before: it is kept as the way back, before the build moves kos:local.
+    writeFileSync(join(root, ".stub/container-image"), "sha256:built\n");
     const real = setup(["--yes", "--host", "kos.example.net"]);
-    expect(planned(real.out).join("\n")).toMatch(/kos:previous[\s\S]*build kos:local/);
+    expect(planned(real.out).join("\n")).toMatch(/keep the image KOS runs as kos:previous[\s\S]*build kos:local/);
+    expect(calls()).toMatch(/^docker tag kos:local kos:previous$/m);
     expect(planned(setup(["--dry-run", "--host", "kos.example.net"]).out)).toEqual([]);
+  });
+
+  it("never makes an image that was built and not started kos:previous", () => {
+    expect(setup(["--yes", "--host", "kos.example.net"]).code).toBe(0);
+    // KOS's container runs another image than kos:local, or there is no container.
+    for (const [remote, running] of [["2", "sha256:the-image-that-ran\n"], ["3", null]]) {
+      writeFileSync(join(root, ".stub/git-remote"), `${remote.repeat(40)}\n`);
+      if (running) writeFileSync(join(root, ".stub/container-image"), running);
+      else rmSync(join(root, ".stub/container-image"));
+      const { code, out } = setup(["--yes", "--host", "kos.example.net"]);
+      expect(code, out).toBe(0);
+      expect(out).toContain("kos:previous stays as it is: KOS's container does not run kos:local");
+      expect(planned(out).join("\n")).toContain("build kos:local");
+      expect(planned(out).join("\n")).not.toContain("kos:previous");
+    }
+    expect(calls()).not.toMatch(/^docker tag /m);
   });
 
   it("does not start KOS without --start, and says why", () => {

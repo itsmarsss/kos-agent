@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -21,6 +21,8 @@ import type { KosVersion } from "./version.js";
  * - `announced` and `held-announced`, written here: the commits KOS last
  *   told the owner it was updated to, and needed a hand update for, so each
  *   is said once.
+ * - `failed-announced`, written here: the failure KOS last told the owner
+ *   of, kept while the last update is that failure, so it is said once.
  *
  * On a Mac there is no updater, and none of these files is there.
  */
@@ -214,6 +216,37 @@ export function heldNotice(status: UpdateStatus | null, dir: string): string | n
   }
   const what = avail?.sha === sha && avail.held.length > 0 ? `it changes ${avail.held.slice(0, 5).join(", ")}${avail.held.length > 5 ? ", and more" : ""}` : (last?.error ?? "it needs a hand update");
   return `KOS's update to ${sha.slice(0, 7)} waits for you: ${what.replace(/^needs a hand update: /, "")}. Settings, System has the steps.`;
+}
+
+/**
+ * What the owner is told when an update failed, or the nightly update
+ * stopped trying after failing the same way: once a failure (the same words
+ * night after night are one failure), and again after anything else
+ * happened in between. The host's own words, as Settings shows them.
+ */
+export function failedNotice(status: UpdateStatus | null, dir: string): string | null {
+  const last = status?.last;
+  if (!status || last?.result !== "failed") {
+    // Only once the host said something else: a status that cannot be read forgets nothing.
+    if (status) {
+      try {
+        rmSync(join(dir, "failed-announced"), { force: true });
+      } catch {
+        // Kept: the same failure after this is then not said again, the lesser harm.
+      }
+    }
+    return null;
+  }
+  const what = last.error ?? "see journalctl -u kos-update";
+  const key = `${last.to ?? ""} ${what}`.trim();
+  // A line of the host's is LINE_MAX characters, of up to four bytes each.
+  if (readSmall(join(dir, "failed-announced"), LINE_MAX * 4 + 100)?.trim() === key) return null;
+  try {
+    writeWhole(dir, "failed-announced", `${key}\n`);
+  } catch {
+    return null;
+  }
+  return `KOS's update${last.to ? ` to ${last.to.slice(0, 7)}` : ""} failed: ${what.replace(/\.$/, "")}. Settings, System has it.`;
 }
 
 /**
