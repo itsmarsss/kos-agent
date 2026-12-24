@@ -15,6 +15,8 @@ struct VoiceModelTests {
     var order: [String] = []
     /// For each send, whether its words were heard while KOS worked the device.
     var during: [Bool] = []
+    /// For each send, whether the owner's hand was on the button or the key for it.
+    var byHand: [Bool] = []
     var dropped: [String] = []
     var reasons: [VoiceDrop] = []
     var log: [String] = []
@@ -28,6 +30,7 @@ struct VoiceModelTests {
     model.send = {
       heard.sent.append($0)
       heard.during.append($1)
+      heard.byHand.append($2)
       heard.order.append("send")
     }
     model.dropped = {
@@ -53,6 +56,69 @@ struct VoiceModelTests {
     speech.say("open the report and scroll to the end", final: true)
     #expect(heard.sent == ["open the report and scroll to the end"])
     #expect(model.state == .idle)
+  }
+
+  /// The recognizer ends by itself under a key still down (a long pause, its own time limit): half a sentence is not
+  /// sent. The words are kept, it listens on, and letting go sends all of it, once.
+  @Test func aKeyStillHeldKeepsWhatARecognizerThatEndedHeardAndSendsOnlyOnRelease() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    model.hold()
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report", final: true)
+    #expect(heard.sent.isEmpty && model.state == .listening && model.words == "open the report")
+    try await until("waits to listen on") { sleeps.pending == [VoiceModel.again] }
+    sleeps.fire()
+    try await until("listening on") { speech.starts == 2 }
+    // A second recognizer starts from nothing: what it hears follows what the first heard, short or long.
+    speech.say("and", final: false)
+    speech.say("and scroll to the very end of the last section", final: false)
+    #expect(model.words == "open the report and scroll to the very end of the last section" && heard.sent.isEmpty)
+    model.release()
+    speech.say("and scroll to the very end of the last section", final: true)
+    #expect(heard.sent == ["open the report and scroll to the very end of the last section"] && heard.byHand == [true])
+    #expect(model.state == .idle && heard.log.contains("ended route=final chars=62 segments=2"))
+  }
+
+  /// Let go while the recognizer is between two listenings, or with one that will not start again: the words still go.
+  @Test func aKeyHeldNeverLosesWordsToARecognizerThatWillNotListenOn() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    model.hold()
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report", final: true)
+    try await until("waits to listen on") { sleeps.pending == [VoiceModel.again] }
+    speech.refuses = "No microphone"
+    sleeps.fire()
+    try await until("sent") { heard.sent == ["open the report"] }
+    #expect(model.state == .idle && model.note == nil)
+    // And let go in the gap: sent once the wait for a last result runs out.
+    speech.refuses = nil
+    model.hold()
+    try await until("listening again") { model.state == .listening }
+    speech.say("close it", final: true)
+    model.release()
+    #expect(model.state == .finishing)
+    try await until("waits for a last result") { sleeps.pending.contains(.seconds(1.5)) }
+    sleeps.fire(.seconds(1.5))
+    try await until("sent") { heard.sent == ["open the report", "close it"] }
+    #expect(speech.starts == 2)
+  }
+
+  /// A press sends by its hand, hands-free by none: what tells a device whether heard words may hand it back.
+  @Test func wordsSayWhetherTheOwnersHandWasBehindThem() async throws {
+    let (model, speech, _, heard) = voice()
+    model.press()
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report", final: true)
+    model.setHandsFree(true)
+    try await until("listening") { model.state == .listening }
+    speech.say("and the next", final: true)
+    try await until("listening") { model.state == .listening }
+    // A press on what hands-free is hearing makes those words the owner's own.
+    speech.say("then save", final: false)
+    model.press()
+    speech.say("then save", final: true)
+    #expect(heard.sent == ["open the report", "and the next", "then save"] && heard.byHand == [true, false, true])
+    model.cancel()
   }
 
   @Test func aKeyLetGoBeforeListeningBeganSaysNothing() async throws {
@@ -366,6 +432,10 @@ struct VoiceModelTests {
     #expect(!SpeechEnd.isQuiet(domain: "kAFAssistantErrorDomain", code: 1101))
     #expect(!SpeechEnd.isQuiet(domain: "kAFAssistantErrorDomain", code: 1700))
     #expect(!SpeechEnd.isQuiet(domain: "NSURLErrorDomain", code: 203))
+    // A quiet error ends the task whatever came with it: a result not marked final beside one is still the last.
+    #expect(SpeechEnd.isLast(resultFinal: false, quiet: true) && SpeechEnd.isLast(resultFinal: nil, quiet: true))
+    #expect(SpeechEnd.isLast(resultFinal: true, quiet: false))
+    #expect(!SpeechEnd.isLast(resultFinal: false, quiet: false) && !SpeechEnd.isLast(resultFinal: nil, quiet: false))
   }
 
   @Test func theRecognizerSpeaksTheOwnersLanguageWhereItCan() {
@@ -534,7 +604,7 @@ struct VoiceModelTests {
     speech.failed?("No input.")
     model.cancel("locked")
     let log = heard.log.joined(separator: "\n")
-    for line in ["handsFree on reason=owner", "began way=open", "listening", "heard chars=25 kept=25 final=true", "ended route=final chars=25", "sent chars=25 duringSession=false",
+    for line in ["handsFree on reason=owner", "began way=open", "listening", "heard chars=25 kept=25 final=true", "ended route=final chars=25 segments=1", "sent chars=25 duringSession=false byHand=false",
       "session live", "dropped reason=working chars=20", "ended route=error chars=0", "restart afterMs=1000 failures=1", "handsFree off reason=locked"] {
       #expect(log.contains(line), "\(line) in:\n\(log)")
     }

@@ -24,12 +24,31 @@ struct VoiceRulesTests {
     said.hear("and close it.", final: true)
     #expect(said.text == "open the report and close it.")
     #expect(Utterance().text.isEmpty)
+    #expect(said.segments == 2 && Utterance().segments == 0)
+  }
+
+  /// A recognizer started again for the same thing said (a key still held): what the next one hears follows what
+  /// the last heard, however short the first was and however long the next.
+  @Test func wordsHeardByARecognizerThatEndedStandUnderTheNext() {
+    var said = Utterance()
+    said.hear("ok", final: true)
+    said.close()
+    #expect(said.text == "ok" && said.segments == 1)
+    said.hear("and open the mail from this morning", final: false)
+    #expect(said.text == "ok and open the mail from this morning" && said.segments == 2)
+    // Closed with nothing new heard, nothing changes.
+    var empty = Utterance()
+    empty.close()
+    #expect(empty.text.isEmpty && empty.segments == 0)
   }
 
   @Test func heardWordsSayHowTheyCame() {
     #expect(!Said.typed.spoken && !Said.typed.duringSession)
-    #expect(Said.heard(duringSession: false).spoken && !Said.heard(duringSession: false).duringSession)
-    #expect(Said.heard(duringSession: true).spoken && Said.heard(duringSession: true).duringSession)
+    #expect(Said.heard(duringSession: false, handsBack: true).spoken && !Said.heard(duringSession: false, handsBack: true).duringSession)
+    #expect(Said.heard(duringSession: true, handsBack: false).spoken && Said.heard(duringSession: true, handsBack: false).duringSession)
+    // Typed words hand a paused device back; heard ones only when a hand was behind them or the pause was the voice's.
+    #expect(Said.typed.handsBack && Said.heard(duringSession: true, handsBack: true).handsBack)
+    #expect(!Said.heard(duringSession: true, handsBack: false).handsBack && !Said.heard(duringSession: false, handsBack: false).handsBack)
     for drop in [VoiceDrop.working, .stopped, .tookOver] { #expect(VoiceWords.desk.reason(drop).isEmpty == false) }
   }
 

@@ -140,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.faceOf = { origin in Self.face(of: origin) }
     chat.isHidden = { [unowned self] bundle in settings.isHidden(bundle) }
     chat.typedFields = { [unowned self] in controller.typedFields }
-    chat.model.handBack = { [unowned self] in controller.resume() }
+    chat.model.handBack = { [unowned self] byVoice in controller.resume(byVoice: byVoice) }
     chat.model.ownerBusy = { [unowned self] spoken in controller.ownerBusy(spoken: spoken) }
     chat.model.stop = { [unowned self] in stopChat() }
     chat.pause = { [unowned self] in controller.pause() }

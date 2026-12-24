@@ -649,11 +649,13 @@ final class DeviceController {
     NSEvent.pressedMouseButtons != 0 || (spoken && OwnerTyping.wait(lastKey: lastOwnerKey, now: Date()) > 0)
   }
 
-  func resume() {
+  /// Hand back. A press of Hand back leaves the pointer moving off the button, which is not a takeover, so the
+  /// pointer is not watched for a moment. Handed back by voice there was no press: the pointer takes over at once.
+  func resume(byVoice: Bool = false) {
     guard let id = sessions.resume(now: Date()) else { return }
-    Log.session.notice("resumed")
+    Log.session.notice("resumed byVoice=\(byVoice, privacy: .public)")
     overlay.setPaused(false)
-    owner.ignorePointer(for: Self.handOverGrace)
+    if !byVoice { owner.ignorePointer(for: Self.handOverGrace) }
     emit(.sessionResumed, SessionResumedEvent(session: id), to: sessions.origin)
     onChange?()
   }

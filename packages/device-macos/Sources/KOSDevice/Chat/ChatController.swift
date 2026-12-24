@@ -103,7 +103,7 @@ final class ChatController {
   init(recognizer: SpeechRecognizer) {
     voice = VoiceModel(recognizer: recognizer)
     unseen = ListeningGuard(voice: voice)
-    voice.send = { [weak self] words, duringSession in self?.heard(words, duringSession: duringSession) }
+    voice.send = { [weak self] words, duringSession, byHand in self?.heard(words, duringSession: duringSession, byHand: byHand) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
     voice.dropped = { [weak self] words, why in self?.keep(words, why: VoiceWords.desk.reason(why), inBox: why != .tookOver) }
     // Counts and reasons only: the model never hands a heard word to its log.
@@ -259,11 +259,13 @@ final class ChatController {
   }
 
   /// What the owner said, once they finished: Stop, or their words to KOS, which a running turn takes at its next step.
-  private func heard(_ words: String, duringSession: Bool) {
+  /// A session the owner's hand holds is handed back only by words their hand was behind (the button, the key),
+  /// or when the pause is the voice's own: hands-free words go and are shown, and the session stays theirs.
+  private func heard(_ words: String, duringSession: Bool, byHand: Bool) {
     switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere(), connected: model.usable) {
     case .stop: stopSaid()
     case .refused(let why): keep(words, why: why, inBox: true)
-    case .send: model.sayHeard(words, duringSession: duringSession)
+    case .send: model.sayHeard(words, duringSession: duringSession, handsBack: byHand || hold.holding)
     }
   }
 
@@ -300,7 +302,7 @@ final class ChatController {
       let working = session.map { isMine(origin: $0.origin, conversation: $0.conversation) && !$0.paused } ?? false
       if hold.began(working: working) { pause() }
     } else if hold.ended() {
-      model.handBack()
+      model.handBack(true)
     }
   }
 

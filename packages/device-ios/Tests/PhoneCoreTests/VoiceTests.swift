@@ -12,7 +12,7 @@ struct VoiceTests {
     let sleeps = Sleeps()
     let model = VoiceModel(recognizer: speech, words: .phone, pause: .seconds(1.6), settle: .seconds(1.5), sleep: sleeps.sleep)
     let said = Said()
-    model.send = { words, _ in said.words.append(words) }
+    model.send = { words, _, _ in said.words.append(words) }
     return (model, speech, sleeps, said)
   }
 

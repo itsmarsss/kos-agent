@@ -384,7 +384,7 @@ struct RenderTests {
     _ = try draw("chat-voice-hands-free-working")
     // KOS working this Mac for the chat: what is heard steers it, shown as it is heard like any words.
     var sent: [Bool] = []
-    voice.send = { _, duringSession in sent.append(duringSession) }
+    voice.send = { _, duringSession, _ in sent.append(duringSession) }
     model.session = .working
     voice.setSession(true)
     #expect(!voice.stopOnly)

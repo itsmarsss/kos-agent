@@ -11,6 +11,8 @@ public struct VoiceWords: Equatable, Sendable {
   public let stopped: String
   /// Dropped because the button or the key took the listening over, to hear the owner afresh.
   public let tookOver: String
+  /// Heard hands-free and sent, to a session the owner's hand holds: it stays theirs, and this says what ends that.
+  public let heardHeld: String
   /// The owner refused the microphone or speech recognition.
   public let denied: String
   /// Listening could not start, and the recognizer did not say why.
@@ -25,11 +27,12 @@ public struct VoiceWords: Equatable, Sendable {
   public init(
     denied: String, noStart: String, missed: String, empty: String, silence: String,
     working: String = "Not sent: KOS is working. Hold to talk.", stopped: String = "Not sent: stopped.",
-    tookOver: String = "Earlier words dropped."
+    tookOver: String = "Earlier words dropped.", heardHeld: String = "Heard. Hand back to continue."
   ) {
     self.working = working
     self.stopped = stopped
     self.tookOver = tookOver
+    self.heardHeld = heardHeld
     self.denied = denied
     self.noStart = noStart
     self.missed = missed
@@ -71,8 +74,23 @@ public struct Utterance: Equatable, Sendable {
   /// Segments the recognizer has moved on from, and the one it is on.
   private var done = ""
   private var live = ""
+  /// Segments moved on from: by the recognizer starting over, or by its being started again under a held key.
+  private var closed = 0
 
   public init() {}
+
+  /// How many segments the words were joined from: one for a thing said in one go. For the log, which shows how
+  /// often the half-length rule below is at work.
+  public var segments: Int { closed + (live.isEmpty ? 0 : 1) }
+
+  /// The recognizer ended and another takes its place for the same thing said: what was heard stands, and what the
+  /// next one hears follows it.
+  public mutating func close() {
+    guard !live.isEmpty else { return }
+    done = text
+    live = ""
+    closed += 1
+  }
 
   /// Everything heard so far: what is shown, and what is sent when the utterance ends, by whatever route.
   public var text: String { done.isEmpty ? live : live.isEmpty ? done : "\(done) \(live)" }
@@ -86,6 +104,7 @@ public struct Utterance: Equatable, Sendable {
     if heard.count * 2 < live.count {
       if final { return }
       done = text
+      closed += 1
     }
     live = heard
   }
@@ -94,12 +113,27 @@ public struct Utterance: Equatable, Sendable {
 /// How the owner's words reached the device: typed, or heard by its microphone. Heard, they are never a command
 /// and never lift a Stop; heard while KOS worked the device, KOS takes them as it takes text off the screen, so
 /// nothing they lead to rides Auto or a saved yes.
+///
+/// A device the owner's hand took is handed back by their hand: Hand back, words they typed, or words heard under
+/// their press of the microphone button or their held talk key. The voice by itself ends only a pause the voice
+/// made (`VoiceHold`). `handsBack` says a heard message is one of those; what hands-free heard over a pause their
+/// hand made is not, and hands nothing back.
 public enum Said: Equatable, Sendable {
   case typed
-  case heard(duringSession: Bool)
+  case heard(duringSession: Bool, handsBack: Bool)
 
   public var spoken: Bool { self != .typed }
-  public var duringSession: Bool { self == .heard(duringSession: true) }
+
+  public var duringSession: Bool {
+    if case .heard(true, _) = self { return true }
+    return false
+  }
+
+  /// Whether these words may hand back a paused device.
+  public var handsBack: Bool {
+    if case .heard(_, false) = self { return false }
+    return true
+  }
 }
 
 /// What the owner said, when it is a command of the device's own and not
