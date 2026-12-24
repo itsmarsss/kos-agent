@@ -255,11 +255,6 @@
     max-height: clamp(14rem, 45dvh, 24rem);
   }
 
-  /* A sheet ends above the keyboard on screen (watchKeyboard in touch.ts), so its foot and the field typed into both show. */
-  :is(.drawer-backdrop, .sheet-backdrop, .modal-wrap, .pal-wrap) {
-    bottom: var(--kb-inset, 0px);
-  }
-
   /*
    * The one !important in the sheets: a floor under every field, whatever
    * its own rule says. A page's rule for its field is always more specific
@@ -665,17 +660,21 @@ body::before {
 .side-backdrop,
 .chats-drawer,
 .chats-backdrop,
-.sheet-backdrop,
-.drawer-backdrop,
 .modal-backdrop,
-.modal-wrap,
-.pal-wrap,
 .list-pane-backdrop,
 .recall-scrim,
 .preview-backdrop,
 .preview-wrap {
   bottom: auto;
   height: var(--window-h);
+}
+/* What holds a sheet, a dialog or the palette ends above the keyboard on screen (--kb-inset, watchKeyboard in touch.ts; 0 with none), so a sheet's foot and the field typed into both show. */
+.drawer-backdrop,
+.sheet-backdrop,
+.modal-wrap,
+.pal-wrap {
+  bottom: auto;
+  height: calc(var(--window-h) - var(--kb-inset, 0px));
 }
 /* What hangs from the window's whole height (a drawer, a list's sheet) runs its ground to the window's edges and keeps its head off the status bar, its foot off the home indicator and its side off the notch; a phone's sheet from the foot pads its own foot (kit .kos-sheet). */
 .drawer:not(.kos-sheet),
