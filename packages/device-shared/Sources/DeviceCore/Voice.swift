@@ -49,6 +49,31 @@ public enum VoiceCommand {
     return String(said.dropLast(said.reversed().prefix(while: blank).count))
   }
 
+  /// What becomes of words the microphone heard, once the owner has finished saying them.
+  public enum Heard: Equatable, Sendable {
+    /// Stop, said whole, with something going: the device's own Stop.
+    case stop
+    /// Not sent, and why, in words for the chat.
+    case refused(String)
+    /// The owner's message, marked as heard.
+    case send
+  }
+
+  public static let pausedWords = "KOS is paused on this Mac, so that was not sent."
+  public static let offlineWords = "KOS is not connected, so that was not sent."
+
+  /// Stop first, whatever else holds: it only stops. Then "Pause KOS on this Mac" refuses heard words as it refuses
+  /// a session, since a microphone would otherwise be a way round the pause; and a KOS that is not there is sent nothing.
+  public static func take(_ words: String, going: Bool, pausedHere: Bool, connected: Bool) -> Heard {
+    if going, isStop(words) { return .stop }
+    if pausedHere { return .refused(pausedWords) }
+    return connected ? .send : .refused(offlineWords)
+  }
+
+  /// Whether the owner's words to a KOS lift a Stop they pressed on it: typed ones only. Words a microphone heard
+  /// may be the room's, so they never do.
+  public static func liftsStop(spoken: Bool) -> Bool { !spoken }
+
   /// Whether the whole of what was said is Stop.
   public static func isStop(_ said: String) -> Bool {
     let words = said.lowercased()
@@ -138,10 +163,13 @@ public enum TalkKey {
     [.command, .control]: [12, 3, 49],
   ]
 
-  /// Whether a combination is one every app uses (⌘C, ⌘V, ⌘Q, ⌘Tab) or KOS for Mac's own ⌥⌘K: never the talk key.
+  /// Whether a combination is one every app uses (⌘C, ⌘V, ⌘Q, ⌘Tab), KOS for Mac's own ⌥⌘K, or a key the owner
+  /// can set to stop KOS, set now or not: never the talk key. A key that stops must not be one that listens.
   public static func isCommon(_ combo: KeyCombo) -> Bool {
     let held = combo.modifiers.intersection([.command, .control, .option, .shift])
-    return common[held]?.contains(combo.code) == true || (held == OwnKeys.chat.modifiers && combo.code == OwnKeys.chat.code)
+    if common[held]?.contains(combo.code) == true { return true }
+    if held == OwnKeys.chat.modifiers, combo.code == OwnKeys.chat.code { return true }
+    return StopKey.allCases.contains { $0.combo.map { $0.code == combo.code && $0.modifiers == held } ?? false }
   }
 
   /// The talk key as it stands: the combination, and whether KOS for Mac holds it. A key macOS or another app has
