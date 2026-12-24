@@ -1,4 +1,4 @@
-import { Pill, SettingsCard, Switch, toast, useInstantSetting, type Tone } from "@kos/kit";
+import { Pill, SettingRowsLoading, SettingsCard, Switch, toast, useInstantSetting, type Tone } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
 
 import { api, type UpdateStatus, type UpdateView } from "../api.js";
@@ -78,7 +78,7 @@ export function handSteps(host: string): string {
  * The dashboard cannot run anything on the VM; it leaves the updater a
  * request, and reads back what the updater says.
  */
-export function UpdatesCard({ contained }: { contained: boolean }): ReactElement | null {
+export function UpdatesCard({ contained }: { contained: boolean }): ReactElement {
   const [view, setView] = useState<UpdateView | null>(null);
   const read = useCallback(() => {
     void api.update().then(setView, () => undefined);
@@ -104,7 +104,14 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
     note: () => tz,
   });
 
-  if (!view) return null;
+  // The card's frame and its rows hold its place while it is read, so Restart under it does not move.
+  if (!view) {
+    return (
+      <SettingsCard title={contained ? "Version and updates" : "Version"}>
+        <SettingRowsLoading rows={contained ? 2 : 1} />
+      </SettingsCard>
+    );
+  }
   const { version, status, available } = view;
   const busy = progress(status, view.requested);
   // An update the updater holds for the owner: one that changes Compose, an image, the updater or CI, or a Compose project it refused.

@@ -1,6 +1,6 @@
 import { m } from "motion/react";
 import { marksOfLetters } from "@kos/shared";
-import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, SearchField, useOverlayScroll } from "@kos/kit";
+import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, SearchField, SettingsLoading, useOverlayScroll } from "@kos/kit";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { useHashParam } from "./hashparams.js";
@@ -43,7 +43,8 @@ const TAB_VIEWS: Record<SettingsTab, (props: { sub: InnerTab | undefined }) => R
   system: SystemTab,
 };
 
-function RailMeta({ meta }: { meta: TabMeta }): ReactElement | null {
+function RailMeta({ meta }: { meta: TabMeta | null }): ReactElement | null {
+  if (!meta) return null;
   if (meta.count) return <Count n={meta.count} />;
   if (meta.dot) return <span className="set-dot" title={meta.line} aria-label={meta.line} />;
   return null;
@@ -60,31 +61,15 @@ export function SettingsPage({
   onPlace?: (tab: SettingsTab | undefined, sub?: InnerTab) => void;
 } = {}): ReactElement {
   const { data, error } = useSettingsData();
-  if (!data) {
-    return (
-      <div className="settings-page">
-        <PageBar title="Settings" />
-        {error ? (
-          <p className="ops-alert ops-alert--err" role="alert">
-            {error}
-          </p>
-        ) : (
-          <>
-            <EmptyState loading itemHeight={40} />
-            <EmptyState loading itemHeight={140} />
-          </>
-        )}
-      </div>
-    );
-  }
-  return (
-    <SettingsProvider data={data}>
-      <SettingsShell data={data} {...(tab ? { tab } : {})} {...(sub ? { sub } : {})} onPlace={onPlace ?? (() => undefined)} />
-    </SettingsProvider>
-  );
+  return <SettingsShell data={data} error={error} {...(tab ? { tab } : {})} {...(sub ? { sub } : {})} onPlace={onPlace ?? (() => undefined)} />;
 }
 
-function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: SettingsTab; sub?: string; onPlace: (tab: SettingsTab | undefined, sub?: InnerTab) => void }): ReactElement {
+/**
+ * The bar, the rail and the pane. They are drawn before the settings are
+ * read (`data` null): the tabs are known, so only the pane waits, as
+ * skeletons in its own column, and nothing moves when it is read.
+ */
+function SettingsShell({ data, error, tab, sub, onPlace }: { data: SettingsData | null; error: string | null; tab?: SettingsTab; sub?: string; onPlace: (tab: SettingsTab | undefined, sub?: InnerTab) => void }): ReactElement {
   const active: SettingsTab = tab ?? "general";
   const inner = innerOf(active, sub);
   const [query, setQuery] = useState("");
@@ -108,7 +93,7 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
   });
 
   // What this host leaves out is not found either, until the owner asks to see it.
-  const hits = searchSettings(query, undefined, 12, (e) => rowState(e.scope, data.host, e.onVm, data.showHidden) === "hidden");
+  const hits = searchSettings(query, undefined, 12, (e) => data !== null && rowState(e.scope, data.host, e.onVm, data.showHidden) === "hidden");
   const jump = (hit: SettingHit): void => {
     setQuery("");
     setFound({ ...(hit.label ? { label: hit.label } : {}), n: Date.now() });
@@ -153,7 +138,7 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
     return () => window.clearTimeout(timer);
   }, [found]);
 
-  const meta = (id: SettingsTab): TabMeta => tabMeta(id, data);
+  const meta = (id: SettingsTab): TabMeta | null => (data ? tabMeta(id, data) : null);
   const searching = query.trim() !== "";
   const search = (
     <SearchField
@@ -260,7 +245,8 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
                   </span>
                   <span className="set-index-words">
                     <span className="set-index-name">{t.label}</span>
-                    <span className="set-index-sub">{tm.line}</span>
+                    {/* Unread, the tab's own line holds the row; its state takes the line's place. */}
+                    <span className="set-index-sub">{tm ? tm.line : t.blurb}</span>
                   </span>
                   <span className="set-index-meta">
                     <RailMeta meta={tm} />
@@ -276,7 +262,17 @@ function SettingsShell({ data, tab, sub, onPlace }: { data: SettingsData; tab?: 
       <div className="set-pane-scroll" ref={paneScroll}>
         {/* Keyed on the tab, so moving between them is a change you can follow. Not on the page's first frame. */}
         <m.div className="set-pane" key={active} initial={paneShown.current ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
-          <View sub={inner} />
+          {data ? (
+            <SettingsProvider data={data}>
+              <View sub={inner} />
+            </SettingsProvider>
+          ) : error ? (
+            <p className="ops-alert ops-alert--err" role="alert">
+              {error}
+            </p>
+          ) : (
+            <SettingsLoading />
+          )}
           {active === "general" && <p className="page-note">Changes save as you make them; each can be undone from its toast.</p>}
         </m.div>
       </div>

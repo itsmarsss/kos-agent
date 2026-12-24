@@ -1,6 +1,6 @@
 import { timeWords } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { Pill, SettingRow, SettingsCard, StatusStrip, Switch, toast, type ToastHandle, type Tone } from "@kos/kit";
+import { Pill, SettingRow, SettingsCard, SettingsLoading, StatusStrip, Switch, toast, type ToastHandle, type Tone } from "@kos/kit";
 
 import type { SecretSummary } from "@kos/shared";
 
@@ -504,7 +504,7 @@ export function DevicesPanel({ browser, phone }: { browser?: ReactElement; phone
   };
 
   if (error) return <p className="hint">{error}</p>;
-  if (!devices) return <p className="hint">Loading…</p>;
+  if (!devices) return <SettingsLoading cards={[3, 4]} />;
   const online = devices.filter((d) => d.online).length;
   const inUse = devices.filter((d) => d.session).length;
   const behind = devices.filter((d) => d.update?.state === "behind").length;
