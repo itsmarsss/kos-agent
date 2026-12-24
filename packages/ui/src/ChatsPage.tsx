@@ -14,7 +14,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NavIcon, NotFound, PageBar, rise, toast, useAutoGrow } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, heldItems, Menu, type MenuItem, ModeChip, NavIcon, NotFound, PageBar, rise, toast, useAutoGrow, useHeldMenu } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -1559,32 +1559,8 @@ export function ChatsPage({
     );
   };
 
-  /** One chat in the list, at the root or under its project. */
-  /** A row for a chat; `label` says what to call it where its own title would not tell rows apart. */
-  const renderChat = (c: Conversation, label?: string, live = true): ReactElement => (
-      <li key={c.id}>
-        {/* Hover reveals what can be done with a chat, so the list is
-            a list until you need it to be more. */}
-        <div className="chats-row">
-          <IconButton
-            className="chats-more"
-            label={`Actions for ${c.title}`}
-            aria-haspopup="menu"
-            aria-expanded={live && menuFor === c.id}
-            onClick={(e) => {
-              e.stopPropagation();
-              menuAnchor.current = e.currentTarget;
-              setMenuFor(menuFor === c.id ? null : c.id);
-            }}
-          >
-            <MoreIcon />
-          </IconButton>
-          <Menu
-            open={live && menuFor === c.id}
-            onClose={closeMenu}
-            anchor={menuAnchor}
-            label={`Actions for ${c.title}`}
-            items={[
+  /** What can be done with a chat from its row: its ⋯ and a finger's long press hold the same. */
+  const chatItems = (c: Conversation): MenuItem[] => [
               // Renaming was only reachable by typing /rename, which is a strange thing to have to know for the one bit of a chat the owner is most likely to change.
               { label: "Rename", act: () => setRenaming({ id: c.id, title: c.title }) },
               {
@@ -1609,9 +1585,8 @@ export function ChatsPage({
                     else toast.success(`Unarchived “${c.title}”`);
                   }),
               },
-            ]}
-          >
-            {/* Asked once, beside the item: delete is the one thing here that cannot be undone, and a menu item that does it on one click is a trap beside Archive. */}
+            ];
+  const chatDelete = (c: Conversation): ReactElement => (
             <ConfirmButton
               role="menuitem"
               className="kos-menu-row is-danger"
@@ -1619,9 +1594,46 @@ export function ChatsPage({
               text={`Delete “${c.title}”?`}
               onConfirm={() => {
                 setMenuFor(null);
+                heldChat.close();
                 void api.deleteConversation(c.id).then(onChanged);
               }}
             />
+  );
+  const heldChat = useHeldMenu((id) => {
+    const c = conversations.find((each) => each.id === id);
+    if (!c) return undefined;
+    return { label: c.title, items: heldItems([{ label: "Open", act: () => onOpen(c.id) }, ...chatItems(c)]), rows: chatDelete(c) };
+  });
+
+  /** One chat in the list, at the root or under its project. */
+  /** A row for a chat; `label` says what to call it where its own title would not tell rows apart. */
+  const renderChat = (c: Conversation, label?: string, live = true): ReactElement => (
+      <li key={c.id}>
+        {/* Hover reveals what can be done with a chat, so the list is
+            a list until you need it to be more. */}
+        <div className="chats-row" data-hold-id={c.id}>
+          <IconButton
+            className="chats-more"
+            label={`Actions for ${c.title}`}
+            aria-haspopup="menu"
+            aria-expanded={live && menuFor === c.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              menuAnchor.current = e.currentTarget;
+              setMenuFor(menuFor === c.id ? null : c.id);
+            }}
+          >
+            <MoreIcon />
+          </IconButton>
+          <Menu
+            open={live && menuFor === c.id}
+            onClose={closeMenu}
+            anchor={menuAnchor}
+            label={`Actions for ${c.title}`}
+            items={chatItems(c)}
+          >
+            {/* Asked once, beside the item: delete is the one thing here that cannot be undone, and a menu item that does it on one click is a trap beside Archive. */}
+            {chatDelete(c)}
           </Menu>
           <a
           className={`chats-item ${c.id === activeId ? "is-active" : ""}`}
@@ -1666,7 +1678,7 @@ export function ChatsPage({
     return project ? (
       /* The project's own rail: its orchestrator above, its agents below,
          and nothing from outside it. Back is the way out. */
-      <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys}>
+      <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys} {...heldChat.area}>
         <div className="chats-list-head">
           <SearchField className="chats-find" noun="chats" value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
         </div>
@@ -1729,7 +1741,7 @@ export function ChatsPage({
         </ul>
       </aside>
     ) : (
-      <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys}>
+      <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys} {...heldChat.area}>
         {/* On a phone the list is the page, under any chat opened over it: it has the page's bar, and the menu in it; the drawer's copy has neither. */}
         {narrow && !inDrawer && <PageBar className="chats-rail-bar" title="Chats" />}
         <div className="chats-list-head chats-list-head--root">
@@ -2427,6 +2439,7 @@ export function ChatsPage({
               {/* Handing a chat on: KOS drafts the brief, the owner sends it
                   to a chat or project, which runs with it. The door the agent
                   used to find through the sql tool, as a menu item. */}
+              {heldChat.menu}
               <Modal open={handingOff !== null} title={handingOff ? `Hand off “${handingOff.title}”` : "Hand off"} onClose={() => setHandingOff(null)}>
                 {handingOff && (
                   <HandoffForm

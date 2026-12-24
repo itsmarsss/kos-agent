@@ -31,6 +31,8 @@ import {
   usePaneMode,
   When,
   type ChipOption,
+  heldItems,
+  useHeldMenu,
 } from "@kos/kit";
 import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
@@ -41,7 +43,7 @@ import { lastRunFact, useRunNow } from "./blobparts.js";
 import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
 import { Drawer } from "./Drawer.js";
 import { useHashParam, withParams } from "./hashparams.js";
-import { ConfirmButton } from "./kit.js";
+import { ConfirmButton, ConfirmRow } from "./kit.js";
 import { closeTo, onFreeLayer, replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
@@ -391,8 +393,29 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       if (a) void setOn([a], on);
     },
   };
+  // A finger's long press on a blob: its hover's and its pane's verbs and the list's Select, by the same calls.
+  const held = useHeldMenu((id) => {
+    const a = byName(id);
+    if (!a) return undefined;
+    const paused = a.job ? !a.job.enabled : false;
+    return {
+      label: titleOf(a.name),
+      items: heldItems(
+        [
+          { label: "Open", act: () => latestActs.current?.open(id) },
+          { label: "Run now", act: () => runNow(id), disabled: busy || running.has(id) },
+          { label: "Open its chat", act: () => onOpen(id) },
+          a.job && { label: paused ? "Resume" : "Pause", act: () => void setOn([a], paused) },
+          { label: "Edit", act: () => setEditing(a) },
+        ],
+        { select: () => choice.toggle(id) },
+      ),
+      rows: <ConfirmRow label="Delete" confirmLabel="Delete for good" text={`Delete ${titleOf(a.name)}? Its thread stays as a chat.`} onConfirm={() => remove([a])} />,
+    };
+  });
   const rowActs = useMemo<RowActs>(
     () => ({
+      hold: (id, at) => held.onHold(id, at),
       open: (id) => latestActs.current?.open(id),
       focus: (id) => latestActs.current?.focus(id),
       openChat: (id) => latestActs.current?.openChat(id),
@@ -529,6 +552,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
           )}
         </div>
       </ListLayout>
+      {held.menu}
 
       {/* A drawer, as the schedule editor has: the list stays beside it. */}
       {/* Opened by its address (#/blobs/new): shut by going back to the list's, made in place of it, so Back never comes back to it. */}
@@ -567,6 +591,7 @@ interface RowActs {
   openChat: (id: string) => void;
   run: (id: string) => void;
   setOn: (id: string, on: boolean) => void;
+  hold?: (id: string, at: { x: number; y: number }) => void;
 }
 
 interface BlobRowProps {
@@ -623,6 +648,7 @@ const BlobRow = memo(function BlobRow({ view, narrow, open, chosen, choosing, cu
         </>
       }
       open={open}
+      {...(acts.hold ? { onHold: acts.hold } : {})}
       chosen={chosen}
       choosing={choosing}
       current={current}
