@@ -552,9 +552,19 @@ struct ChatModelTests {
     model.sayHeard("and scroll down", duringSession: true)
     model.say("then stop there")
     #expect(handed == 3)
-    #expect(sent == ["use the blue one", "/new", "open the other tab", "and scroll down", "then stop there"])
+    // Mid-drag, or typing in another app as they speak: the session stays theirs, and the words go all the same.
+    var asked: [Bool] = []
+    model.ownerBusy = {
+      asked.append($0)
+      return true
+    }
+    model.sayHeard("not yet")
+    model.say("nor now")
+    #expect(handed == 3 && asked == [true, false])
+    model.ownerBusy = { _ in false }
+    #expect(sent == ["use the blue one", "/new", "open the other tab", "and scroll down", "then stop there", "not yet", "nor now"])
     // Sent while it works or is held, the composer never waits for the turn: each goes at once.
-    #expect(model.sending == ["use the blue one", "open the other tab", "and scroll down", "then stop there"])
+    #expect(model.sending == ["use the blue one", "open the other tab", "and scroll down", "then stop there", "not yet", "nor now"])
   }
 
   /// What the owner selected goes once, with their next words and not with a command, and is not offered again until they select something else.

@@ -1741,7 +1741,7 @@ chat they speak in pauses, `session.paused` as for a click, and the step in
 flight is not followed by another. Their words go as `chat.send`, which a
 running turn takes in at its next step, and then the session is handed back
 (`session.resumed`). A click or a key of theirs meanwhile makes the pause
-theirs, handed back only by them, as ever. Another chat's session is left
+theirs, handed back by them or by their next words (below). Another chat's session is left
 alone.
 
 Words heard while any session is live on the device, this chat's or
@@ -1772,9 +1772,11 @@ did not write (the title of the window or the page beside the chat, the
 `speech` mark) holds nothing back: the running turn is tainted with it
 from that step on, as a turn of their own would have been. Sent to a chat
 whose session the owner holds ("Paused, you have control"), they hand the
-session back with them, so nobody presses Hand back first; KOS still waits
-out the owner's typing before it types (`OwnerTyping`), and their hand on
-the Mac takes it over again as ever. A command of the chat's hands nothing
+session back with them, so nobody presses Hand back first. Not from under
+their hands: with a button of the pointer down, or, for words they spoke,
+a key typed within the last second (`OwnerTyping`), the session stays
+theirs and the words wait for their Hand back. Their hand on the Mac takes
+it over again as ever. A command of the chat's hands nothing
 back. Stop stops everything, as before.
 
 **The bar.** The bar at the top of the screen is as wide as what it says

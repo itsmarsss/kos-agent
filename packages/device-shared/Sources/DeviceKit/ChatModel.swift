@@ -355,6 +355,9 @@ public final class ChatModel: ObservableObject {
   public var stop: () -> Void = {}
   /// Give the Mac back to KOS after taking it over.
   public var handBack: () -> Void = {}
+  /// Whether the owner's hands are on the device this moment, asked as their words go (`spoken`: heard, not typed):
+  /// a session they hold is not handed back from under a drag, or under what they are typing elsewhere.
+  public var ownerBusy: (_ spoken: Bool) -> Bool = { _ in false }
 
   public init() {}
 
@@ -403,8 +406,8 @@ public final class ChatModel: ObservableObject {
     working = true
     send(said, quoted, how)
     // Words to a chat whose session the owner holds hand it back with them: KOS takes them at its next step, and
-    // nobody has to press Hand back first. Their hands still come first there (the device waits out their typing).
-    if !command, session == .paused { handBack() }
+    // nobody has to press Hand back first. Not from under their hands: mid-drag or mid-word elsewhere, it stays theirs.
+    if !command, session == .paused, !ownerBusy(how.spoken) { handBack() }
   }
 
   /// What the owner has selected now, read afresh: nothing, or what they put aside or sent, offers nothing.

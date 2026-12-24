@@ -141,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.isHidden = { [unowned self] bundle in settings.isHidden(bundle) }
     chat.typedFields = { [unowned self] in controller.typedFields }
     chat.model.handBack = { [unowned self] in controller.resume() }
+    chat.model.ownerBusy = { [unowned self] spoken in controller.ownerBusy(spoken: spoken) }
     chat.model.stop = { [unowned self] in stopChat() }
     chat.pause = { [unowned self] in controller.pause() }
     chat.going = { [unowned self] in controller.live != nil || controller.asking != nil || chat.model.busy }
