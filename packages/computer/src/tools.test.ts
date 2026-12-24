@@ -973,17 +973,26 @@ describe("a computer that indexes its screen", () => {
     expect(sent[5]).not.toHaveProperty("x");
   });
 
-  it("holds no step back after one the computer saw land, and still pauses after a click or a key", async () => {
+  it("holds no step back after one the computer saw change something, and still pauses after any other", async () => {
     const slept: number[] = [];
     const t = setup({ sleep: async (ms) => void slept.push(ms) });
-    t.pair("Studio MacBook", compose());
+    const fake = t.pair("Studio MacBook", compose());
     await t.call("computer.start", { task: "t" });
-    // Each act by ref is answered with what the element read as afterwards: nothing is waited between them.
-    await stampedCall(t, { actions: [{ action: "fill", ref: "@e1", text: "a@b.c" }, { action: "fill", ref: "@e2", text: "Hi" }, { action: "left_click", ref: "@e3" }], then: "none" });
+    // Each fill is answered with the field reading differently: nothing is waited after it.
+    await stampedCall(t, { actions: [{ action: "fill", ref: "@e1", text: "a@b.c" }, { action: "fill", ref: "@e2", text: "Hi" }, { action: "focus", ref: "@e1" }], then: "none" });
     expect(slept).toEqual([]);
-    // A right click is the pointer's and a key the keyboard's: neither says what came of it, so the next waits for it.
-    await stampedCall(t, { actions: [{ action: "right_click", ref: "@e3" }, { action: "key", text: "Escape" }, { action: "focus", ref: "@e1" }, { action: "fill", ref: "@e1", text: "x" }], then: "none" });
-    expect(slept).toEqual([120, 120]);
+    // A press whose button reads the same says nothing of what it did: the next step waits for it. So do a right click and a key.
+    await stampedCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "right_click", ref: "@e3" }, { action: "key", text: "Escape" }, { action: "focus", ref: "@e1" }], then: "none" });
+    expect(slept).toEqual([120, 120, 120]);
+    // One that reads the same but opened a sheet has landed.
+    slept.length = 0;
+    const act = fake.answers.get("element.act")!;
+    fake.answers.set("element.act", (params) => {
+      const answered = act(params);
+      return answered.ok ? { ok: true, result: { ...answered.result, around: ["dialog_opened"] } } : answered;
+    });
+    await stampedCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "focus", ref: "@e1" }], then: "none" });
+    expect(slept).toEqual([]);
   });
 
   it("does not take a press the app had not answered as landed", async () => {

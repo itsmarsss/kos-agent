@@ -203,8 +203,10 @@ const SAID_MAX = 120;
 const SCREEN_EDGE = 1024;
 /**
  * The most actions one call does, and the pause that lets each land before
- * the next. An act by ref needs none: the computer answers it only once it
- * has read what the element came to (`element.act`), so it has landed.
+ * the next. An act by ref the computer saw change something needs none:
+ * it answers only once it has read what the element and the app around it
+ * came to (`element.act`), so it has landed. One it saw change nothing
+ * keeps the pause, since a press's effect may be elsewhere and still coming.
  */
 const RUN_MAX = 10;
 const BETWEEN_MS = 120;
@@ -1341,8 +1343,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const said = (done: string, result: unknown, into = false): string => {
       const r = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
       const stem = done.replace(/\.$/, "");
-      // Answered with what it read of the element afterwards: the act has landed, and the next step need not be held back for it.
-      if (r.unconfirmed !== true && (typeof r.effect === "string" || typeof r.holds === "boolean")) observed();
+      // Answered with something it saw change (the element itself, or a sheet, a window, the keyboard around it): the act
+      // has landed, and the next step need not be held back for it. One that reads the same says nothing of that.
+      const changed = r.effect === "changed" || r.effect === "gone" || (Array.isArray(r.around) && r.around.length > 0);
+      if (r.unconfirmed !== true && changed) observed();
       if (r.unconfirmed === true) return `${stem}: pressed, the app had not answered; look before repeating.`;
       if (r.holds === false) {
         staleIn.add(chat);

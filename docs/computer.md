@@ -151,9 +151,10 @@ While KOS is in control:
   has changed already. One that never changes is waited on in full, as on
   a Mac that sends pictures alone;
 - the 120 ms pause between two steps of a run is not taken after an act
-  by ref the Mac answered with what the element read as afterwards: it has
-  landed. A pointer click, a key and a press the app had not answered keep
-  it. The first look of a session is asked to settle, so a Mac that
+  by ref the Mac saw change something (the element reads differently or
+  is gone, or a sheet or window came or went, or the keyboard moved): it
+  has landed. A press that reads the same, a pointer click, a key and a
+  press the app had not answered keep it. The first look of a session is asked to settle, so a Mac that
   settles its own pictures says so before the first act and KOS never adds
   its fixed 450 ms for it;
 - the same call made a third time in a turn (the same scroll, the same
