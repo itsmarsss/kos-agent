@@ -111,16 +111,67 @@ While KOS is in control:
   flight, one wait budget of a minute a call for every wait in it (a pause,
   a wait for words on a page, the settle before the picture), none past the
   run's deadline, and "Done: ... Step 3 (click) failed: why." when it stops
-  part way. An action may be written as a line ("click 261,230", "type
-  hello", "key cmd+a", "scroll down 5 400,300", "drag 1,2 30,40", "wait
-  2"): the same action in a fifth of the tokens, made into its object at
-  the guard's door, before the call is judged, shown or run
-  (`ToolRisk.shape`). The run is read under `actions` alone, by the rules
+  part way. An action may be written as a line ("click @e12", "fill @e4
+  Ada", "focus @e4", "scroll_to @e30", "pick File > Save As…", "open
+  TextEdit", "click 261,230", "type hello", "key cmd+a", "scroll down 5
+  400,300", "drag 1,2 30,40", "wait 2", "read"): the same action in a
+  fifth of the tokens, made into its object at the guard's door, before
+  the call is judged, shown or run (`ToolRisk.shape`). `type` types
+  everything after the verb as written, a ref's spelling too: typing into
+  a ref is written as an object. The run is read under `actions` alone, by the rules
   and the runner alike: `steps`, a run beside a single `action`, or a line
   that spells no action is refused before anyone is asked. A zoom as the run's last action is its picture, closer (to read
   what the run brought up); anywhere else in a run it is refused before
   anything is done. Stop in a step a device cannot take back says no more than
   "step 3 may have finished on the device";
+- `read` as a step of a run lists the screen in words as it is at that
+  point, with no picture, and the result hands back every read in order
+  ("Read 1: ...", each in its own fence): Page Down, read, Page Down, read
+  goes through a long page or list in one call where it took a call a
+  screen (a page key moves one screenful, so nothing is passed unread as
+  a long scroll can), and press Next, read, press Next, read goes through
+  the pages a button turns, its ref holding while the button is there.
+  A read is a look: it acts on nothing and asks nobody, the steps after it
+  are held to what it listed (a ref it no longer lists fails as stale), a
+  run that ends on one has had its look, and one that stops part way keeps
+  what it read. It is a look in passing: it never answers the owner's
+  scroll (a read that finds they scrolled stops the run, and the step
+  after one they scrolled during is refused), and it is words alone. One
+  call's reads hand back 20,000 characters at most, 10,000 a read: the
+  read that would pass that is not kept and the run stops there and says
+  so. Only on a Mac that indexes its screen;
+- a `wait` on a Mac that indexes its screen watches it, in words alone,
+  twice a second. It may name words to wait for (`text`, or as a line
+  "wait 30 Report ready") and is then over as soon as the screen lists
+  them, in a name or a value, whatever their case, or lists them once
+  more where it said them already (a button's own name is not the result
+  waited for); it says whether they came. Words or none, it is also over early when the screen changed
+  and then held still, so a wrong guess at the words costs no more than
+  naming none: for a third of the time asked for (never under
+  0.6 s), and for twice the longest gap seen between two of its changes.
+  So a screen that keeps a beat (a count, a log, a clock) quicker than a
+  third of the wait is waited on while it beats, since it is still between
+  two beats as well; one with a slower beat can still end a wait early,
+  which is what naming the words is for. It says which it was ("Waited 3s
+  of 6s: the screen changed and then held still"), gives
+  the time it did not use back to the call's one budget, and never runs
+  past the time asked. A screen that had already moved on from the chat's
+  last look when the wait began has changed already. One that never
+  changes is waited on in full, as on a Mac that sends pictures alone,
+  where a wait cannot be for words;
+- the 120 ms pause between two steps of a run is not taken after an act
+  by ref the Mac saw change something (the element reads differently or
+  is gone, or a sheet or window came or went, or the keyboard moved): it
+  has landed. A press that reads the same, a pointer click, a key and a
+  press the app had not answered keep it. The first look of a session is asked to settle, so a Mac that
+  settles its own pictures says so before the first act and KOS never adds
+  its fixed 450 ms for it;
+- the same call made a third time in a turn (the same scroll, the same
+  Next) runs when its first two came to two different screens
+  (`ToolRisk.outcome`). It is refused as a loop, as any tool's third
+  identical call is, when they came to the same screen; a fourth identical
+  call always is; and `computer.act` is let make such a third call 12
+  times a turn;
 - a Mac that indexes its screen is read in words, as a page is: each look
   lists the window in front (`button "Send" @e12`), and `computer.act`
   acts on a control by its ref, with coordinates kept for what has none.
@@ -1306,11 +1357,11 @@ since the look it was approved on.
 | `do` | |
 | --- | --- |
 | `press` | The element's own press action; where it has none, or the app refuses it, one click at the middle of its frame, and the result says which (`by`). An app that does not answer the press in time is neither clicked again nor taken as done: the result says `unconfirmed`, and KOS tells the model "pressed, the app had not answered; look before repeating". |
-| `focus` | The keyboard put in it, by Accessibility or a click (`by`). |
+| `focus` | The keyboard put in it by Accessibility (`by`); by a click at its middle where the app does not move it, and only into a field, where a click puts the caret. Any other control that does not take the keyboard is `bad_request` and is not clicked. |
 | `set` | A field's value replaced with `text` through Accessibility, and nothing else: an app that refuses the value is an error (`bad_request`), and nothing is typed in its place. Whether the field then reads as `text` is read back and said (`holds`). |
 | `type` | The field focused (`by`), then `text` typed at the caret. Before anything is typed the device confirms the keyboard is in that field, looking up to six times a twentieth of a second apart for an app that moves it late; an app that said yes to a focus it did not move gets `stale` and no keys. |
 | `show` | Scrolled into view. |
-| `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu. A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
+| `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu, and only an element whose press shows a menu or a list of choices is pressed (by Accessibility's role: a pop-up button, a menu button, a combo box, a menu or menu bar item); aimed at any other, nothing is pressed and the call is `bad_request` ("@e12 is a button, not a menu"). A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
 
 **Getting to an app.** `app.open` brings an app to the front by its name
 or bundle id: the one way a session with the whole screen gets to an app,
@@ -1659,6 +1710,11 @@ screen they are applied is `stepjudge.ts`. Held:
   Auto;
 - a drag (`left_click_drag`), judged as a click at each end: the button
   goes down at one and up at the other, which on one button is a press;
+- a `pick` by ref, judged on the ref's control exactly as a click on it
+  is, and on the item's own name: the control is pressed open before the
+  item is picked, so a pick aimed at a Send button is a press of Send. A
+  `focus` by ref is judged on its control the same way, since it may be
+  a click. Both are looked at again as they run, as a click is;
 - a click or a drag whose call says it pays, whatever it lands on.
 
 **On what screen.** A call is judged when it arrives, on the chat's last

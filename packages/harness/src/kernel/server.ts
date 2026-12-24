@@ -13,7 +13,7 @@ import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
 import { anchorOf, askLabel, askView, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
-import type { MutationTarget, PageSpec, Widget } from "@kos/shared";
+import type { ClaudeCodeStatus, MutationTarget, PageSpec, Widget } from "@kos/shared";
 
 import { backfillWindow, type BackfillWindow } from "../memory/backfill.js";
 import { DREAM_JOB, MEMORY_JOB, OBSERVE_JOB } from "../memory/job.js";
@@ -217,6 +217,8 @@ export interface DashboardServerOptions {
    * updater's file changes while KOS runs. Absent when nothing says.
    */
   version?: () => (KosVersion & { available?: { sha: string; count: number | null; held: string[] } }) | null;
+  /** Which Claude Code the SDK engine and builds run, its version, and why not when it cannot run (builds/claudecode.ts), for /api/status. */
+  claudeCode?: () => ClaudeCodeStatus | undefined;
   /**
    * The dotenv file this host reads, so the settings page can write it. Must
    * be outside the workspace; writing is refused otherwise.
@@ -987,6 +989,7 @@ export async function handleApiRequest(
 
   if (method === "GET" && path === "/api/status") {
     const version = options.version?.();
+    const claudeCode = options.claudeCode?.();
     return ok({
       halted: kernel.killSwitch.halted,
       queueDepth: kernel.queue.depth,
@@ -1023,6 +1026,7 @@ export async function handleApiRequest(
       ...(options.meta?.imessage ? { imessage: options.meta.imessage } : {}),
       host: hostFacts(options.opener ?? hostOpener(), options.contained),
       ...(version ? { version } : {}),
+      ...(claudeCode ? { claudeCode } : {}),
     });
   }
 

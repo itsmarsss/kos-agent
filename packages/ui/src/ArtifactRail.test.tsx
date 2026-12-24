@@ -29,9 +29,13 @@ describe("a project's artifacts beside its chat", () => {
   it("lists each with its kind and time, marks the one open, and opens one on a click", () => {
     const open = vi.fn();
     render(<ArtifactRail items={items} open="ledger" onOpen={open} />);
-    const rows = within(screen.getByRole("list", { name: "Artifacts" })).getAllByRole("button");
-    expect(rows.map((r) => r.querySelector("strong")?.textContent)).toEqual(["Committee minutes", "Ledger"]);
-    expect(rows[0]!.textContent).toMatch(/Doc, 5m ago/);
+    const list = screen.getByRole("list", { name: "Artifacts" });
+    const rows = within(list).getAllByRole("button");
+    // Each row is named by its title and its kind; the title alone is what is drawn.
+    expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual(["Committee minutes, Doc", "Ledger, Sheet"]);
+    expect(rows.map((r) => r.textContent)).toEqual(["Committee minutes", "Ledger"]);
+    expect(within(within(list).getAllByRole("listitem")[0]!).getByText("5m ago").tagName).toBe("TIME");
+    expect(rows[0]!.hasAttribute("aria-current")).toBe(false);
     expect(rows[1]!.getAttribute("aria-current")).toBe("true");
     fireEvent.click(rows[0]!);
     expect(open).toHaveBeenCalledWith(items[0]);
@@ -49,7 +53,7 @@ describe("a project's artifacts beside its chat", () => {
 
   it("says when there is nothing yet", () => {
     render(<ArtifactRail items={[]} onOpen={() => undefined} />);
-    expect(screen.getByText(/No artifacts yet/)).toBeTruthy();
+    expect(screen.getByText("None yet")).toBeTruthy();
     cleanup();
     const { container } = render(<ArtifactStrip items={[]} onOpen={() => undefined} />);
     expect(container.textContent).toBe("");

@@ -170,6 +170,8 @@ export class FakeDevice {
     if (!stillIs(node, params.expect)) return { ok: false, code: "stale", message: `@${params.ref} is not what it was when you looked.` };
     const what = method === "element.act" ? String(params.do) : method;
     if ((what === "set" || what === "type") && node.type === "password") return { ok: false, code: "secure_input", message: "A password field. KOS does not type there." };
+    // A pick presses open only what shows a list of choices, as on the Mac: aimed at anything else it presses nothing.
+    if (what === "pick" && node.tag !== "select") return { ok: false, code: "bad_request", message: `@${params.ref} is a ${node.tag}, not a menu: nothing was pressed. Click it instead, if a click is what is meant.` };
     const before = node.value;
     if (what === "set" && typeof params.text === "string" && !node.ignoresSet) node.value = params.text;
     this.acted.push({ do: what, node, ...(typeof params.text === "string" ? { text: params.text } : {}) });

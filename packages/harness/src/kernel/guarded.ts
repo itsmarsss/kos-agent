@@ -1,5 +1,5 @@
 import { STEPS_MAX, stepsOf, type GrantHold } from "@kos/browser";
-import { actionsOf, APPROVED_PREFIX, AUTO_DECIDER, BROWSE_GRANT_TOOL, DENIED_PREFIX, grantSite, LAPSED_PREFIX, placePath, summarizeAction, type ChatMode } from "@kos/shared";
+import { actionsOf, digestOf, APPROVED_PREFIX, AUTO_DECIDER, BROWSE_GRANT_TOOL, DENIED_PREFIX, grantSite, LAPSED_PREFIX, placePath, summarizeAction, type ChatMode } from "@kos/shared";
 
 export { isUndone } from "@kos/shared";
 
@@ -337,6 +337,13 @@ const DEFAULT_APPROVAL_WAIT_MS = 30 * 60_000;
 
 /** Identical calls allowed in one turn before the harness calls it a loop. */
 const REPEAT_LIMIT = 2;
+/** The most identical calls in one turn for a tool that says what its calls come to, each having come to something new. */
+const OUTCOME_CALLS = 3;
+/** How many times a turn one such tool is let make that third call. */
+const OUTCOME_PASSES = 12;
+
+/** One call by what it asked: the tool and its arguments in their one form. */
+const repeatKey = (name: string, input: Record<string, unknown>): string => `${name}:${JSON.stringify(input)}`;
 
 /** The pending-action id in a queued tool result, if that is what this is. */
 export function parseQueuedApproval(result: string): string | null {
@@ -370,6 +377,12 @@ function refusedBefore(input: Record<string, unknown>, refused: ReadonlySet<stri
 export class GuardedTools implements ToolBox {
   /** Identical calls made this turn, keyed by tool name and arguments. */
   private readonly repeats = new Map<string, number>();
+  /** What each such call has come to this turn, as digests, for the tools that say (ToolRisk.outcome). */
+  private readonly outcomes = new Map<string, Set<string>>();
+  /** Calls that came to something they had come to before: going round, not on. */
+  private readonly stuck = new Set<string>();
+  /** How many third calls each tool was let make this turn because the call was getting somewhere. */
+  private readonly passes = new Map<string, number>();
 
   /**
    * Set by an SDK query: there a result over the SDK's file limit is cut to
@@ -555,17 +568,48 @@ export class GuardedTools implements ToolBox {
    * attempt is a loop, not progress. Left alone the agent spends its whole
    * step budget on it and the turn ends with no answer at all. Counted per
    * instance, and an instance is one turn.
+   *
+   * A tool that works something which moves under it (ToolRisk.outcome) is
+   * given one more: its third identical call runs when the first two came to
+   * two different things, since the same scroll on a screen that moved is
+   * progress. Never a fourth (OUTCOME_CALLS), never once the call has come to
+   * something it came to before (A then A, or A, B, A), and at most
+   * OUTCOME_PASSES times a turn for one tool, so a screen with a clock on it
+   * cannot carry a loop to the step budget.
    */
   private repeatGuard(name: string, input: Record<string, unknown>): string | null {
-    const key = `${name}:${JSON.stringify(input)}`;
+    const key = repeatKey(name, input);
     const seen = (this.repeats.get(key) ?? 0) + 1;
     this.repeats.set(key, seen);
     if (seen <= REPEAT_LIMIT) return null;
+    const passes = this.passes.get(name) ?? 0;
+    const moved = (this.outcomes.get(key)?.size ?? 0) >= REPEAT_LIMIT && !this.stuck.has(key);
+    if (moved && seen <= OUTCOME_CALLS && passes < OUTCOME_PASSES) {
+      this.passes.set(name, passes + 1);
+      return null;
+    }
     return [
       `You have already called ${name} with these exact arguments ${seen - 1} times in this turn.`,
-      "It returns the same thing every time, so calling it again cannot make progress.",
+      moved ? "The same call is run only so many times in one turn, whatever it comes to." : "It returns the same thing every time, so calling it again cannot make progress.",
       "Do something different, or tell the owner what is blocking you.",
     ].join(" ");
+  }
+
+  /**
+   * A call's result, noted for the repeat guard, for a tool that says what
+   * its calls come to (ToolRisk.outcome). Every outcome an identical call
+   * has had this turn is kept, as a digest; one seen before marks the call
+   * as going round.
+   */
+  private noteOutcome(name: string, input: Record<string, unknown>, result: ToolExecution): void {
+    const outcome = this.deps.registry.outcome(name, result);
+    if (outcome === undefined) return;
+    const key = repeatKey(name, input);
+    const seen = this.outcomes.get(key) ?? new Set<string>();
+    this.outcomes.set(key, seen);
+    const digest = digestOf(outcome);
+    if (seen.has(digest)) this.stuck.add(key);
+    seen.add(digest);
   }
 
   /**
@@ -580,6 +624,7 @@ export class GuardedTools implements ToolBox {
     const started: { ran: boolean; asked?: string } = { ran: false };
     const calling = runId !== undefined ? ranIn.run(runId, () => this.call(name, input, started)) : this.call(name, input, started);
     // A call the owner was asked about and that did not run was not a try at it: the same call made again may be asked, and approved, and run.
+    // It is the count that is given back, which the guard reads before anything a call came to: an unrun call came to nothing.
     // Beside the call, not in its way: what waits on the call is not made to wait on this.
     const notATry = (): void => {
       if (started.asked !== undefined && !started.ran) this.repeats.set(started.asked, Math.max(0, (this.repeats.get(started.asked) ?? 1) - 1));
@@ -610,7 +655,13 @@ export class GuardedTools implements ToolBox {
     return heard ? { ...result, heard } : result;
   }
 
-  private async call(
+  private async call(name: string, asked: Record<string, unknown>, started: { ran: boolean }): Promise<ToolExecution> {
+    const result = await this.judged(name, asked, started);
+    if (started.ran) this.noteOutcome(name, this.deps.registry.shaped(name, asked), result);
+    return result;
+  }
+
+  private async judged(
     name: string,
     asked: Record<string, unknown>,
     started: { ran: boolean; asked?: string },
@@ -711,7 +762,6 @@ export class GuardedTools implements ToolBox {
 
     const repeated = this.repeatGuard(name, called);
     if (repeated) return refuse(repeated);
-    const repeatKey = `${name}:${JSON.stringify(called)}`;
 
     this.deps.onStarted?.(name, called);
 
@@ -1041,7 +1091,7 @@ export class GuardedTools implements ToolBox {
       if (decision !== "approved") {
         // The owner was there to be asked, and said no or let it lapse: making the call again is asking again, not a repeat.
         // A run nobody attends never gets here: what it queues counts as a try, so it cannot queue the same thing over and over.
-        started.asked = repeatKey;
+        started.asked = repeatKey(name, called);
         return { content: undoneResult(decision === "denied" ? "denied" : "expired", summarizeAction(name, input)), isError: false };
       }
 

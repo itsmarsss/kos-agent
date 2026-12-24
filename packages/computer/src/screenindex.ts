@@ -31,6 +31,15 @@ export function withoutScreen(text: string): string {
   return text.replace(/\[screen content ([0-9a-f]{8}): [^\]\n]*\]\n[\s\S]*?\n\[end of screen content \1\]/g, "[the screen as listed: not kept]");
 }
 
+/**
+ * A tool result with the fences' ids taken out: the ids are new each time,
+ * so two results that list the same screen read the same only without them.
+ * For telling one outcome from another, never for showing.
+ */
+export function withoutFenceIds(text: string): string {
+  return text.replace(/\[(end of )?screen content [0-9a-f]{8}/g, "[$1screen content");
+}
+
 export function quoted(s: string): string {
   return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
@@ -74,6 +83,13 @@ export function indexText(index: ScreenIndex): string {
   const some = index.total > listed ? `some of ${index.total} controls; ` : "";
   const more = some || index.cut ? ` (${some}${index.cut ? "cut; " : ""}a screenshot shows the rest)` : "";
   return `On the screen, with a @ref on what can be acted on${more}:\n${fencedScreen(out.join("\n"))}`;
+}
+
+/** How many things on a screen as listed say some words, in a name or a value, whatever their case. None on a screen that was not listed. */
+export function saying(index: ScreenIndex | undefined, words: string): number {
+  const wanted = words.toLowerCase();
+  if (wanted === "") return 0;
+  return (index?.elements ?? []).filter((e) => (e.name ?? "").toLowerCase().includes(wanted) || (e.value ?? "").toLowerCase().includes(wanted)).length;
 }
 
 /** A ref as an action names it ("@e12", or "e12"), bare; undefined for anything else. */

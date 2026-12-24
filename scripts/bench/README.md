@@ -66,7 +66,7 @@ close a gap.
 ```sh
 pnpm build
 node scripts/bench/agents.mjs --label main --dir <a new scratch folder> --port 4441 --claude-home ~ \
-  [--runners chrome,mac] [--tasks read,form,...] [--runs 3] [--out bench-out] [--resume] [--unread-reports]
+  [--runners chrome,mac] [--tasks read,form,...] [--runs 3] [--out bench-out] [--resume] [--unread-reports] [--pictures] [--no-settle]
 node scripts/bench/agents.mjs --serve --site-port 4460 --label claude-in-chrome
 node scripts/bench/agents.mjs --report bench-out/main.json bench-out/claude-in-chrome.json
 node scripts/bench/agents.mjs --trace bench-out/main.json [--tasks scroll] [--runners mac]
@@ -128,9 +128,20 @@ the run fails.
   the task's words typed into it.
 - **`mac`: KOS for Mac, through a fake.** "Bench Mac" (`lib/mac.mjs`) pairs with
   the real handshake and answers the device protocol, so the model works through
-  the real `computer.*` tools: pictures in, clicks, keys, drags and scrolls out.
-  Its screen is the same page in a browser window over a busy terminal. It is
-  not the Mac app: capture, input and settling on a real Mac are not measured.
+  the real `computer.*` tools: the browser window in words with a @ref on each
+  control (`scripts/lib/domscreen.mjs`: the window in front and the frames of
+  its page, as KOS for Mac indexes a window) and pictures in, actions by ref,
+  clicks, keys, drags and scrolls out. `--pictures` makes it a Mac that sends
+  pictures alone, as one from before the element index. It settles the picture
+  after an action as the app does (two pictures 50 ms apart that agree, once
+  the screen has changed or 120 ms have passed) and answers an act by ref with
+  what the element read as afterwards; `--no-settle` makes it take each
+  picture at once and leave a fixed wait to KOS. A table's row is listed as
+  a row named by its words, as the app lists one, and the page has the
+  keyboard, as the window in front does. Its screen is the same
+  page in a browser window over a busy terminal. It is not the Mac app:
+  capture, the Accessibility walk, input and settling on a real Mac are not
+  measured.
 - **Another agent, by hand** (`--serve`). The same pages on a fixed port.
   `GET /prompt/<task>/<run>` gives the page to open and the words to say; give
   the agent both and nothing else, then `POST /grade/<task>/<run>` with

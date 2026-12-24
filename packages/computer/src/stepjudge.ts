@@ -334,8 +334,8 @@ export class StepJudge {
    * for: every step in a chat set to Ask, and under Auto or a grant the
    * ones held on the screen the call was judged on at the gate. With no
    * recorded yes nothing is approved, and each step is judged as it comes
-   * up. Where no step is asked or judged at all (`unheld`), the run is as
-   * it was: held to its stamps while the last look is current.
+   * up. Where no step is asked or judged at all (`unheld`), the first step
+   * that acts is held to its stamps while the last look is current.
    */
   begin(chat: string, input: Record<string, unknown>, actions: readonly unknown[], intent: string | undefined, under: RunUnder): StepRun {
     const at = this.takeFrozen(chat, input, under.approval === undefined ? undefined : (under.askedOrder ?? 0));
@@ -352,17 +352,14 @@ export class StepJudge {
     );
     // The card's screen is the chat's still when nothing replaced the index since the gate and nothing was done since it was read.
     const card = yes ? { facts, unmoved: at.rev === this.rev(chat) && this.current.has(chat) } : undefined;
-    return new StepRun(this, chat, actions, intent, approved, card, lost);
+    // Where nothing is asked, the call was judged on the chat's last look: its facts, kept for the run while nothing was done since.
+    const look = under.regime === "unheld" && this.current.has(chat) ? { facts: factsOf(this.indexes.get(chat)) } : undefined;
+    return new StepRun(this, chat, actions, intent, approved, card, look, lost);
   }
 
   /** Whether nothing was done on the chat's screen since its last look was read. */
   isCurrent(chat: string): boolean {
     return this.current.has(chat);
-  }
-
-  /** The facts of the chat's last look. */
-  factsOf(chat: string): ScreenFacts | undefined {
-    return factsOf(this.indexes.get(chat));
   }
 
   /**
@@ -396,9 +393,14 @@ function asTarget(e: { role: string; name?: string } | undefined): StepTarget | 
 
 const keysOf = (facts: ScreenFacts): KeysExpect => ({ ...(facts.focused ? { focused: facts.focused } : {}), ...(facts.default ? { default: facts.default } : {}) });
 
+/** Steps that do nothing to the screen: looking, waiting, moving the pointer. One of them before an act does not make that act a later step. */
+const IDLE: ReadonlySet<string> = new Set(["read", "wait", "mouse_move"]);
+
 /** One call's steps, each judged again as it comes up where its effect depends on the screen. */
 export class StepRun {
   private readonly expects = new WeakMap<object, StepExpect>();
+  /** Whether a step that acts has gone in this run: the one before it is the first, however many reads and waits came earlier. */
+  private acted = false;
 
   constructor(
     private readonly judge: StepJudge,
@@ -407,7 +409,9 @@ export class StepRun {
     private readonly intent: string | undefined,
     private readonly approved: ReadonlySet<unknown>,
     /** The screen the owner's card was raised on, for a run on their recorded yes: its facts, and whether the chat's screen is known to be that one still. */
-    private readonly card?: { facts: ScreenFacts | undefined; unmoved: boolean },
+    private readonly card: { facts: ScreenFacts | undefined; unmoved: boolean } | undefined,
+    /** Where no step is asked or judged: what the call was judged on, when that was the screen as KOS last left it; undefined when something had been done since. */
+    private readonly look: { facts: ScreenFacts | undefined } | undefined,
     /** Run on the owner's yes with the screen it was given on no longer kept. */
     private readonly lost = false,
   ) {}
@@ -417,8 +421,8 @@ export class StepRun {
     return this.lost ? movedText(index) : heldNowText(index);
   }
 
-  /** A step of this run has gone to the device. */
-  private stepped = false;
+  /** A read or a wait came before the run's first act: the screen may be another than the one the run began on. */
+  private idled = false;
 
   /**
    * A reason not to start the step at `index`, checked just before it. A
@@ -427,15 +431,21 @@ export class StepRun {
    * One let through leaves what it was judged by for the device to check.
    */
   async before(index: number): Promise<string | undefined> {
-    const held = await this.judgedNow(index);
-    if (held === undefined) this.stepped = true;
+    const raw = this.actions[index];
+    if (!isStep(raw)) return undefined;
+    // A step that does not act is never the run's first step: the act after it is still held to the card.
+    if (IDLE.has(String(raw["action"] ?? ""))) {
+      if (!this.acted) this.idled = true;
+      return undefined;
+    }
+    const first = !this.acted;
+    const held = !this.approved.has(raw) ? await this.judgedNow(index, raw) : this.card ? await this.heldToCard(index, raw, this.card, first) : await this.approvedStill(index, raw, first);
+    if (held === undefined) this.acted = true;
     return held;
   }
 
-  private async judgedNow(index: number): Promise<string | undefined> {
-    const raw = this.actions[index];
-    if (!isStep(raw)) return undefined;
-    if (this.approved.has(raw)) return this.card ? this.heldToCard(index, raw, this.card) : this.approvedStill(index, raw);
+  /** A step nobody approved, judged as the screen is now. */
+  private async judgedNow(index: number, raw: Record<string, unknown>): Promise<string | undefined> {
     const step = { ...raw };
     const expect: StepExpect = {};
     const points = pointsOf(raw);
@@ -458,16 +468,19 @@ export class StepRun {
   }
 
   /**
-   * A step the owner approved, about to go. Approving takes time, so one
-   * that is the first thing done since the look its card was written from
-   * is held to the card: a point must still hold what was stamped (where
-   * the look listed nothing there, nothing the gate would hold), and keys
-   * go with what had the keyboard then. After an earlier step the stamp is
-   * known to be old, and the owner approved the run as it was written.
+   * A step in a chat where no step is asked or judged, about to go. The
+   * first step of the run that acts, when the call was judged on the
+   * screen as KOS last left it, is held to that look: a point must still
+   * hold what was stamped (where the look listed nothing there, nothing the
+   * gate would hold), and keys go with what had the keyboard on the card's
+   * look. A read or a wait before it changes none of that: the facts are
+   * the card's, never a later look's. After an earlier step that acted the
+   * stamp is known to be old, and the owner approved the run as it was
+   * written.
    */
-  private async approvedStill(index: number, raw: Record<string, unknown>): Promise<string | undefined> {
-    if (!this.judge.isCurrent(this.chat)) return undefined;
-    const facts = this.judge.factsOf(this.chat);
+  private async approvedStill(index: number, raw: Record<string, unknown>, first: boolean): Promise<string | undefined> {
+    if (!first || !this.look) return undefined;
+    const { facts } = this.look;
     const expect: StepExpect = {};
     for (const point of pointsOf(raw)) {
       const stamped = readTarget(raw[point.field]);
@@ -488,13 +501,15 @@ export class StepRun {
    * off while they decided. Unless the chat's screen is known to be the
    * card's still, it is read again: a point must hold what was stamped,
    * and keys must go where the keyboard was and press what Return pressed
-   * then. Anything else is not what the owner approved. After an earlier
-   * step of the run the screen is known to have moved, and the owner
-   * approved the run as it was written.
+   * then. Anything else is not what the owner approved. A read or a wait
+   * before it is not a step done: the act after it is still the first, and
+   * the screen is read again for it. After an earlier step that acted the
+   * screen is known to have moved, and the owner approved the run as it
+   * was written.
    */
-  private async heldToCard(index: number, raw: Record<string, unknown>, card: { facts: ScreenFacts | undefined; unmoved: boolean }): Promise<string | undefined> {
-    if (this.stepped) return undefined;
-    const now = card.unmoved ? card.facts : await this.judge.factsNow(this.chat, true);
+  private async heldToCard(index: number, raw: Record<string, unknown>, card: { facts: ScreenFacts | undefined; unmoved: boolean }, first: boolean): Promise<string | undefined> {
+    if (!first) return undefined;
+    const now = card.unmoved && !this.idled ? card.facts : await this.judge.factsNow(this.chat, true);
     const expect: StepExpect = {};
     for (const point of pointsOf(raw)) {
       const stamped = readTarget(raw[point.field]);

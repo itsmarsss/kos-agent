@@ -58,6 +58,12 @@ describe("handleApiRequest", () => {
     expect(res.body).toMatchObject({ halted: false, queueDepth: 0 });
   });
 
+  it("says which Claude Code runs, and why not when the shared copy is missing", async () => {
+    expect((await handleApiRequest(kernel, { method: "GET", path: "/api/status" })).body).not.toHaveProperty("claudeCode");
+    const claudeCode = { source: "shared" as const, path: "/opt/claude-code/claude", unavailable: "/opt/claude-code/claude is missing." };
+    expect((await handleApiRequest(kernel, { method: "GET", path: "/api/status" }, { claudeCode: () => claudeCode })).body).toMatchObject({ claudeCode });
+  });
+
   it("wakes a finished build in its folder with what it did, there being no transcript to resume", async () => {
     const execute = vi.spyOn(kernel.registry, "execute").mockResolvedValue({ content: "started", isError: false });
     const id = kernel.builds.start({ dir: "sites/app", task: "make the page", control: { send: () => undefined, interrupt: async () => undefined, stop: () => undefined } });
