@@ -1253,7 +1253,7 @@ describe("a computer that indexes its screen", () => {
     fake.page![3]!.noPress = false;
     // What the computer saw change around it is said: a Cancel that closed its dialog, a button that went with it.
     const answered = fake.answers.get("element.act")!;
-    fake.answers.set("element.act", () => ({ ok: true, result: { cursor: { x: 1, y: 2 }, by: "accessibility", effect: "same", around: ["dialog_closed", "focus_moved", "made_up"] } }));
+    fake.answers.set("element.act", () => ({ ok: true, result: { cursor: { x: 1, y: 2 }, by: "accessibility", effect: "same", around: ["dialog_closed", "toString", "focus_moved", "made_up", "constructor", "__proto__", 7] } }));
     expect(await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" })).toBe("Done: Clicked @e3. A dialog closed. The keyboard moved.");
     fake.answers.set("element.act", () => ({ ok: true, result: { cursor: { x: 1, y: 2 }, by: "accessibility", effect: "gone", around: ["window_opened"] } }));
     expect(await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" })).toBe("Done: Clicked @e3. It is no longer on the screen. A window opened.");

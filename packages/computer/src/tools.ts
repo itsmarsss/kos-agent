@@ -1228,7 +1228,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       const seen = [
         ...(r.effect === "gone" ? ["It is no longer on the screen."] : []),
         ...(r.effect === "same" && into ? ["It reads as before."] : []),
-        ...(Array.isArray(r.around) ? r.around.flatMap((c) => (typeof c === "string" && c in AROUND ? [AROUND[c as keyof typeof AROUND]] : [])) : []),
+        ...(Array.isArray(r.around) ? r.around.flatMap((c) => (typeof c === "string" && Object.hasOwn(AROUND, c) ? [AROUND[c as keyof typeof AROUND]] : [])) : []),
       ];
       return [`${stem}${r.by === "pointer" ? ", by a click at its middle" : ""}.`, ...seen].join(" ");
     };
