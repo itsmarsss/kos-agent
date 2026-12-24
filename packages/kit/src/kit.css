@@ -31,11 +31,11 @@
 }
 
 /* —— the page under a finger (docs/design.md, Touch) ——
-   No pull to refresh and no rubber band on the page itself: KOS updates
-   live. While a sheet is open (layers.ts holds scrollLock.ts's lock) the
+   No pull to refresh and no rubber band on the page itself, down or
+   across: KOS updates live. While a sheet is open (layers.ts holds scrollLock.ts's lock) the
    document does not scroll at all; each app keeps its sheets' own
    scrollers from carrying a swipe on into the page. */
-html, body { overscroll-behavior-y: none; }
+html, body { overscroll-behavior: none; }
 :root[data-scroll-lock] { overflow: hidden; }
 :root[data-scroll-lock="gutter"] { scrollbar-gutter: stable; }
 

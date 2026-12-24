@@ -29,6 +29,10 @@
 :where(.drawer-backdrop, .modal-backdrop, .list-pane-backdrop, .side-backdrop, .chats-backdrop, .recall-scrim, .preview-backdrop) {
   touch-action: none;
 }
+/* A drawer from the side takes a finger down its list and across for its own swipe shut, and nothing else: no pan of the page under it, no pinch. */
+:where(.side.is-open, .chats-drawer) {
+  touch-action: pan-y;
+}
 
 /* The drawer's Refresh row is a finger's (below). */
 .side-refresh {
@@ -664,18 +668,21 @@ body::before {
   padding-bottom: max(1rem, var(--safe-bottom));
 }
 @media (max-width: 860px) {
+  /* A phone's page never pans sideways: nothing of it is wider than the window, and what moves across it (the menu, a pushed page) is moved by its own gesture and stops at its ends. clip, not hidden: no scroller is made, so what sticks still sticks to the window. */
+  html, body { overflow-x: clip; }
   .phonebar { top: var(--safe-top); }
-  .ops { min-height: calc(100dvh - var(--phonebar-h) - var(--safe-top)); }
+  .ops { min-height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top)); }
   .ops-page { padding-bottom: calc(2rem + var(--safe-bottom)); }
   /* A chat's composer sits above the home indicator, the page no taller than what is left. */
   .ops-page--full {
-    height: calc(100dvh - var(--phonebar-h) - var(--safe-top));
+    height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top));
     padding-bottom: var(--safe-bottom);
   }
   /* The drawer runs under the status bar in its own colour, its rows clear of it and of the home indicator. */
   .side {
     top: 0;
-    height: auto;
+    bottom: auto;
+    height: var(--window-h);
     padding-top: var(--safe-top);
     padding-bottom: calc(var(--foot-inset) + var(--safe-bottom));
   }
