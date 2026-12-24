@@ -1326,7 +1326,9 @@ whether or not it is open: with a window open, that window; with none
 ("No window open yet"), and once the session is allowed the app is
 brought up and the session is its first window. It never becomes the
 whole screen for want of a window: an app that opens none within ten
-seconds is `target` and no session starts, and a name no app answers to
+seconds is `target` and no session starts (while it waits the start is
+still being asked for, so Stop KOS and the stop key end it), a picked
+window that has closed is `target` too, and a name no app answers to
 (or two share) is `bad_request` with nothing asked of the owner. The
 whole screen is what is asked for only when no app is named, or what the
 owner picks on the ask; the ask and the grant name exactly what is given,

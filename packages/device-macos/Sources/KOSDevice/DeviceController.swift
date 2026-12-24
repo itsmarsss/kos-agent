@@ -360,14 +360,24 @@ final class DeviceController {
     // The named app with no window: brought up now that the session is allowed, and the session is its first window.
     // One that opens none is said so; the session never becomes the screen in its place.
     if picked == AskedScope.appChoice, let app = unopened {
+      // Still a start being asked for while the app comes up: the menu's Stop KOS and the stop key end it, as they
+      // end an ask, and a Stop meanwhile leaves nothing to give when the window arrives.
+      asking = Asking(origin: origin, conversation: params.conversation, task: task, until: Date().addingTimeInterval(TimeInterval(Self.windowChecks) / 4))
+      onChange?()
+      defer {
+        asking = nil
+        onChange?()
+      }
       do {
         _ = try await Apps.open(app, asked: askedApp ?? "")
         var found: WindowCatalog.Entry?
         for _ in 0..<Self.windowChecks where found == nil {
           try await Task.sleep(nanoseconds: 250_000_000)
+          guard sessions.phase == .asking(params.session) else { throw DeviceError(.denied, "The owner stopped it on this Mac.") }
           windows = await WindowCatalog.windows(hiding: settings)
           found = windows.first { $0.bundle == app.bundle }
         }
+        guard sessions.phase == .asking(params.session) else { throw DeviceError(.denied, "The owner stopped it on this Mac.") }
         guard let found else { throw AskedScope.noWindow }
         picked = String(found.id)
         suggested = found
@@ -379,7 +389,13 @@ final class DeviceController {
     let target: SessionTarget
     let frame: CGRect
     let id: CGDirectDisplayID
-    if let window = windows.first(where: { String($0.id) == picked }) {
+    let window = windows.first { String($0.id) == picked }
+    // The screen is given only when the screen is what was picked: a picked window that has gone is refused, not widened.
+    if case .refused(let error) = AskedScope.given(picked: picked, screenChoice: TargetChoice.screen, windowThere: window != nil) {
+      sessions.deny(params.session)
+      throw error
+    }
+    if let window {
       frame = WindowCatalog.frame(of: window.id) ?? window.frame
       target = .window(id: window.id, pid: window.pid, app: window.app, title: window.title)
       id = Self.display(at: CGPoint(x: frame.midX, y: frame.midY))

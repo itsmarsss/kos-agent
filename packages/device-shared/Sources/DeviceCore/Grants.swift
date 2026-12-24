@@ -126,6 +126,20 @@ public enum AskedScope: Equatable, Sendable {
     }
   }
 
+  /// What a session is given, from what was picked: the window picked when it is still there, the screen only when
+  /// the screen is what was picked. A picked window that has gone is not the screen.
+  public enum Given: Equatable, Sendable {
+    case window, screen
+    case refused(DeviceError)
+  }
+
+  /// `screenChoice`: the ask's id for the whole screen. `windowThere`: the pick is a window that is open now.
+  public static func given(picked: String, screenChoice: String, windowThere: Bool) -> Given {
+    if windowThere { return .window }
+    if picked == screenChoice { return .screen }
+    return .refused(DeviceError(.target, "The window chosen for KOS has closed, so no session started. Nothing else was shared."))
+  }
+
   /// The ask's choice for an app with no window open yet.
   public static let appChoice = "app"
 

@@ -267,6 +267,19 @@ struct AskedScopeTests {
     #expect(AskedScope.noWindow.code == .target)
   }
 
+  @Test("a picked window that has gone is not the screen: the screen is given only when the screen was picked")
+  func given() {
+    #expect(AskedScope.given(picked: "42", screenChoice: "screen", windowThere: true) == .window)
+    #expect(AskedScope.given(picked: "screen", screenChoice: "screen", windowThere: false) == .screen)
+    for gone in ["42", AskedScope.appChoice, ""] {
+      guard case .refused(let error) = AskedScope.given(picked: gone, screenChoice: "screen", windowThere: false) else {
+        Issue.record("widened to the screen for \(gone)")
+        continue
+      }
+      #expect(error.code == .target)
+    }
+  }
+
   @Test("the whole screen is what is asked for only when no app is named")
   func screen() {
     #expect(AskedScope.of(asked: nil, open: .none, known: { .one(textEdit) }) == .screen)
