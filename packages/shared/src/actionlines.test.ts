@@ -23,6 +23,7 @@ describe("a computer action as a line", () => {
     expect(computerLine("key cmd+a")).toEqual({ action: "key", text: "cmd+a" });
     expect(computerLine("key Return")).toEqual({ action: "key", text: "Return" });
     expect(computerLine("wait 2.5")).toEqual({ action: "wait", duration: 2.5 });
+    expect(computerLine("wait 30 Report  ready")).toEqual({ action: "wait", duration: 30, text: "Report ready" });
     expect(computerLine("move 3,4")).toEqual({ action: "mouse_move", coordinate: [3, 4] });
     expect(computerLine("drag 1,2 30,40")).toEqual({ action: "left_click_drag", start_coordinate: [1, 2], coordinate: [30, 40] });
     expect(computerLine("scroll down")).toEqual({ action: "scroll", scroll_direction: "down" });
@@ -30,12 +31,33 @@ describe("a computer action as a line", () => {
     expect(computerLine("scroll down 5 400,300")).toEqual({ action: "scroll", scroll_direction: "down", scroll_amount: 5, coordinate: [400, 300] });
     expect(computerLine("scroll down 400,300")).toEqual({ action: "scroll", scroll_direction: "down", coordinate: [400, 300] });
     expect(computerLine("screenshot")).toEqual({ action: "screenshot" });
+    expect(computerLine("read")).toEqual({ action: "read" });
     expect(computerLine("zoom 0,0,200,100")).toEqual({ action: "zoom", region: [0, 0, 200, 100] });
     expect(computerLine("zoom 0,0 200,100")).toEqual({ action: "zoom", region: [0, 0, 200, 100] });
   });
 
+  it("reads a step by ref", () => {
+    expect(computerLine("click @e12")).toEqual({ action: "left_click", ref: "@e12" });
+    expect(computerLine("double_click @e3 cmd")).toEqual({ action: "double_click", ref: "@e3", text: "cmd" });
+    expect(computerLine("fill @e4 Ada  Lovelace ")).toEqual({ action: "fill", ref: "@e4", text: "Ada  Lovelace " });
+    expect(computerLine("fill @e4")).toEqual({ action: "fill", ref: "@e4", text: "" });
+    expect(computerLine("fill @e4 @e5 click 1,2")).toEqual({ action: "fill", ref: "@e4", text: "@e5 click 1,2" });
+    expect(computerLine("focus @e4")).toEqual({ action: "focus", ref: "@e4" });
+    expect(computerLine("scroll_to @e40")).toEqual({ action: "scroll_to", ref: "@e40" });
+    expect(computerLine("scroll down 5 @e7")).toEqual({ action: "scroll", scroll_direction: "down", scroll_amount: 5, ref: "@e7" });
+    expect(computerLine("scroll up @e7")).toEqual({ action: "scroll", scroll_direction: "up", ref: "@e7" });
+    expect(computerLine("pick File > Save As…")).toEqual({ action: "pick", text: "File > Save As…" });
+    expect(computerLine("pick @e9 Dark blue")).toEqual({ action: "pick", ref: "@e9", text: "Dark blue" });
+    expect(computerLine("open Text Edit")).toEqual({ action: "open", text: "Text Edit" });
+  });
+
+  it("types what is written, a ref's spelling too", () => {
+    // Typing goes where the keyboard is: a line never reads a ref out of the text to type.
+    expect(computerLine("type @e4 hello")).toEqual({ action: "type", text: "@e4 hello" });
+  });
+
   it("reads no action in a line that spells none", () => {
-    for (const line of ["", "press Return", "click", "click here", "click 5", "click 5,6,7", "drag 1,2", "drag 1,2 3,4 5,6", "scroll sideways", "scroll down lots", "scroll down 0", "wait", "wait soon", "wait -1", "move 3,4 cmd", "screenshot now", "zoom 1,2,3", "key"]) {
+    for (const line of ["click @e0", "click @x1", "click e12", "fill Ada", "fill", "fill 10,20 Ada", "focus", "focus 10,20", "focus @e1 @e2", "scroll_to", "move @e3", "drag @e1 @e2", "pick", "pick @e9", "open", "", "press Return", "click", "click here", "click 5", "click 5,6,7", "drag 1,2", "drag 1,2 3,4 5,6", "scroll sideways", "scroll down lots", "scroll down 0", "wait", "wait soon", "wait -1", "move 3,4 cmd", "screenshot now", "read on", "zoom 1,2,3", "key"]) {
       expect(computerLine(line), line).toBeUndefined();
     }
   });
@@ -104,7 +126,7 @@ describe("a call's lines", () => {
     expect(withLines("computer.act", misnamed)).toBe(misnamed);
     // A computer's line is no page step, and the other way round.
     expect(withLines("browser.act", { actions: ["click 1,2"] })).toEqual({ actions: [{ click: "1,2" }] });
-    expect(withLines("computer.act", { actions: ["click @e1"] })).toEqual({ actions: ["click @e1"] });
+    expect(withLines("computer.act", { actions: ["press Enter"] })).toEqual({ actions: ["press Enter"] });
     expect(withLines("files.write", { actions: ["click 1,2"] })).toEqual({ actions: ["click 1,2"] });
   });
 

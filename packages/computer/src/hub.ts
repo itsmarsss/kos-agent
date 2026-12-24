@@ -690,7 +690,7 @@ export class DeviceHub {
    * `signal` is the turn's Stop: a step waiting for a dropped line is never
    * sent once the owner has stopped.
    */
-  async act(conversation: string, method: Exclude<Method, "session.begin" | "session.end" | PanelMethod>, params: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  async act(conversation: string, method: Exclude<Method, "session.begin" | "session.end" | PanelMethod>, params: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal, passing = false): Promise<Record<string, unknown>> {
     if (this.deps.halted()) {
       this.endAll("host");
       throw new DeviceError("halted", "KOS is halted by the kill switch");
@@ -718,8 +718,9 @@ export class DeviceHub {
     if (hand) this.handBegins(session.device);
     try {
       const result = await link.call(method, { ...params, session: session.id }, timeoutMs ?? this.deps.callTimeoutMs ?? CALL_TIMEOUT_MS);
-      // A whole look the model is shown answers the owner's scroll. One KOS made only to judge a step (no picture) does not.
-      if (method === "screen.capture" && params["region"] === undefined && params["picture"] !== "never") session.scrolled = false;
+      // A whole look the model is shown answers the owner's scroll. One KOS made only to judge a step (no picture) does not,
+      // nor one taken in passing, part way through a run whose later steps were written before it (`passing`).
+      if (method === "screen.capture" && params["region"] === undefined && params["picture"] !== "never" && !passing) session.scrolled = false;
       return result;
     } catch (err) {
       if (err instanceof DeviceError && err.code === "no_session") this.drop(session, "host", "the device, which said it holds none");

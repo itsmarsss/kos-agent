@@ -1,6 +1,7 @@
 /**
- * An action written as a line: "click 261,230", "type hello", "key cmd+a" on
- * a computer; "fill @e4 Ada", "click @e9", "press Enter" on a page. The same
+ * An action written as a line: "click @e12", "fill @e4 Ada", "click 261,230",
+ * "type hello", "key cmd+a" on a computer; "fill @e4 Ada", "click @e9",
+ * "press Enter" on a page. The same
  * action as its object form says in a fraction of the tokens, and a run of
  * actions is only as quick as the model can write it: at 36 tokens an action
  * a ten-action run takes two seconds to write and one to do.
@@ -15,6 +16,8 @@
  */
 
 const POINT = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
+/** A control of the last look, as a computer's line names it. */
+const REF = /^@e[1-9][0-9]{0,6}$/;
 
 /** The verbs a line may begin with, each with its action; an action's own name is taken too. */
 const VERBS: ReadonlyMap<string, string> = new Map([
@@ -33,7 +36,13 @@ const VERBS: ReadonlyMap<string, string> = new Map([
   ["key", "key"],
   ["wait", "wait"],
   ["screenshot", "screenshot"],
+  ["read", "read"],
   ["zoom", "zoom"],
+  ["fill", "fill"],
+  ["focus", "focus"],
+  ["scroll_to", "scroll_to"],
+  ["pick", "pick"],
+  ["open", "open"],
 ]);
 
 const DIRECTIONS = new Set(["up", "down", "left", "right"]);
@@ -41,6 +50,13 @@ const DIRECTIONS = new Set(["up", "down", "left", "right"]);
 function point(word: string | undefined): [number, number] | undefined {
   const m = word === undefined ? null : POINT.exec(word);
   return m ? [Number(m[1]), Number(m[2])] : undefined;
+}
+
+/** Where a computer's step lands, as its line says it: a ref of the last look, or a point; nothing for neither. */
+function place(word: string | undefined): { ref: string } | { coordinate: [number, number] } | undefined {
+  if (word !== undefined && REF.test(word)) return { ref: word };
+  const at = point(word);
+  return at ? { coordinate: at } : undefined;
 }
 
 /** The computer action a line spells, in its object form; nothing for a line that spells none. */
@@ -52,15 +68,25 @@ export function computerLine(line: string): Record<string, unknown> | undefined 
   if (!action) return undefined;
   // What is typed is everything after the verb's one space, as written.
   if (action === "type") return space < 0 || line.length === space + 1 ? undefined : { action, text: line.slice(space + 1) };
+  if (action === "fill") {
+    // The field by its ref, then what it is to hold, everything after the ref's one space as written; none empties it.
+    const after = space < 0 ? "" : line.slice(space + 1);
+    const cut = after.search(/\s/);
+    const ref = cut < 0 ? after : after.slice(0, cut);
+    return REF.test(ref) ? { action, ref, text: cut < 0 ? "" : after.slice(cut + 1) } : undefined;
+  }
   const words = space < 0 ? [] : line.slice(space + 1).trim().split(/\s+/).filter(Boolean);
   switch (action) {
     case "screenshot":
+    case "read":
       return words.length ? undefined : { action };
     case "key":
       return words.length ? { action, text: words.join(" ") } : undefined;
     case "wait": {
+      // How long, then the words to wait for, if any.
       const seconds = Number(words[0]);
-      return words.length === 1 && Number.isFinite(seconds) && seconds >= 0 ? { action, duration: seconds } : undefined;
+      if (!words.length || !Number.isFinite(seconds) || seconds < 0) return undefined;
+      return { action, duration: seconds, ...(words.length > 1 ? { text: words.slice(1).join(" ") } : {}) };
     }
     case "zoom": {
       const region = words.join(",").split(",").map(Number);
@@ -73,17 +99,31 @@ export function computerLine(line: string): Record<string, unknown> | undefined 
     case "scroll": {
       const [direction, ...rest] = words;
       if (!direction || !DIRECTIONS.has(direction)) return undefined;
-      const at = point(rest.at(-1));
+      const at = place(rest.at(-1));
       const amounts = at ? rest.slice(0, -1) : rest;
       const amount = Number(amounts[0]);
       if (amounts.length > 1 || (amounts.length === 1 && !(Number.isFinite(amount) && amount >= 1))) return undefined;
-      return { action, scroll_direction: direction, ...(amounts.length ? { scroll_amount: amount } : {}), ...(at ? { coordinate: at } : {}) };
+      return { action, scroll_direction: direction, ...(amounts.length ? { scroll_amount: amount } : {}), ...at };
+    }
+    case "focus":
+    case "scroll_to":
+      return words.length === 1 && REF.test(words[0]!) ? { action, ref: words[0] } : undefined;
+    case "pick": {
+      // An item of the pop-up a ref names, or a path from the menu bar: the words as written, one space between them.
+      const of = REF.test(words[0] ?? "") ? words[0] : undefined;
+      const item = (of ? words.slice(1) : words).join(" ");
+      return item ? { action, ...(of ? { ref: of } : {}), text: item } : undefined;
+    }
+    case "open":
+      return words.length ? { action, text: words.join(" ") } : undefined;
+    case "mouse_move": {
+      const at = point(words[0]);
+      return at && words.length === 1 ? { action, coordinate: at } : undefined;
     }
     default: {
-      // A click or a move: where, and for a click the keys held.
-      const at = point(words[0]);
-      if (!at || (action === "mouse_move" && words.length > 1)) return undefined;
-      return { action, coordinate: at, ...(words.length > 1 ? { text: words.slice(1).join("+") } : {}) };
+      // A click: where, and the keys held.
+      const at = place(words[0]);
+      return at ? { action, ...at, ...(words.length > 1 ? { text: words.slice(1).join("+") } : {}) } : undefined;
     }
   }
 }

@@ -234,7 +234,7 @@ async function fakeMac() {
         return { ...seen, mediaType: "image/jpeg", width: size.w, height: size.h, cursor: { x: 0, y: 0 }, app: { name: "Bench Desk", bundle: "dev.kos.bench" } };
       }
       case "element.act":
-        return { cursor: await words.act(p) };
+        return words.act(p);
       case "element.at":
         return words.at(p);
       case "pointer.click": {
