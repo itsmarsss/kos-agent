@@ -113,6 +113,16 @@ describe("Row", () => {
   });
 });
 
+describe("Row's standing action", () => {
+  it("is the trail's last, after the time, and there without a pointer over the row", () => {
+    const { container } = render(<ul><Row id="a" title="A" meta={["why"]} time="2d" action={<button type="button">Fix</button>} /></ul>);
+    const trail = container.querySelector(".list-row-trail")!;
+    expect([...trail.children].map((e) => e.className)).toEqual(["list-row-end", "list-row-action"]);
+    expect(trail.querySelector(".list-row-action button")?.textContent).toBe("Fix");
+    expect(trail.querySelector(".list-row-acts")).toBeNull();
+  });
+});
+
 describe("RowGroup", () => {
   it("is a named list under its group head, or a bare list in a pane", () => {
     const { container, rerender } = render(

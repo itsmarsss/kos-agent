@@ -64,16 +64,6 @@ export const CHART_COLOURS = {
 } as const;
 
 /**
- * The series of KOS's own reports (the Overview's spend card, Usage): a
- * short ordered palette out of the palette's own tokens, the accent first,
- * and a neutral last for Other (a fourth series, or the rest folded into
- * one). The dashboard names them --series-1 to --series-3 and
- * --series-other, and both pages draw from those, so they cannot drift.
- */
-export const SERIES_TOKENS = ["accent", "ok", "warn"] as const satisfies readonly ColourToken[];
-export const SERIES_OTHER_TOKEN = "line-strong" satisfies ColourToken;
-
-/**
  * The states' bright steps, for a dot, an edge or a tint (--ok-fill): the
  * text steps (--ok, --warn, --danger) are dark enough to read on white, and
  * a tint of one turns khaki or grey-teal. In dark the two are one.
@@ -82,6 +72,24 @@ export const FILL_COLOURS = {
   dark: { ok: "#3ecf8e", warn: "#e6b84d", danger: "#f07178" },
   light: { ok: "#1f9d63", warn: "#e2a40b", danger: "#e5484d" },
 } as const;
+
+/**
+ * The series of KOS's own reports (the Overview's spend card, Usage): a
+ * short ordered palette out of tokens there already, the accent first, then
+ * two states' bright steps (the fills: in dark the state colours
+ * themselves; in light the text steps, a dark green and a brown, read as
+ * one), and a neutral last for Other (a fourth series, or the rest folded
+ * into one). The dashboard names them --series-1 to --series-3 and
+ * --series-other, and both pages draw from those, so they cannot drift.
+ */
+export const SERIES_TOKENS = ["accent", "ok-fill", "warn-fill"] as const;
+export const SERIES_OTHER_TOKEN = "line-strong" satisfies ColourToken;
+
+/** A series token's colour in a palette: the accent's, or a state's fill. */
+export function seriesColour(token: (typeof SERIES_TOKENS)[number] | typeof SERIES_OTHER_TOKEN, theme: "dark" | "light"): string {
+  const palette = theme === "light" ? LIGHT_COLOURS : COLOURS;
+  return token === "ok-fill" ? FILL_COLOURS[theme].ok : token === "warn-fill" ? FILL_COLOURS[theme].warn : palette[token];
+}
 
 /**
  * How KOS is drawn: one palette, or whichever the system asks for. The

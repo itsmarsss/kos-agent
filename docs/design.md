@@ -162,6 +162,17 @@ Two rules for a shape inside a shape:
 Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
 
 - Window gutter 20; a narrow window (popup, side panel) 16.
+- **A foot.** What is docked at a window's foot (a rail's foot row, the
+  sidebar's status, a composer, Files' Trash, a project's strip) ends 8
+  over the window's edge (`--foot-inset`), the same room as over it in its
+  row; the column it is in adds nothing under it. A phone adds the home
+  indicator's inset to that, once, on whatever reaches the window's foot.
+  `shellgeometry.chrome.test.ts` holds every foot to it.
+- **The window's height** is `--window-h` for what fills it (the shell, a
+  full page, a drawer, a dim): the dynamic viewport in a tab, the large
+  one in an installed app, which has no bars. What covers the window is
+  sized from its top by it, not stretched to `bottom: 0`: iOS puts that
+  foot a status bar short of the screen in an installed app.
 - Card padding 12 by 14, its rows 10 apart; sections 14 apart, a label 8
   above its card.
 - Button 6.5 by 12, chip 5.5 by 10, field 8 by 10, pill 3 by 8.
@@ -341,7 +352,11 @@ fingertip does not scale with the density setting.
   both: a field, even one inside a row, and a claim's text in Memory's
   rows.
 - **The page holds still.** No pull to refresh and no rubber band on the
-  page (`overscroll-behavior-y: none`): KOS updates live. While any sheet
+  page, down or across (`overscroll-behavior: none`): KOS updates live. A
+  phone's page never pans sideways (`overflow-x: clip` on the root, nothing
+  wider than the window); the menu drawer under a finger stops dead at
+  open and at shut (`acrossAt`), and a swipe the browser takes for its own
+  Back (`touchcancel`) opens nothing. While any sheet
   is open, a drawer, a dialog, a list's sheet, Quick Look, recall, the menu
   drawer, the document does not scroll at all: every sheet opens a layer
   (`layers.ts`), and the layers hold one counted lock (`scrollLock.ts`),

@@ -238,7 +238,7 @@ export { CHANNEL_TOKEN, channelNamesIn, surfaceName } from "./channel.js";
 export { decodeRefId, fileRef, MENTION_KINDS, MENTION_SOURCE, mentionIdOf, mentionSource, PLAIN_ID_SOURCE, refLabel, writeRef, type MentionKind } from "./mentions.js";
 export { MATH, displayMathAt, mathOf, type MathSource } from "./math.js";
 export { desaturateHex, hexOfHsv, hsvOfHex, type Hsv } from "./colour.js";
-export { CHART_COLOURS, COLOURS, EASE, FLOAT_SHADOW, HOVER, isDrawnTheme, isThemeMode, LIGHT_COLOURS, PRESS, RADII, readDashboardTheme, resolveThemeMode, SERIES_OTHER_TOKEN, SERIES_TOKENS, SPRING, TOUCH, TYPE, type ColourToken, type DashboardTheme, type DrawnTheme, type ThemeMode } from "./design.js";
+export { CHART_COLOURS, COLOURS, EASE, FLOAT_SHADOW, HOVER, isDrawnTheme, isThemeMode, LIGHT_COLOURS, PRESS, RADII, readDashboardTheme, resolveThemeMode, SERIES_OTHER_TOKEN, SERIES_TOKENS, seriesColour, SPRING, TOUCH, TYPE, type ColourToken, type DashboardTheme, type DrawnTheme, type ThemeMode } from "./design.js";
 export { colourOf, sameGround, type Rgba } from "./colourof.js";
 export { listAt, startsList, type MdList, type MdListItem } from "./lists.js";
 export {

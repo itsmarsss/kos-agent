@@ -122,8 +122,8 @@
   --danger-fill: #f07178;
   /* The series of KOS's own reports (design.ts SERIES_TOKENS): the Overview's spend card and Usage draw from these, in this order, Other last. */
   --series-1: var(--accent);
-  --series-2: var(--ok);
-  --series-3: var(--warn);
+  --series-2: var(--ok-fill);
+  --series-3: var(--warn-fill);
   --series-other: var(--line-strong);
 }
 :root[data-theme="light"] {
@@ -7201,11 +7201,11 @@ html.has-presenter { overflow: hidden; }
 .artifact-rail-row .icon-tile svg { width: 15px; height: 15px; }
 .artifact-rail-row .line-text strong { font-size: var(--text-base); font-weight: 500; }
 /* Under the chat when the panel beside it is folded away (a narrow window, a phone). */
-.artifact-strip { display: none; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem 0; }
+.artifact-strip { display: none; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem var(--foot-inset); }
 .artifact-strip .collapse-body { padding-top: 0.4rem; max-height: 40dvh; overflow-y: auto; }
 /* A phone: one line, a finger high, its title and the latest side by side, so the composer stays at the foot; open, it takes a third of the window at most. */
 @media (max-width: 640px) {
-  .artifact-strip { padding: 0 2px; }
+  .artifact-strip { padding: 0 2px var(--foot-inset); }
   .artifact-strip .drawer-row { min-height: var(--tap, 44px); gap: 8px; }
   .artifact-strip .drawer-row .icon-tile { width: 24px; height: 24px; }
   .artifact-strip .drawer-row .line-text { flex-direction: row; align-items: baseline; gap: 6px; }

@@ -1,0 +1,449 @@
+import { existsSync, readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import type { Plugin } from "esbuild";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { launchChrome, type TestChrome } from "./chrometest.js";
+
+/**
+ * Where the dashboard's own frame puts things, read from the page in a real
+ * Chrome: the whole app as main.tsx draws it, its reads answered from
+ * phonetaps.fixture.json (a read can be held, to see what waits for it, or
+ * changed, to give a page something to show).
+ *
+ * - What is docked at a window's foot (a rail's foot row, the sidebar's
+ *   status, a composer, Files' Trash) ends one foot inset over the window's
+ *   edge, the same room as over it in its row, and a phone adds the home
+ *   indicator's inset to that once.
+ * - Settings holds its place while it is read: the bar, the rail and the
+ *   pane's strip and cards are where the read page has them.
+ * - The Overview's Failed card: its rows, its strip and its foot share the
+ *   card's edges, the row's action under the head's link, the trail's gap
+ *   between how long and what to do.
+ * - Usage draws its series in the Overview's spend card's colours.
+ * - A phone: the app, the menu and its dim reach the window's foot, the menu
+ *   stops dead at open and at shut under a finger, and no page pans
+ *   sideways.
+ *
+ * Nothing here leans on hover: every figure is read from boxes, with the
+ * pointer wherever the last test left it. Skipped without Chrome.
+ */
+
+const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
+const BOUND_MS = 20_000;
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** The fixture's day, noon in UTC, ticking from there (phonetaps.chrome.test.ts). */
+const CLOCK = `(() => {
+  const start = Date.parse("2026-12-16T12:00:00Z") - performance.now();
+  const Real = Date;
+  class Pinned extends Real {
+    constructor(...args) { if (args.length) super(...args); else super(start + performance.now()); }
+    static now() { return start + performance.now(); }
+  }
+  globalThis.Date = Pinned;
+})();`;
+
+/**
+ * The reads a test changes: the commit KOS runs (the sidebar's last line),
+ * three failures and a strip of runs for the Overview, and five models, so
+ * the spend card and Usage both fold a tail into Other.
+ */
+const PATCHES = `(() => {
+  const now = Date.now();
+  const model = (name, calls, cost) => ({ provider: "custom", model: name, inputTokens: calls * 6000, outputTokens: calls * 600, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: cost, reportedCalls: calls, calls, unpricedCalls: 0, cost });
+  const models = [model("atlas-large", 300, 9), model("swift-mini", 200, 2), model("comet-pro", 120, 1), model("breeze-small", 60, 0.5), model("local-8b", 30, 0.2)];
+  const failing = [
+    { key: "cron:7", label: "Morning brief", streak: 2, error: "It was written to post with notify, and posted nothing.", since: now - 32 * 3600e3, lastAt: now - 3600e3, fixing: { conversationId: "primary:owner", activity: "idle" } },
+    { key: "cron:8", label: "Invoice check", streak: 5, error: "The model was busy.", since: now - 3 * 86400e3, lastAt: now - 7200e3 },
+    { key: "cron:9", label: "A schedule with a very long name that runs past the end of its row", streak: 1, error: "The page it reads did not answer in time, twice in a row.", since: now - 2400e3, lastAt: now - 2400e3 },
+  ];
+  const runs = Array.from({ length: 60 }, (_, i) => ({ id: 100 - i, kind: "chat", status: i % 9 === 4 ? "error" : "ok", error: i % 9 === 4 ? "The model was busy." : null, startedAt: now - i * 1500e3 }));
+  window.PATCH = {
+    "/api/status": (s) => ({ ...s, version: { sha: "2e6884f7aa11bb22cc33dd44ee55ff6677889900", short: "2e6884f", date: "2026-12-16T09:00:00Z", branch: "main" } }),
+    "/api/update": () => ({ version: { sha: "2e6884f7aa11bb22cc33dd44ee55ff6677889900", short: "2e6884f", date: "2026-12-16T09:00:00Z", branch: "main" }, installed: false, running: false, status: null, config: { enabled: true, hour: 4 }, requested: null, available: null }),
+    "/api/home": (h) => ({ ...h, health: { ok: false, failing, recent: { total: 100, errors: 7, rate: 0.07 } }, runs, spend: { ...h.spend, models } }),
+    "/api/spend": (s) => ({ ...s, models, byModelDay: s.dates.flatMap((day, d) => models.map((m, i) => ({ provider: m.provider, model: m.model, day, inputTokens: 1000, outputTokens: 100, calls: 3, unpricedCalls: 0, cost: (i + 1) * 0.1 + (d % 3) * 0.05 }))) }),
+  };
+})();`;
+
+/** The dashboard as main.tsx draws it. A read whose path `window.HOLD` matches waits until it no longer does; one `window.PATCH` names is changed by it. */
+const ENTRY = `
+import { createElement as h } from "react";
+import { createRoot } from "react-dom/client";
+import { LazyMotion, domMax } from "motion/react";
+import { App } from "./App.js";
+import kitCss from "@kos/kit/kit.css";
+import barsCss from "@kos/kit/scrollbars.css";
+import appCss from "./styles.css";
+import touchCss from "./touch.css";
+const style = document.createElement("style");
+style.textContent = kitCss + barsCss + appCss + touchCss;
+document.head.append(style);
+const theme = new URLSearchParams(location.search).get("theme") ?? "light";
+try { localStorage.setItem("kos.theme", theme); } catch {}
+document.documentElement.dataset.theme = theme;
+const answers = window.ANSWERS;
+const byPath = {};
+for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
+window.HOLD = null;
+window.fetch = async (input) => {
+  const url = new URL(String(input instanceof Request ? input.url : input), location.href);
+  while (window.HOLD && new RegExp(window.HOLD).test(url.pathname)) await new Promise((r) => setTimeout(r, 30));
+  const key = url.pathname + url.search;
+  let body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
+  if (window.PATCH[url.pathname]) body = window.PATCH[url.pathname](body);
+  if (url.pathname === "/api/status") body = { ...body, drawn: theme };
+  if (url.pathname === "/api/settings/theme") body = { theme };
+  return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+};
+window.EventSource = class { close() {} addEventListener() {} };
+window.WebSocket = class { close() {} addEventListener() {} send() {} };
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
+`;
+
+/** A stylesheet or SVG imported `?raw` is its text, as Vite gives it. */
+const rawText: Plugin = {
+  name: "raw",
+  setup(b) {
+    b.onResolve({ filter: /\?raw$/ }, async (a) => {
+      const found = await b.resolve(a.path.replace(/\?raw$/, ""), { resolveDir: a.resolveDir, kind: a.kind });
+      return { path: found.path, namespace: "raw" };
+    });
+    b.onLoad({ filter: /.*/, namespace: "raw" }, (a) => ({ contents: readFileSync(a.path, "utf8"), loader: "text" }));
+  },
+};
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Helpers every read in the page shares: a box by selector (the last drawn match), and the foot inset the stylesheet declares. */
+const PAGE = `
+window.boxOf = (sel) => { const e = [...document.querySelectorAll(sel)].filter((x) => x.getBoundingClientRect().height > 0).at(-1); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+window.footInset = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--foot-inset"));
+`;
+
+const DESK = { width: 1280, height: 800 };
+const PHONE = { width: 390, height: 844 };
+/** The first card of a Settings tab's pane, where it is drawn. */
+const FIRST_CARD = `(() => { const r = document.querySelector(".set-pane .settings-card").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`;
+/** A home indicator's inset, as an iPhone's. */
+const SAFE = 34;
+
+describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
+  let host: Server;
+  let chrome: TestChrome;
+  let ws: WebSocket;
+  let base = "";
+  let n = 0;
+  let session = "";
+  const wait = new Map<number, (m: { result?: Record<string, unknown>; error?: { message: string } }) => void>();
+  const raw = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
+    new Promise((resolve, reject) => {
+      const id = ++n;
+      const timer = setTimeout(() => (wait.delete(id), reject(new Error(`Chrome did not answer ${method}`))), BOUND_MS);
+      wait.set(id, (m) => (clearTimeout(timer), wait.delete(id), m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result ?? {})));
+      ws.send(JSON.stringify({ id, method, params, sessionId: session }));
+    });
+  const value = async <T>(expression: string): Promise<T> => {
+    const out = (await raw("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { exception?: { description?: string } } };
+    if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
+    return out.result.value;
+  };
+  const until = async (expression: string, what: string): Promise<void> => {
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
+  };
+  /** The window: a desk's or a phone's (a finger, no hover), with the home indicator's inset or none, installed or in a tab. */
+  const frame = async (size: { width: number; height: number }, safe = 0, standalone = false): Promise<void> => {
+    const phone = size.width < 700;
+    await raw("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: phone });
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: phone, maxTouchPoints: 5 });
+    await raw("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: safe } });
+    await raw("Emulation.setEmulatedMedia", { features: [...(phone ? [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] : []), ...(standalone ? [{ name: "display-mode", value: "standalone" }] : [])] });
+  };
+  /** A page of the dashboard, drawn: its reads in and its boxes still. */
+  const open = async (route: string, ready: string, theme = "light"): Promise<void> => {
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}&theme=${theme}#${route}` });
+    await until(`typeof window.boxOf === "function" && !!document.querySelector(${JSON.stringify(ready)})`, `${route} drawn`);
+    let last = "";
+    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(150)) {
+      const now = await value<string>(`JSON.stringify([document.querySelectorAll("*").length, boxOf(${JSON.stringify(ready)})])`);
+      if (now === last) return;
+      last = now;
+    }
+  };
+  const box = (sel: string): Promise<Box | null> => value<Box | null>(`boxOf(${JSON.stringify(sel)})`);
+  const touch = (type: string, x: number, y: number): Promise<Record<string, unknown>> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : [{ x, y }] });
+  /** A finger from `x0` across to `x1`, the menu read at the end of the move, still held, and again once it has let go and settled. */
+  const drag = async (x0: number, x1: number, end: "touchEnd" | "touchCancel" = "touchEnd"): Promise<{ held: MenuAt; after: MenuAt }> => {
+    await touch("touchStart", x0, 420);
+    for (let i = 1; i <= 12; i++) {
+      await touch("touchMove", x0 + ((x1 - x0) * i) / 12, 420);
+      await pause(16);
+    }
+    const held = await value<MenuAt>(MENU);
+    await touch(end, x1, 420);
+    await pause(500);
+    return { held, after: await value<MenuAt>(MENU) };
+  };
+
+  beforeAll(async () => {
+    const { build } = await import("esbuild");
+    const here = import.meta.dirname;
+    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", logLevel: "silent", jsx: "automatic", loader: { ".css": "text", ".svg": "text", ".woff2": "empty", ".woff": "empty", ".ttf": "empty" }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [rawText] })).outputFiles[0]!.text;
+    const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
+    host = createServer((req, res) => {
+      if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};${PATCHES}${PAGE}</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+    });
+    await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
+    chrome = await launchChrome(CHROME!, { prefix: "kos-shellgeometry-chrome-", args: ["--window-size=1280,900", "--hide-scrollbars"] });
+    ws = new WebSocket(chrome.wsUrl);
+    await new Promise((r) => (ws.onopen = r));
+    ws.onmessage = (e) => {
+      const m = JSON.parse(String(e.data)) as { id?: number };
+      if (m.id) wait.get(m.id)?.(m as never);
+    };
+    const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
+    session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+    await raw("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+  }, 90_000);
+
+  afterAll(async () => {
+    ws?.close();
+    host?.close();
+    await chrome?.close();
+  });
+
+  /**
+   * A foot: the page it is on, its last control, the row that holds it, and
+   * what it is docked in when that is not the window. `over` is the room
+   * over the control in its row, when the row is the control's alone.
+   */
+  const FEET: Array<{ what: string; route: string; last: string; row?: string; dock?: string; phone?: "menu" | false }> = [
+    { what: "the chats rail's foot row", route: "/chats", last: ".chats-foot-btn", row: ".chats-foot" },
+    { what: "the sidebar's status", route: "/chats", last: ".side-foot > :last-child", dock: ".side", phone: "menu" },
+    { what: "a chat's composer", route: "/chats/primary%3Aowner", last: ".composer-box", row: ".chats-composer" },
+    // A project's page: its composer, or under it at a phone's width the strip of what it made, folded to its one row.
+    { what: "a project's last row", route: "/project/bakery", last: ".chats-view .composer-box, .chats-view .artifact-strip > .drawer-row, .chats-view .artifact-strip .collapse-body" },
+    { what: "Files' Trash", route: "/files", last: ".finder-side-foot .finder-side-item", phone: false },
+  ];
+  for (const [name, size, safe] of [["a desk", DESK, 0], ["a phone", PHONE, 0], ["a phone with a home indicator", PHONE, SAFE]] as const) {
+    for (const foot of FEET) {
+      if (size === PHONE && foot.phone === false) continue;
+      it(`${foot.what} on ${name}: one foot inset over the window's edge${safe ? ", the home indicator's inset added once" : ""}`, async () => {
+        await frame(size, safe);
+        await open(foot.route, foot.last);
+        if (size === PHONE && foot.phone === "menu") {
+          await value(`(document.querySelector('[aria-controls="side-drawer"]').click(), true)`);
+          await until(`document.querySelector(".side").classList.contains("is-open") && Math.abs(boxOf(".side").x) < 0.5`, "the menu out");
+        }
+        const inset = await value<number>("footInset()");
+        expect(inset).toBeGreaterThan(0);
+        const last = (await box(foot.last))!;
+        const dock = foot.dock ? (await box(foot.dock))! : { x: 0, y: 0, w: size.width, h: size.height };
+        // What it is docked in reaches the window's foot.
+        expect(dock.y + dock.h).toBeCloseTo(size.height, 0);
+        expect(dock.y + dock.h - (last.y + last.h), "under the last control").toBeCloseTo(inset + safe, 0);
+        if (foot.row) {
+          // The same room over it, inside its row's own edge (a hairline, when it draws one).
+          const over = await value<number>(`(() => { const row = [...document.querySelectorAll(${JSON.stringify(foot.row)})].filter((x) => x.getBoundingClientRect().height > 0).at(-1); const top = row.getBoundingClientRect().top + parseFloat(getComputedStyle(row).borderTopWidth); return boxOf(${JSON.stringify(foot.last)}).y - top; })()`);
+          expect(over, "over the last control").toBeCloseTo(inset, 0);
+        }
+      }, 60_000);
+    }
+  }
+
+  for (const [name, size] of [["a desk", DESK], ["a phone", PHONE]] as const) {
+    it(`Settings on ${name} holds its place while it is read: the bar, the rail and the pane's strip where the read page has them`, async () => {
+      await frame(size);
+      await open("/chats", ".chats-foot-btn");
+      // Every read of Settings waits: the page is drawn with none of them in.
+      await value(`(window.HOLD = "^/api/(settings|secrets|connections|devices)", location.hash = "#/settings/models", true)`);
+      await until(`!!document.querySelector('.set-pane [role="status"][aria-label="Loading"]')`, "the pane's skeleton");
+      await pause(300);
+      const waiting = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
+      // Nothing that waits is in the rail's column or over the whole window: it is the pane's.
+      expect(await value<boolean>(`[...document.querySelectorAll(".skeleton")].every((s) => !!s.closest(".set-pane"))`)).toBe(true);
+      await value(`(window.HOLD = null, true)`);
+      await until(`!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') && !!document.querySelector(".set-pane > .status-strip")`, "the settings read");
+      await pause(400);
+      const read = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
+      expect(waiting.title).toBe(read.title);
+      for (const part of ["bar", "side", "strip"] as const) {
+        if (size === PHONE && part === "side") continue;
+        for (const k of ["x", "y", "w", "h"] as const) expect(waiting[part]![k], `${part} ${k}`).toBeCloseTo(read[part]![k], 0);
+      }
+      // The first card starts where the read one does, as wide; how tall is its rows'.
+      for (const k of ["x", "y", "w"] as const) expect(waiting.card![k], `card ${k}`).toBeCloseTo(read.card![k], 0);
+    }, 60_000);
+
+    it(`Settings on ${name}: a tab's own late reads hold their place too (Devices, Connections' accounts, System's version)`, async () => {
+      await frame(size);
+      await open("/settings/general", ".set-pane > .status-strip");
+      for (const [tab, hold, waitingSel, readSel] of [
+        ["devices", "^/api/devices", '.set-pane > .status-strip[role="status"]', ".set-pane > .status-strip:not([role])"],
+        ["connections", "^/api/connections", '.set-pane .settings-card[role="status"]', ".set-pane .settings-card:not([role]):not([aria-hidden])"],
+      ] as const) {
+        await value(`(window.HOLD = ${JSON.stringify(hold)}, location.hash = "#/settings/${tab}", true)`);
+        await until(`!!document.querySelector(${JSON.stringify(waitingSel)})`, `${tab}'s skeleton`);
+        await pause(300);
+        const waiting = await value<Box>(`(() => { const r = document.querySelector(${JSON.stringify(waitingSel)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+        await value(`(window.HOLD = null, true)`);
+        await until(`!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') && !!document.querySelector(${JSON.stringify(readSel)})`, `${tab} read`);
+        await pause(300);
+        const read = await value<Box>(`(() => { const r = document.querySelector(${JSON.stringify(readSel)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+        for (const k of ["x", "y", "w"] as const) expect(waiting[k], `${tab} ${k}`).toBeCloseTo(read[k], 0);
+        // A strip is the same tiles: as tall too.
+        if (tab === "devices") expect(waiting.h).toBeCloseTo(read.h, 0);
+      }
+      // System: the Version card keeps its frame, so the Restart card under it does not move as it is read.
+      const restartTop = `(() => { const c = [...document.querySelectorAll(".set-pane .settings-card")].find((x) => x.querySelector(".settings-card-title")?.textContent === "Restart"); return c ? c.getBoundingClientRect().top + document.querySelector(".set-pane-scroll").scrollTop + scrollY : null; })()`;
+      await value(`(window.HOLD = "^/api/update", location.hash = "#/settings/system", true)`);
+      await until(`${restartTop} !== null && !!document.querySelector(".set-pane .settings-card > .setting-row[aria-hidden]")`, "System waiting on its version");
+      await pause(300);
+      const waiting = await value<number>(restartTop);
+      await value(`(window.HOLD = null, true)`);
+      await until(`!document.querySelector(".set-pane .settings-card > .setting-row[aria-hidden]")`, "the version read");
+      await pause(300);
+      expect(await value<number>(restartTop)).toBeCloseTo(waiting, 0);
+    }, 60_000);
+  }
+
+  for (const [name, size] of [["a desk", DESK], ["a phone", PHONE]] as const) {
+    it(`the Overview's Failed card on ${name}: rows, strip and foot on the card's edges, the action under the head's link, the trail's gap before it`, async () => {
+      await frame(size);
+      await open("/home", ".panel .list-rows--bare > .list-row .list-row-action");
+      const m = await value<{ inner: [number, number]; link: number; rows: Array<{ words: number; action: number; gap: number; trail: number; line: [number, number] | null; acts: number }>; ticks: [number, number]; foot: [number, number]; footWords: string }>(`(() => {
+        const panel = document.querySelector(".panel .list-rows--bare").closest(".panel");
+        panel.scrollIntoView({ block: "center" });
+        const cs = getComputedStyle(panel), p = panel.getBoundingClientRect();
+        const ends = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; };
+        const rows = [...panel.querySelectorAll(".list-rows--bare > .list-row")].map((row) => {
+          const trail = row.querySelector(".list-row-trail"), end = row.querySelector(".list-row-end"), action = row.querySelector(".list-row-action"), acts = row.querySelector(".list-row-acts");
+          const line = getComputedStyle(row, "::after");
+          const r = row.getBoundingClientRect();
+          return { words: row.querySelector(".list-row-title").getBoundingClientRect().left, action: action.getBoundingClientRect().right, gap: action.getBoundingClientRect().left - end.getBoundingClientRect().right, trail: parseFloat(getComputedStyle(trail).columnGap), line: line.content === "none" ? null : [r.left + parseFloat(line.left), r.right - parseFloat(line.right)], acts: acts && getComputedStyle(acts).display !== "none" && getComputedStyle(acts).visibility !== "hidden" ? acts.getBoundingClientRect().width : 0 };
+        });
+        const foot = panel.querySelector(".panel-foot"), footCs = getComputedStyle(foot), f = foot.getBoundingClientRect();
+        return { inner: [p.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft), p.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight)], link: panel.querySelector(".panel-more").getBoundingClientRect().right, rows, ticks: ends(panel.querySelector(".chart-ticks")), foot: [f.left + parseFloat(footCs.paddingLeft), f.right - parseFloat(footCs.paddingRight)], footWords: foot.textContent };
+      })()`);
+      const [left, right] = m.inner;
+      expect(m.link).toBeCloseTo(right, 0);
+      expect(m.rows).toHaveLength(3);
+      for (const row of m.rows) {
+        expect(row.words, "a row's words").toBeCloseTo(left, 0);
+        expect(row.action, "a row's action").toBeCloseTo(right, 0);
+        // How long, then the kit's gap, then what to do: never butted together.
+        expect(row.trail).toBeGreaterThan(0);
+        expect(row.gap).toBeCloseTo(row.trail, 0);
+        if (row.line) {
+          expect(row.line[0]).toBeCloseTo(left, 0);
+          expect(row.line[1]).toBeCloseTo(right, 0);
+        }
+      }
+      // No finger, no column kept for a pointer's Dismiss.
+      if (size === PHONE) expect(m.rows.every((r) => r.acts === 0)).toBe(true);
+      expect(m.ticks[0]).toBeCloseTo(left, 0);
+      expect(m.ticks[1]).toBeCloseTo(right, 0);
+      expect(m.foot[0]).toBeCloseTo(left, 0);
+      expect(m.foot[1]).toBeCloseTo(right, 0);
+      expect(m.footWords).toMatch(/^7 of last 100 runs failed( · \d+ of \d+ steps today)? · Runs$/);
+    }, 60_000);
+  }
+
+  for (const theme of ["light", "dark"] as const) {
+    it(`Usage draws its series in the Overview's spend card's colours, ${theme}: the same tokens, in the same order, Other last`, async () => {
+      await frame(DESK);
+      await open("/home", ".chart-share .chart-dot", theme);
+      const home = await value<{ series: string[]; lead: string; tokens: string[] }>(`(() => { const root = getComputedStyle(document.documentElement); const probe = document.createElement("i"); document.body.append(probe); const tokens = ["--series-1", "--series-2", "--series-3", "--series-other"].map((t) => { probe.style.background = "var(" + t + ")"; return getComputedStyle(probe).backgroundColor; }); probe.remove(); return { series: [...document.querySelectorAll(".chart-share .chart-legend .chart-dot")].map((d) => getComputedStyle(d).backgroundColor), lead: getComputedStyle(document.querySelector(".panel-stat--lead")).color, tokens }; })()`);
+      // Five models: three series, and the tail as Other.
+      expect(home.series).toEqual(home.tokens);
+      expect(home.lead).toBe(home.tokens[0]);
+      await open("/usage", ".usage-chart svg .mark", theme);
+      const usage = await value<{ swatches: string[]; marks: string[]; meters: string[]; lead: string }>(`(() => { const uniq = (a) => [...new Set(a)]; const paint = (e) => { const f = getComputedStyle(e).fill; return f; }; return { swatches: uniq([...document.querySelectorAll(".usage-swatch:not(.usage-swatch--none)")].map((s) => getComputedStyle(s).backgroundColor)), marks: uniq([...document.querySelectorAll(".usage-chart svg .mark")].map(paint)), meters: uniq([...document.querySelectorAll(".usage-meter > span")].map((s) => getComputedStyle(s).backgroundColor)), lead: getComputedStyle(document.querySelector(".usage-figures .stat--lead .stat-value")).color }; })()`);
+      expect(usage.lead).toBe(home.tokens[0]);
+      // Every colour Usage draws a series in is one of the card's, and all four are drawn.
+      for (const drawn of [usage.swatches, usage.marks, usage.meters]) {
+        expect(drawn.length).toBeGreaterThan(0);
+        for (const c of drawn) expect(home.tokens, c).toContain(c);
+      }
+      expect([...usage.marks].sort()).toEqual([...home.tokens].sort());
+    }, 60_000);
+  }
+
+  for (const [name, safe, standalone] of [["in a tab", 0, false], ["with a home indicator", SAFE, false], ["installed, with a home indicator", SAFE, true]] as const) {
+    it(`a phone ${name}: the app, the menu and its dim reach the window's foot; the menu stops at open and at shut; nothing pans sideways`, async () => {
+      const size = { width: 375, height: 812 };
+      await frame(size, safe, standalone);
+      await open("/chats", ".chats-foot-btn");
+      const foot = async (): Promise<{ app: number; view: number; wide: number; left: number }> => value(`({ app: document.querySelector(".app").getBoundingClientRect().bottom, view: visualViewport.offsetTop + visualViewport.height, wide: document.scrollingElement.scrollWidth - innerWidth, left: document.scrollingElement.scrollLeft + visualViewport.pageLeft })`);
+      const shut = await foot();
+      expect(shut.app).toBeCloseTo(shut.view, 0);
+      expect(shut.view).toBe(size.height);
+      expect(shut.wide).toBe(0);
+
+      // In from the edge, far past open: it follows the finger to open and stops dead there.
+      const out = await drag(5, 370);
+      expect(out.held.left).toBe(0);
+      expect(out.after).toMatchObject({ open: true, left: 0, held: "" });
+      for (const m of [out.held, out.after]) expect(m.pan).toBe(0);
+      expect(out.after.sideFoot).toBeCloseTo(size.height, 0);
+      expect(out.after.dimFoot).toBeCloseTo(size.height, 0);
+      // Its last line: the foot inset over the menu's own foot, the home indicator's inset under it once.
+      const last = (await box(".side-foot > :last-child"))!;
+      expect(size.height - (last.y + last.h)).toBeCloseTo((await value<number>("footInset()")) + safe, 0);
+
+      // Open, a finger going on to the right moves nothing: from the edge again, on the menu, on the dim.
+      for (const [x0, x1] of [[5, 370], [120, 360], [310, 372]] as const) {
+        const more = await drag(x0, x1);
+        if (x0 === 310) {
+          // A tap's worth of travel on the dim is not a tap: the menu is as it was, or shut by the dim's own press, never moved aside.
+          expect([0, -more.after.width]).toContain(more.after.left);
+          if (!more.after.open) await drag(5, 370);
+          continue;
+        }
+        expect(more.held.left).toBe(0);
+        expect(more.after).toMatchObject({ open: true, left: 0, held: "" });
+        expect(more.after.pan).toBe(0);
+      }
+
+      // Back to the edge, far past shut: it stops at its own width off the edge.
+      const back = await drag(250, -300);
+      expect(back.held.left).toBe(-back.held.width);
+      expect(back.after).toMatchObject({ open: false, held: "" });
+      expect(back.after.pan).toBe(0);
+
+      // A swipe the browser takes for itself (iOS's Back from the same edge) opens nothing and leaves nothing held.
+      const taken = await drag(5, 300, "touchCancel");
+      expect(taken.after).toMatchObject({ open: false, held: "" });
+
+      // And the page itself, swiped across its middle either way, does not move.
+      for (const [x0, x1] of [[150, 370], [300, 10]] as const) {
+        const page = await drag(x0, x1);
+        expect(page.held.pan).toBe(0);
+        expect(page.after.pan).toBe(0);
+        expect(page.after.open).toBe(false);
+      }
+      expect((await foot()).wide).toBe(0);
+    }, 60_000);
+  }
+});
+
+/** Where the menu is: its left edge, whether it is open, what a finger holds it at, its and its dim's foot, and how far the page has panned sideways. */
+interface MenuAt {
+  left: number;
+  width: number;
+  open: boolean;
+  held: string;
+  sideFoot: number;
+  dimFoot: number | null;
+  pan: number;
+}
+const MENU = `(() => { const s = document.querySelector(".side"), r = s.getBoundingClientRect(), dim = document.querySelector(".side-backdrop"); return { left: Math.round(r.left), width: Math.round(r.width), open: s.classList.contains("is-open"), held: s.style.transform, sideFoot: r.bottom, dimFoot: dim ? dim.getBoundingClientRect().bottom : null, pan: document.scrollingElement.scrollLeft + visualViewport.pageLeft }; })()`;

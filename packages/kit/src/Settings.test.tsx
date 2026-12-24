@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DangerZone, ScopePill, SettingRow, SettingsCard, StatusStrip } from "./Settings.js";
+import { DangerZone, ScopePill, SettingRow, SettingsCard, SettingsLoading, StatusStrip } from "./Settings.js";
 
 afterEach(cleanup);
 
@@ -55,5 +55,21 @@ describe("the settings pieces", () => {
     expect(screen.getByText("Locked").tagName).toBe("DD");
     expect(document.querySelector(".status-tile-dot--warn")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Danger zone" }).closest(".settings-card--danger")).toBeTruthy();
+  });
+
+  it("holds a tab's place while it is read: the strip's tiles and each card's frame, its rows a row each, said once", () => {
+    const { container } = render(<SettingsLoading strip={3} cards={[4, 2]} />);
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByRole("status", { name: "Loading" }).className).toBe("status-strip");
+    expect(container.querySelectorAll(".status-strip > .status-tile")).toHaveLength(3);
+    const cards = [...container.querySelectorAll(".settings-card")];
+    expect(cards.map((c) => c.querySelectorAll(".setting-row").length)).toEqual([4, 2]);
+    expect(cards.every((c) => c.querySelector(".settings-card-head") && c.getAttribute("aria-hidden") === "true")).toBe(true);
+  });
+
+  it("with no strip (a part of a tab, under the tab's own) says it is loading on its first card", () => {
+    const { container } = render(<SettingsLoading strip={0} cards={[1]} />);
+    expect(container.querySelector(".status-strip")).toBeNull();
+    expect(screen.getByRole("status", { name: "Loading" }).className).toBe("settings-card");
   });
 });

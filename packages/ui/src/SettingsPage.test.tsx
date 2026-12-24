@@ -147,6 +147,35 @@ describe("each tab", () => {
   });
 });
 
+describe("while the settings are read", () => {
+  it("draws the bar, the rail and the tab's own crumbs at once, and holds the pane's place in the pane", async () => {
+    let answer: (p: SettingsPayload) => void = () => undefined;
+    vi.spyOn(api, "settings").mockImplementation(() => new Promise<SettingsPayload>((ok) => (answer = ok)));
+    page("models");
+    // The bar is the page's, over the rail and the pane, never a row of the grid under it.
+    const bar = document.querySelector(".page-bar")!;
+    expect(bar.closest(".settings-page")).toBeNull();
+    expect(bar.textContent).toContain("Models");
+    expect(document.querySelectorAll(".set-side .set-rail-item")).toHaveLength(TABS.length);
+    expect(document.querySelector('.set-rail-item[aria-current="page"]')?.textContent).toBe("Models");
+    // What waits is in the pane's own column: the strip's tiles and the cards' frames.
+    const loading = screen.getByRole("status", { name: "Loading" });
+    expect(loading.closest(".set-pane")).toBeTruthy();
+    expect(loading.className).toBe("status-strip");
+    expect(document.querySelectorAll(".set-pane > .settings-card").length).toBeGreaterThan(0);
+    expect(document.querySelector(".set-side [role=status], .settings-page > [role=status]")).toBeNull();
+    await act(async () => answer(payload(MAC, "Ada")));
+    await found("Engine");
+    expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
+  });
+
+  it("names each tab on a phone's list before its state is known", () => {
+    vi.spyOn(api, "settings").mockImplementation(() => new Promise<SettingsPayload>(() => undefined));
+    page();
+    expect([...document.querySelectorAll(".set-index-list .set-index-sub")].map((e) => e.textContent)).toEqual(TABS.map((t) => t.blurb));
+  });
+});
+
 describe("the rail", () => {
   it("marks the tabs that need the owner: the vault locked, Needs you counted", async () => {
     page("general");
