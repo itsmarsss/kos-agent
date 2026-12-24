@@ -12,7 +12,9 @@ import { join } from "node:path";
  * drawn (display none, visibility hidden, aria-hidden) is not read, so a window blanked for a picture is blank here.
  * `front` is a selector for the window in front, when the page draws more than one thing: only it is read, as only
  * the front window is on a Mac. A frame of the page's own origin is read as part of it, where it is drawn, as a
- * browser window's web content is; one of another origin stays a frame, which says nothing.
+ * browser window's web content is; one of another origin stays a frame, which says nothing. A table's row is a
+ * row, named by the words in it, as KOS for Mac lists one: its words are not said again under it, and a control
+ * inside it is still listed in its own right.
  */
 function readDom(front) {
   const keys = (window.__kosKeys ??= new WeakMap());
@@ -57,7 +59,7 @@ function readDom(front) {
     if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return el.placeholder || el.getAttribute("name") || "";
     return (el.textContent ?? "").trim();
   };
-  const walk = (el, at) => {
+  const walk = (el, at, inRow = false) => {
     const style = getComputedStyle(el);
     if (style.display === "none" || style.visibility === "hidden" || el.getAttribute("aria-hidden") === "true") return;
     const tag = el.tagName.toLowerCase();
@@ -70,6 +72,8 @@ function readDom(front) {
       if (r.width > 0 && r.height > 0) walk(inside, { x: r.x + el.clientLeft, y: r.y + el.clientTop, width: r.width, height: r.height });
       return;
     }
+    const row = tag === "tr" && !inRow;
+    if (row) out.push({ key: keyOf(el), tag, role: "row", name: [...el.cells].map((c) => c.innerText.trim()).filter(Boolean).join(" "), ...(dialog ? { dialog } : {}), box: boxOf(el.getBoundingClientRect(), at) });
     if (control || /^(h[1-6]|canvas|video|iframe|embed|object)$/.test(tag)) {
       const type = el.getAttribute("type")?.toLowerCase();
       const role = el.getAttribute("role") ?? undefined;
@@ -95,9 +99,9 @@ function readDom(front) {
       if (control || /^h[1-6]$/.test(tag)) return;
     }
     for (const child of el.childNodes) {
-      if (child.nodeType === 1) walk(child, at);
-      // A label's words are its field's name, said there.
-      else if (child.nodeType === 3 && child.textContent?.trim() && !el.closest("label")?.control) {
+      if (child.nodeType === 1) walk(child, at, inRow || row);
+      // A label's words are its field's name, said there; a row's are its name.
+      else if (child.nodeType === 3 && child.textContent?.trim() && !inRow && !row && !el.closest("label")?.control) {
         const range = el.ownerDocument.createRange();
         range.selectNodeContents(child);
         out.push({ key: 0, tag: "#text", name: child.textContent.trim(), ...(dialog ? { dialog } : {}), box: boxOf(range.getBoundingClientRect(), at) });
