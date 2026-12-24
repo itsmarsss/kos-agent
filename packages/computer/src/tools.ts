@@ -1024,8 +1024,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "where the keyboard is); key (one combination in text, like \"cmd+s\" or \"Return\"); pick (a menu item by its path in text, like " +
           "\"File > Save As…\" from the menu bar, or an item of the pop-up at ref); open (an app by its name or bundle id in text: " +
           "brings it to the front, starting it if it is not running); " +
-          "read (the screen in words as it is at that point of a run, with no picture: \"scroll down 10\", \"read\", \"scroll down 10\", \"read\" " +
-          "reads a long page or list in one call, each read listed in the result in order, in place of a call a screen); " +
+          "read (the screen in words as it is at that point of a run, with no picture, each read listed in the result in order: " +
+          "\"key pagedown\", \"read\", \"key pagedown\", \"read\" reads a long page or list in one call in place of a call a screen, and a page key " +
+          "moves one screenful, so nothing is passed unread as a long scroll can; \"click @e9\", \"read\", \"click @e9\", \"read\" reads the pages " +
+          "a Next button turns, its ref holding while the button is still there); " +
           "wait (duration in seconds, at most 60): for something slow, such as a build or a test run, wait once for about as long as it " +
           "should take, not a few seconds at a time. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
           "list says too little of it (a canvas, a game, a video) or the computer lists nothing, and says so in words when nothing changed; " +
