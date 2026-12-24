@@ -1,4 +1,4 @@
-import { CHART_COLOURS, LIGHT_COLOURS } from "@kos/shared";
+import { CHART_COLOURS, LIGHT_COLOURS, SERIES_OTHER_TOKEN, SERIES_TOKENS, seriesColour } from "@kos/shared";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -46,7 +46,9 @@ describe("the models, in the page's order", () => {
     expect(byCost.map((r) => [r.name, r.slot])).toEqual([["second", 2], ["first", 1]]);
     expect(byTokens.map((r) => [r.name, r.slot])).toEqual([["first", 1], ["second", 2]]);
     const many = Array.from({ length: 10 }, (_, i) => model({ model: `m${i}` }));
-    expect([...slotsOf(many).values()]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 8, 8]);
+    // The Overview's spend card's series: three, then Other's neutral for the fourth and every one after.
+    expect([...slotsOf(many).values()]).toEqual([1, 2, 3, 4, 4, 4, 4, 4, 4, 4]);
+    expect([...slotsOf(many.slice(0, 4)).values()]).toEqual([1, 2, 3, 4]);
   });
 
   it("names a model without the control and direction characters its name came with", () => {
@@ -177,9 +179,9 @@ describe("the light chart's edges", () => {
   const sheet = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
   const share = Number(/\.usage-chart \.kos-chart :is\(\.mark, \.key\) \{ stroke: color-mix\(in oklab, var\(--slot\) (\d+)%, var\(--text\)\)/.exec(sheet)?.[1]);
 
-  it("stand at 3:1 or more on the panel and the ground for every slot, the yellow and the pink too", () => {
+  it("stand at 3:1 or more on the panel and the ground for every slot and every report series, Other's grey too", () => {
     expect(share).toBeGreaterThan(0);
-    for (const slot of CHART_COLOURS.light) {
+    for (const slot of [...CHART_COLOURS.light, ...([...SERIES_TOKENS, SERIES_OTHER_TOKEN] as const).map((token) => seriesColour(token, "light"))]) {
       const a = toOk(hex(slot).map(lin));
       const b = toOk(hex(LIGHT_COLOURS.text).map(lin));
       const edge = luminance(fromOk(a.map((v, i) => (v * share) / 100 + b[i]! * (1 - share / 100))));

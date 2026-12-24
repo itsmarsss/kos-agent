@@ -1,14 +1,14 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type { HomePanel } from "@kos/shared";
-import { errorWords, momentWords, STATE_WORDS, stateOfRun, stepLine, timeWords } from "@kos/shared";
-import { CloseIcon, ease, EmptyState, Face, GroupHead, IconButton, moodOf, RefChip, rise, StatusDot, type Tone, When } from "@kos/kit";
+import { errorWords, momentWords, SERIES_TOKENS, STATE_WORDS, stateOfRun, stepLine, timeWords } from "@kos/shared";
+import { CloseIcon, ease, EmptyState, Face, GroupHead, IconButton, Menu, moodOf, RefChip, rise, Row, RowGroup, StatusDot, When } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 
 import { titleOf } from "./AgentEditor.js";
 import type { AgentInfo, FailingJob, HomeData, ModelSpend, RunRecord } from "./api.js";
 import { dayLabel, hourLabel, padHours } from "./chartdata.js";
 import { runKind } from "./runview.js";
-import { Bars, DayLine, ProjectMap, Share, Ticks, type Tick } from "./charts.js";
+import { Bars, DayLine, ProjectMap, Share, Ticks, type SeriesSlot, type Slice, type Tick } from "./charts.js";
 import { PendingAsk } from "./PendingAsk.js";
 import { hrefFor } from "./routes.js";
 import { ActivityDot, buildDot, fixLabel } from "./StatusDot.js";
@@ -87,16 +87,17 @@ export function runTick(r: RunRecord): Tick {
   return { tone, title: `${runKind(r.kind)} · ${how} · ${timeWords(r.startedAt)}` };
 }
 
-const SHARE_TONES: Tone[] = ["accent", "ok", "warn", "muted"];
+/** The report series in order (design.ts SERIES_TOKENS), Other's neutral last. */
+const SHARE_SERIES: SeriesSlot[] = [...SERIES_TOKENS.map((_, i) => (i + 1) as SeriesSlot), "other"];
 
 /** The models by share of tokens, the long tail folded into "other". */
-function modelShares(models: ModelSpend[]): { label: string; value: number; tone: Tone }[] {
+function modelShares(models: ModelSpend[]): Slice[] {
   const sorted = [...models].sort((a, b) => b.inputTokens + b.outputTokens - (a.inputTokens + a.outputTokens));
-  const top = sorted.slice(0, SHARE_TONES.length - (sorted.length > SHARE_TONES.length ? 1 : 0));
+  const top = sorted.slice(0, SHARE_SERIES.length - (sorted.length > SHARE_SERIES.length ? 1 : 0));
   const rest = sorted.slice(top.length).reduce((n, m) => n + m.inputTokens + m.outputTokens, 0);
   return [
-    ...top.map((m, i) => ({ label: m.model, value: m.inputTokens + m.outputTokens, tone: SHARE_TONES[i]! })),
-    ...(rest > 0 ? [{ label: "other", value: rest, tone: "muted" as Tone }] : []),
+    ...top.map((m, i) => ({ label: m.model, value: m.inputTokens + m.outputTokens, series: SHARE_SERIES[i]! })),
+    ...(rest > 0 ? [{ label: "other", value: rest, series: "other" as const }] : []),
   ];
 }
 
@@ -248,7 +249,6 @@ export function Panel({
       // makes the real one harder to find.
       const report = data.health;
       const rows = report.failing.slice(0, limit);
-      const rate = report.recent.total > 0 ? report.recent.rate : 0;
       // The steps Runs lists as failed, over the day the Last 24 hours panel counts, so the two panels and Runs agree.
       const day = padHours(data.pulse, 24);
       const steps = day.reduce((n, h) => n + h.calls, 0);
@@ -269,62 +269,7 @@ export function Panel({
                   : "Everything is working."}
             </EmptyState>
           ) : (
-            <ul className="panel-list">
-              {rows.map((f) => (
-                <li key={f.key}>
-                  {/* The label opens the job; the actions sit beside it as
-                      siblings. Wrapping the whole row in a button put these
-                      buttons inside a button, which is invalid, and the
-                      browser un-nests it: Fix then also opened the editor. */}
-                  <span className="panel-row is-error">
-                    <button
-                      type="button"
-                      className="panel-row-open"
-                      onClick={() => onOpenFailure(f.key)}
-                    >
-                      <span className="fail-label">{f.key.startsWith("cron:") ? jobTitle(f.label) : f.label}</span>
-                      <span className="fail-why">{f.error ? errorWords(f.error) : "Failed"}</span>
-                    </button>
-                    <span className="panel-row-side">
-                      {f.streak > 1 ? `${f.streak}x · ` : ""}
-                      <When at={f.since} />
-                      {/* Without this the only way to clear a failure the
-                          owner has already handled is to wait for the job to
-                          succeed, which for a nightly job means a red header
-                          until tomorrow. */}
-                      {f.fixing ? (
-                        /* KOS already has a chat open on this: go there,
-                           rather than start a second look at the same thing. */
-                        <button
-                          type="button"
-                          className="btn btn--sm btn--onit"
-                          title={fixLabel(f.fixing.activity)}
-                          onClick={() => onOpenChat(f.fixing!.conversationId)}
-                        >
-                          <ActivityDot activity={f.fixing.activity} />
-                          Open
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn--sm"
-                          title="Open a chat where KOS looks into this"
-                          onClick={() => onFixFailure(f)}
-                        >
-                          Fix
-                        </button>
-                      )}
-                      <IconButton tone="bare"
-                        label="Dismiss"
-                        onClick={() => onDismissFailure(f.key)}
-                      >
-                        <CloseIcon size={12} title="" />
-                      </IconButton>
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <FailureRows label={title ?? "Failed"} rows={rows} onOpenFailure={onOpenFailure} onFixFailure={onFixFailure} onDismissFailure={onDismissFailure} onOpenChat={onOpenChat} />
           )}
           {data.runs.length > 0 && (
             /* The last runs in order, oldest on the left, so a bad patch
@@ -334,22 +279,13 @@ export function Panel({
           {/* Only when something failed: with none, the ticks and "Everything is working" say it, and a count of none is a footnote. */}
           {(report.recent.errors > 0 || stepsFailed > 0) && (
             // Labelled, because the count in the header is what is broken
-            // right now and these are over time: "Everything is working"
-            // above "4 failed" read as a contradiction unless each says what
-            // it counts, in the words Runs uses.
+            // right now and these are over time: each figure says what it
+            // counts (runs, steps), in the words Runs uses, and no more.
             <p className="panel-foot panel-foot--chart">
-              {report.recent.total > 0 && (
-                <span>
-                  Chats and schedules: {report.recent.errors} of the last {report.recent.total} failed ({Math.round(rate * 100)}%).{" "}
-                </span>
-              )}
-              {steps > 0 && (
-                <span>
-                  Steps in the last day: {stepsFailed} of {steps} failed.
-                </span>
-              )}{" "}
+              {[report.recent.total > 0 ? `${report.recent.errors} of last ${report.recent.total} runs failed` : null, steps > 0 ? `${stepsFailed} of ${steps} steps, 24h` : null].filter(Boolean).join(" · ")}
+              {" · "}
               <button type="button" className="link" onClick={() => onGo("history")}>
-                See them in Runs
+                Runs
               </button>
             </p>
           )}
@@ -675,6 +611,86 @@ export function Panel({
 }
 
 /** A step in a panel's row: what it did, then what to in a quieter tone. */
+/**
+ * The Failed card's rows, the kit's: the name over the reason opens the
+ * job; at the row's end how long, then the one thing to do, on the card's
+ * own edge. Dismiss takes the time's place under a pointer, so no empty
+ * column is kept for it; a finger has it in the row's menu, by a long
+ * press, as a list's rows are chosen.
+ */
+function FailureRows({
+  label,
+  rows,
+  onOpenFailure,
+  onFixFailure,
+  onDismissFailure,
+  onOpenChat,
+}: {
+  label: string;
+  rows: FailingJob[];
+  onOpenFailure: (key: string) => void;
+  onFixFailure: (f: FailingJob) => void;
+  onDismissFailure: (key: string) => void;
+  onOpenChat: (id: string) => void;
+}): ReactElement {
+  const [held, setHeld] = useState<{ key: string; at: { x: number; y: number } } | null>(null);
+  const name = (f: FailingJob): string => (f.key.startsWith("cron:") ? jobTitle(f.label) : f.label);
+  const heldRow = held ? rows.find((f) => f.key === held.key) : undefined;
+  return (
+    <>
+      <RowGroup bare label={label}>
+        {rows.map((f) => (
+          <Row
+            key={f.key}
+            id={f.key}
+            size="two"
+            title={name(f)}
+            meta={[f.error ? errorWords(f.error) : "Failed"]}
+            onOpen={onOpenFailure}
+            onHold={(key, at) => setHeld({ key, at })}
+            time={
+              <>
+                {f.streak > 1 ? `${f.streak}x · ` : ""}
+                <When at={f.since} />
+              </>
+            }
+            actions={
+              /* Without this the only way to clear a failure the owner
+                 has already handled is to wait for the job to succeed,
+                 which for a nightly job means a red header until
+                 tomorrow. */
+              <IconButton tone="bare" label="Dismiss" onClick={() => onDismissFailure(f.key)}>
+                <CloseIcon size={12} title="" />
+              </IconButton>
+            }
+            action={
+              f.fixing ? (
+                /* KOS already has a chat open on this: go there, rather
+                   than start a second look at the same thing. */
+                <button type="button" className="btn btn--sm btn--onit" title={fixLabel(f.fixing.activity)} onClick={() => onOpenChat(f.fixing!.conversationId)}>
+                  <ActivityDot activity={f.fixing.activity} />
+                  Open
+                </button>
+              ) : (
+                <button type="button" className="btn btn--sm" title="Open a chat where KOS looks into this" onClick={() => onFixFailure(f)}>
+                  Fix
+                </button>
+              )
+            }
+          />
+        ))}
+      </RowGroup>
+      <Menu
+        open={heldRow !== undefined}
+        onClose={() => setHeld(null)}
+        label={heldRow ? name(heldRow) : label}
+        {...(held ? { at: held.at } : {})}
+        items={heldRow ? [{ label: "Open", act: () => onOpenFailure(heldRow.key) }, { label: "Dismiss", act: () => onDismissFailure(heldRow.key) }] : []}
+      />
+    </>
+  );
+}
+
 function StepRow({ tool, args }: { tool: string; args: unknown }): ReactElement {
   const line = stepLine(tool, args);
   return (

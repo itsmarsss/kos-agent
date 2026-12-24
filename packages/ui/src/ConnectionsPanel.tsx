@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { Chips, EmptyState, Field, IconButton, Menu, MoreIcon, Pill, SettingRow, SettingsCard, Switch, Tag, toast, type MenuItem, type Tone } from "@kos/kit";
+import { Chips, Field, IconButton, Menu, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type MenuItem, type Tone } from "@kos/kit";
 import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf } from "@kos/shared";
 
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
@@ -179,7 +179,7 @@ export function ConnectionsPanel(): ReactElement {
       .finally(() => setBusy(false));
   };
 
-  if (!view) return error ? <p className="ops-alert ops-alert--err" role="alert">{error}</p> : <EmptyState loading variant="inline" />;
+  if (!view) return error ? <p className="ops-alert ops-alert--err" role="alert">{error}</p> : <SettingsLoading strip={0} cards={[1, 2]} />;
 
   /** While the record cannot be read every change is refused: the controls say so by being off. */
   const held = busy || Boolean(view.problem);

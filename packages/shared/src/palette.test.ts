@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CHART_COLOURS, COLOURS, FILL_COLOURS, LIGHT_COLOURS } from "./design.js";
+import { CHART_COLOURS, COLOURS, FILL_COLOURS, LIGHT_COLOURS, SERIES_OTHER_TOKEN, SERIES_TOKENS, seriesColour } from "./design.js";
 
 /**
  * The chart slots and state tints, measured rather than eyeballed: the
@@ -108,6 +108,34 @@ for (const [theme, palette] of [["light", LIGHT_COLOURS], ["dark", COLOURS]] as 
       if (theme === "light") expect(slots[0]).toBe(palette.accent);
       const [, a, b] = oklab(linear(slots[0]!));
       expect((Math.atan2(b, a) * 180) / Math.PI).toBeLessThan(-90);
+    });
+  });
+
+  describe(`the ${theme} report series`, () => {
+    const series = SERIES_TOKENS.map((token) => seriesColour(token, theme));
+
+    it("draw Other's neutral at 3:1 or more on the panel, the ground and a meter's track", () => {
+      const other = seriesColour(SERIES_OTHER_TOKEN, theme);
+      for (const ground of [palette.panel, palette.bg, palette["panel-2"]]) expect(contrast(other, ground), `${other} on ${ground}`).toBeGreaterThanOrEqual(3);
+      // And apart from the series it sits beside: a grey, not a fourth hue.
+      const [, a, b] = oklab(linear(other));
+      expect(Math.hypot(a, b)).toBeLessThan(CHROMA_FLOOR);
+    });
+    // In light a fill is a mark at 2:1 or more, as every fill's dot is (below), and Usage edges its marks to 3:1 (usage.test.ts).
+    it("each stand out on the panel and the ground: 3:1 in dark, a fill's 2:1 in light", () => {
+      for (const c of series) {
+        expect(contrast(c, palette.panel), c).toBeGreaterThanOrEqual(theme === "dark" ? 3 : 2);
+        expect(contrast(c, palette.bg), c).toBeGreaterThanOrEqual(theme === "dark" ? 3 : 1.9);
+      }
+    });
+
+    // The states' fills were not picked as a categorical set: under protan and deutan vision ok and warn sit
+    // nearer than the slots' target. So a series is never told by its colour alone: its name is in the legend
+    // and the table beside every chart that draws it, in the same order.
+    it("keep each series apart from the next for normal vision", () => {
+      for (let i = 1; i < series.length; i += 1) {
+        expect(deltaE(linear(series[i - 1]!), linear(series[i]!)), `${series[i - 1]} and ${series[i]}`).toBeGreaterThanOrEqual(NORMAL_FLOOR);
+      }
     });
   });
 

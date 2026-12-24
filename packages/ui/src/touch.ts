@@ -81,10 +81,16 @@ export const PHONE = "(max-width: 860px)";
 /** The width under which the page takes a phone's density (the tokens in styles.css's 640px block): its gutter, its composer row. */
 export const PHONE_DENSITY = "(max-width: 640px)";
 
+/** Where a drawer `width` px wide stands for a finger `offset` px from where it rests open: never past open (0), never past shut (its own width off the edge). */
+export function acrossAt(offset: number, width: number): number {
+  return Math.max(-width, Math.min(0, Math.round(offset)));
+}
+
 /**
  * Hold a drawer at the left edge where a finger has it, `offset` px from
- * where it rests open (0, or less: toward the edge); `null` lets it go, to
- * slide on its own transition to wherever its class puts it.
+ * where it rests open (0, or less: toward the edge), stopped dead at open
+ * and at shut however far the finger goes on; `null` lets it go, to slide
+ * on its own transition to wherever its class puts it.
  */
 export function holdAcross(panel: HTMLElement, offset: number | null): void {
   if (offset === null) {
@@ -93,7 +99,7 @@ export function holdAcross(panel: HTMLElement, offset: number | null): void {
     return;
   }
   panel.style.transition = "none";
-  panel.style.transform = `translateX(${Math.min(0, Math.round(offset))}px)`;
+  panel.style.transform = `translateX(${acrossAt(offset, panel.offsetWidth)}px)`;
 }
 
 /** How far, in px, a finger moves before its swipe is read as across or as down. */
@@ -137,14 +143,21 @@ export function watchEdgeSwipe(onOpen: () => void, panel?: () => HTMLElement | n
     // Let go once the drawer's class says open (React draws it a frame on), so it slides on from the finger.
     if (was) win.requestAnimationFrame(() => win.requestAnimationFrame(() => holdAcross(was, null)));
   };
+  // The browser took the touch for a gesture of its own (iOS's Back from the same edge): the swipe was not the drawer's, so it opens nothing and the drawer is let go at once, never out over a page that is sliding away.
+  const taken = (): void => {
+    const was = held;
+    from = null;
+    held = null;
+    if (was) holdAcross(was, null);
+  };
   win.document.addEventListener("touchstart", down, { passive: true });
   win.document.addEventListener("touchmove", move, { passive: true });
   win.document.addEventListener("touchend", up, { passive: true });
-  win.document.addEventListener("touchcancel", up, { passive: true });
+  win.document.addEventListener("touchcancel", taken, { passive: true });
   return () => {
     win.document.removeEventListener("touchstart", down);
     win.document.removeEventListener("touchmove", move);
     win.document.removeEventListener("touchend", up);
-    win.document.removeEventListener("touchcancel", up);
+    win.document.removeEventListener("touchcancel", taken);
   };
 }

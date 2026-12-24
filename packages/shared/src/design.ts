@@ -74,6 +74,25 @@ export const FILL_COLOURS = {
 } as const;
 
 /**
+ * The series of KOS's own reports (the Overview's spend card, Usage): a
+ * short ordered palette out of tokens there already, the accent first, then
+ * two states' bright steps (the fills: in dark the state colours
+ * themselves; in light the text steps, a dark green and a brown, read as
+ * one), and a neutral last for Other (a fourth series, or the rest folded
+ * into one): the faint text step, which reads at 3:1 on the panel and on
+ * a meter's track in both palettes, where a border's grey did not. The dashboard names them --series-1 to --series-3 and
+ * --series-other, and both pages draw from those, so they cannot drift.
+ */
+export const SERIES_TOKENS = ["accent", "ok-fill", "warn-fill"] as const;
+export const SERIES_OTHER_TOKEN = "faint" satisfies ColourToken;
+
+/** A series token's colour in a palette: the accent's, or a state's fill. */
+export function seriesColour(token: (typeof SERIES_TOKENS)[number] | typeof SERIES_OTHER_TOKEN, theme: "dark" | "light"): string {
+  const palette = theme === "light" ? LIGHT_COLOURS : COLOURS;
+  return token === "ok-fill" ? FILL_COLOURS[theme].ok : token === "warn-fill" ? FILL_COLOURS[theme].warn : palette[token];
+}
+
+/**
  * How KOS is drawn: one palette, or whichever the system asks for. The
  * dashboard's choice is KOS's own setting, told to every device, which may
  * follow it or keep its own.
