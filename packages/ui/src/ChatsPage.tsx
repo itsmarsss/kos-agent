@@ -1,5 +1,6 @@
 import {
   Fragment,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -14,7 +15,8 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NavIcon, NotFound, PageBar, rise, toast, useAutoGrow } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, Menu, ModeChip, NavIcon, NotFound, PageBar, rise, showAt, toast, TranscriptLoading, useAutoGrow, useGrowing, Waiting } from "@kos/kit";
+import { keep, peek } from "./resource.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -540,8 +542,14 @@ export function ChatsPage({
   const readChat = (id: string): ReturnType<typeof api.conversation> => api.conversation(id, shownRef.current);
   const showChat = (got: Awaited<ReturnType<typeof api.conversation>>): void => {
     setEvents(got.events);
-    setCut({ earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 });
+    const next = { earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 };
+    setCut((now) => (now.earlier === next.earlier && now.ownerAbove === next.ownerAbove ? now : next));
   };
+  /** When the chat on screen was opened, on the page's clock: what its placeholder's wait is counted from. */
+  const openedAt = useRef(performance.now());
+  /** The chat whose first read failed, and a count that reads it again on Retry. */
+  const [unread, setUnread] = useState<string | null>(null);
+  const [retries, setRetries] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const [trigger, setTrigger] = useState<Trigger | null>(null);
@@ -765,9 +773,22 @@ export function ChatsPage({
   useLayoutEffect(() => {
     if (!activeId || loadedFor?.id === activeId) return;
     shownRef.current = CHAT_WINDOW;
+    openedAt.current = performance.now();
     setCut({ earlier: 0, ownerAbove: 0 });
     setEvents([]);
     setEditingIndex(null);
+    setUnread(null);
+    // A chat read before is drawn from what was kept, and read again behind it (its stamp matches nothing, so the
+    // read below still runs). As a transition: the head and the row's selection are on screen first, and drawing a
+    // long transcript never holds up a press.
+    const kept = peek<KeptChat>(chatKey(activeId));
+    if (!kept) return;
+    const id = activeId;
+    startTransition(() => {
+      setEvents(kept.events);
+      setCut({ earlier: kept.earlier, ownerAbove: kept.ownerAbove });
+      setLoadedFor({ id, stamp: Number.NaN });
+    });
   }, [activeId]);
   useEffect(() => {
     if (!activeId) return;
@@ -802,22 +823,38 @@ export function ChatsPage({
          * the fetch happens again once the turn is over.
          */
         if (holdTranscript) return;
-        showChat(got);
-        setLoadedFor({ id, stamp });
-        // The transcript now holds what the live view was holding, so the
-        // handover is done and the steps can go. Doing this on turn-end
-        // instead left the screen without either for the length of a fetch.
-        settleProgress(id);
+        const show = (): void => {
+          if (cancelled) return;
+          showChat(got);
+          setLoadedFor({ id, stamp });
+          // The transcript now holds what the live view was holding, so the
+          // handover is done and the steps can go. Doing this on turn-end
+          // instead left the screen without either for the length of a fetch.
+          settleProgress(id);
+        };
+        // The newest window is what opening the chat again draws first.
+        if (shownRef.current === CHAT_WINDOW) keep<KeptChat>(chatKey(id), { events: got.events, earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 });
+        // A copy kept from an earlier visit is on screen: what was read takes its place quietly.
+        if (mine && Number.isNaN(loadedFor.stamp)) return startTransition(show);
+        // A chat already on screen takes what was read at once.
+        if (mine) return show();
+        // Its first read: the placeholder, if it showed, stays its minimum (the kit's waiting rule), and the transcript
+        // is drawn as a transition under it.
+        const wait = showAt(openedAt.current, performance.now()) - performance.now();
+        const land = (): void => startTransition(show);
+        if (wait > 0) setTimeout(land, wait);
+        else land();
       })
       .catch(() => {
         // Emptying the transcript on a failed fetch turned one dropped
         // request into a chat that looks deleted. What is on screen is
-        // still the last thing that was true.
+        // still the last thing that was true. A chat never read says so, with Retry.
+        if (!cancelled && !mine) setUnread(id);
       });
     return () => {
       cancelled = true;
     };
-  }, [activeId, stamp, sendingIn, loadedFor, justEnded, turnRunningHere]);
+  }, [activeId, stamp, sendingIn, loadedFor, justEnded, turnRunningHere, retries]);
 
   /*
    * The message a search opened this chat at (`?at=` on the address, an
@@ -933,6 +970,8 @@ export function ChatsPage({
   const q = query.trim().toLowerCase();
   const matches = (c: Conversation): boolean => !q || c.title.toLowerCase().includes(q);
   const filtered = useMemo(() => tree.roots.filter(matches), [tree, q]);
+  // Hundreds of chats are drawn a stretch at a time, as far as the one open.
+  const chatRows = useGrowing("chats-rail", filtered.length, { reach: activeId ? filtered.findIndex((c) => c.id === activeId) : -1 });
   /**
    * The projects, one row each, from the manifest. A row opens the project's
    * own page, where its orchestrator and agents are; nothing nests under it
@@ -1970,7 +2009,8 @@ export function ChatsPage({
                   {...(q ? {} : { onToggle: () => folds.toggle("chats") })}
                 >
                   <ul className="chats-flat">
-                    {filtered.map((c) => renderChat(c, undefined, live))}
+                    {filtered.slice(0, chatRows.shown).map((c) => renderChat(c, undefined, live))}
+                    {chatRows.more && <GrowMore onMore={chatRows.more} />}
                     {filtered.length === 0 && (
                       <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats. Type on the landing, or let KOS route work to a project.</EmptyState></li>
                     )}
@@ -2450,7 +2490,13 @@ export function ChatsPage({
               <PictureGallery>
               <div className="chats-thread" ref={threadScroll} role="log" aria-live="polite" aria-relevant="additions" aria-busy={live !== undefined || sendingIn === activeId} aria-label={`Messages with ${threadWho}`}>
                 {cut.earlier > 0 && <EarlierButton count={cut.earlier} scroller={boxRef} onShow={showEarlier} />}
-                {/* Once read: while it loads the thread is blank, not empty. As New chat's landing: a face and a title, no more. */}
+                {/* Being read: where its messages will be, never a blank pane and never "empty" before the first answer. */}
+                {visible.length === 0 && active && loadedFor?.id !== active.id && !live && (
+                  <Waiting className="chats-thread-waiting" failed={unread === active.id} onRetry={() => (setUnread(null), setRetries((n) => n + 1))}>
+                    <TranscriptLoading />
+                  </Waiting>
+                )}
+                {/* Once read and empty: as New chat's landing, a face and a title, no more. */}
                 {visible.length === 0 && active && loadedFor?.id === active.id && (() => {
                   // A blob's own face; KOS's for everything KOS answers itself.
                   const own = active.kind !== "orchestrator" ? active.role : undefined;
@@ -3003,8 +3049,21 @@ interface ColumnSpec {
 }
 /** How long a turn the stream announced is believed over a list that still says idle: three polls. */
 const FRESH_TURN_MS = 15_000;
-/** Events of a chat read at a time: a long chat opens on its newest, the rest a Show earlier away. */
-const CHAT_WINDOW = 200;
+/**
+ * Events of a chat read at a time: a long chat opens on its newest few
+ * screens, the rest a Show earlier away. Two hundred at once was half a
+ * megabyte over the wire and most of a second of drawing on a phone before
+ * the first message showed.
+ */
+const CHAT_WINDOW = 60;
+
+/** A chat as last read, kept between visits (resource.ts), so opening it again draws it at once. */
+interface KeptChat {
+  events: ChatEvent[];
+  earlier: number;
+  ownerAbove: number;
+}
+const chatKey = (id: string): string => `chat:${id}`;
 
 const RAIL_W: ColumnSpec = { key: "kos.chats.rail", min: 120, max: 420, fallback: 240 };
 const PANEL_W: ColumnSpec = { key: "kos.project.panel.w", min: 160, max: 640, fallback: 300 };

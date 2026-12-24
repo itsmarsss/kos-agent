@@ -93,14 +93,14 @@ describe("the chat, heard", () => {
 
 describe("a long chat", () => {
   it("opens on its newest stretch, and Show earlier reads back further", async () => {
-    serve((last) => (last && last > 200 ? { events: [you("Message 0", 1), kos("Old.", 2), you("Message 9", 3), kos("New.", 4)] } : { events: [you("Message 9", 3), kos("New.", 4)], earlier: 2, ownerAbove: 1 }));
+    serve((last) => (last && last > 60 ? { events: [you("Message 0", 1), kos("Old.", 2), you("Message 9", 3), kos("New.", 4)] } : { events: [you("Message 9", 3), kos("New.", 4)], earlier: 2, ownerAbove: 1 }));
     page();
     const more = await screen.findByRole("button", { name: "Show earlier messages (2)" });
-    expect(reads[0]).toBe(200);
+    expect(reads[0]).toBe(60);
     expect(screen.queryByText("Message 0")).toBeNull();
     await act(async () => void fireEvent.click(more));
     expect(await screen.findByText("Message 0")).toBeTruthy();
-    expect(reads.at(-1)).toBe(400);
+    expect(reads.at(-1)).toBe(120);
     expect(screen.queryByRole("button", { name: /Show earlier/ })).toBeNull();
   });
 
