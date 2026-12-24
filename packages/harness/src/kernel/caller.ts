@@ -66,7 +66,8 @@ export function isOwnerTurn(): boolean {
  */
 export interface TurnOrigin {
   surface: string;
-  said: string;
+  /** The owner's words there; none when a microphone heard them while KOS worked the device. */
+  said?: string;
 }
 
 export const origin = new AsyncLocalStorage<TurnOrigin>();

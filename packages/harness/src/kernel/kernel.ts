@@ -202,7 +202,7 @@ import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
 import { GO_AHEAD, OWNER_IN_ROOM, originOf, quoteText, SCHEDULE_FIRED } from "./origin.js";
-import type { HeardWords, OwnerWords } from "../models/heard.js";
+import { OVERHEARD, type HeardWords, type OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
@@ -495,6 +495,13 @@ export function notRunNote(said: string[]): string {
   const shown = said.slice(0, 5).map((t) => `> ${t.replace(/\s+/g, " ").trim().slice(0, 120)}`);
   const more = said.length > shown.length ? `\n> and ${said.length - shown.length} more` : "";
   return `${said.length === 1 ? "This was" : "These were"} sent while KOS was offline and not run:\n${shown.join("\n")}${more}\nReply to run ${said.length === 1 ? "it" : "them"}.`;
+}
+
+/** Words a microphone heard that were waiting when the owner stopped the turn: said in the chat, never run by themselves. */
+export function heardNotRunNote(said: string[]): string {
+  const shown = said.slice(0, 5).map((t) => `> ${t.replace(/\s+/g, " ").trim().slice(0, 120)}`);
+  const more = said.length > shown.length ? `\n> and ${said.length - shown.length} more` : "";
+  return `Heard before you stopped KOS, and not run:\n${shown.join("\n")}${more}`;
 }
 
 /** Who a waiting message's turn is to the fences, kept with it so a restart runs it as that. */
@@ -1437,6 +1444,9 @@ export class Kernel {
       context?: string;
       quote?: Quote;
       roomTalk?: string;
+      /** A microphone heard these words; with `duringSession`, while KOS worked the device. */
+      spoken?: boolean;
+      duringSession?: boolean;
       via?: string;
       from?: MessageFrom;
       trail?: string[];
@@ -1484,7 +1494,11 @@ export class Kernel {
       const owner = attended && opts.owner === true && opts.origin !== "system" && !opts.guest && !opts.guested && !sessionId.startsWith("cron:");
       // Narrower still: the owner's own words, said in this chat. Not work another chat or a door passed on, a handoff's trail or an aside.
       // SMS is never Auto's: a text's sender is the easiest of all to pass for the owner.
-      const ownWords = owner && !opts.from && !opts.trail?.length && !opts.contextFrom && !opts.via && opts.channel !== "dispatch" && opts.channel !== "sms" && (text.trim() !== "" || (opts.attachments?.length ?? 0) > 0);
+      // Nor words a microphone heard while KOS worked the device: a video naming a site is not the owner naming it.
+      const overheard = opts.spoken === true && opts.duringSession === true;
+      const ownWords = owner && !overheard && !opts.from && !opts.trail?.length && !opts.contextFrom && !opts.via && opts.channel !== "dispatch" && opts.channel !== "sms" && (text.trim() !== "" || (opts.attachments?.length ?? 0) > 0);
+      // The owner's hand in the chat again, typing: what a microphone heard before stands no longer (chattaint.ts).
+      if (ownWords && !opts.spoken && text.trim() !== "" && !opts.noSession) this.chatTaints.confirmSpeech(sessionId);
       // Marked once Auto lets a call of this turn run, for a surface to say so with the answer.
       this.underAuto.set(sessionId, false);
       // A guest's words reach no further than their room's project, here and wherever the work is passed.
@@ -1588,7 +1602,7 @@ export class Kernel {
           // A repair KOS began on its own has nobody watching: what it asks waits in the Inbox for the owner rather than lapsing in half an hour.
           ...(opts.via === "fix" && !owner ? { waitForApproval: false } : {}),
           // Where the words were said, for a start on that device that needs no ask from a tool.
-          ...(opts.channel && text.trim() ? { origin: { surface: opts.channel, said: text } } : {}),
+          ...(opts.channel && text.trim() ? { origin: { surface: opts.channel, ...(overheard ? {} : { said: text }) } } : {}),
           heard: () => this.hear(sessionId, mark, taint),
           onQueued: (action) => suspend?.(action),
           ...(allow !== undefined ? { allow } : {}),
@@ -1675,7 +1689,7 @@ export class Kernel {
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
         const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }) : undefined;
-        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
+        const pulled = [opts.context, overheard ? `How the owner's message came: ${OVERHEARD}` : null, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
         // absent, so a scoped agent asked for something outside its reach does
@@ -2710,13 +2724,14 @@ export class Kernel {
         continue;
       }
       this.pending.take(w.id);
+      const overheard = row.flags?.spoken === true && row.flags.duringSession === true;
       if (row.flags?.contextTaint) taint.mark(row.flags.contextTaint);
-      if (row.flags?.spoken && row.flags.duringSession) taint.mark(SPOKEN_OVER_SESSION);
+      if (overheard) taint.mark(SPOKEN_OVER_SESSION);
       // Where they said it rides with the words, when it says only that.
       const where = row.flags?.contextRides ? row.flags.context : undefined;
       // The surface rides too, so the chat says where they were said, live and once kept.
       const via = w.channel && w.channel !== "dashboard" ? w.channel : undefined;
-      words.push({ text: row.text, ...(where ? { where } : {}), ...(via ? { via } : {}) });
+      words.push({ text: row.text, ...(where ? { where } : {}), ...(via ? { via } : {}), ...(overheard ? { overheard: true } : {}) });
       w.taken("heard");
       // Shown where the chat is mirrored, as the owner's, where the turn heard them.
       this.progress.emit({ kind: "heard", conversationId: sessionId, said: row.text, pendingId: w.id, ...(w.channel ? { from: w.channel } : {}) });
@@ -2746,8 +2761,21 @@ export class Kernel {
     }
     this.working.delete(sessionId);
     this.openTurn(sessionId, false);
-    // Words the turn never reached a step to hear run as a turn of their own.
-    for (const w of this.steered.get(sessionId) ?? []) w.taken("left");
+    // Words the turn never reached a step to hear run as a turn of their own. Not after a Stop when a microphone
+    // heard them: a Stop is not followed by a turn on what the room said, and the chat says they were not run.
+    const stopped = turnId !== undefined && this.stops.get(sessionId)?.get(turnId)?.signal.aborted === true;
+    const unrun: string[] = [];
+    for (const w of this.steered.get(sessionId) ?? []) {
+      const row = stopped ? this.pending.get(w.id) : undefined;
+      if (!row?.flags?.spoken) {
+        w.taken("left");
+        continue;
+      }
+      this.pending.take(w.id);
+      unrun.push(row.text);
+      w.taken("dropped");
+    }
+    if (unrun.length) this.noteIn(sessionId, heardNotRunNote(unrun));
     this.steered.delete(sessionId);
     if (turnId) {
       const stops = this.stops.get(sessionId);
@@ -4946,7 +4974,7 @@ export class Kernel {
       ...(input.context ? { context: input.context } : {}),
       ...(input.roomTalk ? { roomTalk: input.roomTalk } : {}),
       ...(input.spoken ? { spoken: true } : {}),
-      ...(input.spoken && input.duringSession ? { tainted: [SPOKEN_OVER_SESSION] } : {}),
+      ...(input.spoken && input.duringSession ? { duringSession: true, tainted: [SPOKEN_OVER_SESSION] } : {}),
       // A surface hands on the owner's own words, and names a guest's as theirs.
       ...(input.guest ? {} : { owner: true }),
       ...(input.sentAt !== undefined ? { sentAt: input.sentAt } : {}),

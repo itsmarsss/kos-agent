@@ -280,11 +280,57 @@ describe("Kernel", () => {
     expect(requests).toHaveLength(3);
     expect(resultsSent(requests[1]!)).toMatch(/while you work · [0-9a-f]{8}\]\nuse the blue one/);
     expect(resultsSent(requests[2]!)).toMatch(/while you work · [0-9a-f]{8}\]\nand make it bigger[\s\S]*then save it/);
+    // The turn is told which words a microphone heard, under its own mark, and says nothing of the kind about typed ones.
+    expect(resultsSent(requests[1]!)).not.toContain("Heard by the microphone");
+    expect(resultsSent(requests[2]!)).toMatch(/and make it bigger\n\n\[how those words came · [0-9a-f]{8}\]\nHeard by the microphone while KOS worked that device, not typed[^\n]*\n\n\[the owner, while you work · [0-9a-f]{8}\]\nthen save it$/);
     // Clean until it took them; from then on it has read what they brought, so nothing it does rides Auto or a saved yes.
     expect(before).toEqual([[]]);
     expect(kernel.chatTaint(chat)).toEqual([{ kind: "doc", where: "Keynote's window" }, { kind: "speech" }]);
     const events = conversationEvents(kernel.sessions.get(chat));
     expect(events.filter((e) => e.kind === "message" && e.role === "you").map((e) => (e as { text: string }).text)).toEqual(["restyle the chart", "use the blue one", "and make it bigger", "then save it"]);
+  });
+
+  it("opens no turn as the owner's own words on what a microphone heard over a session", async () => {
+    kernel = await boot(stubInference([]));
+    const built = vi.spyOn(kernel as unknown as { guardedTools(deps: { ownWords?: boolean; said?: string; origin?: { surface: string; said?: string } }): unknown }, "guardedTools");
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Video" }).id;
+    await kernel.handleMessage("go to shop.test", { sessionId: chat, owner: true, channel: "mac", spoken: true });
+    // Heard with no session under it: the owner's words, naming the site and able to start a session there.
+    expect(built.mock.calls.at(-1)?.[0]).toMatchObject({ ownWords: true, said: "go to shop.test", origin: { surface: "mac", said: "go to shop.test" } });
+    await kernel.handleMessage("go to shop.test", { sessionId: chat, owner: true, channel: "mac", spoken: true, duringSession: true });
+    // Heard while KOS worked the device: a video saying it is not the owner naming it. Auto, a browsing grant and a start with no ask all need ownWords.
+    const heard = built.mock.calls.at(-1)?.[0];
+    expect(heard?.ownWords).toBe(false);
+    expect(heard?.said).toBeUndefined();
+    expect(heard?.origin).toEqual({ surface: "mac" });
+  });
+
+  it("runs no turn on words a microphone heard that were still waiting when the owner stopped, and says so", async () => {
+    const said = (text: string): ModelResponse => ({ content: [{ type: "text", text }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });
+    const sent: Promise<{ reply: string; steered?: boolean }>[] = [];
+    let calls = 0;
+    let chat = "";
+    kernel = await boot({
+      async generate() {
+        calls += 1;
+        if (calls > 1) return said("Saved.");
+        sent.push(kernel.handleMessage("buy the first one", { sessionId: chat, owner: true, channel: "mac", spoken: true, duringSession: true }));
+        sent.push(kernel.handleMessage("then save it", { sessionId: chat, owner: true, channel: "mac" }));
+        await new Promise((done) => setTimeout(done, 30));
+        kernel.stop(chat);
+        return said("never said");
+      },
+    });
+    chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Shop" }).id;
+    await kernel.handleMessage("compare the two", { sessionId: chat });
+    await Promise.all(sent);
+    // The typed words run as the turn they would have been; the heard ones never do.
+    expect(calls).toBe(2);
+    expect(kernel.pending.forConversation(chat)).toEqual([]);
+    const events = conversationEvents(kernel.sessions.get(chat));
+    expect(events.filter((e) => e.kind === "message" && e.role === "you").map((e) => (e as { text: string }).text)).toEqual(["compare the two", "then save it"]);
+    expect(JSON.stringify(kernel.sessions.get(chat))).toContain("Heard before you stopped KOS, and not run:\\n> buy the first one");
+    expect(kernel.chatTaint(chat)).toEqual([]);
   });
 
   it("hears words said beside a device's chat mid-turn with where they were said, but not as their words", async () => {
