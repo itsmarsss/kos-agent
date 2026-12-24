@@ -11,6 +11,13 @@ import { readBuild, type Build } from "./builds.js";
 
 export const PROTOCOL_VERSION = 1;
 
+/**
+ * The version of the element index this side speaks (docs/computer.md, The
+ * element index). A device says in its hello which it speaks; one that says
+ * none is asked for pictures alone, as an older KOS asks every device.
+ */
+export const INDEX_VERSION = 1;
+
 /** The path a device's WebSocket opens. */
 export const SOCKET_PATH = "/api/devices/socket";
 
@@ -96,6 +103,10 @@ export interface Hello extends DeviceState {
   here?: string;
   /** The session the device held when its line last dropped: still live, or lost while it was away and why. */
   session?: HeldSession;
+  /** The version of the element index the device answers a look with; absent from one that only sends pictures. */
+  index?: number;
+  /** The version of standing grants the device keeps; absent for one that asks every session and says nothing of what it allowed. */
+  grants?: number;
 }
 
 /** A session a device says in its hello it held: `ended` when it lost it while away (its worker restarted, its wait for the line ran out). */
@@ -140,6 +151,7 @@ export type ErrorCode =
   | "field"
   | "secret_field"
   | "partial"
+  | "stale"
   | "not_here"
   | "key";
 
@@ -174,6 +186,9 @@ export type Method =
   | "keys.press"
   | "keys.focus"
   | "keys.secret"
+  | "element.act"
+  | "element.at"
+  | "app.open"
   | "tabs.list"
   | "tabs.open"
   | "tabs.close"
@@ -251,11 +266,31 @@ export interface Grant {
   target: Target;
   /** A Chrome's: the site the owner let the session act on without asking each step. */
   site?: string;
+  /** A computer's: what the owner allowed on it, this time or always, whose ordinary steps are not asked one by one. */
+  auto?: SessionAuto;
+}
+
+/**
+ * What a computer's owner allowed a session on the device, by its ask or
+ * by a standing grant kept there: the whole screen, or one app by bundle
+ * id. Only the device says it; KOS sends nothing that makes or widens one.
+ */
+export type SessionAuto = { screen: true } | { app: string };
+
+/** The version of standing grants this KOS reads in a hello and in `session.begin`'s `auto`. */
+export const GRANTS_VERSION = 1;
+
+/** `auto` as a computer sent it: the screen, or one app; anything else is none. */
+export function readSessionAuto(v: unknown): SessionAuto | undefined {
+  if (!isObject(v)) return undefined;
+  if (v.screen === true) return { screen: true };
+  return isString(v.app) && v.app.length > 0 && v.app.length <= 200 && !/\s/.test(v.app) ? { app: v.app } : undefined;
 }
 
 /** What `screen.capture` answers. */
 export interface Capture {
-  image: string;
+  /** The picture; none when the look asked for the index alone, or with the picture only where the index is thin. */
+  image?: string;
   mediaType: string;
   width: number;
   height: number;
@@ -263,6 +298,10 @@ export interface Capture {
   app?: { name: string; bundle?: string };
   /** A web page is blacked out whole: a field KOS typed a secret into was hidden by it, until it moves on. */
   pageMasked?: boolean;
+  /** A fingerprint of the screen as pictured, sent with an index: two looks with one digest show the same screen. */
+  digest?: string;
+  /** What is on the screen, in words, when the look asked for it. */
+  index?: ScreenIndex;
 }
 
 /** The bytes a device signs to prove its key: KOS's nonce, bound to the device's id. */
@@ -297,6 +336,171 @@ function readDisplays(v: unknown): Display[] | undefined {
     out.push({ id, width, height, scale, main });
   }
   return out;
+}
+
+/** What an indexed element is, in the words every surface uses for it: a control's take a ref, `text` and `heading` are only read. */
+export const INDEX_ROLES = [
+  "button",
+  "link",
+  "textbox",
+  "searchbox",
+  "combobox",
+  "checkbox",
+  "radio",
+  "switch",
+  "slider",
+  "spinbutton",
+  "menuitem",
+  "tab",
+  "option",
+  "treeitem",
+  "row",
+  "cell",
+  "text",
+  "heading",
+] as const;
+export type IndexRole = (typeof INDEX_ROLES)[number];
+
+/** How an indexed element stands right now. */
+export const INDEX_STATES = ["disabled", "focused", "checked", "unchecked", "mixed", "selected", "expanded", "collapsed", "secure", "default"] as const;
+export type IndexState = (typeof INDEX_STATES)[number];
+
+/** One thing on the screen: a control with its ref and frame, or words (no ref) that are read and never acted on. */
+export interface IndexElement {
+  ref?: string;
+  role: IndexRole;
+  name?: string;
+  /** What a field holds; never a secure field's, nor one a secret was typed into. */
+  value?: string;
+  states?: IndexState[];
+  /** Where it is, in the session's space; a control's only. */
+  frame?: Region;
+  /** The dialog or sheet it sits in, by name. */
+  dialog?: string;
+  /** The open menu it sits in, by name. */
+  menu?: string;
+}
+
+/** `screen.capture`'s `index`: the front window in words, capped and trimmed by the device. */
+export interface ScreenIndex {
+  elements: IndexElement[];
+  /** How many controls there were before the cap. */
+  total: number;
+  /** The window indexed, by its title. */
+  window?: string;
+  /** The app's menus, by name, for a pick by path ("File > Save"). */
+  menus?: string[];
+  /** The words were cut at the budget. */
+  cut?: boolean;
+  /** The index says little of what the screen shows (a canvas, a game, a video): the picture carries it. */
+  thin?: boolean;
+  /** The app in front is hidden from KOS: nothing of it is listed. */
+  hidden?: boolean;
+  /**
+   * What has the keyboard, and the button Return presses, as the device will
+   * check a key against them. Said apart from the list, since either may be
+   * something the list left out; present, even empty, from a device that says them.
+   */
+  keys?: { focused?: IndexTarget; default?: IndexTarget };
+}
+
+/** A control by what it is and what it is called: how a device says what is at a point or has the keyboard, and what KOS sends back as `expect`. */
+export interface IndexTarget {
+  role: string;
+  name?: string;
+}
+
+function readIndexTarget(v: unknown): IndexTarget | undefined {
+  if (!isObject(v) || !isString(v.role) || !(INDEX_ROLES as readonly string[]).includes(v.role)) return undefined;
+  const name = oneLine(v.name, INDEX_MAX.name);
+  return { role: v.role, ...(name ? { name } : {}) };
+}
+
+/** `element.at`'s answer: the control the index would list at the point, named or not; undefined for nothing. */
+export function readElementAt(result: unknown): IndexTarget | undefined {
+  return isObject(result) ? readIndexTarget(result.element) : undefined;
+}
+
+/** The most an index is read to, whatever a device sends: its own budget is smaller. */
+const INDEX_MAX = { elements: 400, name: 400, value: 400, group: 100, menus: 30 } as const;
+const REF_RE = /^e[1-9][0-9]{0,6}$/;
+
+/** A device's words as one line, cut: control characters go, since a line is what the model reads. */
+function oneLine(v: unknown, max: number): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const s = v.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!s) return undefined;
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+function readRegion(v: unknown): Region | undefined {
+  if (!isObject(v)) return undefined;
+  const { x, y, width, height } = v;
+  if (![x, y, width, height].every((n) => typeof n === "number" && Number.isFinite(n))) return undefined;
+  if ((width as number) <= 0 || (height as number) <= 0) return undefined;
+  return { x: x as number, y: y as number, width: width as number, height: height as number };
+}
+
+/**
+ * A device's index, read and checked: an element that is not one this side
+ * knows (its role, its ref's shape, a control with no frame) is left out
+ * rather than half-trusted, and every word is cut to a line. Undefined when
+ * there is no index to read.
+ */
+export function readIndex(v: unknown): ScreenIndex | undefined {
+  if (!isObject(v) || !Array.isArray(v.elements)) return undefined;
+  const elements: IndexElement[] = [];
+  const seen = new Set<string>();
+  for (const raw of v.elements.slice(0, INDEX_MAX.elements)) {
+    if (!isObject(raw) || !isString(raw.role) || !(INDEX_ROLES as readonly string[]).includes(raw.role)) continue;
+    const role = raw.role as IndexRole;
+    const name = oneLine(raw.name, INDEX_MAX.name);
+    const words = role === "text" || role === "heading";
+    if (words) {
+      if (name) elements.push({ role, name, ...groupOf(raw) });
+      continue;
+    }
+    const frame = readRegion(raw.frame);
+    if (!isString(raw.ref) || !REF_RE.test(raw.ref) || seen.has(raw.ref) || !frame) continue;
+    seen.add(raw.ref);
+    const value = oneLine(raw.value, INDEX_MAX.value);
+    const states = Array.isArray(raw.states) ? (INDEX_STATES as readonly string[]).filter((s) => (raw.states as unknown[]).includes(s)) as IndexState[] : [];
+    elements.push({
+      ref: raw.ref,
+      role,
+      ...(name ? { name } : {}),
+      // A secure field's value is never sent; one that came anyway is not read.
+      ...(value && !states.includes("secure") ? { value } : {}),
+      ...(states.length ? { states } : {}),
+      frame,
+      ...groupOf(raw),
+    });
+  }
+  const window = oneLine(v.window, INDEX_MAX.group);
+  const menus = Array.isArray(v.menus) ? v.menus.slice(0, INDEX_MAX.menus).map((m) => oneLine(m, 40)).filter((m): m is string => m !== undefined) : [];
+  const controls = elements.filter((e) => e.ref !== undefined).length;
+  return {
+    elements,
+    total: typeof v.total === "number" && Number.isFinite(v.total) ? Math.max(controls, Math.floor(v.total)) : controls,
+    ...(window ? { window } : {}),
+    ...(menus.length ? { menus } : {}),
+    ...(v.cut === true ? { cut: true } : {}),
+    ...(v.thin === true ? { thin: true } : {}),
+    ...(v.hidden === true ? { hidden: true } : {}),
+    ...(isObject(v.keys) ? { keys: keysOf(v.keys) } : {}),
+  };
+}
+
+function keysOf(raw: Record<string, unknown>): NonNullable<ScreenIndex["keys"]> {
+  const focused = readIndexTarget(raw.focused);
+  const standing = readIndexTarget(raw.default);
+  return { ...(focused ? { focused } : {}), ...(standing ? { default: standing } : {}) };
+}
+
+function groupOf(raw: Record<string, unknown>): { dialog?: string; menu?: string } {
+  const dialog = oneLine(raw.dialog, INDEX_MAX.group);
+  const menu = oneLine(raw.menu, INDEX_MAX.group);
+  return { ...(dialog ? { dialog } : {}), ...(menu ? { menu } : {}) };
 }
 
 const END_REASONS: readonly string[] = ["owner", "expired", "idle", "quit", "host", "window", "detached", "restarted"] satisfies EndReason[];
@@ -351,6 +555,8 @@ export function readFrame(text: string): FromDevice | undefined {
         ...(isString(raw.install) && raw.install.length <= 20 ? { install: raw.install } : {}),
         ...(isString(raw.here) && raw.here.length <= 64 ? { here: raw.here } : {}),
         ...(held ? { session: held } : {}),
+        ...(typeof raw.index === "number" && Number.isInteger(raw.index) && raw.index > 0 ? { index: raw.index } : {}),
+        ...(typeof raw.grants === "number" && Number.isInteger(raw.grants) && raw.grants > 0 ? { grants: raw.grants } : {}),
         consent,
         permissions,
         displays,

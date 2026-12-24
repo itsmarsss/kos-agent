@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DirEntry } from "../api.js";
-import { EMPTY_SELECTION, clickSelect, dateWords, freeName, kindOf, moveLead, only, releaseSelect, sortEntries, trail, typeSelect } from "./model.js";
+import { dateWords, freeName, kindOf, namedTrail, sortEntries, stepFrom, topmost, trail, typeSelect } from "./model.js";
 
 const e = (name: string, kind: "dir" | "file" = "file", size = 0, modifiedAt = 0): DirEntry => ({ name, path: `p/${name}`, kind, size, modifiedAt });
 
@@ -25,38 +25,46 @@ describe("the finder's rules", () => {
     expect(dateWords(0, now)).toBe("");
   });
 
-  it("selects by click, Cmd and Shift, and moves the lead with the keys", () => {
+  it("steps through the rows as drawn, held to the ends, and starts from either end", () => {
     const order = ["a", "b", "c", "d"];
-    let sel = clickSelect(EMPTY_SELECTION, "b", order, {});
-    expect(sel).toEqual(only("b"));
-    sel = clickSelect(sel, "d", order, { shift: true });
-    expect(sel.paths).toEqual(["b", "c", "d"]);
-    sel = clickSelect(sel, "c", order, { meta: true });
-    expect(sel.paths).toEqual(["b", "d"]);
-    sel = clickSelect(sel, "a", order, { meta: true });
-    expect(sel.paths).toEqual(["b", "d", "a"]);
-    expect(moveLead(only("b"), order, 1, false)).toEqual(only("c"));
-    expect(moveLead(only("d"), order, 1, false)).toEqual(only("d"));
-    expect(moveLead(only("b"), order, 2, true).paths).toEqual(["b", "c", "d"]);
-    expect(moveLead(EMPTY_SELECTION, order, -1, false)).toEqual(only("d"));
+    expect(stepFrom(order, "b", 1)).toBe("c");
+    expect(stepFrom(order, "d", 1)).toBe("d");
+    expect(stepFrom(order, "b", -3)).toBe("a");
+    expect(stepFrom(order, null, 1)).toBe("a");
+    expect(stepFrom(order, null, -1)).toBe("d");
+    // A row no longer drawn is nowhere.
+    expect(stepFrom(order, "gone", 1)).toBe("a");
+    expect(stepFrom([], "a", 1)).toBeNull();
   });
 
-  it("narrows several chosen to the one a plain press lets go on, and keeps them for a modified one", () => {
-    const sel = { paths: ["a", "b", "c"], anchor: "a", lead: "c" };
-    expect(releaseSelect(sel, "b", {})).toEqual(only("b"));
-    expect(releaseSelect(sel, "b", { shift: true })).toBe(sel);
-    expect(releaseSelect(sel, "b", { meta: true })).toBe(sel);
-    expect(releaseSelect(sel, "d", {})).toBe(sel);
-    expect(releaseSelect(only("a"), "a", {})).toEqual(only("a"));
+  it("acts on a folder alone when what it holds is chosen with it", () => {
+    expect(topmost(["a", "a/x.md", "a/b", "a/b/y.md", "c.md"])).toEqual(["a", "c.md"]);
+    expect(topmost(["a/x.md", "ab"])).toEqual(["a/x.md", "ab"]);
+    expect(topmost([])).toEqual([]);
   });
 
-  it("types to select, names new folders, and writes references", () => {
+  it("types to select: the first name, in order, that starts so", () => {
     const list = [e("apple"), e("banana"), e("Bandit")];
     expect(typeSelect(list, "ban")).toBe("p/banana");
     expect(typeSelect(list, "BAND")).toBe("p/Bandit");
     expect(typeSelect(list, "x")).toBeUndefined();
+  });
+
+  it("names new folders, and the way to a folder: a project by its name, never the projects folder", () => {
     expect(freeName(["untitled folder", "Untitled Folder 2"], "untitled folder")).toBe("untitled folder 3");
     expect(trail("projects/garden/plans", "projects/garden", "Garden").map((s) => s.name)).toEqual(["Garden", "plans"]);
     expect(trail("a/b", ".", "Workspace").map((s) => s.path)).toEqual([".", "a", "a/b"]);
+    const projects = [{ slug: "garden", name: "Garden plans" }];
+    expect(namedTrail("projects/garden/beds", ".", "Files", projects)).toEqual([
+      { path: ".", name: "Files" },
+      { path: "projects/garden", name: "Garden plans" },
+      { path: "projects/garden/beds", name: "beds" },
+    ]);
+    // The folder itself, a folder that is no project's, and a panel inside a project's folder keep their names.
+    expect(namedTrail("projects", ".", "Files", projects).map((s) => s.name)).toEqual(["Files", "projects"]);
+    expect(namedTrail("projects/other/x", ".", "Files", projects).map((s) => s.name)).toEqual(["Files", "projects", "other", "x"]);
+    expect(namedTrail("projects/garden/beds", "projects/garden", "Garden", projects).map((s) => s.name)).toEqual(["Garden", "beds"]);
+    // A blob's folder goes by the blob's name, never its slug.
+    expect(namedTrail("blobs/plant-watcher/notes", ".", "Files", projects).map((s) => s.name)).toEqual(["Files", "blobs", "Plant watcher", "notes"]);
   });
 });

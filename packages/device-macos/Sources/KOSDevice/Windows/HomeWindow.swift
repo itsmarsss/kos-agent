@@ -94,6 +94,16 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.sounds = settings.sounds
     model.speechServers = settings.speechServers
     model.timeInMenuBar = settings.timeInMenuBar
+    model.pausedHere = settings.pausedHere
+    model.stopKey = settings.stopKey
+    let several = model.kos.count > 1
+    let grants = settings.grants.grants.map { grant -> GrantEntry in
+      let whose = several ? (model.kos.first { $0.id == grant.kos }?.host ?? "a KOS") : nil
+      guard let bundle = grant.target.bundle else { return GrantEntry(kos: grant.kos, kosName: whose, target: grant.target, name: "Whole screen", icon: nil) }
+      let known = entry(bundle, running: false)
+      return GrantEntry(kos: grant.kos, kosName: whose, target: grant.target, name: grant.name.isEmpty ? known.name : grant.name, icon: known.icon)
+    }
+    if grants != model.grants { model.grants = grants }
     model.theme = settings.theme
     let login: LoginState = switch LaunchAtLogin.state {
     case .on: .on

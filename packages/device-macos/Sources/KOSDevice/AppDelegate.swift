@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The key held to talk as it stands, what was kept when it was bound, and the registration while KOS for Mac holds one.
   private var talkKey: (binding: TalkKey.Binding, kept: String?, key: HotKey?) = (.none, nil, nil)
   private var talkBound = false
+  private var stopKey: HotKey?
   /// The KOS this Mac is paired with, in the order they were paired.
   private var pairings: [Pairing] = []
   /// The line to each, by its device id.
@@ -48,6 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var terminator: DispatchSourceSignal?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    // No menu shows for a menu bar app, but the standard editing keys are found through this one in every window.
+    NSApp.mainMenu = EditMenu.main()
+
     NSAppleEventManager.shared().setEventHandler(
       self, andSelector: #selector(openURL(_:reply:)),
       forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
@@ -89,6 +93,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.setIdle = { [unowned self] in settings.idleMinutes = $0 }
     model.actions.setConnectWhenOpened = { [unowned self] in settings.connectWhenOpened = $0 }
     model.actions.setTakeover = { [unowned self] in settings.takeover = $0 }
+    model.actions.removeGrant = { [unowned self] target, kos in controller.removeGrant(target, for: kos) }
+    model.actions.removeAllGrants = { [unowned self] in controller.removeAllGrants() }
+    model.actions.setPausedHere = { [unowned self] on in setPausedHere(on) }
+    model.actions.setStopKey = { [unowned self] in
+      settings.stopKey = $0
+      armStopKey()
+    }
     model.actions.setPace = { [unowned self] in settings.pace = $0 }
     model.actions.setSounds = { [unowned self] in settings.sounds = $0 }
     model.actions.setTimeInMenuBar = { [unowned self] in settings.timeInMenuBar = $0 }
@@ -163,6 +174,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.onPause = { [unowned self] in controller.pause() }
     menu.onResume = { [unowned self] in controller.resume() }
     menu.onStop = { [unowned self] in stopFromMenu() }
+    controller.ownMessageAt = { [unowned self] kos in chat.saidAt[kos] }
+    controller.askShowing = { [unowned self] in
+      guard let origin = controller.liveOrigin, chat.isMine(origin: origin, conversation: controller.live?.conversation) else { return nil }
+      return chat.model.asks.first?.id
+    }
+    chat.model.onAnswered = { [unowned self] ask in controller.ownerAnswered(ask) }
+    menu.pausedHere = { [unowned self] in settings.pausedHere }
+    menu.pauseProblem = { [unowned self] in home.model.pauseProblem }
+    menu.onSetPaused = { [unowned self] on in setPausedHere(on) }
+    menu.sessionLive = { [unowned self] in controller.live != nil || controller.asking != nil }
+    armStopKey()
     // A yes to an ask for a one-time code needs the code, typed on the card: the window opens to it.
     menu.onDecide = { [unowned self] id, approved in
       if approved, chat.model.asks.first(where: { $0.id == id })?.secret?.asksCode == true { chat.open() } else { chat.model.answer(id, approved: approved) }
@@ -321,9 +343,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       lines.removeValue(forKey: old.deviceId)?.unpair {}
       lastState[old.deviceId] = nil
       settings.forget(kos: old.deviceId)
+      controller.forgot(kos: old.deviceId)
       FaceStore.forget(old.deviceId)
     }
     pairings = next
+    settings.keepRules()
     settings.setAskFirst(askFirst, for: paired.deviceId)
     line(for: paired).start(paired)
     Log.app.notice("paired with \(paired.kos, privacy: .public)\(replaced.isEmpty ? "" : ", in place of the old pairing", privacy: .public)")
@@ -353,6 +377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     updates[id] = nil
     pairings = Pairings.removing(id, from: pairings)
     settings.forget(kos: id)
+    controller.forgot(kos: id)
     FaceStore.forget(id)
     do {
       try PairingStore.save(pairings)
@@ -522,13 +547,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
   }
 
-  /// The menu's Stop: the session on this Mac and the window chat's turn, whichever are going.
+  /// "Pause KOS on this Mac", from Settings or the menu bar's panel. A Keychain that will not keep the change leaves
+  /// the switch where it was: said in Settings, so the owner knows why.
+  private func setPausedHere(_ on: Bool) {
+    home.model.pauseProblem = controller.setPausedHere(on) ? nil : "The Keychain would not keep this. Allow KOS for Mac its Keychain item, then try again."
+  }
+
+  /// The owner's key to stop KOS, taken from macOS afresh whenever they change it. Stops as the menu's Stop does,
+  /// mid-step too: the session ends on this Mac at once and KOS is told.
+  private func armStopKey() {
+    stopKey = nil
+    stopKey = HotKey.stop(settings.stopKey) { [unowned self] in stopFromMenu() }
+    if stopKey == nil, settings.stopKey != .none { Log.app.error("the stop key is taken by another app; Stop is in the menu and on the bar") }
+  }
+
   private func stopFromMenu() {
     let session = controller.liveOrigin ?? controller.asking?.origin
     let conversation = controller.live?.conversation ?? controller.asking?.conversation
-    // Another chat's session ends here, and its turn is told by its KOS's own Stop.
-    if let session, !chat.isMine(origin: session, conversation: conversation) { controller.stop() }
-    if chat.model.busy { stopChat() }
+    let mine = session.map { chat.isMine(origin: $0, conversation: conversation) } ?? false
+    // Whatever is live or asked for ends here, an idle session of the window's own chat too; its KOS is told by
+    // the Stop itself. A turn of the window's chat that Stop did not reach is told as well (ShutOff.stop).
+    let does = ShutOff.stop(sessionLive: session != nil, sessionIsChats: mine, chatBusy: chat.model.busy)
+    if does.endSession { controller.stop() }
+    if does.tellChat { chat.tellStop() }
   }
 
   private func snapshot() -> StatusMenu.Snapshot {
@@ -552,7 +593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   // MARK: State
 
   private func currentState(for id: String) -> DeviceState {
-    DeviceState(consent: settings.consent(for: id), permissions: SystemPermissions.current(), displays: Displays.info())
+    DeviceState(consent: settings.consent(for: id), permissions: SystemPermissions.current(), displays: Displays.info(), index: IndexVersion.current, grants: GrantVersion.current)
   }
 
   private func reportStateIfChanged() {

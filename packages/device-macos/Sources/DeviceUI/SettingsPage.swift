@@ -36,6 +36,43 @@ struct SettingsPage: View {
           }
         }
       }
+      KOSSection("Always allowed") {
+        Card {
+          if model.grants.isEmpty {
+            RowText("Nothing yet", "Choose Always allow when KOS asks.", setting: true)
+          } else {
+            FlowRow(spacing: 6) {
+              ForEach(model.grants) { grant in
+                Tag(grant.label, remove: (label: "Remove \(grant.name)", action: { model.actions.removeGrant(grant.target, grant.kos) })) {
+                  if let icon = grant.icon {
+                    Image(nsImage: icon).resizable().frame(width: 14, height: 14)
+                  } else {
+                    Image(systemName: "display").font(.system(size: 10)).foregroundStyle(Theme.muted)
+                  }
+                }
+              }
+            }
+            HStack {
+              Spacer()
+              Button("Remove all", action: model.actions.removeAllGrants).buttonStyle(KOSButtonStyle(.secondary, small: true))
+            }
+          }
+        }
+      }
+      KOSSection("Stop") {
+        Card {
+          SwitchRow(
+            "Pause KOS on this Mac", model.pausedHere ? "On: nothing starts here." : "Ends every session, and none starts.",
+            isOn: model.pausedHere, set: model.actions.setPausedHere)
+          if let problem = model.pauseProblem {
+            Text(problem).font(.kos(.small)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+          }
+          Hairline()
+          setting("Stop key", "Stops KOS from any app.") {
+            KOSChoices(StopKey.allCases.map { ($0, $0.label) }, selected: model.stopKey, choose: model.actions.setStopKey)
+          }
+        }
+      }
       KOSSection("While KOS works") {
         Card {
           setting("What pauses KOS", takeoverDetail) {

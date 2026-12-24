@@ -26,7 +26,8 @@ final class OwnerInputMonitor {
   private var travelStarted = Date.distantPast
   private var escapes = DoubleEscape()
 
-  var onOwnerInput: (() -> Void)?
+  /// The owner's own hand, by what it was: a takeover, and while paused what tells an answer from work.
+  var onOwnerInput: ((OwnerHand.Kind) -> Void)?
   /// The owner scrolled without taking over.
   var onOwnerScroll: (() -> Void)?
   /// Escape, twice in a row: the owner's Stop.
@@ -35,6 +36,10 @@ final class OwnerInputMonitor {
   var isFromKOS: (CGEvent) -> Bool = { _ in false }
   /// The key held to talk, which speaks to KOS and takes nothing over.
   var talkKey: () -> KeyCombo? = { nil }
+  /// Whether the pointer is over one of KOS for Mac's own windows that takes it, and whether one has the keyboard:
+  /// input there is the owner talking to KOS, never a takeover (`OwnerHand`).
+  var overOwnWindow: () -> Bool = { false }
+  var ownHasKeyboard: () -> Bool = { false }
 
   func start(grace: TimeInterval, takeover: Takeover) {
     stop()
@@ -64,9 +69,17 @@ final class OwnerInputMonitor {
 
   private func handle(_ event: NSEvent) {
     if let raw = event.cgEvent, isFromKOS(raw) { return }
+    let kind: OwnerHand.Kind
+    switch event.type {
+    case .scrollWheel: kind = .scroll
+    case .mouseMoved, .leftMouseDragged, .rightMouseDragged: kind = .move
+    case .keyDown: kind = .key
+    default: kind = .click
+    }
+    guard OwnerHand.takesOver(kind, overOwnWindow: overOwnWindow(), ownHasKeyboard: ownHasKeyboard()) else { return }
     switch event.type {
     case .scrollWheel:
-      if takeover.scrollTakesOver { onOwnerInput?() } else { onOwnerScroll?() }
+      if takeover.scrollTakesOver { onOwnerInput?(kind) } else { onOwnerScroll?() }
     case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
       guard let travel = takeover.travel else { return }
       let now = Date()
@@ -76,14 +89,20 @@ final class OwnerInputMonitor {
         travelled = 0
       }
       travelled += hypot(event.deltaX, event.deltaY)
-      if travelled >= travel { onOwnerInput?() }
+      if travelled >= travel { onOwnerInput?(kind) }
     case .keyDown:
       // The talk key is the owner speaking, not taking over, only while it is KOS's own: one another app has is a key like any other.
       if let talk = talkKey(), event.keyCode == talk.code, Self.held(event) == talk.modifiers { return }
-      if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() } else { onOwnerInput?() }
+      if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() } else { onOwnerInput?(kind) }
     default:
-      onOwnerInput?()
+      onOwnerInput?(kind)
     }
+  }
+
+  /// A key typed to one of KOS for Mac's own windows, which the watch over other apps never hears: no takeover,
+  /// but Escape twice is still the owner's Stop.
+  func ownKey(_ event: NSEvent) {
+    if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() }
   }
 
   private static let escape: UInt16 = 53

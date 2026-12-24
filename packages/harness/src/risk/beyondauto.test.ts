@@ -191,3 +191,23 @@ describe("barOf, an allow-list", () => {
     expect(["may spend money", "deletes a whole folder", "messages someone besides you", "lets people besides you see a channel", "commits code KOS runs from now on", "something new"].map(barCategoryOf)).toEqual(["money", "deletes", "sends", "access", "permanent", "other"]);
   });
 });
+
+describe("a reading of a page, for a run held to it", () => {
+  it("names a checkout only when it found one: not when it found none, and not when it could not be made", async () => {
+    const { PAGE_UNCHECKED, PAGE_UNREAD, checkoutGate, checkoutVerdict, namesCheckout } = await import("./beyondauto.js");
+    expect(namesCheckout("acts on a page with a card field")).toBe(true);
+    for (const none of [undefined, "", PAGE_UNREAD, PAGE_UNCHECKED]) expect(namesCheckout(none)).toBe(false);
+    // The verdict for a page that would not be read is the one the gate knows as unread.
+    expect(checkoutVerdict([], undefined, true)).toBe(PAGE_UNREAD);
+    // One step at a time, and a reading that throws is no pass.
+    const asked: unknown[] = [];
+    const gate = checkoutGate(async (input) => {
+      asked.push(input);
+      if (JSON.stringify(input).includes("boom")) throw new Error("page gone");
+      return undefined;
+    });
+    expect(await gate({ click: "@e1" })).toBeUndefined();
+    expect(await gate({ click: "boom" })).toBe(PAGE_UNCHECKED);
+    expect(asked[0]).toEqual({ actions: [{ click: "@e1" }] });
+  });
+});

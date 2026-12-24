@@ -27,6 +27,7 @@ import { askRequest } from "../systems/artifactask.js";
 import { anchorRefusal, describeAnchor, pointsBy, wayOf, type AnchorView } from "../systems/artifactfiles.js";
 import { NOTE_TEXT_MAX, NoteRefusal, type ArtifactNote } from "../systems/artifactnotes.js";
 import { executeMutation, type WidgetEdit } from "../widgets/mutation.js";
+import { applyChatSettings, fixedThread, haltRefusal, setBy } from "./chatsettings.js";
 import type { Kernel } from "./kernel.js";
 import { primarySessionId } from "./session.js";
 import { browserLabel, overHttps, sessionCookie, sessionCookiesOf, type BrowserSession, type BrowserSessions, type HeldCookie } from "./browsersessions.js";
@@ -303,7 +304,11 @@ function conversationLabeller(
 ): (c: Conversation) => Conversation & { kind: ConversationKind; activity: Activity; unread: boolean; blob?: string; lastError?: string; queued?: number; mode?: ChatMode } {
   const busy = new Set(kernel.busyConversations());
   // Ask is said by saying nothing: only a chat in Auto carries its mode.
+  const held = kernel.modes.kept();
   const auto = new Set(kernel.modes.autoChats());
+  // Auto that ran out, or was ended by a halt thrown elsewhere, is dropped as it is listed, which moves the chat's
+  // settings version: a row read before that carries the count from before it, so those are read again.
+  const lapsed = new Set(held.filter((id) => !auto.has(id)));
   // Messages waiting behind the turn running in each, from any surface:
   // Discord says "queued" on the message itself, and the list says it here.
   const queued = kernel.pending.counts();
@@ -332,7 +337,12 @@ function conversationLabeller(
     const blob = kind === "chat" ? blobOf(c, kernel.standing) : null;
     return {
       ...c,
+      ...(lapsed.has(c.id) ? { settingsVersion: kernel.conversations.get(c.id)?.settingsVersion ?? c.settingsVersion } : {}),
       kind,
+      // Whether the owner may rename it, as the rename itself is judged: a surface draws the name's field from this.
+      renamable: fixedThread(kernel, c) === null,
+      // Who sets its brief or tools in the owner's place, when someone does: a surface shows those held, not the chat's to change.
+      ...(setBy(kernel, c) ? { setBy: setBy(kernel, c) } : {}),
       activity,
       ...(blob ? { blob } : {}),
       // Touched since the owner last opened it, on any surface.
@@ -3612,23 +3622,15 @@ export async function handleApiRequest(
     );
   }
 
-  if (method === "POST" && path === "/api/conversations/configure") {
+  /*
+   * A chat's settings changed as one, from its Configure sheet: only the
+   * parts that changed, over the version they were read at. All of it or
+   * none; a stale version is a 409 carrying the settings as they are.
+   */
+  if (method === "POST" && path === "/api/conversations/settings") {
     const id = typeof body.id === "string" ? body.id : "";
     if (!id) return { status: 400, body: { error: "id required" } };
-    if (!kernel.conversations.get(id)) {
-      return { status: 404, body: { error: "conversation not found" } };
-    }
-    const config: { brief?: string | null; toolAllow?: string[] | null } = {};
-    if (typeof body.brief === "string") config.brief = body.brief;
-    else if (body.brief === null) config.brief = null;
-    // null clears the scope; an array sets it, empty included.
-    if (body.toolAllow === null) config.toolAllow = null;
-    else if (Array.isArray(body.toolAllow)) {
-      config.toolAllow = (body.toolAllow as unknown[]).filter(
-        (x): x is string => typeof x === "string",
-      );
-    }
-    return ok(kernel.conversations.configure(id, config));
+    return applyChatSettings(kernel, id, body.expected, body.change);
   }
 
   if (method === "POST" && path === "/api/conversations/mode") {
@@ -3636,6 +3638,9 @@ export async function handleApiRequest(
     const mode = parseChatMode(body.mode);
     if (!id || !mode) return { status: 400, body: { error: "id and mode required" } };
     if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
+    // Refused while KOS is halted, rather than answered as set and then cleared: a chip that lit would be wrong.
+    const halted = haltRefusal(kernel, mode);
+    if (halted) return { status: 409, body: { error: halted, reason: "refused", part: "mode" } };
     kernel.setChatMode(id, mode);
     return ok({ id, mode: kernel.chatMode(id) });
   }
@@ -5018,24 +5023,8 @@ function refuseFixed(
 ): { status: number; body: { error: string } } | null {
   const conversation = kernel.conversations.get(id);
   if (!conversation) return null;
-  // A project's, a blob's or a schedule's thread is fixed while that thing
-  // exists; once it is gone the thread is an ordinary chat, the owner's to keep or drop.
-  const kind = kernel.kindOf(conversation);
-  if (kind === "chat") return null;
-  const what =
-    kind === "orchestrator"
-      ? "KOS itself"
-      : kind === "surface"
-        ? `the ${conversation.channel} stream`
-        : kind === "project"
-          ? "a project's own thread"
-          : kind === "agent"
-            ? "a blob's own thread"
-            : "a schedule's own thread";
-  return {
-    status: 400,
-    body: { error: `${what} cannot be ${verb}.` },
-  };
+  const what = fixedThread(kernel, conversation);
+  return what ? { status: 400, body: { error: `${what} cannot be ${verb}.` } } : null;
 }
 
 /**

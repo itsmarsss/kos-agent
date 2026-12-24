@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createRef, type ReactElement } from "react";
 
-import { PageBar, PageBarShell, StatusChip, useDetailsClose } from "./PageBar.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { CRUMBS_FOLD, PageBar, PageBarShell, StatusChip, useDetailsClose } from "./PageBar.js";
 
 afterEach(cleanup);
 
@@ -20,6 +23,25 @@ describe("the page bar's crumbs", () => {
     expect(screen.getByRole("link", { name: "Artifacts" }).getAttribute("href")).toBe("#/artifacts");
     fireEvent.click(screen.getByRole("button", { name: "Bakery" }));
     expect(toBakery).toHaveBeenCalledOnce();
+  });
+
+  it("lets a parent take a drop, and says so while something is over it", () => {
+    const drop = { onDragOver: vi.fn(), onDragLeave: vi.fn(), onDrop: vi.fn() };
+    render(<PageBar title="menus" crumbs={[{ label: "Files", onClick: () => undefined }, { label: "Bakery", onClick: () => undefined, drop: { ...drop, over: true } }]} />);
+    const bakery = screen.getByRole("button", { name: "Bakery" });
+    expect(bakery.className).toContain("is-drop");
+    expect(screen.getByRole("button", { name: "Files" }).className).not.toContain("is-drop");
+    fireEvent.dragOver(bakery);
+    fireEvent.drop(bakery);
+    expect(drop.onDragOver).toHaveBeenCalledOnce();
+    expect(drop.onDrop).toHaveBeenCalledOnce();
+  });
+
+  it("folds the crumbs away at the width the stylesheet hides them", () => {
+    const css = readFileSync(join(import.meta.dirname, "kit.css"), "utf8");
+    const rule = css.slice(css.indexOf(".page-bar .crumbs { display: none; }") - 400, css.indexOf(".page-bar .crumbs { display: none; }"));
+    expect(rule.lastIndexOf(`@media (max-width: ${CRUMBS_FOLD}px)`)).toBeGreaterThan(-1);
+    expect(rule.slice(rule.lastIndexOf("@media")).startsWith(`@media (max-width: ${CRUMBS_FOLD}px)`)).toBe(true);
   });
 
   it("draws no breadcrumb landmark for a page with no parents", () => {

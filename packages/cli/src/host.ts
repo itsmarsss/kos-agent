@@ -58,6 +58,7 @@ import {
   type PendingAction,
   Verifiers,
   availableUpdate,
+  failedNotice,
   heldNotice,
   readUpdateStatus,
   readVersion,
@@ -1657,13 +1658,16 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   // The first start on a commit the VM's updater moved KOS to: the owner hears it, and that the restart locked the vault.
   const updated = updateNotice(kosVersion, readUpdateStatus(updates), updates, vault.status().state === "locked");
   if (updated) kernel.caretaker.tell(updated);
-  // An update that waits for the owner's hand (it changes what the host runs as root) is told once, when the updater sees it.
-  const tellHeld = (): void => {
-    const held = heldNotice(readUpdateStatus(updates), updates);
-    if (held) kernel.caretaker.tell(held);
+  // An update that waits for the owner's hand (it changes what the host runs as root), and one that failed or
+  // that the updater stopped trying, are each told once, when the updater says so.
+  const tellUpdates = (): void => {
+    const status = readUpdateStatus(updates);
+    for (const notice of [heldNotice(status, updates), failedNotice(status, updates)]) {
+      if (notice) kernel.caretaker.tell(notice);
+    }
   };
-  tellHeld();
-  setInterval(tellHeld, 5 * 60_000).unref();
+  tellUpdates();
+  setInterval(tellUpdates, 5 * 60_000).unref();
 
   // What was waiting behind a turn when the last process stopped runs now,
   // or is named in its chat to send again.

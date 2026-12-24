@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -1128,6 +1128,29 @@ export interface Conversation {
   tainted?: string;
   /** A browsing grant is live: browser steps on its sites run unasked until it ends. */
   browsing?: BrowsingGrant;
+  /** How many times its settings (name, brief, tools, model, mode) have been written: what a change to them is made over. */
+  settingsVersion?: number;
+  /** Whether the host lets it be renamed; false for KOS's, a project's, a blob's or a schedule's own thread. */
+  renamable?: boolean;
+  /** Who sets its brief or tools in the owner's place (its blob, KOS itself, its room's home): those parts are not this chat's to change. */
+  setBy?: ChatSetBy;
+}
+
+/** A change to a chat's settings the host did not make, none of it: why, about which part, and on a stale one the settings as they are. */
+export class ChatSettingsError extends Error {
+  constructor(readonly refusal: ChatSettingsRefusal) {
+    super(refusal.error);
+    this.name = "ChatSettingsError";
+  }
+}
+
+/** What a settings route answers when it says no: a refusal's fields, any of them. */
+type SettingsAnswer = Partial<ChatSettingsRefusal>;
+
+/** A settings route's no as an error: a `ChatSettingsError` when it gave its reason, else its words or its status. */
+function settingsRefusal(status: number, body: SettingsAnswer): Error {
+  if (body.reason && typeof body.error === "string") return new ChatSettingsError({ error: body.error, reason: body.reason, ...(body.part ? { part: body.part } : {}), ...(body.settings ? { settings: body.settings } : {}) });
+  return new Error(typeof body.error === "string" && body.error.trim() ? body.error : `KOS answered ${status}`);
 }
 
 export interface ChatTurn {
@@ -2520,10 +2543,13 @@ export const api = {
   sites: () =>
     get<{ base: string | null; sites: SiteInfo[] }>("/api/sites"),
   openWorkspace: () => post<{ opened: string }>("/api/workspace/open", {}),
-  configureConversation: (
-    id: string,
-    config: { brief?: string | null; toolAllow?: string[] | null },
-  ) => post<Conversation>("/api/conversations/configure", { id, ...config }),
+  /** A chat's settings changed as one, over the version they were read at: all of the change or none, a `ChatSettingsError` saying why. */
+  changeChatSettings: async (id: string, expected: number, change: ChatSettingsChange): Promise<ChatSettings> => {
+    const res = await kosFetch("/api/conversations/settings", { method: "POST", headers: changeHeaders(), body: JSON.stringify({ id, expected, change }) });
+    const body = (await res.json().catch(() => ({}))) as SettingsAnswer & { settings?: ChatSettings };
+    if (res.ok && body.settings) return body.settings;
+    throw settingsRefusal(res.status, body);
+  },
   newConversation: (title?: string, projectSlug?: string) =>
     post<Conversation>("/api/conversations/new", {
       ...(title ? { title } : {}),
@@ -2568,8 +2594,13 @@ export const api = {
   undoSheet: (turn: string) => post<UndoSheet>("/api/undo/sheet", { turn }),
   /** Put back what the owner chose on the sheet. */
   undoTurn: (choice: UndoChoice) => post<UndoOutcome>("/api/undo/apply", choice),
-  /** Set a chat's mode: Ask, or Auto with its bounds. */
-  setChatMode: (id: string, mode: ChatMode) => post<{ id: string; mode: ChatMode }>("/api/conversations/mode", { id, mode }),
+  /** Set a chat's mode, from its chip: Ask, or Auto with its bounds. Refused (Auto while KOS is halted), a `ChatSettingsError` says why. */
+  setChatMode: async (id: string, mode: ChatMode): Promise<{ id: string; mode: ChatMode }> => {
+    const res = await kosFetch("/api/conversations/mode", { method: "POST", headers: changeHeaders(), body: JSON.stringify({ id, mode }) });
+    const body = (await res.json().catch(() => ({}))) as SettingsAnswer & { id?: string; mode?: ChatMode };
+    if (res.ok && body.id && body.mode) return { id: body.id, mode: body.mode };
+    throw settingsRefusal(res.status, body);
+  },
   trustChat: (id: string) => post<{ id: string; trusted: boolean }>("/api/conversations/trust", { id }),
   endBrowsing: (id: string) => post<{ id: string; ended: boolean }>("/api/conversations/browsing/end", { id }),
   renameConversation: (id: string, title: string) =>

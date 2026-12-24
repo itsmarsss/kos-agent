@@ -1,7 +1,7 @@
 import { STEPS_MAX, VISIT_MAX, act, evaluate, look, stepsOf, touchesPage, urlFor, visit, whereOrNowhere, type OffLimits, type SeeOptions, type Seen, type Tab, type Then } from "@kos/browser";
-import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SEARCH_MAX, GRANT_SEARCHES_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSearch, grantSite } from "@kos/shared";
+import { BROWSE_GRANT_TOOL, GRANT_PURPOSE_MAX, GRANT_SEARCH_MAX, GRANT_SEARCHES_MAX, GRANT_SITES_MAX, ScreenMemory, actionsOf, grantMinutes, grantSearch, grantSite, runRefusal, withLines } from "@kos/shared";
 
-import { caller, guestOrigin, isOwnerTurn, onGrant, onSite, scheduledJob, turnStop } from "../kernel/caller.js";
+import { caller, guestOrigin, isOwnerTurn, onGrant, onSite, onStepGate, scheduledJob, turnStop } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import type { WatchLook } from "../ops/watches.js";
 import type { ToolOutput } from "../agent/registry.js";
@@ -364,19 +364,32 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
             `${surfaceShort} ` +
             "Do several things on the current page in one call, in order, then see the page as it is afterwards. `actions` is the " +
             "list (`steps` is its older name, still taken). Each is one " +
-            "of {click: target}, {dblclick: target}, {rightclick: target}, {drag: {from: target, to: target}} (a slider, a card " +
-            "into a column, a file onto a drop zone), {fill: {target, text}} (replaces what is there), {type: {target, text}} (adds to it), " +
-            '{press: "Enter" | "Meta+a" | ...}, {select: {target, values}}, {check: target}, {uncheck: target}, {hover: target}, ' +
-            '{scroll: "up" | "down" | target}, {open: url}, {go: "back" | "forward" | "reload"}, {wait: ms | {text} | {selector} | {gone: text}}, ' +
+            "of {click: target}, {dblclick: target}, {rightclick: target}, {drag: {from, to}} (a card into a column, a handle along " +
+            "its track; each end a target, or {target, x, y} for a place on it, 0 to 1 across and down), " +
+            "{fill: {target, text}} (replaces what is there), {type: {target, text}} (adds to it), " +
+            '{press: "Enter" | "Meta+a" | ...} or {press: {key, times}} to press it several times (arrows, Tab, Backspace; never Enter, Space or a shortcut like Alt+x, ' +
+            "and it stops at the press that sends the page elsewhere), " +
+            "{set: {target, value}} (a slider, the browser's or one the page draws, to a number; a date, time, number or colour " +
+            "field to a value like 2027-03-14: one step, not arrow keys or a calendar's clicks), " +
+            "{select: {target, values}}, {check: target}, {uncheck: target}, {hover: target}, " +
+            '{scroll: "up" | "down" | "top" | "bottom" | target} ("bottom" goes on while the page grows, so a list that loads more as it is scrolled is followed to its end in one step), {open: url}, {go: "back" | "forward" | "reload"}, {wait: ms | {sleep: ms} | {text} | {selector} | {gone: text}}, ' +
+            "{read: true | selector} (the page's text, or one part's, as it is at that point in the run: click and read in turn, " +
+            '[{click: next}, {read: "table"}, {click: next}, {read: "table"}], brings back every page of a table in one call), ' +
             '{dialog: "accept" | "dismiss"} (how to answer the next dialog; by default an alert is closed and a confirm dismissed). ' +
-            "A target is a @ref from the last look, a CSS selector, or a text selector: button:has-text('Submit'), text=Submit. " +
+            "A target is a @ref from the last look, a CSS selector, or a text selector: button:has-text('Submit'), text=Submit, " +
+            "button:text-is('18') for words that are exactly that. " +
+            "A step may be written as a line instead, which is the quickest to write: \"fill @e4 Ada Lovelace\", \"click @e9\", \"check @e5\", " +
+            "\"press Enter\", \"press ArrowDown 5\", \"select @e3 Next week\", \"set @e7 40\", \"scroll bottom\", \"read\", \"read table\", " +
+            "\"wait text Report ready\", \"open https://example.org\": the verb, then the target, then everything after it as the text, spaces and all. " +
+            "Use the object only for a drag, and for a fill, type, set or select whose target (not its text) has a space in it. " +
             "Each step already waits for what it set off: a page it opened, the network going quiet. So do not add wait steps " +
-            "after clicks or keys; each one is time the owner watches. Wait only for something you know is slow, and then for what " +
-            "you expect, {wait: {text}}, rather than a number. Put a whole sequence you can foresee in one call: every field of a " +
+            "after clicks or keys; each one is time the owner watches. Wait only for something you know is slow: for what you " +
+            "expect, {wait: {text}}, or {wait: ms}, which is the most to wait: it ends as soon as the page has changed and gone still, " +
+            "and says which, so read what it says before taking the job for done ({wait: {sleep: ms}} is a plain pause that nothing ends early). Put a whole sequence you can foresee in one call: every field of a " +
             "form and then its submit, or answer, then submit, then next. The run stops at a step that fails and says so, so " +
             "nothing is gained by looking in between. A click the page covers (a bar at its edge, a banner) is tried with the target in the middle of " +
             "the view and on other parts of it; only one covered everywhere is refused, naming what is in the way. Steps that only " +
-            "look or move (open, go, hover, scroll, wait, dialog) run at once; the rest ask the owner unless the site is trusted. " +
+            "look or move (open, go, hover, scroll, wait, read, dialog) run at once; the rest ask the owner unless the site is trusted. " +
             "If a step fails, the run stops and says what was done, why, and what the page offers now. `then` as for browser.visit: " +
             '"snapshot" or "read" when the words on the page are enough, which is quicker; "look" (the default) when how it looks ' +
             "matters (a page that has not changed since your last picture is said in words). " +
@@ -385,26 +398,31 @@ export function createBrowserModule(deps: BrowserToolsDeps): KosModule {
           inputSchema: {
             type: "object",
             properties: {
-              actions: { type: "array", items: { type: "object" }, minItems: 1, maxItems: STEPS_MAX, description: "the steps in order, each one key" },
+              actions: { type: "array", items: {}, minItems: 1, maxItems: STEPS_MAX, description: "the steps in order, each a line like \"click @e9\" or an object with one key" },
               then: THEN,
               intent: { type: "string", description: "What these steps do, in a few words the owner will read, like 'open the Quizzes tab' or 'search for the engagement form'." },
             },
           },
         },
         async (input) => {
+          // Refused here as at the guard's door: a call that reaches the tool another way is read no differently.
+          const refused = runRefusal("browser.act", input);
+          if (refused) throw new Error(refused);
           const steps = stepsOf(actionsOf(input, STEPS_MAX));
           const tab = await awayFromKos(await deps.tab());
           const before = new Set(deps.mine?.() ?? []);
           const site = onSite.getStore();
           const grant = onGrant.getStore();
-          const seen = await leaveKos(tab, await act(tab, steps, thenOf(input, "look"), turnStop.getStore(), { ...ifChanged(), offLimits, ...(site ? { site } : {}), ...(grant ? { grant } : {}) }));
+          const gate = onStepGate.getStore();
+          const seen = await leaveKos(tab, await act(tab, steps, thenOf(input, "look"), turnStop.getStore(), { ...ifChanged(), offLimits, ...(site ? { site } : {}), ...(grant ? { grant } : {}), ...(gate ? { gate: (step) => gate(step) } : {}) }));
           const opened = (deps.mine?.() ?? []).filter((t) => !before.has(t));
           const note = opened.length ? `\nIt opened ${opened.length === 1 ? `a tab, ${opened[0]}` : `tabs ${opened.join(", ")}`}; browser.use_tab works there.` : "";
           return placed({ ...seen, text: `${seen.text}${note}` });
         },
         // Asks only when a step touches the page. A watcher that waits four
         // seconds for a table to render was asking the owner every six hours.
-        { floor: "safe", escalate: (input) => (touchesPage(input) ? "clicks, types or fills on the page" : false), refuse: notKos },
+        // A step written as a line is its object form before the refusal, the tier and the run read the call.
+        { floor: "safe", shape: (input) => withLines("browser.act", input), escalate: (input) => (touchesPage(input) ? "clicks, types or fills on the page" : false), refuse: (input) => runRefusal("browser.act", input) ?? notKos(input) },
       );
 
       if (deps.grant) {

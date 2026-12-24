@@ -15,6 +15,7 @@ export function Modal({
   onClose,
   size,
   footer,
+  fieldsWait,
   children,
 }: {
   open: boolean;
@@ -24,12 +25,14 @@ export function Modal({
   size?: "sm";
   /** Its `SheetFoot`, under the body, which scrolls above it. */
   footer?: ReactNode;
+  /** Under a finger, no field takes the focus until tapped (a form to fill, not a name to confirm): the keyboard does not come up over it unasked. */
+  fieldsWait?: boolean;
   children: ReactNode;
 }): ReactElement {
   // The focus goes in, the tab key stays in, Escape shuts it, and the focus goes back to what opened it.
   const box = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  useFocusTrap(box, open, { start: body, onEscape: onClose });
+  useFocusTrap(box, open, { start: body, onEscape: onClose, fieldsWait });
 
   return (
     <AnimatePresence>

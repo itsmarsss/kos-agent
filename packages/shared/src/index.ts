@@ -72,6 +72,7 @@ export {
   summarizeAction,
   type StepLine,
   type StepPiece,
+  PRESS_TIMES_MAX,
 } from "./format-action.js";
 
 export { formatDuration, waitWords } from "./duration.js";
@@ -217,7 +218,6 @@ export {
   actionsOf,
   digestOf,
   doneText,
-  hasActions,
   pause,
   runActions,
   stoppedAt,
@@ -227,6 +227,7 @@ export {
   type RunAdapter,
   type RunOptions,
 } from "./screenrun.js";
+export { actionOf, browserLine, computerLine, runRefusal, withLines } from "./actionlines.js";
 export { APPROVED_PREFIX, DENIED_PREFIX, LAPSED_PREFIX, NOT_RUN_PREFIX, OLD_DENIED_PREFIX, isUndone, outcomeOf, type CallOutcome } from "./calloutcome.js";
 export { GAP_MS, clockWords, dayNumber, dayWords, markWords, momentWords, readerTime, timeMarks, type TimeMark } from "./chattime.js";
 export { TIME_TOKEN, formatTime, instantOf, relativeWords, styleOf, timeCard, timesInWords, timeWords, withUnixTimes, type TimeStyle } from "./time.js";
@@ -320,7 +321,7 @@ export {
 export {
   ASK,
   AUTO_DECIDER,
-  AUTO_NEVER,
+  AUTO_NEVER_DOC,
   AUTO_SESSIONS,
   AUTO_SPANS,
   CHAT_MODES,
@@ -352,6 +353,7 @@ export {
   type ModelEffort,
   type ModelPick,
 } from "./chatmodel.js";
+export type { ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsPart, ChatSettingsRefusal } from "./chatsettings.js";
 export type {
   Cell as ViewCell,
   DocView,

@@ -72,7 +72,7 @@ import { Taint } from "../risk/taint.js";
 import { privateMatcher } from "../risk/exposes.js";
 import { fileTainted, readsPrivate } from "../risk/untrusted.js";
 import { tokensOf } from "../risk/words.js";
-import { addressesIn, CHECKOUT_WORDS, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
+import { addressesIn, CHECKOUT_WORDS, checkoutGate, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
 
 /** What a checkout check reads of a page: the first checkout phrase anywhere in its words, a card field, a payment provider's frame. */
 const CHECKOUT_LOOK = `(() => {
@@ -144,6 +144,7 @@ import { AuditLog } from "../ops/audit.js";
 import { ApprovalQueue, approvalExpiry, keepOnRecord, type PendingAction } from "../ops/approvals.js";
 import { PersistentKillSwitch } from "../ops/killswitch.js";
 import { priorForSdk, runSdkChat, sdkCallMessages, withoutCalls, type SdkChatResult, type SdkToolCall } from "../chat/sdkchat.js";
+import type { StepTime } from "../chat/steptimes.js";
 import { HealthMonitor } from "../ops/health.js";
 import { ModelReach } from "../ops/reach.js";
 import { reclassifyUnreachableRuns } from "../ops/reclassify.js";
@@ -544,6 +545,9 @@ const CUT_TOLD_WITHIN_MS = 24 * 60 * 60_000;
 export const SHUT_DOWN = "KOS stopped while it was running.";
 
 const PICTURES_PER_QUERY = Number(process.env["KOS_PICTURES_PER_QUERY"] ?? 8);
+
+/** KOS_STEP_TIMES=1 writes where each model call of an SDK turn spent its time to the host's log, a line a step. */
+const STEP_TIMES = process.env["KOS_STEP_TIMES"] === "1";
 
 function sameWords(a: ModelMessage, b: ModelMessage): boolean {
   const words = (m: ModelMessage): string => JSON.stringify(m.content.filter((c) => c.type === "text").map((c) => (c as { text: string }).text));
@@ -1125,7 +1129,12 @@ export class Kernel {
     });
     this.settings = args.settings;
     // Halted is read from the store, so a kill switch thrown by another process (the CLI) ends Auto here too.
-    this.modes = new ChatModes(args.settings, Date.now, () => this.killSwitch.halted);
+    // Every write to a chat's mode, the ones ChatModes makes on its own included, moves the chat's settings version.
+    this.modes = new ChatModes(args.settings, () => Date.now(), () => this.killSwitch.halted, {
+      written: (id) => this.conversations.bumpSettings(id),
+      flips: () => this.killSwitch.flips,
+      report: (message) => console.error(`[halt] ${message}`),
+    });
     this.modelPicks = new ModelPicks(args.settings);
     // A deleted chat's pick goes with it.
     this.conversations.onRemoved((id) => {
@@ -1141,8 +1150,9 @@ export class Kernel {
     // The kill switch ends every chat's Auto, as it ends every session, and stops every live turn: running or waiting on the owner, whose asks lapse with it.
     this.killSwitch.onChange((halted) => {
       if (!halted) return;
-      for (const id of this.modes.clear()) this.bus.emit({ kind: "chat:mode", conversationId: id, mode: ASK });
+      // The turns first: nothing that follows, the modes' own bookkeeping least of all, stands between a halt and what is running.
       for (const id of [...this.stops.keys()]) this.stop(id, KILL_SWITCH_STOP);
+      for (const id of this.modes.clear()) this.bus.emit({ kind: "chat:mode", conversationId: id, mode: ASK });
     });
     this.memoryWriter = args.memoryWriter;
     this.memoryRetriever = args.memoryRetriever;
@@ -1874,6 +1884,7 @@ export class Kernel {
             // A screen agent's context has seen no picture yet: the chat's last one is forgotten, so its first look is sent whole.
             onScreenAgent: () => this.bus.emit({ kind: "query:fresh", conversationId: sessionId }),
             ...(this.sdkScreen() ? { screen: this.sdkScreen()! } : {}),
+            ...(STEP_TIMES ? { onStep: (step: StepTime) => console.log(`[steps] ${JSON.stringify({ chat: sessionId, ...step })}`) } : {}),
             onDelta: (delta) =>
               this.progress.emit({
                 kind: "delta",
@@ -2635,6 +2646,7 @@ export class Kernel {
   /** Set a chat's own model on the chat engine; a pick of nothing puts it back on the default. */
   setChatModel(conversationId: string, pick: ModelPick | undefined): void {
     this.modelPicks.set(conversationId, pick);
+    this.conversations.bumpSettings(conversationId);
     this.bus.emit({ kind: "chat:model", conversationId });
   }
 
@@ -4501,6 +4513,12 @@ export class Kernel {
     return this.conversations.create({ id, userId, title: `#${room.name} room`, channel, brief, toolAllow, ...(projectSlug ? { projectSlug } : {}) });
   }
 
+  /** The chat a room takes its brief and tools from, while that chat exists. */
+  roomHomeOf(conversationId: string): string | undefined {
+    const room = this.roomOf(conversationId);
+    return room ? this.roomHome(room)?.id : undefined;
+  }
+
   /** The chat a room stands beside, with its blob's brief read now; nothing when it is gone. */
   private roomHome(room: RoomSeed): Conversation | undefined {
     try {
@@ -5211,6 +5229,9 @@ export class Kernel {
         if (opts.conversationId) this.underAuto.set(opts.conversationId, true);
       },
       beyondAutoNow: (tool, input) => (opts.conversationId && (tool.startsWith(BROWSER_PREFIX) || mcpBrowserStep(tool)) ? this.checkoutSays(opts.conversationId, input) : Promise.resolve(undefined)),
+      ...(STEP_TIMES ? { timeTools: true } : {}),
+      // Each step of a run of browser steps that acts, read as the call was: on the page as it is by then.
+      stepGate: (tool) => (opts.conversationId && tool === `${BROWSER_PREFIX}act` ? checkoutGate((input) => this.checkoutSays(opts.conversationId!, input)) : undefined),
       halted: () => this.killSwitch.halted,
       autoApproves: (tool, context) => (opts.conversationId !== undefined && actsInYourChrome(tool, context) ? this.sessionAllows(opts.conversationId, context?.browser?.site) : false),
       leavesSite: (tool, input, site) => tool.startsWith(BROWSER_PREFIX) && opensElsewhere(input, site),

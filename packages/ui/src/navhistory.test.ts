@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { arrivedByStep, closeTo, goBack, keepPlace, keptPlace, onArrive, position, previousHash, pushLayer, dropLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
+import { arrivedByStep, closeTo, goBack, keepPlace, keptPlace, offOwnLayer, onArrive, onFreeLayer, position, previousHash, pushLayer, dropLayer, releaseLayer, replaceHash, startHistory, watchStepKeys } from "./navhistory.js";
 
 /** Lets the browser's queued work (a step's popstate, a hashchange) run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
@@ -229,5 +229,77 @@ describe("the keys and buttons that step", () => {
     expect(window.location.hash).toBe("#/chats/a");
     field.remove();
     off();
+  });
+});
+
+describe("waiting off an overlay's entry", () => {
+  it("acts as its own entry is stepped off, the one under it kept, once only", async () => {
+    const under = pushLayer();
+    await settle();
+    const own = pushLayer();
+    await settle();
+    const acted = vi.fn();
+    offOwnLayer(acted);
+    dropLayer(own);
+    await settle();
+    expect(acted).toHaveBeenCalledOnce();
+    expect(position()).toBe(under);
+    await new Promise((r) => setTimeout(r, 450));
+    expect(acted).toHaveBeenCalledOnce();
+    dropLayer(under);
+    await settle();
+  });
+
+  it("acts at once on an overlay's entry no overlay holds any more (a pane kept as the window widened)", async () => {
+    const kept = pushLayer();
+    await settle();
+    releaseLayer(kept);
+    const acted = vi.fn();
+    offOwnLayer(acted);
+    expect(acted).toHaveBeenCalledOnce();
+    // A question over it waits for its own entry, and acts once.
+    const asked = pushLayer();
+    await settle();
+    const confirmed = vi.fn();
+    offOwnLayer(confirmed);
+    expect(confirmed).not.toHaveBeenCalled();
+    dropLayer(asked);
+    await settle();
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(position()).toBe(kept);
+    await new Promise((r) => setTimeout(r, 450));
+    expect(confirmed).toHaveBeenCalledOnce();
+  });
+
+  it("tells an overlay's entry no overlay holds from a held one and from a page's", async () => {
+    expect(onFreeLayer()).toBe(false);
+    const layer = pushLayer();
+    await settle();
+    expect(onFreeLayer()).toBe(false);
+    releaseLayer(layer);
+    expect(onFreeLayer()).toBe(true);
+    await back();
+    expect(onFreeLayer()).toBe(false);
+  });
+
+  it("gives up without acting if the owner went somewhere else while it waited", async () => {
+    pushLayer();
+    await settle();
+    const acted = vi.fn();
+    offOwnLayer(acted);
+    await link("#/inbox");
+    await new Promise((r) => setTimeout(r, 450));
+    expect(acted).not.toHaveBeenCalled();
+  });
+
+  it("acts anyway, once, if the step off never comes", async () => {
+    pushLayer();
+    await settle();
+    const acted = vi.fn();
+    offOwnLayer(acted);
+    await new Promise((r) => setTimeout(r, 450));
+    expect(acted).toHaveBeenCalledOnce();
+    await back();
+    expect(acted).toHaveBeenCalledOnce();
   });
 });

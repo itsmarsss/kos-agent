@@ -3,6 +3,7 @@
  * Keeps raw JSON out of the user's face.
  */
 
+import { actionOf } from "./actionlines.js";
 import { placePath, reachWords, type FileHome } from "./filehome.js";
 import { showInvisible } from "./invisible.js";
 import { keyCaps, keyPlatformOf, type KeyPlatform } from "./keys.js";
@@ -253,12 +254,28 @@ function withIntent(intent: unknown, parts: Part[]): string {
   return only && only.length <= SHORT_MECHANICS ? `${head} (${following(lines[0]!)})` : head;
 }
 
-/** One computer action as words, naming where it lands by its point on the screen. */
+/**
+ * What a computer action acts on, as the computer's last look named it
+ * (its `target`, stamped on the call before it is judged): "the button
+ * “Send”". A ref the look did not list is something on the screen; with
+ * neither, nothing is said and the caller names the point.
+ */
+function screenTarget(a: Record<string, unknown>): string {
+  const target = a.target && typeof a.target === "object" && !Array.isArray(a.target) ? (a.target as Record<string, unknown>) : undefined;
+  if (!target) return typeof a.ref === "string" ? " something on the screen" : "";
+  const kind = roleWord(target.role);
+  const name = typeof target.name === "string" && target.name ? quotedName(target.name) : "";
+  if (name) return kind ? ` the ${kind} “${name}”` : ` “${name}”`;
+  return kind ? ` ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}` : " something on the screen";
+}
+
+/** One computer action as words, naming what it lands on as the screen's index named it, else its point on the screen. */
 function computerAction(a: Record<string, unknown>, platform: KeyPlatform): Part {
   const action = typeof a.action === "string" ? a.action : "";
   const click = COMPUTER_CLICKS[action];
+  const on = screenTarget(a);
   if (click) {
-    const where = `${click}${at(a.coordinate)}`;
+    const where = `${click}${on || at(a.coordinate)}`;
     const held = typeof a.text === "string" && a.text ? keyCaps(a.text.replace(/\s+/g, "+"), platform) : [];
     return held.length ? { pieces: [{ text: `${where} holding ` }, ...spaced(held)], raw: undefined } : words(where);
   }
@@ -277,9 +294,19 @@ function computerAction(a: Record<string, unknown>, platform: KeyPlatform): Part
       return words(`Drag${from}${to}`);
     }
     case "scroll":
-      return words(`Scroll ${fmtVal(a.scroll_direction ?? "down")}${typeof a.scroll_amount === "number" ? ` ${a.scroll_amount}` : ""}${at(a.coordinate)}`);
+      return words(`Scroll ${fmtVal(a.scroll_direction ?? "down")}${typeof a.scroll_amount === "number" ? ` ${a.scroll_amount}` : ""}${on ? ` in${on}` : at(a.coordinate)}`);
+    case "scroll_to":
+      return words(`Scroll to${on || " something on the screen"}`);
+    case "focus":
+      return words(`Focus${on || " something on the screen"}`);
+    case "fill":
+      return withTyped("Fill in ", a.text, on ? ` into${on}` : "");
+    case "open":
+      return words(`Open ${quotedName(typeof a.text === "string" ? a.text : "") || "an app"}`);
+    case "pick":
+      return words(`Pick “${quotedName(typeof a.text === "string" ? a.text : "")}” from ${on ? `${on.trim()}` : "the menu bar"}`);
     case "type":
-      return withTyped("Type ", a.text);
+      return withTyped("Type ", a.text, on ? ` into${on}` : "");
     case "key":
       return press(a.text, platform);
     case "wait":
@@ -347,7 +374,8 @@ function targetWords(v: unknown, targets?: AskTargets): string {
   const t = o ? (o["target"] ?? o["selector"]) : v;
   if (typeof t !== "string" || !t) return "";
   if (t.startsWith("@")) return refWords(t.slice(1), o?.["role"], targets);
-  const text = /^text=(.+)$/.exec(t)?.[1] ?? /:has-text\(['"](.+)['"]\)/.exec(t)?.[1];
+  // Every spelling the browser takes for a target by its words (packages/browser page.ts, textSelector), said as those words.
+  const text = t.length > 300 ? undefined : (/^text=(["']?)(.+)\1$/.exec(t)?.[2] ?? /:(?:has-text|text|text-is)\((["'])(.+)\1\)$/.exec(t)?.[2]);
   return text ? ` “${truncate(text, 40)}”` : ` ${truncate(t, 40)}`;
 }
 
@@ -379,7 +407,11 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
     case "type":
       return withTyped("Type ", field("text"), into());
     case "press":
-      return press(v, platform);
+      return press(typeof v === "string" ? v : field("key"), platform);
+    case "set": {
+      const t = targetWords(v, targets);
+      return words(`Set${t || " a control"} to ${fmtVal(field("value"))}`);
+    }
     case "select": {
       const values = field("values");
       const t = targetWords(v, targets);
@@ -390,13 +422,15 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
     case "uncheck":
       return words(`Untick${targetWords(v, targets)}`);
     case "scroll":
-      return words(v === "up" || v === "down" ? `Scroll ${v}` : `Scroll to${targetWords(v, targets) || " something"}`);
+      return words(v === "up" || v === "down" ? `Scroll ${v}` : v === "top" || v === "bottom" ? `Scroll to the ${v}` : `Scroll to${targetWords(v, targets) || " something"}`);
     case "open":
       return words(`Open ${fmtVal(v)}`);
     case "go":
       return words(v === "reload" ? "Reload the page" : `Go ${fmtVal(v)}`);
     case "wait":
       return typeof field("text") === "string" ? withTyped("Wait for ", field("text")) : words("Wait");
+    case "read":
+      return words(typeof v === "string" ? `Read ${truncate(v, 40)}` : "Read the page");
     case "dialog":
       return words(v === "accept" ? "Accept the dialog" : "Dismiss the dialog");
     case "":
@@ -404,6 +438,16 @@ function browserStep(s: Record<string, unknown>, platform: KeyPlatform, targets?
     default:
       return words(itself(key));
   }
+}
+
+/** The most one browser press step repeats its key (the step's own check, packages/browser steps.ts, reads this too). */
+export const PRESS_TIMES_MAX = 100;
+
+/** How often a browser step presses its key: its `times` when it is a press that gives one, within what a step may ask. */
+function pressTimes(step: Record<string, unknown>): number {
+  const p = step["press"];
+  const n = p && typeof p === "object" ? (p as Record<string, unknown>)["times"] : 1;
+  return typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= PRESS_TIMES_MAX ? n : 1;
 }
 
 /** The tools whose arguments are a run of actions, said by actParts. */
@@ -419,9 +463,13 @@ function actParts(tool: string, a: Record<string, unknown>, platform: KeyPlatfor
   const computer = tool === "computer.act";
   const keys = keyPlatformOf(tool, platform);
   const list = Array.isArray(a.actions) ? a.actions : Array.isArray(a.steps) ? a.steps : computer ? [a] : [];
-  const parts = list.map((item: unknown) => {
+  const parts = list.flatMap((written: unknown) => {
+    // A stored call holds what the model wrote: an action written as a line is read as the guard read it.
+    const item = actionOf(tool, written);
     const action = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
-    return { ...(computer ? computerAction(action, keys) : browserStep(action, keys, targets)), raw: item };
+    const part = { ...(computer ? computerAction(action, keys) : browserStep(action, keys, targets)), raw: item };
+    // A press repeated in one step reads as that many presses, counted like presses given one by one.
+    return Array.from({ length: computer ? 1 : pressTimes(action) }, () => part);
   });
   return parts.length ? parts : [words(computer ? "Use the computer" : "Act on the page")];
 }

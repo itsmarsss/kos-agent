@@ -181,6 +181,12 @@ describe("the charts", () => {
     expect(tick.title).toMatch(/^Schedule · With errors: 1 of 2 steps failed\. · /);
   });
 
+  it("counts nothing under the ticks when nothing failed", () => {
+    show("failures", data({ health: { ok: true, failing: [], recent: { total: 20, errors: 0, rate: 0 } }, pulse: [] }), vi.fn());
+    expect(screen.queryByText(/of the last 20 failed/)).toBeNull();
+    cleanup();
+  });
+
   it("never says everything is working beside steps that failed, and says what each figure counts", () => {
     const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000;
     const onGo = vi.fn();

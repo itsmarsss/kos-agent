@@ -1,14 +1,12 @@
-import type { ReactElement, ReactNode } from "react";
+import type { DragEvent, ReactElement, ReactNode } from "react";
 
 import { ChevronRight } from "@kos/kit";
-
-import type { RowHandlers } from "./rows.js";
 
 /**
  * A path as steps on one line, cut from the left when it does not fit: the
  * outermost folders give way first, down to their mark or an ellipsis, and
  * the last step keeps its name longest. The whole path is the tooltip.
- * The toolbar's title and the path bar at the foot are both drawn with it.
+ * A panel's title is drawn with it; the Files page's path is its bar's crumbs.
  */
 
 export interface Crumb {
@@ -17,7 +15,8 @@ export interface Crumb {
   icon?: ReactNode;
   /** Absent for a step that goes nowhere: where you are, or a file. */
   go?: () => void;
-  drop?: ReturnType<RowHandlers["drop"]>;
+  /** A folder's step takes a drop. */
+  drop?: { onDragOver: (e: DragEvent) => void; onDragLeave: (e: DragEvent) => void; onDrop: (e: DragEvent) => void };
   over?: boolean;
   /** Where you are: drawn strongest. */
   here?: boolean;
@@ -36,9 +35,9 @@ const SHRINK_BASE = 1e6;
 const SHRINK_MAX_POWER = 5;
 export const shrinkOf = (i: number, n: number): number => SHRINK_BASE ** Math.min(n - 1 - i, SHRINK_MAX_POWER);
 
-export function Crumbs({ items, label, className, title }: { items: Crumb[]; label: string; className: string; title: string }): ReactElement {
+export function Crumbs({ items, label, title }: { items: Crumb[]; label: string; title: string }): ReactElement {
   return (
-    <nav className={`finder-crumbs ${className}`} aria-label={label} title={title}>
+    <nav className="finder-crumbs" aria-label={label} title={title}>
       {items.map((c, i) => {
         const words = (
           <>

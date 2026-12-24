@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { stopChrome } from "../chrometest.js";
 
 /**
  * The finder in a project's panel, in a real Chrome with the dashboard's
@@ -25,20 +27,20 @@ import { createRoot } from "react-dom/client";
 import { Card } from "@kos/kit";
 import { ListView } from "./ListView.js";
 const noop = () => undefined;
-const handlers = { selected: new Set(), lead: null, editing: null, over: null, press: noop, release: noop, open: noop, menu: noop, renamed: noop, drag: () => ({ draggable: true, onDragStart: noop, onDragEnd: noop }), drop: () => ({ onDragOver: noop, onDragLeave: noop, onDrop: noop }) };
+const handlers = { lead: null, chosen: new Set(), choosing: false, current: null, editing: null, over: null, dragged: new Set(), focus: noop, press: noop, choose: noop, renamed: noop };
 let root;
 window.mount = (width, drawer) => {
   root?.unmount();
   const box = document.getElementById("root");
   box.style.width = width + "px";
   root = createRoot(box);
-  const rows = [["notes", "dir"], ["README.md", "file"]].map(([name, kind]) => ({ entry: { name, path: "projects/school/" + name, kind, size: 10, modifiedAt: 1 }, depth: 0 }));
+  const rows = [["notes", "dir"], ["README.md", "file"]].map(([name, kind]) => ({ entry: { name, path: "projects/school/" + name, kind, size: 10, modifiedAt: 1 } }));
   const panel = h("aside", { className: "project-panel", style: drawer ? {} : { width: "320px", height: "560px" } },
     h(Card, { title: "Tables", className: "project-panel-section" }, h("p", { className: "hint" }, "None yet")),
     h(Card, { title: "Files & folders", className: "project-panel-section project-files" },
       h("div", { className: "finder" },
         h("div", { className: "finder-toolbar" }, h("div", { className: "finder-nav" }, h("button", { className: "icon-btn", "aria-label": "Back" }, h("svg", { width: 14, height: 14 })), h("h2", { className: "finder-title" }, "School"))),
-        h("div", { className: "finder-main" }, h(ListView, { rows, compact: true, sort: { key: "name", desc: false }, onSort: noop, onToggle: noop, h: handlers, empty: "Empty" })))));
+        h("div", { className: "finder-main" }, h(ListView, { rows, shape: "compact", sort: { key: "name", desc: false }, onSort: noop, onToggle: noop, h: handlers, empty: "Empty" })))));
   root.render(h("div", { className: "ops-page--full", style: { position: "relative", height: "600px" } },
     h("div", { className: "chats is-project" + (drawer ? " is-panel-drawer" : ""), style: { position: "relative", height: "100%" } }, panel)));
 };
@@ -82,7 +84,7 @@ describe.skipIf(!CHROME)("the finder in a project's panel, in a real Chrome", ()
         section: r(".project-panel-section:not(.project-files) .card-title").left,
         divider: { left: r(".project-panel-section:not(.project-files)").left, right: r(".project-panel-section:not(.project-files)").right },
         toolbar: { left: r(".finder-toolbar").left, right: r(".finder-toolbar").right, lead: r(".finder-toolbar .icon-btn svg").left },
-        row: { left: r(".finder-row").left, right: r(".finder-row").right, lead: r(".finder-row .finder-col--name > :first-child").left },
+        row: { left: r(".list-row").left, right: r(".list-row").right, lead: r(".list-row .fi").left },
       };
     })()`);
   };
@@ -100,7 +102,7 @@ describe.skipIf(!CHROME)("the finder in a project's panel, in a real Chrome", ()
     const base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
     profile = mkdtempSync(join(tmpdir(), "kos-panelinset-chrome-"));
     const port = 9950 + Math.floor(Math.random() * 40);
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
     let version: { webSocketDebuggerUrl: string } | undefined;
     for (let i = 0; i < 300 && !version; i++) {
       version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
@@ -121,15 +123,9 @@ describe.skipIf(!CHROME)("the finder in a project's panel, in a real Chrome", ()
 
   afterAll(async () => {
     ws?.close();
-    if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), chrome.kill()));
     host?.close();
-    if (profile) {
-      try {
-        rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      } catch {
-        // The OS clears tmp.
-      }
-    }
+    // Its whole group gone first, then the profile: a helper writes it until it has gone.
+    await stopChrome(chrome, profile);
   });
 
   for (const [where, width, drawer] of [["beside the chat", 1200, false], ["in a phone's drawer", 390, true]] as const) {

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref, type RefObject } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref, type RefObject, type DragEvent } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
@@ -32,6 +32,8 @@ export interface Crumb {
   onClick?: () => void;
   /** A small mark before the label: a project's tile, a blob's face. */
   mark?: ReactNode;
+  /** The parent takes a drop (a file dragged onto a folder of its path): its handlers, and whether something is over it now. */
+  drop?: { onDragOver: (e: DragEvent) => void; onDragLeave: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; over?: boolean };
 }
 
 /** What asks for attention now; nothing else earns a chip. */
@@ -69,6 +71,28 @@ export const useDetailsClose = (): (() => void) => useContext(DetailsShut);
 
 /** What the shell gives every bar: on a phone, the menu button that opens the sidebar. */
 export const PageBarShell = createContext<{ menu?: ReactNode }>({});
+
+/**
+ * At this window width and under the bar draws no crumbs (kit.css): the
+ * parents are behind a long press on back, so a page with parents gives the
+ * bar a `back` there. `useCrumbsFolded` says whether the window is that narrow.
+ */
+export const CRUMBS_FOLD = 860;
+
+export function useCrumbsFolded(): boolean {
+  const query = `(max-width: ${CRUMBS_FOLD}px)`;
+  const read = (): boolean => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches;
+  const [folded, setFolded] = useState(read);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return undefined;
+    const media = window.matchMedia(query);
+    const change = (): void => setFolded(media.matches);
+    media.addEventListener("change", change);
+    change();
+    return () => media.removeEventListener("change", change);
+  }, [query]);
+  return folded;
+}
 
 /** Below this width the bar keeps one line by putting the `narrow` items in its menu and dropping `page-bar-wide` actions. */
 export const NARROW_BAR = 560;
@@ -197,14 +221,16 @@ export function Crumbs({ crumbs, label = "Breadcrumb" }: { crumbs: Crumb[]; labe
               <span>{c.label}</span>
             </>
           );
+          const { over = false, ...drop } = c.drop ?? {};
+          const cls = `crumb-link${over ? " is-drop" : ""}`;
           return (
             <li key={`${i}:${c.label}`} className="crumb">
               {c.href ? (
-                <a className="crumb-link" href={c.href} onClick={c.onClick ? (e) => (e.preventDefault(), c.onClick!()) : undefined}>
+                <a className={cls} href={c.href} onClick={c.onClick ? (e) => (e.preventDefault(), c.onClick!()) : undefined} {...drop}>
                   {words}
                 </a>
               ) : c.onClick ? (
-                <button type="button" className="crumb-link" onClick={c.onClick}>
+                <button type="button" className={cls} onClick={c.onClick} {...drop}>
                   {words}
                 </button>
               ) : (
@@ -340,7 +366,6 @@ function DetailsBox({ id, onClose, anchor, title, details }: { id: string | unde
     setSpot({ left: place.left, top: place.top });
   }, [anchor]);
   const placed = spot !== null;
-  // The focus goes in: to the field a page marks to be typed into first (`data-autofocus`, the vault's passphrase), else the card.
   useLayoutEffect(() => {
     if (!placed) return;
     // The focus goes to what in it asks for it (`data-autofocus`: a month's picked day, the vault's passphrase field inside a marked form), else the card itself.
@@ -539,12 +564,19 @@ function useStuck(bar: RefObject<HTMLElement | null>): boolean {
   useEffect(() => {
     const el = bar.current;
     if (!el) return;
-    const scroller = scrollerOf(el);
-    const target: HTMLElement | Window = scroller ?? window;
-    const read = (): void => setStuck((scroller ? scroller.scrollTop : window.scrollY) > 0);
+    // The page's own scroller, while it scrolls: a phone's row page floats in a box of its own only while it moves, and is the window's at rest.
+    const own = scrollerOf(el);
+    const read = (): void => {
+      const box = own && own.isConnected && /auto|scroll/.test(getComputedStyle(own).overflowY) ? own : null;
+      setStuck((box ? box.scrollTop : window.scrollY) > 0);
+    };
     read();
-    target.addEventListener("scroll", read, { passive: true });
-    return () => target.removeEventListener("scroll", read);
+    own?.addEventListener("scroll", read, { passive: true });
+    window.addEventListener("scroll", read, { passive: true });
+    return () => {
+      own?.removeEventListener("scroll", read);
+      window.removeEventListener("scroll", read);
+    };
   }, [bar]);
   return stuck;
 }

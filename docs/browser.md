@@ -65,9 +65,51 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   passes through (`pointer-events: none`) is not in the way. Besides
   clicks: `dblclick`, `rightclick`, and `drag` from one target to another,
   pointer moves for a slider and, for a page using the browser's own drag
-  and drop, the drag Chrome would have started. A target may be a ref, a
+  and drop, the drag Chrome would have started; either end may be a place
+  on an element, as fractions of its box (`{target, x, y}`, 0 to 1), and
+  both ends must be clear, as a click's place is: something lying over
+  where it would press or let go is named and the drag refused. `set`
+  puts a control at a value in one step: the browser's own range, number,
+  date, time, month, week and colour fields through the native setter (a
+  value of another shape is refused, saying the shape; a range that snaps
+  says what it holds), and a slider the page draws (`role=slider`) by one
+  arrow key to learn its step and then the presses left (200 at most, and
+  it says when that was not enough), or, where it takes no keyboard or
+  keys do not bring it there, by a press on its track where the value
+  sits, refused when something lies over that place; checked against
+  `aria-valuenow` once the page has had a moment to say it. The control is
+  read and written in KOS's own world of the page, and what it answers is
+  checked again on the host (a known kind, numbers that are numbers), so
+  a page that has redefined `Number` or an input's `value` puts none of
+  its words in what the step says; what a control holds is said only as a
+  number of the shape its type takes, and not when KOS's cleaning would
+  hide it. It never writes a field that is typed into, a password least of
+  all; nor one a person could not set (disabled, read-only, not drawn),
+  saying which; nor a field holding a filled secret, nor any field of a
+  page one was filled in and come back to. `fill` types, and sets a field
+  directly only when typing did not take. A disabled or read-only field
+  (one a `<fieldset disabled>` disables too) is refused before anything
+  is typed, and one not drawn is not set directly, saying which; asked in
+  KOS's own world of the field's frame. `press` takes
+  `{key, times}` (100 at most) to press a key several times in one step:
+  one press at a time, each only while the tab still holds the document
+  the step began on and is not loading another, with what holds the run
+  (its site, its grant, the pages KOS keeps off) asked again before each;
+  a key that activates what has the keyboard (Enter, Return, Space, alone
+  or with others held), or a shortcut (a letter or digit with Alt, Control
+  or Meta), is refused more than once a step.
+  `scroll` takes `"top"` and `"bottom"` beside up, down and a target: to
+  the bottom it goes on while the page grows under it (1.2 s is given each
+  time; forty rounds or twenty seconds at most), so a list that loads more
+  as it is scrolled is followed to its end in one step.
+  `read` in the middle of a run hands back the page's text, or one part's,
+  as it is at that point, marked as the page's own words like any reading:
+  a run can click and read in turn (a table's pages) and bring back each
+  (24,000 characters a call in all). A target may be a ref, a
   CSS selector, or a text selector as Playwright writes one
-  (`button:has-text('Submit')`, `text=Submit`). Fill replaces a field's text, type adds to it; a field
+  (`button:has-text('Submit')`, `button:text('Submit')`, `text=Submit`, and
+  `button:text-is('18')` for the one whose words are exactly that; a
+  selector that will not parse is refused with these spellings). Fill replaces a field's text, type adds to it; a field
   typing does not reach (a date) is set the way a framework notices.
   Keys go as Chrome wants them, with editing shortcuts as the commands
   they are. After each step the page is given time to answer: a
@@ -79,16 +121,44 @@ A tab's `Page` (`page.ts`) does what an agent asks of it:
   scripts or streams; not a request open three seconds, which is a long
   poll; not an address the page asks again and again, which is a poll
   (three times in ten seconds, counting the times it asked between steps
-  and since this one, not during earlier ones). At most 800 ms, or 2.5 s
-  while a request the step started is still coming, and a step that ends
-  with one still open says the page may still be loading. Typing and keys
+  and since this one, not during earlier ones); not a request whose
+  response has begun and of which nothing more has come for 250 ms, which
+  is an answer the page is not reading (a report sent and forgotten): it
+  counts as answered when it was last heard from. At most 800 ms, or 2.5 s
+  while a request the step started is still coming with no response
+  begun. A step says the page may still be loading when it ends with a
+  request it started still open, with a response begun and not ended
+  (unless this document has been seen to leave that address's answers
+  unread: a later answer from it came whole while an earlier one was still
+  open, or three are open at once; a body that is only slow ends, and is
+  not that), or with a navigation begun and not yet arrived. After a step
+  that ended with a response begun and not ended, every ref aimed at until
+  the page is next looked at is checked against it: once one of those
+  responses has ended and the document has changed since it was last seen,
+  the step is refused and a fresh look asked for, since what the ref named
+  may be another thing now. While they are all still coming, what a run's
+  own steps change is not held against its next ref. Typing and keys
   give at least 400 ms, for a field that searches a moment after the
   typing stops, paid once for fields typed into in turn (a type, fill or
   press next leaves it to that step; a pick or a tick does not); once a request ends or a socket message comes, 60 ms more
   for the page to show what it brought. Requests are dated by the
   browser's clock, so one heard late is not taken for the step's. So a
   run needs no waits of its own after clicks, and a page that never stops
-  talking does not hold every step. Stop ends the step under way: a wait
+  talking does not hold every step. A `wait` of some milliseconds is the
+  most to wait, not a sleep (`{wait: {sleep: ms}}` is one, which nothing
+  the page does ends early): it ends once the page has changed and then
+  gone still with no such request open (a new document counts as a
+  change; still is 1.2 s, or, once the page has changed three times since
+  the wait began, half as long again as its longest pause between changes,
+  0.3 s at least, so a counter that ticks is waited out to its end and
+  little longer), and says which it was: changed and still, still changing at
+  the end, or never changed. "Changed and still" is what the page did, not
+  that a job is done: one change on a page that then pauses longer than
+  1.2 s ends it, and a request open three seconds no longer holds it, so
+  what the page shows is read before it is relied on. It never runs more
+  than a tenth of a second past its time, however slow the tab is to
+  answer. A wait for words, an element or words to go
+  says how long it took. Stop ends the step under way: a wait
   is woken, a command still out is no longer waited for (what it brings
   back later is released), no further one is sent, a drag lets go of the
   button, and the run says it was stopped.
@@ -256,6 +326,35 @@ then on going to an address that could carry what the turn read (a site
 nobody named, a query, a path no page linked) asks, and so does a step
 under a site's trust unless the owner named that site this turn and the
 turn read only it and nothing of theirs.
+
+A call is let through on its page as it was when it was judged, and its
+run is held to that as it goes. A call that Auto, a learned yes or the
+owner's own yes let through without a checkout named is read again before
+each step that acts, the first too (`ActOptions.gate`, the same reading: an
+address, a card field, a payment frame, a button that pays): the owner's yes
+may come minutes after the card, and a step part way may open another page.
+The step whose page is a checkout by then is not run, nor any after it, and
+the result says to call again, which asks. A page that cannot be read then
+holds the step as a checkout does, with one exception: the owner said yes
+to a card that told them the page could not be read (a sign-in page, where
+KOS runs no script), and that run is held only by a checkout named since.
+A standing yes for the site (a rule, a session's "this site") is the
+owner's for the site and runs as before, and a yes to a card that named the
+checkout covers it. Not held either, as before: a run under a browsing
+grant, which has its own hold (navigation only, read once for a checkout);
+a call its tool's own grant lets through; and an approval decided after its
+turn has gone.
+
+A step may be written as a line ("fill @e4 Ada Lovelace", "click @e9",
+"press Enter", "read"), which the model writes in a fraction of the tokens
+of the object. A call's run is put in its one form at the guard's door
+(`ToolRisk.shape`, `withLines` in `@kos/shared`): under `actions` (the
+older `steps` moved there when it came alone), each line made into its
+object, before the refusal, the tier, the card and the run, and again by
+the registry for any caller that is not the guard. A run given under both
+names, or holding a line that spells no step, is refused before anyone is
+asked about it (`runRefusal`), and by the tool itself however it is
+reached.
 
 ## Tests
 

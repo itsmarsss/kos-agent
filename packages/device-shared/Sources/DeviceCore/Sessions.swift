@@ -38,6 +38,16 @@ public struct LiveSession: Equatable, Sendable {
   public fileprivate(set) var step: String?
   /// KOS said the session's chat waits on the owner for an approval.
   public fileprivate(set) var waiting = false
+  /// The pause was the owner's hand moving while this Mac showed them an ask of the session's: the ask, and when.
+  /// Never set by their own Pause, and gone the moment they press a key.
+  public fileprivate(set) var answering: Answering?
+  /// The last ask an answer ended a pause for: one ask ends one pause.
+  fileprivate var answeredAsk: String?
+
+  public struct Answering: Equatable, Sendable {
+    public let ask: String
+    public let since: Date
+  }
 }
 
 /// The one session this device may be in, and every rule about it.
@@ -143,8 +153,43 @@ public struct Sessions: Sendable {
 
   /// The owner took over. The session's id when this paused it, nothing when it was not running.
   public mutating func pause() -> String? {
+    pause(now: .distantPast, showing: nil)
+  }
+
+  /// How long after a pause an answer may still end it.
+  public static let answerWindow: TimeInterval = 20
+
+  /// The session paused. `showing` is the ask this Mac is showing the owner for the session, when the pause is their
+  /// own input and not their Pause: their hand may only be on its way to answer it. An explicit Pause passes none,
+  /// and is never anything but a takeover.
+  public mutating func pause(now: Date, showing ask: String?) -> String? {
     guard case .live(var session) = phase, !session.paused else { return nil }
     session.paused = true
+    session.answering = ask.flatMap { $0 == session.answeredAsk ? nil : LiveSession.Answering(ask: $0, since: now) }
+    phase = .live(session)
+    return session.id
+  }
+
+  /// The owner's hand again while paused: a key is them working, so the pause is theirs to hand back whatever is
+  /// answered next. The pointer may still be on its way to the answer.
+  public mutating func ownerInput(_ kind: OwnerHand.Kind) {
+    guard case .live(var session) = phase, session.paused, session.answering != nil, kind == .key else { return }
+    session.answering = nil
+    phase = .live(session)
+  }
+
+  /// This Mac saw the owner answer `ask`: in its own card or menu, or as KOS said the ask it was showing was
+  /// settled. An answer is no takeover, so a pause that was only their hand going to it ends: the same ask it
+  /// began under, nothing but the pointer since, within `answerWindow`, and once per ask. Anything else stays
+  /// paused until the owner hands back. Nothing KOS sends ends a pause by itself: with no ask shown here when the
+  /// pause began, or after a key, there is nothing for it to end.
+  public mutating func answered(ask: String, now: Date) -> String? {
+    guard case .live(var session) = phase, session.paused, let answering = session.answering, answering.ask == ask,
+          now.timeIntervalSince(answering.since) <= Self.answerWindow, now >= answering.since else { return nil }
+    session.paused = false
+    session.answering = nil
+    session.answeredAsk = ask
+    session.lastActivity = now
     phase = .live(session)
     return session.id
   }
@@ -169,6 +214,7 @@ public struct Sessions: Sendable {
   public mutating func resume(now: Date) -> String? {
     guard case .live(var session) = phase, session.paused else { return nil }
     session.paused = false
+    session.answering = nil
     session.lastActivity = now
     phase = .live(session)
     return session.id

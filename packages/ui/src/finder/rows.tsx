@@ -1,169 +1,178 @@
-import { useEffect, useRef, type DragEvent, type MouseEvent, type PointerEvent, type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 
-import { Tooltip } from "@kos/kit";
+import { Row, Tooltip, type RowFoldControl, type RowSize, type RowTone } from "@kos/kit";
+import { bytesWords, timeWords } from "@kos/shared";
 
 import type { DirEntry } from "../api.js";
+import { classify, FileIcon } from "../FileIcon.js";
+import { dateWords, kindOf } from "./model.js";
 import { FitName } from "./names.js";
 
 /** What a row of KOS's own (kos.sqlite, profile.json) says when pointed at. */
 export const RESERVED_TIP = "KOS keeps its own records here, so it can't be renamed, moved or trashed.";
 
 /**
- * What every view of a folder shares: how a row answers the pointer, how
- * it is dragged and dropped on, and the name that turns into a field to
- * rename in place.
+ * What every view of a folder shares: the kit's Row for one file or folder
+ * (docs/components.md, Lists), what it says of the selection, and the name
+ * that turns into a field to rename in place. What the pointer does besides
+ * a press (a double press, the other button, a drag, a drop) the Finder
+ * hears on the view itself, and finds the row by its `data-row-id`.
  */
 
 export interface RowHandlers {
-  selected: ReadonlySet<string>;
+  /** The one row pointed at, which the pane follows and the keys go on from. */
   lead: string | null;
+  /** The rows chosen for a verb (the kit's useChoice): always among those shown. */
+  chosen: ReadonlySet<string>;
+  /** Rows are being chosen for a verb: they show their boxes, and a finger's tap chooses. */
+  choosing: boolean;
+  /** The one row in the tab order: where the keys are. */
+  current: string | null;
   /** The row being renamed in place. */
   editing: string | null;
   /** The folder something is being dragged over. */
   over: string | null;
   /** What this page is dragging, drawn faded where it was. */
-  dragged?: ReadonlySet<string>;
-  press: (e: MouseEvent, entry: DirEntry) => void;
-  /** A press let go without a drag: a click on one of several chosen narrows the choice to it, as in Finder. */
-  release: (e: MouseEvent, entry: DirEntry) => void;
-  open: (entry: DirEntry) => void;
-  /** Ask for the row's menu, at a point in the window. */
-  menu: (at: { x: number; y: number }, entry: DirEntry) => void;
-  /** The new name, or null to leave it as it was. */
-  renamed: (entry: DirEntry, name: string | null) => void;
-  drag: (entry: DirEntry) => { draggable: boolean; onDragStart: (e: DragEvent) => void; onDragEnd: () => void };
-  /** A folder that takes a drop: a row dragged from here, or files from the desktop. */
-  drop: (dir: string) => { onDragOver: (e: DragEvent) => void; onDragLeave: (e: DragEvent) => void; onDrop: (e: DragEvent) => void };
+  dragged: ReadonlySet<string>;
+  focus: (path: string) => void;
+  /** A plain press on the row. */
+  press: (path: string) => void;
+  /** A press on the row's lead, Cmd or Shift with a press, a long press. */
+  choose: (path: string, extend: boolean) => void;
+  /** The new name, or null to leave it as it was; `byKey` when Return or Escape ended it, so the row takes the focus back, not when a press elsewhere did. */
+  renamed: (entry: DirEntry, name: string | null, byKey: boolean) => void;
 }
 
-/** A row's or tile's state as classes: chosen, the lead, a drop's target, being dragged. */
+/** The tint a kind's mark sits on where a row has a tile: folders in the accent, sheets in ok, the rest quiet. */
+export function toneOf(entry: Pick<DirEntry, "name" | "kind">): RowTone {
+  const cls = classify(entry.name, entry.kind);
+  return cls === "dir" ? "accent" : cls === "sheet" ? "ok" : "muted";
+}
+
+/** A row's or card's state as classes: a drop's target, being dragged, KOS's own. */
 export const stateClass = (entry: DirEntry, h: RowHandlers): string =>
-  `${h.selected.has(entry.path) ? " is-selected" : ""}${h.lead === entry.path ? " is-lead" : ""}${h.over === entry.path ? " is-drop" : ""}${h.dragged?.has(entry.path) ? " is-dragged" : ""}`;
+  [h.over === entry.path && "is-drop", h.dragged.has(entry.path) && "is-dragged", entry.reserved && "is-reserved"].filter(Boolean).join(" ");
 
-/** How long a finger rests on a row before it asks for the menu, as a long press does in Files on a phone. */
-export const LONG_PRESS_MS = 500;
+/** A row's or a card's quiet line: how long ago it changed, then a file's size or that it is a folder. */
+export function metaBits(entry: DirEntry): string[] {
+  return [entry.modifiedAt ? timeWords(entry.modifiedAt) : "", entry.kind === "file" ? bytesWords(entry.size) : "Folder"].filter(Boolean);
+}
 
-/** A row's id, by its path, for the list to name the chosen one as its active descendant. */
-export const rowId = (path: string): string => `finder-row-${encodeURIComponent(path)}`;
-/** How far, in px, a finger may drift and still be pressing rather than scrolling. */
-const DRIFT = 10;
+/** A column's words for a row. */
+export function cellWords(key: string, entry: DirEntry): string {
+  return key === "modified" ? dateWords(entry.modifiedAt) : key === "size" ? (entry.kind === "file" ? bytesWords(entry.size) : "") : kindOf(entry);
+}
 
-/** The finger on a row, if one is: one at a time, so one for the page. */
-let finger: { x: number; y: number; timer: number; held: boolean } | null = null;
-const lift = (): void => {
-  if (finger) window.clearTimeout(finger.timer);
-};
+export interface EntryRowProps {
+  entry: DirEntry;
+  h: RowHandlers;
+  size: RowSize;
+  /** The columns after Name, by key, in order: each a cell at the row's trail. */
+  cells?: readonly string[];
+  /** The faint line under the name, in a two-line row. */
+  meta?: readonly ReactNode[];
+  /** Beside the name: the folder a search's row is in, or the line that matched. */
+  note?: { words: string; title?: string };
+  fold?: RowFoldControl;
+  /** The name whole over up to two lines, not cut in the middle: a narrow list with no columns. */
+  wrap?: boolean;
+  /** At the row's end where it has no cells: a column's mark that a folder leads on. */
+  trail?: ReactNode;
+  className?: string;
+}
 
-/**
- * The pointer on a row: press selects, a second press opens, the other
- * button asks for the menu. A finger has neither a double press nor another
- * button, so a tap opens and a long press asks for the menu.
- */
-export function rowProps(entry: DirEntry, h: RowHandlers): {
-  "aria-selected": boolean;
-  "data-path": string;
-  "data-reserved"?: true;
-  onMouseDown: (e: MouseEvent) => void;
-  onDoubleClick: () => void;
-  onContextMenu: (e: MouseEvent) => void;
-  onPointerDown: (e: PointerEvent) => void;
-  onPointerMove: (e: PointerEvent) => void;
-  onPointerUp: () => void;
-  onPointerCancel: () => void;
-  onClick: (e: MouseEvent) => void;
-} {
-  return {
-    "aria-selected": h.selected.has(entry.path),
-    "data-path": entry.path,
-    ...(entry.reserved ? { "data-reserved": true as const } : {}),
-    onMouseDown: (e) => {
-      if (e.button === 0) h.press(e, entry);
-    },
-    onDoubleClick: () => h.open(entry),
-    onContextMenu: (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      // A long press already asked; Android asks again with this when the finger stays.
-      if (finger?.held) return;
-      h.menu({ x: e.clientX, y: e.clientY }, entry);
-    },
-    onPointerDown: (e) => {
-      lift();
-      if (e.pointerType !== "touch") {
-        finger = null;
-        return;
+/** One file or folder as the kit's Row. */
+export function EntryRow({ entry, h, size, cells = [], meta, note, fold, wrap = false, trail, className }: EntryRowProps): ReactElement {
+  const editing = h.editing === entry.path;
+  const facts = cells.length ? cells.map((key) => cellWords(key, entry)) : metaBits(entry);
+  return (
+    <Row
+      id={entry.path}
+      size={size}
+      label={[entry.name, ...facts].filter(Boolean).join(", ")}
+      lead={<FileIcon name={entry.name} kind={entry.kind} size={size === "compact" ? 16 : 18} />}
+      tone={toneOf(entry)}
+      title={
+        <>
+          <EntryName entry={entry} wrap={wrap} />
+          {note && (
+            <span className="finder-where" title={note.title}>
+              {note.words}
+            </span>
+          )}
+        </>
       }
-      const at = { x: e.clientX, y: e.clientY };
-      finger = {
-        ...at,
-        held: false,
-        timer: window.setTimeout(() => {
-          if (!finger) return;
-          finger.held = true;
-          h.menu(at, entry);
-        }, LONG_PRESS_MS),
-      };
-    },
-    onPointerMove: (e) => {
-      if (finger && !finger.held && Math.hypot(e.clientX - finger.x, e.clientY - finger.y) > DRIFT) {
-        lift();
-        finger = null;
-      }
-    },
-    onPointerUp: lift,
-    onPointerCancel: () => {
-      lift();
-      finger = null;
-    },
-    onClick: (e) => {
-      const touch = finger;
-      finger = null;
-      const tapped = touch !== null && !touch.held;
-      if (tapped && h.editing !== entry.path) h.open(entry);
-      else if (touch === null && e.button === 0 && h.editing !== entry.path) h.release(e, entry);
-    },
-  };
+      {...(meta ? { meta } : {})}
+      {...(cells.length
+        ? {
+            status: (
+              <span className="finder-cells">
+                {cells.map((key) => (
+                  <span key={key} className={`finder-cell finder-cell--${key}`} data-col={key}>
+                    {cellWords(key, entry)}
+                  </span>
+                ))}
+              </span>
+            ),
+          }
+        : trail !== undefined
+          ? { status: trail }
+          : {})}
+      open={!h.choosing && h.lead === entry.path}
+      chosen={h.choosing && h.chosen.has(entry.path)}
+      choosing={h.choosing}
+      current={h.current === entry.path}
+      onFocus={h.focus}
+      onOpen={h.press}
+      // KOS's own files are pointed at and looked at, never ticked: their mark is no box.
+      {...(entry.reserved ? {} : { onChoose: h.choose })}
+      draggable={!entry.reserved && !editing}
+      {...(editing ? { edit: <RenameField entry={entry} onDone={(name, byKey) => h.renamed(entry, name, byKey)} /> } : {})}
+      {...(fold ? { fold } : {})}
+      className={[stateClass(entry, h), className].filter(Boolean).join(" ")}
+    />
+  );
+}
+
+/** A name on one line, cut in the middle with its extension kept, or whole over two lines (`wrap`); KOS's own says why it cannot be changed. */
+export function EntryName({ entry, wrap = false }: { entry: DirEntry; wrap?: boolean }): ReactElement {
+  if (entry.reserved) {
+    return (
+      <Tooltip tip={RESERVED_TIP}>
+        <span className="finder-name">{entry.name}</span>
+      </Tooltip>
+    );
+  }
+  if (wrap) {
+    return (
+      <span className="finder-name finder-name--wrap" title={entry.name}>
+        {entry.name}
+      </span>
+    );
+  }
+  return <FitName name={entry.name} isFile={entry.kind === "file"} className="finder-name" />;
 }
 
 /**
- * A name, or the field it becomes while it is renamed: Return keeps it,
- * Escape leaves it, the name chosen without its extension. `wrap` lets a
- * long name run to a second line, whole, rather than be cut in the middle:
- * the narrow explorer, where the name has the row to itself.
+ * The field a name becomes while it is renamed: Return keeps it, Escape
+ * leaves it, the name chosen without its extension. The one field that
+ * takes the focus on a phone unasked, as the phone's own Files does: the
+ * owner asked to rename.
  */
-export function EntryName({ entry, h, className = "finder-name", wrap = false }: { entry: DirEntry; h: RowHandlers; className?: string; wrap?: boolean }): ReactElement {
+export function RenameField({ entry, onDone }: { entry: DirEntry; onDone: (name: string | null, byKey: boolean) => void }): ReactElement {
   const field = useRef<HTMLInputElement>(null);
-  const editing = h.editing === entry.path;
+  const settled = useRef(false);
   useEffect(() => {
     const el = field.current;
-    if (!editing || !el) return;
+    if (!el) return;
     el.focus();
     const dot = entry.kind === "file" ? el.value.lastIndexOf(".") : -1;
     el.setSelectionRange(0, dot > 0 ? dot : el.value.length);
-  }, [editing, entry.kind]);
-  if (!editing) {
-    if (entry.reserved) {
-      return (
-        <Tooltip tip={RESERVED_TIP}>
-          <span className={className}>{entry.name}</span>
-        </Tooltip>
-      );
-    }
-    // A tile's name, and a narrow row's, wraps to two lines; a wide row's is one line, cut in the middle.
-    if (wrap || className === "finder-tile-name") {
-      return (
-        <span className={`${className}${wrap ? " finder-name--wrap" : ""}`} title={entry.name}>
-          {entry.name}
-        </span>
-      );
-    }
-    return <FitName name={entry.name} isFile={entry.kind === "file"} className={className} />;
-  }
-  let settled = false;
-  const settle = (name: string | null): void => {
-    if (settled) return;
-    settled = true;
-    h.renamed(entry, name);
+  }, [entry.kind]);
+  const settle = (name: string | null, byKey: boolean): void => {
+    if (settled.current) return;
+    settled.current = true;
+    onDone(name, byKey);
   };
   return (
     <input
@@ -172,14 +181,18 @@ export function EntryName({ entry, h, className = "finder-name", wrap = false }:
       defaultValue={entry.name}
       aria-label={`Rename ${entry.name}`}
       spellCheck={false}
-      onMouseDown={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
+      autoCapitalize="off"
+      autoCorrect="off"
+      enterKeyHint="done"
+      // A row dragged from inside its field would move the file, not the caret.
+      onDragStart={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === "Enter") settle(e.currentTarget.value);
-        else if (e.key === "Escape") settle(null);
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) settle(e.currentTarget.value, true);
+        else if (e.key === "Escape") settle(null, true);
       }}
-      onBlur={(e) => settle(e.currentTarget.value)}
+      // A press away keeps what was typed.
+      onBlur={(e) => settle(e.currentTarget.value, false)}
     />
   );
 }

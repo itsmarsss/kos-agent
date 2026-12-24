@@ -5,7 +5,9 @@ import { launchHeadless } from "../../lib/headless.mjs";
 export async function launchChrome() {
   const chrome = await launchHeadless({
     ...(process.env.KOS_EVAL_CHROME ? { binary: process.env.KOS_EVAL_CHROME } : {}),
-    args: ["--enable-unsafe-extension-debugging", "--hide-scrollbars", "--window-size=1280,800"],
+    // No window is ever in front here, and Chrome slows the timers of a page it takes for hidden some
+    // minutes in: the pages, and KOS's waits on them, then run several times slower than a tab a person has open.
+    args: ["--enable-unsafe-extension-debugging", "--hide-scrollbars", "--window-size=1280,800", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"],
     prefix: "kos-eval-chrome-",
   });
   const ws = new WebSocket(chrome.wsUrl);

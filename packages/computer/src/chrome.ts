@@ -157,6 +157,16 @@ export function jpegEdge(base64: string): number {
   return 0;
 }
 
+/** A web page's origin, lowercased; undefined for anything else. */
+function originOf(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.origin.toLowerCase() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function hostOf(url: string): string | undefined {
   try {
     return new URL(url).host || undefined;
@@ -275,8 +285,19 @@ export class OwnerChrome implements BrowserElsewhere {
     return b?.current ? { tab: b.current, url: b.tabs.get(b.current)?.url ?? "", moved: b.moved, session: b.session } : undefined;
   }
 
+  /**
+   * Whether the owner allowed the chat's session a site's steps unasked. The
+   * Chrome says what it allowed as one origin (scheme, host and port): the
+   * tab must be on that origin, not merely that host. A Chrome that says a
+   * bare host, as older ones do, is held to the host.
+   */
   actsAlone(conversation: string, site: string): boolean {
-    return this.session(conversation)?.site === site;
+    const allowed = this.session(conversation)?.site;
+    if (!allowed) return false;
+    if (!allowed.includes("://")) return allowed === site;
+    const b = this.held.get(conversation);
+    const url = b?.current ? b.tabs.get(b.current)?.url : undefined;
+    return url !== undefined && originOf(url) === allowed && hostOf(url) === site;
   }
 
   siteOf(conversation: string): string | undefined {

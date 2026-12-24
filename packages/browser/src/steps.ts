@@ -1,3 +1,7 @@
+import { PRESS_TIMES_MAX } from "@kos/shared";
+
+import { parseKeys } from "./keys.js";
+
 /**
  * The gestures a run of browser steps is made of, checked before any runs.
  *
@@ -12,17 +16,26 @@ export type Step =
   | { click: string }
   | { dblclick: string }
   | { rightclick: string }
-  | { drag: { from: string; to: string } }
+  | { drag: { from: DragEnd; to: DragEnd } }
   | { hover: string }
   | { fill: { target: string; text: string } }
   | { type: { target: string; text: string } }
-  | { press: string }
+  | { press: string | { key: string; times: number } }
+  | { set: { target: string; value: string } }
   | { select: { target: string; values: string[] } }
   | { check: string }
   | { uncheck: string }
   | { scroll: string }
-  | { wait: number | WaitFor }
+  | { wait: number | WaitFor | { sleep: number } }
+  | { read: { scope?: string } }
   | { dialog: { accept: boolean; text?: string } };
+
+/**
+ * Where a drag begins or ends: an element's middle, or a place on it given
+ * as fractions of its box (x 0 at its left edge and 1 at its right, y 0 at
+ * its top and 1 at its bottom), as a slider's track or a canvas needs.
+ */
+export type DragEnd = string | { target: string; x: number; y: number };
 
 /**
  * A wait for something on the page: words to appear, an element, or words to
@@ -34,10 +47,15 @@ export type WaitFor = ({ text: string } | { selector: string } | { gone: string 
 /** The longest one wait for something on the page takes. */
 export const WAIT_FOR_MS = 15_000;
 
-export const STEP_KEYS = ["open", "go", "click", "dblclick", "rightclick", "drag", "hover", "fill", "type", "press", "select", "check", "uncheck", "scroll", "wait", "dialog"] as const;
+export const STEP_KEYS = ["open", "go", "click", "dblclick", "rightclick", "drag", "hover", "fill", "type", "press", "set", "select", "check", "uncheck", "scroll", "wait", "read", "dialog"] as const;
 
 /** Steps that only look or move about: they run without asking. The rest act on the page. */
-const READING_STEPS: ReadonlySet<string> = new Set(["open", "go", "hover", "scroll", "wait", "dialog"]);
+const READING_STEPS: ReadonlySet<string> = new Set(["open", "go", "hover", "scroll", "wait", "read", "dialog"]);
+
+/** Whether a step does anything to the page, as touchesPage counts a call's: all but the ones that only look or move about. */
+export function actsOnPage(step: Step): boolean {
+  return !READING_STEPS.has(Object.keys(step)[0] ?? "");
+}
 
 /** The longest a step may wait. */
 export const WAIT_MAX_MS = 30_000;
@@ -58,6 +76,22 @@ export function touchesPage(input: Record<string, unknown>): boolean {
     const keys = Object.keys(s as object);
     return keys.length !== 1 || !READING_STEPS.has(keys[0]!);
   });
+}
+
+/**
+ * Whether a key activates something by itself: Enter, Return or Space, alone
+ * or with others held, which press whatever has the keyboard; or a letter or
+ * digit with Alt, Control or Meta, which a page's accesskey or shortcut
+ * answers wherever the keyboard is. One that cannot be read is no such key;
+ * the press says so when it runs.
+ */
+function activates(keys: string): boolean {
+  try {
+    const { key, modifiers } = parseKeys(keys);
+    return key === "Enter" || key === " " || ((modifiers & 7) !== 0 && /^[a-z0-9]$/i.test(key));
+  } catch {
+    return false;
+  }
 }
 
 /** One step, checked: exactly one known key with the right shape of value. */
@@ -86,10 +120,22 @@ export function parseStep(raw: unknown, at: number): Step {
       if (value !== "back" && value !== "forward" && value !== "reload") throw new Error(`${where}: go wants "back", "forward" or "reload"`);
       return { go: value };
     case "drag": {
-      const from = record?.["from"];
-      const to = record?.["to"];
-      if (typeof from !== "string" || !from.trim() || typeof to !== "string" || !to.trim()) throw new Error(`${where}: drag wants {from, to}, each a @ref or CSS selector`);
-      return { drag: { from: from.trim(), to: to.trim() } };
+      const end = (v: unknown): DragEnd | undefined => {
+        if (typeof v === "string") return v.trim() || undefined;
+        const o = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+        const t = o?.["target"];
+        const [x, y] = [o?.["x"] ?? 0.5, o?.["y"] ?? 0.5];
+        const within = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 1;
+        return typeof t === "string" && t.trim() && within(x) && within(y) ? { target: t.trim(), x, y } : undefined;
+      };
+      const [from, to] = [end(record?.["from"]), end(record?.["to"])];
+      if (from === undefined || to === undefined) throw new Error(`${where}: drag wants {from, to}, each a @ref or CSS selector, or {target, x, y} for a place on it (x and y from 0 to 1)`);
+      return { drag: { from, to } };
+    }
+    case "set": {
+      const v = record?.["value"];
+      if (typeof v !== "string" && typeof v !== "number") throw new Error(`${where}: set wants {target, value}`);
+      return { set: { target: target(), value: String(v).trim() } };
     }
     case "click":
     case "dblclick":
@@ -106,8 +152,13 @@ export function parseStep(raw: unknown, at: number): Step {
       if (typeof words !== "string") throw new Error(`${where}: ${key} wants {target, text}`);
       return { [key]: { target: target(), text: words } } as Step;
     }
-    case "press":
-      return { press: str("a key, like Enter or Meta+a") };
+    case "press": {
+      if (!record) return { press: str("a key, like Enter or Meta+a") };
+      const [key, times] = [record["key"], record["times"] ?? 1];
+      if (typeof key !== "string" || !key.trim() || typeof times !== "number" || !Number.isInteger(times) || times < 1 || times > PRESS_TIMES_MAX) throw new Error(`${where}: press wants a key, like Enter or Meta+a, or {key, times} with times from 1 to ${PRESS_TIMES_MAX}`);
+      if (times > 1 && activates(key)) throw new Error(`${where}: Enter, Space and a shortcut (Alt, Control or Meta with a letter) act on whatever answers them, which the first press may change, so they are pressed once a step`);
+      return { press: times === 1 ? key.trim() : { key: key.trim(), times } };
+    }
     case "select": {
       const many = Array.isArray(record?.["values"]) ? (record!["values"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
       const one = typeof record?.["value"] === "string" ? [record["value"] as string] : [];
@@ -116,17 +167,30 @@ export function parseStep(raw: unknown, at: number): Step {
       return { select: { target: target(), values } };
     }
     case "scroll":
-      return { scroll: str(`"up", "down", or a @ref to bring into view`) };
+      return { scroll: str(`"up", "down", "top", "bottom", or a @ref to bring into view`) };
     case "wait": {
       if (typeof value === "number") {
         if (!Number.isFinite(value) || value < 0 || value > WAIT_MAX_MS) throw new Error(`${where}: wait wants milliseconds, up to ${WAIT_MAX_MS}`);
         return { wait: value };
       }
+      // A plain pause, for when the time itself is the point: nothing the page does ends it.
+      const sleep = record?.["sleep"];
+      if (sleep !== undefined) {
+        if (typeof sleep !== "number" || !Number.isFinite(sleep) || sleep < 0 || sleep > WAIT_MAX_MS) throw new Error(`${where}: wait wants {sleep: milliseconds}, up to ${WAIT_MAX_MS}`);
+        return { wait: { sleep } };
+      }
       for (const kind of ["text", "selector", "gone"] as const) {
         const v = record?.[kind];
         if (typeof v === "string" && v.trim()) return { wait: { [kind]: v.trim() } as { text: string } };
       }
-      throw new Error(`${where}: wait wants milliseconds, {text}, {selector} or {gone}`);
+      throw new Error(`${where}: wait wants milliseconds, {sleep: milliseconds}, {text}, {selector} or {gone}`);
+    }
+    case "read": {
+      // A step is checked when the call is and again as the run takes it: one already checked reads the same.
+      if (value === true || (record && record["scope"] === undefined)) return { read: {} };
+      const scope = typeof value === "string" ? value : record?.["scope"];
+      if (typeof scope !== "string" || !scope.trim()) throw new Error(`${where}: read wants true for the page's text, or a CSS selector for one part of it`);
+      return { read: { scope: scope.trim() } };
     }
     case "dialog": {
       if (value === "accept" || value === "dismiss") return { dialog: { accept: value === "accept" } };

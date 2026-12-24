@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { arrivalCount, keepPlace, keptPlace } from "./navhistory.js";
 import { holdPlace, placeIn, type Place } from "./scrollmemory.js";
@@ -77,6 +77,9 @@ export function useStickToBottom<T extends HTMLElement>(
   const putBack = useRef(-1);
   /** A place being put back: the thread's own scrolls then are not the reader's, and do not turn the following back on. */
   const restoring = useRef(false);
+  /** The scroller last drawn, and how many there have been: a new one is watched as the old one was. */
+  const drawn = useRef<T | null>(null);
+  const [drawnCount, setDrawnCount] = useState(0);
 
   useEffect(() => {
     const el = ref.current;
@@ -186,12 +189,12 @@ export function useStickToBottom<T extends HTMLElement>(
       mutations.disconnect();
     };
     // Re-observe when the children change, so new turns are watched too.
-  }, [ref, ...deps]);
+  }, [ref, drawnCount, ...deps]);
 
   // A conversation opens at its newest message, not its oldest; so does a
   // message the owner just sent.
   // Back or Forward to a thread read part way opens where it was left, as it loads in.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     const kept = memory && putBack.current !== arrivalCount() ? keptPlace<Place | "end">(memory) : undefined;
     putBack.current = arrivalCount();
@@ -207,6 +210,26 @@ export function useStickToBottom<T extends HTMLElement>(
     if (el) el.scrollTop = el.scrollHeight;
     return undefined;
   }, [ref, openOn, memory]);
+
+  // Followed before the frame is painted when the scroller is new (its chat
+  // read before the list that names it) or what it shows was read anew: first
+  // seen at its newest, not at its top for a frame with Jump to latest under
+  // it. Not on any other render (a keystroke, a streamed word): a streamed
+  // reply is followed by the observers above, and a reader a little way up is
+  // left where they are while they type.
+  const shown = useRef<unknown>(undefined);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const fresh = el !== drawn.current;
+    if (fresh) {
+      drawn.current = el;
+      // Watched from the start too: the observers above were set on the scroller there was before.
+      if (el) setDrawnCount((n) => n + 1);
+    }
+    const read = deps[0] !== shown.current;
+    shown.current = deps[0];
+    if ((fresh || read) && el && stick.current && !restoring.current) el.scrollTop = el.scrollHeight;
+  });
 }
 
 /** Something in a draft that looks like a secret, where it is, and what it would be kept as. */

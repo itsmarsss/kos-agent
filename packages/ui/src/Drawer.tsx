@@ -1,8 +1,12 @@
 import { useRef, type ReactElement, type ReactNode } from "react";
 import { AnimatePresence, m } from "motion/react";
 
-import { ease, float, SheetHead, useFocusTrap } from "@kos/kit";
+import { ease, float, fromFoot, SheetHead, spring, useFocusTrap, useSheetDrag, useSheetMode } from "@kos/kit";
 
+import { useBackCloses } from "./backcloses.js";
+
+/** The dim over the page: a fade in and out, on its own layer. */
+const DIM = { hidden: { opacity: 0 }, show: { opacity: 1 } };
 
 /**
  * A panel that slides in from the right.
@@ -16,7 +20,14 @@ import { ease, float, SheetHead, useFocusTrap } from "@kos/kit";
  * sure -- where covering the page for a moment is the point. Both have the
  * one head (an × to close), the one foot (`SheetFoot`) and the one focus:
  * it goes in as the sheet opens, the tab key stays inside, Escape shuts it
- * and the focus goes back to what opened it (`useFocusTrap`).
+ * and the focus goes back to what opened it (`useFocusTrap`). Back shuts it
+ * and leaves the page where it was (`useBackCloses`), unless the address
+ * opened it (`backCloses={false}`): then the address's own entry is what
+ * Back leaves, and its close goes through the address.
+ *
+ * On a phone it is a sheet from the foot (`.kos-sheet`): it rises, and a
+ * finger pulls it down to shut it. Under a finger its first field waits for
+ * a tap rather than raising the keyboard over half of it.
  */
 export function Drawer({
   open,
@@ -27,6 +38,7 @@ export function Drawer({
   footer,
   wide,
   className,
+  backCloses = true,
 }: {
   open: boolean;
   title: string;
@@ -40,34 +52,35 @@ export function Drawer({
   wide?: boolean;
   /** A class of its own on the panel, for what its content lays out. */
   className?: string;
+  /** Whether it makes an entry of its own for Back to shut; false for one the address opens, whose entry is already there. */
+  backCloses?: boolean;
 }): ReactElement {
   const box = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  useFocusTrap(box, open, { start: body, onEscape: onClose });
+  const dim = useRef<HTMLDivElement>(null);
+  const sheet = useSheetMode();
+  useFocusTrap(box, open, { start: body, onEscape: onClose, fieldsWait: true });
+  useBackCloses(open && backCloses, onClose);
+  useSheetDrag(box, open && sheet, onClose, dim);
 
   return (
     <AnimatePresence>
       {open && (
-        <m.div
-          className="drawer-backdrop"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={ease}
-          onClick={onClose}
-        >
+        /* The frame holds the dim and the sheet side by side: a pull fades the dim alone, never the sheet over it. */
+        <m.div className="drawer-backdrop" initial="hidden" animate="show" exit="hidden" onClick={onClose}>
+          <m.div ref={dim} className="drawer-dim" aria-hidden="true" variants={DIM} transition={ease} />
           <m.aside
             ref={box}
-            className={["drawer", wide && "drawer--wide", className].filter(Boolean).join(" ")}
+            className={["drawer", wide && "drawer--wide", sheet && "kos-sheet", className].filter(Boolean).join(" ")}
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            /* As everything that floats: a fade and a scale from 0.98 on the one ease, from the edge it hangs by. */
-            variants={float}
+            /* As everything that floats, a fade and a scale from 0.98 from the edge it hangs by; a phone's sheet rises from the foot. */
+            variants={sheet ? fromFoot : float}
             initial="hidden"
             animate="show"
             exit="hidden"
-            transition={ease}
+            transition={sheet ? spring : ease}
             onClick={(e) => e.stopPropagation()}
           >
             <SheetHead title={title} subtitle={subtitle} onClose={onClose} />

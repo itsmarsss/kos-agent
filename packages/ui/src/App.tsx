@@ -207,16 +207,22 @@ export function App(): React.ReactElement {
   // Where sites are served, so the palette can open one directly.
   const [sitesBase, setSitesBase] = useState<string | null>(null);
   const [agents, setAgents] = useState<BuildRecord[]>([]);
-  const [editingCron, setEditingCron] = useState<{ job?: CronJob; projectSlug?: string } | null>(null);
+  const [editingCron, setEditingCron] = useState<{ job?: CronJob; projectSlug?: string; fromRoute?: boolean } | null>(null);
   // A schedule linked to by name (#/schedule/<name>, where an @schedule:
   // chip points) opens its drawer once the jobs are known, so a chat or a
   // blob can refer to a job and the owner lands on it rather than the list.
+  // Opened so, it shuts as the address stops naming the job (Back, a link elsewhere).
   useEffect(() => {
-    if (route.name !== "crons" || !route.job) return;
+    if (route.name !== "crons" || !route.job) {
+      setEditingCron((e) => (e?.fromRoute ? null : e));
+      return;
+    }
     const want = route.job.trim().toLowerCase();
     const job = crons.find((c) => c.name.toLowerCase() === want || String(c.id) === want);
-    if (job) setEditingCron({ job });
-  }, [route, crons]);
+    if (job) setEditingCron({ job, fromRoute: true });
+    // Gone (deleted, here or elsewhere) once the jobs are read: its drawer goes with it rather than edit what is not there.
+    else if (read.has("crons")) setEditingCron((e) => (e?.fromRoute ? null : e));
+  }, [route, crons, read]);
   // New schedule from the palette: the Schedule page with `?new` on its address.
   useCreateParam(() => setEditingCron({}), route.name === "crons");
   // Whether what the address names is there, for the pages that open one thing by its id or name.
@@ -931,6 +937,8 @@ export function App(): React.ReactElement {
           // What is saved, said as saved: the line in the form says the time being set, and this one read as stale beside it.
           subtitle={editingCron?.job ? `Saved to run ${scheduleWords(editingCron.job.schedule).replace(/^./, (c) => c.toLowerCase())}` : "Pick when it runs and what it does"}
           onClose={closeCron}
+          // Opened by its address, the address's entry is what Back leaves: no entry of its own.
+          backCloses={!editingCron?.fromRoute}
         >
           {editingCron && (
             <CronEditor
@@ -955,7 +963,8 @@ export function App(): React.ReactElement {
                 void runCronNow(id, job?.name ?? `cron #${id}`);
               }}
               onToggle={(id, enabled) => {
-                setEditingCron(null);
+                // Shut through its address too: none left behind to name a schedule that is off, or gone.
+                closeCron();
                 void api
                   .setCronEnabled(id, enabled)
                   .then(() => refresh())
@@ -964,7 +973,8 @@ export function App(): React.ReactElement {
                   );
               }}
               onDelete={(id) => {
-                setEditingCron(null);
+                // Shut through its address too: none left behind to name a schedule that is off, or gone.
+                closeCron();
                 void api
                   .deleteCron(id)
                   .then(() => {
@@ -1220,7 +1230,7 @@ export function App(): React.ReactElement {
     return shell(
       <FilesPage
         {...(route.path ? { path: route.path } : {})}
-        onOpen={(p) => go({ name: "files", path: p })}
+        onOpen={(p) => go({ name: "files", ...(p === undefined ? {} : { path: p }) })}
         onAsk={(paths) => {
           // A question about files goes to KOS's own chat, the files referenced in its composer.
           setCompose({ text: paths.map((path) => fileRef(path)).join(" "), n: Date.now() });
@@ -1375,7 +1385,8 @@ export function App(): React.ReactElement {
         calendarOn={calendarOn === true}
         // The address says which job is open, so it can be sent or come back to; closing the drawer takes it back off.
         onOpen={(job) => {
-          setEditingCron({ job });
+          // Opened by its address, as a link to it is: Back and its × go back to the list through it.
+          setEditingCron({ job, fromRoute: true });
           window.location.hash = hrefFor({ name: "crons", job: String(job.id) });
         }}
         onNew={() => setEditingCron({})}

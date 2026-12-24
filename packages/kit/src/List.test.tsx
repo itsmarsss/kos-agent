@@ -133,7 +133,94 @@ describe("RowGroup", () => {
   });
 });
 
+describe("Row on touch", () => {
+  const touchDown = (el: Element): void => void fireEvent.pointerDown(el, { pointerType: "touch", clientX: 10, clientY: 10 });
+
+  it("chooses on a long press, and the press that ends it opens nothing", () => {
+    vi.useFakeTimers();
+    try {
+      const onOpen = vi.fn();
+      const onChoose = vi.fn();
+      const { container } = render(<ul><Row id="recap" title="Recap" lead={<i />} onOpen={onOpen} onChoose={onChoose} /></ul>);
+      const main = container.querySelector("[data-row-main]")!;
+      touchDown(main);
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onChoose).toHaveBeenCalledWith("recap", false);
+      fireEvent.pointerUp(main, { pointerType: "touch" });
+      fireEvent.click(main);
+      expect(onOpen).not.toHaveBeenCalled();
+      // A finger that moves off (a scroll) chooses nothing.
+      touchDown(main);
+      fireEvent.pointerMove(main, { pointerType: "touch", clientX: 10, clientY: 40 });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onChoose).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets the next tap through after a long press whose release brought no click", () => {
+    vi.useFakeTimers();
+    try {
+      const onOpen = vi.fn();
+      const onChoose = vi.fn();
+      const draw = (choosing: boolean): ReactElement => <ul><Row id="recap" title="Recap" lead={<i />} onOpen={onOpen} onChoose={onChoose} choosing={choosing} /></ul>;
+      const { container, rerender } = render(draw(false));
+      const main = container.querySelector("[data-row-main]")!;
+      touchDown(main);
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onChoose).toHaveBeenCalledTimes(1);
+      // The list is choosing now, and no click came after the long press: the next tap is a tap, and chooses.
+      rerender(draw(true));
+      fireEvent.pointerUp(main, { pointerType: "touch" });
+      touchDown(main);
+      fireEvent.pointerUp(main, { pointerType: "touch" });
+      fireEvent.click(main);
+      expect(onChoose).toHaveBeenCalledTimes(2);
+      expect(onOpen).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens from a finger's tap on its lead, and chooses from a finger's tap while the list is choosing; a mouse's click still opens", () => {
+    const onOpen = vi.fn();
+    const onChoose = vi.fn();
+    const draw = (choosing: boolean): ReactElement => <ul><Row id="recap" title="Recap" lead={<i />} onOpen={onOpen} onChoose={onChoose} choosing={choosing} /></ul>;
+    const { container, rerender } = render(draw(false));
+    const lead = container.querySelector(".list-row-lead")!;
+    fireEvent.pointerDown(lead, { pointerType: "touch" });
+    fireEvent.click(lead);
+    expect(onOpen).toHaveBeenCalledWith("recap");
+    fireEvent.pointerDown(lead, { pointerType: "mouse" });
+    fireEvent.click(lead);
+    expect(onChoose).toHaveBeenCalledTimes(1);
+    rerender(draw(true));
+    const main = container.querySelector("[data-row-main]")!;
+    fireEvent.pointerDown(lead, { pointerType: "touch" });
+    fireEvent.click(lead);
+    fireEvent.pointerDown(main, { pointerType: "touch" });
+    fireEvent.click(main);
+    expect(onChoose).toHaveBeenCalledTimes(3);
+    expect(onOpen).toHaveBeenCalledOnce();
+    fireEvent.pointerDown(main, { pointerType: "mouse" });
+    fireEvent.click(main);
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("RowFold", () => {
+  it("holds the room of the rows being read, so nothing moves when they come", () => {
+    const { container, rerender } = render(<ul><RowFold id="r1-steps" label="Reading the steps" reading={3} /></ul>);
+    const list = screen.getByRole("list", { name: "Reading the steps" });
+    expect(list.getAttribute("aria-busy")).toBe("true");
+    expect(list.querySelectorAll(".list-row--compact[aria-hidden='true']").length).toBe(3);
+    const fold = container.querySelector("#r1-steps");
+    rerender(<ul><RowFold id="r1-steps" label="Steps"><Row id="s1" title="Read a file" size="compact" /></RowFold></ul>);
+    expect(container.querySelector("#r1-steps")).toBe(fold);
+    expect(screen.getByRole("list", { name: "Steps" }).getAttribute("aria-busy")).toBeNull();
+  });
+
   it("opens what a row holds from its chevron, which says whether it is open and what it shows", () => {
     const onToggle = vi.fn();
     const draw = (open: boolean): ReactElement => (
@@ -282,7 +369,7 @@ describe("useChoice", () => {
 });
 
 /** A list with the keys wired as a page wires them. */
-function Keyed({ onOpen, onPreview, onEdit, verb, extra }: { onOpen?: (id: string) => void; onPreview?: (id: string) => void; onEdit?: (id: string) => void; verb?: (id: string) => void; extra?: ReactElement }): ReactElement {
+function Keyed({ onOpen, onPreview, onEdit, verb, extra, letters }: { onOpen?: (id: string) => void; onPreview?: (id: string) => void; onEdit?: (id: string) => void; verb?: (id: string) => void; extra?: ReactElement; letters?: boolean }): ReactElement {
   const ids = ["a", "b", "c"];
   const [current, setCurrent] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -314,6 +401,7 @@ function Keyed({ onOpen, onPreview, onEdit, verb, extra }: { onOpen?: (id: strin
       return false;
     },
     ...(verb ? { verbs: { o: verb, Delete: verb } } : {}),
+    ...(letters !== undefined ? { letters } : {}),
   });
   return (
     <>
@@ -331,6 +419,25 @@ function Keyed({ onOpen, onPreview, onEdit, verb, extra }: { onOpen?: (id: strin
 const state = (): string => screen.getByTestId("state").textContent ?? "";
 
 describe("useListKeys", () => {
+  it("leaves every letter to a page that takes typing, and keeps the arrows, Enter, Escape and named keys", () => {
+    const onEdit = vi.fn();
+    const verb = vi.fn();
+    render(<Keyed letters={false} onEdit={onEdit} verb={verb} />);
+    for (const k of ["j", "k", "x", "e", "o"]) press(k);
+    expect(state()).toBe("-|-|");
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(verb).not.toHaveBeenCalled();
+    press("ArrowDown");
+    press("ArrowDown");
+    expect(state()).toBe("b|-|");
+    press("Enter");
+    expect(state()).toBe("b|b|");
+    press("Delete");
+    expect(verb).toHaveBeenCalledWith("b");
+    press("Escape");
+    expect(state()).toBe("b|-|");
+  });
+
   it("moves with j and k and the arrows, focusing the row, and stops at the ends", () => {
     render(<Keyed />);
     press("j");

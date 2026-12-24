@@ -620,9 +620,9 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   width: min(22.5rem, calc(100vw - 2rem));
   flex-direction: column-reverse;
 }
-/* A dialog on a phone is nearly the window's height, its foot all buttons: the toasts go over its head instead. Quick Look keeps the bottom, over the file. */
+/* A dialog on a phone is nearly the window's height, its foot all buttons: the toasts go over its head instead, as over a drawer's sheet, on the strip of page it leaves. Quick Look keeps the bottom, over the file. */
 @media (max-width: 40rem) {
-  body:has(.modal-wrap) .kos-toasts {
+  body:has(.modal-wrap, .drawer.kos-sheet) .kos-toasts {
     top: calc(var(--phonebar-h, 0px) + 0.5rem + env(safe-area-inset-top, 0px));
     bottom: auto;
     right: 0.5rem;
@@ -630,6 +630,8 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
     width: auto;
     flex-direction: column;
   }
+  /* Over the strip of dimmed page a drawer's sheet leaves at the top, whatever bar is under it. */
+  body:has(.drawer.kos-sheet) .kos-toasts { top: calc(0.5rem + env(safe-area-inset-top, 0px)); }
 }
 
 /* KOS not there for this tab: a pill held at the top of the page, over it
@@ -1826,9 +1828,12 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   /* Background and edge only: Motion moves the card under the pointer. */
   transition: background var(--hover), border-color var(--hover);
 }
-.card.card--opens:hover {
-  background: var(--panel-2);
-  border-color: var(--line-strong);
+/* Only where a pointer hovers: a finger's tap left the card lit, and on a phone, where it runs flush, a grey slab. */
+@media (hover: hover) {
+  .card.card--opens:hover {
+    background: var(--panel-2);
+    border-color: var(--line-strong);
+  }
 }
 /* It takes focus now that it is operable, so it has to show it. */
 .card.card--opens:focus-visible {
@@ -2317,6 +2322,18 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   .chats.is-project .artifact-strip { display: block; }
 }
 .chats-panel-backdrop { position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.35); animation: panel-backdrop-in 180ms ease-out; }
+/* A phone: the panel over the whole window, as the chat list's drawer is, its backdrop every pixel beside it, so a tap anywhere off it shuts it. */
+@media (max-width: 640px) {
+  .chats-panel-backdrop { position: fixed; z-index: 69; }
+  .chats.is-project.is-panel-drawer .project-panel {
+    position: fixed;
+    z-index: 70;
+    width: min(340px, calc(100vw - 3.5rem));
+    padding-top: calc(var(--safe-top, 0px) + 12px);
+    padding-right: calc(var(--safe-right, 0px) + var(--panel-inset-r));
+    padding-bottom: calc(var(--safe-bottom, 0px) + 12px);
+  }
+}
 @keyframes panel-drawer-in { from { opacity: 0; transform: translateX(16px); } }
 @keyframes panel-backdrop-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
@@ -3159,40 +3176,53 @@ li:hover .chats-more,
 }
 
 /*
- * A phone: one pane at a time. Until a chat is open (or New chat asks for
- * the landing) the list is the page. Once one is, the chat is, and the list is a drawer over it from the left,
- * opened by the toggle in the chat's header and closed by picking a chat,
- * the backdrop, or Escape.
+ * A phone: a stack of two (phonestack.ts). The list is the page; an open
+ * chat, or New chat's landing, is a layer over it, pushed in from the right
+ * and slid off again by Back, so the list under it never moves or reflows.
+ * Over an open chat the list is a drawer of its own (.chats-drawer, from
+ * the toggle in the chat's head), shut by picking a chat, its backdrop, or
+ * Escape.
  */
 @media (max-width: 860px) {
   /* minmax(0, ...): a bare 1fr is as wide as the longest line in it, and the
      landing's recent chats widened it past the phone. */
   .chats, .chats.is-project { grid-template-columns: minmax(0, 1fr); height: calc(100vh - 6.5rem); }
-  .chats.is-narrow:not(.has-view) .chats-view { display: none; }
-  .chats.is-narrow .chats-list { border-right: 0; padding-right: 0; }
-  .chats.is-narrow.has-view .chats-list {
-    position: fixed;
-    inset: 0 18% 0 0;
-    z-index: 70;
-    padding: 0.5rem;
-    background: var(--panel);
-    border-right: 1px solid var(--line);
-    transform: translateX(-100%);
-    transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
-  }
-  .chats.is-narrow.has-view.is-list-open .chats-list {
-    transform: none;
-    box-shadow: var(--float);
-  }
-  .chats-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 69;
-    background: rgba(0, 0, 0, 0.45);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .chats.is-narrow.has-view .chats-list { transition: none; }
-  }
+  /* A layer of its own, so its sticky bar is under the chat pushed over it, not over it. */
+  .chats.is-narrow > .chats-list { position: relative; z-index: 0; border-right: 0; padding-right: 0; }
+  .chats.is-narrow .chats-view { position: absolute; inset: 0; z-index: 2; background: var(--bg); }
+  .chats.is-narrow:not(.has-view) .chats-view:not(.is-leaving) { display: none; }
+  .chats.is-narrow .chats-view.is-leaving { z-index: 3; pointer-events: none; }
+  /* Under the layer once it is in: out of a reader's and the Tab key's way, still scrolled where it was. */
+  .chats.is-narrow.has-view > .chats-list { visibility: hidden; transition: visibility 0s linear 300ms; }
+  /* A project's rail scrolls as one, as the root's does: its agents and its schedule both reachable however long either is. */
+  .chats-list--project { overflow-y: auto; overscroll-behavior: contain; }
+  .chats-list--project > ul.chats-flat,
+  .chats-list--project .chats-sched,
+  .chats-list--project .chats-sched ul { flex: none; overflow: visible; }
+}
+.chats-drawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  width: min(22.5rem, 82vw);
+  box-sizing: border-box;
+  /* Clear of the status bar, the home indicator and a notch on its side. */
+  padding: calc(var(--safe-top, 0px) + 0.5rem) 0.5rem var(--safe-bottom, 0px) calc(var(--safe-left, 0px) + 0.5rem);
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  box-shadow: var(--float);
+  outline: none;
+}
+.chats-drawer > .chats-list { flex: 1; min-height: 0; padding: 0; border-right: 0; }
+/* A sticky head over rows scrolled under it paints the drawer's surface, not the page's. */
+.chats-drawer .rail-group-head { background: var(--panel); }
+.chats-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 69;
+  background: rgba(0, 0, 0, 0.45);
 }
 
 /* —— tool calls in a transcript —— */
@@ -3305,29 +3335,47 @@ li:hover .chats-more,
 }
 
 
-/* —— per-chat configuration —— */
-.chatcfg {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-  padding: 0.9rem 1rem;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel-2);
+/* —— a chat's Configure sheet (ChatConfig.tsx) ——
+   A drawer of sections, each the pane's (a small caps label, what is in
+   force at its right), hairlines between them and none round them. */
+.drawer.chatcfg-drawer { width: min(30rem, 100vw); }
+.chatcfg-drawer > .drawer-body { padding: 0; }
+/* Its fields as one set, held while a save is on its way: a fieldset drawn as nothing. */
+.chatcfg-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+.chatcfg-fields:disabled { opacity: 0.6; }
+.chatcfg .list-pane-section:last-child { border-bottom: 0; }
+.chatcfg .list-pane-section-head { justify-content: flex-start; min-height: var(--control-h-sm); }
+.chatcfg .list-pane-section-head > .label { flex: none; }
+/* What is in force, cut before it crowds the label; Reset keeps its width. */
+.chatcfg-now { display: flex; align-items: center; justify-content: flex-end; gap: 0.35rem; flex: 1; min-width: 0; }
+.chatcfg-now-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-base); font-variant-numeric: tabular-nums; }
+.chatcfg-now > .btn { flex: none; margin-right: -0.5rem; }
+/* A setting's row inside a section, which is its inset already. */
+.chatcfg .setting-row { padding-inline: 0; padding-block: 0.15rem; min-height: var(--control-h); }
+.chatcfg .setting-row + .setting-row { border-top: 0; }
+.chatcfg-hint { margin: 0; }
+.chatcfg-link { align-self: flex-start; font-size: var(--text-sm); }
+.chatcfg-brief { resize: vertical; min-height: 5rem; line-height: 1.45; }
+/* A name the host will not change: read, not typed into. */
+.chatcfg .kos-input:read-only { color: var(--muted); background: var(--panel-2); }
+.chatcfg .kos-input:read-only:focus { border-color: var(--line-strong); box-shadow: none; outline: 2px solid var(--accent); outline-offset: 1px; }
+.chatcfg-defaults { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--control-h); }
+.chatcfg-defaults-words { min-width: 0; color: var(--muted); font-size: var(--text-base); overflow-wrap: anywhere; }
+/* The foot: why a save failed over it, and what a save will change beside its buttons. */
+.chatcfg-foot { border-top: 1px solid var(--line); }
+.chatcfg-foot > .sheet-foot { border-top: 0; }
+.chatcfg-error { margin: 0; padding: 0.6rem var(--sheet-x, 1.1rem) 0; }
+/* What changed elsewhere under the draft: a warning to read before the next press, on the warn's tint. */
+.chatcfg-elsewhere { margin: 0.6rem var(--sheet-x, 1.1rem) 0; padding: 0.45rem 0.6rem; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--r-sm); background: var(--warn-dim); color: var(--text); font-size: var(--text-sm); line-height: 1.4; overflow-wrap: anywhere; }
+/* What a save will change on a line of its own over the buttons, which keep their row: it names each thing added, and runs long. */
+.chatcfg-foot .sheet-foot { flex-wrap: wrap; }
+.chatcfg-foot .sheet-foot-note { overflow-wrap: anywhere; }
+.chatcfg-foot .sheet-foot-note:not(:empty) { flex-basis: 100%; }
+.chatcfg-leave { margin: 0; color: var(--muted); font-size: var(--text-base); line-height: 1.45; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .chatcfg .setting-row { min-height: var(--tap, 2.75rem); }
+  .chatcfg .setting-row:has(.switch) { padding-right: 2px; }
 }
-.chatcfg-textarea {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  padding: 0.5rem 0.6rem;
-  font: inherit;
-  font-size: var(--text-lg);
-  resize: vertical;
-}
-.chatcfg-textarea:focus { outline: none; border-color: var(--accent); }
-.chatcfg-tools { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-
-.chatcfg-reset { align-self: flex-start; padding-left: 0; }
 
 /* —— modal —— */
 .modal-backdrop {
@@ -3364,11 +3412,8 @@ li:hover .chats-more,
    otherwise, so a tall body pushed the footer off the screen instead of
    scrolling. */
 .modal-body { overflow-y: auto; min-height: 0; padding: 1rem var(--sheet-x, 1.1rem) var(--sheet-x, 1.1rem); }
-/* Except where the content already brings its own. */
-.modal-body .chatcfg { border-bottom: 0; background: transparent; padding: 0; }
 .modal-body > .settings { padding: 0; }
 
-.chatcfg-presets { display: flex; gap: 0.3rem; margin-top: 0.2rem; }
 
 /* A queued call is not a failure and not a success; it is waiting on you. */
 .toolcall.is-queued { border-color: rgba(230, 184, 77, 0.45); }
@@ -4358,6 +4403,20 @@ body.is-arranging { user-select: none; }
   border-radius: var(--r-lg);
 }
 .panel--bad { border-color: var(--danger); }
+/* What floats over the page keeps the desk's look inside it (kit.css, flush, not boxed): a drawer, a dialog, Quick Look, the palette. */
+:where(.drawer, .modal, .preview, .pal) { --flush: off; }
+/* A phone: the Overview's panels run flush (kit.css, flush, not boxed), a hairline between one and the next. */
+@container style(--flush: on) {
+  .panel { padding: 12px 0; border: 0; border-radius: 0; background: none; }
+  /* A hairline between one panel and the next, never over the first, whichever that is (Today's strip, or the grid's first when the calendar is off). */
+  .home-cell + .home-cell > .panel,
+  .panel ~ .home-grid > .home-cell:first-child > .panel { border-top: 1px solid var(--line); }
+  /* The head a small caps line, its All's finger box (touch.css, 12 px past the line each way) wholly in the head's own padding, which the panel's takes back above: clear of the first row under it. */
+  .panel .panel-head { padding-block: 12px; margin: -12px 0 0; }
+  .panel-foot { padding-inline: 0; }
+  /* With no border to turn red, a failing panel says so in its head. */
+  .panel--bad .panel-head .group-title { color: var(--danger); }
+}
 .panel-head { margin-bottom: 0.6rem; }
 .panel-more { font-size: var(--text-sm); }
 .panel-rates { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
@@ -4620,29 +4679,28 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
 .insp-facts dt { color: var(--faint); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; }
 .insp-facts dd { margin: 0.1rem 0 0; font-size: var(--text-base); overflow-wrap: anywhere; }
 
-/* Choosing a scope: what each family lets the chat do, not just its name. */
+/* Choosing a scope: a group to a row, its switch at the right, as every setting's. */
 .toolpick {
   display: flex;
   flex-direction: column;
-  max-height: 17rem;
-  overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-md);
   background: var(--bg);
 }
-/* A switch row: the words at the left, the switch at the right, as every setting's. */
 .toolpick-row {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  padding: 0.5rem 0.7rem;
+  min-height: var(--tap, 2.75rem);
+  box-sizing: border-box;
+  padding: 0.3rem 0.7rem;
   border-bottom: 1px solid var(--line);
 }
 .toolpick-row:last-child { border-bottom: 0; }
 .toolpick-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
 .toolpick-name { font-family: var(--mono); font-size: var(--text-base); }
 .toolpick-row:not(.is-on) .toolpick-name { color: var(--faint); }
-.toolpick-name--plain { font-family: inherit; font-weight: 600; }
+.toolpick-name--plain { flex: 1; min-width: 0; font-family: inherit; font-weight: 500; }
 .toolpick-tools {
   color: var(--faint);
   font-size: var(--text-sm);
@@ -4798,10 +4856,12 @@ a.health {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(0, 0, 0, 0.45);
   display: flex;
   justify-content: flex-end;
 }
+/* The dim, a layer of its own under the sheet: what fades it (a pull, its own fade) leaves the sheet whole. */
+.drawer-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); }
+.drawer-backdrop > .drawer { position: relative; }
 
 .drawer {
   width: min(40rem, 100vw);
@@ -4823,6 +4883,19 @@ a.health {
   flex: 1;
   overflow-y: auto;
   padding: var(--sheet-x, 1.1rem);
+}
+/* A phone's drawer is a sheet from the foot (kit .kos-sheet): the window's width, as tall as it holds, and a strip of the dimmed page left over it for the toasts to lie on rather than its fields. */
+@media (max-width: 640px) {
+  .drawer-backdrop { align-items: flex-end; }
+  .drawer.kos-sheet {
+    width: 100%;
+    height: auto;
+    max-height: calc(100% - var(--safe-top, 0px) - 3.75rem);
+    border-left: 0;
+    border-top: 1px solid var(--line-strong);
+    transform-origin: 50% 100%;
+  }
+  .drawer.kos-sheet > .drawer-body { min-height: 0; }
 }
 /* A foot pinned inside the body: a field scrolled to (by a tab, or as the
    keyboard on screen comes up) stops above it rather than behind it. */
@@ -4991,12 +5064,8 @@ a.health {
 .mem-rows.is-settling .list-row-end .list-row-time { visibility: visible !important; }
 /* The same after an Undo in Recently forgotten: the line sliding under the pointer does not take the next press. */
 .mem-rows.is-settling .mem-held button { pointer-events: none; opacity: 0.4; }
-/* While rows are chosen, their verbs stay in reach under the bar as the list scrolls. */
-/* Its top tucked a pixel under the bar's, so no sliver of the list shows between them. */
-.mem .list-bulk { position: sticky; top: 47px; z-index: 5; }
-@media (max-width: 860px) { .mem .list-bulk { top: 51px; } }
-/* The row under the bar starts clear of it, the switch and the chips whole on a fresh load. */
-.mem .list-filter-bar { margin-top: 0; padding-top: 4px; }
+/* The bar is the list layout's, not the stack's: it keeps every list's gap under it, the filters 8 below as on every list page. */
+.mem .list-layout { --stack: 0px; }
 /* A claim's tags in its pane, compact on a phone as the chips over the list are. */
 .list-facts .chips button { min-height: 0; height: 26px; padding-block: 0; }
 /* The chips keep their width and the row wraps: the subject goes onto a line of its own rather than over the last chip, at any width. */
@@ -5010,8 +5079,11 @@ a.health {
   /* Groups as far apart as every phone list's. */
   .mem-rows { gap: var(--stack-gap, 14px); }
   /* The kind as a small mark, not a tile: the claim keeps the row. */
+  .mem-rows { --lead-gap: 8px; }
   .mem-rows .list-row-tile { width: 20px; height: 20px; background: none; }
-  .mem-rows .list-row { column-gap: 8px; }
+  /* The mark at the page's edge, under its group's head, not centred in its lead: the lead keeps its 32, room for a finger's box clear of the words. */
+  .mem-rows .list-row-lead { justify-items: start; }
+  .mem-rows .list-row { column-gap: var(--lead-gap); }
 }
 .mem-subject .sel-button { height: var(--control-h-sm, 30px); box-sizing: border-box; max-width: 12rem; }
 .mem-rows .list-row.is-shadowed .list-row-main { opacity: 0.6; }
@@ -5022,7 +5094,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 .mem-inline-stale { color: var(--warn); }
 .mem-tag-verb { display: inline-flex; align-items: center; gap: 6px; }
 .mem-tag-verb .kos-input { width: 9rem; height: 28px; box-sizing: border-box; padding: 0 8px; }
-/* A question memory could not settle: the claims side by side, KOS's lean at the right of the head. */
+/* A question memory could not settle: the claims side by side, KOS's lean at the right of the head. A question asked of the owner, as an ask is, so it keeps its box on a phone (kit.css, flush, not boxed); the rows round it run flush. */
 .mem-decide { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: var(--r-lg); background: var(--panel); }
 .mem-decide-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--text-md); }
 .mem-decide-head > svg { flex: none; color: var(--warn); }
@@ -5044,6 +5116,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 }
 /* The pane: the key in mono, the claim whole, where it came from and what it said before. */
 .mem-key { font-family: var(--mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.mem-leave-words { margin: 0; color: var(--muted); }
 .mem-whole { margin: 0; font-size: var(--text-md); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-note { margin: 0; font-family: var(--mono); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-trail { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: var(--text-base); }
@@ -5061,9 +5134,11 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 [data-more="start"] { mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent); }
 [data-more="start end"] { mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
 /* The same for a box that scrolls down (useEdgeFade's "y"). */
-[data-more-y="end"] { mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent); }
-[data-more-y="start"] { mask-image: linear-gradient(to top, #000 calc(100% - 1.5rem), transparent); }
-[data-more-y="start end"] { mask-image: linear-gradient(to bottom, transparent, #000 1.5rem, #000 calc(100% - 1.5rem), transparent); }
+/* How deep the fade is, read too by what keeps a row clear of it (Sidebar's page in the menu). */
+:root { --fade-y: 24px; }
+[data-more-y="end"] { mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade-y)), transparent); }
+[data-more-y="start"] { mask-image: linear-gradient(to top, #000 calc(100% - var(--fade-y)), transparent); }
+[data-more-y="start end"] { mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-y), #000 calc(100% - var(--fade-y)), transparent); }
 @media (prefers-reduced-motion: reduce) { .page-tab { transition: none; } }
 /* A decision: the question, memory's reasoning, then each claim as a row
    with what it says, and the keep button on the row it keeps. */
@@ -5228,6 +5303,9 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 .side-brand { padding: 0.2rem 0.7rem 0.8rem; }
 /* Three sections, by how often: the everyday pages, then the library, then System, folded. Wide, space and a quiet head part them; in the rail, a hairline (below). In a short window the list scrolls, and fades at the edge with more past it (useEdgeFade). */
 .side-nav { display: flex; flex-direction: column; gap: 0.75rem; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+/* What scrolls up under the brand goes at once, not as a faint sliver (a badge's foot) under the mark: its fade starts a clear band below the top. */
+.side-nav[data-more-y="start"] { mask-image: linear-gradient(to top, #000 calc(100% - var(--fade-y)), transparent calc(100% - 0.5rem)); }
+.side-nav[data-more-y="start end"] { mask-image: linear-gradient(to bottom, transparent 0.5rem, #000 var(--fade-y), #000 calc(100% - var(--fade-y)), transparent); }
 .side-section,
 .side-section-links { display: flex; flex-direction: column; gap: 0.1rem; }
 /* The chats rail's section head, on the sidebar's ground: it does not stick, and lines up with the entries' icons. */
@@ -5345,6 +5423,12 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .ops-page--list .page-bar { margin-top: calc(-1 * var(--page-top)); margin-bottom: calc(0.75rem - var(--stack, 0px)); }
 /* A full page's bar sits at the window's top as a list page's does, at the same 48 (52) px. */
 .ops-page--full:has(.page-bar) { padding-top: 0; }
+/* The dashboard's search fields in the kit's look, its portals' too (recall's filter): the engine's own × and its decoration go (a SearchField brings its own ×; a form's search clears as any field does). This sheet is the dashboard's alone; an artifact's frame never loads it, and keeps its own. */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration { display: none; -webkit-appearance: none; }
+
+/* The page bar's height, for what sits under it (a list's BulkBar, the toasts on a phone): 48 at a desk and on a phone, 52 between. */
+:root { --page-bar-h: 48px; }
 /* The phone bar shows only below the width where the sidebar fits. */
 .phonebar { display: none; }
 .side-backdrop { display: none; }
@@ -5353,7 +5437,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
      its longest unbreakable line, and one long command or claim widened
      every page past the phone. */
   .app { grid-template-columns: minmax(0, 1fr); }
-  :root { --page-gutter: 1rem; --page-top: 0.75rem; --phonebar-h: 3.25rem; }
+  :root { --page-gutter: 1rem; --page-top: 0.75rem; --phonebar-h: 3.25rem; --page-bar-h: 52px; --top-bar-h: var(--phonebar-h); }
   .ops-page { padding-bottom: 2rem; }
   .ops-page--full { height: calc(100dvh - var(--phonebar-h)); padding-top: 0.5rem; padding-inline: var(--page-gutter); }
   /* The page fills what the phone bar leaves, no more: at 100vh under the bar's
@@ -5379,7 +5463,7 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
   }
   .phonebar .brand { flex: 1; }
   /* One bar on a phone: a page with a bar of its own takes the phone bar's place, its menu button in the bar's lead. */
-  :root:has(.ops-page .page-bar) { --phonebar-h: 0px; }
+  :root:has(.ops-page .page-bar) { --phonebar-h: 0px; --top-bar-h: var(--page-bar-h); }
   .app:has(.ops-page .page-bar) .phonebar { display: none; }
   .phonebar-menu {
     position: relative;
@@ -5443,6 +5527,8 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
     /* A finger's target and 2 px over and under it. */
     --page-bar-h: 48px;
     --group-head-gap: 4px;
+    /* What holds a page's content draws no box (kit.css, a phone: flush, not boxed). */
+    --flush: on;
   }
 }
 
@@ -5477,6 +5563,30 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .inbox-filters > * { grid-area: 1 / 1; min-width: 0; }
 .inbox-filters > [inert] { visibility: hidden; }
 .inbox-filters > .list-bulk { align-self: start; }
+/* The bar's own cell is the filters' (78 px), too short to stick in: the cell sticks instead, while it holds the bar, under the page bar as the kit's bar does (the bar's own 4 px pull up taken back, a pixel tucked). */
+.inbox-filters:has(> .list-bulk) { position: sticky; top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px); z-index: 5; pointer-events: none; }
+/* The stuck cell takes no press of its own (its hidden filters' room lies over the rows); its bar does. */
+.inbox-filters > .list-bulk { position: static; pointer-events: auto; }
+@media (max-width: 640px) {
+  /* A phone's filter row is two lines, the tabs over the chips: the bar takes the chips' line, the tabs stay where they were (resting while asks are chosen), and no empty band is left under it. */
+  .inbox-filters > [inert] { visibility: visible; }
+  .inbox-filters > [inert] .list-filter-bar > :not(.list-pages) { visibility: hidden; }
+  .inbox-filters > [inert] .list-pages { opacity: 0.5; }
+  /* The tabs' line (a tab and the segment's 2 px round it) and the gap under it, as the kit draws them at this density. */
+  .inbox-filters { --tabs-line: calc(var(--list-page-h, 26px) + 4px + var(--filter-row-gap, 8px)); }
+  /* The bar fills the chips' line and adds nothing to the cell, so choosing never moves the list at any density: what a finger's controls overhang, they overhang. */
+  .inbox-filters > .list-bulk { align-self: stretch; height: auto; min-height: 0; margin-top: calc(var(--tabs-line) - 4px); contain: size; }
+  /* Stuck, the tabs go up under the page bar and the bar sits where it does on a desk. */
+  .inbox-filters:has(> .list-bulk) { top: calc(var(--page-bar-h, 0px) + var(--safe-top, 0px) + 3px - var(--tabs-line)); }
+  /* The page scrolls, not a box inside it. */
+  .inbox-pane-whole { max-height: none; overflow: visible; }
+}
+
+@media (pointer: coarse) and (max-width: 640px) {
+  /* Its verbs' finger boxes (44, touch.css) end at its foot, where a stuck bar has a row passing just under it, and reach up the rest: over the resting tabs, or under the page bar when stuck. */
+  .inbox-filters > .list-bulk { clip-path: inset(calc(var(--control-h-sm) - var(--tap)) -12px 0 -12px); }
+  .inbox-filters > .list-bulk button::after { top: auto; bottom: calc(50% - var(--control-h-sm) / 2); transform: translateX(-50%); }
+}
 
 /* —— runs: three pages, one strip —— */
 
@@ -6244,7 +6354,9 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
   /* The actions on a row of their own under the name, scrolling sideways when they are many. */
   .preview-head { flex-wrap: wrap; row-gap: 0.4rem; }
   .preview-name { flex: 1; }
-  .preview-acts { order: 3; flex: 1 1 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; }
+  .preview-acts { order: 3; flex: 1 1 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; gap: 0.5rem; padding-block: 4px; margin-block: -4px; }
+  /* Each its own width: in a row that scrolls, they were squeezed to their words' edges instead. */
+  .preview-acts > *, .preview-acts .btn { flex: none; }
   .preview-close { order: 2; }
   .preview :is(.ov-sheet-scroll, .ov-deck) { max-height: none; }
   .preview .office--doc > .office-doc { flex: 1; height: auto; }
@@ -6303,13 +6415,16 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 
 /* Blobs: what a blob is doing now, in its pane (AgentsPage.tsx). */
 .blob-now { margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg); color: var(--text); font-size: var(--text-base); line-height: 1.45; }
+/* As the page on a phone the pane is on the window's ground, where the well's tint is the ground's own: the line runs flush, its colour saying the state. */
+.list-pane--page .blob-now { padding-inline: 0; background: none; }
 .blob-now.is-working { color: var(--accent); }
 .blob-now.is-needs { color: var(--warn); }
 .blob-now.is-failed { color: var(--danger); }
 .agents-rows { display: flex; flex-direction: column; gap: 18px; }
 /* Runs: History's days and Schedules' groups, a run's project in its meta, its steps folded under it, its failure quoted. */
 .runs-rows { display: flex; flex-direction: column; gap: 18px; }
-@media (max-width: 640px) { .runs-rows { gap: 14px; } }
+/* On a phone, groups as far apart as every phone list's (and Blobs'). */
+@media (max-width: 640px) { .runs-rows, .agents-rows { gap: var(--stack-gap, 14px); } }
 .runs-project-bit { display: inline-flex; align-items: center; gap: 5px; vertical-align: bottom; }
 .runs-project-bit .project-mark { width: 14px; height: 14px; font-size: 8.5px; flex: none; }
 .runs-project .sel-button { height: var(--control-h-sm); box-sizing: border-box; }
@@ -6331,11 +6446,12 @@ a.side-version:hover { color: var(--muted); text-decoration: underline; }
 .runs-ask-again-what { margin: 0; color: var(--text); font-size: var(--text-base); }
 .runs-ask-again-what .runs-step-detail { margin-left: 6px; }
 .runs-ask-again-acts { display: flex; flex-wrap: wrap; gap: 6px; }
-/* The pane's steps: separators across the whole width, no rounded ends; a step's words wrap rather than cut. */
-.runs-steps .list-rows--bare > .list-row { border-radius: 0; }
-.runs-steps .list-row-title { flex-wrap: wrap; white-space: normal; row-gap: 0; }
+/* The pane's steps: every one what it did over what to, so a short one and a long one are drawn alike; the words wrap rather than cut. */
+.runs-steps .list-row-title { flex-direction: column; align-items: flex-start; gap: 0; white-space: normal; }
 .runs-steps .list-row-title:has(> .runs-step-detail) > .list-row-title-text { max-width: none; }
-.runs-steps .runs-step-detail { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+.runs-steps .runs-step-detail { white-space: normal; overflow-wrap: anywhere; overflow: visible; font-size: var(--text-sm); }
+.runs-steps .list-row-main { padding-block: 8px; }
+.runs-steps .list-row-lead, .runs-steps .list-row-trail { align-self: start; margin-top: 9px; }
 /* Busy but still where the focus is: aria-disabled keeps the button focusable, unlike disabled. */
 .btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 /* A step's words before what it was done to: the target gives way first. */
@@ -6449,9 +6565,17 @@ button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-of
 .face-editor-foot { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 1.6rem; }
 /* The Files page shows the preview window's body in place: the page's width, the page's height. */
 
-.toolpick-wrap { display: flex; flex-direction: column; gap: 0.4rem; }
-.toolpick-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-@media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: 1fr; } .agent-editor-head { flex-direction: column; } .face-editor-fields { grid-template-columns: 1fr; } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
+.toolpick-wrap { display: flex; flex-direction: column; gap: 0.5rem; }
+.toolpick-wrap > .sched-toggle { align-self: flex-start; }
+.toolpick-failed { margin: 0; }
+/* On a phone the rows run flush in their sheet: no box, hairlines from the words. */
+@media (max-width: 640px) {
+  .toolpick { border: 0; border-radius: 0; background: none; }
+  /* 2 px at the row's end: a switch's 44 px box, 12 past its drawing, stays inside a sheet whose sides are 10. */
+  .toolpick-row { padding-inline: 0 2px; }
+}
+/* One column that never grows past the drawer: a long tool line (cut with an ellipsis) panned the whole form sideways with 1fr. */
+@media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: minmax(0, 1fr); } .agent-editor-head { flex-direction: column; } .face-editor-fields { grid-template-columns: minmax(0, 1fr); } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
 
 /* A blob's row on the Overview: its face leads, centred on the line. */
 .panel-row--agent { align-items: center; }
@@ -6483,7 +6607,7 @@ a.panel-row:hover .panel-row-main { color: var(--accent); }
 textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem; line-height: 1.45; resize: vertical; }
 .kos-input::placeholder { color: var(--faint); }
 .kos-input:hover:not(:disabled):not(:focus), .sel-button:hover:not(:disabled) { border-color: var(--line-strong); background: var(--bg); color: var(--text); }
-.kos-input:focus, .sel-button:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+.kos-input:focus, .sel-button:focus-visible:not([data-focus-quiet]) { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 .kos-input:disabled, .sel-button:disabled { opacity: 0.6; cursor: default; }
 .kos-mono, .kos-input.kos-mono { font-family: var(--mono); font-size: var(--text-base); }
 .kos-input--num { height: 2.25rem; }
@@ -6679,10 +6803,13 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
  * A deck is its slide: the stage is the slide's 16:9, as wide as the room and
  * never taller than the view, and the frame fills it, the deck held with no
  * ground or bar of its own (deck.css.ts, deck-hosted). Its controls are the
- * viewer's head, its notes the dashboard's own, under it.
+ * viewer's head, its notes the dashboard's own, under it. --artifact-foot is
+ * what the view holds under it: the viewer measures its Ask bar and the
+ * page's foot (ArtifactsPage.tsx), so the slide and the bar fit the window
+ * with nothing to scroll.
  */
 .artifact-stage[data-layout="deck"] {
-  width: min(100%, calc((100dvh - var(--artifact-top) - 1.5rem) * 16 / 9));
+  width: min(100%, calc((100dvh - var(--artifact-top) - var(--artifact-foot, 1.5rem)) * 16 / 9));
   aspect-ratio: 16 / 9;
   min-height: 12rem;
   margin-inline: auto;
@@ -6693,13 +6820,17 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
 /* With its notes on, the slide leaves them room in the view: they take up to --notes-room under it, and scroll past that.
    They are as wide as the slide and centred with it, so they read as its own, however far it shrinks. */
 .artifact { --notes-room: min(30dvh, 220px); }
-.artifact[data-notes] { --slide-width: min(100%, calc((100dvh - var(--artifact-top) - 1.5rem - var(--notes-room) - 0.6rem) * 16 / 9)); }
+.artifact[data-notes] { --slide-width: min(100%, calc((100dvh - var(--artifact-top) - var(--artifact-foot, 1.5rem) - var(--notes-room) - 0.6rem) * 16 / 9)); }
 .artifact[data-notes] .artifact-stage[data-layout="deck"] { width: var(--slide-width); }
 .artifact-notes { box-sizing: border-box; width: var(--slide-width, 100%); margin-inline: auto; display: flex; flex-direction: column; gap: 6px; max-height: var(--notes-room); overflow-y: auto; padding-top: 4px; font-size: var(--text-md); line-height: 1.5; overscroll-behavior: contain; }
 .artifact:fullscreen .artifact-notes { display: none; }
 .artifact-notes p { margin: 0; max-width: 72ch; text-wrap: pretty; }
 .artifact-notes-none { color: var(--muted); }
 .artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(100dvh - var(--artifact-top) - 4rem); min-height: 22rem; }
+/* A phone's Ask bar is a finger high and its page has a deeper foot: the sheet leaves them room, so the page does not scroll as well as the grid. */
+@media (max-width: 860px) {
+  .artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(100dvh - var(--artifact-top) - 7.5rem - var(--safe-bottom, 0px)); }
+}
 .artifact-ask p { margin: 0 0 0.4rem; }
 .artifact-ask blockquote { margin: 0 0 0.6rem; padding: 0.4rem 0.7rem; border-left: 2px solid var(--accent); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
 .artifact-error { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
@@ -6926,6 +7057,9 @@ html.has-presenter { overflow: hidden; }
 .artifact-view { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; container: artifact-view / inline-size; }
 .artifact-view-deck { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
 .artifact-view-count { min-width: 5.5ch; text-align: center; color: var(--text); font-size: var(--text-sm); font-weight: 500; font-variant-numeric: tabular-nums; }
+/* A narrow bar's pager: the two steps alone, the count said to a reader but not drawn, so the title keeps its room. */
+.page-bar[data-narrow] .artifact-view-deck { gap: 0; margin-right: 0; }
+.page-bar[data-narrow] .artifact-view-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .artifact-view-menu-wrap { flex: none; }
 .artifact-view-menu { z-index: 60; transform-origin: top right; }
 .artifact-view-menu [role="menu"] { display: flex; flex-direction: column; }
@@ -7004,6 +7138,10 @@ html.has-presenter { overflow: hidden; }
   .artifact-view-body.has-notes { grid-template-columns: minmax(0, 1fr); }
   .artifact-notes-panel { position: fixed; inset: auto 0.5rem 0.5rem; z-index: 70; max-height: 70dvh; box-shadow: var(--float); border-color: var(--line-strong); }
 }
+/* A phone's comments are a sheet from the foot (kit .kos-sheet), edge to edge, over the home indicator's strip. */
+@media (max-width: 640px) {
+  .artifact-notes-panel.kos-sheet { inset: auto 0 0; border-width: 1px 0 0; padding: 1.1rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
+}
 .versions-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .versions-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
 .versions-row:last-child { border-bottom: 0; }
@@ -7070,6 +7208,15 @@ html.has-presenter { overflow: hidden; }
 /* Under the chat when the panel beside it is folded away (a narrow window, a phone). */
 .artifact-strip { display: none; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem 0; }
 .artifact-strip .collapse-body { padding-top: 0.4rem; max-height: 40dvh; overflow-y: auto; }
+/* A phone: one line, a finger high, its title and the latest side by side, so the composer stays at the foot; open, it takes a third of the window at most. */
+@media (max-width: 640px) {
+  .artifact-strip { padding: 0 2px; }
+  .artifact-strip .drawer-row { min-height: var(--tap, 44px); gap: 8px; }
+  .artifact-strip .drawer-row .icon-tile { width: 24px; height: 24px; }
+  .artifact-strip .drawer-row .line-text { flex-direction: row; align-items: baseline; gap: 6px; }
+  .artifact-strip .drawer-row .line-text span { flex: 1; min-width: 0; }
+  .artifact-strip .collapse-body { max-height: 32dvh; }
+}
 
 .chats-view.has-inline > :not(.chats-inline) { display: none; }
 .chats-inline { flex: 1; min-height: 0; overflow-y: auto; padding: 0.25rem 0.75rem 3rem; }
@@ -7104,21 +7251,16 @@ html.has-presenter { overflow: hidden; }
   .lightbox-caption { min-height: 3.2rem; align-items: center; padding-inline: 3.75rem; }
 }
 /* —— the file manager (finder/) ——
-   A Finder window on KOS's ground: a toolbar, the sidebar of places, the
-   folder as a list, columns or icons, the path at the foot. Every row in a
-   view is one height; the selection is the accent while the view has the
-   keys and a quiet grey when it does not, as on a Mac. */
+   A calm explorer on the list kit: the page's bar over it, the places at
+   the left, the folder as the kit's rows (a list, columns or a gallery of
+   cards), the chosen file in the pane at the right. Edge to edge: its rows
+   draw no card of their own, only the hairlines between them. */
 .finder {
   container: finder / inline-size;
-  --finder-row: 1.75rem;
-  /* How far each of the first levels of a folder opened in place steps in;
-     deeper ones step less (finder/indent.ts). */
-  --finder-indent: 1.15rem;
-  /* A row's own margin in the list, and its content's inset inside it: a
-     finder set in a panel runs its rows to the panel's edges and takes the
-     panel's inset as the lead (.project-files below). */
-  --finder-gutter: 0.35rem;
-  --finder-lead: 0.35rem;
+  /* A row's inset at both ends, the head's too: a finder set in a panel
+     takes the panel's inset as its own (.project-files below). */
+  --finder-pad-l: 12px;
+  --finder-pad-r: 12px;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -7129,8 +7271,8 @@ html.has-presenter { overflow: hidden; }
   border-radius: var(--r-lg);
   overflow: hidden;
 }
-/* The Files page is the window itself, as Finder is: edge to edge with no
-   gutter and no card round it. The nav's border divides it on the left. */
+/* The Files page is the window itself: edge to edge with no gutter and no
+   card round it. The nav's border divides it on the left. */
 .ops-page.ops-page--files { padding: 0; }
 .ops-page--full > .finder, .ops-page--full > * > .finder {
   flex: 1;
@@ -7142,45 +7284,30 @@ html.has-presenter { overflow: hidden; }
 }
 .finder--loading { background: var(--panel); }
 
-/* One row at every width: the title gives way first, then the search; in a
-   narrow Finder the tools fold into the ⋯ menu (the container query below). */
-.finder-toolbar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.4rem 0.6rem;
-  min-height: 2.9rem;
-  padding: 0.45rem 0.6rem;
-  border-bottom: 1px solid var(--line);
-}
-.finder-nav { display: flex; align-items: center; gap: 0.1rem; min-width: 0; flex: 1 1 0; }
+/* The page's bar (kit PageBar), inset as the files are: the history arrows, the path, the view, the tools. */
+.finder-bar.page-bar { flex: none; padding: 0 12px; }
+.finder-nav { display: flex; align-items: center; gap: 0.1rem; min-width: 0; }
+.finder-bar .finder-nav { flex: none; }
+.finder-views { display: flex; }
+.finder-views .chips { flex-wrap: nowrap; }
+.finder-views .chips button { display: inline-flex; align-items: center; height: var(--control-h-sm); box-sizing: border-box; }
+.finder-bar .btn--primary { display: inline-flex; align-items: center; gap: 6px; }
+
+/* A panel's own bar (PanelBar): back and forward, where you are, the search behind a button, one ⋯. */
+.finder-toolbar { flex: none; display: flex; align-items: center; gap: 0.4rem; min-height: 2.9rem; padding: 0.4rem 0.45rem; border-bottom: 1px solid var(--line); }
+.finder-toolbar .finder-nav { flex: 1 1 0; }
+.finder-toolbar.is-searching .finder-nav { flex: none; }
+.finder-toolbar.is-searching .finder-tools { flex: 1 1 auto; }
 .finder-title { display: flex; min-width: 0; flex: 1 1 auto; margin: 0 0 0 0.3rem; font-size: var(--text-lg); font-weight: 600; }
 .finder-title-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .finder-tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.3rem; flex: 0 1 auto; min-width: 0; }
-.finder-tools-wide, .finder-tools-narrow { display: contents; }
-/* Only the search gives way: the views, sort and buttons keep their size. */
-.finder-tools-wide > * { flex: none; }
-.finder-tools-wide > .chips { flex-wrap: nowrap; }
-.finder-tools-narrow { display: none; }
-.finder-toolbar > .chips { flex: 1 1 100%; }
-.finder-sortby .sel-button { min-width: 8rem; padding: 0 0.6rem; font-size: var(--text-base); }
-/* Every control in the bar one small height and the icon buttons square,
-   where the views, the icons, the sort and the search sat at 23 to 30px. */
-.finder-toolbar :is(.chips button, .sel-button) { height: var(--control-h-sm); box-sizing: border-box; }
-.finder-toolbar .chips button { display: inline-flex; align-items: center; }
 .finder-toolbar .icon-btn { flex: none; width: var(--control-h-sm); height: var(--control-h-sm); }
-/* On the Files page the toolbar is the page's bar (kit PageBar): one row, inset as the files are. */
-.finder-toolbar.page-bar { flex-wrap: nowrap; gap: 0.4rem; min-height: 0; padding: 0 0.6rem; border-bottom: 0; }
-.finder-bar .finder-nav { flex: none; gap: 0.1rem; }
-.finder-bar .finder-tools { flex: 0 1 auto; }
-.finder-bar.has-places .page-bar-where { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.finder-bar.has-places .finder-places { flex: 1 1 auto; min-width: 0; }
-.finder-search-in { flex: none; padding: 0 0.6rem 0.45rem; }
+.finder-search { flex: 1 1 auto; min-width: 0; }
+.finder-search .search-field-input { height: var(--control-h-sm); }
 
 /* A path on one line (Crumbs.tsx), cut from the left: each step's flex-shrink
-   is set by its place, the outermost giving way first, to its mark or an
-   ellipsis, the last keeping its name longest. */
+   is set by its place, the outermost giving way first, to an ellipsis, the
+   last keeping its name longest. */
 .finder-crumbs { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
 .finder-crumb-step { display: inline-flex; align-items: center; gap: 0.05rem; min-width: 1.6rem; color: var(--faint); }
 .finder-crumb-step:first-child { min-width: 1.3rem; }
@@ -7192,107 +7319,108 @@ html.has-presenter { overflow: hidden; }
   gap: 0.3rem;
   min-width: 0;
   max-width: 100%;
-  height: 1.45rem;
+  height: 1.75rem;
   padding: 0 0.3rem;
   border: 0;
   border-radius: var(--r-xs);
   background: none;
   color: var(--muted);
   font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
 }
-.finder-crumb > svg { flex: none; width: 13px; height: 13px; color: var(--accent); }
 .finder-crumb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 button.finder-crumb { cursor: pointer; }
 button.finder-crumb:hover { background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
-.finder-crumb.is-here { color: var(--text); cursor: default; }
+/* The folder one step up in the same face (the title's size and 600), the way to it quieter. */
+.finder-crumb.is-here { color: var(--text); font-size: inherit; font-weight: 600; cursor: default; }
 .finder-crumb.is-drop { background: var(--accent-dim); box-shadow: inset 0 0 0 1.5px var(--accent); }
-/* In the title, on the Files page and in a project's panel alike: the folder
-   one step up in the same face (the title's size and 600, the text colour),
-   the way to it quieter; never a display size beside its own crumbs. */
-.finder-where-crumbs .finder-crumb { height: 1.75rem; font-weight: 500; }
-.finder-where-crumbs .finder-crumb:not(.is-here) { font-size: var(--text-base); }
-.finder-where-crumbs .finder-crumb.is-here { font-weight: 600; }
-.finder-title .finder-places .sel-button { padding: 0 0.6rem; font-size: var(--text-lg); font-weight: 600; border-color: transparent; background: none; }
-/* The kit's SearchField in the bar, at the bar's small height. */
-.finder-search { flex: 0 1 12rem; min-width: 7rem; }
-.finder-search .search-field-input { height: var(--control-h-sm); }
 
+/* The places, the files, the pane: three columns, each scrolling in itself. */
 .finder-body { flex: 1; min-height: 0; display: flex; }
-.finder-side {
-  flex: none;
-  /* The rail's width, so a long project name is cut at the same place here as there. */
-  width: var(--rail-w, 240px);
-  overflow-y: auto;
-  padding: 0.35rem 0.4rem 0.75rem;
-  border-right: 1px solid var(--line);
-  background: var(--panel-2);
-}
-.finder-side-head { margin: 0.8rem 0.55rem 0.3rem; }
-.finder-side-head:first-child { margin-top: 0.45rem; }
+.finder-stage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* The one row under the bar (a search's Names or Contents, the bulk bar), over the files alone. */
+.finder-stage > :is(.list-filter-bar, .list-bulk) { position: static; flex: none; margin: 6px 8px; }
+
+/* Places, in one quiet list: small heads, a row each, the trash at the foot. */
+.finder-side { flex: none; display: flex; flex-direction: column; width: 192px; overflow-y: auto; padding: 4px 8px 8px; border-right: 1px solid var(--line); }
+.finder-side-group { display: flex; flex-direction: column; }
+.finder-side-head { margin: 12px 8px 4px; }
+.finder-side-foot { margin-top: auto; padding-top: 12px; }
 .finder-side-item {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 8px;
   width: 100%;
-  height: var(--finder-row);
-  padding: 0 0.55rem;
+  height: 30px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--r-sm);
   background: none;
-  color: var(--text);
+  color: var(--muted);
   font: inherit;
   font-size: var(--text-base);
   text-align: left;
   cursor: pointer;
   transition: background var(--hover);
 }
-.finder-side-item:hover { background: var(--panel-2); }
-.finder-side-item.is-current { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.finder-side-item:hover { background: var(--panel-2); color: var(--text); }
+.finder-side-item.is-current { background: var(--accent-dim); color: var(--text); font-weight: 500; }
 .finder-side-item.is-drop { background: var(--accent-dim); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.finder-side-icon { flex: none; width: 1.05rem; display: grid; place-items: center; color: var(--accent); }
+.finder-side-icon { flex: none; width: 16px; display: grid; place-items: center; color: var(--faint); }
+.finder-side-item.is-current .finder-side-icon { color: var(--accent); }
 .finder-side-icon svg { width: 15px; height: 15px; }
-.finder-side-icon .project-mark { width: 15px; height: 15px; font-size: 0.55rem; border-radius: var(--r-xs); }
+.finder-side-icon .project-mark { width: 16px; height: 16px; font-size: 0.55rem; border-radius: var(--r-xs); }
 .finder-side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The list scrolls in here and nowhere else: never sideways, and a scroll
+/* The files scroll in here and nowhere else: never sideways, and a scroll
    that reaches its end stops rather than moving the panel or page round it.
    scroll-padding keeps a row the keys reach clear of the sticky head. */
-.finder-main { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; overscroll-behavior: contain; scroll-padding-top: var(--finder-row); outline: none; }
+.finder-main { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; overscroll-behavior: contain; scroll-padding-top: 34px; outline: none; }
 .finder-main.is-drop { box-shadow: inset 0 0 0 2px var(--accent); }
-/* The list has the keys: the one focus ring, drawn just inside, the list's own edges clipping anything outside. */
-.finder-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* How many, under the list. */
+.finder-count { flex: none; margin: 0; padding: 8px var(--finder-pad-r) 12px var(--finder-pad-l); color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 /* Each bar a row's height apart, the rows that come after it at the same pitch. */
-.finder-reading { display: flex; flex-direction: column; padding: 0 1rem; }
-.finder-reading > * { flex: none; margin-block: calc((var(--finder-row) - 12px) / 2); }
-.finder-tile-skeleton { display: block; aspect-ratio: 1; }
+.finder-reading { display: flex; flex-direction: column; padding: 0 calc(var(--finder-pad-l) + 26px); }
+.finder-reading > * { flex: none; margin-block: 11px; }
 .finder-empty { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; margin: auto; padding: 2.5rem 1rem; color: var(--faint); font-size: var(--text-base); text-align: center; }
 .finder-empty > svg { width: 30px; height: 30px; opacity: 0.6; }
-.finder-empty-hint { font-size: var(--text-sm); }
 
-/* The list. */
-.finder-list { display: flex; flex-direction: column; min-width: 0; padding-bottom: 0.5rem; }
+/* The list: the kit's rows, flush, under a head whose columns are the rows' cells. */
+.finder-list { display: flex; flex-direction: column; min-width: 0; }
+.finder-list > .list-rows, .finder-column .list-rows { border: 0; border-radius: 0; background: none; overflow: visible; }
+.finder-list .list-row { padding: 0 var(--finder-pad-r) 0 var(--finder-pad-l); }
+.finder-list--columns .list-row, .finder-list--compact .list-row { user-select: none; -webkit-user-select: none; }
+/* A kind's mark in a compact row: folders in the accent, sheets in ok, the rest quiet. */
+.finder .list-row--compact .fi { color: var(--faint); }
+.finder .list-row--compact .fi--dir { color: var(--accent); }
+.finder .list-row--compact .fi--sheet { color: var(--ok); }
+.finder .list-row.is-dragged, .finder-card.is-dragged { opacity: 0.45; }
+.finder .list-row.is-drop, .finder-card.is-drop { background: var(--accent-dim); box-shadow: inset 0 0 0 1.5px var(--accent); }
+/* KOS's own files: listed, greyed, never changed. */
+.finder .list-row.is-reserved .list-row-title, .finder-card.is-reserved { color: var(--muted); }
+.finder :is(.list-row, .finder-card).is-reserved :is(svg, img) { opacity: 0.55; }
 .finder-list-head {
   position: sticky;
   top: 0;
   z-index: 2;
+  flex: none;
   display: grid;
   grid-template-columns: var(--finder-cols);
-  height: var(--finder-row);
-  padding: 0 var(--finder-gutter);
-  background: var(--panel);
+  height: 30px;
+  padding: 0 var(--finder-pad-r) 0 var(--finder-pad-l);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
+/* The heads' own row is for a reader alone: its heads are laid out by the head's grid. */
+.finder-list-head-row { display: contents; }
+/* A folder's chevron sits past the cells; every row keeps its room, the head too, so a column is one edge down the list. */
+.finder-list--tree > .finder-list-head { padding-right: calc(var(--finder-pad-r) + 34px); }
+.finder-list--tree .list-row:not(:has(> .list-row-trail > .list-row-fold-btn)) > .list-row-trail::after { content: ""; width: 24px; }
 /* A column's head: its label (the sort button, or plain words in the
    trash), and for each column after Name the divider at its left edge
    (finder/columns.tsx), so the keys go column by column. */
-.finder-list-head .finder-col {
-  all: unset;
-  box-sizing: border-box;
-  position: relative;
-  display: flex;
-  min-width: 0;
-}
-.finder-list-head .finder-col + .finder-col { box-shadow: inset 1px 0 0 var(--line); }
+.finder-list-head .finder-col { all: unset; box-sizing: border-box; position: relative; display: flex; min-width: 0; }
 .finder-col-label {
   all: unset;
   box-sizing: border-box;
@@ -7304,7 +7432,7 @@ button.finder-crumb:hover { background: color-mix(in srgb, var(--text) 7%, trans
   padding: 0 0.6rem;
   overflow: hidden;
   white-space: nowrap;
-  /* The one list head (the kit's ListHead): small, quiet, in capitals. */
+  /* The one list head: small, quiet, in capitals. */
   color: var(--faint);
   font-size: var(--text-xs);
   font-weight: 600;
@@ -7313,104 +7441,51 @@ button.finder-crumb:hover { background: color-mix(in srgb, var(--text) 7%, trans
   /* all: unset took the one hover's ease with it. */
   transition: color var(--hover);
 }
+/* Name's words start where a row's do, past its mark. */
+.finder-list-head .finder-col--name .finder-col-label { padding-left: 26px; }
 button.finder-col-label { cursor: pointer; }
 button.finder-col-label:hover { color: var(--text); }
 button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-xs); }
 .finder-list-head .finder-col--size .finder-col-label { justify-content: flex-end; }
-.finder-divider {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  bottom: 0;
-  left: -5px;
-  width: 9px;
-  cursor: col-resize;
-  touch-action: none;
-  outline: none;
-}
+.finder-divider { position: absolute; z-index: 1; top: 0; bottom: 0; left: -5px; width: 9px; cursor: col-resize; touch-action: none; outline: none; }
 .finder-divider::after {
   content: "";
   position: absolute;
-  top: 18%;
-  bottom: 18%;
-  /* Over the column's own line (the cell's inset edge, the divider's 5th px). */
+  top: 22%;
+  bottom: 22%;
   left: 4px;
-  width: 2px;
-  border-radius: var(--r-xs);
+  width: 1px;
   /* Seen at rest, so a column's edge can be found before the pointer is on it. */
   background: var(--line-strong);
   transition: background var(--hover);
 }
-.finder-divider:is(:hover, :focus-visible, .is-dragging)::after { background: var(--accent); }
+.finder-divider:is(:hover, :focus-visible, .is-dragging)::after { width: 2px; background: var(--accent); }
 .finder-divider:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-xs); }
 @media (prefers-reduced-motion: reduce) { .finder-divider::after { transition: none; } }
 .finder-sort { width: 0.35rem; height: 0.35rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(0.1rem) rotate(-135deg); }
 .finder-sort.is-desc { transform: translateY(-0.1rem) rotate(45deg); }
-.finder-row {
-  display: grid;
-  grid-template-columns: var(--finder-cols);
-  align-items: center;
-  height: var(--finder-row);
-  margin: 0 var(--finder-gutter);
-  border-radius: var(--r-sm);
-  font-size: var(--text-base);
-  cursor: default;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.finder-row:nth-child(even) { background: color-mix(in srgb, var(--text) 2.5%, transparent); }
-.finder-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
-:is(.finder-row, .finder-tile, .finder-crow).is-dragged { opacity: 0.45; }
-.finder-col { min-width: 0; padding: 0 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-.finder-col--name { display: flex; align-items: center; gap: 0.4rem; color: var(--text); }
-/* A row's indent: its level in steps (finder/indent.ts), one step for the
-   whole list, a whole --finder-indent until the Name column cannot spare
-   it. The deepest row (--finder-units) stays within a quarter of the
-   column and leaves the widest name kept (--finder-keep) its room past the
-   triangle, the icon, the gaps and the cell's padding. 100% is the
-   column's width both in the cell's padding and in its guides' offsets. */
-.finder-row .finder-col--name {
-  --finder-name-chrome: calc(var(--finder-lead) + 0.95rem + 16px + 0.8rem + 0.6rem);
-  --finder-step: max(0px, min(var(--finder-indent), 100% * 0.25 / var(--finder-units, 1), (100% - var(--finder-name-chrome) - var(--finder-keep, 0ch)) / var(--finder-units, 1)));
-  position: relative;
-  padding-left: calc(var(--finder-lead) + var(--finder-level, 0) * var(--finder-step));
-}
-/* A faint line under a row's parent's triangle: its children's run of it. */
-.finder-guide {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(var(--finder-lead) + var(--finder-level) * var(--finder-step) + 0.475rem - 0.5px);
-  width: 1px;
-  background: color-mix(in srgb, var(--text) 11%, transparent);
-  pointer-events: none;
-}
-.finder-col--size { text-align: right; font-variant-numeric: tabular-nums; }
-.finder-disclose {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 0.95rem;
-  height: 0.95rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: none;
-  color: var(--faint);
-  cursor: pointer;
-}
-.finder-disclose svg { transition: transform var(--hover); }
-.finder-disclose.is-open svg { transform: rotate(90deg); }
+/* A row's cells, at its trail: each as wide as its column's head. */
+.finder-cells { display: grid; grid-template-columns: var(--finder-tail); align-items: center; }
+.finder-cell { min-width: 0; padding: 0 0.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--text-base); }
+.finder-cell--size { text-align: right; font-variant-numeric: tabular-nums; }
+.finder-list--columns .list-row-trail { gap: 10px; }
+/* What a folder holds, under it: a step in a level, the cells still under their heads. */
+.finder-list .list-row-fold { padding: 0 0 0 26px; }
+.finder-list .list-rows--fold > .list-row { min-height: 34px; padding-left: var(--finder-pad-l); }
+.finder-list .list-rows--fold .list-row-title { color: var(--text); }
+.finder-list .list-row-fold + .list-row { border-top: 1px solid var(--line); }
+.finder-fold-empty { list-style: none; min-height: 34px; display: flex; align-items: center; padding-left: calc(var(--finder-pad-l) + 26px); color: var(--faint); font-size: var(--text-sm); }
 /* The name fills its room (names.tsx cuts it to fit, in the middle); a
-   search's folder sits at the right, in under two fifths of it. */
-.finder-name-wrap { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; flex: 1; }
+   search's folder sits after it, in under two fifths of the row. */
 .finder-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.finder-where { flex: 0 1 auto; max-width: 38%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--text-sm); }
+/* A name is whatever its file was called: wherever one is drawn its direction is its own (worked out from its own letters, isolated from the words round it), so a name written to run backwards cannot reorder its row, its path or its pane. */
+.finder :is(.finder-name, .finder-where, .finder-crumb-name, .finder-side-label, .crumb-link > span, .page-bar-title-text, .preview-name, .list-row-bit), .list-pane .pane-head-titles h2 { unicode-bidi: plaintext; }
+.finder-where { flex: 0 1 auto; max-width: 38%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--text-sm); font-weight: 400; }
 .finder-rename {
   flex: 1;
   min-width: 6rem;
-  height: 1.35rem;
-  padding: 0 0.3rem;
+  height: 24px;
+  padding: 0 6px;
   border: 0;
   border-radius: var(--r-xs);
   background: var(--bg);
@@ -7420,77 +7495,47 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
   box-shadow: 0 0 0 2px var(--accent);
   outline: none;
 }
+.finder .list-row-edit { padding-block: 0; }
 
-/* The narrow explorer's list (ListView compact): one column, no head, the
-   name given the row and run to a second line whole, a folder's name set
-   apart by weight, the size and date quiet at the right only where there
-   is room. Rows grow with their names; the guides run their full height. */
-.finder-list--compact { padding-top: 0.25rem; }
-.finder-row--compact { display: flex; height: auto; min-height: var(--finder-row); padding-block: 0.2rem; }
-.finder-list--compact .finder-row:nth-child(even):not(.is-selected, .is-drop) { background: none; }
-.finder-list--compact .finder-row:hover:not(.is-selected, .is-drop) { background: color-mix(in srgb, var(--text) 5%, transparent); }
-.finder-row--compact .finder-col--name { flex: 1; align-items: flex-start; overflow: visible; white-space: normal; }
-.finder-row--compact .finder-col--name > :is(.finder-disclose, svg) { margin-top: calc((1.3em - 0.95rem) / 2 + 0.05rem); }
-.finder-row--compact .finder-col--name > svg { margin-top: calc((1.3em - 16px) / 2); }
-.finder-row--compact .finder-name-wrap { align-items: flex-start; flex-direction: column; gap: 0.1rem; }
-.finder-row--compact .finder-where { max-width: 100%; }
+/* A narrow panel's list (ListView compact): one column, no head, each name
+   whole over up to two lines, a folder's set apart by weight, the size and
+   date quiet at the right only where there is room. Rows grow with their names. */
+.finder-list--compact .list-row { align-items: start; }
+.finder-list--compact .list-row > .list-row-lead { margin-top: 8px; }
+.finder-list--compact .list-row > .list-row-trail { margin-top: 5px; }
+.finder-list--compact .list-row-title { white-space: normal; align-items: flex-start; }
 .finder-name--wrap {
-  flex: none;
-  max-width: 100%;
+  flex: 1 1 auto;
   line-height: 1.3;
   white-space: normal;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  overflow: hidden;
 }
-.finder-row--dir .finder-name { font-weight: 500; }
-.finder-row-meta { display: none; flex: none; align-self: flex-start; margin-left: auto; padding-left: 0.6rem; color: var(--faint); font-size: var(--text-xs); line-height: calc(var(--text-base) * 1.3); white-space: nowrap; font-variant-numeric: tabular-nums; }
-@container finder (min-width: 440px) {
-  .finder-row-meta { display: block; }
-}
+.finder-list--compact .list-row:has(.fi--dir) .finder-name { font-weight: 500; }
 
-/* Chosen, in every view: the dashboard's own selected tint, stronger while the view has the keys, grey when it does not; the words keep their colour. */
-.finder { --finder-chosen: color-mix(in srgb, var(--accent) 26%, transparent); --finder-chosen-idle: color-mix(in srgb, var(--text) 10%, transparent); }
-.finder-row.is-selected, .finder-crow.is-selected { background: var(--finder-chosen-idle); }
-.finder-main:focus-within .finder-row.is-selected, .finder-main:focus-within .finder-crow.is-selected { background: var(--finder-chosen); }
-.finder-crow.is-chosen:not(.is-selected) { background: var(--finder-chosen-idle); }
-/* KOS's own files: listed, greyed, never changed. */
-:is(.finder-row, .finder-crow, .finder-tile)[data-reserved] { color: var(--muted); }
-:is(.finder-row, .finder-crow, .finder-tile)[data-reserved] :is(.finder-icon, svg, img) { opacity: 0.55; }
-:is(.finder-row, .finder-crow, .finder-tile).is-drop { background: var(--accent-dim); box-shadow: inset 0 0 0 1.5px var(--accent); }
+/* The gallery: cards, because here files have pictures. */
+.finder-gallery { list-style: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 12px; align-content: start; padding: 14px; }
+.finder-card { position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); overflow: hidden; transition: border-color var(--hover); }
+.finder-card:hover { border-color: var(--line-strong); }
+.finder-card.is-open, .finder-card.is-chosen { border-color: var(--accent); background: linear-gradient(var(--accent-dim), var(--accent-dim)), var(--panel); }
+.finder-card:has(> .finder-card-main:focus-visible) { box-shadow: 0 0 0 2px var(--accent); }
+.finder-card-main { all: unset; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; cursor: pointer; }
+.finder-card-skeleton { display: block; aspect-ratio: 4 / 3.9; }
+/* The picture's box is one size in every card, whatever the picture's shape, so the names line up. */
+.finder-card-art { position: relative; display: block; aspect-ratio: 4 / 3; border-bottom: 1px solid var(--line); background: var(--bg); }
+.finder-card-art .files-thumb { position: absolute; inset: 0; width: auto; height: auto; background: none; border-radius: 0; color: var(--faint); }
+.finder-card-art .files-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.finder-card-box { position: absolute; top: 8px; left: 8px; }
+.finder-card-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px 9px; }
+.finder-card-words .finder-name { flex: none; font-size: var(--text-base); font-weight: 500; }
+.finder-card-meta { color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.finder-card .finder-rename { width: 100%; box-sizing: border-box; }
 
-/* Icons. */
-.finder-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.25rem, 1fr)); gap: 0.35rem; align-content: start; padding: 0.85rem; }
-.finder-tile { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; min-width: 0; padding: 0.4rem 0.3rem 0.5rem; border-radius: var(--r-md); cursor: default; user-select: none; -webkit-user-select: none; }
-/* The picture's box is one size in every tile, whatever the picture's shape, so the names line up. */
-.finder-tile-art, .finder-facts-art { position: relative; }
-.finder-tile-art { width: 100%; aspect-ratio: 1; border-radius: var(--r-md); }
-.finder-tile-art .files-thumb, .finder-facts-art .files-thumb { position: absolute; inset: 0.45rem; width: auto; height: auto; background: none; border-radius: 0; color: var(--faint); }
-:is(.finder-tile-art, .finder-facts-art) .files-thumb img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-xs); }
-:is(.finder-tile-art, .finder-facts-art) .files-thumb.has-picture img { box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent); }
-.finder-tile-name {
-  max-width: 100%;
-  padding: 0.05rem 0.4rem;
-  border-radius: var(--r-xs);
-  font-size: var(--text-sm);
-  line-height: 1.3;
-  text-align: center;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.finder-tile .finder-rename { text-align: center; font-size: var(--text-sm); width: 100%; }
-.finder-tile.is-selected .finder-tile-art { background: color-mix(in srgb, var(--text) 9%, transparent); }
-.finder-tile.is-selected .finder-tile-name { background: var(--finder-chosen-idle); }
-.finder-main:focus-within .finder-tile.is-selected .finder-tile-name { background: var(--finder-chosen); }
-
-/* Columns. */
+/* Columns: the path as panes, the kit's rows in each, the preview the pane at the end. */
 .finder-columns { display: flex; flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; }
-.finder-column { flex: none; width: 14.5rem; height: 100%; overflow-y: auto; padding: 0.3rem; box-sizing: border-box; border-right: 1px solid var(--line); }
+.finder-column { flex: none; height: 100%; overflow-y: auto; padding: 4px; box-sizing: border-box; border-right: 1px solid var(--line); }
 /* A pane and the divider on its right edge (columns.tsx), which rides on the
    pane's own line: unseen at rest, the accent while it is held or focused. */
 .finder-pane { position: relative; flex: none; display: flex; height: 100%; }
@@ -7498,28 +7543,26 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-pane > .finder-divider::after { top: 0; bottom: 0; left: 3px; background: transparent; }
 .finder-pane > .finder-divider:is(:hover, :focus-visible, .is-dragging)::after { background: var(--accent); }
 .finder-column.is-drop { background: var(--accent-dim); }
-/* The preview takes what the columns leave, never less than a reading width, so a chosen file reads at a size. */
-.finder-column--preview { flex: 1 0 22rem; width: auto; max-width: 46rem; padding: 0.9rem 1rem 1.1rem; display: flex; flex-direction: column; border-right: 0; }
-.finder-crow { display: flex; align-items: center; gap: 0.45rem; height: var(--finder-row); padding: 0 0.45rem; border-radius: var(--r-sm); font-size: var(--text-base); cursor: default; user-select: none; -webkit-user-select: none; }
-.finder-crow .finder-name { flex: 1; }
-.finder-crow > svg:last-child:not(.fi) { flex: none; color: var(--faint); }
-.finder-preview-acts { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.finder-column .list-row { user-select: none; -webkit-user-select: none; }
+.finder-column .list-rows--bare > .list-row + .list-row::after { content: none; }
+/* The folder the next column shows: the way so far, quieter than what is pointed at. */
+.finder-column .list-row.is-way:not(.is-open, .is-chosen) { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.finder-column .list-row-trail > svg { color: var(--faint); }
 
-/* The chosen file, previewed (FilePeek.tsx): a box of one size whatever is
-   in it, lines while it is read, the name, what can be done, then a few
-   facts. Nothing in it changes height as the choice moves. */
-.finder-peek { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
-.finder-peek-art {
-  position: relative;
-  flex: none;
-  height: clamp(15rem, 52vh, 32rem);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  background: var(--panel);
-}
-.finder-peek-art > :is(.files-thumb, .finder-peek-mark) { position: absolute; inset: 0.75rem; width: auto; height: auto; display: grid; place-items: center; background: none; color: var(--faint); }
-.finder-peek-art .files-thumb img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-xs); }
+/* The pane beside the files (the kit's DetailPane): a column of the page, not a card on it. */
+.finder-body > .list-pane--beside { position: static; flex: none; width: 340px; height: auto; margin: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: var(--bg); }
+.finder-body > .list-pane--beside .list-pane-acts { background: var(--bg); }
+/* In columns it is the last column: it takes what the columns leave, so a chosen file never leaves an empty half. */
+.finder--columns .finder-stage:has(+ .list-pane--beside) { flex: 0 1 auto; }
+.finder--columns .finder-body > .list-pane--beside { flex: 1 1 340px; width: auto; min-width: 340px; border-left: 0; }
+.list-pane-acts .icon-btn { width: var(--control-h-sm); height: var(--control-h-sm); }
+
+/* The file in the pane (FilePane.tsx): a box of one size whatever is in it,
+   lines while it is read. Nothing in it changes height as the choice moves. */
+.finder-peek { position: relative; flex: none; height: clamp(11rem, 36vh, 20rem); margin: 12px 16px 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
+.finder--columns .finder-peek { height: clamp(15rem, 52vh, 32rem); }
+.finder-peek > :is(.files-thumb, .finder-peek-mark) { position: absolute; inset: 0.75rem; width: auto; height: auto; display: grid; place-items: center; background: none; color: var(--faint); }
+.finder-peek .files-thumb img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-xs); }
 .finder-peek-skeleton { position: absolute; inset: 0; display: block; border-radius: 0; }
 .finder-peek-shot { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .finder-peek-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--bg); }
@@ -7531,18 +7574,21 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-peek-contents.is-office > .office { flex: 1; min-height: 0; }
 .finder-peek-contents :is(.office-doc, .ov-sheet-scroll, .ov-deck) { height: 100%; max-height: none; }
 .finder-peek-contents .ov-deck { padding: 0.75rem; gap: 0.75rem; }
-.finder-peek-name { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin: 0; font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
-.finder-peek-name > span { min-width: 0; }
-/* A file from outside text says so, in the warn tone, before its facts. */
-.finder-facts-outside { margin: 0; width: 100%; color: var(--warn); font-size: var(--text-sm); }
-.finder-peek .finder-facts-list { margin: 0; padding-top: 0.6rem; }
-.finder-peek .finder-facts-list > div { grid-template-columns: 4.75rem minmax(0, 1fr); }
-.finder-peek .finder-facts-list dt { text-align: left; }
-.finder-facts-list--loading { display: grid; gap: 0.55rem; }
+.finder-facts-loading { display: grid; gap: 0.55rem; }
+/* The pane's last section ends at the verbs' own line. */
+.list-pane-body > .finder-peek + .list-pane-section { border-bottom: 0; }
 /* A file read: lines in its shape until it arrives. */
 .preview-loading { display: grid; gap: 0.6rem; width: 100%; padding: 1rem 1.1rem; box-sizing: border-box; align-content: start; }
+/* On a phone the pane is the file's page: the file itself, the page's width, as tall as it is. */
+.list-pane--page .finder-peek { height: auto; min-height: 12rem; margin: 0; border: 0; border-radius: 0; background: none; }
+.list-pane--page .finder-peek > :is(.files-thumb, .finder-peek-mark) { position: static; padding: 1.5rem 0; }
+.list-pane--page .finder-peek-contents { height: auto; overflow: visible; font-size: var(--text-base); }
+.list-pane--page .finder-peek-contents .preview-md { padding: 0.5rem 0 1rem; }
+.list-pane--page .finder-peek-contents .preview-pre { padding: 0.5rem 0 1rem; }
+.list-pane--page .finder-peek-frame { height: 70dvh; }
+.list-pane--page .finder-peek-contents.is-office { height: 70dvh; }
 
-/* A file opened (FileView.tsx), in the folder's place under the toolbar: its
+/* A file opened (FileView.tsx), in the folder's place under the bar: its
    head a Quick Look's, its body the whole room, scrolled in itself. */
 .finder-fileview { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; outline: none; background: var(--bg); }
 .finder-fileview-head { flex: none; background: var(--panel); }
@@ -7551,51 +7597,37 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 .finder-fileview-body .preview-md { padding: 1.5rem 2rem 3rem; }
 .finder-fileview-body .preview-frame { height: 100%; }
 
-/* A thing's picture and facts: the last column, and Get Info. */
-.finder-facts { display: flex; flex-direction: column; align-items: center; gap: 0.7rem; min-width: 0; }
-.finder-facts-art { width: 100%; aspect-ratio: 4 / 3; }
-.finder-facts-name { margin: 0; max-width: 100%; font-size: var(--text-md); font-weight: 600; text-align: center; overflow-wrap: anywhere; }
-.finder-facts-list { display: grid; gap: 0.35rem; width: 100%; margin: 0.25rem 0 0; padding-top: 0.7rem; border-top: 1px solid var(--line); font-size: var(--text-sm); }
-.finder-facts-list > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.6rem; }
-.finder-facts-list dt { color: var(--faint); text-align: right; }
-.finder-facts-list dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
-.finder-facts--compact .finder-facts-list > div { grid-template-columns: 4.75rem minmax(0, 1fr); }
-
-/* The path, at the foot. */
-.finder-pathbar { flex: none; display: flex; align-items: center; gap: 0.75rem; height: 1.95rem; padding: 0 0.5rem; border-top: 1px solid var(--line); font-size: var(--text-sm); }
-.finder-path { flex: 1; }
-.finder-status { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
-
-/* The menu: Finder's, in the chat list's menu look. */
+/* The menu, in the chat list's menu look. */
 .finder-menu { z-index: 80; min-width: 13.5rem; max-height: calc(100vh - 1rem); overflow-y: auto; }
 
-/* The trash. */
+/* The trash: the kit's rows, flush as the files are; its verbs take the time's place under the pointer. */
 .finder-trash { display: flex; flex-direction: column; min-height: 0; }
-.finder-trash-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.55rem 0.9rem; border-bottom: 1px solid var(--line); }
-.finder-col--acts { display: flex; justify-content: flex-end; gap: 0.35rem; overflow: visible; }
+.finder-trash-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 6px var(--finder-pad-r) 6px var(--finder-pad-l); border-bottom: 1px solid var(--line); color: var(--faint); font-size: var(--text-sm); }
+.finder-trash > .list-rows { border: 0; border-radius: 0; background: none; }
+.finder-trash .list-row { padding: 0 var(--finder-pad-r) 0 var(--finder-pad-l); }
+.finder-trash .list-row-acts { gap: 6px; }
 
-/* A narrow Finder: the narrow column beside a chat, a phone. The bar is one
-   row (back, forward, where you are, search, ⋯); the list keeps its head,
-   its columns giving way by rank (finder/columns.tsx). */
+/* A narrow window between a phone's and a desk's: smaller cards. */
 @container finder (max-width: 640px) {
-  .finder-toolbar { padding: 0.4rem 0.45rem; gap: 0.4rem; }
-  .finder-tools-wide { display: none; }
-  .finder-tools-narrow { display: contents; }
-  .finder-search { display: none; }
-  .finder-toolbar.is-searching .finder-title { display: none; }
-  .finder-bar.is-searching :is(.page-bar-where, .finder-places) { display: none; }
-  .finder-toolbar.is-searching .finder-tools { flex: 1 1 auto; }
-  .finder-toolbar.is-searching .finder-search { display: flex; flex: 1 1 auto; min-width: 0; }
-  .finder-gallery { grid-template-columns: repeat(auto-fill, minmax(5.25rem, 1fr)); gap: 0.1rem; padding: 0.35rem; }
-  .finder-tile { padding-inline: 0.15rem; }
-  .finder-tile-name { padding-inline: 0.2rem; }
-  .finder-tile-art .files-thumb { inset: 0.3rem; }
-  .finder-pathbar { gap: 0.5rem; }
-  .finder-list { --finder-indent: 0.8rem; }
+  .finder-gallery { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 8px; padding: 8px; }
 }
-@container finder (max-width: 360px) {
-  .finder-status { display: none; }
-}
+
+/* The Files page on a phone: a list page as the others are. The page
+   scrolls, not a box in it; the root lists the places, a folder is pushed,
+   and the rows run flush from the gutter (kit.css, --flush). No container
+   of its own: a page pushed over it floats on the window, not on this box. */
+.ops-page.ops-page--files:has(.finder--phone) { height: auto; min-height: calc(100dvh - var(--safe-top, 0px)); padding: 0 var(--page-gutter) 2rem; --bar-bleed: var(--page-gutter); }
+.finder.finder--phone { container: none; display: block; height: auto; overflow: visible; }
+/* Its bar stands off what is under it as a list page's does, so a finger's box on the bar and one on the row under it do not meet. */
+.finder--phone .finder-bar.page-bar { padding: 0; margin-bottom: calc(0.75rem - var(--stack, 0px)); }
+.finder--phone .finder-main { display: block; overflow: visible; }
+.finder--phone .finder-list .list-row { padding-block: 0; }
+.finder--phone .finder-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 4px 0 0; }
+.finder--phone .finder-fileview { min-height: calc(100dvh - var(--page-bar-h) - 2rem); margin-inline: calc(-1 * var(--page-gutter)); }
+.finder--phone .finder-trash-bar { padding-inline: 0; }
+.finder--phone .finder-trash .list-row { padding-block: 0; }
+.finder-places { display: flex; flex-direction: column; gap: var(--stack-gap, 14px); }
+.finder-places .list-row-tile .project-mark { width: 20px; height: 20px; }
 
 /* The finder inside a project's card: the card is its frame, so it draws none
    of its own. It is as tall as its folder, up to a bound past which it
@@ -7611,14 +7643,14 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
   --files-trail: calc(var(--panel-inset-r, 0px) + 2px);
 }
 .project-files .finder {
-  --finder-gutter: 0px;
-  --finder-lead: var(--files-lead);
+  --finder-pad-l: var(--files-lead);
+  --finder-pad-r: var(--files-trail);
   margin-inline: calc(-1 * var(--files-lead)) calc(-1 * var(--files-trail));
 }
 .project-files .finder-toolbar { margin-inline: var(--panel-inset-l, 0px) var(--panel-inset-r, 0px); padding-inline: 0 2px; }
 /* The back button's glyph, not its box, on the content edge. */
 .project-files .finder-nav { margin-left: calc(2px - 0.35rem); }
-.project-files .finder-row { border-radius: 0; padding-right: var(--files-trail); }
+.project-files .finder-stage > :is(.list-filter-bar, .list-bulk) { margin-inline: var(--files-lead) var(--files-trail); }
 
 /* —— Office files, drawn (OfficeView.tsx) —— */
 /* An Office file fills the window: the grid, the slides or the page scroll in themselves, under their own heads. */
@@ -7670,7 +7702,6 @@ img.ov-shape { object-fit: fill; }
 .ov-picture { display: block; max-width: calc(100% - 2rem); max-height: min(76vh, 58rem); margin: 1rem auto; box-shadow: 0 0 0 1px var(--line); }
 .preview-audio { display: block; width: min(100% - 2rem, 32rem); margin: 3rem auto; }
 .preview-video { display: block; max-width: 100%; max-height: min(78vh, 60rem); margin: 0 auto; background: #000; }
-.drawer .finder-facts-art { max-height: 15rem; }
 
 /* —— Secrets: a list page, a secret's pane, the new secret's sheet; the vault's own rows are Settings, Security's —— */
 .secret-rows { display: flex; flex-direction: column; gap: 18px; min-width: 0; outline: none; }
@@ -7926,6 +7957,8 @@ img.ov-shape { object-fit: fill; }
 .cal-block.is-short { flex-direction: row; align-items: center; gap: 0.3rem; padding-block: 0; }
 .cal-block.is-editable { cursor: grab; }
 .cal-block.is-dragging { z-index: 4; cursor: grabbing; box-shadow: var(--float); opacity: 0.92; }
+/* A finger rests on an item to pick it up: no callout or words picked up under it meanwhile. */
+@media (hover: none) { .cal-block { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } }
 .cal-block-grow { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
 /* What may not be dragged says so under a held press: Google's events and schedules' runs are changed where they live. */
 .cal-block:not(.is-editable):active, .cal-bar:not(.is-editable):active, .cal-chip:not(.is-editable):active { cursor: not-allowed; }
@@ -8030,7 +8063,8 @@ img.ov-shape { object-fit: fill; }
 
 /* The list: days with something on them, each a group of the list kit's rows, when it starts as the lead. */
 .cal-agenda { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-.cal-agenda .list-row-lead, .cal-agenda .list-row-tile { width: 4.5rem; height: auto; justify-items: start; }
+.cal-agenda { --lead-w: 4.5rem; }
+.cal-agenda .list-row-lead, .cal-agenda .list-row-tile { width: var(--lead-w); height: auto; justify-items: start; }
 /* "Until 6:00 AM" breaks after Until rather than running into the title. */
 .cal-agenda-when { color: var(--muted); font-size: var(--text-base); font-variant-numeric: tabular-nums; line-height: 1.25; }
 /* Over the row's press area, so the pointer resting on the title opens its card. */
@@ -8135,6 +8169,9 @@ img.ov-shape { object-fit: fill; }
   .cal-dayhead-num { width: 1.6rem; height: 1.6rem; font-size: var(--text-md); }
   .cal-view--week .cal-block .cal-item-when { display: none; }
   .cal-view--week .cal-block { padding-inline: 3px; }
+  /* A finger's box round a short item, 44 tall and drawn by nothing, as every small target's; its end's handle stays on top of it. */
+  .cal-block::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, var(--tap, 44px)); transform: translateY(-50%); }
+  .cal-block-grow { z-index: 1; }
   .cal-month-grid { grid-auto-rows: minmax(3.6rem, auto); }
   .cal-month-head span { padding-inline: 0.25rem; text-align: center; }
   .cal-more-word { display: none; }
@@ -8146,7 +8183,7 @@ img.ov-shape { object-fit: fill; }
   .cal-chip { width: auto; padding: 2px; }
   .cal-chip .cal-item-title, .cal-chip .cal-item-head, .cal-chip-when, .cal-chip .cal-count { display: none; }
   .cal-more { justify-content: center; padding: 0; font-size: var(--text-xs); }
-  .cal-agenda .list-row-lead, .cal-agenda .list-row-tile { width: 4rem; }
+  .cal-agenda { --lead-w: 4rem; }
   .cal-agenda-when { font-size: var(--text-sm); }
 }
 /* The reminders' tags and the picker that adds one, at one height. */
@@ -8254,6 +8291,52 @@ img.ov-shape { object-fit: fill; }
 /* A quiet line in a page's body where a promise matters, beside what it is about: not a subtitle. */
 .page-note { margin: 0; color: var(--faint); font-size: var(--text-sm); }
 
+/* —— the chats under a finger (docs/design.md, Touch and Chat) ——
+   Marks drawn small in the chats, each made a finger's box by its own
+   layout, so a neighbour's box is never under it. */
+/* A row a finger high: its title, time and ⋯ on one line, the height shared about its middle, not left under its words. */
+@media (max-width: 860px), (pointer: coarse) {
+  .chats-item { justify-content: center; }
+}
+.chats-welcome--thread { margin: auto; padding-block: 1.5rem; }
+@media (pointer: coarse) {
+  /* A rail group's head: its fold and its + each a finger's box, the head as tall as they are. */
+  .chats-group-head { padding-block: 0; }
+  .chats-group-fold { align-self: stretch; min-height: var(--tap); padding-right: 1.5rem; }
+  .chats-group-add { width: var(--tap); height: var(--tap); margin-right: -0.5rem; }
+  .chats-back,
+  .chats-list--project .chats-back { height: var(--tap); }
+  .chats-list--project .chats-back { margin-block: 2px 0; }
+  /* What KOS recalled: each row opens from a finger's height. */
+  .recall-toggle { min-height: var(--tap); }
+  /* New chat's Recent: each chip a finger's box tall round its pill, the rows far enough apart that the boxes meet rather than overlap. */
+  .chats-welcome-recent ul { row-gap: 20px; }
+  .chats-welcome-recent .chip-ref { position: relative; }
+  .chats-welcome-recent .chip-ref::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--tap); transform: translateY(-50%); }
+  /* A code block's head is a finger's height, so Copy is a box over the head and not over the code. */
+  .chats-thread .md-code-block > .md-code { padding-top: calc(var(--tap) + 0.25rem); }
+  .chats-thread .md-code-head { top: 1px; padding-block: 0; }
+  .chats-thread .md-code-copy { min-height: var(--tap); padding-inline: 0.75rem; }
+  /* An artifact's Ask bar: its pick and its Send a finger's size, the row as tall as they are. */
+  .ask-bar-row { --ask-row-h: var(--tap); }
+  .ask-bar-input { padding-block: calc((var(--ask-row-h) - 1.3rem) / 2); }
+  /* A box that grows with its words has no grip to drag. */
+  .edit-area,
+  .artifact-notes-input { resize: none; }
+}
+@media (max-width: 640px) {
+  /* KOS's words take the column: prose, a table or code, scrolling sideways only past it. */
+  .turn--kos > .bubble,
+  .turn--kos .bubble,
+  .live { max-width: 100%; }
+  /* The chat's head has its menu where every page's bar has it. */
+  .chats-view-head { padding-inline: 0; }
+}
+/* Flush (kit.css, a phone: flush, not boxed): a project's figures run the gutter between hairlines. */
+@container style(--flush: on) {
+  .project-stats { border-width: 1px 0; border-radius: 0; }
+  .project-stats > li { background: var(--bg); }
+}
 /* Usage: figures, a chart, two tables, in a column of 1060. */
 .usage-page .list-col { max-width: 1060px; }
 .usage-report, .usage-loading { display: flex; flex-direction: column; gap: 16px; min-width: 0; }

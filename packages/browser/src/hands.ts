@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
 
-import { UNCHANGED, WAIT_BUDGET_MS, doneText, pause, runActions, type ActThen, type RunAdapter } from "@kos/shared";
+import { RunError, UNCHANGED, WAIT_BUDGET_MS, doneText, runActions, type ActThen, type RunAdapter } from "@kos/shared";
 
 import { urlFor } from "./address.js";
 import type { FieldSpot, FillExpect, Page, TargetFacts } from "./page.js";
 import type { RefNames } from "./snapshot.js";
-import { WAIT_FOR_MS, parseStep, type Step } from "./steps.js";
+import { WAIT_FOR_MS, actsOnPage, parseStep, type Step } from "./steps.js";
 
 /**
  * The browser in few calls.
@@ -221,30 +221,53 @@ export function stepsOf(raw: unknown): Step[] {
   return steps.map((s, i) => parseStep(s, i));
 }
 
-/** A page's steps as the shared runner does them, over CDP, direct or through the extension. */
-function webSteps(page: Page): RunAdapter<Step> {
+/** The most text the reads of one call bring back, in all. */
+const READS_MAX = 24_000;
+
+/** What the read steps of a run brought back, in order, for the result: each the page's own words, marked so. */
+function readsText(reads: readonly string[]): string {
+  return reads.map((text, i) => `Read ${i + 1}:\n${fenced(text)}`).join("\n");
+}
+
+/**
+ * A page's steps as the shared runner does them, over CDP, direct or through
+ * the extension. What a `read` step reads is kept in `reads`, in order, and
+ * said in the run's result after what was done: the page as it was at that
+ * point, so one call can act and read in turn (a table's pages, each read
+ * before the next is opened). `held` is what holds the run before each
+ * step; a step that acts more than once asks it again as it goes.
+ */
+function webSteps(page: Page, reads: string[], held?: (index: number) => Promise<string | undefined>): RunAdapter<Step> {
+  let room = READS_MAX;
+  // The step under way, counted as the runner takes them in order: what holds the run is asked of it by its place.
+  let at = -1;
   return {
     parse: (raw, i) => parseStep(raw, i),
     name: (step) => Object.keys(step)[0] ?? "step",
     perform: async (step, { signal, waits, next }) => {
-      // A pause is the runner's: drawn from the call's one budget, and over when the owner stops it.
-      if ("wait" in step && typeof step.wait === "number") {
-        const ms = waits.take(step.wait);
-        await pause(ms, signal);
-        return ms < step.wait ? `waited ${ms}ms (one call waits at most ${WAIT_BUDGET_MS / 1000}s in all)` : `waited ${ms}ms`;
+      const index = ++at;
+      if ("read" in step) {
+        const text = await page.step(step, signal);
+        const kept = text.length > room ? `${text.slice(0, room)}\n(cut: one call's reads bring back ${READS_MAX} characters in all; a selector reads one part)` : text;
+        room -= Math.min(room, text.length);
+        reads.push(kept);
+        return `read ${step.read.scope ?? "the page"} (Read ${reads.length} below)`;
       }
-      // A wait for the page draws on the same budget, and gives back what it did not use.
-      if ("wait" in step && typeof step.wait === "object") {
-        const ms = waits.take(WAIT_FOR_MS);
-        if (ms === 0) throw new Error(`no time was left to wait (one call waits at most ${WAIT_BUDGET_MS / 1000}s in all)`);
+      // Every wait in a call draws on its one budget, and gives back what it did not use: one of some milliseconds ends as soon as the page has changed and gone still, a sleep when its time has gone.
+      if ("wait" in step) {
+        const asked = typeof step.wait === "number" ? step.wait : "sleep" in step.wait ? step.wait.sleep : undefined;
+        const ms = waits.take(asked ?? WAIT_FOR_MS);
+        const capped = `(one call waits at most ${WAIT_BUDGET_MS / 1000}s in all)`;
+        if (asked === undefined && ms === 0) throw new Error(`no time was left to wait ${capped}`);
         const from = Date.now();
         try {
-          return await page.step({ wait: { ...step.wait, ms } }, signal);
+          const said = await page.step({ wait: typeof step.wait === "number" ? ms : "sleep" in step.wait ? { sleep: ms } : { ...step.wait, ms } }, signal);
+          return asked !== undefined && ms < asked ? `${said} ${capped}` : said;
         } finally {
           waits.refund(ms - (Date.now() - from));
         }
       }
-      return page.step(step, signal, next);
+      return page.step(step, signal, next, held ? () => held(index) : undefined);
     },
     // Only a wait ends where it is at Stop; input already sent to the page (a click, a key, a scroll) cannot be taken back.
     cancels: (step) => "wait" in step,
@@ -274,6 +297,15 @@ export interface ActOptions extends SeeOptions {
   grant?: GrantHold;
   /** Pages the run keeps off (KOS's own dashboard): checked before each step and before the look after, whatever else holds the run. */
   offLimits?: OffLimits;
+  /**
+   * What the call was let through as, judged again as the run goes: asked
+   * before each step that acts on the page, the first too, with the step, on
+   * the page as it is by then. It says why that step is not the call's to
+   * take (the page is a checkout by now, or could not be read), or nothing.
+   * A call is let through on the page as it was when it was judged; a yes
+   * may come minutes later, and a step part way may open another page.
+   */
+  gate?: (step: Step) => Promise<string | undefined>;
 }
 
 /** What a browsing grant holds a run to. */
@@ -302,6 +334,11 @@ export function grantStopped(why: string, index: number): string {
   return `Step ${index + 1} ${why}, which the browsing grant does not cover, so it and the steps after it were not run. Call again for them and the owner is asked.`;
 }
 
+/** Why a run stopped before the step at `index`, which the call was not let through for; `why` is the reading's own words. */
+export function gateStopped(why: string, index: number): string {
+  return `Step ${index + 1} was not run: the page as it is now is not what this call was let through on (${why}), so it and the steps after it need the owner's OK. Call again for them and the owner is asked.`;
+}
+
 /** Why a run allowed on `site` alone stopped before the step at `index`, on `here`. */
 export function leftSite(site: string, here: string, index: number): string {
   return `The tab left ${site}${here ? ` for ${here}` : ""}, and this call was allowed on ${site} alone, so step ${index + 1} and those after it were not run: they need the owner's OK. Call again for them and the owner is asked.`;
@@ -316,9 +353,13 @@ export function leftSite(site: string, here: string, index: number): string {
  */
 export async function act(tab: Tab, steps: Step[], then: Then, signal?: AbortSignal, options: ActOptions = {}): Promise<Seen> {
   const page = tab.page;
-  const { site, grant, offLimits, ...see } = options;
-  const held = site || grant
+  const { site, grant, offLimits, gate, ...see } = options;
+  const held = site || grant || gate
     ? async (index: number): Promise<string | undefined> => {
+        // Every step that acts is judged on the page as it is now: the call was judged on the page as it was.
+        const barred = gate && actsOnPage(steps[index]!) ? await gate(steps[index]!) : undefined;
+        if (barred) return gateStopped(barred, index);
+        if (!site && !grant) return undefined;
         const url = (await whereOrNowhere(page)).url;
         const here = hostOf(url);
         if (site && here !== site) return leftSite(site, here, index);
@@ -346,11 +387,14 @@ export async function act(tab: Tab, steps: Step[], then: Then, signal?: AbortSig
     const from = (await whereOrNowhere(page)).url;
     try {
       let done: string[];
+      const reads: string[] = [];
       try {
-        done = await runActions(webSteps(page), steps, { ...(signal ? { signal } : {}), deadlineMs: RUN_MS, ...(before ? { before } : {}) });
+        done = await runActions(webSteps(page, reads, before), steps, { ...(signal ? { signal } : {}), deadlineMs: RUN_MS, ...(before ? { before } : {}) });
       } catch (err) {
         // A run stopped or failed on a page the caller keeps off says so, and nothing of the page (a failure describes it).
         await keepOff(page, offLimits);
+        // What it read before it stopped is still what the page said then.
+        if (err instanceof RunError && reads.length) throw new RunError(err.done, `${err.why}\n${readsText(reads)}`);
         throw err;
       }
       await keepOff(page, offLimits);
@@ -358,7 +402,7 @@ export async function act(tab: Tab, steps: Step[], then: Then, signal?: AbortSig
       const seen = await seeAfter(tab, then, undefined, see);
       const to = seen.url ?? (await whereOrNowhere(page)).url;
       const moved = to && to !== from ? ` Now at ${to}.` : "";
-      return { text: `${doneText(done)}${moved}\n${seen.text}`.trim(), images: seen.images, ...(to ? { url: to } : {}), ...(seen.refs ? { refs: seen.refs } : {}), ...(seen.document ? { document: seen.document } : {}) };
+      return { text: `${doneText(done)}${moved}\n${reads.length ? `${readsText(reads)}\n` : ""}${seen.text}`.trim(), images: seen.images, ...(to ? { url: to } : {}), ...(seen.refs ? { refs: seen.refs } : {}), ...(seen.document ? { document: seen.document } : {}) };
     } finally {
       await page.release();
     }

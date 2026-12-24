@@ -76,6 +76,41 @@ describe("a session the owner allowed with one site's steps unasked", () => {
   });
 });
 
+describe("a site allowed as one origin", () => {
+  it("covers that origin's pages, not the same host on another scheme or port", async () => {
+    const { chrome, tools, pairChrome } = setup();
+    const fake = pairChrome();
+    fake.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: Date.now() + 60_000, auto: { site: "https://shop.example" } } }));
+    fake.answers.set("cdp.send", (p) => {
+      if (p["method"] === "Page.navigate") {
+        queueMicrotask(() => fake.event("cdp.event", { session: p["session"], tab: p["tab"], method: "Page.lifecycleEvent", params: { frameId: "F", loaderId: "L1", name: "DOMContentLoaded" } }));
+        return { ok: true, result: { frameId: "F", loaderId: "L1" } };
+      }
+      if (p["method"] === "Page.getFrameTree") return { ok: true, result: { frameTree: { frame: { id: "F", loaderId: "L0" } } } };
+      return { ok: true, result: {} };
+    });
+    await attendance.run(true, () => tools.get("chrome.start")!({ task: "look" }));
+    const tab = await chrome.tab("c1");
+    await tab.page.ready();
+    await tab.page.goto("https://shop.example/");
+    const session = fake.calls.find((c) => c.method === "cdp.send")!.params["session"];
+    const at = (url: string): void => fake.event("cdp.event", { session, tab: "88", method: "Page.frameNavigated", params: { frame: { id: "F", url } } });
+    at("https://shop.example/cart");
+    expect(chrome.actsAlone("c1", "shop.example")).toBe(true);
+    // The same host, plain http or another port: not what the owner allowed.
+    at("http://shop.example/cart");
+    expect(chrome.siteOf("c1")).toBe("shop.example");
+    expect(chrome.actsAlone("c1", "shop.example")).toBe(false);
+    at("https://shop.example:8443/cart");
+    expect(chrome.actsAlone("c1", "shop.example:8443")).toBe(false);
+    at("https://pay.shop.example/");
+    expect(chrome.actsAlone("c1", "pay.shop.example")).toBe(false);
+    at("https://shop.example/");
+    expect(chrome.actsAlone("c1", "bank.example")).toBe(false);
+    expect(chrome.actsAlone("c1", "shop.example")).toBe(true);
+  });
+});
+
 describe("the side panel's chat in the owner's Chrome", () => {
   it("starts its session unasked only for the owner's own words in the panel, showing them as the task", async () => {
     const at: { device?: string } = {};

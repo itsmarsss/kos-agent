@@ -1,4 +1,4 @@
-import { AUTO_NEVER, AUTO_SESSIONS, AUTO_SPANS, cycled, liveMode, MODE_WORDS, modeLabel, modeTip, spanOf, untilOf, type ChatMode, type ChatModeName } from "@kos/shared";
+import { AUTO_NEVER_DOC, AUTO_SESSIONS, AUTO_SPANS, cycled, liveMode, MODE_WORDS, modeLabel, modeTip, spanOf, untilOf, type ChatMode, type ChatModeName } from "@kos/shared";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
@@ -29,7 +29,8 @@ const ICON: Record<ChatModeName, (p: { size?: number }) => ReactElement> = { ask
 
 /**
  * The chat's mode in the composer: Ask or Auto, and a menu for how long Auto
- * lasts, whether it starts sessions, and what it never covers. Lit in Auto,
+ * lasts and whether it starts sessions, as labels and controls alone, with
+ * one link to what it never covers. Lit in Auto,
  * and beating while a turn runs under it. The harness decides what Auto lets
  * through; this only sets it.
  *
@@ -73,7 +74,7 @@ export function ModeChip({ mode, onChange, running = false, disabled = false }: 
   const walk = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]:not(:disabled), summary') ?? [])];
+    const rows = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]:not(:disabled), a') ?? [])];
     const now = rows.indexOf(document.activeElement as HTMLElement);
     rows[(now + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length]?.focus();
   };
@@ -82,7 +83,8 @@ export function ModeChip({ mode, onChange, running = false, disabled = false }: 
   const span = spanOf(live);
   const set = (next: ChatMode): void => {
     onChange(next);
-    if (next.mode === "auto" && live.mode === "ask") setOpen(false);
+    // Going into Auto leaves the menu up, where how long it lasts now shows; anything else picked is done with.
+    if (next.mode === "ask") setOpen(false);
   };
   const inAuto = live.mode === "auto";
   return (
@@ -105,49 +107,45 @@ export function ModeChip({ mode, onChange, running = false, disabled = false }: 
               return (
                 <button key={name} type="button" role="menuitemradio" aria-checked={live.mode === name} className="mode-menu-row" onClick={() => set(name === "ask" ? { mode: "ask" } : { mode: "auto", ...(live.sessions ? { sessions: true } : {}) })}>
                   <Mark size={13} />
-                  <span className="line-text line-text--wrap">
+                  <span className="line-text">
                     <strong>{MODE_WORDS[name].label}</strong>
-                    <span>{MODE_WORDS[name].short}</span>
                   </span>
                   {live.mode === name && <CheckIcon size={13} title="" />}
                 </button>
               );
             })}
-            <div className="mode-menu-head label">Auto lasts</div>
-            <div className="mode-menu-spans" role="group" aria-label="Auto lasts">
-              {AUTO_SPANS.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  role="menuitemradio"
-                  title={s.label}
-                  aria-label={s.label}
-                  aria-checked={live.mode === "auto" && span === s.id}
-                  onClick={() => {
-                    const until = untilOf(s.id, Date.now());
-                    set({ mode: "auto", ...(until !== undefined ? { until } : {}), ...(live.sessions ? { sessions: true } : {}) });
-                  }}
-                >
-                  {s.short}
-                </button>
-              ))}
-            </div>
-            <label className="mode-menu-switch">
-              <span className="line-text line-text--wrap">
-                <strong>{AUTO_SESSIONS.label}</strong>
-                <span>{AUTO_SESSIONS.hint}</span>
-              </span>
-              <Switch label={AUTO_SESSIONS.label} on={live.sessions === true} disabled={live.mode !== "auto"} onChange={(on) => set(withSessions(live, on))} />
-            </label>
-            {/* Folded: a dozen lines open made the menu nearly the window's height, over the thread. */}
-            <details className="mode-menu-fold">
-              <summary className="mode-menu-head mode-menu-fold-head">What Auto never does</summary>
-              <ul className="mode-menu-never">
-                {AUTO_NEVER.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            </details>
+            {inAuto && (
+              <>
+                <div className="mode-menu-spans" role="group" aria-label="Auto lasts">
+                  {AUTO_SPANS.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="menuitemradio"
+                      title={s.label}
+                      aria-label={s.label}
+                      aria-checked={span === s.id}
+                      onClick={() => {
+                        const until = untilOf(s.id, Date.now());
+                        onChange({ mode: "auto", ...(until !== undefined ? { until } : {}), ...(live.sessions ? { sessions: true } : {}) });
+                        setOpen(false);
+                      }}
+                    >
+                      {s.short}
+                    </button>
+                  ))}
+                </div>
+                <label className="mode-menu-switch">
+                  <span className="line-text">
+                    <strong>{AUTO_SESSIONS.label}</strong>
+                  </span>
+                  <Switch label={AUTO_SESSIONS.label} on={live.sessions === true} onChange={(on) => set(withSessions(live, on))} />
+                </label>
+              </>
+            )}
+            <a className="mode-menu-link" href={AUTO_NEVER_DOC} target="_blank" rel="noreferrer">
+              What Auto never covers
+            </a>
           </m.div>
           )}
         </AnimatePresence>,

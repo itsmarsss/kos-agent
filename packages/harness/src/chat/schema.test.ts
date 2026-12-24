@@ -96,3 +96,12 @@ describe("translating a tool schema", () => {
     });
   });
 });
+
+describe("what a tool's shape lets through on the SDK engine", () => {
+  it("drops an argument the tool's schema does not name, so only the named ones reach the guard", async () => {
+    const { z } = await import("zod");
+    const shape = toZodShape({ type: "object", properties: { action: { type: "string" }, actions: { type: "array", items: {} } } });
+    // As the SDK's MCP server validates a call: an object of the shape, unknown keys stripped.
+    expect(z.object(shape).parse({ action: "screenshot", steps: ["click 400,300"], actions: ["click 1,1", { action: "key" }] })).toEqual({ action: "screenshot", actions: ["click 1,1", { action: "key" }] });
+  });
+});

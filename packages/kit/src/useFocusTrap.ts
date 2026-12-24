@@ -14,10 +14,31 @@ const HOME = "[data-focus-home]";
  * runs, so "what opened it" is the element that focus came from.
  */
 let cameFrom: HTMLElement | null = null;
+/** Whether the last thing the owner did was a key, not a press: a sheet opened by a press puts its focus in without the ring. */
+let byKeys = false;
 if (typeof document !== "undefined") {
   document.addEventListener("focusin", (e) => {
     cameFrom = e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null;
   }, true);
+  document.addEventListener("keydown", () => {
+    byKeys = true;
+  }, true);
+  document.addEventListener("pointerdown", () => {
+    byKeys = false;
+  }, true);
+}
+
+/** Marks `el` as holding the focus without its ring (`data-focus-quiet`), until a key is pressed, the focus leaves it or what is returned is called. */
+function quiet(el: HTMLElement): () => void {
+  el.dataset["focusQuiet"] = "";
+  const clear = (): void => {
+    delete el.dataset["focusQuiet"];
+    document.removeEventListener("keydown", clear, true);
+    el.removeEventListener("focusout", clear);
+  };
+  document.addEventListener("keydown", clear, true);
+  el.addEventListener("focusout", clear);
+  return clear;
 }
 
 /** The tab stops inside `box`, in order, leaving out what is hidden or inert. */
@@ -36,7 +57,16 @@ export interface FocusTrapOptions {
   start?: RefObject<HTMLElement | null> | undefined;
   /** Escape shuts it. Heard only by the sheet on top, and only if nothing inside took the key first. */
   onEscape?: (() => void) | undefined;
+  /**
+   * Under a finger the focus goes to the sheet itself, never into a field
+   * (one that autofocused as well): a keyboard on screen raised unasked
+   * covers half of what was opened. A pointer's sheet starts in its field.
+   */
+  fieldsWait?: boolean | undefined;
 }
+
+const EDITABLE = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+const coarse = (): boolean => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
 /**
  * Keep the tab key inside a sheet while it is open, and give the focus back
@@ -57,21 +87,33 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
   const escape = useRef(options.onEscape);
   escape.current = options.onEscape;
   const begin = options.start;
+  const wait = options.fieldsWait === true;
   useEffect(() => {
     if (!active) return;
     const layer = openLayer(() => ref.current);
     const box = (): HTMLElement | null => ref.current;
     const now = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const before = now && box()?.contains(now) ? (cameFrom && !box()?.contains(cameFrom) ? cameFrom : null) : now;
+    /** Takes the mark off a control still quiet when the sheet shuts: one kept mounted would open next by the keys with no ring. */
+    let unquiet: (() => void) | undefined;
     // After the content has had its own say (autoFocus runs as it mounts).
     const enter = requestAnimationFrame(() => {
       const el = box();
-      if (!el || el.contains(document.activeElement)) return;
-      const first = tabStops(begin?.current ?? null)[0] ?? tabStops(el)[0];
-      if (first) first.focus();
+      if (!el) return;
+      const at = document.activeElement;
+      const still = wait && coarse();
+      if (el.contains(at) && !(still && at instanceof HTMLElement && at.matches(EDITABLE))) return;
+      const first = still ? undefined : (tabStops(begin?.current ?? null)[0] ?? tabStops(el)[0]);
+      if (first) {
+        // Opened by a press, no ring on what takes the focus: Chrome ignores focusVisible, so the control says so itself (kit.css) until a key or the focus moves on.
+        if (!byKeys) unquiet = quiet(first);
+        first.focus({ focusVisible: byKeys } as FocusOptions);
+      }
       else {
         if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
-        el.focus();
+        // The sheet holding the focus itself is no control: no ring for it, however it was opened (kit.css).
+        el.dataset["focusQuiet"] = "";
+        el.focus({ focusVisible: false } as FocusOptions);
       }
     });
     const keys = (e: KeyboardEvent): void => {
@@ -112,6 +154,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active: boolean
     window.addEventListener("keydown", esc);
     return () => {
       cancelAnimationFrame(enter);
+      unquiet?.();
       layer.close();
       document.removeEventListener("keydown", tab, true);
       window.removeEventListener("keydown", esc);

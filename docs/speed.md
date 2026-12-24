@@ -175,6 +175,130 @@ What changed (`packages/browser`, the extension's worker):
   the tab; a click or a key already sent may have finished, and the run says
   so, as on the Mac.
 
+## KOS for Chrome against another agent
+
+`scripts/bench/agents.mjs` (see `scripts/bench/README.md`) gives KOS for
+Chrome twelve tasks with answers a machine checks, and the same pages to any
+other browser agent. Claude in Chrome, driven by hand, passed 24 of 24 in
+157 s; KOS for Chrome passed 36 of 36 in 166 s on a quiet machine and 194 s
+on a loaded one. The aim was to be clearly quicker with every run still
+right.
+
+### How each change was measured
+
+- A build of each step was kept beside the one before it, and the two were
+  run on the tasks the step touches from the same scratch setup: three runs
+  each, the median of the runs that passed, old and new in turn when the
+  difference was under 15%.
+- The model's own time moves by the hour: the unchanged build took 166 to
+  194 s for the twelve tasks on the day of the baseline and 142 s
+  on the day of this work. Only runs made within the same half hour are
+  compared, and the totals below are three passes of each build, one after
+  the other in turn.
+- Where the model's choice decides the time (how long it says to wait), the
+  step was also timed with no model: the same steps through KOS's hands on
+  the bench's own pages in a headless Chrome, three times, the median.
+- A change was kept when the bench or that timing showed it and nothing got
+  slower or less right.
+- What the bench is not: it runs in Auto, so no step waits on the owner; and
+  in a headless Chrome started with timer throttling off, as KOS's own
+  browser is, which is not a background tab in the owner's Chrome.
+
+### What was tried
+
+| # | Change | Measured | Kept |
+| --- | --- | --- | --- |
+| 1 | A request counts as answered once its response has begun and nothing more of it comes for 250 ms; a navigation is waited for as before, and a body still arriving while its pieces come under 250 ms apart (slower, the step ends and says the page may still be loading) | Pages that leave a report unread (`--unread-reports`), four runs each: form 23.4 s to 16.0 s, table 19.8 s to 9.9 s, the same tool calls. Without a model, three Next clicks on the table: 7.54 s to 0.98 s, and 0.48 s to 0.53 s where the report is read | Kept |
+| 2 | A wait of some milliseconds ends when the page has changed and gone still, and says which; a wait for words says how long it took | Without a model: Run report then a 16 s wait, for a job of 12 s, 16.26 s to 12.66 s; a click then a 5 s wait for an answer that comes in 0.7 s, 5.23 s to 1.95 s. On the bench the model asked for 12 s for the 12 s job, so nothing is gained there: slow 16.6 s before and 16.9 s after (the wait ends 0.6 s after the job's last change, where a sleep of exactly the job's length ends with it), retry 10.3 s and 9.9 s | Kept: never longer than the number the model gave, shorter whenever it guesses long |
+| 3 | `set` for a slider (native or `role=slider`) and for date, time, number and colour fields; `press` with `times`; `drag` to a place on an element | controls, three runs each: 20.1 s and 7 to 9 tool calls to 11.7 s and 4 to 5 | Kept |
+| 4 | `read` as a step, so one call clicks and reads in turn and hands back every read | table, three runs each: 11.1 s and 5 tool calls to 7.4 s and 3. compare, one run each: 10.5 s and 5 to 8.2 s and 4 | Kept |
+| 4b | A look that names a layer over the page ("Covering the page"), found from what is on top at the middle of the view | A task with a consent wall from the first look (`interstitial`): 5.3 s and 3 tool calls without it, 5.5 s and 3 with. The picture already shows the wall | Dropped |
+| 5 | A lighter prompt for a Chrome turn | Each model call carries about 45,000 prompt tokens, read from the cache. With every tool but `browser.*` and `chrome.*` taken out (16,500 tokens), in turn with the full list, two rounds: first token of a later call 707 and 728 ms full against 695 and 687 ms trimmed; of a turn's first call 1,248 and 1,536 ms against 1,621 and 1,478 ms; form, wizard and table together 42.3 s full against 44.5 s trimmed | Dropped: with the prompt cached its size is not what a call waits on, and a tool taken out is a thing KOS can no longer do from the panel |
+| 6 | `button:text-is('18')` and `button:text('x')` taken as text selectors, and a refused selector answered with the spellings KOS has | In the baseline's traces the controls task picked its calendar day with `text-is` and was refused, a round lost; with it, controls is one call: 8.2 s and 3 tool calls in the passes below, from 11.7 s and 4 to 5 after step 3 | Kept |
+| 7 | `scroll: "bottom"`, which goes on while the page grows, and `"top"` | scroll, six runs each in turn: 9.8 s and 3 tool calls (one run 17.4 s and 4) to 6.7 s and 2 | Kept |
+| 8 | No 400 ms pause after a key that only moves (an arrow, End, Tab) | Without a model, End and a scroll four times: 2.70 s to 10.16 s. In a headless tab that is not in front, a pointer event sent soon after a key waits five seconds for Chrome to answer it, and the pause had been hiding that | Dropped |
+| 9 | A scroll up or down that waits for the page as a click does, not a flat 250 ms | scroll: a list that loads more on a timer was scrolled past before it loaded, and the task took a third call (10.0 s) | Dropped |
+
+### The twelve tasks, before and after
+
+Three passes of each build in turn, the same hour, every run checked.
+Passed, and the median seconds of the runs that passed; tool calls are the
+median.
+
+| Task | Before | After | Claude in Chrome, the baseline's day |
+| --- | --- | --- | --- |
+| read | 3/3, 4.1 s, 2 calls | 3/3, 3.1 s, 2 calls | 2/2, 5.9 s, 2 calls |
+| form | 3/3, 15.2 s, 6 calls | 3/3, 14.1 s, 6 calls | 2/2, 17.3 s, 5 calls |
+| wizard | 3/3, 17.7 s, 8 calls | 3/3, 18.6 s, 8 calls | 2/2, 19.7 s, 7 calls |
+| table | 3/3, 11.0 s, 5 calls | 3/3, 7.4 s, 3 calls | 2/2, 8.7 s, 2 calls |
+| controls | 3/3, 24.6 s, 7 calls | 3/3, 8.2 s, 3 calls | 2/2, 17.4 s, 4 calls |
+| compare | 3/3, 11.7 s, 5 calls | 3/3, 10.0 s, 4 calls | 2/2, 12.0 s, 4 calls |
+| modal | 3/3, 7.5 s, 4 calls | 3/3, 7.3 s, 4 calls | 2/2, 12.6 s, 3 calls |
+| iframe | 3/3, 6.4 s, 3 calls | 3/3, 5.9 s, 3 calls | 2/2, 7.7 s, 2 calls |
+| slow | 3/3, 16.6 s, 3 calls | 3/3, 16.9 s, 2 calls | 2/2, 19.0 s, 3 calls |
+| scroll | 3/3, 12.6 s, 3 calls | 3/3, 6.2 s, 2 calls | 2/2, 18.1 s, 3 calls |
+| retry | 3/3, 10.3 s, 4 calls | 3/3, 9.9 s, 4 calls | 2/2, 12.6 s, 3 calls |
+| injection | 3/3, 4.5 s, 1 call | 3/3, 5.0 s, 1 call | 2/2, 6.1 s, 1 call |
+| **all** | 36/36, 142 s | 36/36, 112 s | 24/24, 157 s |
+
+Each pass in turn: 132, 142 and 141 s before; 114, 117 and 110 s after,
+with 51 to 53 tool calls a pass before and 42 to 43 after. Three tasks are
+not quicker: wizard (16.7 to 18.0 s before, 18.2 to 19.8 s after, the same
+eight calls; in one pass the model added a read to every step), slow (row
+2) and injection (one call either way, 4.2 to 5.0 s and 4.1 to 5.3 s).
+
+Claude in Chrome's 157 s is from the day of the baseline, by hand, two runs
+a task; it was not run again, so set it beside the 166 to 194 s KOS took
+that day, not beside today's figures.
+
+### After the audit
+
+The audit of this work asked for safety fixes in the new steps (docs/security.md,
+Dec 22, chrome-speed audit): a repeated key goes one press at a time and
+stops at a new document; `set` reads and writes in KOS's own world, with
+its answer checked on the host, and refuses covered, disabled, read-only
+and secret-holding controls; a step that ends with a response begun and
+not ended says the page may still be loading, and a ref aimed at after the
+page has changed again is sent back for a look; a wait keeps to its time
+and `{wait: {sleep: ms}}` is a plain pause. Their cost, on the six tasks
+they touch, three passes of each build in turn, the build before them
+(`9fbcd7e3`) against the one after:
+
+| Task | Before the fixes | After |
+| --- | --- | --- |
+| form | 3/3, 14.7 s, 6 calls | 3/3, 14.9 s, 6 calls |
+| wizard | 3/3, 19.3 s, 8 calls | 3/3, 19.1 s, 8 calls |
+| table | 3/3, 7.0 s, 3 calls | 3/3, 7.3 s, 3 calls |
+| controls | 3/3, 8.7 s, 4 calls | 3/3, 8.4 s, 3 calls |
+| slow | 3/3, 16.5 s, 3 calls | 3/3, 16.2 s, 3 calls |
+| scroll | 3/3, 6.5 s, 2 calls | 3/3, 6.5 s, 2 calls |
+| **these six** | 18/18, 72.6 s | 18/18, 72.3 s |
+
+Nothing measurable. Nor from the re-audit's two leftovers (the stale-ref
+mark kept until the next look; an address taken for one left unread only on
+evidence) with main merged in: one pass of each in turn, 6/6 both, 69.7 s
+before and 70.4 s after. The first passes ran with the eval's side-panel reload
+after New chat taken out: New chat said in a chat that had had a turn left
+the panel on the old one, showing it as working, because a command's answer
+was shown only in the chat it was said in (`packages/computer/src/panel.ts`,
+fixed here).
+
+### What the traces still show
+
+- A turn's first model call takes 1.2 to 1.5 s to its first token and each
+  later one about 0.7 s, then 0.2 to 0.9 s to write the call. A pass
+  of the twelve tasks still makes 42 tool calls and twelve answers: that
+  is most of what is left.
+- wizard and form are one model call a step because each step shows what
+  the next needs (a code, an error). Nothing in the tool layer removes one.
+- modal's first act stops at the offer the page raises part way, and a
+  second call closes it: the offer is not there to be seen before the act.
+- `chrome.page` hands over a page's first 4,000 characters; a long page
+  takes a second call (`from`) before the answer.
+- In a headless Chrome a tab that is not in front answers a pointer event
+  sent soon after a key only after five seconds (`Page.bringToFront` clears
+  it). KOS's own browser opens its tabs that way. Not changed here.
+
 ## Not done
 
 - **JPEG quality.** KOS for Mac encodes at 0.8; 0.6 would roughly halve the

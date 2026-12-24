@@ -226,6 +226,10 @@ describe("what reaches a tab", () => {
     expect(forwarded("Network.requestWillBeSent", sent, open)).toStrictEqual({ requestId: "1", type: "Fetch", timestamp: 812.5, wallTime: 1_762_600_000.25, request: { url: "https://shop.example/api" } });
     expect(forwarded("Network.requestWillBeSent", { requestId: "2", type: "Image", request: { url: "https://shop.example/a.png" } }, open)).toBeUndefined();
     expect(forwarded("Network.loadingFinished", { requestId: "2" }, open)).toBeUndefined();
+    // That a response began and that more of it came, by its id alone: no status, no header, no size.
+    expect(forwarded("Network.responseReceived", { requestId: "1", response: { status: 200, headers: { "set-cookie": "x" } } }, open)).toStrictEqual({ requestId: "1" });
+    expect(forwarded("Network.dataReceived", { requestId: "1", dataLength: 11 }, open)).toStrictEqual({ requestId: "1" });
+    expect(forwarded("Network.responseReceived", { requestId: "2", response: { status: 200 } }, open)).toBeUndefined();
     expect(forwarded("Network.loadingFinished", { requestId: "1", encodedDataLength: 9 }, open)).toEqual({ requestId: "1" });
     expect(forwarded("Network.loadingFailed", { requestId: "1" }, open)).toBeUndefined();
   });

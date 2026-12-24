@@ -1,9 +1,10 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import { CloseIcon, Count, EmptyState, IconButton, NavIcon, PinIcon, RefChip, SearchIcon, Tag, useDismiss, useFocusTrap, useOverlayScroll, When } from "@kos/kit";
+import { CloseIcon, Count, EmptyState, IconButton, NavIcon, PinIcon, RefChip, SearchIcon, Tag, useDismiss, useFocusTrap, useOverlayScroll, useSheetDrag, useSheetMode, When } from "@kos/kit";
 
 import type { TurnRecall as Recall } from "./api.js";
+import { useBackCloses } from "./backcloses.js";
 import { useEdgeFade } from "./edgefade.js";
 import { canonicalScope, describeScope } from "./claims.js";
 import { hrefFor } from "./routes.js";
@@ -176,7 +177,9 @@ export function TurnRecall({ recalled, kept, meter }: {
     leave();
     chip.current?.focus();
   };
-  useDismiss(open, close, { inside: [wrap, pop] });
+  // A phone's sheet shuts as a drawer does, by a tap on the dimmed page, its ×, Back or a pull, not by a swipe that only crossed the page.
+  const sheet = useSheetMode();
+  useDismiss(open, close, { inside: [wrap, pop], away: !sheet, scroll: !sheet });
 
   const facts = recalled.facts.length;
   const moments = recalled.events.length;
@@ -272,9 +275,13 @@ function RecallPanel({
 }): ReactElement {
   const titleId = useId();
   // A phone's sheet (styles.css) holds the focus as a dialog does; a touch screen's filter would raise its keyboard.
-  const [sheet] = useState(() => media("(max-width: 640px)"));
+  const sheet = useSheetMode();
   const [touch] = useState(() => sheet || media("(pointer: coarse)"));
   useFocusTrap(pop, sheet);
+  // As every phone's sheet: Back shuts it, and a finger pulls it down to.
+  useBackCloses(sheet, onClose);
+  const dim = useRef<HTMLDivElement>(null);
+  useSheetDrag(pop, sheet, onClose, dim);
   const style = usePlacement(anchor);
   const fade = useEdgeFade<HTMLDivElement>(undefined, "y");
   const scroller = useOverlayScroll(fade);
@@ -324,8 +331,8 @@ function RecallPanel({
 
   return (
     <>
-      <div className="recall-scrim" aria-hidden="true" />
-      <div className="kos-pop recall-pop" ref={pop} style={style} role="dialog" aria-modal={sheet || undefined} aria-labelledby={titleId} tabIndex={-1} onKeyDown={rove} onBlur={blurred}>
+      <div ref={dim} className="recall-scrim" aria-hidden="true" onClick={onClose} />
+      <div className={`kos-pop recall-pop${sheet ? " kos-sheet kos-sheet--rise" : ""}`} ref={pop} style={style} role="dialog" aria-modal={sheet || undefined} aria-labelledby={titleId} tabIndex={-1} onKeyDown={rove} onBlur={blurred}>
         <header className="recall-head">
           <div className="recall-head-top">
             <h2 className="recall-title" id={titleId}>

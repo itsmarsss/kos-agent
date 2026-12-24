@@ -11,7 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
-import { ChevronDown, ease, float, useDismiss } from "@kos/kit";
+import { ChevronDown, ease, float, markChanged, useDismiss } from "@kos/kit";
 import { middleEllipsis, measure as textWidth, watch } from "./finder/names.js";
 import { nudgeInside, panelMargin, place, type Placement } from "./popover.js";
 
@@ -114,6 +114,7 @@ export function Select({
   };
   const pick = (next: string): void => {
     onChange(next);
+    markChanged(button.current);
     done();
   };
 

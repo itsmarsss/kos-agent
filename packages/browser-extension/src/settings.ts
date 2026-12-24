@@ -58,6 +58,15 @@ export interface ExtensionSettings {
   chromeSpeech: boolean;
   /** Sites KOS never opens, never acts on and never sees: hosts, each with its subdomains. */
   hiddenSites: string[];
+  /**
+   * The owner's standing grants, per KOS by this Chrome's device id there:
+   * sites, each one origin, where that KOS's session starts without the ask
+   * and its ordinary steps are not asked one by one. A grant belongs to the
+   * KOS it was given to and goes when that KOS is unpaired. Made only by
+   * the owner's own Always allow on this Chrome's ask, removed in its
+   * popup; nothing KOS sends reaches it.
+   */
+  grantedSites: Record<string, string[]>;
   /** Per KOS, by this Chrome's device id there: false lets that KOS's approval queue decide. */
   askFirst: Record<string, boolean>;
   theme: ThemeChoice;
@@ -82,6 +91,7 @@ export const DEFAULTS: ExtensionSettings = {
   fullBar: true,
   chromeSpeech: false,
   hiddenSites: DEFAULT_HIDDEN,
+  grantedSites: {},
   askFirst: {},
   theme: "dashboard",
 };
@@ -106,6 +116,7 @@ export function readSettings(raw: unknown): ExtensionSettings {
     // Only a stored true turns it on: anything else keeps the owner's voice away from Google.
     chromeSpeech: r["chromeSpeech"] === true,
     hiddenSites: [...new Set(sites)],
+    grantedSites: readGrants(r["grantedSites"]),
     askFirst,
     theme: THEME_CHOICES.find((t) => t === r["theme"]) ?? DEFAULTS.theme,
   };
@@ -127,6 +138,93 @@ export function readChosen(raw: unknown): Chosen {
 
 /** What to store for the owner's choices: those alone, so a setting never chosen follows the default. */
 export const storedOf = (chosen: Chosen): Record<string, unknown> => ({ ...chosen });
+
+/**
+ * A page's origin as a standing grant is keyed by it: scheme, host and
+ * port, of a web page only. One origin and no more: not its subdomains,
+ * not the same host on another scheme or port.
+ */
+export function originOf(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    return (u.protocol === "https:" || u.protocol === "http:") && u.hostname ? u.origin.toLowerCase() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Grants from what was stored: per KOS, origins and nothing else; a KOS left with none is not kept. */
+function readGrants(raw: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!isRecord(raw)) return out;
+  for (const [kos, sites] of Object.entries(raw)) {
+    const origins = [...new Set((Array.isArray(sites) ? sites : []).map((s) => (typeof s === "string" ? originOf(s) : undefined)).filter((s): s is string => s !== undefined))];
+    if (kos && origins.length) out[kos] = origins;
+  }
+  return out;
+}
+
+type Granting = Pick<ExtensionSettings, "grantedSites" | "hiddenSites">;
+
+/**
+ * Whether a standing grant covers a page for a KOS: its origin is one the
+ * owner said Always for to that KOS, and the site is not hidden. Another
+ * KOS paired with this Chrome has no part in it, and a hidden site is never
+ * covered, whatever was granted before it was hidden.
+ */
+export function grantCovers(settings: Granting, kos: string, url: string | undefined): boolean {
+  const origin = url ? originOf(url) : undefined;
+  return origin !== undefined && !isHidden(url!, settings.hiddenSites) && (settings.grantedSites[kos] ?? []).includes(origin);
+}
+
+/** The grants with one more for a KOS: the same record for a page that is no site, a hidden one, or one granted already. */
+export function withGrant(settings: Granting, kos: string, url: string): Record<string, string[]> {
+  const origin = originOf(url);
+  const held = settings.grantedSites[kos] ?? [];
+  return origin === undefined || !kos || isHidden(url, settings.hiddenSites) || held.includes(origin) ? settings.grantedSites : { ...settings.grantedSites, [kos]: [...held, origin] };
+}
+
+/** The grants without one of a KOS's, without all of a KOS's (no site), or with none at all (no KOS). */
+export function withoutGrant(grants: Record<string, string[]>, kos?: string, site?: string): Record<string, string[]> {
+  if (kos === undefined) return {};
+  const left = site === undefined ? [] : (grants[kos] ?? []).filter((s) => s !== site);
+  const { [kos]: _gone, ...rest } = grants;
+  return left.length ? { ...rest, [kos]: left } : rest;
+}
+
+/**
+ * Whether a start asks though a grant covers it: the owner pressed Stop on
+ * that KOS's work here, and has not typed to it in this Chrome's own panel
+ * since. Stop means stop until they say otherwise; their own next message
+ * here is them saying otherwise.
+ */
+export function asksAfterStop(stoppedAt: number | undefined, saidAt: number | undefined): boolean {
+  return stoppedAt !== undefined && !(saidAt !== undefined && saidAt > stoppedAt);
+}
+
+/** The owner's Stops and their own words since, per KOS, as kept across the worker's sleeps. */
+export interface Stops {
+  stoppedAt: Record<string, number>;
+  saidAt: Record<string, number>;
+}
+
+/** Stops from what was kept: times per KOS and nothing else. */
+export function readStops(raw: unknown): Stops {
+  const times = (v: unknown): Record<string, number> =>
+    Object.fromEntries(Object.entries(isRecord(v) ? v : {}).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1])));
+  const r = isRecord(raw) ? raw : {};
+  return { stoppedAt: times(r["stoppedAt"]), saidAt: times(r["saidAt"]) };
+}
+
+/**
+ * The Stops after the owner allowed a start for a KOS: that, and their own
+ * words to it, are the only things that end a Stop. A start that was asked
+ * and refused, or left unanswered, ends nothing: the next one asks again.
+ */
+export function afterAllowed(stops: Stops, kos: string): Stops {
+  const { [kos]: _gone, ...rest } = stops.stoppedAt;
+  return { ...stops, stoppedAt: rest };
+}
 
 /** Whether a KOS asks here before each session: yes unless the owner said otherwise for it. */
 export function asksFirst(settings: ExtensionSettings, kos: string): boolean {

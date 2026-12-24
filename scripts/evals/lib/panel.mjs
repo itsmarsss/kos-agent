@@ -34,18 +34,35 @@ export async function chromePanel({ chrome, kos, extDist, workDir, tabUrl }) {
   if (!panel) throw new Error("the side panel did not open");
   const q = (expr) => chrome.evaluate(panel, expr);
   await sleep(4000);
-  // A chat of its own, with Auto on: the owner lets this chat act in their Chrome without asking each step.
-  await q("document.querySelector('.chat-title')?.click()");
-  await sleep(600);
-  await q("document.querySelector('.switcher-new')?.click()");
-  await sleep(3500);
-  if ((await q("document.querySelector('.mode-chip')?.getAttribute('data-mode')")) !== "auto") await q("document.querySelector('.mode-chip-main')?.click()");
-  await sleep(1000);
   const cards = [];
-  // The panel's chat, as KOS keeps it: the newest chat on the Chrome surface, just made by New chat.
-  const chrome_ = (await kos.conversations()).filter((x) => x.channel === "chrome").sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
-  const chat = chrome_?.id;
-  if (chat) kos.mine.add(chat);
+  let chat;
+  /** A chat of its own, with Auto on: the owner lets this chat act in their Chrome without asking each step. */
+  const newChat = async () => {
+    // A session left on by the last turn keeps the panel busy, its Send a Stop: Stop gives the tab back first.
+    for (let i = 0; i < 40 && (await q("!!document.querySelector('.send--stop')")); i++) {
+      if (i % 10 === 0) await q("document.querySelector('.send--stop')?.click()");
+      await sleep(250);
+    }
+    await q("document.querySelector('.chat-title')?.click()");
+    await sleep(600);
+    await q("document.querySelector('.switcher-new')?.click()");
+    await sleep(1500);
+    for (let i = 0; i < 40 && !(await q("!!document.querySelector('textarea') && !!document.querySelector('.mode-chip')").catch(() => false)); i++) await sleep(250);
+    await sleep(1000);
+    // In Ask the chip opens its menu, whose second row is Auto.
+    if ((await q("document.querySelector('.mode-chip')?.getAttribute('data-mode')")) !== "auto") {
+      await q("document.querySelector('.mode-chip-main')?.click()");
+      await sleep(500);
+      await q("document.querySelectorAll('.mode-menu-row')[1]?.click()");
+    }
+    await sleep(1000);
+    if ((await q("document.querySelector('.mode-chip')?.getAttribute('data-mode')")) !== "auto") throw new Error("the side panel's chat could not be put in Auto");
+    // The panel's chat, as KOS keeps it: the newest chat on the Chrome surface, just made by New chat.
+    chat = (await kos.conversations()).filter((x) => x.channel === "chrome").sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0]?.id;
+    if (chat) kos.mine.add(chat);
+    return chat;
+  };
+  await newChat();
 
   /** Says something in the panel, consents to the session it asks for, and waits for the answer in KOS's transcript. */
   const say = async (text, { limitMs = 600_000 } = {}) => {
@@ -80,5 +97,5 @@ export async function chromePanel({ chrome, kos, extDist, workDir, tabUrl }) {
     await kos.settle(t0 + limitMs);
     return { chat, t0, t1: Date.now(), wall: (Date.now() - t0) / 1000, answer, timedOut };
   };
-  return { say, cards, tab, q };
+  return { say, newChat, cards, tab, q };
 }
