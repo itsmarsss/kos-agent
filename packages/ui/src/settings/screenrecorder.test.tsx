@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ScreenCard } from "./ScreenCard.js";
-import { onRecorded, recorded, startScreenRecorder } from "./screenrecorder.js";
+import { onRecorded, recorded, startScreenRecorder, startScreenRecorderQuietly } from "./screenrecorder.js";
 
 /** A frame is run at once, so a change is read as it is made. */
 beforeEach(() => {
@@ -67,6 +67,22 @@ describe("the screen recorder", () => {
     expect(recorded().log[0]!.changes.map((c) => c.label)).toEqual(["Window"]);
     field.remove();
     stop();
+  });
+
+  it("started quietly, never throws and leaves nothing half started where the browser cannot be read", () => {
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation(() => {
+      throw new Error("no styles here");
+    });
+    expect(() => startScreenRecorder(window, () => "chats")).toThrow("no styles here");
+    expect(() => startScreenRecorderQuietly(window)).not.toThrow();
+    expect(document.querySelector("[data-screen-probe]")).toBeNull();
+    expect(recorded()).toEqual({ rows: [], log: [] });
+    // And it starts as ever once it can.
+    styles.mockRestore();
+    const stop = startScreenRecorder(window, () => "chats");
+    expect(document.querySelectorAll("[data-screen-probe]")).toHaveLength(1);
+    stop();
+    expect(document.querySelector("[data-screen-probe]")).toBeNull();
   });
 
   it("is one recorder however many hold it, gone with its probe and its log when the last lets go", () => {

@@ -35,7 +35,6 @@ export function onRecorded(listener: () => void): () => void {
 
 /** Starts the recorder, or holds the one running. Returns how to let go; the last to let go stops it and forgets the log. */
 export function startScreenRecorder(win: Window = window, route: () => string = () => parseRoute(win.location.hash).name): () => void {
-  holders++;
   if (!stop) {
     const probe = mountProbe(win.document);
     const read = (): void => {
@@ -47,14 +46,23 @@ export function startScreenRecorder(win: Window = window, route: () => string = 
       state = { rows, log };
       for (const listener of listeners) listener();
     };
-    read();
-    const unwatch = watchSteady(win, probe, read);
+    let unwatch: () => void;
+    try {
+      read();
+      unwatch = watchSteady(win, probe, read);
+    } catch (err) {
+      // Nothing half started is left behind.
+      probe.remove();
+      state = EMPTY;
+      throw err;
+    }
     stop = () => {
       unwatch();
       probe.remove();
       state = EMPTY;
     };
   }
+  holders++;
   let held = true;
   return () => {
     if (!held) return;
@@ -64,4 +72,13 @@ export function startScreenRecorder(win: Window = window, route: () => string = 
       stop = null;
     }
   };
+}
+
+/** The recorder started with the app: a diagnostic, so a browser it cannot read never stops the app from starting. */
+export function startScreenRecorderQuietly(win: Window = window): void {
+  try {
+    startScreenRecorder(win);
+  } catch {
+    // Without it the card says nothing; the app is as it was.
+  }
 }
