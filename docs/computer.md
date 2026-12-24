@@ -1531,8 +1531,34 @@ rules that keep a stream from being a way round the judge
   or press another default button, are refused as not what was approved.
 - **A ref is held to the screen the model saw.** Each act of a live
   session says the last stream event its model had read. A step by ref
-  whose control was not on that screen, or has another role or name since
-  ("Mute" now "Unmute"), is refused as stale.
+  whose control the model had not been shown (a cut screen lists fewer
+  than the index holds), or that has another role or name since ("Mute"
+  now "Unmute"), is refused as stale.
+
+These rules changed how a stepwise turn's steps are judged too, on every
+computer that indexes its screen, live session or not:
+
+- **No saved rule covers a held step.** An "Always" for `computer.act`
+  covers a session's ordinary steps. A step held by what it acts on (a
+  press of a control named for sending, deleting or paying, a submit where
+  a payment is being entered, a Return, Space or Command-Delete that would
+  do the same, starting an app that is not running) raises its own card
+  every time, under any rule, grant or Auto, and runs once on that card's
+  yes. Before, such a rule let a held press by ref run unasked.
+- **A held step with no recorded yes is not run.** Reached any other way,
+  it is judged as it comes up and stops with "a step the owner approves
+  first"; calling it again asks.
+- **A yes is for the call it was recorded for.** The approval's id and the
+  call's tool and arguments go together; a call made from inside an
+  approved one runs on no yes of its own.
+- **A yes is for the screen its card showed.** KOS keeps that reading with
+  the call. If it is gone when the yes comes (the host restarted, the
+  session ended, sixteen later calls were judged in the chat, or the very
+  same call was judged again on another screen), the step is not run and
+  says so: "the screen has moved since the owner approved this"; calling
+  it again asks them again. So a yes given long after its card may need
+  giving twice. Where no step is asked or judged (no Auto, no grant, not
+  Ask), a run is as it was.
 
 A change never counts as a fresh look for the judge, so a step whose
 effect depends on the screen still reads it again before it goes.
