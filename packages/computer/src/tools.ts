@@ -216,6 +216,16 @@ const MAX_WAIT_S = WAIT_BUDGET_MS / 1000;
  * would otherwise run into that.
  */
 const KEEPALIVE_MS = 30_000;
+/**
+ * The most one read hands back, and all the reads of one call together. A
+ * look is capped by the computer (6,000 characters of the screen's words),
+ * so a read over READ_MAX is not a screen as KOS for Mac lists one. The
+ * total keeps a call's result, its last look included, under the size at
+ * which KOS sets a result aside on disk (32,000): what the screen said is
+ * then neither written there nor cut part way through a fence.
+ */
+const READ_MAX = 10_000;
+const READS_MAX = 20_000;
 /** A look at one pixel: the cheapest call the device counts as activity. */
 const TOUCH = { region: { x: 0, y: 0, width: 1, height: 1 } };
 /**
@@ -948,6 +958,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const stepRun = judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true || session.auto !== undefined);
     const judged = indexed(chat) ? stepRun : undefined;
     const listed: string[] = [];
+    let kept = 0;
     const reads: Reads = {
       take: async (budget) => {
         // The owner scrolled: the steps after this read were aimed by a screen that has moved, so the run stops here.
@@ -955,6 +966,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         // Settled as the look after a run is, in words alone, and in passing: it answers no scroll of the owner's.
         const seen = await afterAction(chat, "", budget, { passing: true });
         const text = typeof seen === "string" ? seen : seen.text;
+        // Kept whole or not at all, so every fence handed back is closed and nothing is cut later.
+        if (text.length > READ_MAX) throw new Error(`this screen lists more than one read hands back (${READ_MAX.toLocaleString("en-US")} characters), so it was not kept; a screenshot shows it`);
+        if (kept + text.length > READS_MAX) throw new Error(`one call's reads hand back ${READS_MAX.toLocaleString("en-US")} characters at most, and this read would pass that, so it was not kept; read on in another call`);
+        kept += text.length;
         listed.push(text);
         return `Read the screen (read ${listed.length})`;
       },

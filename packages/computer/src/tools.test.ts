@@ -1075,6 +1075,30 @@ describe("a computer that indexes its screen", () => {
     expect(t.hub.sessionOf("c1")?.scrolled).toBeFalsy();
   });
 
+  it("hands back whole reads only: one call's reads are capped, the run stops at the read that would pass the cap, and every fence is closed", async () => {
+    const t = setup();
+    // A screen of long lines: each read is about 6,000 characters, the most a computer lists.
+    const lines = (from: number): DomNode[] => Array.from({ length: 30 }, (_, i) => ({ key: 0, tag: "#text", name: `${from + i} ${"word ".repeat(36)}`, box: { x: 20, y: 10 + 20 * i, width: 600, height: 18 } }));
+    const fake = t.pair("Studio MacBook", lines(0));
+    await t.call("computer.start", { task: "t" });
+    const scroll = fake.answers.get("pointer.scroll")!;
+    let page = 0;
+    fake.answers.set("pointer.scroll", (params) => {
+      fake.show(lines(++page * 100));
+      return scroll(params);
+    });
+    const down = { action: "scroll", scroll_direction: "down", scroll_amount: 5 };
+    const before = fake.calls.length;
+    const failed = await stampedCall(t, { actions: [down, { action: "read" }, down, { action: "read" }, down, { action: "read" }, down, { action: "read" }, down, { action: "read" }] }).then(() => "", (err: Error) => err.message);
+    expect(failed).toMatch(/Step \d+ \(read\) failed: one call's reads hand back 20,000 characters at most, and this read would pass that, so it was not kept; read on in another call\./);
+    // Nothing after the read that did not fit was done, and what was read before it is all there.
+    const kept = failed.match(/\nRead \d+: /g)!.length;
+    expect(fake.calls.slice(before).filter((c) => c.method === "pointer.scroll")).toHaveLength(kept + 1);
+    expect(failed.match(/\[screen content [0-9a-f]{8}:/g)).toHaveLength(kept);
+    expect(failed.match(/\[end of screen content [0-9a-f]{8}\]/g)).toHaveLength(kept);
+    expect(failed.length).toBeLessThan(24_000);
+  });
+
   it("keeps what a run read when it stops part way, asks nobody for a read, and gives it no ref", async () => {
     const t = setup({ asksEachStep: () => true });
     t.pair("Studio MacBook", compose());

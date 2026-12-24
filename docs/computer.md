@@ -136,8 +136,10 @@ While KOS is in control:
   run that ends on one has had its look, and one that stops part way keeps
   what it read. It is a look in passing: it never answers the owner's
   scroll (a read that finds they scrolled stops the run, and the step
-  after one they scrolled during is refused), and it is words alone. Only
-  on a Mac that indexes its screen;
+  after one they scrolled during is refused), and it is words alone. One
+  call's reads hand back 20,000 characters at most, 10,000 a read: the
+  read that would pass that is not kept and the run stops there and says
+  so. Only on a Mac that indexes its screen;
 - a `wait` on a Mac that indexes its screen watches it, in words alone,
   twice a second, and is over once the screen has changed and then held
   still: for a tenth of the time asked for (never under 0.6 s), and for
