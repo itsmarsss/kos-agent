@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type LooseBucket, type TimelineRun, type TimelineStep } from "./api.js";
+import { useKept } from "./resource.js";
 import type { RunFilter } from "./runview.js";
 
 /**
@@ -38,7 +39,8 @@ export interface Timeline {
 }
 
 export function useTimeline(ask: TimelineAsk): Timeline {
-  const [runs, setRuns] = useState<TimelineRun[] | null>(null);
+  // Kept between visits (resource.ts): Runs opens on the list it last read, and reads its first page again behind it.
+  const [runs, setRuns] = useKept<TimelineRun[] | null>("runs:timeline", null);
   const [firstLoose, setFirstLoose] = useState<LooseBucket[]>([]);
   /** Each older page's calls outside a run, by the cursor it was read from: a page read twice is counted once. */
   const [olderLoose, setOlderLoose] = useState<ReadonlyMap<number, LooseBucket[]>>(new Map());
@@ -58,7 +60,7 @@ export function useTimeline(ask: TimelineAsk): Timeline {
   /** Once an older page is read: its cursor, and where the first page's calls outside a run end below. */
   const olderPages = useRef<{ before: number | null; looseFrom: number } | null>(null);
   const firstFrom = useRef(0);
-  const held = useRef<TimelineRun[]>([]);
+  const held = useRef<TimelineRun[]>(runs ?? []);
   /** Runs read on their own for a link: kept whatever the first page holds. */
   const linked = useRef(new Set<number>());
   /** The newest first page asked for, and the newest shown: an answer older than one already shown is dropped. */

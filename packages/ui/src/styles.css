@@ -4038,6 +4038,8 @@ li:hover .chats-more,
 }
 .home-cell { min-width: 0; }
 .home-cell > .panel { height: 100%; box-sizing: border-box; }
+/* The panels being read: nothing to carry yet. */
+.home-grid--loading .panel-head { cursor: default; }
 .home-cell--quarter { grid-column: span 3; }
 .home-cell--third { grid-column: span 4; }
 .home-cell--half { grid-column: span 6; }

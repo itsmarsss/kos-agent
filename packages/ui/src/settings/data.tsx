@@ -2,6 +2,7 @@ import { useInstantSetting, type InstantControl } from "@kos/kit";
 import type { VaultStatus } from "@kos/shared";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 
+import { useKept } from "../resource.js";
 import { api, type AccountView, type Behaviour, type HostFacts, type PairedDevice, type SettingsPayload, type Status } from "../api.js";
 import { secretsApi } from "../secrets.js";
 import { socket } from "../socket.js";
@@ -61,17 +62,18 @@ function readShowHidden(): boolean {
 
 /** Reads what the tabs share, and gives it to them; `null` while the settings themselves are unread. */
 export function useSettingsData(): { data: SettingsData | null; error: string | null } {
-  const [payload, setPayload] = useState<SettingsPayload | null>(null);
+  // Kept between visits (resource.ts): Settings opens on what it last read, and reads again behind it.
+  const [payload, setPayload] = useKept<SettingsPayload | null>("settings:payload", null);
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status | null>(null);
-  const [how, setHowState] = useState<Behaviour | null>(null);
-  const [defaults, setDefaults] = useState<Behaviour | null>(null);
-  const [limits, setLimits] = useState<Record<string, [number, number]>>({});
-  const [vault, setVault] = useState<VaultStatus | null>(null);
-  const [accounts, setAccounts] = useState<AccountView[] | null>(null);
-  const [devices, setDevices] = useState<PairedDevice[] | null>(null);
+  const [status, setStatus] = useKept<Status | null>("settings:status", null);
+  const [how, setHowState] = useKept<Behaviour | null>("settings:behaviour", null);
+  const [defaults, setDefaults] = useKept<Behaviour | null>("settings:behaviour-defaults", null);
+  const [limits, setLimits] = useKept<Record<string, [number, number]>>("settings:behaviour-limits", {});
+  const [vault, setVault] = useKept<VaultStatus | null>("settings:vault", null);
+  const [accounts, setAccounts] = useKept<AccountView[] | null>("settings:accounts", null);
+  const [devices, setDevices] = useKept<PairedDevice[] | null>("settings:devices", null);
   const [showHidden, setShowHiddenState] = useState(readShowHidden);
-  const howRef = useRef<Behaviour | null>(null);
+  const howRef = useRef<Behaviour | null>(how);
   const howSaves = useRef(0);
   // Per value, the newest save the host has answered: an older answer landing after it is stale.
   const howAnswered = useRef<Partial<Record<keyof Behaviour, number>>>({});

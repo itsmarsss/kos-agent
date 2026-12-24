@@ -2,12 +2,50 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { HomeLayout, HomePanel, PanelKind } from "@kos/shared";
 
 import { AnimatePresence, m } from "motion/react";
-import { ease, EmptyState, PageBar } from "@kos/kit";
+import { ChartLoading, ease, EmptyState, PageBar, RowsLoading, Skeleton, Waiting } from "@kos/kit";
 
 import { api, type FailingJob, type HomeData } from "./api.js";
 import { HomeStrip } from "./calendar/HomeStrip.js";
 import { HomeGrid } from "./HomeGrid.js";
 import { Panel } from "./HomePanels.js";
+import { peek, useResource } from "./resource.js";
+
+/** The Overview's read, as the dashboard keeps it between visits. */
+const HOME_KEY = "home";
+
+/** The panels a first visit waits on, before the owner's own arrangement is known: the ones a new workspace starts with. */
+const WAITING_PANELS: readonly Pick<HomePanel, "kind" | "span">[] = [
+  { kind: "approvals", span: "full" },
+  { kind: "failures", span: "half" },
+  { kind: "pulse", span: "half" },
+  { kind: "spend", span: "half" },
+  { kind: "chats", span: "half" },
+];
+const CHARTS: ReadonlySet<PanelKind> = new Set(["pulse", "spend"]);
+
+/**
+ * Where the Overview's panels will be while they are read: each in its own
+ * cell of the grid, a head and rows or a chart, so the page keeps its shape
+ * (cards at a desk, flush on a phone) when they land.
+ */
+function HomeLoading({ panels = WAITING_PANELS }: { panels?: readonly Pick<HomePanel, "kind" | "span">[] | undefined }): ReactElement {
+  return (
+    <div className="home-grid home-grid--loading" role="status" aria-label="Loading">
+      {panels.map((p, i) => (
+        <section key={i} className={`home-cell home-cell--${p.span}`} aria-hidden="true">
+          <div className="panel">
+            <header className="panel-head">
+              <div className="group-head">
+                <Skeleton width="7rem" height="0.75em" />
+              </div>
+            </header>
+            {CHARTS.has(p.kind) ? <ChartLoading height={112} /> : <RowsLoading rows={3} bare />}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
 
 /**
  * The first thing you see, arranged by you.
@@ -58,38 +96,28 @@ export function HomePage({
   onOpenFailure: (key: string) => void;
   onFixFailure: (failure: FailingJob) => void;
 }): ReactElement {
-  const [data, setData] = useState<HomeData | null>(null);
-  const [layout, setLayout] = useState<HomeLayout | null>(null);
+  // Kept between visits: the Overview opens on what it last showed and reads again on the dashboard's beat.
+  const home = useResource<HomeData>(HOME_KEY, api.home, { live: true });
+  const data = home.data ?? null;
+  const [layout, setLayout] = useState<HomeLayout | null>(() => peek<HomeData>(HOME_KEY)?.layout ?? null);
   const [editing, setEditing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   /**
    * Arrangements in flight: a panel being carried, and saves not yet
-   * answered. While either is true the poll keeps its hands off the layout,
+   * answered. While either is true a read keeps its hands off the layout,
    * or a refresh would put the panel back where it was picked up from.
    */
   const dragging = useRef(false);
   const saving = useRef(0);
-
-  const load = (): void => {
-    void api
-      .home()
-      .then((r) => {
-        setData(r);
-        const hold = editing || dragging.current || saving.current > 0;
-        setLayout((current) => (hold && current ? current : r.layout));
-        setError(null);
-      })
-      .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : String(err)),
-      );
-  };
-
+  const editingNow = useRef(editing);
+  editingNow.current = editing;
   useEffect(() => {
-    load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
-    // Reading `editing` inside load keeps the poll from clobbering an edit.
-  }, [editing]);
+    if (!data) return;
+    const hold = editingNow.current || dragging.current || saving.current > 0;
+    setLayout((current) => (hold && current ? current : data.layout));
+  }, [data]);
+  const readError = home.error === undefined ? null : home.error instanceof Error ? home.error.message : String(home.error);
+  const error = saveError ?? readError;
 
   const save = (next: HomeLayout): void => {
     setLayout(next);
@@ -97,7 +125,7 @@ export function HomePage({
     void api
       .saveHome(next)
       .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : String(err)),
+        setSaveError(err instanceof Error ? err.message : String(err)),
       )
       .finally(() => {
         saving.current -= 1;
@@ -145,17 +173,11 @@ export function HomePage({
   if (!layout || !data) {
     return (
       <div className="home">
-        {error ? (
-          <p className="ops-alert ops-alert--err" role="alert">
-            {error}
-          </p>
-        ) : (
-          <>
-            {/* The page's head and its panels' places while they are read, not a line of text. */}
-            <PageBar title="Overview" />
-            <EmptyState loading shape="cards" itemHeight={220} />
-          </>
-        )}
+        {/* The page's head at once, and its panels' places while they are read, not a line of text. */}
+        <PageBar title="Overview" />
+        <Waiting failed={readError !== null} onRetry={home.reload}>
+          <HomeLoading panels={layout?.panels} />
+        </Waiting>
       </div>
     );
   }

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 
 import { GroupHead } from "@kos/kit";
 
 import { api, HttpError, type CalendarFeed } from "../api.js";
+import { keep, peek } from "../resource.js";
 import { ItemTitle, SourceDot } from "./bits.js";
 import { ItemHover } from "./facts.js";
 import { noteCalendarOn, useCalendarOn } from "./enabled.js";
@@ -11,6 +12,8 @@ import { useNarrow } from "./narrow.js";
 import { placeHref } from "./range.js";
 import { dayWords, todayIn } from "./time.js";
 
+/** The strip's feed, as the dashboard keeps it between visits. */
+const STRIP_KEY = "home:calendar";
 /** How often Home reads the calendar's cache again. */
 const POLL_MS = 60_000;
 /** The strip's height when last drawn: its room is held at that while the cache is read. */
@@ -45,7 +48,8 @@ function keepHeight(h: number | undefined): void {
 export function HomeStrip(): ReactElement | null {
   const on = useCalendarOn();
   const view = useNarrow() ? "agenda" : "day";
-  const [feed, setFeed] = useState<CalendarFeed | null>(null);
+  // Kept between visits, so the strip is there at once on the way back.
+  const [feed, setFeed] = useState<CalendarFeed | null>(() => peek<CalendarFeed>(STRIP_KEY) ?? null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (on === false) return;
@@ -57,6 +61,7 @@ export function HomeStrip(): ReactElement | null {
         .then((f) => {
           if (!live) return;
           setFeed(f);
+          keep(STRIP_KEY, f);
           setNow(Date.now());
           noteCalendarOn(true);
         })
