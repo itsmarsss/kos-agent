@@ -352,9 +352,10 @@ fingertip does not scale with the density setting.
   both: a field, even one inside a row, and a claim's text in Memory's
   rows.
 - **The page holds still.** No pull to refresh and no rubber band on the
-  page, down or across (`overscroll-behavior: none`): KOS updates live. A
-  phone's page never pans sideways (`overflow-x: clip` on the root, nothing
-  wider than the window); the menu drawer under a finger stops dead at
+  page (`overscroll-behavior-y: none`): KOS updates live. A phone's page
+  never pans or rubber-bands sideways (`overflow-x: clip` and
+  `overscroll-behavior-x: none` on the root at 860 px and under, nothing
+  wider than the window; a desk keeps the trackpad's Back and Forward); the menu drawer under a finger stops dead at
   open and at shut (`acrossAt`), and a swipe the browser takes for its own
   Back (`touchcancel`) opens nothing. While any sheet
   is open, a drawer, a dialog, a list's sheet, Quick Look, recall, the menu

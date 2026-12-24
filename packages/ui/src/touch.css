@@ -29,8 +29,8 @@
 :where(.drawer-backdrop, .modal-backdrop, .list-pane-backdrop, .side-backdrop, .chats-backdrop, .recall-scrim, .preview-backdrop) {
   touch-action: none;
 }
-/* A drawer from the side takes a finger down its list and across for its own swipe shut, and nothing else: no pan of the page under it, no pinch. */
-:where(.side.is-open, .chats-drawer) {
+/* A drawer from the side takes a finger down its list and across for its own swipe shut, and nothing else: no pan of the page under it, no pinch. Its scrollers are named too: a scroller does not take its parent's touch-action. */
+:where(.side.is-open, .side.is-open .side-nav, .chats-drawer, .chats-drawer .chats-scroll) {
   touch-action: pan-y;
 }
 
@@ -694,8 +694,8 @@ body::before {
   padding-bottom: max(1rem, var(--safe-bottom));
 }
 @media (max-width: 860px) {
-  /* A phone's page never pans sideways: nothing of it is wider than the window, and what moves across it (the menu, a pushed page) is moved by its own gesture and stops at its ends. clip, not hidden: no scroller is made, so what sticks still sticks to the window. */
-  html, body { overflow-x: clip; }
+  /* A phone's page never pans or rubber-bands sideways: nothing of it is wider than the window, and what moves across it (the menu, a pushed page) is moved by its own gesture and stops at its ends. clip, not hidden: no scroller is made, so what sticks still sticks to the window. Only here: at a desk a trackpad's swipe across is the browser's Back and Forward, which the root's overscroll would take away. */
+  html, body { overflow-x: clip; overscroll-behavior-x: none; }
   .phonebar { top: var(--safe-top); }
   .ops { min-height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top)); }
   .ops-page { padding-bottom: calc(2rem + var(--safe-bottom)); }
