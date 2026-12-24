@@ -140,6 +140,8 @@ export class DeviceHub {
   readonly codes: PairingCodes;
   private readonly links = new Map<string, DeviceLink>();
   private readonly sessions = new Map<string, Session>();
+  /** When a session on one of the owner's own devices last ended. */
+  private lastOver: number | undefined;
   /** Why a conversation's last session ended, so its next call can say so. */
   private readonly endings = new Map<string, EndReason | "offline" | "removed">();
   private readonly listeners = new Set<() => void>();
@@ -310,6 +312,21 @@ export class DeviceHub {
     this.links.get(deviceId)?.tell(frame);
   }
 
+  /**
+   * Whether KOS is working one of the owner's own devices, or stopped within
+   * `withinMs`: what any of their microphones hears then may be the room, or
+   * what a screen plays. Never the cloud browser's session, which no room hears.
+   */
+  workedLately(withinMs: number): boolean {
+    if (this.lastOver !== undefined && this.now() - this.lastOver < withinMs) return true;
+    return [...this.sessions.values()].some((s) => !this.cloudId(s.device));
+  }
+
+  private cloudId(id: string): boolean {
+    const device = this.deps.store.get(id);
+    return device !== undefined && this.isCloud(device);
+  }
+
   /** Whether a device has a session live, or is asking the owner for one. */
   inUse(deviceId: string): boolean {
     return [...this.sessions.values()].some((s) => s.device === deviceId) || [...this.asks.values()].some((a) => a.device === deviceId);
@@ -425,6 +442,7 @@ export class DeviceHub {
   /** A session over on this side, why, and who ended it, said in the host's log. */
   private drop(session: Session, why: EndReason | "offline" | "removed", by: string): void {
     if (!this.sessions.delete(session.id)) return;
+    if (!this.cloudId(session.device)) this.lastOver = this.now();
     this.log(`devices: session ${session.id} on ${this.named(session.device)} for chat ${session.conversation} ended: ${why}, by ${by}`);
     this.endings.set(session.conversation, why);
     for (const l of [...this.endListeners]) l(session, why);

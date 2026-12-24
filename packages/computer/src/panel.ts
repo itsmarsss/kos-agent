@@ -97,6 +97,9 @@ export function enginePanelModels(choice: EngineChoice & { pick?: ModelPick }): 
   return { current, choices: ["", ...choice.models.map((m) => m.value), ...(current && !labels[current] ? [current] : [])], labels };
 }
 
+/** How long after a session ends a microphone's words still count as heard over it: a video goes on playing, and a turn runs on. */
+const HEARD_AFTER_MS = 60_000;
+
 export interface PanelDeps {
   /** The chat the panel shows: the Chrome surface's current one, without making one. */
   current(): PanelChat | undefined;
@@ -703,8 +706,9 @@ export class DevicePanel implements ChannelAdapter {
           ...(files.length ? { attachments: files } : {}),
           // Heard, not typed: KOS reads no command in it, and keeps the mark with the message.
           ...(data["voice"] === true ? { spoken: true as const } : {}),
-          // Heard while KOS worked the device: they steer, and taint what they steer (a microphone hears the room too).
-          ...(data["voice"] === true && data["duringSession"] === true ? { duringSession: true as const } : {}),
+          // Heard while KOS worked a device: they steer, and taint what they steer (a microphone hears the room too).
+          // The device says so, and so does the hub, which knows of a session on another device or one just over.
+          ...(data["voice"] === true && (data["duringSession"] === true || this.hub?.workedLately(HEARD_AFTER_MS) === true) ? { duringSession: true as const } : {}),
         });
         return;
       }
