@@ -70,6 +70,8 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
   const owned = projects.filter((p) => p.type !== "system");
   const groups = useMemo(() => projectGroups(projects, query), [projects, query]);
   const ids = useMemo(() => groups.flatMap(([, items]) => items.map((p) => p.slug)), [groups]);
+  /** How many the page lists, KOS's own among them: the bar's count is what is under it. */
+  const shownCount = ids.length;
   const shownProject = shown === null ? undefined : projects.find((p) => p.slug === shown);
   const keyAt = current !== null && ids.includes(current) ? current : (ids[0] ?? null);
 
@@ -241,7 +243,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         bar={
           <PageBar
             title="Projects"
-            {...(loading ? {} : { count: owned.length })}
+            {...(loading ? {} : { count: shownCount })}
             search={{ value: query, onChange: setQuery, noun: "projects", onEscape: () => focusCard(keyAt) }}
             primary={
               onCreate && (
@@ -270,11 +272,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
           )
         }
       >
-        {owned.length === 0 && (
-          <EmptyState loading={loading} shape="cards" title="No projects yet">
-            Ask KOS to build something, or make one with New project.
-          </EmptyState>
-        )}
+        {(loading ? owned.length === 0 : shownCount === 0 && !query.trim()) && <EmptyState loading={loading} shape="cards" title="No projects yet" />}
         {query.trim() && groups.length === 0 && <EmptyState query={{ noun: "projects", onClear: () => setQuery("") }} />}
 
         {groups.map(([group, items]) => (

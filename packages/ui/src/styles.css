@@ -5510,7 +5510,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
     /* One gutter: every page, sheet, composer and opened file starts its words 16 from the window's edge. */
     --page-gutter: 1rem;
     --page-top: 0.25rem;
-    --stack-gap: 1rem;
+    --stack-gap: 1.5rem;
     --card-pad-y: 0.75rem;
     --card-pad-x: 1rem;
     --empty-pad: 1.5rem 1rem;

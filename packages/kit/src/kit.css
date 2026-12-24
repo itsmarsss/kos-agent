@@ -1560,6 +1560,10 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) .card:not(.kblock, .tile):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
   :where([data-phone]) .card:not(.kblock, .tile) + .card:not(.kblock, .tile):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border-top: 1px solid var(--line); }
   :where([data-phone]) .empty:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
+  /* An empty place says one short line and offers one thing at most: the sentence under its title is a desk's. */
+  :where([data-phone]) .empty:has(> .empty-title) > .empty-text:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  /* A filter that would show nothing is not offered: a count of zero is no chip, unless it is the one chosen or the first (All). */
+  :where([data-phone]) .chips > button:has(> .count[data-n="0"]):not([aria-pressed="true"], :first-child) { display: none; }
 
   /* The BulkBar: a bar the window's width under the page bar, on the page's ground with a hairline under it, not a box floating over the rows. */
   :where([data-phone]) .list-bulk:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) {
