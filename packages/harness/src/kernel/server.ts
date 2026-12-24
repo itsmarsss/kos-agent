@@ -10,6 +10,7 @@ import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
+import { compressible, etagOf, holds, packedFile, packJson } from "./wire.js";
 import { anchorOf, askLabel, askView, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
@@ -4839,6 +4840,8 @@ function tryStatic(
   writeKey?: string,
   /** False to serve the page without the key: see servesWriteKey. */
   handKey = true,
+  /** The asker's Accept-Encoding: a text file goes compressed when it takes it. */
+  acceptEncoding?: string | string[],
 ): boolean {
   const clean = decodeURIComponent(urlPath.split("?")[0] ?? "/");
   // Strip leading slash so resolve(staticDir, rel) does not ignore staticDir.
@@ -4870,13 +4873,21 @@ function tryStatic(
   const fingerprinted = relative(root, file).split(sep)[0] === "assets";
   // The page itself carries this boot's write key, and is never kept: a cached one would hold a dead key.
   const page = writeKey !== undefined && file === join(root, "index.html");
-  res.writeHead(200, {
+  const head = {
     ...NO_FRAMING,
     "content-type": type,
     "cache-control": page ? "no-store" : fingerprinted
       ? "public, max-age=31536000, immutable"
       : "no-cache",
-  });
+  };
+  // The page carries the write key and is a few hundred bytes: sent as it is. Text of any size goes compressed, once made.
+  const small = page || !compressible(type) ? undefined : packedFile(file, acceptEncoding);
+  if (small) {
+    res.writeHead(200, { ...head, "content-encoding": small.encoding, vary: "accept-encoding", "content-length": String(small.body.byteLength) });
+    res.end(small.body);
+    return true;
+  }
+  res.writeHead(200, head);
   if (page) res.end(handKey ? withWriteKey(readFileSync(file, "utf8"), writeKey) : readFileSync(file, "utf8"));
   else createReadStream(file).pipe(res);
   return true;
@@ -4968,24 +4979,39 @@ export function createDashboardServer(
         const result = await handleApiRequest(kernel, { ...asked, body }, options);
         // A body left unread is not waited for: the connection closes with the answer.
         if (unread) res.setHeader("connection", "close");
-        res.writeHead(result.status, {
+        const head = {
           "content-type": "application/json",
           ...corsHeaders(req, options),
           ...renewedCookie(asked, options),
           ...(result.headers ?? {}),
-        });
-        if (result.body === null) res.end();
-        // A route that answers with bytes has already said what they are; JSON
-        // encoding them would turn an image into a list of numbers.
-        else if (Buffer.isBuffer(result.body)) res.end(result.body);
-        // A file streamed from disk (a film for a player); a read that fails ends the answer.
-        else if (result.body instanceof Readable) streamTo(result.body, res);
-        else res.end(JSON.stringify(result.body));
+        };
+        const plain = result.body === null || Buffer.isBuffer(result.body) || result.body instanceof Readable;
+        if (plain) {
+          res.writeHead(result.status, head);
+          if (result.body === null) res.end();
+          // A route that answers with bytes has already said what they are; JSON
+          // encoding them would turn an image into a list of numbers.
+          else if (Buffer.isBuffer(result.body)) res.end(result.body);
+          // A file streamed from disk (a film for a player); a read that fails ends the answer.
+          else streamTo(result.body as Readable, res);
+          return;
+        }
+        const text = JSON.stringify(result.body);
+        // A read the asker already holds is not sent again: the dashboard polls, and most polls find nothing new.
+        const mark = method === "GET" && result.status === 200 && !("cache-control" in head) ? etagOf(text) : undefined;
+        if (mark && holds(req.headers["if-none-match"], mark)) {
+          res.writeHead(304, { ...corsHeaders(req, options), ...renewedCookie(asked, options), etag: mark, "cache-control": "no-store" });
+          res.end();
+          return;
+        }
+        const sent = await packJson(text, req.headers["accept-encoding"]);
+        res.writeHead(result.status, { ...head, ...sent.headers, ...(mark ? { etag: mark, "cache-control": "no-store" } : {}), "content-length": String(sent.body.byteLength) });
+        res.end(sent.body);
         return;
       }
 
       if (options.staticDir && (method === "GET" || method === "HEAD")) {
-        if (tryStatic(options.staticDir, path, res, options.writeKey, servesWriteKey(req.headers))) return;
+        if (tryStatic(options.staticDir, path, res, options.writeKey, servesWriteKey(req.headers), req.headers["accept-encoding"])) return;
       }
 
       res.writeHead(404, { "content-type": "application/json", ...corsHeaders(req, options) });
