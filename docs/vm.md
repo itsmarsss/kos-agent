@@ -204,13 +204,24 @@ What it does, each time it runs:
 - **Build while KOS runs.** `kosc build`. A build that fails leaves the
   checkout on the new commit, the running KOS as it was, and says so; the
   nightly update does not try that commit again, Update now does. The
-  image before is kept as `kos:previous`; once KOS runs well on the new one,
-  the image that was `kos:previous` before goes, so images do not pile up.
+  image before is kept as `kos:previous`: tagged `kos:before-build` before
+  the build moves `kos:local`, then `kos:previous` once it built (Docker's
+  containerd image store drops an image no tag names at once, so it is
+  never looked for by id afterwards). Once KOS runs well on the new one,
+  the image that was `kos:previous` before goes, so images do not pile up
+  (on the containerd store it went with its tag).
 - **Restart only when idle.** It reads `/api/status` on loopback with the
   dashboard token and restarts (`kosc up -d --no-build`) only when no chat
   is mid-turn and no build runs; otherwise it waits. KOS stopped by hand
   is never started: the image is built and left. After a restart it waits
-  for `/api/health`.
+  for `/api/health`, and says "updated" only once KOS's container is on
+  the image it built.
+- **A failure is said once, not retried every five minutes.** Any step
+  that fails ends that night's or that request's update, with the step in
+  Settings, System ("Failed: ...") and the detail in the journal. After
+  three failures in a row at the same step of this machine's (keeping the
+  image, the restart) the nightly update stops trying and says so; Update
+  now tries again, and so does the night after `setup.sh` seals again.
 - **Tells you.** The KOS that starts tells you on your phone, the
   dashboard and Discord, as your notification settings say: "KOS updated to
   `<commit>`. Unlock the vault." Every restart locks a passphrase vault, so
