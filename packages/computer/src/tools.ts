@@ -6,7 +6,7 @@ import type { OwnerChrome } from "./chrome.js";
 import type { DeviceHub, Session } from "./hub.js";
 import { CHROME_PANEL, MAC_PANEL } from "./panel.js";
 import { DeviceError } from "./link.js";
-import { readElementAt, readIndex, type Capture, type Point } from "./protocol.js";
+import { readElementAt, readIndex, type Capture, type Point, type Region } from "./protocol.js";
 import { elementOf, indexText, refOf, withoutFenceIds, withoutScreen } from "./screenindex.js";
 import { macSecrets } from "./secretmac.js";
 import { StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
@@ -119,6 +119,26 @@ const CLICKS: Partial<Record<Action, { button: string; count: number; said: stri
 
 /** The words one picture of the screen goes with. */
 type Look = string | { text: string; images: { mediaType: string; data: string }[] };
+
+/** How a look is taken and told. */
+interface LookOptions {
+  /** A part of the screen, for a closer look. */
+  region?: Region;
+  /** How long the computer is given to settle first. */
+  settleMs?: number;
+  /** Sent whole, though the chat has seen this screen. */
+  always?: boolean;
+  /** With its picture whatever the words say; as `always` when left out. */
+  picture?: boolean;
+  /** Part way through a run: words alone, and no answer to an owner's scroll. */
+  passing?: boolean;
+}
+
+/** A look as its words alone: a picture the computer sent with them is not shown, so nothing is said of one. */
+function wordsOf(capture: Capture): Capture {
+  const { image: _unshown, ...words } = capture;
+  return words;
+}
 
 /**
  * What a run's `read` steps listed, in order. A run of scrolls or presses
@@ -486,8 +506,13 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * picture only where the words say too little (`picture` "thin") unless it
    * is asked for ("always"); one that does not answers with the picture, as
    * ever. `always` sends the look whole, though the chat has seen this screen.
+   * `passing` is a look part way through a run (a read): words alone, whatever
+   * picture the computer sent with them, and not the look that answers an
+   * owner's scroll, since the run's later steps were written before it.
    */
-  const look = async (chat: string, prefix: string, region?: { x: number; y: number; width: number; height: number }, settleMs = 0, always = false, picture = always): Promise<Look> => {
+  const look = async (chat: string, prefix: string, options: LookOptions = {}): Promise<Look> => {
+    const { region, settleMs = 0, always = false, passing = false } = options;
+    const picture = options.picture ?? always;
     const words = !region && indexed(chat);
     const result = await hub.act(
       chat,
@@ -495,9 +520,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       { ...(region ? { region } : {}), ...(settleMs > 0 && !region ? { settle: settleMs } : {}), ...(words ? { index: indexVersion(chat), picture: picture ? "always" : "thin" } : {}) },
       undefined,
       turnStop.getStore(),
+      passing,
     );
     if (result.settled === true) settling.add(chat);
-    const capture = readCapture(result);
+    const capture = passing ? wordsOf(readCapture(result)) : readCapture(result);
     const said = (...parts: string[]): string => [prefix, ...parts].filter(Boolean).join(" ").trim();
     const images = capture.image === undefined ? [] : [{ mediaType: capture.mediaType, data: capture.image }];
     if (region) return { text: said(describe(capture, true)), images };
@@ -521,10 +547,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * can, after the fixed wait where it cannot. The settle is a wait like any
    * other, drawn from the call's budget.
    */
-  const afterAction = async (chat: string, said: string, waits: WaitBudget, picture: boolean): Promise<Look> => {
+  const afterAction = async (chat: string, said: string, waits: WaitBudget, options: Pick<LookOptions, "picture" | "passing">): Promise<Look> => {
     const settle = waits.take(deps.settleMs ?? SETTLE_MS);
     if (!settling.has(chat) && settle > 0) await sleep(settle);
-    return look(chat, said, undefined, settle, false, picture);
+    return look(chat, said, { settleMs: settle, ...options });
   };
 
   const inSpace = (session: Session, p: Point, name: string): Point => {
@@ -770,7 +796,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const how = hub.indexVersion(device.id) > 0 ? "Act by @ref where one is listed; coordinates are pixels of this picture." : "Coordinates are pixels of this picture.";
     // The first look is asked to settle: a computer that does waits for what the session just brought to the front to
     // be drawn, and says it settles, so no later look waits on this side for it. One that does not answers at once, as ever.
-    return look(chat, `Using ${shared} ${until}. ${how}`, undefined, deps.settleMs ?? SETTLE_MS, true);
+    return look(chat, `Using ${shared} ${until}. ${how}`, { settleMs: deps.settleMs ?? SETTLE_MS, always: true });
   };
 
   /**
@@ -853,7 +879,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
 
   /** The screen as it is now, in words, to go under a step that was not done: so the next call can be the right one. */
   const listedNow = async (chat: string): Promise<string> => {
-    const now = await look(chat, "", undefined, 0, true, false);
+    const now = await look(chat, "", { always: true, picture: false });
     return `\n${typeof now === "string" ? now : now.text}`;
   };
 
@@ -924,11 +950,12 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const listed: string[] = [];
     const reads: Reads = {
       take: async (budget) => {
-        // Settled as the look after a run is, and in words alone: a read is for what the screen says.
-        const seen = await afterAction(chat, "", budget, false);
-        // A picture that came with it (a screen the words say little of) was not shown: the next look sends it.
-        if (typeof seen !== "string") shown.forget(chat);
-        listed.push(typeof seen === "string" ? seen : seen.text);
+        // The owner scrolled: the steps after this read were aimed by a screen that has moved, so the run stops here.
+        if (hub.sessionOf(chat)?.scrolled) throw new DeviceError("scrolled", "the owner scrolled");
+        // Settled as the look after a run is, in words alone, and in passing: it answers no scroll of the owner's.
+        const seen = await afterAction(chat, "", budget, { passing: true });
+        const text = typeof seen === "string" ? seen : seen.text;
+        listed.push(text);
         return `Read the screen (read ${listed.length})`;
       },
       said: () => listed.map((text, i) => `\nRead ${i + 1}: ${text}`).join(""),
@@ -944,10 +971,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     if (zoom) {
       const settle = waits.take(deps.settleMs ?? SETTLE_MS);
       if (settle > 0) await sleep(settle);
-      return look(chat, said, zoom);
+      return look(chat, said, { region: zoom });
     }
     if (read || (then === "none" && !looks)) return said;
-    return afterAction(chat, said, waits, then === "picture" || looks);
+    return afterAction(chat, said, waits, { picture: then === "picture" || looks });
   };
 
   const registerComputer = (ctx: ModuleContext): void => {
@@ -1083,17 +1110,17 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           // The step under way, on the device's bar and in its menu, as the owner reads it in the chat.
           hub.tellStatus(chat, { step: summarizeAction("computer.act", input), waiting: deps.waitingOn?.(chat) ?? false });
           // The owner has control: wait for them to hand it back, then show what they left rather than act on a screen nobody has seen.
-          if (hub.sessionOf(chat)?.paused && (await hub.untilHandedBack(chat, turnStop.getStore()))) return await look(chat, "The owner had control; look again before acting. Nothing else was done.", undefined, 0, true);
+          if (hub.sessionOf(chat)?.paused && (await hub.untilHandedBack(chat, turnStop.getStore()))) return await look(chat, "The owner had control; look again before acting. Nothing else was done.", { always: true });
           // The owner scrolled since the last picture: its coordinates no longer hold, so the screen as it is now instead.
-          if (hub.sessionOf(chat)?.scrolled) return await look(chat, "The owner scrolled; look again before acting. Nothing else was done.", undefined, 0, true);
+          if (hub.sessionOf(chat)?.scrolled) return await look(chat, "The owner scrolled; look again before acting. Nothing else was done.", { always: true });
           const session = hub.sessionOf(chat);
           if (!session) throw new DeviceError("no_session", "no session");
           const then = input.then === "none" || input.then === "picture" ? input.then : "look";
           const intent = str(input.intent);
           if (raw) return await run(chat, session, raw, then, intent);
           // Asked for outright, the picture is sent: the model may not have the last one any more.
-          if (action === "screenshot") return await look(chat, "", undefined, 0, true);
-          if (action === "zoom") return await look(chat, "", regionOf(session, input));
+          if (action === "screenshot") return await look(chat, "", { always: true });
+          if (action === "zoom") return await look(chat, "", { region: regionOf(session, input) });
           return await run(chat, session, [input], then, intent);
         } catch (err) {
           if (err instanceof DeviceError) throw new Error(refusalText(err, hub.takeEnding(chat)));

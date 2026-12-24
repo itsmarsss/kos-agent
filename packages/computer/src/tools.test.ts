@@ -1043,6 +1043,38 @@ describe("a computer that indexes its screen", () => {
     expect(fake.calls.slice(looked).map((c) => c.method)).toEqual(["screen.capture", "keys.press", "screen.capture"]);
   });
 
+  it("does not let a read part way answer the owner's scroll: the next step is refused, and a read after a scroll stops the run", async () => {
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    const session = fake.calls.find((c) => c.method === "session.begin")!.params.session as string;
+    // The owner scrolls while the first click is under way: the read after it is a look, but not the one that answers them.
+    const click = fake.answers.get("pointer.click")!;
+    let clicks = 0;
+    fake.answers.set("pointer.click", (params) => {
+      if (clicks++ === 0) fake.event("session.scrolled", { session });
+      return click(params);
+    });
+    const before = fake.calls.length;
+    await expect(stampedCall(t, { actions: [{ action: "left_click", coordinate: [300, 500] }, { action: "read" }, { action: "left_click", coordinate: [300, 520] }] })).rejects.toThrow(/^Done: Clicked at \(300, 500\)\. Step 2 \(read\) failed: The owner scrolled the screen partway/);
+    expect(fake.calls.slice(before).filter((c) => c.method === "pointer.click")).toHaveLength(1);
+    expect(t.hub.sessionOf("c1")?.scrolled).toBe(true);
+    // A scroll that lands while the read itself is being taken is not answered by it either: the click after is refused.
+    await t.call("computer.act", { action: "screenshot" });
+    const capture = fake.answers.get("screen.capture")!;
+    let reads = 0;
+    fake.answers.set("screen.capture", (params) => {
+      if (params.picture === "thin" && reads++ === 0) fake.event("session.scrolled", { session });
+      return capture(params);
+    });
+    const again = fake.calls.length;
+    await expect(stampedCall(t, { actions: [{ action: "read" }, { action: "left_click", coordinate: [300, 520] }] })).rejects.toThrow(/The owner scrolled the screen partway/);
+    expect(fake.calls.slice(again).some((c) => c.method === "pointer.click")).toBe(false);
+    // The next call is answered with the screen as it is, which is the look that answers the scroll.
+    expect(textOf(await t.call("computer.act", { action: "left_click", coordinate: [300, 520] }))).toMatch(/^The owner scrolled; look again before acting/);
+    expect(t.hub.sessionOf("c1")?.scrolled).toBeFalsy();
+  });
+
   it("keeps what a run read when it stops part way, asks nobody for a read, and gives it no ref", async () => {
     const t = setup({ asksEachStep: () => true });
     t.pair("Studio MacBook", compose());
