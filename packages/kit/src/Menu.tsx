@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "motion/react";
 
@@ -45,6 +45,18 @@ export interface MenuProps {
   /** Rows of its own (a confirm), after the items; each a `.kos-menu-row` with a menu role. */
   children?: ReactNode;
   className?: string;
+}
+
+/**
+ * Whether a pointer is down. A menu opened at a point while one is (a
+ * finger's long press, which draws it under the finger) takes no press until
+ * that press has ended: the finger's lift would press whatever row lay under
+ * it.
+ */
+let pressed = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", () => void (pressed = true), true);
+  for (const lift of ["pointerup", "pointercancel"]) window.addEventListener(lift, () => void (pressed = false), true);
 }
 
 const GAP = 6;
@@ -103,6 +115,18 @@ export function Menu({ open, onClose, label, anchor, at, side = "below", align =
 function MenuBox({ onClose, label, anchor, at, side, align, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "at" | "children" | "className">): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number; origin: string } | null>(null);
+  const [waiting, setWaiting] = useState(() => at !== undefined && pressed);
+  useEffect(() => {
+    if (!waiting) return;
+    // After the lift's own click has gone where it was going.
+    const lift = (): void => void window.setTimeout(() => setWaiting(false), 0);
+    window.addEventListener("pointerup", lift, true);
+    window.addEventListener("pointercancel", lift, true);
+    return () => {
+      window.removeEventListener("pointerup", lift, true);
+      window.removeEventListener("pointercancel", lift, true);
+    };
+  }, [waiting]);
   useDismiss(true, onClose, { inside: [box, ...(anchor ? [anchor] : [])], escape: false });
   // Measured and placed before the first paint, then the focus goes in.
   useLayoutEffect(() => {
@@ -143,7 +167,7 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
   return (
     <m.div
       ref={box}
-      className={["kos-menu", "kos-pop", className].filter(Boolean).join(" ")}
+      className={["kos-menu", "kos-pop", waiting && "is-waiting", className].filter(Boolean).join(" ")}
       role="menu"
       aria-label={label}
       style={spot ? { left: spot.left, top: spot.top, transformOrigin: spot.origin } : { left: 0, top: 0, visibility: "hidden" }}

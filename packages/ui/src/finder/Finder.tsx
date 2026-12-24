@@ -742,7 +742,28 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     pickedAt.current = at;
     setLead(at);
   };
+  /** A finger's long press on a row: the menu a right click opens for it, with Select where rows can be chosen, before what trashes it. */
+  const holdRow = (path: string, at: { x: number; y: number }): void => {
+    const entry = byPath.get(path);
+    if (!entry) return;
+    const items = itemsFor([entry]);
+    const select: MenuItem[] = entry.reserved
+      ? []
+      : [
+          {
+            label: "Select",
+            divided: true,
+            act: () => {
+              setSelecting(true);
+              choice.toggle(entry.path);
+            },
+          },
+        ];
+    const last = items.findIndex((item) => item.danger);
+    setMenu({ at, items: last < 0 ? [...items, ...select] : [...items.slice(0, last), ...select, ...items.slice(last)], label: `Actions for ${entry.name}` });
+  };
   const h: RowHandlers = {
+    hold: holdRow,
     lead: lead?.path ?? null,
     chosen: choice.chosen,
     choosing,

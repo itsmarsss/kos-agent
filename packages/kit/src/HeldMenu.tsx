@@ -65,29 +65,9 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
   const shown = held ? of(held.id) : undefined;
   const some = (m: HeldMenuOf | undefined): m is HeldMenuOf => m !== undefined && (m.items.length > 0 || Boolean(m.rows));
   const open = some(shown);
-  // The press that opens the menu is still down as it is drawn, under the finger: until that press ends the menu takes none, or the finger's lift would press whatever row lies under it.
-  const down = useRef(false);
-  const [waiting, setWaiting] = useState(false);
-  useEffect(() => {
-    const press = (): void => void (down.current = true);
-    const lift = (): void => {
-      down.current = false;
-      // After the lift's own click has gone where it was going.
-      window.setTimeout(() => setWaiting(false), 0);
-    };
-    window.addEventListener("pointerdown", press, true);
-    window.addEventListener("pointerup", lift, true);
-    window.addEventListener("pointercancel", lift, true);
-    return () => {
-      window.removeEventListener("pointerdown", press, true);
-      window.removeEventListener("pointerup", lift, true);
-      window.removeEventListener("pointercancel", lift, true);
-    };
-  }, []);
   const onHold = useCallback((id: string, at: { x: number; y: number }): void => {
     const m = build.current(id);
     if (m === undefined || (m.items.length === 0 && !m.rows)) return;
-    setWaiting(down.current);
     setHeld({ id, at });
   }, []);
   const close = useCallback(() => setHeld(null), []);
@@ -140,7 +120,7 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
   };
 
   const menu = (
-    <Menu open={open} onClose={close} label={shown?.label ?? "More"} {...(held ? { at: held.at } : {})} items={open ? [...shown.items] : []} className={`kos-menu--held${waiting ? " is-waiting" : ""}`}>
+    <Menu open={open} onClose={close} label={shown?.label ?? "More"} {...(held ? { at: held.at } : {})} items={open ? [...shown.items] : []} className="kos-menu--held">
       {open ? shown.rows : null}
     </Menu>
   );

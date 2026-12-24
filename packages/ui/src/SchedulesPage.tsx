@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useRef, useState, type ReactElement } from "react";
-import { ChatIcon, ClockIcon, Count, EmptyState, Face, FilterBar, IconButton, ListLayout, listState, PageBar, PlayIcon, PlusIcon, Row, RowGroup, RowsLoading, StatusPill, useListKeys, usePaneMode, When, WrenchIcon, type ChipOption } from "@kos/kit";
+import { ChatIcon, ClockIcon, Count, EmptyState, Face, FilterBar, heldItems, IconButton, ListLayout, listState, PageBar, PlayIcon, PlusIcon, Row, RowGroup, RowsLoading, StatusPill, useHeldMenu, useListKeys, usePaneMode, When, WrenchIcon, type ChipOption } from "@kos/kit";
 import { NO_PROJECT, stateOfRun } from "@kos/shared";
 
 import type { Conversation, CronJob, FaceLook, Project } from "./api.js";
@@ -138,8 +138,25 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
       void onFix({ label: jobTitle(job.name), error: job.lastRuns?.[0]?.error ?? "its last run failed", what: "scheduled job", ref: `cron #${job.id}` }).finally(() => setFixing(null));
     },
   };
+  // A finger's long press on a schedule: its hover's verbs and Fix, by the same calls. Pause, Duplicate and Delete are in its form, which Open opens.
+  const held = useHeldMenu((id) => {
+    const job = byId(id);
+    if (!job) return undefined;
+    const chat = job.conversationId;
+    return {
+      label: jobTitle(job.name),
+      items: heldItems([
+        { label: "Open", act: () => latest.current?.open(id) },
+        { label: "Run now", act: () => latest.current?.run(id), disabled: firing === job.id || job.running === true },
+        chat !== undefined && chat !== null && { label: "Open chat", act: () => onOpenChat(chat) },
+        failingRuns(job) > 0 && { label: "Fix in a chat", act: () => latest.current?.fix(id), disabled: fixing === job.id },
+      ]),
+    };
+  });
+  latest.current.hold = held.onHold;
   const acts = useMemo<RowActs>(
     () => ({
+      hold: (id, at) => latest.current?.hold?.(id, at),
       open: (id) => latest.current?.open(id),
       focus: (id) => latest.current?.focus(id),
       openChat: (id) => latest.current?.openChat(id),
@@ -201,9 +218,7 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
         <div ref={list} className="runs-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Schedules" />}
           {state === "empty" && (
-            <EmptyState title="Nothing runs on its own yet" action={newSchedule(false)}>
-              A schedule runs a prompt or a few steps at the times you pick, while nobody is watching. Ask KOS for one in any chat, or write one here.
-            </EmptyState>
+            <EmptyState title="Nothing runs on its own yet" action={newSchedule(false)} />
           )}
           {state === "no-match" && (
             <EmptyState
@@ -221,12 +236,13 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
           {groups.map((g) => (
             <RowGroup key={g.title} title={g.title} count={g.jobs.length}>
               {g.jobs.map((c) => (
-                <ScheduleRow key={c.id} narrow={narrow} job={c} face={c.conversationId ? faces.get(c.conversationId) : undefined} open={c.id === editing} current={String(c.id) === keyAt} running={firing === c.id || c.running === true} fixing={fixing === c.id} acts={acts} />
+                <ScheduleRow key={c.id} narrow={narrow} job={c} face={c.conversationId ? faces.get(c.conversationId) : undefined} open={c.id === editing} held={held.held === String(c.id)} current={String(c.id) === keyAt} running={firing === c.id || c.running === true} fixing={fixing === c.id} acts={acts} />
               ))}
             </RowGroup>
           ))}
         </div>
       </ListLayout>
+      {held.menu}
     </div>
   );
 }
@@ -237,6 +253,7 @@ interface RowActs {
   openChat: (conversationId: string) => void;
   run: (id: string) => void;
   fix: (id: string) => void;
+  hold?: (id: string, at: { x: number; y: number }) => void;
 }
 
 /**
@@ -244,7 +261,7 @@ interface RowActs {
  * chat as words, not a box; narrow, its line is whether it is on and why it
  * fails, the rest in its editor.
  */
-const ScheduleRow = memo(function ScheduleRow({ job: c, face, narrow, open, current, running, fixing, acts }: { job: CronJob; face: FaceLook | undefined; narrow: boolean; open: boolean; current: boolean; running: boolean; fixing: boolean; acts: RowActs }): ReactElement {
+const ScheduleRow = memo(function ScheduleRow({ job: c, face, narrow, open, held, current, running, fixing, acts }: { job: CronJob; face: FaceLook | undefined; narrow: boolean; open: boolean; held: boolean; current: boolean; running: boolean; fixing: boolean; acts: RowActs }): ReactElement {
   const id = String(c.id);
   const title = jobTitle(c.name);
   const blob = blobOf(c);
@@ -264,6 +281,9 @@ const ScheduleRow = memo(function ScheduleRow({ job: c, face, narrow, open, curr
       status={
         running ? (
           <StatusPill state="running" />
+        ) : failing && narrow ? (
+          // Narrow, the state alone: Fix in a chat is in the row's menu and its form.
+          <StatusPill state="failed" />
         ) : failing ? (
           <button type="button" className="btn btn--sm btn--ghost runs-fix" aria-disabled={fixing} onClick={() => !fixing && acts.fix(id)}>
             {fixing ? "Starting…" : "Fix in a chat"}
@@ -287,6 +307,8 @@ const ScheduleRow = memo(function ScheduleRow({ job: c, face, narrow, open, curr
         </>
       }
       open={open}
+      held={held}
+      {...(acts.hold ? { onHold: acts.hold } : {})}
       current={current}
       onOpen={acts.open}
       onFocus={acts.focus}
