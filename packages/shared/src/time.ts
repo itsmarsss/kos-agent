@@ -33,12 +33,26 @@ interface Parts {
   second: number;
 }
 
+/**
+ * A formatter made once per locale, zone and style: building one costs far
+ * more than using it, and a list draws a time in every row.
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function formatterFor(locale: string | undefined, timeZone: string | undefined, style: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale ?? ""}|${timeZone ?? ""}|${style}`;
+  let made = formatters.get(key);
+  if (!made) {
+    made = new Intl.DateTimeFormat(locale, { ...(timeZone ? { timeZone } : {}), ...options });
+    formatters.set(key, made);
+  }
+  return made;
+}
+
 /** The wall clock in a zone at an instant; the machine's zone when none is given. */
 function partsAt(ms: number, timeZone?: string): Parts {
   const read = (zone?: string): Parts => {
     const got = new Map(
-      new Intl.DateTimeFormat("en-US", {
-        ...(zone ? { timeZone: zone } : {}),
+      formatterFor("en-US", zone, "parts", {
         weekday: "long",
         year: "numeric",
         month: "long",
@@ -187,9 +201,8 @@ const DATE_PARTS = new Set<string>(["weekday", "era", "year", "relatedYear", "ye
  */
 export function timeCard(seconds: number, locale?: string, timeZone?: string): [string, string] {
   const at = new Date(seconds * 1000);
-  const zone = timeZone ? { timeZone } : {};
-  const date = new Intl.DateTimeFormat(locale, { ...zone, dateStyle: "full" }).format(at);
-  const parts = new Intl.DateTimeFormat(locale, { ...zone, dateStyle: "full", timeStyle: "short" }).formatToParts(at);
+  const date = formatterFor(locale, timeZone, "card-date", { dateStyle: "full" }).format(at);
+  const parts = formatterFor(locale, timeZone, "card", { dateStyle: "full", timeStyle: "short" }).formatToParts(at);
   const last = parts.reduce((found, p, i) => (DATE_PARTS.has(p.type) ? i : found), -1);
   let first = last + 1;
   while (parts[first]?.type === "literal") first += 1;
