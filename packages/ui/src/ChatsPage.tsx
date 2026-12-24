@@ -1679,6 +1679,7 @@ export function ChatsPage({
       /* The project's own rail: its orchestrator above, its agents below,
          and nothing from outside it. Back is the way out. */
       <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys} {...heldChat.area}>
+        {live && heldChat.menu}
         <div className="chats-list-head">
           <SearchField className="chats-find" noun="chats" value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
         </div>
@@ -1742,6 +1743,7 @@ export function ChatsPage({
       </aside>
     ) : (
       <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys} {...heldChat.area}>
+        {live && heldChat.menu}
         {/* On a phone the list is the page, under any chat opened over it: it has the page's bar, and the menu in it; the drawer's copy has neither. */}
         {narrow && !inDrawer && <PageBar className="chats-rail-bar" title="Chats" />}
         <div className="chats-list-head chats-list-head--root">
@@ -2439,7 +2441,6 @@ export function ChatsPage({
               {/* Handing a chat on: KOS drafts the brief, the owner sends it
                   to a chat or project, which runs with it. The door the agent
                   used to find through the sql tool, as a menu item. */}
-              {heldChat.menu}
               <Modal open={handingOff !== null} title={handingOff ? `Hand off “${handingOff.title}”` : "Hand off"} onClose={() => setHandingOff(null)}>
                 {handingOff && (
                   <HandoffForm

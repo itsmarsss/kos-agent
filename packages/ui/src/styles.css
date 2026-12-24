@@ -3100,8 +3100,8 @@ li:hover .chats-more,
    field sits close over its row, the thinking chip's choices in the model's
    menu (ModelPicker). */
 @media (max-width: 640px) {
-  .chats-thread { --thread-gap: 0.3125rem; margin-inline: calc(-1 * var(--page-gutter)); padding-inline: calc(var(--page-gutter) + 2px); }
-  .chats-composer { padding-inline: 2px; }
+  .chats-thread { --thread-gap: 0.3125rem; margin-inline: calc(-1 * var(--page-gutter)); padding-inline: var(--page-gutter); }
+  .chats-composer { padding-inline: 0; }
   .composer-box { gap: 0; padding: 0.375rem 0.375rem 0.375rem 0.5rem; }
   .composer-box .hl-mirror,
   .composer-box .hl textarea.hl-area { padding-block: 0.15rem; }
@@ -8387,4 +8387,24 @@ img.ov-shape { object-fit: fill; }
   .chats-list .chats-item:has(.status-dot--unread) .chats-item-title { font-weight: 600; }
   /* The composer's tools are attach, mic, model, mode and send: how full the chat is shows only once it is nearly full. */
   .composer-box .sheet-composer-bar :is(.ctx, .recall--none, .recall:not(:has(.recall-meter))) { display: none; }
+}
+
+/* —— a phone's chat: steps are quiet lines, not a wall of boxes ——
+   A step is a line in the thread like a thought (no box until it is opened
+   or has failed); Jump to latest takes a row of its own over the composer
+   rather than lying on the words. */
+@media (max-width: 640px) {
+  .chats-thread .toolcall:not(.is-error, .is-queued, :has(.toolcall-caret.is-open)) { border-color: transparent; background: none; }
+  .chats-thread .toolcall:not(.is-error, .is-queued, :has(.toolcall-caret.is-open)) > .toolcall-head { padding-inline: 0; }
+  .chat-jump-dock:has(> .chat-jump) { height: auto; display: flex; justify-content: center; padding-block: 0.25rem; }
+  .chat-jump-dock > .chat-jump { position: static; transform: none; box-shadow: none; }
+  .chat-jump-dock > .chat-jump:active { transform: scale(var(--press-scale)); }
+}
+
+/* —— a phone's dialog is a bottom sheet ——
+   One shape for whatever asks something over the page: against the foot of
+   the screen, the page's gutter inside it, its foot over the home indicator. */
+@media (max-width: 640px) {
+  .modal-wrap { place-items: end stretch; padding: 0; }
+  .modal, .modal--sm { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 1.5rem); border-width: 1px 0 0; border-radius: var(--tile-r, 14px) var(--tile-r, 14px) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
 }

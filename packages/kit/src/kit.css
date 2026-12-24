@@ -1567,13 +1567,16 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   /* Settings on a phone are labels and controls: the sentence under a card's title and under each setting is a desk's, and so is the summary that repeats the rows under it. */
   :where([data-phone]) :is(.settings-card-sub, .setting-row:not(.setting-row--item) .setting-desc, dl.status-strip):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
   /* A thing in settings (a device, an account): its name and state, two lines about it at most, and what it can be told on a row of their own under them. */
-  :where([data-phone]) .setting-row--item:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-template-columns: auto minmax(0, 1fr); }
-  :where([data-phone]) .setting-row--item > .setting-ctl:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-column: 2; justify-self: start; }
+  :where([data-phone]) .setting-row--item:has(> .setting-ctl > :nth-child(2)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-template-columns: auto minmax(0, 1fr); }
+  :where([data-phone]) .setting-row--item > .setting-ctl:has(> :nth-child(2)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-column: 2; justify-self: start; }
   :where([data-phone]) .setting-row--item .setting-desc:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   /* A card's buttons on a row of their own under its title, never beside a wrapping line. */
   :where([data-phone]) .settings-card-head:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex-direction: column; align-items: stretch; }
+  :where([data-phone]) .settings-card-words:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex: none; }
   :where([data-phone]) .settings-card-action:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-left: 0; }
   :where([data-phone]) .settings-card-action:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .btn { flex: 1 1 0; justify-content: center; }
+  /* A sheet's title and a field's label say what they are: the sentence under each is a desk's. An error still shows. */
+  :where([data-phone]) :is(.sheet-sub, .kos-field > .hint) { display: none; }
   /* A filter that would show nothing is not offered: a count of zero is no chip, unless it is the one chosen or the first (All). */
   :where([data-phone]) .chips > button:has(> .count[data-n="0"]):not([aria-pressed="true"], :first-child) { display: none; }
 
