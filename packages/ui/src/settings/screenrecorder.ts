@@ -1,13 +1,13 @@
 import { parseRoute } from "../routes.js";
-import { logChanges, mountProbe, readMoving, readSteady, screenChanges, scrolledWords, steadyRows, watchSteady, type ScreenLogEntry, type ScreenRow } from "./screenreadout.js";
+import { contextWords, logChanges, mountProbe, readMoving, readSteady, screenChanges, steadyRows, watchSteady, type ScreenLogEntry, type ScreenRow } from "./screenreadout.js";
 
 /**
  * The always-on recorder of the screen's steady readings: started with the
  * app, it keeps the rows as they are and the last changes with the page
  * each happened on, in memory alone, so a band seen on one page is in the
  * log when the card is opened on another. It holds a hidden probe and a few
- * listeners (watchSteady); it hears no scroll and does nothing between
- * events. Counted: the card starts it too, where nothing else has.
+ * listeners (watchSteady); it hears no scroll and no focus and does
+ * nothing between events. Counted: the card starts it too, where nothing else has.
  */
 
 export interface Recorded {
@@ -43,7 +43,7 @@ export function startScreenRecorder(win: Window = window, route: () => string = 
       const changes = screenChanges(state.rows, rows);
       if (changes.length === 0) return;
       // The first reading is where things stand, not a change.
-      const log = state.rows.length === 0 ? state.log : logChanges(state.log, { at: Date.now(), route: route(), changes, scrolled: scrolledWords(readMoving(win)) });
+      const log = state.rows.length === 0 ? state.log : logChanges(state.log, { at: Date.now(), route: route(), changes, context: contextWords(readMoving(win)) });
       state = { rows, log };
       for (const listener of listeners) listener();
     };

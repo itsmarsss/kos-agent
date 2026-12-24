@@ -6,8 +6,9 @@
  *
  * Two kinds of reading. The steady ones (sizes, units, insets, the fixed
  * layer) change rarely and are logged as they do (screenrecorder.ts). The
- * moving ones follow every scroll: shown live, never logged, so a swipe
- * cannot push a real change out of the log. `readSteady` and `readMoving`
+ * moving ones follow every scroll and the focus: shown live, never logged
+ * as changes, so a swipe or a tap into a field cannot push a real change
+ * out of the log; each entry says how they stood. `readSteady` and `readMoving`
  * ask the browser; the rows, the log and the copied text are pure.
  */
 
@@ -39,8 +40,6 @@ export interface SteadyReading {
   safe: { top: number; right: number; bottom: number; left: number };
   /** `--kb-inset` as computed; empty when nothing set it. */
   kbInset: string;
-  /** Whether something typed into has the focus. */
-  editing: boolean;
   /** The root's `data-scroll-lock`; null when it has none. */
   scrollLock: string | null;
   installed: boolean;
@@ -49,6 +48,8 @@ export interface SteadyReading {
 }
 
 export interface MovingReading {
+  /** Whether something typed into has the focus. */
+  editing: boolean;
   scrollY: number;
   /** The root's own scroll, and how tall it and the body say their content is. */
   scrollTop: number;
@@ -71,12 +72,12 @@ export interface ScreenChange {
   to: string;
 }
 
-/** What changed together: when (ms), on which page, and how far things were scrolled then. */
+/** What changed together: when (ms), on which page, and how things stood then (the scroll, a field in focus). */
 export interface ScreenLogEntry {
   at: number;
   route: string;
   changes: ScreenChange[];
-  scrolled: string;
+  context: string;
 }
 
 /** What is docked at a window's foot, in the order the shell draws them. */
@@ -109,16 +110,16 @@ export function steadyRows(r: SteadyReading): ScreenRow[] {
     { label: "clientHeight", value: px(r.clientHeight) },
     { label: "Safe area t / r / b / l", value: [r.safe.top, r.safe.right, r.safe.bottom, r.safe.left].map(px).join(" / ") },
     { label: "--kb-inset", value: r.kbInset || "unset" },
-    { label: "Editing", value: r.editing ? "Yes" : "No" },
     { label: "data-scroll-lock", value: r.scrollLock === null ? "unset" : r.scrollLock || "on" },
     { label: "Installed", value: r.installed ? "Yes" : "No" },
     { label: "Device screen", value: `${size(r.screen)} @${px(r.pixelRatio)}x` },
   ];
 }
 
-/** The rows a scroll moves; a shell box ends at `bottom` of the window's `windowHeight`. */
+/** The rows a scroll or the focus moves; a shell box ends at `bottom` of the window's `windowHeight`. */
 export function movingRows(r: MovingReading, windowHeight: number): ScreenRow[] {
   return [
+    { label: "Editing", value: r.editing ? "Yes" : "No" },
     { label: "scrollY / scrollTop", value: `${px(r.scrollY)} / ${px(r.scrollTop)}` },
     { label: "Visual offsetTop / pageTop", value: r.visual ? `${px(r.visual.offsetTop)} / ${px(r.visual.pageTop)}` : "none" },
     { label: "Scroll height root / body", value: `${px(r.scrollHeight)} / ${px(r.bodyScrollHeight)}` },
@@ -126,9 +127,9 @@ export function movingRows(r: MovingReading, windowHeight: number): ScreenRow[] 
   ];
 }
 
-/** How far things were scrolled, in a few words for a log entry. */
-export function scrolledWords(r: MovingReading): string {
-  return `scrollY ${px(r.scrollY)}${r.visual ? `, offsetTop ${px(r.visual.offsetTop)}` : ""}`;
+/** How things stood as a change was logged, in a few words: the scroll, and a field in focus. */
+export function contextWords(r: MovingReading): string {
+  return `scrollY ${px(r.scrollY)}${r.visual ? `, offsetTop ${px(r.visual.offsetTop)}` : ""}${r.editing ? ", editing" : ""}`;
 }
 
 /** A value cut to one short line for its row; the whole of it is copied. */
@@ -171,9 +172,9 @@ export function clock(at: Date): string {
   return [at.getHours(), at.getMinutes(), at.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
-/** One entry as a line: the time and the page, each row from and to, then how far things were scrolled. */
+/** One entry as a line: the time and the page, each row from and to, then how things stood. */
 export function logLine(entry: ScreenLogEntry): string {
-  return `${clock(new Date(entry.at))} ${entry.route}: ${entry.changes.map((c) => `${c.label} ${c.from} → ${c.to}`).join("; ")} (${entry.scrolled})`;
+  return `${clock(new Date(entry.at))} ${entry.route}: ${entry.changes.map((c) => `${c.label} ${c.from} → ${c.to}`).join("; ")} (${entry.context})`;
 }
 
 /** The rows and the whole log as plain text, a line each. */
@@ -242,7 +243,6 @@ export function readSteady(win: Window, probe: ScreenProbe): SteadyReading {
     clientHeight: root.clientHeight,
     safe: { top: num(pad.paddingTop), right: num(pad.paddingRight), bottom: num(pad.paddingBottom), left: num(pad.paddingLeft) },
     kbInset: win.getComputedStyle(root).getPropertyValue("--kb-inset").trim(),
-    editing: doc.activeElement?.matches(EDITABLE) ?? false,
     scrollLock: root.getAttribute("data-scroll-lock"),
     installed: (win.matchMedia?.(STANDALONE).matches ?? false) || (win.navigator as Navigator & { standalone?: boolean }).standalone === true,
     screen: { width: win.screen.width, height: win.screen.height },
@@ -256,6 +256,7 @@ export function readMoving(win: Window): MovingReading {
   const vv = win.visualViewport;
   const foot = [...FEET].reverse().find((sel) => bottomOf(doc, sel) !== null);
   return {
+    editing: doc.activeElement?.matches(EDITABLE) ?? false,
     scrollY: win.scrollY,
     scrollTop: root.scrollTop,
     scrollHeight: root.scrollHeight,
@@ -284,9 +285,9 @@ function framed(win: Window, onChange: () => void): { soon: () => void; cancel: 
 /**
  * Calls `onChange` a frame after a steady reading may have changed: the
  * window or the visual viewport resized, the device turned or came back,
- * the focus moved, the root's style or scroll lock changed, the app was
- * installed, or a probe box changed size unannounced. Nothing here hears a
- * scroll or runs between events. Returns how to stop.
+ * the root's style or scroll lock changed, the app was installed, or a
+ * probe box changed size unannounced. Nothing here hears a scroll or the
+ * focus, or runs between events. Returns how to stop.
  */
 export function watchSteady(win: Window, probe: ScreenProbe, onChange: () => void): () => void {
   const doc = win.document;
@@ -296,9 +297,8 @@ export function watchSteady(win: Window, probe: ScreenProbe, onChange: () => voi
   const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(soon);
   const marked = new MutationObserver(soon);
   const onWindow = ["resize", "orientationchange", "pageshow"] as const;
-  const onDocument = ["focusin", "focusout", "visibilitychange"] as const;
   for (const type of onWindow) win.addEventListener(type, soon);
-  for (const type of onDocument) doc.addEventListener(type, soon);
+  doc.addEventListener("visibilitychange", soon);
   vv?.addEventListener("resize", soon);
   media?.addEventListener?.("change", soon);
   for (const box of probe.boxes) sized?.observe(box);
@@ -306,7 +306,7 @@ export function watchSteady(win: Window, probe: ScreenProbe, onChange: () => voi
   return () => {
     cancel();
     for (const type of onWindow) win.removeEventListener(type, soon);
-    for (const type of onDocument) doc.removeEventListener(type, soon);
+    doc.removeEventListener("visibilitychange", soon);
     vv?.removeEventListener("resize", soon);
     media?.removeEventListener?.("change", soon);
     sized?.disconnect();
@@ -316,10 +316,11 @@ export function watchSteady(win: Window, probe: ScreenProbe, onChange: () => voi
 
 /**
  * Calls `onChange` a frame after a moving reading may have changed: a
- * scroll of the window or the visual viewport, a resize, or the page
- * growing. For the open card alone. Returns how to stop.
+ * scroll of the window or the visual viewport, a resize, the focus moving,
+ * or the page growing. For the open card alone. Returns how to stop.
  */
 export function watchMoving(win: Window, onChange: () => void): () => void {
+  const doc = win.document;
   const vv = win.visualViewport;
   const { soon, cancel } = framed(win, onChange);
   const grown = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(soon);
@@ -327,13 +328,17 @@ export function watchMoving(win: Window, onChange: () => void): () => void {
   win.addEventListener("resize", soon);
   vv?.addEventListener("scroll", soon);
   vv?.addEventListener("resize", soon);
-  grown?.observe(win.document.body);
+  doc.addEventListener("focusin", soon);
+  doc.addEventListener("focusout", soon);
+  grown?.observe(doc.body);
   return () => {
     cancel();
     win.removeEventListener("scroll", soon);
     win.removeEventListener("resize", soon);
     vv?.removeEventListener("scroll", soon);
     vv?.removeEventListener("resize", soon);
+    doc.removeEventListener("focusin", soon);
+    doc.removeEventListener("focusout", soon);
     grown?.disconnect();
   };
 }

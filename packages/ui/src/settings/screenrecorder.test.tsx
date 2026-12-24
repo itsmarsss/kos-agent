@@ -40,17 +40,32 @@ describe("the screen recorder", () => {
     widen(was + 100);
     expect(heard).toHaveBeenCalled();
     expect(recorded().log).toHaveLength(1);
-    expect(recorded().log[0]).toMatchObject({ route: "chats", scrolled: "scrollY 0", changes: [{ label: "Window", from: `${was} × ${window.innerHeight}`, to: `${was + 100} × ${window.innerHeight}` }] });
+    expect(recorded().log[0]).toMatchObject({ route: "chats", context: "scrollY 0", changes: [{ label: "Window", from: `${was} × ${window.innerHeight}`, to: `${was + 100} × ${window.innerHeight}` }] });
     unhear();
     stop();
   });
 
-  it("logs nothing for a scroll, and nothing when nothing changed", () => {
+  it("logs nothing for a scroll or a tap into a field, and nothing when nothing changed", () => {
     const stop = startScreenRecorder(window, () => "chats");
     const before = recorded();
     window.dispatchEvent(new Event("scroll"));
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    field.blur();
+    field.remove();
     window.dispatchEvent(new Event("resize"));
     expect(recorded()).toBe(before);
+    stop();
+  });
+
+  it("says on an entry that a field was being typed into", () => {
+    const stop = startScreenRecorder(window, () => "chats");
+    const field = document.body.appendChild(document.createElement("input"));
+    field.focus();
+    widen(window.innerWidth + 10);
+    expect(recorded().log.map((e) => e.context)).toEqual(["scrollY 0, editing"]);
+    expect(recorded().log[0]!.changes.map((c) => c.label)).toEqual(["Window"]);
+    field.remove();
     stop();
   });
 
@@ -88,11 +103,16 @@ describe("ScreenCard", () => {
     stop();
   });
 
-  it("follows a scroll live without logging it", () => {
+  it("follows a scroll and the focus live without logging them", () => {
     render(<ScreenCard />);
     vi.stubGlobal("scrollY", 240);
     act(() => void window.dispatchEvent(new Event("scroll")));
     expect(row("scrollY / scrollTop")).toBe("240 / 0");
+    expect(row("Editing")).toBe("No");
+    const field = document.body.appendChild(document.createElement("input"));
+    act(() => field.focus());
+    expect(row("Editing")).toBe("Yes");
+    field.remove();
     expect(row("Changes")).toBe("none");
   });
 

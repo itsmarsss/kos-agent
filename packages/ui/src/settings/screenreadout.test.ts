@@ -5,6 +5,7 @@ import {
   LOG_BURST_MS,
   LOG_KEEP,
   clock,
+  contextWords,
   logChanges,
   logLine,
   mountProbe,
@@ -14,7 +15,6 @@ import {
   readSteady,
   screenChanges,
   screenText,
-  scrolledWords,
   shortValue,
   steadyRows,
   watchMoving,
@@ -35,7 +35,6 @@ const STEADY: SteadyReading = {
   clientHeight: 797,
   safe: { top: 47, right: 0, bottom: 34, left: 0 },
   kbInset: "0px",
-  editing: false,
   scrollLock: null,
   installed: true,
   screen: { width: 390, height: 844 },
@@ -43,6 +42,7 @@ const STEADY: SteadyReading = {
 };
 
 const MOVING: MovingReading = {
+  editing: false,
   scrollY: 12.5,
   scrollTop: 12.5,
   scrollHeight: 1400,
@@ -57,7 +57,7 @@ const MOVING: MovingReading = {
 
 const valueOf = (r: SteadyReading, label: string): string | undefined => steadyRows(r).find((row) => row.label === label)?.value;
 const change = (label: string, from: string, to: string): ScreenChange => ({ label, from, to });
-const entry = (at: number, changes: ScreenChange[], route = "chats"): ScreenLogEntry => ({ at, route, changes, scrolled: "scrollY 0" });
+const entry = (at: number, changes: ScreenChange[], route = "chats"): ScreenLogEntry => ({ at, route, changes, context: "scrollY 0" });
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -86,7 +86,6 @@ describe("steadyRows", () => {
       { label: "clientHeight", value: "797" },
       { label: "Safe area t / r / b / l", value: "47 / 0 / 34 / 0" },
       { label: "--kb-inset", value: "0px" },
-      { label: "Editing", value: "No" },
       { label: "data-scroll-lock", value: "unset" },
       { label: "Installed", value: "Yes" },
       { label: "Device screen", value: "390 × 844 @3x" },
@@ -101,16 +100,18 @@ describe("steadyRows", () => {
     expect(valueOf(bare, "Installed")).toBe("No");
   });
 
-  it("says a held scroll lock and a field in focus", () => {
+  it("says a held scroll lock", () => {
     expect(valueOf({ ...STEADY, scrollLock: "" }, "data-scroll-lock")).toBe("on");
     expect(valueOf({ ...STEADY, scrollLock: "gutter" }, "data-scroll-lock")).toBe("gutter");
-    expect(valueOf({ ...STEADY, editing: true }, "Editing")).toBe("Yes");
+    // The focus is not a steady reading: a tap into a field makes no entry.
+    expect(valueOf(STEADY, "Editing")).toBeUndefined();
   });
 });
 
-describe("movingRows, scrolledWords", () => {
-  it("say what a scroll moves, each shell box against the window's height", () => {
+describe("movingRows, contextWords", () => {
+  it("say what a scroll or the focus moves, each shell box against the window's height", () => {
     expect(movingRows(MOVING, 797)).toEqual([
+      { label: "Editing", value: "No" },
       { label: "scrollY / scrollTop", value: "12.5 / 12.5" },
       { label: "Visual offsetTop / pageTop", value: "0 / 12.5" },
       { label: "Scroll height root / body", value: "1400 / 1388" },
@@ -118,17 +119,19 @@ describe("movingRows, scrolledWords", () => {
       { label: "Shell .ops-page", value: "bottom 797.33 of 797" },
       { label: "Shell .side-foot", value: "bottom 802 of 797" },
     ]);
-    expect(scrolledWords(MOVING)).toBe("scrollY 12.5, offsetTop 0");
+    expect(contextWords(MOVING)).toBe("scrollY 12.5, offsetTop 0");
+    expect(movingRows({ ...MOVING, editing: true }, 797)[0]).toEqual({ label: "Editing", value: "Yes" });
+    expect(contextWords({ ...MOVING, editing: true })).toBe("scrollY 12.5, offsetTop 0, editing");
   });
 
   it("say none without a visual viewport or a foot", () => {
     const bare: MovingReading = { ...MOVING, visual: null, shell: [{ name: "foot", bottom: null }] };
-    expect(movingRows(bare, 797).slice(1)).toEqual([
+    expect(movingRows(bare, 797).slice(2)).toEqual([
       { label: "Visual offsetTop / pageTop", value: "none" },
       { label: "Scroll height root / body", value: "1400 / 1388" },
       { label: "Shell foot", value: "none" },
     ]);
-    expect(scrolledWords(bare)).toBe("scrollY 12.5");
+    expect(contextWords(bare)).toBe("scrollY 12.5");
   });
 });
 
@@ -190,11 +193,11 @@ describe("logChanges", () => {
 });
 
 describe("clock, logLine", () => {
-  it("say the time to the second and the page, each row from and to, then the scroll", () => {
+  it("say the time to the second and the page, each row from and to, then how things stood", () => {
     const at = new Date(2026, 0, 2, 9, 5, 7);
     expect(clock(at)).toBe("09:05:07");
-    expect(logLine({ at: at.getTime(), route: "chats", changes: [change("Window", "390 × 797", "390 × 844"), change("--kb-inset", "291px", "0px")], scrolled: "scrollY 40, offsetTop 12" })).toBe(
-      "09:05:07 chats: Window 390 × 797 → 390 × 844; --kb-inset 291px → 0px (scrollY 40, offsetTop 12)",
+    expect(logLine({ at: at.getTime(), route: "chats", changes: [change("Window", "390 × 797", "390 × 844"), change("--kb-inset", "291px", "0px")], context: "scrollY 40, offsetTop 12, editing" })).toBe(
+      "09:05:07 chats: Window 390 × 797 → 390 × 844; --kb-inset 291px → 0px (scrollY 40, offsetTop 12, editing)",
     );
   });
 });
@@ -232,7 +235,7 @@ describe("mountProbe", () => {
 });
 
 describe("readSteady", () => {
-  it("reads the window, the fixed layer, the root's marks and the focus", () => {
+  it("reads the window, the fixed layer and the root's marks", () => {
     document.documentElement.style.setProperty("--kb-inset", "12px");
     document.documentElement.setAttribute("data-scroll-lock", "");
     const probe = mountProbe(document);
@@ -245,12 +248,13 @@ describe("readSteady", () => {
     expect(r.kbInset).toBe("12px");
     expect(r.scrollLock).toBe("");
     expect(r.installed).toBe(false);
-    expect(r.editing).toBe(false);
     probe.remove();
   });
+});
 
+describe("readMoving", () => {
   it("says a field, or anything that can be edited, is being typed into", () => {
-    const probe = mountProbe(document);
+    expect(readMoving(window).editing).toBe(false);
     for (const [html, editing] of [
       ["<input>", true],
       ["<textarea></textarea>", true],
@@ -262,13 +266,10 @@ describe("readSteady", () => {
     ] as const) {
       document.body.insertAdjacentHTML("beforeend", html);
       (document.body.lastElementChild as HTMLElement).focus();
-      expect(readSteady(window, probe).editing, html).toBe(editing);
+      expect(readMoving(window).editing, html).toBe(editing);
     }
-    probe.remove();
   });
-});
 
-describe("readMoving", () => {
   it("reads the scroll and the shell's boxes, none where the page has none", () => {
     const app = document.createElement("div");
     app.className = "app";
@@ -331,7 +332,7 @@ function harness(): { run: () => void; vv: EventTarget; observing: { resize: num
 }
 
 describe("watchSteady", () => {
-  it("reads a frame after a resize, a turn, the focus or the visual viewport, once for a burst, and never for a scroll", () => {
+  it("reads a frame after a resize, a turn or the visual viewport, once for a burst, and never for a scroll or the focus", () => {
     const { run, vv, observing } = harness();
     const probe = mountProbe(document);
     const read = vi.fn();
@@ -341,13 +342,15 @@ describe("watchSteady", () => {
     window.dispatchEvent(new Event("orientationchange"));
     run();
     expect(read).toHaveBeenCalledTimes(1);
-    for (const fire of [() => document.dispatchEvent(new Event("focusin")), () => vv.dispatchEvent(new Event("resize")), () => window.dispatchEvent(new Event("pageshow"))]) {
+    for (const fire of [() => document.dispatchEvent(new Event("visibilitychange")), () => vv.dispatchEvent(new Event("resize")), () => window.dispatchEvent(new Event("pageshow"))]) {
       fire();
       run();
     }
     expect(read).toHaveBeenCalledTimes(4);
     window.dispatchEvent(new Event("scroll"));
     vv.dispatchEvent(new Event("scroll"));
+    document.dispatchEvent(new Event("focusin"));
+    document.dispatchEvent(new Event("focusout"));
     run();
     expect(read).toHaveBeenCalledTimes(4);
     stop();
@@ -363,7 +366,7 @@ describe("watchSteady", () => {
     stop();
     run();
     window.dispatchEvent(new Event("resize"));
-    document.dispatchEvent(new Event("focusout"));
+    document.dispatchEvent(new Event("visibilitychange"));
     vv.dispatchEvent(new Event("resize"));
     run();
     expect(read).not.toHaveBeenCalled();
@@ -373,7 +376,7 @@ describe("watchSteady", () => {
 });
 
 describe("watchMoving", () => {
-  it("reads a frame after a scroll of the window or the visual viewport, until stopped", () => {
+  it("reads a frame after a scroll of the window or the visual viewport, or the focus moving, until stopped", () => {
     const { run, vv, observing } = harness();
     const read = vi.fn();
     const stop = watchMoving(window, read);
@@ -382,13 +385,16 @@ describe("watchMoving", () => {
     run();
     vv.dispatchEvent(new Event("scroll"));
     run();
-    expect(read).toHaveBeenCalledTimes(2);
+    document.dispatchEvent(new Event("focusin"));
+    run();
+    expect(read).toHaveBeenCalledTimes(3);
     stop();
+    document.dispatchEvent(new Event("focusout"));
     window.dispatchEvent(new Event("scroll"));
     vv.dispatchEvent(new Event("scroll"));
     vv.dispatchEvent(new Event("resize"));
     run();
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(3);
     expect(observing.resize).toBe(0);
   });
 });
