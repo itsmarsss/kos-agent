@@ -1599,26 +1599,46 @@ unavailable, with why. Three ways in:
   (⌘C, ⌘V, ⌘Q, ⌘Tab, the screenshot keys) cannot be chosen. KOS never
   presses the talk key itself: `keys.press` refuses it, as it does ⌥⌘K;
 - **hands-free** (the repeat button beside the microphone while it
-  listens) listens again after each thing said, until turned off, the
-  window leaves the screen, or nobody has spoken for about a minute.
-  There is no wake word.
+  listens) listens again after each thing said. There is no wake word.
 
-**Never unseen.** The microphone is open only while something on screen
-says so. Anything that takes the chat window off the screen, or the
-screen from the owner, ends the listening, hands-free included: the cross,
-the window stepping aside for a session, KOS for Mac hidden, the display
-or the Mac asleep, the screen locked or its saver up, another user
-switched to (`ListeningGuard`). While a session runs the window sits under
-what KOS works in, so the session's bar carries a microphone for as long
-as the chat's is open, and the menu bar's panel has a **Stop listening**
-row whenever it is open, session or not.
+**Hands-free is the owner's switch.** Once on, it stays on until the owner
+turns it off (the repeat button, the cross, **Stop listening** in the menu
+bar's panel), or one of exactly these happens: the display or the Mac
+sleeps, the screen locks or its saver starts, another user is switched to
+(`ListeningGuard`); **Pause KOS on this Mac** is turned on; or macOS
+refuses the microphone or speech recognition, at first or because the
+owner took it back. Nothing else turns it off:
 
-**The shut-offs close it.** Stop KOS, from the panel, the bar or the stop
-key, ends listening with whatever else it ends, hands-free too. Turning on
-**Pause KOS on this Mac** closes the microphone, and while it is on
-nothing heard is sent ("KOS is paused on this Mac, so that was not
-sent."): a microphone is no way round the pause. Stop, said whole, still
-stops. Heard words never lift a Stop the owner pressed, on the Mac
+- silence never does, however long. Apple's recognizer ends by itself on
+  silence and at its own time limit; that is its ordinary end, and it is
+  started again a moment later with nothing said and nothing counted;
+- a recognizer that fails is tried again after 1 s, 2 s, 5 s, then every
+  10 s, and meanwhile the indicators say **reconnecting** (a struck
+  microphone in the menu bar and on the session's bar, "Reconnecting…" in
+  the box);
+- a session ending returns it from taking only Stop to hearing anything;
+- Stop, said, pressed on the bar or in the panel, or by the stop key, ends
+  what it ends and drops whatever was being heard; hands-free listens on;
+- the chat window closing, stepping aside for a session, or KOS for Mac
+  being hidden changes nothing.
+
+While hands-free waits for a word the box is still the owner's to type in
+("Listening, or type"); what is heard takes its place only while there
+are words.
+
+**Never unseen.** The microphone is open only while the Mac says so, in
+places no window of KOS for Mac's can take away: KOS for Mac's own mark in
+the menu bar is a microphone for as long as the chat's is open
+(`StatusIcon`), its panel has a **Stop listening** row at the top, the
+session's bar carries a microphone while a session runs, and macOS shows
+its own orange dot. The Mac leaving the owner's eyes ends it, as above.
+
+**The shut-offs.** Turning on **Pause KOS on this Mac** closes the
+microphone, hands-free with it, and while it is on nothing heard is sent
+("KOS is paused on this Mac, so that was not sent."): a microphone is no
+way round the pause. Stop, said whole, still stops. The kill switch is
+KOS's own: it is not told to a device, so hands-free stays on, and what
+is heard reaches a KOS that runs no turn while halted. Heard words never lift a Stop the owner pressed, on the Mac
 (`spoken`) or in Chrome (a send without `typed`): only what they type
 does. The talk key cannot be one of the stop keys, set or not, and KOS
 presses neither.
@@ -1657,7 +1677,7 @@ a session is dropped as it is heard, so it is not sent when the session
 ends before the pause does. The talk key held, or the microphone button
 pressed, sends words as before, from a listening begun afresh: nothing
 hands-free had heard goes with them. When the session ends hands-free
-turns off, for the owner to turn on again. "Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
+listens afresh, for anything again. "Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
 "abort"), is the Stop button while something is going, and is not sent;
 "stop scrolling and open the other one" is steering, and is.
 
