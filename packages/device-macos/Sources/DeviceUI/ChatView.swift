@@ -254,7 +254,10 @@ public struct ChatView: View {
     .opacity(model.usable ? 1 : 0.6)
     // The mode's menu floats over the thread, its foot just above the box, as tall as what it holds.
     .overlay(alignment: .topLeading) {
-      if modeMenu { modeCard.frame(width: Self.modeMenuWidth).alignmentGuide(.top) { $0[.bottom] + 6 } }
+      // A line of no height along the box's top, which the card stands on.
+      Color.clear.frame(height: 0).overlay(alignment: .bottomLeading) {
+        if modeMenu { modeCard.frame(width: Self.modeMenuWidth).fixedSize(horizontal: false, vertical: true).padding(.bottom, 6) }
+      }
     }
     .padding(.horizontal, 12)
     .padding(.bottom, 12)
@@ -278,7 +281,7 @@ public struct ChatView: View {
   }
 
   /// How wide the mode's menu is: its four spans on one row.
-  static let modeMenuWidth: CGFloat = 300
+  static let modeMenuWidth: CGFloat = 336
 
   private var canSend: Bool {
     model.usable && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
