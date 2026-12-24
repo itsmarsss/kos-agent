@@ -292,7 +292,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
 
     it(`Settings on ${name}: a tab's own late reads hold their place too (Devices, Connections' accounts, System's version)`, async () => {
       await frame(size);
-      await open("/settings/general", ".set-pane > .status-strip");
+      // From another page, so Settings reads its devices as the tab opens: once the page has them the tab draws them at once, with nothing to wait for.
+      await open("/chats", ".chats-foot-btn");
       for (const [tab, hold, waitingSel, readSel] of [
         ["devices", "^/api/devices", '.set-pane > .status-strip[role="status"]', ".set-pane > .status-strip:not([role])"],
         ["connections", "^/api/connections", '.set-pane .settings-card[role="status"]', ".set-pane .settings-card:not([role]):not([aria-hidden])"],
