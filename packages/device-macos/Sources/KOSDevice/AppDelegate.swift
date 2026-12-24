@@ -45,6 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var terminator: DispatchSourceSignal?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    // No menu shows for a menu bar app, but the standard editing keys are found through this one in every window.
+    NSApp.mainMenu = EditMenu.main()
+
     NSAppleEventManager.shared().setEventHandler(
       self, andSelector: #selector(openURL(_:reply:)),
       forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
