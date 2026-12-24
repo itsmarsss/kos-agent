@@ -6,8 +6,8 @@ import type { OwnerChrome } from "./chrome.js";
 import type { DeviceHub, Session } from "./hub.js";
 import { CHROME_PANEL, MAC_PANEL } from "./panel.js";
 import { DeviceError } from "./link.js";
-import { readElementAt, readIndex, type Capture, type Point, type Region } from "./protocol.js";
-import { elementOf, indexText, refOf, withoutFenceIds, withoutScreen } from "./screenindex.js";
+import { readElementAt, readIndex, type Capture, type Point, type Region, type ScreenIndex } from "./protocol.js";
+import { elementOf, indexText, refOf, says, withoutFenceIds, withoutScreen } from "./screenindex.js";
 import { macSecrets } from "./secretmac.js";
 import { StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
 import { Stillness } from "./stillness.js";
@@ -84,6 +84,8 @@ export interface ComputerToolsDeps {
   /** How long the screen is given to settle after an action before the picture. */
   settleMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** The clock a watched wait counts its own readings by. */
+  now?: () => number;
 }
 
 const ACTIONS = [
@@ -156,9 +158,30 @@ interface Reads {
 interface DeviceAction {
   action: Action;
   input: Record<string, unknown>;
-  /** Set once it is done: the computer did it by the element and read what came of it before answering. */
-  observed?: boolean;
+  /** Once it is done: whether the computer saw it change something before answering, so nothing need wait for it to land. */
+  landed?: boolean;
 }
+
+/** One step as it goes to the computer: what it is, and what it goes with. */
+interface StepCall {
+  chat: string;
+  session: Session;
+  action: Action;
+  input: Record<string, unknown>;
+  /** The call's one wait budget. */
+  waits: WaitBudget;
+  /** What the step was judged to act on, for the computer to check. */
+  expect: StepExpect;
+  /** The owner approved this step. */
+  approved: boolean;
+  /** The chat's last look is still of the screen as KOS left it. */
+  looked: boolean;
+  /** The turn's Stop. */
+  signal?: AbortSignal;
+}
+
+/** What a step did, in words; `landed` when the computer saw it change something. */
+type Done = string | { said: string; landed: true };
 
 /** The computer behind a module, for the kernel's browser tools to start a session in the owner's Chrome. */
 export interface ComputerModule extends KosModule {
@@ -232,15 +255,15 @@ const READS_MAX = 20_000;
 const TOUCH = { region: { x: 0, y: 0, width: 1, height: 1 } };
 /**
  * How often a wait reads the screen of a computer that lists it, and how
- * long a screen that has changed holds still before the wait is over: a
- * tenth of the time asked for, and never less than STILL_MS. The thing
- * waited for has usually come by then, and the rest of the time would be
- * spent looking at it; a longer wait is for a slower thing, which may also
- * sit longer between two signs of life.
+ * long a screen that has changed once holds still before the wait is over:
+ * a third of the time asked for, and never less than STILL_MS. A longer
+ * wait is for a slower thing, which may also sit longer between two signs
+ * of life. And the most of the words a wait may name that is read.
  */
 const WATCH_MS = 500;
 const STILL_MS = 600;
-const STILL_SHARE = 0.1;
+const STILL_SHARE = 1 / 3;
+const WAIT_WORDS_MAX = 200;
 
 const COMPUTER_TOOLS = ["computer.devices", "computer.start", "computer.act", "computer.end"];
 /** Offered with the computer tools, where the host's scrubber is at hand. */
@@ -378,6 +401,9 @@ function readCapture(result: Record<string, unknown>): Capture {
 export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   const { hub } = deps;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = deps.now ?? Date.now;
+  /** A screen as one string, to tell it from another reading of it. */
+  const screenKey = (screen: ScreenIndex | undefined): string => JSON.stringify(screen ?? null);
   const registered = { computer: false, browser: false };
   let unsubscribe: (() => void)[] = [];
   /** Takes secrets.type back, while it is offered. */
@@ -920,10 +946,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       const looked = judge.isCurrent(chat);
       // Whatever the step does, the screen is no longer known to be as the last look left it.
       judge.acted(chat);
-      const done = await perform(chat, session, a.action, a.input, ctx.waits, { ...judged.expectOf(a.input), approved: judged.wasApproved(a.input), looked }, ctx.signal, () => (a.observed = true));
+      const done = await perform({ chat, session, action: a.action, input: a.input, waits: ctx.waits, expect: judged.expectOf(a.input), approved: judged.wasApproved(a.input), looked, ...(ctx.signal ? { signal: ctx.signal } : {}) });
+      a.landed = typeof done !== "string";
       // A click or a key that went through moves focus on from the password field the computer reported.
       if (a.action !== "type" && a.action !== "fill" && a.action !== "wait" && a.action !== "mouse_move") secureFocus.delete(chat);
-      return done;
+      return typeof done === "string" ? done : done.said;
     },
     why: (err) => {
       if (err instanceof DeviceError && err.code === "secure_input") secureFocus.add(chat);
@@ -932,7 +959,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     },
     // What the run read before it stopped; and for a ref that no longer holds, what the screen lists now, so the next call can be the right one.
     afterFailure: async () => `${reads.said()}${staleIn.delete(chat) ? await listedNow(chat) : ""}`,
-    betweenMs: (a) => (a.observed ? 0 : BETWEEN_MS),
+    betweenMs: (a) => (a.landed ? 0 : BETWEEN_MS),
     // A wait ends at Stop; a device call, once sent, cannot be taken back.
     cancels: (a) => a.action === "wait",
     place: "on the device",
@@ -1072,8 +1099,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "\"key pagedown\", \"read\", \"key pagedown\", \"read\" reads a long page or list in one call in place of a call a screen, and a page key " +
           "moves one screenful, so nothing is passed unread as a long scroll can; \"click @e9\", \"read\", \"click @e9\", \"read\" reads the pages " +
           "a Next button turns, its ref holding while the button is still there); " +
-          "wait (duration in seconds, at most 60): for something slow, such as a build or a test run, wait once for about as long as it " +
-          "should take, not a few seconds at a time. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
+          "wait (duration in seconds, at most 60; text names words to wait for, as a line \"wait 30 Report ready\", and the wait is over as soon as " +
+          "the screen lists them): for something slow, such as a build or a test run, wait once for about as long as it " +
+          "should take, naming the words that will say it is done where you know them, not a few seconds at a time. With no words named a wait " +
+          "is over early only when the screen changed once and then held still; one that keeps changing is waited on for all of it. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
           "list says too little of it (a canvas, a game, a video) or the computer lists nothing, and says so in words when nothing changed; " +
           "\"picture\" sends the picture too, for when how it looks matters; \"none\" skips it. The look after an action is taken once the screen " +
           "settles, so do not add waits after clicks; wait only for something you know is slow. `actions` does several in one call, in " +
@@ -1253,19 +1282,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   };
 
   /**
-   * Hold for up to `ms`, showing the computer it is still in use, and end at
-   * once when the owner presses Stop, KOS halts or the session ends.
-   *
-   * On a computer that lists its screen the wait watches it, in words alone:
-   * it is over once the screen has changed and then held still (stillness.ts),
-   * since what was waited for has come. `looked` says the chat's last look is
-   * still of the screen as KOS left it, so the wait watches against what the
-   * model saw; otherwise against the screen as the wait finds it. A screen
-   * that never changes is waited on for all of `ms`, as on a computer that
-   * sends pictures alone. Answers how long it held, and whether the screen
-   * going still ended it.
+   * Work that naps, ended at once when the owner presses Stop, KOS halts or
+   * the session ends: `nap` then throws why, in the middle of a nap or at the
+   * start of the next.
    */
-  const hold = async (chat: string, session: Session, ms: number, looked: boolean, signal?: AbortSignal): Promise<{ ms: number; stilled: boolean }> => {
+  const interruptible = async <T>(chat: string, session: Session, signal: AbortSignal | undefined, work: (nap: (ms: number) => Promise<void>) => Promise<T>): Promise<T> => {
     let wake: (why: Error) => void = () => undefined;
     const woken = new Promise<Error>((resolve) => (wake = resolve));
     const ended = (): boolean => hub.sessionOf(chat)?.id !== session.id;
@@ -1280,29 +1301,13 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const onAbort = (): void => onStop(chat);
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) onAbort();
-    // What the screen says now, as one string; reading it is also what shows the computer it is still in use.
-    const reading = async (): Promise<string> => JSON.stringify(readIndex((await hub.act(chat, "screen.capture", { index: indexVersion(chat), picture: "never" }, undefined, turnStop.getStore())).index) ?? null);
-    const watching = indexed(chat) && ms > 0;
+    const nap = async (ms: number): Promise<void> => {
+      if (ended()) throw new DeviceError("no_session", "the session ended");
+      const why = await Promise.race([sleep(ms).then(() => undefined), woken]);
+      if (why) throw why;
+    };
     try {
-      // Against what the chat last saw (`looked`: nothing was done since): a screen that moved on before the wait began has already changed.
-      const seen = watching && looked ? JSON.stringify(judge.indexOf(chat) ?? null) : undefined;
-      const still = watching ? new Stillness(seen ?? (await reading()), Math.max(STILL_MS, ms * STILL_SHARE)) : undefined;
-      if (still && seen !== undefined) still.read(await reading(), 0);
-      let held = 0;
-      while (held < ms && !still?.settled(held)) {
-        if (ended()) throw new DeviceError("no_session", "the session ended");
-        const slice = Math.min(ms - held, still ? WATCH_MS : KEEPALIVE_MS);
-        const began = Date.now();
-        const why = await Promise.race([sleep(slice).then(() => undefined), woken]);
-        if (why) throw why;
-        if (held + slice < ms) {
-          if (still) still.read(await reading(), held + slice);
-          else await hub.act(chat, "screen.capture", TOUCH, undefined, turnStop.getStore());
-        }
-        // The slice, or the time it and the reading really took where that was longer: a wait never outruns what was asked by its own looking.
-        held += Math.max(slice, Date.now() - began);
-      }
-      return { ms: Math.min(held, ms), stilled: held < ms };
+      return await work(nap);
     } finally {
       offChange();
       stops.delete(onStop);
@@ -1310,13 +1315,50 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     }
   };
 
+  /** Hold for `ms`, showing the computer it is still in use every so often. */
+  const hold = (chat: string, session: Session, ms: number, signal?: AbortSignal): Promise<void> =>
+    interruptible(chat, session, signal, async (nap) => {
+      let left = ms;
+      while (left > 0) {
+        const slice = Math.min(left, KEEPALIVE_MS);
+        await nap(slice);
+        left -= slice;
+        if (left > 0) await hub.act(chat, "screen.capture", TOUCH, undefined, turnStop.getStore());
+      }
+    });
+
+  /** The screen of a computer that lists it, as it is now, in words alone: read to watch it, kept nowhere, shown to nobody. */
+  const reading = async (chat: string): Promise<ScreenIndex | undefined> => readIndex((await hub.act(chat, "screen.capture", { index: indexVersion(chat), picture: "never" }, undefined, turnStop.getStore())).index);
+
+  /**
+   * Hold for up to `ms`, reading the screen every WATCH_MS (which is also
+   * what shows the computer it is still in use), and stop as soon as `over`
+   * says so of a reading. Answers how long it held, never more than `ms`: the
+   * time a reading took is counted, so a wait does not outrun what was asked
+   * by its own looking.
+   */
+  const watch = (chat: string, session: Session, ms: number, over: (screen: ScreenIndex | undefined, at: number) => boolean, signal?: AbortSignal): Promise<{ ms: number; early: boolean }> =>
+    interruptible(chat, session, signal, async (nap) => {
+      let held = 0;
+      while (held < ms) {
+        const slice = Math.min(ms - held, WATCH_MS);
+        const began = now();
+        await nap(slice);
+        const last = held + slice >= ms;
+        const done = !last && over(await reading(chat), held + slice);
+        held += Math.max(slice, now() - began);
+        if (done) return { ms: Math.min(held, ms), early: true };
+      }
+      return { ms, early: false };
+    });
+
   /**
    * One action that is not a look, done; what was done, in words. A run's
    * waits share one budget, and a call the owner stops is answered at once:
    * a device call cannot be taken back once sent, so the runner stops
    * waiting on it rather than on the device.
    */
-  const perform = async (chat: string, session: Session, action: Action, input: Record<string, unknown>, waits: WaitBudget, expect: StepExpect & { approved: boolean; looked: boolean }, signal?: AbortSignal, observed: () => void = () => undefined): Promise<string> => {
+  const perform = async ({ chat, session, action, input, waits, expect, approved, looked, signal }: StepCall): Promise<Done> => {
     const call = (method: Parameters<DeviceHub["act"]>[1], params: Record<string, unknown>): Promise<unknown> => abortable(hub.act(chat, method, params, undefined, signal), signal);
     const at = pair(input.coordinate, "coordinate");
     const ref = refOf(input.ref);
@@ -1340,13 +1382,12 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
      * that did not do what it says, so the run stops there with the screen
      * as it is. What to do about any of it is the model's to choose.
      */
-    const said = (done: string, result: unknown, into = false): string => {
+    const said = (done: string, result: unknown, into = false): Done => {
       const r = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
       const stem = done.replace(/\.$/, "");
       // Answered with something it saw change (the element itself, or a sheet, a window, the keyboard around it): the act
       // has landed, and the next step need not be held back for it. One that reads the same says nothing of that.
-      const changed = r.effect === "changed" || r.effect === "gone" || (Array.isArray(r.around) && r.around.length > 0);
-      if (r.unconfirmed !== true && changed) observed();
+      const landed = r.effect === "changed" || r.effect === "gone" || (Array.isArray(r.around) && r.around.length > 0);
       if (r.unconfirmed === true) return `${stem}: pressed, the app had not answered; look before repeating.`;
       if (r.holds === false) {
         staleIn.add(chat);
@@ -1360,7 +1401,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         ...(r.effect === "same" && into ? ["It reads as before."] : []),
         ...(Array.isArray(r.around) ? r.around.flatMap((c) => (typeof c === "string" && Object.hasOwn(AROUND, c) ? [AROUND[c as keyof typeof AROUND]] : [])) : []),
       ];
-      return [`${stem}${r.by === "pointer" ? ", by a click at its middle" : ""}.`, ...seen].join(" ");
+      const line = [`${stem}${r.by === "pointer" ? ", by a click at its middle" : ""}.`, ...seen].join(" ");
+      return landed ? { said: line, landed } : line;
     };
     const click = CLICKS[action];
     if (click) {
@@ -1401,7 +1443,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         if (app.length > 200) throw new Error("open takes an app's name, at most 200 characters");
         // Bringing a running app forward is unheld. Starting one is the owner's to approve, unless the app itself holds
         // their grant on the computer: `start` says they approved this step.
-        const opened = await call("app.open", { app, ...(expect.approved ? { start: true } : {}) });
+        const opened = await call("app.open", { app, ...(approved ? { start: true } : {}) });
         // The name as the computer has it, when it says: one line, short, since an app names itself. And what it saw happen.
         const r = typeof opened === "object" && opened !== null ? (opened as Record<string, unknown>) : {};
         const name = (typeof r.app === "string" && r.app.trim() ? r.app : app).replace(/\s+/g, " ").trim().slice(0, 80);
@@ -1450,13 +1492,30 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       }
       case "wait": {
         const asked = Math.max(0, typeof input.duration === "number" ? input.duration : 1);
+        const words = typeof input.text === "string" ? input.text.replace(/\s+/g, " ").trim().slice(0, WAIT_WORDS_MAX) : "";
+        if (words && !indexed(chat)) throw new Error("this computer lists nothing in words, so a wait cannot be for words; wait by time");
         const granted = waits.take(asked * 1000);
-        const held = await hold(chat, session, granted, expect.looked, signal);
+        const capped = asked * 1000 > granted ? ` (one call waits at most ${MAX_WAIT_S}s in all)` : "";
+        const secondsOf = (ms: number): number => Math.round(ms / 100) / 10;
+        if (!indexed(chat) || granted === 0) {
+          await hold(chat, session, granted, signal);
+          return `Waited ${secondsOf(granted)}s${capped}.`;
+        }
+        // Against what the chat last saw (`looked`: nothing was done since): a screen that moved on before the wait began has already changed.
+        const start = await reading(chat);
+        const still = new Stillness(screenKey(looked ? judge.indexOf(chat) : start), Math.max(STILL_MS, granted * STILL_SHARE));
+        still.read(screenKey(start), 0);
+        const over = (screen: ScreenIndex | undefined, at: number): boolean => {
+          if (words) return says(screen, words);
+          still.read(screenKey(screen), at);
+          return still.settled(at);
+        };
+        const held = words && says(start, words) ? { ms: 0, early: true } : await watch(chat, session, granted, over, signal);
         // What a wait that ended early did not use is the call's to wait with again.
         waits.refund(granted - held.ms);
-        const seconds = Math.round(held.ms / 100) / 10;
-        if (held.stilled) return `Waited ${seconds}s of ${asked}s: the screen changed and then held still.`;
-        return asked * 1000 > granted ? `Waited ${seconds}s (one call waits at most ${MAX_WAIT_S}s in all).` : `Waited ${seconds}s.`;
+        const waited = `Waited ${secondsOf(held.ms)}s`;
+        if (words) return held.early ? `${waited} of ${asked}s: the words waited for are on the screen.` : `${waited}${capped}: the words waited for are not on the screen.`;
+        return held.early ? `${waited} of ${asked}s: the screen changed once and then held still.` : `${waited}${capped}.`;
       }
       default:
         throw new Error(`action is one of: ${ACTIONS.join(", ")}`);

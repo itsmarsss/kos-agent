@@ -23,6 +23,7 @@ describe("a computer action as a line", () => {
     expect(computerLine("key cmd+a")).toEqual({ action: "key", text: "cmd+a" });
     expect(computerLine("key Return")).toEqual({ action: "key", text: "Return" });
     expect(computerLine("wait 2.5")).toEqual({ action: "wait", duration: 2.5 });
+    expect(computerLine("wait 30 Report  ready")).toEqual({ action: "wait", duration: 30, text: "Report ready" });
     expect(computerLine("move 3,4")).toEqual({ action: "mouse_move", coordinate: [3, 4] });
     expect(computerLine("drag 1,2 30,40")).toEqual({ action: "left_click_drag", start_coordinate: [1, 2], coordinate: [30, 40] });
     expect(computerLine("scroll down")).toEqual({ action: "scroll", scroll_direction: "down" });

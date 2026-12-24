@@ -312,7 +312,7 @@ function computerAction(a: Record<string, unknown>, platform: KeyPlatform): Part
     case "key":
       return press(a.text, platform);
     case "wait":
-      return words(`Wait ${fmtVal(a.duration ?? 1)}s`);
+      return words(`Wait ${fmtVal(a.duration ?? 1)}s${typeof a.text === "string" && a.text ? ` for “${quotedName(a.text)}”` : ""}`);
     default:
       return words(itself(action));
   }

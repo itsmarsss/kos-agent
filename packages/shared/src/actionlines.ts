@@ -83,8 +83,10 @@ export function computerLine(line: string): Record<string, unknown> | undefined 
     case "key":
       return words.length ? { action, text: words.join(" ") } : undefined;
     case "wait": {
+      // How long, then the words to wait for, if any.
       const seconds = Number(words[0]);
-      return words.length === 1 && Number.isFinite(seconds) && seconds >= 0 ? { action, duration: seconds } : undefined;
+      if (!words.length || !Number.isFinite(seconds) || seconds < 0) return undefined;
+      return { action, duration: seconds, ...(words.length > 1 ? { text: words.slice(1).join(" ") } : {}) };
     }
     case "zoom": {
       const region = words.join(",").split(",").map(Number);

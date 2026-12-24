@@ -1134,7 +1134,7 @@ describe("a computer that indexes its screen", () => {
     expect(outcome({ content: "The screen, 10x10.", isError: false, images: [{ data: "AAAA" }] })).not.toBe(outcome({ content: "The screen, 10x10.", isError: false, images: [{ data: "AAAB" }] }));
   });
 
-  it("ends a wait once the screen it lists has changed and held still, and waits its time on one that never changes", async () => {
+  it("ends a wait once the screen it lists has changed once and held still, and waits its time on one that never changes or keeps changing", async () => {
     const slept: number[] = [];
     let onSleep = (): void => undefined;
     const t = setup({ sleep: async (ms) => { slept.push(ms); onSleep(); } });
@@ -1147,22 +1147,53 @@ describe("a computer that indexes its screen", () => {
     const watched = fake.calls.slice(before, -1);
     expect(watched.every((c) => c.method === "screen.capture" && c.params.picture === "never" && c.params.index === 1)).toBe(true);
     expect(watched.length).toBeGreaterThan(4);
-    // The result comes a second in: the wait is over once it has held still for a tenth of the 20 s asked.
+    // The result comes a second in, all at once: the wait is over once it has held still for a third of the 6 s asked.
     slept.length = 0;
     onSleep = () => {
       if (slept.length === 2) fake.page!.push({ key: 30, tag: "#text", name: "Report ready", box: { x: 20, y: 380, width: 200, height: 18 } });
     };
-    const waited = textOf(await t.call("computer.act", { actions: [{ action: "wait", duration: 20 }, { action: "wait", duration: 50 }], then: "none" }));
+    const waited = textOf(await t.call("computer.act", { actions: [{ action: "wait", duration: 6 }, { action: "wait", duration: 57 }], then: "none" }));
     // What the first wait did not use is the second's: the call's one budget is not spent by time not waited.
-    expect(waited).toBe("Done: Waited 3s of 20s: the screen changed and then held still; Waited 50s.");
+    expect(waited).toBe("Done: Waited 3s of 6s: the screen changed once and then held still; Waited 57s.");
+    // A count that ticks every 5 s, waited on for 30: it is still between ticks and never taken as done.
+    slept.length = 0;
+    let ticks = 0;
+    onSleep = () => {
+      if (slept.length % 10 === 0) fake.page!.push({ key: 40 + ticks, tag: "#text", name: `Building ${++ticks}0%`, box: { x: 20, y: 400 + 20 * ticks, width: 200, height: 18 } });
+    };
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 30, then: "none" }))).toBe("Done: Waited 30s.");
+    expect(ticks).toBe(6);
     // A screen that moved on before the wait began has already changed: it only has to hold still.
     slept.length = 0;
     onSleep = () => undefined;
     await t.call("computer.act", { action: "screenshot" });
-    fake.page!.push({ key: 31, tag: "#text", name: "Invoice 7", box: { x: 20, y: 400, width: 200, height: 18 } });
-    const late = textOf(await t.call("computer.act", { action: "wait", duration: 5 }));
-    expect(late).toMatch(/^Done: Waited 1s of 5s: the screen changed and then held still\./);
+    fake.page!.push({ key: 31, tag: "#text", name: "Invoice 7", box: { x: 20, y: 600, width: 200, height: 18 } });
+    const late = textOf(await t.call("computer.act", { action: "wait", duration: 3 }));
+    expect(late).toMatch(/^Done: Waited 1s of 3s: the screen changed once and then held still\./);
     expect(late).toContain('text "Invoice 7"');
+  });
+
+  it("ends a wait for words as soon as the screen lists them, whatever else changes, and says when they never came", async () => {
+    const slept: number[] = [];
+    let onSleep = (): void => undefined;
+    const t = setup({ sleep: async (ms) => { slept.push(ms); onSleep(); } });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    // A count ticks every second; the words come at four seconds.
+    let ticks = 0;
+    onSleep = () => {
+      if (slept.length % 2 === 0) fake.page!.push({ key: 40 + ticks, tag: "#text", name: ++ticks === 4 ? "Report ready: 12 rows" : `Building ${ticks}0%`, box: { x: 20, y: 400 + 20 * ticks, width: 200, height: 18 } });
+    };
+    const risk = t.tools.get("computer.act")!.risk!;
+    const call = risk.shape!({ actions: ["wait 30 report  READY"], then: "none" });
+    expect(call).toEqual({ actions: [{ action: "wait", duration: 30, text: "report READY" }], then: "none" });
+    expect(textOf(await t.call("computer.act", call))).toBe("Done: Waited 4s of 30s: the words waited for are on the screen.");
+    // Already there: no wait at all. Never there: the whole time, and said.
+    onSleep = () => undefined;
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 30, text: "Report ready", then: "none" }))).toBe("Done: Waited 0s of 30s: the words waited for are on the screen.");
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 2, text: "Shipped", then: "none" }))).toBe("Done: Waited 2s: the words waited for are not on the screen.");
+    // A wait for words asks nobody, as any wait.
+    expect(risk.escalate!(call)).toBe(false);
   });
 
   it("fails a stale ref with why and the screen as it is now", async () => {
@@ -1696,6 +1727,7 @@ describe("a computer that indexes its screen", () => {
     // What needs a ref is told why there is none, not to bring one.
     for (const action of ["fill", "focus", "scroll_to"]) await expect(t.call("computer.act", { action, text: "x" })).rejects.toThrow(/this computer lists no refs; act by coordinate/);
     await expect(t.call("computer.act", { actions: [{ action: "key", text: "Tab" }, { action: "read" }] })).rejects.toThrow(/step 2: this computer lists nothing in words; a screenshot shows its screen/);
+    await expect(t.call("computer.act", { action: "wait", duration: 5, text: "Done" })).rejects.toThrow(/lists nothing in words, so a wait cannot be for words; wait by time/);
     expect(await t.tools.get("computer.act")!.risk!.stamp!({ action: "left_click", coordinate: [5, 5], target: { role: "button", name: "x" } })).toEqual({ action: "left_click", coordinate: [5, 5] });
   });
 

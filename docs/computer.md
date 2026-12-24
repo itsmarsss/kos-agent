@@ -141,15 +141,20 @@ While KOS is in control:
   read that would pass that is not kept and the run stops there and says
   so. Only on a Mac that indexes its screen;
 - a `wait` on a Mac that indexes its screen watches it, in words alone,
-  twice a second, and is over once the screen has changed and then held
-  still: for a tenth of the time asked for (never under 0.6 s), and for
-  twice the longest gap seen between two changes, so a count that ticks is
-  not taken as done between ticks. It says so ("Waited 3s of 20s: the
-  screen changed and then held still"), gives the time it did not use back
-  to the call's one budget, and never runs past the time asked. A screen
-  that had already moved on from the chat's last look when the wait began
-  has changed already. One that never changes is waited on in full, as on
-  a Mac that sends pictures alone;
+  twice a second. It may name words to wait for (`text`, or as a line
+  "wait 30 Report ready") and is then over as soon as the screen lists
+  them, in a name or a value, whatever their case; it says whether they
+  came. With no words named it is over early only when the screen changed
+  once and then held still for a third of the time asked for (never under
+  0.6 s): something that came all at once. A screen that changes a second
+  time has a beat (a count, a log, a clock), is still between two beats as
+  well, and is waited on for all of the time asked. It says which it was
+  ("Waited 3s of 6s: the screen changed once and then held still"), gives
+  the time it did not use back to the call's one budget, and never runs
+  past the time asked. A screen that had already moved on from the chat's
+  last look when the wait began has changed already. One that never
+  changes is waited on in full, as on a Mac that sends pictures alone,
+  where a wait cannot be for words;
 - the 120 ms pause between two steps of a run is not taken after an act
   by ref the Mac saw change something (the element reads differently or
   is gone, or a sheet or window came or went, or the keyboard moved): it
