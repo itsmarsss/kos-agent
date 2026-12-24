@@ -232,7 +232,8 @@ export function Sidebar({
         {...(open ? { role: "dialog", "aria-modal": true } : {})}
         onTouchStart={(e) => {
           const t = e.touches[0];
-          swipe.current = t ? { x: t.clientX, y: t.clientY } : null;
+          // One finger: a second coming down is a pinch, not a swipe.
+          swipe.current = t && e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
         }}
         onTouchMove={(e) => {
           const from = swipe.current;

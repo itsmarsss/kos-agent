@@ -29,6 +29,10 @@
 :where(.drawer-backdrop, .modal-backdrop, .list-pane-backdrop, .side-backdrop, .chats-backdrop, .recall-scrim, .preview-backdrop) {
   touch-action: none;
 }
+/* A drawer from the side takes a finger down its list and across for its own swipe shut, and nothing else: no pan of the page under it, no pinch. Its scrollers are named too: a scroller does not take its parent's touch-action. */
+:where(.side.is-open, .side.is-open .side-nav, .chats-drawer, .chats-drawer .chats-scroll) {
+  touch-action: pan-y;
+}
 
 /* The drawer's Refresh row is a finger's (below). */
 .side-refresh {
@@ -208,6 +212,8 @@
     margin-block: calc(-1 * var(--link-pad));
     padding-block: var(--link-pad);
   }
+  /* A panel's foot ends in a short word (Runs): a finger wide, its word where the line left off. */
+  .panel-foot > .link:last-child { display: inline-block; min-width: var(--tap); text-align: start; }
   /* A setting's More is a word: a finger wide. */
   .setting-more {
     min-width: var(--tap);
@@ -249,11 +255,6 @@
   .project-panel .finder-list--tree .list-row > button.list-row-lead::after, .project-panel .finder-list--tree .list-row .list-row-fold-btn::after { content: none; }
   .chats.is-panel-drawer .project-files .finder {
     max-height: clamp(14rem, 45dvh, 24rem);
-  }
-
-  /* A sheet ends above the keyboard on screen (watchKeyboard in touch.ts), so its foot and the field typed into both show. */
-  :is(.drawer-backdrop, .sheet-backdrop, .modal-wrap, .pal-wrap) {
-    bottom: var(--kb-inset, 0px);
   }
 
   /*
@@ -551,8 +552,7 @@
   .composer-box:has(textarea:focus) .sheet-composer-bar > :is(.voice-input:not(.is-listening), .composer-model, .composer-engine, .ctx, .recall, .composer-spacer) {
     display: none;
   }
-  .ops-page--full:has(.composer-input textarea:focus),
-  .chats:has(.composer-input textarea:focus) {
+  .ops-page--full:has(.composer-input textarea:focus) {
     padding-bottom: 0;
   }
   .chats:has(.composer-input textarea:focus) .chats-composer {
@@ -596,8 +596,7 @@
   .sheet-composer-bar > :is(.voice-input:not(.is-listening), .composer-model, .composer-engine, .ctx, .recall, .composer-spacer) {
     display: none;
   }
-  .ops-page--full,
-  .chats {
+  .ops-page--full {
     padding-bottom: 0;
   }
   .chats-composer {
@@ -656,7 +655,31 @@ body::before {
 }
 .side {
   top: var(--safe-top);
-  height: calc(100vh - var(--safe-top));
+  height: calc(var(--window-h) - var(--safe-top));
+}
+/* What covers the whole window (a dim, a drawer from its side, a dialog's wrap) is as tall as the window from its top (--window-h), not stretched to a foot the browser measures (bottom: 0): an installed app on iOS puts that foot a status bar's height short of the screen's. */
+.side-backdrop,
+.chats-drawer,
+.chats-backdrop,
+.modal-backdrop,
+.list-pane-backdrop,
+.recall-scrim,
+.preview-backdrop,
+.preview-wrap,
+.sheet,
+.lightbox,
+.presenter,
+.audience {
+  bottom: auto;
+  height: var(--window-h);
+}
+/* What holds a sheet, a dialog or the palette ends above the keyboard on screen (--kb-inset, watchKeyboard in touch.ts; 0 with none), so a sheet's foot and the field typed into both show. */
+.drawer-backdrop,
+.sheet-backdrop,
+.modal-wrap,
+.pal-wrap {
+  bottom: auto;
+  height: calc(var(--window-h) - var(--kb-inset, 0px));
 }
 /* What hangs from the window's whole height (a drawer, a list's sheet) runs its ground to the window's edges and keeps its head off the status bar, its foot off the home indicator and its side off the notch; a phone's sheet from the foot pads its own foot (kit .kos-sheet). */
 .drawer:not(.kos-sheet),
@@ -666,25 +689,33 @@ body::before {
   padding-bottom: var(--safe-bottom);
   padding-right: var(--safe-right);
 }
+/* A page the window's height keeps its foot (a composer, a rail's foot row, Files' Trash) off the home indicator at every width: an iPad's and a phone's on its side too. A computer's inset is 0. */
+.ops-page--full,
+.ops-page.ops-page--files:not(:has(.finder--phone)) {
+  padding-bottom: var(--safe-bottom);
+}
 .modal-wrap {
   padding-top: max(1rem, var(--safe-top));
   padding-bottom: max(1rem, var(--safe-bottom));
 }
 @media (max-width: 860px) {
+  /* A phone's page never pans or rubber-bands sideways: nothing of it is wider than the window, and what moves across it (the menu, a pushed page) is moved by its own gesture and stops at its ends. clip, not hidden: no scroller is made, so what sticks still sticks to the window. Only here: at a desk a trackpad's swipe across is the browser's Back and Forward, which the root's overscroll would take away. */
+  html, body { overflow-x: clip; overscroll-behavior-x: none; }
   .phonebar { top: var(--safe-top); }
-  .ops { min-height: calc(100dvh - var(--phonebar-h) - var(--safe-top)); }
+  .ops { min-height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top)); }
   .ops-page { padding-bottom: calc(2rem + var(--safe-bottom)); }
   /* A chat's composer sits above the home indicator, the page no taller than what is left. */
   .ops-page--full {
-    height: calc(100dvh - var(--phonebar-h) - var(--safe-top));
+    height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top));
+    /* Said again after the page's own phone padding just above, which would otherwise win. */
     padding-bottom: var(--safe-bottom);
   }
   /* The drawer runs under the status bar in its own colour, its rows clear of it and of the home indicator. */
   .side {
     top: 0;
-    height: auto;
+    bottom: auto;
+    height: var(--window-h);
     padding-top: var(--safe-top);
-    padding-bottom: var(--safe-bottom);
   }
   .set-side { top: calc(var(--phonebar-h, 0px) + var(--safe-top)); }
   /* The page bar is the phone's top bar: under the status bar's strip. */

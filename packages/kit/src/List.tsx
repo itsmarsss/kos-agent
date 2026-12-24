@@ -14,7 +14,8 @@ import { motionStill } from "./still.js";
  * A row is a lead (the kind's icon on its tone, or a face), a title over a
  * faint line of meta, and at its right one status and the time. Under the
  * pointer or the focus the row's actions take the time's place, in the
- * same box, so nothing moves.
+ * same box, so nothing moves. A row that asks for something (a failure)
+ * ends with its one action, always there, the trail's gap after the time.
  */
 
 /** The lead's tone: the tint its icon sits on. */
@@ -42,6 +43,10 @@ export interface RowProps {
   time?: ReactNode;
   /** In the time's place under the pointer or the focus. */
   actions?: ReactNode;
+  /** The one thing to do about the row (a failure's Fix), always there, last in the trail: after the time, at the row's edge. */
+  action?: ReactNode;
+  /** A finger's long press on a row that does not choose, and where the finger is: for the row's menu, which holds what a pointer has in `actions` (a finger has no hover, and a phone's row keeps no column of icons). */
+  onHold?: (id: string, at: { x: number; y: number }) => void;
   size?: RowSize;
   /** Shown in the pane beside the list. */
   open?: boolean;
@@ -138,7 +143,13 @@ export function useLongPress(act: (() => void) | undefined): {
 
 export function Row(props: RowProps): ReactElement {
   const { id, title, meta = [], size = meta.length > 0 ? "two" : "one", open = false, chosen = false, choosing = false } = props;
-  const { by: pressedBy, ...longPress } = useLongPress(props.onChoose && !choosing ? () => props.onChoose?.(id, false) : undefined);
+  /** Where the finger came down, for a held row's menu. */
+  const downAt = useRef({ x: 0, y: 0 });
+  const { by: pressedBy, onPointerDown: pressDown, ...longPress } = useLongPress(props.onChoose ? (choosing ? undefined : () => props.onChoose?.(id, false)) : props.onHold ? () => props.onHold?.(id, downAt.current) : undefined);
+  const onPointerDown = (e: ReactPointerEvent): void => {
+    downAt.current = { x: e.clientX, y: e.clientY };
+    pressDown(e);
+  };
   // Chosen is said with the row's name, as its lead's box says it to the eye.
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
   const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
@@ -164,7 +175,7 @@ export function Row(props: RowProps): ReactElement {
     </>
   );
   return (
-    <li className={classes} data-row-id={id} {...(props.draggable ? { draggable: true } : {})} {...longPress}>
+    <li className={classes} data-row-id={id} {...(props.draggable ? { draggable: true } : {})} {...(props.onHold ? { "data-row-hold": "" } : {})} onPointerDown={onPointerDown} {...longPress}>
       {props.onChoose ? (
         <button
           type="button"
@@ -219,6 +230,7 @@ export function Row(props: RowProps): ReactElement {
               {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
             </span>
           )}
+          {props.action !== undefined && <span className="list-row-action">{props.action}</span>}
           {props.fold && (
             <button
               type="button"

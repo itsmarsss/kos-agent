@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentInfo, HomeData } from "./api.js";
@@ -173,6 +173,68 @@ describe("the charts", () => {
     expect(screen.getByRole("img", { name: "working" })).toBeTruthy();
   });
 
+  it("draws a failure as the kit's row: the name over the reason, then how long, then the one thing to do, last", () => {
+    const onOpenFailure = vi.fn();
+    const failure = { key: "cron:1", label: "Nightly", streak: 2, error: "boom", since: Date.now() - 3_600_000, lastAt: Date.now() };
+    render(
+      <Panel
+        panel={{ id: "failures", kind: "failures", span: "half" }}
+        data={data({ health: { ok: false, failing: [failure], recent: { total: 2, errors: 2, rate: 1 } } })}
+        editing={false}
+        onChange={() => {}}
+        onOpenChat={() => {}}
+        onGo={() => {}}
+        onDecide={() => {}}
+        deciding={new Set()}
+        onDismissFailure={() => {}}
+        onOpenFailure={onOpenFailure}
+        onFixFailure={() => {}}
+      />,
+    );
+    const row = document.querySelector<HTMLElement>(".list-rows--bare > .list-row")!;
+    expect(row.querySelector(".list-row-title")?.textContent).toBe("Nightly");
+    expect(row.querySelector(".list-row-meta")?.textContent).toBe("Boom");
+    const trail = [...row.querySelector(".list-row-trail")!.children].map((e) => e.className);
+    expect(trail).toEqual(["list-row-end", "list-row-action"]);
+    expect(row.querySelector(".list-row-time")?.textContent).toMatch(/^2x · /);
+    expect(row.querySelector(".list-row-action button")?.textContent).toBe("Fix");
+    // Dismiss takes the time's place under a pointer: no column of its own is kept empty for it.
+    expect(row.querySelector(".list-row-acts [aria-label='Dismiss']")).toBeTruthy();
+    fireEvent.click(row.querySelector("[data-row-main]")!);
+    expect(onOpenFailure).toHaveBeenCalledWith("cron:1");
+  });
+
+  it("keeps Dismiss in reach of a finger: a long press on a failure opens its menu, with no column of icons on the row", () => {
+    vi.useFakeTimers();
+    try {
+      const onDismissFailure = vi.fn();
+      const failure = { key: "cron:1", label: "Nightly", streak: 2, error: "boom", since: Date.now() - 3_600_000, lastAt: Date.now() };
+      render(
+        <Panel
+          panel={{ id: "failures", kind: "failures", span: "half" }}
+          data={data({ health: { ok: false, failing: [failure], recent: { total: 2, errors: 2, rate: 1 } } })}
+          editing={false}
+          onChange={() => {}}
+          onOpenChat={() => {}}
+          onGo={() => {}}
+          onDecide={() => {}}
+          deciding={new Set()}
+          onDismissFailure={onDismissFailure}
+          onOpenFailure={() => {}}
+          onFixFailure={() => {}}
+        />,
+      );
+      expect(screen.queryByRole("menu")).toBeNull();
+      fireEvent.pointerDown(document.querySelector("[data-row-main]")!, { pointerType: "touch", clientX: 40, clientY: 60 });
+      act(() => void vi.advanceTimersByTime(600));
+      const menu = screen.getByRole("menu");
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Dismiss" }));
+      expect(onDismissFailure).toHaveBeenCalledWith("cron:1");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("titles a run's tick in Runs' words, never its stored status", () => {
     const at = Date.now();
     expect(runTick({ id: 1, kind: "chat", ref: "c1", status: "ok", error: null, startedAt: at, finishedAt: at, durationMs: 1 }).title).toMatch(/^Chat · Done · /);
@@ -194,9 +256,9 @@ describe("the charts", () => {
     expect(screen.queryByText("Everything is working.")).toBeNull();
     expect(screen.queryByText(/Nothing is failing/)).toBeNull();
     expect(screen.getByText("Nothing is still failing. What failed earlier is counted below.")).toBeTruthy();
-    expect(screen.getByText(/Chats and schedules: 0 of the last 20 failed/)).toBeTruthy();
-    expect(screen.getByText("Steps in the last day: 4 of 28 failed.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "See them in Runs" }));
+    // The figures and what each counts, no sentence round them.
+    expect(document.querySelector(".panel-foot")?.textContent).toBe("0 of last 20 runs failed · 4 of 28 steps, 24h · Runs");
+    fireEvent.click(screen.getByRole("button", { name: "Runs" }));
     expect(onGo).toHaveBeenCalledWith("history");
     cleanup();
     show("failures", data({ health: { ok: true, failing: [], recent: { total: 20, errors: 0, rate: 0 } }, pulse: [{ hour, calls: 28, errors: 0 }] }));

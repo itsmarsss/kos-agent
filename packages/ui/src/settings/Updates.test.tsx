@@ -40,6 +40,13 @@ async function show(v: UpdateView, contained = true): Promise<void> {
 }
 
 describe("Settings, System's version and updates", () => {
+  it("holds its card's place while it is read, so the cards under it do not move", () => {
+    vi.spyOn(api, "update").mockImplementation(() => new Promise(() => undefined));
+    render(<UpdatesCard contained={false} />);
+    expect(screen.getByRole("heading", { name: "Version" })).toBeTruthy();
+    expect(document.querySelectorAll(".settings-card > .setting-row[aria-hidden]")).toHaveLength(1);
+  });
+
   it("shows a Mac its commit, linked, and nothing of the VM's updater", async () => {
     await show(view(), false);
     expect(screen.getByText("1111111").getAttribute("href")).toBe(`${REPO}/commit/${OLD}`);
