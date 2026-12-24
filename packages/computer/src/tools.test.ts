@@ -1204,6 +1204,14 @@ describe("a computer that indexes its screen", () => {
     await t.call("computer.act", { action: "screenshot" });
     expect(textOf(await t.call("computer.act", { action: "wait", duration: 20, text: "send", then: "none" }))).toBe("Done: Waited 1.5s of 20s: the words waited for are on the screen.");
     onSleep = () => undefined;
+    // A wrong guess at the words costs no more than naming none: the screen changed and held still, and the wait says the words did not come.
+    slept.length = 0;
+    onSleep = () => {
+      if (slept.length === 2) fake.page!.push({ key: 62, tag: "#text", name: "Error 503", box: { x: 20, y: 740, width: 200, height: 18 } });
+    };
+    await t.call("computer.act", { action: "screenshot" });
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 6, text: "Invoice number", then: "none" }))).toBe("Done: Waited 3s of 6s: the screen changed and then held still; the words waited for are not on the screen.");
+    onSleep = () => undefined;
     // A wait for words asks nobody, as any wait.
     expect(risk.escalate!(call)).toBe(false);
   });

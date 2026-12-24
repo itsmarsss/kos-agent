@@ -1103,8 +1103,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "a Next button turns, its ref holding while the button is still there); " +
           "wait (duration in seconds, at most 60; text names words to wait for, as a line \"wait 30 Report ready\", and the wait is over as soon as " +
           "the screen lists them, or lists them once more where it said them already): for something slow, such as a build or a test run, wait once for about as long as it " +
-          "should take, naming the words that will say it is done where you know them, not a few seconds at a time. With no words named a wait " +
-          "is over early only when the screen changed and then held still for a third of the time asked; one that keeps changing is waited on for all of it. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
+          "should take, naming the words that will say it is done where you know them, not a few seconds at a time. Words or none, a wait " +
+          "is also over early when the screen changed and then held still for a third of the time asked; one that keeps changing is waited on for all of it. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
           "list says too little of it (a canvas, a game, a video) or the computer lists nothing, and says so in words when nothing changed; " +
           "\"picture\" sends the picture too, for when how it looks matters; \"none\" skips it. The look after an action is taken once the screen " +
           "settles, so do not add waits after clicks; wait only for something you know is slow. `actions` does several in one call, in " +
@@ -1510,17 +1510,21 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         still.read(screenKey(start), 0);
         // Words are waited for as something new: a screen that said them already (a button's own name) has to say them once more.
         const said = saying(seen, words);
+        let came = words !== "" && saying(start, words) > said;
+        // The words coming ends it; so does the screen changing and holding still, named words or not: a wrong guess at the words costs no more than naming none.
         const over = (screen: ScreenIndex | undefined, at: number): boolean => {
-          if (words) return saying(screen, words) > said;
+          came = words !== "" && saying(screen, words) > said;
           still.read(screenKey(screen), at);
-          return still.settled(at);
+          return came || still.settled(at);
         };
-        const held = words && saying(start, words) > said ? { ms: 0, early: true } : await watch(chat, session, granted, over, signal);
+        const held = came ? { ms: 0, early: true } : await watch(chat, session, granted, over, signal);
         // What a wait that ended early did not use is the call's to wait with again.
         waits.refund(granted - held.ms);
         const waited = `Waited ${secondsOf(held.ms)}s`;
-        if (words) return held.early ? `${waited} of ${asked}s: the words waited for are on the screen.` : `${waited}${capped}: ${said ? "the screen said the words waited for already, and nothing more has said them" : "the words waited for are not on the screen"}.`;
-        return held.early ? `${waited} of ${asked}s: the screen changed and then held still.` : `${waited}${capped}.`;
+        const missing = said ? "the screen said the words waited for already, and nothing more has said them" : "the words waited for are not on the screen";
+        if (came) return `${waited} of ${asked}s: the words waited for are on the screen.`;
+        if (held.early) return `${waited} of ${asked}s: the screen changed and then held still${words ? `; ${missing}` : ""}.`;
+        return `${waited}${capped}${words ? `: ${missing}` : ""}.`;
       }
       default:
         throw new Error(`action is one of: ${ACTIONS.join(", ")}`);

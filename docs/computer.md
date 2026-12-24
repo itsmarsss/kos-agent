@@ -145,8 +145,9 @@ While KOS is in control:
   "wait 30 Report ready") and is then over as soon as the screen lists
   them, in a name or a value, whatever their case, or lists them once
   more where it said them already (a button's own name is not the result
-  waited for); it says whether they came. With no words named it is over early only when the screen changed
-  and then held still: for a third of the time asked for (never under
+  waited for); it says whether they came. Words or none, it is also over early when the screen changed
+  and then held still, so a wrong guess at the words costs no more than
+  naming none: for a third of the time asked for (never under
   0.6 s), and for twice the longest gap seen between two of its changes.
   So a screen that keeps a beat (a count, a log, a clock) quicker than a
   third of the wait is waited on while it beats, since it is still between
