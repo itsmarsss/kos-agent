@@ -384,6 +384,9 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       await frame(size, safe, standalone);
       await open("/chats", ".chats-foot-btn");
       const foot = async (): Promise<{ app: number; view: number; wide: number; left: number }> => value(`({ app: document.querySelector(".app").getBoundingClientRect().bottom, view: visualViewport.offsetTop + visualViewport.height, wide: document.scrollingElement.scrollWidth - innerWidth, left: document.scrollingElement.scrollLeft + visualViewport.pageLeft })`);
+      // The window's height as the stylesheet declares it here, not as Chrome happens to resolve it (its large and dynamic
+      // viewports are one): an override that lost the cascade reads as the tab's.
+      expect(await value<string>(`getComputedStyle(document.documentElement).getPropertyValue("--window-h").trim()`)).toBe(standalone ? "100lvh" : "100dvh");
       const shut = await foot();
       expect(shut.app).toBeCloseTo(shut.view, 0);
       expect(shut.view).toBe(size.height);

@@ -168,10 +168,6 @@ select {
   color: inherit;
 }
 
-@media (display-mode: standalone) {
-  :root { --window-h: 100lvh; }
-}
-
 /* —— shell —— */
 .ops {
   margin: 0;
@@ -1567,12 +1563,10 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
      in. A phone adds the home indicator's inset to it, once (touch.css). */
   --foot-inset: 8px;
   /* The window's height, for what fills it (the shell, a full page, a
-     drawer, a dim): the dynamic viewport, which follows a browser's bars.
-     An installed app has no bars, so there it is the large viewport
-     (below): iOS measures the dynamic one, and a fixed layer's foot,
-     from a box short by the status bar, which left a bare band under the
-     menu and the dimmed page. */
-  --window-h: 100dvh;
+     drawer, a dim). Raised just under this block, where the browser can:
+     to the dynamic viewport, which follows a browser's bars, and in an
+     installed app, which has none, to the large one. */
+  --window-h: 100vh;
   --control-h: 2.25rem;
   /* A control in the bar under a head (filters, menus, a small button). */
   --control-h-sm: 1.875rem;
@@ -1587,6 +1581,19 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   /* A heading's weight: a page's (22), a workspace's head (18) and a sheet's.
      A card's or a panel's title is 600 (docs/design.md, Type). */
   --title-weight: 700;
+}
+/* After the tokens' own block, so each wins over it: a media query and a
+   feature query weigh nothing, and the later of two equal rules is kept.
+   iOS measures the dynamic viewport, and a fixed layer's foot, from a box
+   short by the status bar in an installed app, which left a bare band
+   under the menu and the dimmed page; the large viewport is the screen. */
+@supports (height: 100dvh) {
+  :root { --window-h: 100dvh; }
+}
+@media (display-mode: standalone) {
+  @supports (height: 100lvh) {
+    :root { --window-h: 100lvh; }
+  }
 }
 
 /* The frame a page sits in, one of three by what the page is (frameOf in
@@ -1606,7 +1613,6 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 /* Exactly the viewport, so nothing behind the chat can scroll. The pane takes
    whatever is left after the top bar rather than guessing at its height. */
 .ops-page--full {
-  height: 100vh;
   height: var(--window-h);
   /* Its own definite height, not flex-grown. main is only min-height: 100vh
      now (the frame moved here in #446), so `flex: 1` -> flex-basis 0 made the
@@ -3768,7 +3774,6 @@ li:hover .chats-more,
 .ops-page.ops-page--split { padding-top: 0; }
 .ops-page.ops-page--split .page-bar { margin: 0 0 0.75rem; }
 .ops-page--split {
-  height: 100vh;
   height: var(--window-h);
   flex: none;
   overflow: hidden;
@@ -5252,7 +5257,6 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 .side {
   position: sticky;
   top: 0;
-  height: 100vh;
   height: var(--window-h);
   display: flex;
   flex-direction: column;
