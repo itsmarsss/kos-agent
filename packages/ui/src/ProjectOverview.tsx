@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
-import { ChatIcon, ClockIcon, EmptyState, Face, faceLookOf, GroupHead, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, SendIcon, StatusChip, useCrumbsFolded, useKosLook, useListKeys, usePaneMode, When } from "@kos/kit";
+import { ChatIcon, ClockIcon, EmptyState, Face, faceLookOf, GroupHead, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, SendIcon, StatusChip, useCrumbsFolded, useKosLook, useListKeys, When, useSheetMode } from "@kos/kit";
 import { bytesWords, kindWord, momentWords, STATE_WORDS } from "@kos/shared";
 
 import { titleOf } from "./AgentEditor.js";
@@ -87,7 +87,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
   const theme = useDashboardTheme();
   const folded = useCrumbsFolded();
   // A phone keeps the name whole in its bar: New chat is in the bar's menu there.
-  const phone = usePaneMode() === "page";
+  const phone = useSheetMode();
   const artifacts = useOwnedArtifacts(useMemo(() => ({ project: slug }), [slug]));
 
   useEffect(() => {

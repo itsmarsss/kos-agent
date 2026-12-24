@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 
 import { AnimatePresence, m } from "motion/react";
-import { Chips, EmptyState, heldItems, HoldMore, listItem, PageBar, Pill, SheetFoot, Tile, useHeldMenu, usePaneMode, type HeldMenu, type Tone } from "@kos/kit";
+import { Chips, EmptyState, heldItems, HoldMore, listItem, PageBar, Pill, SheetFoot, Tile, useHeldMenu, type HeldMenu, type Tone, useSheetMode } from "@kos/kit";
 
 import { AgentTerminal } from "./AgentTerminal.js";
 import { Drawer } from "./Drawer.js";
@@ -253,7 +253,7 @@ export function BuildsPage({
     setStarting(true);
   };
   // A phone's builds are tiles: what the card's four buttons do is a long press away, by the same calls.
-  const phone = usePaneMode() === "page";
+  const phone = useSheetMode();
   const held = useHeldMenu((id) => {
     const b = builds?.find((each) => String(each.id) === id);
     if (!b) return undefined;

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ChevronDown, CloseIcon } from "./icons.js";
 import { Chips, IconButton, type ChipOption } from "./kit.js";
 import { GroupHead } from "./PageParts.js";
+import { useSheetMode } from "./sheetDrag.js";
 import { motionStill } from "./still.js";
 
 /**
@@ -171,7 +172,9 @@ export function Row(props: RowProps): ReactElement {
     props.onHold(id, { x: e.clientX, y: e.clientY });
   };
   // A state and a time are two things at a row's end: on a phone the state stays there and the time joins the meta line.
-  const stated = Boolean(props.status) && props.time !== undefined && props.time !== null && props.time !== "";
+  const phone = useSheetMode();
+  // Drawn for a phone alone: a desk keeps both in the trail.
+  const stated = phone && Boolean(props.status) && props.time !== undefined && props.time !== null && props.time !== "";
   // Chosen is said with the row's name, as its lead's box says it to the eye.
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
   const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
@@ -192,7 +195,7 @@ export function Row(props: RowProps): ReactElement {
               {bit}
             </span>
           ))}
-          {stated && <span className="list-row-bit list-row-bit--when">{props.time}</span>}
+          {stated && <span className="list-row-bit list-row-bit--when" aria-hidden="true">{props.time}</span>}
         </span>
       )}
     </>
@@ -244,7 +247,8 @@ export function Row(props: RowProps): ReactElement {
       ) : (
         <span className="list-row-main list-row-main--still">{words}</span>
       )}
-      {props.onHold && props.edit === undefined && (
+      {/* On a phone, where the row has no buttons of its own: a desk reaches these verbs by them. */}
+      {phone && props.onHold && props.edit === undefined && (
         <button
           type="button"
           className="list-row-more sr-only"

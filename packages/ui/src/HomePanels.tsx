@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import type { HomePanel } from "@kos/shared";
 import { errorWords, momentWords, SERIES_TOKENS, STATE_WORDS, stateOfRun, stepLine, timeWords } from "@kos/shared";
-import { CloseIcon, ease, EmptyState, Face, GroupHead, heldItems, IconButton, moodOf, RefChip, rise, Row, RowGroup, StatusDot, useHeldMenu, usePaneMode, When } from "@kos/kit";
+import { CloseIcon, ease, EmptyState, Face, GroupHead, heldItems, IconButton, moodOf, RefChip, rise, Row, RowGroup, StatusDot, useHeldMenu, When, useSheetMode } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 
 import { titleOf } from "./AgentEditor.js";
@@ -135,7 +135,7 @@ export function Panel({
   const limit = panel.limit ?? 8;
   const title = panel.title;
   // A phone's Overview shows two asks whole, then says how many more wait: five cards were four screens before anything else.
-  const phone = usePaneMode() === "page";
+  const phone = useSheetMode();
 
   switch (panel.kind) {
     case "approvals": {

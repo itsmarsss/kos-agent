@@ -1,4 +1,4 @@
-import { type ChipOption, Chips, Count, EmptyState, Face, heldItems, HoldMore, NavIcon, NotFound, PageBar, PlusIcon, Skeleton, Tile, useHeldMenu, usePaneMode, useSheetMode, When, type HeldMenu } from "@kos/kit";
+import { type ChipOption, Chips, Count, EmptyState, Face, heldItems, HoldMore, NavIcon, NotFound, PageBar, PlusIcon, Skeleton, Tile, useHeldMenu, useSheetMode, When, type HeldMenu } from "@kos/kit";
 import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type HtmlPage, type PartAnchor, type WidgetOutline, timeWords } from "@kos/shared";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 
@@ -346,7 +346,7 @@ export function ArtifactsPage({
     setQuery("");
   };
   // A phone: tiles, and what a card's ⋯ holds is a long press away, the same items by the same calls.
-  const phone = usePaneMode() === "page";
+  const phone = useSheetMode();
   const held = useHeldMenu((id) => {
     const a = (source ?? []).find((each) => each.id === id);
     if (!a) return undefined;

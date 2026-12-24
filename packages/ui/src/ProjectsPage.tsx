@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { EmptyState, GroupHead, heldItems, HoldMore, ListLayout, PageBar, StatusChip, Tile, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
+import { EmptyState, GroupHead, heldItems, HoldMore, ListLayout, PageBar, StatusChip, Tile, useHeldMenu, useListKeys, usePaneMode, When, useSheetMode } from "@kos/kit";
 import { kindWord } from "@kos/shared";
 
 import { api, type Conversation, type CronJob, type PageSummary, type Project, type ProjectDetail } from "./api.js";
@@ -135,7 +135,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
 
   // Status heads only where the owner's own fall into more than one.
   const several = groups.filter(([group]) => group !== "system").length > 1;
-  const phone = mode === "page";
+  const phone = useSheetMode();
   const held = useHeldMenu((slug) => {
     const p = projects.find((each) => each.slug === slug);
     if (!p) return undefined;

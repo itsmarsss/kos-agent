@@ -272,12 +272,12 @@ describe("the Projects page", () => {
     expect(screen.getByRole("button", { name: "New project" })).toBeTruthy();
   });
 
-  it("keeps Maintenance out of the owner's count and cards, in a group of KOS's upkeep", () => {
+  it("keeps Maintenance out of the owner's cards, in a group of KOS's upkeep, and counts what the page lists", () => {
     show({ projects: [...PROJECTS, MAINTENANCE] });
     const own = screen.getByRole("region", { name: "KOS's upkeep" });
     expect(within(own).getByRole("link", { name: "Maintenance" })).toBeTruthy();
     expect(order().at(-1)).toBe("Maintenance");
-    expect(document.querySelector(".page-bar-title .count")?.textContent).toBe("3");
+    expect(document.querySelector(".page-bar-title .count")?.textContent).toBe("4");
   });
 
   it("gives Maintenance's pane no Delete and no Edit, its status said and not set, and the e key no form", async () => {
