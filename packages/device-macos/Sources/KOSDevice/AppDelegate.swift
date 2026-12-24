@@ -18,7 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private lazy var home = HomeWindow(settings: settings)
   /// Set at launch, before any window, so the first one opens in the owner's theme.
   private var appearance: AppearanceModel?
-  private lazy var chat = ChatController(recognizer: SystemSpeechRecognizer(servers: { [unowned self] in settings.speechServers }))
+  private lazy var chat = ChatController(
+    recognizer: SystemSpeechRecognizer(servers: { [unowned self] in settings.speechServers }, log: { Log.voice.notice("\($0, privacy: .public)") }))
   /// The dashboard's routes, asked of the KOS the chat talks to over its line: the calendar's (docs/calendar.md).
   private lazy var dashboard = Dashboard(subsystem: Log.subsystem)
   private lazy var calendar = CalendarModel(dashboard: dashboard, span: .week)
@@ -106,6 +107,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.setTheme = { [unowned self] in settings.theme = $0 }
     model.actions.setTalkKey = { [unowned self] in settings.talkKey = $0?.text }
     model.actions.setSpeechServers = { [unowned self] in settings.speechServers = $0 }
+    model.actions.setOnlyStopInSession = { [unowned self] in
+      settings.onlyStopInSession = $0
+      chat.voice.onlyStopInSession = $0
+    }
     model.actions.setOpenAtLogin = { [unowned self] on in
       if let refused = LaunchAtLogin.set(on) { alert("macOS did not change it.", refused) }
       home.refreshSystem()
@@ -142,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.stopSaid = { [unowned self] in stopFromMenu() }
     chat.pausedHere = { [unowned self] in settings.pausedHere }
     chat.voice.allow = { Self.openVoiceSettings() }
+    chat.voice.onlyStopInSession = settings.onlyStopInSession
     controller.onOwnerHand = { [unowned self] in chat.ownerTookOver() }
     controller.talkKey = { [unowned self] in talkKey.binding }
     chat.onListening = { [unowned self] open, reconnecting in
@@ -150,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     menu.listening = { [unowned self] in chat.listening }
     menu.reconnecting = { [unowned self] in chat.reconnecting }
-    menu.onStopListening = { [unowned self] in chat.stopListening() }
+    menu.onStopListening = { [unowned self] in chat.stopListening("owner, the menu bar panel") }
     controller.letThrough = { [unowned self] on in chat.letThrough(on) }
     controller.yieldKeys = { [unowned self] in await chat.yieldKeys() }
     controller.ownMenuOpen = { [unowned self] in menu.isOpen }
@@ -552,7 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// the switch where it was: said in Settings, so the owner knows why.
   private func setPausedHere(_ on: Bool) {
     // Paused, nothing listens either: a microphone left open would be a way round the pause.
-    if ShutOff.ends(pausing: on) { chat.stopListening() }
+    if ShutOff.ends(pausing: on) { chat.stopListening("paused on this Mac") }
     home.model.pauseProblem = controller.setPausedHere(on) ? nil : "The Keychain would not keep this. Allow KOS for Mac its Keychain item, then try again."
   }
 

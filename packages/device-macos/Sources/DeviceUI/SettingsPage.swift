@@ -97,6 +97,10 @@ struct SettingsPage: View {
           SwitchRow(
             "Apple's servers for speech", model.speechServers ? "Sends your voice to Apple where this Mac cannot transcribe." : "Off. On, it may send your voice to Apple.",
             isOn: model.speechServers, set: model.actions.setSpeechServers)
+          Hairline()
+          SwitchRow(
+            "During a session, hear only Stop", model.onlyStopInSession ? "Other words want the button or the key." : "Off. What you say steers the work.",
+            isOn: model.onlyStopInSession, set: model.actions.setOnlyStopInSession)
         }
       }
       KOSSection("Appearance") {

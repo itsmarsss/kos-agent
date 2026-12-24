@@ -236,6 +236,7 @@ public struct HomeActions {
   public var setPace: (Pace) -> Void = { _ in }
   public var setSounds: (Bool) -> Void = { _ in }
   public var setSpeechServers: (Bool) -> Void = { _ in }
+  public var setOnlyStopInSession: (Bool) -> Void = { _ in }
   public var setTimeInMenuBar: (Bool) -> Void = { _ in }
   public var setTheme: (ThemeChoice) -> Void = { _ in }
   /// This run's log onto the clipboard, to send.
@@ -302,6 +303,8 @@ public final class HomeModel: ObservableObject {
   @Published public var talkKeyTaken = false
   /// Apple's servers may turn the owner's voice to words where this Mac cannot itself.
   @Published public var speechServers = false
+  /// While KOS works this Mac, hands-free takes Stop and nothing else.
+  @Published public var onlyStopInSession = false
   @Published public var pace: Pace = .shown
   @Published public var sounds = true
   @Published public var timeInMenuBar = true

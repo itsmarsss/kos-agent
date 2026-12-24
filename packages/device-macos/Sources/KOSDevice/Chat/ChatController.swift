@@ -50,7 +50,7 @@ final class ChatController {
   var session: (origin: String, conversation: String?, paused: Bool)? {
     didSet {
       scope()
-      // Whichever chat it is for, KOS is working this Mac: hands-free takes only Stop until it ends, and is off then.
+      // Whichever chat it is for, KOS is working this Mac: what is heard meanwhile says so (VoiceModel).
       voice.setSession(session != nil)
     }
   }
@@ -103,13 +103,16 @@ final class ChatController {
   init(recognizer: SpeechRecognizer) {
     voice = VoiceModel(recognizer: recognizer)
     unseen = ListeningGuard(voice: voice)
-    voice.send = { [weak self] words in self?.heard(words) }
+    voice.send = { [weak self] words, duringSession in self?.heard(words, duringSession: duringSession) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
+    voice.dropped = { [weak self] words, why in self?.keep(words, why: VoiceWords.desk.reason(why), inBox: why != .tookOver) }
+    // Counts and reasons only: the model never hands a heard word to its log.
+    voice.log = { Log.voice.notice("\($0, privacy: .public)") }
     listeningWatch = voice.$state.combineLatest(voice.$handsFree, voice.$reconnecting)
       .map { state, handsFree, reconnecting in [handsFree || state == .asking || state == .listening || state == .finishing, reconnecting] }
       .removeDuplicates()
       .sink { [weak self] now in self?.onListening?(now[0], now[1]) }
-    model.send = { [weak self] text, quote, spoken in self?.say(text, quote: quote, spoken: spoken) }
+    model.send = { [weak self] text, quote, said in self?.say(text, quote: quote, said: said) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
     model.decide = { [weak self] id, approved, remember, code in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code)) }
@@ -221,16 +224,16 @@ final class ChatController {
   /// Typed only: words a microphone heard may be the room's, so spoken ones never count.
   private(set) var saidAt: [String: Date] = [:]
 
-  /// `spoken` has no default: whoever sends says which it was, so words a microphone heard are never taken for typed.
-  private func say(_ text: String, quote: ChatModel.Quote?, spoken: Bool) {
-    if VoiceCommand.liftsStop(spoken: spoken), let kos = talkingTo { saidAt[kos] = Date() }
+  /// `said` has no default: whoever sends says which it was, so words a microphone heard are never taken for typed.
+  private func say(_ text: String, quote: ChatModel.Quote?, said: Said) {
+    if VoiceCommand.liftsStop(spoken: said.spoken), let kos = talkingTo { saidAt[kos] = Date() }
     // A picture from the clipboard goes ahead of the words, in parts, as a phone's files do.
     let files = clipboardPicture.map { [$0] } ?? []
     clipboardPicture = nil
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: Self.pictureName, mediaType: "image/png", bytes: file.png) { tell(.attach(part)) }
     }
-    tell(.send(text: text, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), voice: spoken))
+    tell(.send(text: text, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), said: said))
     // KOS says it has the words at once; nothing back in a while is a KOS that cannot talk here.
     taking?.invalidate()
     taking = Timer.scheduledTimer(withTimeInterval: Self.takeWithin, repeats: false) { [weak self] _ in
@@ -256,12 +259,22 @@ final class ChatController {
   }
 
   /// What the owner said, once they finished: Stop, or their words to KOS, which a running turn takes at its next step.
-  private func heard(_ words: String) {
+  private func heard(_ words: String, duringSession: Bool) {
     switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere(), connected: model.usable) {
     case .stop: stopSaid()
-    case .refused(let why): model.error = why
-    case .send: model.sayHeard(words)
+    case .refused(let why): keep(words, why: why, inBox: true)
+    case .send: model.sayHeard(words, duringSession: duringSession)
     }
+  }
+
+  /// Words the owner watched being heard that are not sent: never a silent discard. Why is said in the chat, and
+  /// the words wait in the box, unsent, for them to send by hand, unless they have something of their own there.
+  private func keep(_ words: String, why: String, inBox: Bool) {
+    Log.voice.notice("kept chars=\(words.count, privacy: .public) inBox=\(inBox && self.model.draft.isEmpty, privacy: .public)")
+    if inBox, model.draft.isEmpty { model.draft = words }
+    model.error = why
+    // Said once, in the chat.
+    voice.note = nil
   }
 
   /// The microphone is open: listening, about to, or hands-free between two things said.
@@ -269,8 +282,8 @@ final class ChatController {
 
   /// The owner's own off (the panel's Stop listening), or their pause of KOS on this Mac: the microphone closes,
   /// hands-free with it.
-  func stopListening() {
-    voice.cancel()
+  func stopListening(_ why: String) {
+    voice.cancel(why)
   }
 
   /// The owner's Stop: what was being heard is dropped with whatever else stops. Hands-free, theirs to turn off, stays on.
