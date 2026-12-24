@@ -61,9 +61,9 @@ export function groupChats(conversations: Conversation[]): ChatTree {
  */
 export function placeOf(id: string, c?: Conversation): Route {
   if (c?.blob) return { name: "blobs", blob: c.blob, id };
-  if (c?.kind === "project" && c.projectSlug) return { name: "project", slug: c.projectSlug };
+  if (c?.kind === "project" && c.projectSlug) return { name: "project", slug: c.projectSlug, id };
   if (c?.kind === "chat" && c.projectSlug) return { name: "project", slug: c.projectSlug, id };
-  if (!c && id.startsWith("project:")) return { name: "project", slug: id.slice("project:".length) };
+  if (!c && id.startsWith("project:")) return { name: "project", slug: id.slice("project:".length), id };
   // A blob's thread opens on the agent's own page, beside its
   // file, never in the Chats tab.
   if (c?.kind === "agent" && c.role) return { name: "blobs", blob: c.role };

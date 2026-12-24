@@ -13,8 +13,8 @@ import {
 import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
-import { fileRef, kindWord, runningTail, timeWords, STATE_WORDS, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NotFound, PageBar, rise, toast, useAutoGrow } from "@kos/kit";
+import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
+import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NavIcon, NotFound, PageBar, rise, toast, useAutoGrow } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -97,11 +97,10 @@ import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
 import { useFound } from "./found.js";
+import { goUp } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
 import { backInComposer, composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
-import { scheduleWords } from "./schedule.js";
-import { jobTitle } from "./schedulewords.js";
 
 /**
  * The chats page: a list that stays usable at fifty conversations, and the
@@ -113,8 +112,6 @@ import { jobTitle } from "./schedulewords.js";
 /** The page scoped to one project. See ChatsPageProps.project. */
 export interface ProjectMode {
   slug: string;
-  /** Out of the project, back to the chats. */
-  onBack: () => void;
   onOpenPage: (id: string) => void;
   onOpenFile: (path: string) => void;
   onError: (message: string) => void;
@@ -611,7 +608,7 @@ export function ChatsPage({
   /** The keys go in with the drawer, onto the drawer itself: not its search, which would raise the keyboard over it. Stable, so a render does not take them back. */
   const drawerBox = useRef<HTMLDivElement | null>(null);
   // Open, the drawer holds the keys as a sheet does and gives them back as it shuts; Back shuts it rather than leaving the chat.
-  const drawerOpen = narrow && hasView && listOpen && !agent;
+  const drawerOpen = narrow && hasView && listOpen && !agent && !project;
   useFocusTrap(drawerBox, drawerOpen, { onEscape: () => setListOpen(false), fieldsWait: true });
   useBackCloses(drawerOpen, () => setListOpen(false));
   const viewRef = useRef<HTMLElement>(null);
@@ -1023,22 +1020,6 @@ export function ChatsPage({
   }, [project?.slug, needsOrchestrator]);
   /** Column widths the owner set by dragging, remembered per browser. */
   const [railW, setRailW] = useState(() => readWidth(RAIL_W));
-  // How tall a project's schedule stands under its agents, and whether it is folded to its head.
-  const [schedH, setSchedH] = useState(() => readWidth(SCHED_H));
-  const [schedShut, setSchedShut] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(SCHED_SHUT_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(SCHED_SHUT_KEY, schedShut ? "1" : "0");
-    } catch {
-      // Remembered for this visit only.
-    }
-  }, [schedShut]);
   const [panelW, setPanelW] = useState(() => readWidth(PANEL_W));
   /** Mid-drag: the columns follow the pointer with no easing in the way. */
   const [resizing, setResizing] = useState(false);
@@ -1687,23 +1668,14 @@ export function ChatsPage({
          and nothing from outside it. Back is the way out. */
       <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys}>
         <div className="chats-list-head">
-          <button type="button" className="chats-back" onClick={project.onBack}>
-            <ChevronLeft size={14} />
-            All chats
-          </button>
-          <div className="chats-project-head">
-            <span className="chats-project-name">{projectRecord?.name ?? project.slug}</span>
-            <span className="chats-project-sub">
-              {projectRecord
-                ? projectRecord.description
-                  ? `${kindWord(projectRecord.type)} · ${projectRecord.description}`
-                  : kindWord(projectRecord.type)
-                : "Not in the project list"}
-            </span>
-          </div>
           <SearchField className="chats-find" noun="chats" value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
         </div>
         <div className="chats-pinned">
+          {/* The project's own page first: what it holds, and the way back out of its chats. */}
+          <a className="chats-root chats-overview" href={hrefFor({ name: "project", slug: project.slug })}>
+            <NavIcon name="home" />
+            <span className="chats-root-title">Overview</span>
+          </a>
           {projectOrchestrator ? (
             <a
               className={`chats-root ${projectOrchestrator.id === activeId ? "is-active" : ""}`}
@@ -1719,30 +1691,24 @@ export function ChatsPage({
                   <ThreadDot live={progress[projectOrchestrator.id]} chat={projectOrchestrator} waiting={waitingOn.has(projectOrchestrator.id)} />
                   <QueuedMark n={projectOrchestrator.queued} />
                 </span>
-                <span className="chats-root-sub">Plans the project's work and hands it to its agents</span>
               </span>
             </a>
           ) : (
             <div className="chats-root is-pending" aria-busy="true">
               <span className="chats-root-text">
                 <span className="chats-root-title">Orchestrator</span>
-                <span className="chats-root-sub">
-                  {projectRecord ? "Starting…" : "No such project"}
-                </span>
+                <span className="chats-root-sub">{projectRecord ? "Starting…" : "No such project"}</span>
               </span>
             </div>
           )}
         </div>
         <div className="label chats-group-head">
-          <span>Agents</span>
-          {/* Like New chat: the thread opens empty and the first message
-              names it. A form asking for a name, a brief and a task first
-              was three fields in the way of saying what you wanted. */}
+          <span>Chats</span>
+          {/* Like New chat: the thread opens empty and the first message names it. */}
           <button
             type="button"
             className="chats-group-add"
-            aria-label="New agent"
-            title="Start an agent: a chat for one piece of this project's work, named by its first message"
+            aria-label="New chat"
             disabled={creating}
             onClick={() => void startAgent()}
           >
@@ -1754,74 +1720,13 @@ export function ChatsPage({
           {shownAgents.length === 0 && (
             <li>
               {q ? (
-                <EmptyState variant="inline" className="chats-empty" query={{ noun: "agents", onClear: () => setQuery("") }} />
+                <EmptyState variant="inline" className="chats-empty" query={{ noun: "chats", onClear: () => setQuery("") }} />
               ) : (
-                <EmptyState variant="inline" loading={loading} className="chats-empty">No agents yet. The orchestrator starts them as work comes up, or start one with +.</EmptyState>
+                <EmptyState variant="inline" loading={loading} className="chats-empty">None yet</EmptyState>
               )}
             </li>
           )}
         </ul>
-        {/* The project's schedule, under its agents: a job that works this
-            project belongs with it, as its agents do, rather than in one
-            list of everything KOS runs. The line between is the owner's
-            to drag: the two lists used to split the rail in half whatever
-            was in them, so a project with one job gave it half the column. */}
-        {!narrow && (
-          <Gutter
-            className="chats-gutter--sched"
-            label="the schedule"
-            value={schedH}
-            min={SCHED_H.min}
-            max={SCHED_H.max}
-            fallback={SCHED_H.fallback}
-            grows="up"
-            onChange={setSchedH}
-            onDone={(h) => saveWidth(SCHED_H, h)}
-            collapsed={schedShut}
-            onCollapse={() => setSchedShut(true)}
-            onExpand={() => setSchedShut(false)}
-          />
-        )}
-        <div className={`chats-sched ${schedShut ? "is-shut" : ""}`} style={!narrow && !schedShut ? { height: schedH } : undefined}>
-          <div className="label chats-group-head">
-            <button
-              type="button"
-              className="chats-group-fold"
-              aria-expanded={!schedShut}
-              title={schedShut ? "Show the schedule" : "Fold the schedule away"}
-              onClick={() => setSchedShut((v) => !v)}
-            >
-              Schedule
-            </button>
-            <button
-              type="button"
-              className="chats-group-add"
-              aria-label="New schedule"
-              title="A new schedule for this project"
-              onClick={() => onEditCron(undefined, project.slug)}
-            >
-              +
-            </button>
-          </div>
-          <ul className="chats-flat">
-            {crons
-              .filter((c) => c.projectSlug === project.slug)
-              .map((c) => (
-                <li key={c.id}>
-                  <button type="button" className="chats-item chats-job" onClick={() => onEditCron(c)} title="Edit this schedule">
-                    <span className="chats-item-top">
-                      <StatusDot state={c.running ? "working" : c.enabled ? "on" : "off"} label={STATE_WORDS[c.running ? "running" : c.enabled ? "on" : "off"].word} />
-                      <span className="chats-item-title">{jobTitle(c.name)}</span>
-                      <span className="chats-item-when" title={c.schedule}>{scheduleWords(c.schedule)}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            {crons.every((c) => c.projectSlug !== project.slug) && (
-              <li><EmptyState variant="inline" loading={loading} className="chats-empty">Nothing scheduled for this project. Add one with +, or ask the orchestrator.</EmptyState></li>
-            )}
-          </ul>
-        </div>
       </aside>
     ) : (
       <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys}>
@@ -2114,6 +2019,8 @@ export function ChatsPage({
     );
   };
 
+  /** On a phone a project's chat goes back to the project's own page, which lists its chats: no list over the chat there. */
+  const projectBack = project && narrow ? { label: `Back to ${projectName(project.slug)}`, onBack: () => goUp(hrefFor({ name: "project", slug: project.slug })) } : undefined;
   /** The list's show/hide, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (
     <IconButton
@@ -2126,6 +2033,8 @@ export function ChatsPage({
       <PanelIcon side="left" on={!(collapsed && !narrow)} />
     </IconButton>
   );
+  /** A bar's leading control: in a narrow project the back to its page, where there is no list to show; else the list's toggle. */
+  const headLead = (): { back: { label: string; onBack: () => void } } | { lead: ReactElement | undefined } => (projectBack ? { back: projectBack } : { lead: listToggle });
 
   return (
     <ArtifactOpen.Provider value={artifactOpeners}>
@@ -2141,6 +2050,7 @@ export function ChatsPage({
         {onCreateProject && <NewProjectDialog open={makingProject} onClose={() => setMakingProject(false)} onCreate={onCreateProject} taken={projects.map((p) => p.name)} />}
         {narrow &&
           !agent &&
+          !project &&
           createPortal(
             <AnimatePresence>
               {listOpen && hasView && (
@@ -2154,7 +2064,7 @@ export function ChatsPage({
                   className="chats-drawer"
                   role="dialog"
                   aria-modal="true"
-                  aria-label={project ? "Chats in this project" : "Chats"}
+                  aria-label="Chats"
                   initial={{ x: "-100%" }}
                   animate={{ x: 0 }}
                   exit={{ x: "-100%" }}
@@ -2170,7 +2080,7 @@ export function ChatsPage({
         {agent ? (
           /* No rail, but its place in the grid kept at 0 px, so the thread and the panel stay in their columns. */
           narrow ? null : <div className="chats-rail-none" aria-hidden="true" />
-        ) : (
+        ) : project && narrow ? null : (
           rail(railScroll, false)
         )}
 
@@ -2241,22 +2151,21 @@ export function ChatsPage({
           </Modal>
           {!active && loading && (activeId || project || agent) ? (
             <>
-              <PageBar className="chats-view-head" lead={listToggle} title="Chats" />
+              <PageBar className="chats-view-head" {...headLead()} title="Chats" />
               <div className="chats-placeholder">
                 <EmptyState loading className="chats-loading" />
               </div>
             </>
           ) : !active && stray === "gone" ? (
             <>
-              <PageBar className="chats-view-head" lead={listToggle} title="Not found" crumbs={[{ label: "Chats", href: hrefFor({ name: "chats" }) }]} />
+              <PageBar className="chats-view-head" {...headLead()} title="Not found" crumbs={[{ label: "Chats", href: hrefFor({ name: "chats" }) }]} />
               <NotFound what="chat" name={activeId!} back={{ label: "Back to Chats", href: hrefFor({ name: "chats" }) }} />
             </>
           ) : !active && (project || agent) ? (
-            /* Inside a project there is no landing: the thread is the
-               orchestrator's by default, and it is being stood up if it is not
-               there yet. Inside an agent, likewise its own thread. */
+            /* Inside a project or a blob there is no landing: its address names a
+               thread, which is being read, being stood up, or not there. */
             <>
-              <PageBar className="chats-view-head" lead={listToggle} title={agent ? agent.name : (projectRecord?.name ?? project!.slug)} />
+              <PageBar className="chats-view-head" {...headLead()} title={agent ? agent.name : (projectRecord?.name ?? project!.slug)} />
               <div className="chats-placeholder">
                 <p className="ops-muted">
                   {agent
@@ -2273,7 +2182,7 @@ export function ChatsPage({
             <>
             {/* The toggle is here too: with the list folded and no chat open
                 there was no button to bring it back. */}
-            <PageBar className="chats-view-head" lead={listToggle} title="Chats" />
+            <PageBar className="chats-view-head" {...headLead()} title="Chats" />
             <div className="chats-placeholder">
               {/* Opening KOS lands here. It used to say "pick a chat"; a front
                   door should offer the way in. */}
@@ -2375,14 +2284,15 @@ export function ChatsPage({
                    Archive in the ⋯. What it is for (its brief, who asked, its
                    role, its tools) is in the title's details. */
                 const crumbs: Crumb[] = [];
-                // A project's or a blob's own thread is the page of one of Projects or Blobs.
-                if (active.kind === "project" && projects.find((p) => p.slug === active.projectSlug)?.type !== "system") crumbs.push({ label: "Projects", href: "#/projects" });
+                const blob = active.blob;
+                // A project's chats, its orchestrator's among them, sit under the project's own page; KOS's own project under KOS.
+                const within = !blob && active.projectSlug ? active.projectSlug : undefined;
+                if (within !== undefined && projects.find((p) => p.slug === within)?.type !== "system") crumbs.push({ label: "Projects", href: "#/projects" });
                 if (active.kind === "agent") crumbs.push({ label: "Blobs", href: "#/blobs" });
                 if (orchestrator && active.id !== orchestrator.id && crumbs.length === 0) crumbs.push({ label: "KOS", onClick: () => onOpen(orchestrator.id) });
-                const blob = active.blob;
                 // A blob's work for a project sits under the blob; the project only asked.
                 if (blob) crumbs.push({ label: conversations.find((c) => c.id === `agent:${blob}`)?.title ?? blob, onClick: () => onOpen(`agent:${blob}`) });
-                else if (active.projectSlug && active.kind !== "project") crumbs.push({ label: projectName(active.projectSlug), onClick: () => onOpen(`project:${active.projectSlug}`) });
+                else if (within !== undefined) crumbs.push({ label: projectName(within), href: hrefFor({ name: "project", slug: within }) });
                 const line = chatLine(active, projects);
                 const facts: { label: string; value: ReactNode }[] = [];
                 if (active.kind === "project") facts.push({ label: "Role", value: "Orchestrator" });
@@ -2425,9 +2335,9 @@ export function ChatsPage({
                 return (
                   <PageBar
                     className="chats-view-head"
-                    lead={listToggle}
+                    {...headLead()}
                     crumbs={crumbs}
-                    title={active.title}
+                    title={active.kind === "project" ? "Orchestrator" : active.title}
                     mark={
                       active.kind === "orchestrator" ? (
                         <Face seed={KOS_SEED} look={faceLookOf(kos)} size={18} mood={moodOf(active.activity)} label="" />
@@ -2988,10 +2898,11 @@ export function ChatsPage({
           <ProjectPanel
             slug={project.slug}
             rail={<ArtifactRail {...railProps} />}
+            crons={crons}
+            onEditCron={(job) => onEditCron(job, project.slug)}
             onOpenFile={project.onOpenFile}
             onAskAboutFiles={askAboutFiles}
             onChanged={onChanged}
-            onError={project.onError}
             hidden={!panelShown}
             modal={drawer.open}
             onClose={drawer.close}
@@ -3097,9 +3008,6 @@ const CHAT_WINDOW = 200;
 
 const RAIL_W: ColumnSpec = { key: "kos.chats.rail", min: 120, max: 420, fallback: 240 };
 const PANEL_W: ColumnSpec = { key: "kos.project.panel.w", min: 160, max: 640, fallback: 300 };
-/** A project's schedule, as a row under its agents: a height rather than a width. */
-const SCHED_H: ColumnSpec = { key: "kos.project.schedule.h", min: 64, max: 480, fallback: 160 };
-const SCHED_SHUT_KEY = "kos.project.schedule.shut";
 /**
  * The rail sections that start folded. None: the schedules folded shut read
  * as no way to reach a schedule's thread at all.

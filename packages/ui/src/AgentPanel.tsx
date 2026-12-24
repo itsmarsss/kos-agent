@@ -9,7 +9,7 @@ import { blobChip, blobStateOf, lastRunOf, nowLine } from "./blobstate.js";
 import { scheduleWords } from "./schedule.js";
 import { Drawer } from "./Drawer.js";
 import { ConfirmButton } from "./kit.js";
-import { panelFrame } from "./paneldrawer.js";
+import { panelFrame, usePanelSheet } from "./paneldrawer.js";
 import { ProjectExplorer } from "./ProjectExplorer.js";
 import { hrefFor } from "./routes.js";
 import { groupsOf } from "./ToolPicker.js";
@@ -76,6 +76,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
   const [invalidReason, setInvalidReason] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const frame = `project-panel agent-panel${usePanelSheet(modal)}`;
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -160,14 +161,14 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
 
   if (agent === undefined) {
     return (
-      <aside className="project-panel agent-panel" {...panelFrame(hidden, modal)}>
+      <aside className={frame} {...panelFrame(hidden, modal)}>
         <p className="ops-muted">Loading…</p>
       </aside>
     );
   }
   if (agent === null) {
     return (
-      <aside className="project-panel agent-panel" {...panelFrame(hidden, modal)}>
+      <aside className={frame} {...panelFrame(hidden, modal)}>
         {invalidReason ? (
           <>
             <p className="ops-alert ops-alert--err" role="alert">
@@ -188,7 +189,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
   const hue = lookOf(agent.name, agent.face ?? {}).hue;
 
   return (
-    <aside className="project-panel agent-panel" {...panelFrame(hidden, modal)} aria-label={`${title}, the blob`} style={{ "--blob-h": String(hue) } as CSSProperties}>
+    <aside className={frame} {...panelFrame(hidden, modal)} aria-label={`${title}, the blob`} style={{ "--blob-h": String(hue) } as CSSProperties}>
       {/* Who it is, as a project's pane says it: its face, its name, how it is doing, what it is for. One state, the list's. */}
       <PaneHead
         {...(modal && onClose ? { onClose } : {})}

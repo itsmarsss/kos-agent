@@ -1,31 +1,33 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
-import { hexOfHsl, hueOfHex, isState, kindWord, slugWords } from "@kos/shared";
-import { Card, EmptyState, lookOf, PaneHead, StatusPill } from "@kos/kit";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { hueOfHex } from "@kos/shared";
+import { Card, ClockIcon, EmptyState, lookOf, NavIcon, PaneHead, Row, RowGroup, StatusChip, When } from "@kos/kit";
 
-import { api, type ProjectDetail } from "./api.js";
-import { ColourChoice } from "./ColourPicker.js";
-import { panelFrame } from "./paneldrawer.js";
+import { api, type CronJob, type ProjectDetail } from "./api.js";
+import { panelFrame, usePanelSheet } from "./paneldrawer.js";
 import { ProjectExplorer } from "./ProjectExplorer.js";
-import { markInk, markLetter } from "./ProjectMark.js";
-import { isProjectAgent } from "./ProjectsPage.js";
+import { markLetter, markStyle } from "./ProjectMark.js";
+import { jobChip, rowsWords, statusChip, tableWords, useFailingJobs } from "./projectstate.js";
+import { hrefFor } from "./routes.js";
+import { jobTitle } from "./schedulewords.js";
 
 /**
- * The column beside a project's threads: who the project is and how much it
- * holds, then what it has made and what the owner has put in it, each a
- * section under a hairline rather than a box: its folder, browsed in place;
- * its artifacts; tables; sites. Its agents and schedule are the rail on the
- * other side of the thread. The work happens in the thread between, and
- * this is where the work lands, so the two sit side by side.
+ * The column beside a project's chat: the project's own page, compact. Its
+ * sections are that page's, in the same rows: artifacts, schedules, tables,
+ * its folder browsed in place, its sites. The work happens in the thread;
+ * this is where it lands.
  */
 
 export interface ProjectPanelProps {
   slug: string;
+  /** Every job; the panel lists the project's own. */
+  crons: readonly CronJob[];
+  /** The editor on a job, or on a new one for this project. */
+  onEditCron: (job?: CronJob) => void;
   onOpenFile: (path: string) => void;
   /** Something changed that the rest of the dashboard lists too. */
   onChanged: () => void;
   /** Ask KOS about files in the folder, in this chat. */
   onAskAboutFiles?: (paths: string[]) => void;
-  onError: (message: string) => void;
   /** Slid shut: still mounted so it can slide open, but polling nothing. */
   hidden?: boolean;
   /** Drawn as a drawer over the chat, where the page has no room for its column: a modal while it is. */
@@ -39,23 +41,18 @@ export interface ProjectPanelProps {
 /** How often the panel re-reads the project, so a page an agent made shows up. */
 const POLL_MS = 5000;
 
-function message(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-export function ProjectPanel({ slug, onOpenFile, onAskAboutFiles, onChanged, onError, hidden = false, modal = false, onClose, rail }: ProjectPanelProps): ReactElement {
+export function ProjectPanel({ slug, crons, onEditCron, onOpenFile, onAskAboutFiles, onChanged, hidden = false, modal = false, onClose, rail }: ProjectPanelProps): ReactElement {
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** The colour row under the head, shown on request. */
-  const [colouring, setColouring] = useState(false);
-  const panel = useRef<HTMLElement>(null);
+  const failing = useFailingJobs();
+  const frame = `project-panel${usePanelSheet(modal)}`;
 
   const load = useCallback(async (): Promise<void> => {
     try {
       setDetail(await api.projectDetail(slug));
       setError(null);
     } catch (err) {
-      setError(message(err));
+      setError(err instanceof Error ? err.message : String(err));
     }
   }, [slug]);
 
@@ -79,7 +76,7 @@ export function ProjectPanel({ slug, onOpenFile, onAskAboutFiles, onChanged, onE
 
   if (error) {
     return (
-      <aside className="project-panel" {...panelFrame(hidden, modal)}>
+      <aside className={frame} {...panelFrame(hidden, modal)}>
         <p className="ops-alert ops-alert--err" role="alert">
           {error}
         </p>
@@ -88,106 +85,79 @@ export function ProjectPanel({ slug, onOpenFile, onAskAboutFiles, onChanged, onE
   }
   if (!detail) {
     return (
-      <aside className="project-panel" {...panelFrame(hidden, modal)}>
+      <aside className={frame} {...panelFrame(hidden, modal)}>
         <p className="ops-muted">Loading…</p>
       </aside>
     );
   }
 
   const { project, tables, sites } = detail;
-  /** What it holds, at a glance; a figure whose list is in this column goes to it. */
-  const stats: { n: number; one: string; section?: string }[] = [
-    { n: detail.agents.filter(isProjectAgent).length, one: "Agent" },
-    { n: detail.pages.filter((p) => p.trashedAt === undefined).length, one: "Artifact", section: "Artifacts" },
-    { n: tables.length, one: "Table", section: "Tables" },
-    { n: detail.crons.length, one: "Schedule" },
-  ];
-  const jump = (section: string): void => {
-    const to = panel.current?.querySelector<HTMLElement>(`section[aria-label="${section}"]`);
-    if (!to) return;
-    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    to.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
-    to.tabIndex = -1;
-    to.focus({ preventScroll: true });
-  };
+  const jobs = crons.filter((c) => c.projectSlug === slug);
+  const chip = statusChip(project.status);
   const hue = (project.colour ? hueOfHex(project.colour) : null) ?? lookOf(project.slug).hue;
-  const recolour = async (colour: string | null): Promise<void> => {
-    try {
-      await api.setProjectColour(project.slug, colour);
-      await load();
-      onChanged();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : String(err));
-    }
-  };
 
   return (
-    <aside ref={panel} className="project-panel" {...panelFrame(hidden, modal)} aria-label={`${project.name} workspace`} style={{ "--blob-h": String(hue) } as CSSProperties}>
-      {/* Who it is: its mark in its own colour, its name, kind and state,
-          what it is for, how much it holds, and what can be done with it. */}
+    <aside className={frame} {...panelFrame(hidden, modal)} aria-label={`${project.name} workspace`} style={{ "--blob-h": String(hue) } as CSSProperties}>
       <PaneHead
         {...(modal && onClose ? { onClose } : {})}
         mark={
-          <span className="hero-mark hero-mark--sm hero-mark--letter" aria-hidden="true" style={project.colour ? { background: project.colour, color: markInk(project.colour) } : undefined}>
+          <span className="hero-mark hero-mark--sm hero-mark--letter" aria-hidden="true" style={markStyle(project.slug, project.colour)}>
             {markLetter(project.name)}
           </span>
         }
         title={project.name}
-        sub={kindWord(project.type)}
-        pill={isState(project.status) && <StatusPill state={project.status} />}
-        desc={project.description}
-      >
-        <ul className="project-stats" aria-label="What it holds">
-          {stats.map(({ n, one, section }) => {
-            const words = (
-              <>
-                <strong>{n}</strong>
-                <span>{n === 1 ? one : `${one}s`}</span>
-              </>
-            );
-            return (
-              <li key={one}>
-                {section ? (
-                  <button type="button" className="project-stat" title={`Go to its ${section.toLowerCase()}`} onClick={() => jump(section)}>
-                    {words}
-                  </button>
-                ) : (
-                  <span className="project-stat">{words}</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        <div className="project-head-acts">
-          <button type="button" className="btn btn--sm" title="The project's folder on the Files page" onClick={() => onOpenFile(detail.folder)}>
-            Open in Files
+        pill={chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
+        tools={
+          <a className="link project-panel-overview" href={hrefFor({ name: "project", slug })}>
+            Overview
+          </a>
+        }
+      />
+
+      {rail}
+
+      <Card
+        className="project-panel-section"
+        title="Schedules"
+        count={jobs.length}
+        action={
+          <button type="button" className="link" onClick={() => onEditCron()}>
+            New
           </button>
-          {/* Maintenance is KOS's own: its look is not the owner's to set. */}
-          {project.type !== "system" && (
-            <button type="button" className="btn btn--sm btn--ghost" aria-expanded={colouring} onClick={() => setColouring((v) => !v)} title="Give the project a colour of its own">
-              Colour
-            </button>
-          )}
-        </div>
-        {colouring && (
-          /* The same swatches and picker a face has; a project's swatch is the plain colour. */
-          <div className="project-head-colour">
-            <ColourChoice
-              value={project.colour ?? hexOfHsl(hue, 70, 60)}
-              swatchHue={project.colour ? undefined : hue}
-              picked={Boolean(project.colour)}
-              fillOfHue={(h) => `hsl(${h} 70% 60%)`}
-              onSwatch={(h) => void recolour(hexOfHsl(h, 70, 60))}
-              onPick={(hex) => void recolour(hex)}
-            />
-            {project.colour && (
-              <button type="button" className="btn btn--sm btn--ghost" onClick={() => void recolour(null)} title="Let the name decide again">
-                From the name
-              </button>
-            )}
-          </div>
+        }
+      >
+        {jobs.length === 0 ? (
+          <EmptyState variant="inline">None yet</EmptyState>
+        ) : (
+          <RowGroup bare label="Schedules">
+            {jobs.map((c) => (
+              <Row
+                key={c.id}
+                id={String(c.id)}
+                size="compact"
+                lead={<ClockIcon size={14} />}
+                tone="muted"
+                title={jobTitle(c.name)}
+                status={jobChip(c, failing) && <StatusChip tone={jobChip(c, failing)!.tone} word={jobChip(c, failing)!.word} quiet />}
+                time={c.enabled && c.nextRunAt && !jobChip(c, failing) ? <When at={c.nextRunAt} /> : undefined}
+                onOpen={() => onEditCron(c)}
+              />
+            ))}
+          </RowGroup>
         )}
-      </PaneHead>
+      </Card>
+
+      <Card className="project-panel-section" title="Tables" count={tables.length}>
+        {tables.length === 0 ? (
+          <EmptyState variant="inline">None yet</EmptyState>
+        ) : (
+          <RowGroup bare label="Tables">
+            {tables.map((t) => (
+              <Row key={t.name} id={t.name} size="compact" lead={<NavIcon name="sheet" />} tone="muted" title={<span title={t.name}>{tableWords(t.name, project.slug)}</span>} time={<span title={rowsWords(t.rows)}>{t.rows < 0 ? "–" : t.rows.toLocaleString("en-US")}</span>} />
+            ))}
+          </RowGroup>
+        )}
+      </Card>
 
       <ProjectExplorer
         label={project.name}
@@ -199,46 +169,29 @@ export function ProjectPanel({ slug, onOpenFile, onAskAboutFiles, onChanged, onE
         paused={hidden}
       />
 
-      {rail}
-
-      <Card className="project-panel-section" title="Tables" count={tables.length}>
-        {tables.length === 0 ? (
-          <EmptyState variant="inline">No tables yet. KOS makes one when it keeps data for this project, such as a list of books.</EmptyState>
-        ) : (
-          <ul className="insp-rows">
-            {tables.map((t) => (
-              <li key={t.name}>
-                <span title={t.name}>{slugWords(t.name.startsWith(`${project.slug}_`) ? t.name.slice(project.slug.length + 1) : t.name)}</span>
-                <span className="insp-meta">
-                  {t.rows < 0 ? "can't be read" : `${t.rows.toLocaleString()} ${t.rows === 1 ? "row" : "rows"}`}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-
       {sites.length > 0 && (
         <Card className="project-panel-section" title="Sites" count={sites.length}>
-          <ul className="insp-rows">
+          <RowGroup bare label="Sites">
             {sites.map((site) => (
-              <li key={site.path}>
-                {detail.sitesBase && site.hasIndex ? (
-                  <a
-                    className="ops-link"
-                    href={`${detail.sitesBase}/${encodeURIComponent(site.project)}/${encodeURIComponent(site.name)}/`}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                  >
-                    {site.name}
-                  </a>
-                ) : (
-                  <span>{site.name}</span>
-                )}
-                <span className="insp-meta">{site.hasIndex ? "Live" : "Not live yet"}</span>
-              </li>
+              <Row
+                key={site.path}
+                id={site.path}
+                size="compact"
+                lead={<NavIcon name="browser" />}
+                tone="muted"
+                title={
+                  detail.sitesBase && site.hasIndex ? (
+                    <a className="link" href={`${detail.sitesBase}/${encodeURIComponent(site.project)}/${encodeURIComponent(site.name)}/`} target="_blank" rel="noreferrer noopener">
+                      {site.name}
+                    </a>
+                  ) : (
+                    site.name
+                  )
+                }
+                status={!site.hasIndex && <StatusChip tone="off" word="Not live" quiet />}
+              />
             ))}
-          </ul>
+          </RowGroup>
         </Card>
       )}
     </aside>
