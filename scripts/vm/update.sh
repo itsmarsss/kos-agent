@@ -26,7 +26,10 @@
 #   kos-update boot-check [image]
 #                      starts an image (kos:local) in the throwaway
 #                      container: exit 0 when it answers, 3 when it does
-#                      not, 4 when an update is running
+#                      not, 4 when it could not be tried (an update is
+#                      running, or the container's name is taken)
+#   kos-update boot-remove
+#                      removes that container, when it is the updater's
 #
 # KOS's home belongs to the container (uid 10001), so everything this
 # script reads or writes there it does as that uid (setpriv): a link or a
@@ -73,9 +76,10 @@ STATUS_MAX=65536
 # How long KOS gets to answer its health check once started on the new image.
 HEALTH_WAIT="${KOS_UPDATE_HEALTH_WAIT:-180}"
 # The throwaway container an image is started in before KOS is moved to it: a name of
-# its own, removed by that name before and after; how long the image gets to answer
-# there, and how long it must then stay up.
+# its own and a label, removed by that name before and after, and only while it carries
+# the label; how long the image gets to answer there, and how long it must then stay up.
 BOOT_NAME=kos-boot-check
+BOOT_LABEL=kos.boot-check
 BOOT_WAIT="${KOS_UPDATE_BOOT_WAIT:-180}"
 BOOT_SETTLE="${KOS_UPDATE_BOOT_SETTLE:-5}"
 # The image before, held under a tag of its own while a build moves kos:local.
@@ -564,8 +568,14 @@ wait_healthy() {
 
 BOOT_STARTED=0
 
-# By its own name alone, with what Docker made for it: no other container is touched.
+# boot_remove: removes the throwaway container, by its own name and only
+# when it carries the updater's label: one left by a run that died goes,
+# and a container of that name that is somebody else's is never touched
+# (it fails then). With what Docker made for it; nothing else is removed.
 boot_remove() {
+  local label
+  label="$(docker inspect --type container -f "{{ index .Config.Labels \"$BOOT_LABEL\" }}" "$BOOT_NAME" 2>/dev/null)" || return 0
+  [[ "$label" == 1 ]] || return 1
   docker rm -f -v "$BOOT_NAME" >/dev/null 2>&1 || true
 }
 
@@ -573,27 +583,36 @@ boot_running() {
   [[ "$(docker inspect -f '{{.State.Running}}' "$BOOT_NAME" 2>/dev/null || true)" == true ]]
 }
 
-# Any HTTP answer of KOS's, a 401 included; asked from inside, since the container has no network.
+# Any HTTP answer of KOS's, a 401 included; asked from inside, since the
+# container has no network. One that accepts and never answers is cut off.
 boot_answers() {
-  docker exec "$BOOT_NAME" node -e 'fetch("http://127.0.0.1:4317/api/health").then(() => process.exit(0), () => process.exit(1))' >/dev/null 2>&1
+  ${LIMIT[@]+"${LIMIT[@]}"} docker exec "$BOOT_NAME" node -e 'fetch("http://127.0.0.1:4317/api/health", { signal: AbortSignal.timeout(5000) }).then(() => process.exit(0), () => process.exit(1))' >/dev/null 2>&1
 }
 
-# boot_check image: whether the image starts. A throwaway container with
-# no network, no published port, no volume and nothing of the host's (not
-# its env file: a token made here and forgotten), under limits like KOS's
-# own. It must answer /api/health within BOOT_WAIT and still be up and
-# answering BOOT_SETTLE later. Its last lines go to the journal when it
-# does not. Removed whatever happened.
+# boot_check image: whether the image starts: 0 when it does, 1 when it
+# does not, 2 when it could not be tried. A throwaway container with no
+# network, no published port, no volume and nothing of the host's (not its
+# env file: a token made here and forgotten; an empty home and workspace,
+# in memory), read-only but for those, under limits like KOS's own and the
+# first to go when memory runs out. It must answer /api/health within
+# BOOT_WAIT and still be up and answering BOOT_SETTLE later. Its last lines
+# go to the journal when it does not. Removed whatever happened.
 boot_check() {
-  local image="$1" token waited=0 rc=1 err
+  local image="$1" token until rc=1 err
+  if ! boot_remove; then
+    log "a container named $BOOT_NAME is not the updater's (no $BOOT_LABEL label): not removed, and $image not checked"
+    return 2
+  fi
   token="$(openssl rand -hex 32)"
   err="$(mktemp)"
-  boot_remove
   BOOT_STARTED=1
+  until=$(($(date +%s) + BOOT_WAIT))
   # The token's name alone on the command line; its value in docker's own environment.
-  if KOS_DASHBOARD_TOKEN="$token" docker run -d --pull never --name "$BOOT_NAME" --network none --restart no \
-    --cap-drop ALL --security-opt no-new-privileges:true --cpus 2 --memory 2g --memory-swap 2g --pids-limit 1024 \
+  if KOS_DASHBOARD_TOKEN="$token" docker run -d --pull never --name "$BOOT_NAME" --label "$BOOT_LABEL=1" --network none --restart no \
+    --cap-drop ALL --security-opt no-new-privileges:true --cpus 2 --memory 2g --memory-swap 2g --pids-limit 1024 --oom-score-adj 800 \
+    --read-only --log-driver local --log-opt max-size=1m --log-opt max-file=1 \
     --tmpfs /tmp:size=256m,mode=1777,exec --tmpfs "/workspace:size=256m,mode=0700,uid=$KOS_UID,gid=$KOS_UID" \
+    --tmpfs "/home/kos:size=256m,mode=0700,uid=$KOS_UID,gid=$KOS_UID" \
     -e KOS_DASHBOARD_TOKEN "$image" >/dev/null 2>"$err"; then
     while boot_running; do
       if boot_answers; then
@@ -601,9 +620,8 @@ boot_check() {
         ! boot_running || ! boot_answers || rc=0
         break
       fi
-      [[ "$waited" -lt "$BOOT_WAIT" ]] || break
+      [[ "$(date +%s)" -lt "$until" ]] || break
       sleep 2
-      waited=$((waited + 2))
     done
   fi
   if [[ "$rc" -ne 0 ]]; then
@@ -611,7 +629,7 @@ boot_check() {
     { cat "$err"; docker logs --tail 40 "$BOOT_NAME" 2>&1 || true; } | tail -n 40 | sed 's/^/  | /'
   fi
   rm -f "$err"
-  boot_remove
+  boot_remove || true
   BOOT_STARTED=0
   return "$rc"
 }
@@ -731,7 +749,7 @@ on_exit() {
   trap - EXIT
   # A second signal does not cut the status short.
   trap '' HUP INT TERM
-  [[ "$BOOT_STARTED" -eq 0 ]] || boot_remove
+  [[ "$BOOT_STARTED" -eq 0 ]] || boot_remove || true
   fail "the updater stopped while $STEP (exit $rc); see journalctl -u kos-update"
   write_status
 }
@@ -802,21 +820,36 @@ put_local_back() {
   remove_untagged "$left" || true
 }
 
-# local_starts: kos:local starts (boot_check), tried once an image and kept
-# by its id. CHECKED says a check ran, which takes a while.
+# local_starts: kos:local starts (boot_check's answer), tried once an image
+# and kept by its id. CHECKED says a check ran, which takes a while.
 CHECKED=0
 local_starts() {
-  local id
+  local id rc=0
   id="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
   [[ -z "$id" || "$(state_get boot_ok)" != "$id" ]] || return 0
   STEP="checking that the new build starts"
   CHECKED=1
-  if boot_check kos:local; then
+  boot_check kos:local || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
     state_set boot_ok "$id"
-    return 0
+  else
+    state_set boot_ok ""
   fi
-  state_set boot_ok ""
-  return 1
+  return "$rc"
+}
+
+# not_started rc sha what: the update ends on a boot check that did not
+# pass. An image that does not start is its commit's fault: the commit is
+# not tried again at night, as one that failed to build, and nothing is
+# counted against this machine. A check that could not be tried is this
+# machine's, and counted.
+not_started() {
+  if [[ "$1" -eq 2 ]]; then
+    fail "the new build could not be checked: a container named $BOOT_NAME that is not the updater's is in the way; KOS runs as it was (journalctl -u kos-update)"
+    return
+  fi
+  state_set failed_sha "$2"
+  finish failed "$2" "the new build does not start: $3 stopped or did not answer in a throwaway container; KOS runs as it was (journalctl -u kos-update)"
 }
 
 # previous_is image revision: whether kos:previous names the image KOS's
@@ -864,8 +897,14 @@ roll_back() {
   state_set failed_sha "$TO"
   state_set boot_ok ""
   if ! run_logged "kosc up -d" "$KOSC" up -d --no-build || ! wait_healthy; then
-    fail "$why, and KOS does not answer on kos:previous either; KOS may be down (journalctl -u kos-update)"
-    return
+    # Once more, its container made anew: then it is said as it is. Older code may not
+    # start on stores the new one already migrated (docs/vm.md, Rolled back).
+    log "KOS does not answer on kos:previous; starting it once more"
+    if ! run_logged "kosc up -d" "$KOSC" up -d --no-build --force-recreate || ! wait_healthy; then
+      STEP="restarting KOS"
+      fail "KOS is down: rolled back${back:+ to $(short "$back")} and still not answering, after $why (journalctl -u kos-update; docs/vm.md, Updates, Going back)"
+      return
+    fi
   fi
   docker image rm "$IN_USE_TAG" >/dev/null 2>&1 || true
   set_available "$4" "$FROM"
@@ -895,7 +934,7 @@ kos_ready() {
 }
 
 update() {
-  local target head built running ci before old_previous used ran local_rev was_image was_rev why
+  local target head built running ci before old_previous used ran local_rev was_image was_rev why checked
   STARTED_AT="$NOW"
   inspect_checkout
   if [[ -n "$PROBLEM" ]]; then
@@ -953,9 +992,15 @@ update() {
   # commit's image (a rollback, a rebuild by hand) is built again.
   local_rev="$(image_revision kos:local)"
   if [[ "$built" != "$head" || ( -n "$local_rev" && "$local_rev" != "$head" ) ]]; then
-    # A commit that failed to build, or that KOS was rolled back from, is tried again only when asked, not every night.
+    # A commit that failed to build or to start, or that KOS was rolled back from, is tried again only when asked, not every night.
     if [[ "$WANT" == nightly && "$(state_get failed_sha)" == "$head" ]]; then
       finish refused "$head" "$(short "$head") failed to build or to start before; Update now tries it again"
+      return
+    fi
+    # Built once already, and kos:local since put on another commit's image: a hand's
+    # doing (Going back). Not undone at night; a newer commit is built as usual.
+    if [[ "$WANT" == nightly && "$built" == "$head" ]]; then
+      finish refused "$head" "$(short "$head") was built before and kos:local put back on another commit's image by hand; Update now builds it again"
       return
     fi
     if stuck || ! compose_ok "$head"; then
@@ -998,11 +1043,13 @@ update() {
       return
     fi
     # Before it takes any name but kos:local: an image that does not start goes, and kos:local is the image before again.
-    if ! local_starts; then
+    checked=0
+    local_starts || checked=$?
+    if [[ "$checked" -ne 0 ]]; then
       STEP="keeping the image before"
       [[ -z "$before" ]] || put_local_back
       STEP="checking that the new build starts"
-      fail "the new build does not start: $(short "$head") stopped or did not answer in a throwaway container; KOS runs as it was (journalctl -u kos-update)"
+      not_started "$checked" "$head" "$(short "$head")"
       return
     fi
     STEP="keeping the image before"
@@ -1038,10 +1085,17 @@ update() {
   if stuck || ! compose_ok "$head"; then
     return
   fi
-  # An image this updater has not seen start (one built by hand) is checked too, once.
+  # An image this updater has not seen start (one built by hand) is checked too, once
+  # an Update now: one that did not start is not checked again every night.
+  if [[ "$WANT" == nightly && "$(state_get failed_sha)" == "$head" ]]; then
+    finish refused "$head" "$(short "$head") failed to build or to start before; Update now tries it again"
+    return
+  fi
   CHECKED=0
-  if ! local_starts; then
-    fail "the new build does not start: kos:local ($(short "$head")) stopped or did not answer in a throwaway container; KOS runs as it was (journalctl -u kos-update)"
+  checked=0
+  local_starts || checked=$?
+  if [[ "$checked" -ne 0 ]]; then
+    not_started "$checked" "$head" "kos:local ($(short "$head"))"
     return
   fi
   STEP="restarting KOS"
@@ -1082,6 +1136,7 @@ update() {
   set_available "$target" "$head"
   prune_images
   forget_failures
+  state_set failed_sha ""
   finish updated "$head"
 }
 
@@ -1116,7 +1171,7 @@ check() {
 }
 
 main() {
-  local cmd="${1:-tick}" since waiting today
+  local cmd="${1:-tick}" since waiting today checked
   case "$cmd" in
     tick | now) ;;
     seal)
@@ -1131,14 +1186,26 @@ main() {
       [[ "${2:-kos:local}" =~ ^[A-Za-z0-9][A-Za-z0-9._/:-]*$ ]] || die "not an image name: ${2:-}"
       # The container has one name: never while an update may be using it.
       take_lock "$SEAL_WAIT" || { echo "kos-update: an update is running; check again once it ended" >&2; exit 4; }
-      if boot_check "${2:-kos:local}"; then
-        log "${2:-kos:local} starts"
-        exit 0
-      fi
-      exit 3
+      # However this ends (a signal too), the container does not outlive it.
+      trap '[[ "$BOOT_STARTED" -eq 0 ]] || boot_remove || true' EXIT
+      trap 'exit 129' HUP
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+      checked=0
+      boot_check "${2:-kos:local}" || checked=$?
+      case "$checked" in
+        0) log "${2:-kos:local} starts"; exit 0 ;;
+        1) exit 3 ;;
+        *) exit 4 ;;
+      esac
+      ;;
+    boot-remove)
+      [[ "$(id -u)" -eq 0 ]] || die "run as root"
+      boot_remove || die "a container named $BOOT_NAME is not the updater's (no $BOOT_LABEL label): not removed"
+      exit 0
       ;;
     -h | --help) awk 'NR > 1 && /^set -euo/ { exit } NR > 1' "$0"; exit 0 ;;
-    *) die "unknown command: $cmd (tick, now, seal or boot-check)" ;;
+    *) die "unknown command: $cmd (tick, now, seal, boot-check or boot-remove)" ;;
   esac
   [[ "$(id -u)" -eq 0 ]] || die "run as root"
   have jq || die "jq is not installed"

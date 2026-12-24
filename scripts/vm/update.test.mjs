@@ -104,11 +104,18 @@ case "$1 $2" in
   # <state>/other-ids: a store that names an image one way in a container and another under its tag.
   # The boot check's throwaway container: it runs the image until removed, unless <state>/boot-crashes;
   # it answers unless <state>/boot-silent. Its token comes in docker's environment, never in argv.
-  "rm -f") rm -f "$state/boot-image" "$state/boot-up" ;;
+  # <state>/boot-label is the label it was made with: a container of that name without one is somebody else's.
+  "inspect --type") [ -e "$state/boot-image" ] || exit 1; cat "$state/boot-label" 2>/dev/null; true ;;
+  "rm -f") rm -f "$state/boot-image" "$state/boot-up" "$state/boot-label" ;;
   "run -d") for a; do t="$a"; done
+    [ ! -e "$state/boot-image" ] || { echo "Error response from daemon: Conflict. The container name is already in use" >&2; exit 125; }
     id=$(image_id "$t") || no_image "$t"
     echo "$id" >"$state/boot-image"; printenv KOS_DASHBOARD_TOKEN >"$state/boot-token"
-    [ -e "$state/boot-crashes" ] || touch "$state/boot-up"; echo c0ffee ;;
+    case " $* " in *" --label kos.boot-check=1 "*) echo 1 >"$state/boot-label" ;; esac
+    [ -e "$state/boot-crashes" ] || touch "$state/boot-up"
+    # A stop of the updater while the container is up.
+    [ ! -e "$state/boot-kills" ] || kill -TERM "$PPID"
+    echo c0ffee ;;
   "exec kos-boot-check") [ -e "$state/boot-up" ] && [ ! -e "$state/boot-silent" ] ;;
   "logs --tail") if [ "$4" = kos ]; then echo "KOS: the vault could not be read"; else echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '/app/packages/harness/node_modules/@kos/browser/index.js'"; fi ;;
   "inspect -f") case "$3" in *State.Running*) [ -e "$state/boot-up" ] && echo true || echo false ;;
@@ -155,6 +162,9 @@ case "$1" in
     # What KOS's home said as the container was made: the KOS that starts reads it.
     cp "$KOS_UPDATE_ROOT/srv/kos/home/.kos/update/status.json" "$state/status-at-up" 2>/dev/null
     [ -e "$state/up-fails-once" ] && { rm "$state/up-fails-once"; echo "ERR: the container was made and did not start"; exit 1; }
+    # <state>/up-fails-nth: the one call of these that fails, counted from 1.
+    n=$(( $(cat "$state/up-count" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$state/up-count"
+    [ "$(cat "$state/up-fails-nth" 2>/dev/null)" != "$n" ] || { echo "ERR: the container was made and did not start"; exit 1; }
     [ -e "$state/up-fails" ] && { echo "ERR: the container was made and did not start"; exit 1; }
     # KOS answers on every image but those <state>/unhealthy lists.
     if grep -qx "$id" "$state/unhealthy" 2>/dev/null; then rm -f "$state/kos-healthy"; else touch "$state/kos-healthy"; fi ;;
@@ -303,11 +313,17 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim()).toBe(NEW);
     expect(existsSync(requestFile())).toBe(false);
     // Between the build and the restart the image is started in a throwaway container, removed by name before and after.
-    expect(calls()).toMatch(/kosc build\n[\s\S]*docker rm -f -v kos-boot-check\ndocker run -d --pull never --name kos-boot-check --network none --restart no [^\n]* -e KOS_DASHBOARD_TOKEN kos:local\n[\s\S]*docker exec kos-boot-check node -e [^\n]*\/api\/health[\s\S]*docker rm -f -v kos-boot-check\n[\s\S]*kosc up -d --no-build/);
+    expect(calls()).toMatch(/kosc build\n[\s\S]*docker inspect --type container [^\n]*kos\.boot-check[^\n]* kos-boot-check\ndocker run -d --pull never --name kos-boot-check --label kos\.boot-check=1 --network none --restart no [^\n]* -e KOS_DASHBOARD_TOKEN kos:local\n[\s\S]*docker exec kos-boot-check node -e [^\n]*\/api\/health[\s\S]*docker rm -f -v kos-boot-check\n[\s\S]*kosc up -d --no-build/);
+    // Nothing was there to remove first: one removal, after.
+    expect(calls().match(/^docker rm /gm)).toHaveLength(1);
     // No port, no volume, nothing of the host's; a token of its own, in no command line.
     const run = calls().split("\n").find((l) => l.startsWith("docker run "));
     expect(run).not.toMatch(/ (-p|--publish|-P|-v|--volume|--mount|--env-file|--privileged|--network host)\b/);
     expect(run).toContain("--cap-drop ALL --security-opt no-new-privileges:true");
+    // Read-only but for memory, a small log, and the first to go when memory runs out (KOS is 300, its browser 500).
+    for (const flag of ["--read-only", "--log-driver local --log-opt max-size=1m", "--oom-score-adj 800", "--tmpfs /home/kos:size=256m,mode=0700,uid=10001,gid=10001", "--memory 2g"]) expect(run).toContain(flag);
+    // The probe is bounded: a server that accepts and never answers is cut off.
+    expect(calls()).toMatch(/docker exec kos-boot-check node -e [^\n]*AbortSignal\.timeout\(5000\)/);
     const bootToken = readFileSync(stub("boot-token"), "utf8").trim();
     expect(bootToken).toMatch(/^[0-9a-f]{64}$/);
     expect(bootToken).not.toBe(TOKEN);
@@ -510,36 +526,108 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(builtMark()).toBe(OLD);
     // The throwaway container is removed whatever happened, before its image goes.
     expect(existsSync(stub("boot-image"))).toBe(false);
-    expect(calls()).toMatch(/docker logs --tail 40 kos-boot-check\ndocker rm -f -v kos-boot-check\n/);
+    expect(calls()).toMatch(/docker logs --tail 40 kos-boot-check\ndocker inspect --type container [^\n]*\ndocker rm -f -v kos-boot-check\n/);
     expect(status().last).toMatchObject({ result: "failed", to: NEW });
     expect(status().last.error).toBe("the new build does not start: 2222222 stopped or did not answer in a throwaway container; KOS runs as it was (journalctl -u kos-update)");
     // journald gets the container's last lines; the status, KOS's to read, only the updater's own words.
     expect(out).toContain("kos:local does not start in a throwaway container; its last lines:\n  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package");
     expect(JSON.stringify(status())).not.toContain("ERR_MODULE");
-    expect(hostState()).toMatch(/^fail_count=1$/m);
+    // The commit's fault, not this machine's: remembered by the commit, nothing counted.
+    expect(hostState()).toMatch(/^failed_sha=2{40}$/m);
+    expect(hostState()).not.toContain("fail_");
   });
 
-  it("stops trying at night after three builds that do not start, and tries again when asked", () => {
+  it("does not build a commit that did not start again at night, and builds a later commit as usual", () => {
+    const state = join(root, "var/lib/kos-update/state");
     put("boot-crashes", "");
     passed(NEW);
     idle();
-    for (let i = 0; i < 3; i++) {
-      requestAgain();
-      expect(tick().code).toBe(0);
-    }
-    expect(hostState()).toMatch(/^fail_count=3$/m);
-    expect(calls().match(/kosc build/g)).toHaveLength(3);
-    config({ v: 1, enabled: true, hour: thisHour() });
+    request();
     tick();
-    expect(calls().match(/kosc build/g)).toHaveLength(3);
-    expect(status().last.error).toBe("not tried: 3 updates in a row failed while checking that the new build starts; Update now tries again (journalctl -u kos-update)");
+    expect(status().last.error).toContain("the new build does not start");
+    // Night after night: the same commit is not built, and nothing counts toward stopping the night.
+    config({ v: 1, enabled: true, hour: thisHour() });
+    for (let night = 0; night < 4; night++) {
+      writeFileSync(state, readFileSync(state, "utf8").replace(/^nightly_done=.*\n/m, ""));
+      tick();
+      expect(status().last).toMatchObject({ result: "refused", to: NEW });
+      expect(status().last.error).toBe("2222222 failed to build or to start before; Update now tries it again");
+    }
+    expect(calls().match(/kosc build/g)).toHaveLength(1);
+    expect(hostState()).not.toContain("fail_");
     expect(calls()).not.toContain("kosc up");
 
+    // A fix lands: the next night builds it, checks it and takes it.
+    const NEXT = "3333333333333333333333333333333333333333";
+    put("remote", `${NEXT}\n`);
+    passed(NEXT);
     rmSync(stub("boot-crashes"));
+    writeFileSync(state, readFileSync(state, "utf8").replace(/^nightly_done=.*\n/m, ""));
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(calls().match(/kosc build/g)).toHaveLength(2);
+    expect(status().last).toMatchObject({ result: "updated", to: NEXT });
+    expect(hostState()).not.toContain("failed_sha");
+  });
+
+  it("never removes a container named kos-boot-check that is not its own, and says the build was not checked", () => {
+    // Somebody else's on the shared daemon: the name, and no label of the updater's.
+    put("boot-image", "sha256:somebody-elses\n");
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(calls()).not.toMatch(/^docker (rm|run) /m);
+    expect(readFileSync(stub("boot-image"), "utf8").trim()).toBe("sha256:somebody-elses");
+    expect(out).toContain("a container named kos-boot-check is not the updater's (no kos.boot-check label): not removed");
+    expect(calls()).not.toContain("kosc up");
+    expect(tagged("local")).toBe("sha256:image-of-old");
+    expect(status().last.error).toBe("the new build could not be checked: a container named kos-boot-check that is not the updater's is in the way; KOS runs as it was (journalctl -u kos-update)");
+    // This machine's, so counted, and the commit is not blamed.
+    expect(hostState()).toMatch(/^fail_count=1$/m);
+    expect(hostState()).not.toContain("failed_sha");
+    expect(tick("boot-check").code).toBe(4);
+    const refused = tick("boot-remove");
+    expect(refused.code).toBe(1);
+    expect(refused.out).toContain("not removed");
+    expect(calls()).not.toMatch(/^docker rm /m);
+  });
+
+  it("removes its own container left by a run that died, then checks", () => {
+    put("boot-image", "sha256:image-of-old\n");
+    put("boot-label", "1\n");
+    put("boot-up", "");
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(calls()).toMatch(/docker rm -f -v kos-boot-check\ndocker run -d [^\n]* kos:local\n/);
+    expect(status().last).toMatchObject({ result: "updated", to: NEW });
+    expect(existsSync(stub("boot-image"))).toBe(false);
+  });
+
+  it("leaves no container when it is stopped mid-check, in a tick and by hand", () => {
+    put("boot-kills", "");
+    const hand = tick("boot-check");
+    expect(hand.code, hand.out).toBe(143);
+    expect(existsSync(stub("boot-image"))).toBe(false);
+
+    passed(NEW);
+    idle();
+    request();
+    const killed = tick();
+    expect(killed.code, killed.out).toBe(143);
+    expect(existsSync(stub("boot-image"))).toBe(false);
+    expect(status().last).toMatchObject({ result: "failed", to: NEW, error: "the updater stopped while checking that the new build starts (exit 143); see journalctl -u kos-update" });
+    expect(calls()).not.toContain("kosc up");
+    // The hold stays for the next update, which puts kos:local back and goes on.
+    expect(tagged("before-build")).toBe("sha256:image-of-old");
+    rmSync(stub("boot-kills"));
     requestAgain();
     tick();
     expect(status().last).toMatchObject({ result: "updated", to: NEW });
-    expect(hostState()).not.toContain("fail_");
   });
 
   it("checks an image it did not build before it moves KOS to it", () => {
@@ -572,6 +660,12 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     put("running-image", `sha256:image-of-${OLD}\n`);
     passed(NEW);
     idle();
+    // A hand's doing (Going back, then main again): a night does not undo it.
+    config({ v: 1, enabled: true, hour: thisHour() });
+    const night = tick();
+    expect(night.out).not.toContain("up to date");
+    expect(calls()).not.toMatch(/kosc (build|up)/);
+    expect(status().last).toMatchObject({ result: "refused", to: NEW, error: "2222222 was built before and kos:local put back on another commit's image by hand; Update now builds it again" });
     request();
     const { code, out } = tick();
     expect(code, out).toBe(0);
@@ -640,17 +734,40 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(builtMark()).toBeNull();
   });
 
-  it("says KOS may be down when it does not answer on kos:previous either", () => {
+  it("starts KOS once more when it does not answer after a rollback, and says it is down when that fails too", () => {
     put("up-fails", "");
     passed(NEW);
     idle();
     request();
     const { code, out } = tick();
     expect(code, out).toBe(0);
-    expect(calls().match(/kosc up -d --no-build/g)).toHaveLength(2);
-    expect(status().last).toMatchObject({ result: "failed", to: NEW, error: "kosc up -d failed on 2222222, and KOS does not answer on kos:previous either; KOS may be down (journalctl -u kos-update)" });
+    // The restart, the rollback, and the rollback once more with the container made anew.
+    expect(calls().match(/^kosc up -d --no-build/gm)).toHaveLength(3);
+    expect(calls()).toMatch(/kosc up -d --no-build\n[\s\S]*kosc up -d --no-build\n[\s\S]*kosc up -d --no-build --force-recreate\n/);
+    const said = "KOS is down: rolled back and still not answering, after kosc up -d failed on 2222222 (journalctl -u kos-update; docs/vm.md, Updates, Going back)";
+    expect(status().last).toMatchObject({ result: "failed", to: NEW, error: said });
     expect(tagged("local")).toBe("sha256:image-of-old");
     expect(hostState()).toMatch(/^fail_count=1$/m);
+    expect(hostState()).toMatch(/^failed_sha=2{40}$/m);
+    // Said once: the same words at the next tick, nothing tried again by itself.
+    tick();
+    expect(status().last.error).toBe(said);
+    expect(calls().match(/^kosc up /gm)).toHaveLength(3);
+  });
+
+  it("is rolled back when the second start on kos:previous answers", () => {
+    put("unhealthy", `sha256:image-of-${NEW}\n`);
+    put("up-fails-nth", "2\n");
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(calls()).toMatch(/kosc up -d --no-build --force-recreate\n/);
+    expect(out).toContain("KOS does not answer on kos:previous; starting it once more");
+    expect(status().last).toMatchObject({ result: "failed", to: NEW, error: "rolled back to the image KOS ran before: KOS did not answer within 0s of starting on 2222222" });
+    expect(existsSync(stub("kos-healthy"))).toBe(true);
+    expect(readFileSync(stub("running-image"), "utf8").trim()).toBe("sha256:image-of-old");
   });
 
   it("never rolls back to an image KOS was not running, and keeps counting until KOS answers on the image built", () => {
@@ -708,6 +825,8 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(bad.code, bad.out).toBe(3);
     expect(bad.out).toContain("kos:local does not start in a throwaway container");
     expect(existsSync(stub("boot-image"))).toBe(false);
+    // boot-remove with nothing there: nothing to do.
+    expect(tick("boot-remove").code).toBe(0);
     put("locked", "");
     expect(tick("boot-check").code).toBe(4);
     expect(tick("boot-check", {}, "022").out).toContain("an update is running");
