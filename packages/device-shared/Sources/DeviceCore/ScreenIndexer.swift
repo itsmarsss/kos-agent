@@ -34,6 +34,9 @@ public struct IndexTarget<Element> {
   public let enabled: Bool
   /// The part of it on the session's screen, in global points; nil when none of it is.
   public let frame: Rect?
+  /// A control whose press shows a menu or a list of choices, by what Accessibility says it is (`MenuPath.opens`):
+  /// the only kind `pick` presses open.
+  public let opensMenu: Bool
 
   /// Where a click on it lands.
   public var centre: Point? { frame.map { Point(x: $0.x + $0.width / 2, y: $0.y + $0.height / 2) } }
@@ -537,7 +540,7 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
     let clip = scene.window.flatMap { $0.intersection(scene.space.display) } ?? scene.space.display
     return IndexTarget(
       ref: ref, element: element, role: role, name: name, secure: found?.secure ?? false, enabled: facts.enabled,
-      frame: facts.frame.flatMap { visible($0, in: clip) })
+      frame: facts.frame.flatMap { visible($0, in: clip) }, opensMenu: MenuPath.opens(role: facts.role, subrole: facts.subrole))
   }
 
   /// Whether a click at the target's middle would land on it: what is there is the element or something inside it,

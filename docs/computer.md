@@ -1299,11 +1299,11 @@ since the look it was approved on.
 | `do` | |
 | --- | --- |
 | `press` | The element's own press action; where it has none, or the app refuses it, one click at the middle of its frame, and the result says which (`by`). An app that does not answer the press in time is neither clicked again nor taken as done: the result says `unconfirmed`, and KOS tells the model "pressed, the app had not answered; look before repeating". |
-| `focus` | The keyboard put in it, by Accessibility or a click (`by`). |
+| `focus` | The keyboard put in it by Accessibility (`by`); by a click at its middle where the app does not move it, and only into a field, where a click puts the caret. Any other control that does not take the keyboard is `bad_request` and is not clicked. |
 | `set` | A field's value replaced with `text` through Accessibility, and nothing else: an app that refuses the value is an error (`bad_request`), and nothing is typed in its place. Whether the field then reads as `text` is read back and said (`holds`). |
 | `type` | The field focused (`by`), then `text` typed at the caret. Before anything is typed the device confirms the keyboard is in that field, looking up to six times a twentieth of a second apart for an app that moves it late; an app that said yes to a focus it did not move gets `stale` and no keys. |
 | `show` | Scrolled into view. |
-| `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu. A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
+| `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu, and only an element whose press shows a menu or a list of choices is pressed (by Accessibility's role: a pop-up button, a menu button, a combo box, a menu or menu bar item); aimed at any other, nothing is pressed and the call is `bad_request` ("@e12 is a button, not a menu"). A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
 
 **Getting to an app.** `app.open` brings an app to the front by its name
 or bundle id: the one way a session with the whole screen gets to an app,
@@ -1469,6 +1469,11 @@ screen they are applied is `stepjudge.ts`. Held:
   Auto;
 - a drag (`left_click_drag`), judged as a click at each end: the button
   goes down at one and up at the other, which on one button is a press;
+- a `pick` by ref, judged on the ref's control exactly as a click on it
+  is, and on the item's own name: the control is pressed open before the
+  item is picked, so a pick aimed at a Send button is a press of Send. A
+  `focus` by ref is judged on its control the same way, since it may be
+  a click. Both are looked at again as they run, as a click is;
 - a click or a drag whose call says it pays, whatever it lands on.
 
 **On what screen.** A call is judged when it arrives, on the chat's last

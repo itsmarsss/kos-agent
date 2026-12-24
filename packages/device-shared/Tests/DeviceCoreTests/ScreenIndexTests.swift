@@ -699,6 +699,44 @@ struct ScreenIndexTests {
     #expect(!WebContent.shows(under: 10, tree))
   }
 
+  @Test("pick presses open only a control that shows a menu or a list: any other is told what it is, and nothing is pressed")
+  func pickOnlyOpensMenus() throws {
+    let tree = compose()
+    tree.add(60, under: 1, ElementFacts(role: "AXPopUpButton", title: "Size", frame: at(320, 500)), value: "Medium")
+    tree.add(61, under: 1, ElementFacts(role: "AXMenuButton", title: "Actions", frame: at(420, 500)))
+    tree.add(62, under: 1, ElementFacts(role: "AXComboBox", label: "Font", frame: at(520, 500)), value: "Helvetica")
+    tree.add(63, under: 1, ElementFacts(role: "AXButton", subrole: "AXMenuButton", title: "More", frame: at(620, 500)))
+    tree.add(64, under: 1, ElementFacts(role: "AXLink", title: "Place order", frame: at(320, 540)))
+    tree.pressable = [13, 60, 61, 62, 63, 64]
+    let indexer = ScreenIndexer(tree)
+    let index = indexer.look(scene())
+    func target(_ name: String) throws -> IndexTarget<Int> {
+      try indexer.target(try #require(index.elements.first { $0.name == name }?.ref), expect: nil, in: scene())
+    }
+    for menu in ["Size", "Actions", "Font", "More"] { #expect(try target(menu).opensMenu, "\(menu)") }
+    // A button that sends, a link that places an order, a tick, a field: never pressed open by a pick.
+    for other in ["Send", "Place order", "Sign", "To"] { #expect(try !target(other).opensMenu, "\(other)") }
+    let send = try target("Send")
+    let refusal = MenuPath.notAMenu(send.said, role: send.role)
+    #expect(refusal.code == .badRequest)
+    #expect(refusal.message == "@\(send.ref) is a button, not a menu: nothing was pressed. Click it instead, if a click is what is meant.")
+    #expect(tree.did.isEmpty)
+    // By Accessibility's own roles, not by what an app is.
+    #expect(MenuPath.opens(role: "AXMenuBarItem", subrole: nil))
+    #expect(MenuPath.opens(role: "AXMenuItem", subrole: nil))
+    #expect(!MenuPath.opens(role: "AXButton", subrole: nil))
+    #expect(!MenuPath.opens(role: "AXButton", subrole: "AXCloseButton"))
+    #expect(!MenuPath.opens(role: "AXCheckBox", subrole: nil))
+  }
+
+  @Test("a control that did not take the keyboard is clicked for it only when it is a field")
+  func focusClicksOnlyFields() {
+    for field in [IndexRole.textbox, .searchbox, .combobox] { #expect(ElementHands<FakeTree>.clicksForFocus(field)) }
+    for other in [IndexRole.button, .link, .menuitem, .checkbox, .radio, .switch, .tab, .row, .treeitem, .slider] {
+      #expect(!ElementHands<FakeTree>.clicksForFocus(other), "\(other.rawValue)")
+    }
+  }
+
   @Test("the keyboard is looked for a few times before a field is said not to have taken it")
   func focusSettles() throws {
     let tree = compose()
