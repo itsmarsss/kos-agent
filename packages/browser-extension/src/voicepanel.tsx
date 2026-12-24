@@ -17,8 +17,8 @@ export interface Voice {
 }
 
 export interface VoiceHooks {
-  /** What the owner said, whole, and whether any of it was heard while KOS worked this Chrome. */
-  heard: (words: string, duringSession: boolean) => void;
+  /** What the owner said, whole, whether any of it was heard while KOS worked this Chrome, and whether their press or hold was behind it. */
+  heard: (words: string, duringSession: boolean, byHand: boolean) => void;
   /** Words heard and not sent on purpose (voice.ts): the composer keeps them for the owner, and the note says why. */
   dropped: (words: string, why: VoiceDrop) => void;
   /** The owner began to speak to KOS, or their words went. */
@@ -41,7 +41,7 @@ export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks, ses
     const chrome = source === "chrome" ? chromeSpeech() : undefined;
     const recognizer = chrome ? new ChromeRecognizer(chrome, navigator.language) : new KosRecognizer(micRecording, (audio) => latest.current.transcribe(audio));
     const made: VoiceMachine = new VoiceMachine(recognizer, {
-      send: (words, duringSession) => latest.current.heard(words, duringSession),
+      send: (words, duringSession, byHand) => latest.current.heard(words, duringSession, byHand),
       dropped: (words, why) => latest.current.dropped(words, why),
       speaking: (on) => latest.current.speaking(on),
       changed: () => setView(made.view()),

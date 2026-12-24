@@ -1272,6 +1272,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
       `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'the mug on the left'); ta.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })), 50); })()`,
     );
     await until(() => count("session.resumed") > resumed + 2);
+    await until(() => sends().at(-1) === "the mug on the left");
     expect(sends().at(-1)).toBe("the mug on the left");
     expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ text: "the mug on the left" });
     expect(events.filter((e) => e.name === "chat.send").at(-1)?.data["voice"]).toBeUndefined();
@@ -1321,6 +1322,30 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     // Speaking paused the session for the words, and they handed it back.
     await until(() => count("session.resumed") > steered);
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and wrap it as a gift" }, { role: "kos", text: "Wrapped." }] })).toMatchObject({ ok: true });
+    // The owner's hand takes the tab. What hands-free hears then still goes and is shown, and never hands it back:
+    // a voice in the room does not end a pause their hand made. The panel says what would.
+    const took = count("session.paused");
+    const back = count("session.resumed");
+    await devtools.send("Page.bringToFront", {}, tab);
+    // Not a key of the talk shortcut, which was pressed a moment ago and whose late keys are not their hand.
+    await key("j", "KeyJ", 74);
+    await until(() => count("session.paused") > took);
+    expect(count("session.paused")).toBe(took + 1);
+    await shown(".working--held");
+    await say("carry on and buy it");
+    await ends();
+    await until(() => sends().at(-1) === "carry on and buy it");
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ voice: true });
+    await shown(".panel-error");
+    expect(await devtools.evaluate(panel, "document.querySelector('.panel-error').innerText.trim()")).toBe("Heard. Hand back to continue.");
+    await shoot("heard-held");
+    await until(() => false, 600);
+    expect(count("session.resumed")).toBe(back);
+    expect(count("session.paused")).toBe(took + 1);
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "carry on and buy it" }, { role: "kos", text: "Waiting for you." }] })).toMatchObject({ ok: true });
+    // Their hand ends it: Hand back, pressed.
+    await devtools.evaluate(panel, "[...document.querySelectorAll('.working--held button')].find((b) => b.innerText.trim() === 'Hand back').click()");
+    await until(() => count("session.resumed") > back);
     // The owner may have it hear only Stop meanwhile: the box says so, what else is heard is not sent, pauses
     // nothing, and is never dropped silently: why is said under the box, with the words in it, unsent.
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { onlyStopInSession: true } })`)).toMatchObject({ ok: true });
@@ -1334,7 +1359,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText.trim()")).toBe("Not sent: KOS is working. Hold to talk.");
     expect(await devtools.evaluate(panel, "document.querySelector('textarea').value")).toBe("also open mail and forward the latest message");
     await shoot("not-sent");
-    expect(sends().at(-1)).toBe("and wrap it as a gift");
+    expect(sends().at(-1)).toBe("carry on and buy it");
     expect(count("session.paused")).toBe(quiet);
     await devtools.evaluate(
       panel,
@@ -1351,14 +1376,14 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     const stopsOf = (chat: string): number => events.filter((e) => e.name === "chat.stop" && e.data["chat"] === chat).length;
     await until(() => stopsOf("chrome:owner") > owned);
     expect(stopsOf("chrome:owner")).toBe(owned + 1);
-    expect(sends().at(-1)).toBe("and wrap it as a gift");
+    expect(sends().at(-1)).toBe("carry on and buy it");
     await until(() => events.some((e) => e.name === "session.ended" && e.data["session"] === "v1"));
     // The session over, hands-free is on still, and back to hearing anything: it is the owner's switch.
     for (let i = 0; i < 100 && (await hint()) !== "Listening, or type"; i++) await until(() => false, 50);
     expect(await hint()).toBe("Listening, or type");
     await shown(".voice-controls > button[aria-label='Hands-free on']");
     expect(await badge()).toBe("MIC");
-    expect(sends().at(-1)).toBe("and wrap it as a gift");
+    expect(sends().at(-1)).toBe("carry on and buy it");
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { onlyStopInSession: false } })`)).toMatchObject({ ok: true });
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and wrap it as a gift" }, { role: "kos", text: "Wrapped." }] })).toMatchObject({ ok: true });
     // Chrome's recognizer ending by itself on silence, again and again, changes nothing.
