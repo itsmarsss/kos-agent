@@ -155,23 +155,31 @@ jobs:
         run: docker run --rm --entrypoint sh kos:ci -c 'git --version && python3 --version && uv --version && uvx --version && test "$(id -u):$(id -g)" = 10001:10001'
 
       # Claude Code is the host's shared copy (docs/vm.md, Claude Code): no
-      # layer of the image holds one, and the Agent SDK's JS is still there.
+      # layer of the image holds one, `claude` is only a link to where the
+      # host's is mounted, and the Agent SDK's JS is still there.
       - name: Verify the image holds no Claude Code
         run: |
           docker run --rm --entrypoint sh kos:ci -c '
             set -eu
             if command -v claude; then echo "claude is on PATH" >&2; exit 1; fi
+            test "$(readlink /usr/local/bin/claude)" = /opt/claude-code/claude
             test ! -e /usr/local/bin/claude
+            case ":$PATH:" in *:/opt/claude-code:*) echo "the host folder is on PATH" >&2; exit 1 ;; esac
             test -z "$(find / -xdev -type f -name claude 2>/dev/null)"
             test -z "$(find /app/node_modules/.pnpm -type f -size +20M -path "*claude-agent-sdk*")"
             test "$KOS_CLAUDE_BIN" = /opt/claude-code/claude
             cd /app/packages/harness && node -e "import(\"@anthropic-ai/claude-agent-sdk\").then((m) => process.exit(typeof m.query === \"function\" ? 0 : 1))"
           '
           mkdir save && docker save kos:ci | tar -x -C save
+          sdk=0
           for layer in $(find save -type f -size +1k); do
-            if tar -tf "$layer" 2>/dev/null | grep -E '(^|/)claude-agent-sdk-[a-z0-9-]+/claude$'; then echo "a layer holds Claude Code: $layer" >&2; exit 1; fi
+            tar -tf "$layer" >names 2>/dev/null || continue
+            if grep -E '(^|/)claude-agent-sdk-[a-z0-9-]+/claude$' names; then echo "a layer holds Claude Code: $layer" >&2; exit 1; fi
+            if grep -q -E '(^|/)@anthropic-ai/claude-agent-sdk/sdk\.mjs$' names; then sdk=1; fi
           done
-          rm -rf save
+          # The layers were read: the one with the Agent SDK's JS was among them.
+          test "$sdk" = 1
+          rm -rf save names
 
       # With no /opt/claude-code mounted KOS still starts, and says which
       # copy is missing and what puts it right, in its log and its status.
@@ -181,8 +189,23 @@ jobs:
           status='fetch("http://127.0.0.1:4317/api/status",{headers:{authorization:"Bearer ci-token"}}).then((r)=>r.text()).then((t)=>console.log(t),()=>process.exit(1))'
           for i in $(seq 1 45); do docker exec kos-ci node -e "$status" >status.json 2>/dev/null && break; sleep 2; done
           docker logs kos-ci
-          jq -e '.claudeCode.source == "shared" and (.claudeCode.unavailable | startswith("/opt/claude-code/claude is missing."))' status.json
-          docker logs kos-ci 2>&1 | grep -F "Claude Code: unavailable. /opt/claude-code/claude is missing."
+          jq -e '.claudeCode.source == "shared" and (.claudeCode.unavailable | startswith("The host'"'"'s shared copy is missing at /opt/claude-code/claude."))' status.json
+          docker logs kos-ci 2>&1 | grep -F "Claude Code: unavailable. The host's shared copy is missing at /opt/claude-code/claude."
+          if docker exec kos-ci claude --version; then echo "claude ran with nothing mounted" >&2; exit 1; fi
+          docker rm -f kos-ci
+
+      # With a copy mounted as Compose mounts it, read-only: KOS reads its
+      # version by running it, and `claude` in the container is that copy.
+      - name: Start KOS with a stand-in for the host's Claude Code
+        run: |
+          mkdir shared && printf '#!/bin/sh\necho "2.1.999 (Claude Code)"\n' >shared/claude && chmod 0755 shared/claude && echo 2.1.999 >shared/VERSION
+          docker run -d --name kos-ci -e KOS_DASHBOARD_TOKEN=ci-token -v "$PWD/shared:/opt/claude-code:ro" kos:ci
+          status='fetch("http://127.0.0.1:4317/api/status",{headers:{authorization:"Bearer ci-token"}}).then((r)=>r.text()).then((t)=>console.log(t),()=>process.exit(1))'
+          for i in $(seq 1 45); do docker exec kos-ci node -e "$status" >status.json 2>/dev/null && jq -e '.claudeCode' status.json >/dev/null && break; sleep 2; done
+          docker logs kos-ci
+          jq -e '.claudeCode == {source: "shared", path: "/opt/claude-code/claude", version: "2.1.999"}' status.json
+          test "$(docker exec kos-ci claude --version)" = "2.1.999 (Claude Code)"
+          if docker exec kos-ci touch /opt/claude-code/x; then echo "the mount is writable" >&2; exit 1; fi
           docker rm -f kos-ci
 
       - name: Check the compose file

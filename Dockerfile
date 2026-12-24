@@ -39,12 +39,9 @@ ENV USER=kos
 ENV LOGNAME=kos
 ENV HOME=/home/kos
 # Claude Code is the host's shared copy, mounted read-only at /opt/claude-code
-# (docker-compose.yml): the engine runs KOS_CLAUDE_BIN, and PATH has it, last
-# so nothing in the host's folder stands in for a program of the image, for
-# `docker compose exec -it kos claude` and /login. It is updated on the host,
-# never from in here. glibc, which this base image is (the copy needs 2.17).
+# (docker-compose.yml): the engine runs KOS_CLAUDE_BIN. It is updated on the
+# host, never from in here. glibc, which this base image is (the copy needs 2.17).
 ENV KOS_CLAUDE_BIN=/opt/claude-code/claude
-ENV PATH=$PATH:/opt/claude-code
 ENV DISABLE_AUTOUPDATER=1
 ENV DISABLE_UPDATES=1
 # Keys come from the host's env file, through the container's environment.
@@ -70,6 +67,10 @@ RUN corepack enable \
   && chmod 0700 /home/kos /home/kos/.kos
 
 COPY --from=uv /uv /uvx /usr/local/bin/
+# `claude` for `docker compose exec -it kos claude` and /login: a link to the
+# host's copy, which dangles until that folder is mounted. The one program,
+# not the folder on PATH: nothing else the host keeps there is a command here.
+RUN ln -s /opt/claude-code/claude /usr/local/bin/claude
 COPY --from=build /src /app
 
 # The commit this image is built from, passed by kosc and scripts/vm/setup.sh
