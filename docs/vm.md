@@ -317,7 +317,7 @@ no network, no published port, no volume (the workspace and `/tmp` are
 memory), none of KOS's env file (a random dashboard token, made for it
 and forgotten), all capabilities dropped, 2 CPUs and 2 GB. Its file
 system is read-only but for `/tmp`, the workspace and an empty home, all
-in memory; its log is kept to 1 MB; and it is the first to go when the
+in memory; its log is kept to a few MB; and it is the first to go when the
 machine runs out of memory (`--oom-score-adj 800`, above KOS's 300 and the
 cloud browser's 500). It must answer `/api/health` from inside (any HTTP
 answer, a 401 included; each try cut off after seconds) within three

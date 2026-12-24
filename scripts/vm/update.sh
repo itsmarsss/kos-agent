@@ -610,7 +610,7 @@ boot_check() {
   # The token's name alone on the command line; its value in docker's own environment.
   if KOS_DASHBOARD_TOKEN="$token" docker run -d --pull never --name "$BOOT_NAME" --label "$BOOT_LABEL=1" --network none --restart no \
     --cap-drop ALL --security-opt no-new-privileges:true --cpus 2 --memory 2g --memory-swap 2g --pids-limit 1024 --oom-score-adj 800 \
-    --read-only --log-driver local --log-opt max-size=1m --log-opt max-file=1 \
+    --read-only --log-driver local --log-opt max-size=1m \
     --tmpfs /tmp:size=256m,mode=1777,exec --tmpfs "/workspace:size=256m,mode=0700,uid=$KOS_UID,gid=$KOS_UID" \
     --tmpfs "/home/kos:size=256m,mode=0700,uid=$KOS_UID,gid=$KOS_UID" \
     -e KOS_DASHBOARD_TOKEN "$image" >/dev/null 2>"$err"; then
