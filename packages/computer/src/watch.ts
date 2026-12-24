@@ -22,7 +22,6 @@ import { applied, changeText, readChange, WATCH_DEFAULTS, type WatchParams, type
 export interface WatchesDeps {
   /** Told the screen's index after each change: what the chat's next step is judged by. */
   saw(conversation: string, index: ScreenIndex | undefined): void;
-  now?: () => number;
 }
 
 export interface WatchOptions {
@@ -51,7 +50,6 @@ export class ScreenWatches {
   /** Start watching a chat's screen. The first event is the whole screen. */
   async open(conversation: string, options: WatchOptions, on: (event: LiveScreenEvent) => void): Promise<LiveWatch> {
     const { hub } = this;
-    const now = this.deps.now ?? Date.now;
     const session = hub.sessionOf(conversation);
     const version = this.version(conversation);
     if (!session || version < 1) throw new DeviceError("unsupported", "this device does not stream its screen");
@@ -110,7 +108,7 @@ export class ScreenWatches {
         if (!change || change.watch !== params.watch) return;
         // The owner has control, or KOS stopped the stream to ask them something: whatever comes is not passed on.
         if (paused || held || hub.sessionOf(conversation)?.paused) return;
-        const at = now();
+        const at = Date.now();
         if (at - lastAt < params.minIntervalMs * EARLY || JSON.stringify(event.data).length > params.maxBytes) return mistaken();
         // A change is to the screen of the event before it: one out of turn cannot be placed.
         if (!change.full && needFull) return asked ? undefined : ask();

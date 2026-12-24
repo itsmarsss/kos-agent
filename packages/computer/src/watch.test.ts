@@ -28,7 +28,7 @@ const compose = (): DomNode[] => [
 const SEND: DomNode = { key: 4, tag: "button", name: "Send", box: { x: 340, y: 300, width: 80, height: 28 } };
 
 /** A hub, the computer tools over it, and a Mac that streams its screen, in a session for chat c1. */
-async function watching(opts: { page?: DomNode[]; version?: number; inAuto?: boolean; now?: () => number } = {}) {
+async function watching(opts: { page?: DomNode[]; version?: number; inAuto?: boolean } = {}) {
   const hub = new DeviceHub({
     store: new DeviceStore(openDatabase(":memory:")),
     hostKey: { privateKey: hostPrivate, publicKey: rawPublicKey(hostPrivate) },
@@ -53,7 +53,6 @@ async function watching(opts: { page?: DomNode[]; version?: number; inAuto?: boo
   const events: LiveScreenEvent[] = [];
   const open = (options: Partial<WatchOptions> = {}): Promise<LiveWatch> => mod.live.watch("c1", { pictures: "never", ...options } as WatchOptions, (e) => events.push(e));
   const changes = (): Extract<LiveScreenEvent, { kind: "change" }>[] => events.filter((e): e is Extract<LiveScreenEvent, { kind: "change" }> => e.kind === "change");
-  /** The device's own events of its stream, as it sent them. */
   const session = hub.sessionOf("c1")!.id;
   return { hub, mod, mac, tools, call, events, open, changes, session };
 }
@@ -114,14 +113,12 @@ describe("a watched screen", () => {
   });
 
   it("says only what changed: what appeared, what reads differently, what went", async () => {
-    let at = 0;
-    const t = await watching({ now: () => at });
+    const t = await watching();
     await t.open({ minIntervalMs: 0 });
     await settle();
     t.mac.page![2]!.value = "Hello";
     t.mac.page!.push(SEND);
     t.mac.page!.splice(3, 1);
-    at += 1;
     expect(t.mac.tick()).toBe(true);
     await settle();
     const change = t.changes()[1]!;
