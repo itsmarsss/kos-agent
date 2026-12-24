@@ -3465,6 +3465,13 @@ li:hover .chats-more,
 .projects-page { --stack: var(--stack-gap, 14px); display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
 .projects-group { display: flex; flex-direction: column; gap: 10px; }
 .projects-group + .projects-group { margin-top: 10px; }
+/* A phone's projects are the kit's tiles (kit.css, a phone): the mark at the row lead's size, a group's head 8 over its tiles and 24 under the last group. */
+.project-tile-mark.hero-mark--sm { width: 32px; height: 32px; border-radius: var(--r-sm); }
+@media (max-width: 640px) {
+  .projects-page { --stack: 0px; }
+  .projects-group { gap: 8px; }
+  .projects-group + .projects-group { margin-top: 8px; }
+}
 .projects-group-head { display: flex; align-items: center; gap: 0.4rem; }
 .project-grid { display: grid; gap: var(--stack-gap, 12px); grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); list-style: none; margin: 0; padding: 0; }
 /* The card whose details the pane shows, as an open row is marked. */
@@ -4540,6 +4547,29 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
   font-size: var(--text-base);
 }
 .term-input input::placeholder { color: var(--faint); }
+/* A phone's build log is the whole window: its head clear of the status bar on two lines (what it is and Close, then its verbs side by side, none past the window's edge), its sides on the page's gutter, and its field a finger tall over the home indicator. */
+@media (max-width: 640px) {
+  .term { width: 100%; border-left: 0; }
+  .term-head { flex-wrap: wrap; gap: 8px; padding: calc(var(--safe-top, 0px) + 8px) var(--page-gutter) 10px; }
+  .term-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .term-status { margin-right: 0; }
+  .term-close { order: 1; }
+  .term-head > .btn:not(.term-close, .term-fill) { order: 2; flex: 1 1 40%; }
+  /* Already the window. */
+  .term-fill { display: none; }
+  :is(.term-task, .term-log, .term-usage, .term-asks) { padding-inline: var(--page-gutter); }
+  .term-time { width: auto; }
+  .term-input { padding: 6px var(--page-gutter) calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .term-input input { min-height: var(--tap, 44px); font-size: var(--tap-text); }
+}
+/* A phone's builds are the kit's tiles: the state as a dot in the lead's place, the last line of output as the note. */
+.build-tile-dot { width: 10px; height: 10px; margin: 6px 0 0; border-radius: 50%; background: var(--faint); }
+.build-tile-dot[data-tone="ok"] { background: var(--ok); }
+.build-tile-dot[data-tone="warn"] { background: var(--warn); }
+.build-tile-dot[data-tone="danger"] { background: var(--danger); }
+.build-tile-dot[data-tone="accent"] { background: var(--accent); }
+.build-tile .tile-title { font-family: var(--mono); font-size: var(--text-md); }
+.build-tile .tile-note { font-family: var(--mono); }
 .agent-asked { margin: 0; padding-left: 1.35rem; color: var(--warn); font-size: var(--text-sm); }
 
 .agent-quiet {
@@ -6859,6 +6889,22 @@ html.has-presenter { overflow: hidden; }
 .artifacts-trash svg { width: 15px; height: 15px; }
 .artifacts-bar-end .artifacts-trash { margin-left: 4px; position: relative; }
 .artifacts-bar-end .artifacts-trash::before { content: ""; position: absolute; left: -6px; top: 6px; bottom: 6px; border-left: 1px solid var(--line); }
+/* A phone's gallery: tiles (kit.css), each artifact's capture small in the lead's place; the filters one row that scrolls sideways, not two. */
+.artifact-tile .artifact-thumb { width: 56px; height: 42px; aspect-ratio: auto; padding: 0; border: 0; border-radius: var(--r-sm); overflow: hidden; }
+.artifact-tile .artifact-thumb:has(img) { padding: 0; }
+.artifact-tile .artifact-thumb img { border-radius: 0; }
+.artifact-tile .artifact-thumb-mark svg { width: 20px; height: 20px; }
+.artifact-tile .tile-words { align-self: center; }
+.artifact-tile .artifact-card-owner { display: inline-flex; vertical-align: bottom; }
+.artifact-tile .artifact-card-owner::before { content: none; }
+@media (max-width: 640px) {
+  .artifacts-bar { flex-wrap: nowrap; margin-inline: calc(-1 * var(--page-gutter)); padding: 0 var(--page-gutter) 12px; border-bottom: 0; overflow-x: auto; scrollbar-width: none; }
+  .artifacts-bar::-webkit-scrollbar { display: none; }
+  .artifacts-bar > .chips { flex: none; overflow: visible; }
+  .artifacts-bar-end { flex: none; margin-left: 0; }
+  .artifact-groups { gap: 24px; }
+  .artifact-group { gap: 8px; }
+}
 .artifacts-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; }
 .artifact-groups { display: flex; flex-direction: column; gap: 24px; }
 .artifact-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

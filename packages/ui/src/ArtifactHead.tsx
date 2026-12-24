@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { ChatIcon, ChevronLeft, ChevronRight, ClockIcon, IconButton, Menu, MoreIcon, PageBar, toast, ease, float, useDismiss, When, type Crumb, type OverflowItem, type StatusTone } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
@@ -284,7 +285,7 @@ export function ArtifactMenu({ items, label = "More", className }: { items: Menu
     setOpen(false);
     if (refocus) button.current?.focus();
   };
-  useDismiss(open, () => close(false), { inside: [wrap], escape: false });
+  useDismiss(open, () => close(false), { inside: [wrap, list], escape: false });
   // The focus moves into it as it opens, onto its first item.
   useEffect(() => {
     if (open) rows()[0]?.focus();
@@ -318,6 +319,8 @@ export function ArtifactMenu({ items, label = "More", className }: { items: Menu
       <IconButton ref={button} className="artifact-view-more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
         <MoreIcon title="" />
       </IconButton>
+      {/* At the body, as the kit's Menu is: inside the gallery a card that arrives is a stacking context of its own, and the cards after it lay over the menu. */}
+      {createPortal(
       <AnimatePresence>
         {open && (
           <m.div className="kos-menu artifact-view-menu" style={place} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={keys}>
@@ -339,7 +342,9 @@ export function ArtifactMenu({ items, label = "More", className }: { items: Menu
             </div>
           </m.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+      document.body,
+      )}
     </div>
   );
 }
