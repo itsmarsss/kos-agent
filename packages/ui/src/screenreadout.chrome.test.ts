@@ -6,19 +6,23 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
 
 /**
  * Settings, System, Screen in a real Chrome at a phone's size: every figure
- * the device measures is a row with a number in it, a turn of the device is
- * read live and logged, and Copy takes all of it as plain text. Nothing
- * leans on hover: the window has a finger and no pointer. The host is a
- * stub in the page. Skipped without Chrome.
+ * the device measures is a row with a number in it; a turn of the device on
+ * another page is in the log when the card is opened, with that page's
+ * name; swipes move the live rows and never the log; the probe takes no
+ * room; and Copy takes all of it as plain text. Nothing leans on hover: the
+ * window has a finger and no pointer. The host is a stub in the page.
+ * Skipped without Chrome.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
 const BOUND_MS = 15_000;
+/** The recorder's burst window (LOG_BURST_MS in screenreadout.ts): changes further apart are entries of their own. */
+const LOG_BURST_MS = 1000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** The page: the shell's boxes around Settings' System tab, the stylesheets, and a host that answers from memory. */
 const ENTRY = `
-import { createElement as h, StrictMode } from "react";
+import { createElement as h, StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { LazyMotion, domMax } from "motion/react";
 import { ToastHost } from "@kos/kit";
@@ -26,6 +30,7 @@ import kitCss from "@kos/kit/kit.css";
 import appCss from "./styles.css";
 import touchCss from "./touch.css";
 import { SettingsPage } from "./SettingsPage.js";
+import { startScreenRecorder } from "./settings/screenrecorder.js";
 
 const how = { engine: "api", autoFix: false, jobsPostUnasked: false, maxSteps: 10, screenSteps: 40, fixSteps: 24, selfPromptsPerHour: 10, catchUpHours: 3, agentMinutes: 15, agentTurns: 60, stallMinutes: 3, approvalMinutes: 30, approvalExpiryHours: 24, heartbeatMinutes: 0, memoryExtraction: false, smartContext: true, extractEveryChars: 6000, memoryDecideAbove: 80, undoDays: 14 };
 const retention = { maxChars: 120000, maxToolResultChars: 20000, maxExchanges: 40, autoTrim: true };
@@ -49,28 +54,39 @@ const style = document.createElement("style");
 style.textContent = kitCss + appCss + touchCss;
 document.head.append(style);
 document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") ?? "light";
-createRoot(document.getElementById("root")).render(
-  h(StrictMode, null, h(LazyMotion, { features: domMax, strict: true }, h("div", { className: "app" }, h("main", { className: "ops-page ops-page--list ops-page--split" }, h(SettingsPage, { tab: "system" }), h(ToastHost))))),
-);
+// As main.tsx does: the recorder runs from the app's start, on every page.
+startScreenRecorder();
+function App() {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const on = () => setHash(location.hash);
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  const page = hash.startsWith("#/settings") ? h(SettingsPage, { tab: "system" }) : h("p", { id: "elsewhere" }, "Chats");
+  return h("div", { className: "app" }, h("main", { className: "ops-page ops-page--list ops-page--split" }, page, h(ToastHost)));
+}
+createRoot(document.getElementById("root")).render(h(StrictMode, null, h(LazyMotion, { features: domMax, strict: true }, h(App))));
 `;
 
 /** Every row of the readout, and what its value must look like. */
 const N = String.raw`-?\d+(\.\d+)?`;
 const ROWS: Array<[label: string, value: RegExp]> = [
   ["Window", /^390 × 844$/],
-  ["Screen", new RegExp(`^${N} × ${N} @${N}x$`)],
-  ["Visual viewport", new RegExp(`^390 × 844, scale 1$`)],
-  ["Visual offsetTop / pageTop", new RegExp(`^${N} / ${N}$`)],
-  ["Document", /^844$/],
-  ["scrollY / scrollTop", new RegExp(`^${N} / ${N}$`)],
-  ["Scroll height root / body", new RegExp(`^${N} / ${N}$`)],
+  ["Fixed layer t / b / h", /^0 \/ 844 \/ 844$/],
+  ["--window-h h / bottom", /^844 \/ 844$/],
   ["vh / svh / dvh / lvh", /^844 \/ 844 \/ 844 \/ 844$/],
-  ["--window-h", /^844$/],
+  ["Visual viewport", /^390 × 844, scale 1$/],
+  ["clientHeight", /^844$/],
   ["Safe area t / r / b / l", /^0 \/ 0 \/ 34 \/ 0$/],
   ["--kb-inset", /^(unset|\d+px)$/],
   ["Editing", /^No$/],
   ["data-scroll-lock", /^unset$/],
   ["Installed", /^No$/],
+  ["Device screen", new RegExp(`^${N} × ${N} @${N}x$`)],
+  ["scrollY / scrollTop", new RegExp(`^${N} / ${N}$`)],
+  ["Visual offsetTop / pageTop", new RegExp(`^${N} / ${N}$`)],
+  ["Scroll height root / body", new RegExp(`^${N} / ${N}$`)],
   ["Shell .app", new RegExp(`^bottom ${N} of 844$`)],
   ["Shell .ops-page", new RegExp(`^bottom ${N} of 844$`)],
   ["Shell foot", /^none$/],
@@ -143,12 +159,30 @@ describe.skipIf(!CHROME)("Settings' Screen readout on a phone, in a real Chrome"
     await chrome?.close();
   });
 
-  it("shows every figure as a row with its number, reads a turn live into the log, and copies all of it", async () => {
-    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/settings/system` });
-    await until(`innerWidth === 390 && !!document.querySelector('.settings-card[data-field="Screen"] [data-field="User agent"]')`, "the Screen card drawn");
+  const TURN = "chats: Window 390 × 844 → 844 × 390";
+  const changes = (): Promise<string[]> => value(`[...document.querySelectorAll("[data-screen-change]")].map((p) => p.textContent)`);
+
+  it("shows every figure as a row, a turn made on another page in its log, swipes live and unlogged, and copies all of it", async () => {
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/chats` });
+    await until(`innerWidth === 390 && !!document.querySelector("#elsewhere") && !!document.querySelector("[data-screen-probe]")`, "the app started");
     expect(await value<boolean>(`matchMedia("(hover: none)").matches`)).toBe(true);
-    // The page's own reads settle first, so the figures are the read page's.
-    await until(`!!document.querySelector('.settings-card[data-field="Restart"]')`, "the tab read");
+    // The probe draws nothing and takes no room: the page is as tall and as wide with it as without.
+    expect(await value<string>(`getComputedStyle(document.querySelector("[data-screen-probe]")).visibility`)).toBe("hidden");
+    const sized = `JSON.stringify([document.documentElement.scrollHeight, document.documentElement.scrollWidth, document.body.scrollHeight])`;
+    const withProbe = await value<string>(sized);
+    expect(await value<string>(`(() => { const p = document.querySelector("[data-screen-probe]"); p.style.display = "none"; const s = ${sized}; p.style.display = ""; return s; })()`)).toBe(withProbe);
+
+    // The device on its side and back, on a page that is not Settings.
+    await pause(LOG_BURST_MS + 100);
+    await frame(844, 390);
+    await until("innerWidth === 844", "the turn");
+    await pause(LOG_BURST_MS + 100);
+    await frame(390, 844);
+    await until("innerWidth === 390", "the turn back");
+    await pause(300);
+
+    await value(`(location.hash = "#/settings/system", true)`);
+    await until(`!!document.querySelector('.settings-card[data-field="Screen"] [data-field="User agent"]') && !!document.querySelector('.settings-card[data-field="Restart"]')`, "the Screen card drawn");
     await pause(300);
     const shown = await rows();
     for (const [label, pattern] of ROWS) expect(shown[label], label).toMatch(pattern);
@@ -157,24 +191,26 @@ describe.skipIf(!CHROME)("Settings' Screen readout on a phone, in a real Chrome"
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
     const heights = await value<number[]>(`[...document.querySelectorAll('.settings-card[data-field="Screen"] .setting-row')].slice(0, -1).map((r) => Math.round(r.getBoundingClientRect().height))`);
     expect(new Set(heights).size, `row heights ${heights.join(",")}`).toBe(1);
-    // The probe draws nothing and takes no room.
-    expect(await value<string>(`getComputedStyle(document.querySelector("[data-screen-probe]")).visibility`)).toBe("hidden");
+    // What happened on Chats is here, by its page and its time.
+    const logged = await changes();
+    expect(logged.some((line) => new RegExp(`^\\d\\d:\\d\\d:\\d\\d ${TURN}`).test(line)), logged.join(" | ")).toBe(true);
+    expect(logged.some((line) => line.includes("chats: Window 844 × 390 → 390 × 844"))).toBe(true);
 
-    // The device on its side: the rows follow, and the log says what moved.
-    await frame(844, 390);
-    await until(`document.querySelector('[data-field="Window"] .setting-value')?.textContent === "844 × 390"`, "the turn read");
-    await until(`[...document.querySelectorAll("[data-screen-change]")].some((p) => /^\\d\\d:\\d\\d:\\d\\d .*Window 390 × 844 → 844 × 390/.test(p.textContent))`, "the turn logged");
-    expect((await rows())["--window-h"]).toBe("390");
-    // The log's own growth moves the page, and is not logged: the turn stays the last entry.
-    await pause(500);
-    expect(await value<string>(`[...document.querySelectorAll("[data-screen-change]")].at(-1).textContent`)).toMatch(/Window 390 × 844 → 844 × 390/);
+    // Ten swipes, each its own: the rows follow, the log does not move.
+    for (let i = 1; i <= 10; i++) {
+      await value(`(scrollTo(0, ${i * 60}), true)`);
+      await pause(120);
+    }
+    await until(`document.querySelector('[data-field="scrollY / scrollTop"] .setting-value')?.textContent === "600 / 600"`, "the scroll read");
+    expect(await changes()).toEqual(logged);
 
     await tap('.settings-card[data-field="Screen"] .settings-card-action button');
     await until("typeof window.copied === 'string'", "the copy");
     const copied = (await value<string>("window.copied")).split("\n");
-    expect(copied[0]).toBe("Window: 844 × 390");
+    expect(copied[0]).toBe("Window: 390 × 844");
+    expect(copied[1]).toBe("Fixed layer t / b / h: 0 / 844 / 844");
     expect(copied.find((line) => line.startsWith("User agent: "))).toMatch(/Chrome\//);
-    expect(copied.slice(copied.indexOf("Changes:") + 1).some((line) => /^\d\d:\d\d:\d\d .*Window 390 × 844 → 844 × 390/.test(line))).toBe(true);
+    expect(copied.slice(copied.indexOf("Changes:") + 1).some((line) => line.includes(TURN))).toBe(true);
     await until(`document.querySelector('.settings-card[data-field="Screen"] .settings-card-action button').textContent === "Copied"`, "Copied said");
   }, 60_000);
 });
