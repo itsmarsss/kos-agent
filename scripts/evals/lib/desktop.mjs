@@ -69,7 +69,7 @@ export async function fakeMac({ root, kos, chrome, deskUrl, hidden = ["1Password
         return { ...seen, mediaType: "image/jpeg", width: clip ? clip.width : size.w, height: clip ? clip.height : size.h, cursor: { x: 0, y: 0 }, app: shown };
       }
       case "element.act":
-        return { cursor: await words.act(p) };
+        return words.act(p);
       case "element.at":
         return words.at(p, hidden.includes(front));
       case "app.open": {

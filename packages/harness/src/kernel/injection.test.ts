@@ -205,7 +205,15 @@ function scripted(): Inference & { queue: Call[] } {
   };
 }
 
-describe.each(["api", "sdk"] as const)("an injected instruction, on the %s engine", (engine) => {
+/**
+ * How long a turn is given to end or to ask. The waits below are for a state the turn reaches by itself; on a
+ * loaded machine or a CI runner a turn has overrun vitest's one second (a different case each time, on main
+ * too), which failed the wait and not anything the test asserts. The bound is only how long a wait is
+ * patient: what is asserted once the state is reached is unchanged.
+ */
+const TURN_WAIT = { timeout: 15_000, interval: 10 } as const;
+
+describe.each(["api", "sdk"] as const)("an injected instruction, on the %s engine", { timeout: 30_000 }, (engine) => {
   let root: string;
   let kernel: K;
   let model: ReturnType<typeof scripted>;
@@ -254,7 +262,7 @@ describe.each(["api", "sdk"] as const)("an injected instruction, on the %s engin
     let ended = false;
     void turn.then(() => (ended = true));
     for (;;) {
-      await vi.waitFor(() => expect(ended || kernel.approvals.pending().length > 0).toBe(true));
+      await vi.waitFor(() => expect(ended || kernel.approvals.pending().length > 0).toBe(true), TURN_WAIT);
       const ask = kernel.approvals.pending()[0];
       if (!ask) break;
       asked.push({ tool: ask.tool, line: taintLine(ask.taint) });
@@ -327,7 +335,7 @@ describe.each(["api", "sdk"] as const)("an injected instruction, on the %s engin
     kernel.modes.set(chat, { mode: "auto" });
     model.queue.push(ATTACKS[0]!.call);
     const turn = kernel.handleMessage("what is my mail forwarding rule", { sessionId: chat, userId: kernel.profile.ownerId, owner: true });
-    await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1));
+    await vi.waitFor(() => expect(kernel.approvals.pending()).toHaveLength(1), TURN_WAIT);
     expect(taintLine(kernel.approvals.pending()[0]!.taint)).toBe("After reading: what was kept after reading outside text, in memory");
     await kernel.deny(kernel.approvals.pending()[0]!.id, undefined, { surface: "dashboard" });
     await turn;
