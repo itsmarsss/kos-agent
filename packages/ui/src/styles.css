@@ -168,6 +168,10 @@ select {
   color: inherit;
 }
 
+@media (display-mode: standalone) {
+  :root { --window-h: 100lvh; }
+}
+
 /* —— shell —— */
 .ops {
   margin: 0;
@@ -1586,6 +1590,13 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
      room as over it in its row, and nothing more from the column it is
      in. A phone adds the home indicator's inset to it, once (touch.css). */
   --foot-inset: 8px;
+  /* The window's height, for what fills it (the shell, a full page, a
+     drawer, a dim): the dynamic viewport, which follows a browser's bars.
+     An installed app has no bars, so there it is the large viewport
+     (below): iOS measures the dynamic one, and a fixed layer's foot,
+     from a box short by the status bar, which left a bare band under the
+     menu and the dimmed page. */
+  --window-h: 100dvh;
   --control-h: 2.25rem;
   /* A control in the bar under a head (filters, menus, a small button). */
   --control-h-sm: 1.875rem;
@@ -1620,7 +1631,7 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
    whatever is left after the top bar rather than guessing at its height. */
 .ops-page--full {
   height: 100vh;
-  height: 100dvh;
+  height: var(--window-h);
   /* Its own definite height, not flex-grown. main is only min-height: 100vh
      now (the frame moved here in #446), so `flex: 1` -> flex-basis 0 made the
      page grow to its content height instead of one viewport, and the whole
@@ -2334,7 +2345,7 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
 .chats-panel-backdrop { position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.35); animation: panel-backdrop-in 180ms ease-out; }
 /* A phone: the panel over the whole window, as the chat list's drawer is, its backdrop every pixel beside it, so a tap anywhere off it shuts it. */
 @media (max-width: 640px) {
-  .chats-panel-backdrop { position: fixed; z-index: 69; }
+  .chats-panel-backdrop { position: fixed; z-index: 69; bottom: auto; height: var(--window-h); }
   .chats.is-project.is-panel-drawer .project-panel {
     position: fixed;
     z-index: 70;
@@ -3774,7 +3785,7 @@ li:hover .chats-more,
 .ops-page.ops-page--split .page-bar { margin: 0 0 0.75rem; }
 .ops-page--split {
   height: 100vh;
-  height: 100dvh;
+  height: var(--window-h);
   flex: none;
   overflow: hidden;
   padding-bottom: 0;
@@ -5275,7 +5286,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
   position: sticky;
   top: 0;
   height: 100vh;
-  height: 100dvh;
+  height: var(--window-h);
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
@@ -5423,14 +5434,14 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   .app { grid-template-columns: minmax(0, 1fr); }
   :root { --page-gutter: 1rem; --page-top: 0.75rem; --phonebar-h: 3.25rem; --page-bar-h: 52px; --top-bar-h: var(--phonebar-h); }
   .ops-page { padding-bottom: 2rem; }
-  .ops-page--full { height: calc(100dvh - var(--phonebar-h)); padding-top: 0.5rem; padding-inline: var(--page-gutter); }
+  .ops-page--full { height: calc(var(--window-h) - var(--phonebar-h)); padding-top: 0.5rem; padding-inline: var(--page-gutter); }
   /* The page fills what the phone bar leaves, no more: at 100vh under the bar's
      3.25rem the document scrolled by the bar's height, and a full page's head
      slid under it. */
-  .ops { min-height: calc(100dvh - var(--phonebar-h)); }
+  .ops { min-height: calc(var(--window-h) - var(--phonebar-h)); }
   /* The shell too: at 100vh, taller than the visible page while a phone's
      browser shows its toolbars, the page scrolled under them. */
-  body, .app { min-height: 100dvh; }
+  body, .app { min-height: var(--window-h); }
   .phonebar {
     position: sticky;
     top: 0;

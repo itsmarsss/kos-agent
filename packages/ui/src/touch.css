@@ -653,7 +653,23 @@ body::before {
 }
 .side {
   top: var(--safe-top);
-  height: calc(100vh - var(--safe-top));
+  height: calc(var(--window-h) - var(--safe-top));
+}
+/* What covers the whole window (a dim, a drawer from its side, a dialog's wrap) is as tall as the window from its top (--window-h), not stretched to a foot the browser measures (bottom: 0): an installed app on iOS puts that foot a status bar's height short of the screen's. */
+.side-backdrop,
+.chats-drawer,
+.chats-backdrop,
+.sheet-backdrop,
+.drawer-backdrop,
+.modal-backdrop,
+.modal-wrap,
+.pal-wrap,
+.list-pane-backdrop,
+.recall-scrim,
+.preview-backdrop,
+.preview-wrap {
+  bottom: auto;
+  height: var(--window-h);
 }
 /* What hangs from the window's whole height (a drawer, a list's sheet) runs its ground to the window's edges and keeps its head off the status bar, its foot off the home indicator and its side off the notch; a phone's sheet from the foot pads its own foot (kit .kos-sheet). */
 .drawer:not(.kos-sheet),
