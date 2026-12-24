@@ -753,13 +753,13 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 /* A chat being read: the owner's words at the right, a reply's lines at the left. */
 .transcript-loading { display: grid; align-content: start; gap: 1.5rem; padding: 1rem 0; }
 .transcript-loading-turn { display: grid; gap: 0.6rem; }
-.transcript-loading-said { height: 2.25rem; margin: 0 0 0.4rem auto; border-radius: var(--r-lg, 14px); }
+.transcript-loading-said { height: 2.25rem; margin: 0 0 0.4rem auto; border-radius: var(--r-lg); }
 .transcript-loading-line { height: 0.8em; }
 /* The end of a long list's rows drawn so far (GrowMore): no room of its own. */
 .grow-more { display: block; height: 0; margin: 0; padding: 0; list-style: none; overflow: hidden; }
 /* A chart being read: bars on a floor. */
 .chart-loading { display: flex; align-items: flex-end; gap: 4px; }
-.chart-loading-bar { flex: 1; min-width: 0; border-radius: var(--r-xs, 3px) var(--r-xs, 3px) 0 0; }
+.chart-loading-bar { flex: 1; min-width: 0; border-top-left-radius: var(--r-xs); border-top-right-radius: var(--r-xs); }
 /* Figures being read: a label over a number. */
 .tiles-loading { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.75rem; }
 .tiles-loading-tile { display: grid; gap: 0.5rem; padding: 0.25rem 0; }
