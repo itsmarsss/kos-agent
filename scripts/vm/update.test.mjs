@@ -107,13 +107,18 @@ case "$1 $2" in
     case "$*" in *Labels*) echo "\${id#sha256:image-of-}"; exit 0 ;; esac
     case "$*" in *RepoTags*) cat "$state"/tags/* | grep -cx "$id"; exit 0 ;; esac
     echo "$id" ;;
-  # By id: an untagged image, or one a single tag names, unless KOS's container runs it. By name: the tag alone.
+  # By id: an untagged image, or one a single tag names, unless KOS's container uses it. By name: the tag, and the image with its last one.
   "image rm") case "$3" in
       sha256:*) exists "$3" || no_image "$3"
         [ "$(cat "$state/running-image" 2>/dev/null)" != "$3" ] || exit 1
         for f in "$state"/tags/*; do [ "$(cat "$f")" != "$3" ] || rm "$f"; done
         forget "$3"; echo "$3" >>"$state/removed" ;;
-      *) was=$(image_id "$3") || no_image "$3"; rm "$state/tags/\${3#kos:}"; orphan "$was" ;;
+      *) was=$(image_id "$3") || no_image "$3"
+        # The last name of an image a container uses (running or stopped) is refused without force, on both stores; else the image goes with it.
+        if [ "$(cat "$state"/tags/* | grep -cx "$was")" = 1 ] && [ "$(cat "$state/running-image" 2>/dev/null)" = "$was" ]; then
+          echo "Error response from daemon: conflict: unable to remove repository reference \"$3\" (must force) - container c0ffee is using its referenced image" >&2; exit 1
+        fi
+        rm "$state/tags/\${3#kos:}" ;;
     esac ;;
   "tag "*) [ ! -e "$state/tag-fails" ] || { echo "Error response from daemon: the image store is not answering" >&2; exit 1; }
     id=$(image_id "$2") || no_image "$2"; set_tag "\${3#kos:}" "$id" ;;
@@ -418,13 +423,25 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(status().last).toMatchObject({ result: "updated", to: NEW });
   });
 
-  it("builds but does not start KOS when it is not running", () => {
+  it.each(STORES)("builds but does not start KOS when it is stopped, and its container's image keeps a name (%s image store)", (kind) => {
+    store(kind);
     passed(NEW);
     request();
-    tick();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
     expect(calls()).toContain("kosc build");
     expect(calls()).not.toContain("kosc up");
     expect(status().last).toMatchObject({ result: "built", to: NEW });
+    // Docker refuses to take the last name of an image a container uses: it is never asked to.
+    expect(tagged("in-use")).toBe("sha256:image-of-old");
+    expect(tagged("before-build")).toBeNull();
+    expect(tagged("previous")).toBeNull();
+    // Asked again while it is stopped: nothing built, nothing failed.
+    request({ v: 1, action: "update", at: Date.now() + 1, by: "dashboard" });
+    const again = tick();
+    expect(again.code, again.out).toBe(0);
+    expect(calls().match(/kosc build/g)).toHaveLength(1);
+    expect(hostState()).not.toContain("fail_");
   });
 
   it("says the update before the restart, for the KOS that starts to read", () => {
@@ -669,7 +686,8 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(tagged("before-build")).toBeNull();
     // The build nobody started goes; the image before the one that ran goes only now.
     const removed = existsSync(stub("removed")) ? readFileSync(stub("removed"), "utf8").trim().split("\n").sort() : [];
-    expect(removed).toEqual(kind === "classic" ? [`sha256:image-of-${NEW}`, "sha256:image-older"].sort() : []);
+    expect(removed).toEqual(kind === "classic" ? ["sha256:image-older"] : []);
+    expect(existsSync(stub("untagged")) ? readFileSync(stub("untagged"), "utf8") : "").toBe("");
   });
 
   it("leaves kos:previous alone when KOS does not answer on the image it runs", () => {
@@ -680,7 +698,10 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     tick();
     expect(status().last.result).toBe("updated");
     expect(tagged("previous")).toBe("sha256:image-older");
-    expect(existsSync(stub("removed")) ? readFileSync(stub("removed"), "utf8").trim() : "").toBe("sha256:image-of-old");
+    // It kept a name while KOS's container was on it, and went once the container had left it.
+    expect(calls()).toMatch(/docker tag kos:before-build kos:in-use\n/);
+    expect(tagged("in-use")).toBeNull();
+    expect(existsSync(stub("untagged")) ? readFileSync(stub("untagged"), "utf8") : "").toBe("");
   });
 
   it("knows the image KOS runs by its commit when a store names it another way in the container", () => {

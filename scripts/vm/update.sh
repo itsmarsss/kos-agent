@@ -65,6 +65,9 @@ STATUS_MAX=65536
 HEALTH_WAIT="${KOS_UPDATE_HEALTH_WAIT:-180}"
 # The image before, held under a tag of its own while a build moves kos:local.
 HOLD_TAG=kos:before-build
+# The image KOS's container sits on, not answering, once a build took kos:local from it:
+# a container's image always keeps a name, and this one goes when the container has left it.
+IN_USE_TAG=kos:in-use
 # A night does not try again a step that failed this many times in a row; Update now does.
 SAME_FAILURES=3
 # How long a seal waits for an update that is running.
@@ -648,6 +651,8 @@ stuck() {
 on_exit() {
   local rc=$?
   trap - EXIT
+  # A second signal does not cut the status short.
+  trap '' HUP INT TERM
   fail "the updater stopped while $STEP (exit $rc); see journalctl -u kos-update"
   write_status
 }
@@ -719,7 +724,7 @@ put_local_back() {
 }
 
 update() {
-  local target head built running ci before old_previous ran
+  local target head built running ci before old_previous used ran
   STARTED_AT="$NOW"
   inspect_checkout
   if [[ -n "$PROBLEM" ]]; then
@@ -799,9 +804,13 @@ update() {
     old_previous="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
     # Only an image KOS runs and answers on is a way back: not one built
     # and never started, nor one it does not answer on.
+    used=0
     ran=0
-    if container_runs kos:local && kos_get /api/health >/dev/null; then
-      ran=1
+    if container_runs kos:local; then
+      used=1
+      if kos_get /api/health >/dev/null; then
+        ran=1
+      fi
     fi
     [[ -z "$before" ]] || docker tag kos:local "$HOLD_TAG"
     STEP="building"
@@ -819,10 +828,15 @@ update() {
       # The image KOS runs stays as kos:previous, the way back (docs/vm.md, Updates).
       name_held kos:previous
       [[ -z "$old_previous" || "$old_previous" == "$before" ]] || state_set prune_image "$old_previous"
+    elif [[ "$used" -eq 1 ]]; then
+      # KOS's container is on it (stopped by hand, or not answering): Docker
+      # refuses to take the last name of an image a container uses, so it
+      # keeps one until the container has left it (prune_images).
+      name_held "$IN_USE_TAG"
     elif [[ -n "$before" ]]; then
+      # Built and never started: nothing uses it, so it goes with its last name.
       docker image rm "$HOLD_TAG" >/dev/null
-      # It goes now, or once KOS's container has left it.
-      remove_untagged "$before" || [[ -n "$(state_get prune_image)" ]] || state_set prune_image "$before"
+      remove_untagged "$before" || true
     fi
     printf '%s\n' "$head" >"$BUILT_MARK"
     state_set failed_sha ""
@@ -833,6 +847,7 @@ update() {
     set_available "$target" "$head"
     # KOS answering on the image built ends a run of failures; a container a failed kosc up -d left does not.
     ! kos_get /api/health >/dev/null || forget_failures
+    prune_images
     end_window
     log "up to date ($(short "$head"))"
     return
@@ -887,11 +902,13 @@ update() {
   finish updated "$head"
 }
 
-# prune_images: once KOS runs well on the new image, the image the build
-# left without a name goes (the one that was kos:previous before), unless a
-# tag names it again by then.
+# prune_images: once KOS's container is on the image built, the image it
+# was left on unanswering goes, and the one that was kos:previous before,
+# unless a tag names it again by then.
 prune_images() {
   local image
+  # The image KOS's container was left on, by name: Docker refuses while a container still uses it.
+  docker image rm "$IN_USE_TAG" >/dev/null 2>&1 || true
   image="$(state_get prune_image)"
   [[ -n "$image" ]] || return 0
   if remove_untagged "$image"; then
