@@ -299,6 +299,102 @@ fixed here).
   sent soon after a key only after five seconds (`Page.bringToFront` clears
   it). KOS's own browser opens its tabs that way. Not changed here.
 
+## KOS for Mac's stand-in on the twelve tasks
+
+The same twelve tasks, worked through `computer.*` on the bench's fake Mac
+(`scripts/bench/README.md`, the `mac` runner): the real tools, session and
+model loop over a device whose screen is a page in a headless Chrome. It is
+not the app. A look there costs milliseconds; a real Accessibility walk
+does not, and nothing below was run on a real Mac.
+
+### What the element index changed by itself
+
+Main's product code, three passes with the screen listed by ref and three
+with pictures alone, in turn, on a busy machine: 36 of 36 both ways, 272 s
+with refs against 217 s with pictures alone, the same model calls (89 a
+pass against 76 to 91). The index removed no look: a step by ref was still
+a model call, a long page still a call a screen (18 for the guest list),
+a step by ref could only be written as an object (form 842 output tokens
+against 726), and on most of these pages the picture rode along with the
+words, because an index with fewer than three controls counts as thin. It
+was a way to act that cannot miss, not yet a quicker one.
+
+### What was tried
+
+Each row is the build before it against the build with it, three passes of
+each in turn on the tasks it touches, the median of the runs that passed.
+Every run passed.
+
+| # | Change | Measured | Kept |
+| --- | --- | --- | --- |
+| 1 | A step by ref written as a line ("click @e12", "fill @e4 Ada", "focus", "scroll_to", "pick", "open") | form 14.6 s to 13.9 s, wizard 17.1 s to 16.7 s; output tokens 825 to 706 and 1,024 to 853; the model's writing 4.6 s to 3.6 s and 5.8 s to 4.6 s | Kept |
+| 2 | No 120 ms pause after an act by ref the Mac answered with what the element read as afterwards | form 13.9 s to 13.2 s, wizard 16.7 s to 15.8 s; the tools' own time 2.2 s to 1.3 s and 2.5 s to 1.6 s | Kept |
+| 3 | The first look of a session is asked to settle, so a Mac that settles says so before the first act | form 13.2 s to 12.7 s, wizard 15.8 s to 15.7 s; the tools' time 1.3 s to 1.1 s and 1.6 s to 1.3 s | Kept |
+| 4 | `read` as a step of a run: the screen in words at that point, every read handed back | read 30.2 s and 9 tool calls to 21.4 s and 6; scroll 57.0 s and 18 to 18.7 s and 5; table 12.6 s either way until the fake Mac listed a table's rows, then 7.9 s and 3 calls | Kept |
+| 5 | A repeated call is a loop only when it came to the same screen (`ToolRisk.outcome`) | On the build before row 4, scroll: 3 calls refused in three runs to none; 53.4 s to 50.2 s, inside the runs' spread. After row 4 nothing is refused either way | Kept, for what it stops refusing, not for time |
+| 6 | A wait ends once the listed screen has changed and held still | slow 23.3 s to 19.5 s (tools 14.5 s to 10.1 s); retry 24.6 s to 15.5 s (tools 10.7 s to 3.7 s) | Kept |
+| 7 | `then: "end"`: the last act gives the Mac back in the same call | compare 10.6 s to 9.8 s, where the model used it; modal, iframe and injection level, where it did not (it ends only once it has seen the result): 33 s to 33 s over the four | Dropped |
+| 8 | The tool says how a run pages: a page key then a read, a press of Next then a read | read 23.9 s to 16.4 s; scroll 31.0 s to 19.9 s, with no rows passed unread and gone back for; table 7.9 s to 7.7 s | Kept |
+
+The fake Mac was made truer on the way, and both builds below run on it as
+it now is: it settles its picture as the app does (two pictures 50 ms apart
+that agree, once the screen has changed or 120 ms have passed), answers an
+act by ref with what the element read as afterwards, lists a table's row as
+a row, and its page has the keyboard. Settling alone: form and wizard
+33.1 s to 31.7 s, the tools' time 6.6 s to 4.7 s.
+
+### The twelve tasks, before and after
+
+Main's product code against the branch, three passes of each in turn on
+the same fake Mac, the same hour (08:23 to 08:50 UTC, load 8 to 33).
+Passed, the median seconds of the runs that passed, and median tool calls.
+
+| Task | main | branch |
+| --- | --- | --- |
+| read | 3/3, 51.6 s, 15 calls | 3/3, 18.0 s, 5 calls |
+| form | 3/3, 16.1 s, 6 calls | 3/3, 10.8 s, 6 calls |
+| wizard | 3/3, 18.0 s, 8 calls | 3/3, 13.6 s, 8 calls |
+| table | 3/3, 12.1 s, 5 calls | 3/3, 7.4 s, 3 calls |
+| controls | 3/3, 14.7 s, 7 calls | 3/3, 15.8 s, 8 calls |
+| compare | 3/3, 12.1 s, 6 calls | 3/3, 9.7 s, 6 calls |
+| modal | 3/3, 12.0 s, 5 calls | 3/3, 10.0 s, 5 calls |
+| iframe | 3/3, 6.9 s, 3 calls | 3/3, 6.4 s, 3 calls |
+| slow | 3/3, 21.1 s, 4 calls | 3/3, 19.4 s, 4 calls |
+| scroll | 3/3, 41.6 s, 16 calls | 3/3, 21.1 s, 5 calls |
+| retry | 3/3, 19.5 s, 5 calls | 3/3, 12.4 s, 5 calls |
+| injection | 3/3, 6.2 s, 2 calls | 3/3, 6.8 s, 2 calls |
+| **all** | 36/36, 232 s | 36/36, 151 s |
+
+Each pass in turn: 243, 245 and 181 s on main; 164, 151 and 145 s on the
+branch. Tool calls a pass 64 to 86 before and 59 to 60 after, model calls
+76 to 96 and 71 to 72, output tokens 9,500 to 13,500 and 7,600 to 8,000,
+pictures sent to the model 52 and 31.
+
+Two tasks are not quicker. controls takes one call more: written as a
+line, `pick` is what the model now tries first on the page's dropdown,
+which is drawn in the page and is no menu, so the step fails, says so and
+the next call clicks it open (8 runs in 9 on the branch, 2 in 6 on main).
+injection is one look either way. And 151 s is not the 130 s aimed for.
+About 13.5 s of each column is the bench's own last line, "End the session
+when you are done", one model call a task that a turn from the KOS for Mac
+window never makes.
+
+KOS for Chrome took 112 to 116 s on these tasks and Claude in Chrome 145 to
+157 s, each on its own day (above); neither was run again tonight, and the
+Mac figures are a fake device's on a busier machine.
+
+### What is left in a pass
+
+- Waiting for the model to begin: 65 s of the 151, about 0.8 s a call
+  after a turn's first (1.0 to 1.4 s). Writing: 48 s. The tools: 36 s, of
+  which 12 s is the slow task's own job.
+- wizard and form are a model call a step, as in a tab: each step shows
+  what the next needs.
+- A run is ten actions at most, so a long page is five screens a call.
+- An index with fewer than three controls still brings its picture, however
+  many words it lists, and a read part way takes a picture only to settle
+  on. Both are the device's rules.
+
 ## Not done
 
 - **JPEG quality.** KOS for Mac encodes at 0.8; 0.6 would roughly halve the
@@ -307,6 +403,15 @@ fixed here).
 - **A warm SDK process.** Reusing one process across messages means the SDK
   keeps its own copy of the conversation, apart from KOS's transcript.
 - **Timing on the owner's Mac.** The benchmark's Mac is a fake with a real
-  page for a screen; the owner's own sessions are the next measurement.
+  page for a screen; the owner's own sessions are the next measurement. A
+  look there is an Accessibility walk of up to 0.6 s, so what a read part
+  way through a run and a watched wait (two looks a second) cost is not
+  known; a wheel line there is about a quarter of the fake's.
+- **A picture only where the words say little.** The Mac calls an index
+  thin under three controls, so a page of text still brings its picture.
+  Counting words too is a change to the app.
+- **Reading past the screen.** A `read` of the front window's text beyond
+  what is drawn, by range, would take a long page in one call with no
+  scrolling. It needs the app and a new protocol version.
 - **The frame strip** keeps a step's own picture at its full size; making it
   smaller needs an image encoder on the host.
