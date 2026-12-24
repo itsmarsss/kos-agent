@@ -120,6 +120,15 @@ export const onSite = new AsyncLocalStorage<string>();
 export const onGrant = new AsyncLocalStorage<GrantHold>();
 
 /**
+ * What a run of browser steps is held to as it goes, where the call was let
+ * through on what its page was when it was judged: asked with each later
+ * step that acts, it says why that step is not the call's to take on the
+ * page as it is by then, or nothing.
+ */
+export type StepGate = (step: Record<string, unknown>) => Promise<string | undefined>;
+export const onStepGate = new AsyncLocalStorage<StepGate>();
+
+/**
  * Whether the current call is one a chat's Auto let run without asking. A
  * tool that runs programs reads it to run them tighter: no network, and git
  * with hooks, the fsmonitor and the pager switched off.

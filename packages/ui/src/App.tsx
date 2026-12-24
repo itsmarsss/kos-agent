@@ -1230,7 +1230,7 @@ export function App(): React.ReactElement {
     return shell(
       <FilesPage
         {...(route.path ? { path: route.path } : {})}
-        onOpen={(p) => go({ name: "files", path: p })}
+        onOpen={(p) => go({ name: "files", ...(p === undefined ? {} : { path: p }) })}
         onAsk={(paths) => {
           // A question about files goes to KOS's own chat, the files referenced in its composer.
           setCompose({ text: paths.map((path) => fileRef(path)).join(" "), n: Date.now() });

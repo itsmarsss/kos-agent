@@ -3,7 +3,7 @@ import { ScreenMemory } from "@kos/shared";
 import { describe, expect, it } from "vitest";
 
 import { ToolRegistry } from "../agent/registry.js";
-import { caller, ownership } from "../kernel/caller.js";
+import { caller, onStepGate, ownership } from "../kernel/caller.js";
 import { EventBus } from "../modules/events.js";
 import { createBrowserModule, KOS_PAGE_REFUSED, type BrowserToolsDeps } from "./browser.js";
 
@@ -124,6 +124,35 @@ describe("what each tool costs in trust", () => {
     expect(tier("browser.act", { steps: [{ wait: 500, click: "@e1" }] })).toBe("risky");
   });
 
+  it("judges a step written as a line as the object it spells", async () => {
+    const { registry, ready } = harness();
+    await ready;
+    const tier = (actions: unknown[]): string => registry.classify("browser.act", { actions }).tier;
+    expect(tier(["wait 4000", "scroll down", "read", "read table", "hover @e1", "open https://x", "go back", "dialog accept", "wait text Done"])).toBe("safe");
+    for (const line of ["click @e1", "fill @e1 x", "type @e1 x", "press Enter", "press ArrowDown 3", "select @e1 a", "set @e1 4", "check @e1", "uncheck @e1", "dblclick @e1", "rightclick @e1"]) {
+      expect(tier([line]), line).toBe("risky");
+      expect(tier(["read", line]), line).toBe("risky");
+    }
+    // A line that spells no step is no look, and is refused before anyone is asked about it.
+    for (const line of ["look around", "Read", "scroll", ""]) {
+      expect(tier([line]), line).toBe("risky");
+      expect(await registry.refusal("browser.act", { actions: ["read", line] }), line).toMatch(/^step 2: .* spells no action/);
+    }
+    // One list, judged and run: the older name alone is read as `actions`; both at once are refused, whichever holds the click.
+    expect(registry.classify("browser.act", { steps: ["read"] }).tier).toBe("safe");
+    expect(registry.classify("browser.act", { steps: ["click @e1"] }).tier).toBe("risky");
+    expect(await registry.refusal("browser.act", { steps: ["open 127.0.0.1:4317"] })).toBe(KOS_PAGE_REFUSED);
+    for (const twice of [{ actions: ["read"], steps: ["click @e1"] }, { actions: ["click @e1"], steps: ["read"] }, { actions: "read", steps: ["click @e1"] }]) {
+      expect(await registry.refusal("browser.act", twice)).toMatch(/`actions` alone, not with `steps`/);
+      const ran = await registry.execute("browser.act", twice);
+      expect(ran.isError).toBe(true);
+      expect(ran.content).toMatch(/`actions` alone/);
+    }
+    expect(await registry.refusal("browser.act", { actions: ["open 127.0.0.1:4317", "click @e1"] })).toBe(KOS_PAGE_REFUSED);
+    expect(await registry.refusal("browser.act", { actions: ["open http://localhost:4317/#/inbox"] })).toBe(KOS_PAGE_REFUSED);
+    expect(await registry.refusal("browser.act", { actions: ["open https://example.com"] })).toBeUndefined();
+  });
+
   it("never opens KOS's own dashboard, whose page holds the key a change needs", async () => {
     const { registry, ready } = harness();
     await ready;
@@ -186,6 +215,36 @@ describe("what each tool costs in trust", () => {
     expect(res.content).toContain(KOS_PAGE_REFUSED);
     expect(res.content).not.toContain("the dashboard's own words");
     expect(navigations(script)).toEqual(["https://bounce.example/", "about:blank"]);
+  });
+
+  it("holds a run to the gate its call was let through with, step by step, and to none without one", async () => {
+    const tools = harness();
+    await tools.ready;
+    await tools.registry.execute("browser.visit", { url: "https://shop.example/cart" });
+    const asked: string[] = [];
+    // The page is a checkout once the run has opened it.
+    const gate = async (step: Record<string, unknown>): Promise<string | undefined> => {
+      asked.push(Object.keys(step)[0]!);
+      return tools.script.url.includes("pay") ? "acts on a checkout or payment page" : undefined;
+    };
+    const keys = (): number => tools.script.sent.filter((m) => m.method === "Input.dispatchKeyEvent").length;
+    const actions = ["press Tab", "read", "press Tab", { open: "https://shop.example/pay" }, "scroll down", "press Tab", "press Tab"];
+    const res = await onStepGate.run(gate, () => tools.registry.execute("browser.act", { actions }));
+    expect(res.isError).toBe(true);
+    expect(res.content).toMatch(/Step 6 was not run: the page as it is now is not what this call was let through on \(acts on a checkout or payment page\), so it and the steps after it need the owner's OK/);
+    // Every step that acts is asked about, the first too; steps that only look or move never are.
+    expect(asked).toEqual(["press", "press", "press"]);
+    // A gate that speaks at the first step runs nothing at all.
+    const sent = keys();
+    const first = await onStepGate.run(async () => "could not read the page to rule out a checkout", () => tools.registry.execute("browser.act", { actions: ["press Tab"] }));
+    expect(first.content).toMatch(/Step 1 was not run: .*\(could not read the page to rule out a checkout\)/);
+    expect(keys()).toBe(sent);
+    const pressed = keys();
+    expect(pressed).toBeGreaterThan(0);
+    // No gate: the call runs whole, as one a standing yes or no rule at all let through does.
+    const whole = await tools.registry.execute("browser.act", { actions: ["press Tab", "press Tab"] });
+    expect(whole.isError).toBe(false);
+    expect(keys()).toBeGreaterThan(pressed);
   });
 
   it("runs no step of an act once a step took the tab to KOS", async () => {

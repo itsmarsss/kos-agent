@@ -473,44 +473,59 @@ filter or a search it does not match, and opens the file. See docs/blobs.md.
 
 ## Files
 
-The workspace kept as Finder keeps a Mac's (`ui/src/finder/`), and the same
-file manager in a project's or a blob's panel, kept inside its folder.
+The workspace as a calm explorer (`ui/src/finder/`), on the same rows, bars
+and pane as every list page, and the same file manager in a project's or a
+blob's panel, kept inside its folder.
 
-- **Sidebar**: Workspace, Recents (the files changed lately), Downloads and
-  Uploads when the workspace has them, Projects and each project, Blobs,
-  and the Trash. Each folder there takes a drop; the Trash takes one and
-  moves what was dropped into it.
-- **Views**: List (Name, Date Modified, Size, Kind, each sortable; a
-  folder opens in place under its triangle), Columns (the path as panes,
-  the chosen file's picture and facts at the end) and Icons (a picture of
-  each thing where there is one: a photo, a PDF's first page, an Office or
-  iWork file's first page or slide). The view is remembered per folder.
-- **Toolbar**: on the Files page it is the page's bar, the path as its
-  breadcrumb; back and forward, the view, sort, actions, new folder,
-  upload, Get Info, and search, by name or, with Contents, inside text
-  files too (never a hidden one, such as a project's `.env`), over the
-  folder and everything below it.
-- **Path bar** at the foot: where the chosen thing is, each step a place
-  to go and to drop on, and a count.
+- **The bar**: the page's own. Back and forward, the path as its
+  breadcrumb (**Files / Bakery / menus**: a project goes by its name, the
+  `projects` folder is never a step), the view, the search (by name or,
+  with Contents, inside text files too, never a hidden one such as a
+  project's `.env`, over the folder and everything below it), New folder,
+  the preview's toggle, a ⋯ and Upload.
+- **Places**, at the left: Workspace, Recents (the files changed lately),
+  Downloads and Uploads when the workspace has them, each project, each
+  blob's folder, and the Trash at the foot. Each folder there takes a drop;
+  the Trash takes one and moves what was dropped into it.
+- **Views**: List (Name, Modified, Size, Kind, each sortable; a folder
+  opens in place by the chevron at its row's end), Columns (the path as
+  panes, the chosen file's preview the last column) and Gallery (cards with
+  a picture of each thing where there is one: a photo, a PDF's first page,
+  an Office or iWork file's first page or slide). The view is remembered
+  per folder. The count is under the list.
+- **The preview pane**, at the right from 1100 px: the file pointed at, its
+  kind, size and dates, where it is, and Open, Ask KOS, Download and a ⋯.
+  Its toggle in the bar puts it away; Info (Cmd+I) then opens it over the
+  list.
 - **Quick Look**: Space on a file opens it large over the page (pictures,
   PDFs, text and code coloured, markdown as a page, Office files drawn by
   the viewers below, sound and video in a player); the arrows step, Space
   or Escape closes. On a phone it is a sheet from the bottom.
-- **Choosing**: a click, Shift for a run, Cmd for one more; the arrows,
-  Return to rename in place, Cmd+Down to open, Cmd+Up to go up, Cmd+Delete
-  to the Trash, Cmd+I for Info, Cmd+D to duplicate, Shift+Cmd+N for a new
-  folder, Cmd+1 to 3 for the views, and typing a name's first letters.
+- **Choosing**: a press points at one thing. A press on a row's mark, Cmd
+  or Shift with a press (Cmd adds to the row already pointed at), Shift
+  with the arrows, or Cmd+A picks; what is picked shows its box, and the
+  bar under the page's holds Move, Download, Trash and More. What is picked
+  is always among the rows shown: shutting a folder, searching or going
+  elsewhere lets go of the rest. The keys: the arrows, Return to open,
+  Space, Escape, typing a name's first letters to go to it, F2 to rename in
+  place, Cmd+Delete to the Trash, Cmd+Down to open, Cmd+Up to go up, the
+  left and right arrows to shut and open a folder in place, Cmd+I for Info,
+  Cmd+D to duplicate, Shift+Cmd+N for a new folder, Cmd+1 to 3 for the
+  views.
 - **Doing**: upload by a drop from the desktop or the button (100 MB a
   file), download, rename, new folder, move by a drag (or Move to…),
   duplicate, copy the path, Ask KOS about this (KOS's chat, or the
-  project's beside it, with the file referenced in the composer), Get Info
-  (kind, size, where, made and changed, pixels or pages, the project), and
-  Move to Trash with Undo. The Trash lists what is there with Put Back and
-  Delete Immediately; Empty Trash asks first. Nothing is deleted any other
+  project's beside it, with the file referenced in the composer), and Move
+  to trash with Undo. A drop on a folder of the bar's path moves there
+  too. The Trash lists what is there with Restore and Delete forever, each
+  asked once; Empty trash asks first. Nothing is deleted any other
   way. The workspace's own files (`.kos`, the database, its settings) and
   its top-level folders are not moved.
-- At a phone's width it is one column: no sidebar (a menu of places
-  instead), no Columns view, rows a thumb tall.
+- **On a phone** it drills in: Files opens on the list of places, a folder
+  is pushed, back goes up a level, and a tapped file is its own page with
+  Ask KOS and Open at the thumb. A long press, or Select in the ⋯, picks.
+  Between a phone's width and 860 px the bar's crumbs are folded away, and
+  its back goes up a level.
 
 A file opened by its address (`#/files/<path>`) opens its folder with the
 file chosen and in Quick Look; `?line=<n>` on it shows the text as written

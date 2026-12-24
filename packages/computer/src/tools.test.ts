@@ -657,6 +657,56 @@ describe("the computer tools", () => {
     expect(risk.beyondAuto!({ action: "left_click", coordinate: [5, 5], intent: "open the payroll report" })).toBe(false);
   });
 
+  it("judge an action written as a line as the object it spells, and run it the same", async () => {
+    const { call, pair, tools } = setup({ inAuto: () => true });
+    const fake = pair();
+    const risk = tools.get("computer.act")!.risk!;
+    const shaped = (input: Record<string, unknown>): Record<string, unknown> => risk.shape!(input);
+    await call("computer.start", { task: "t" });
+    expect(risk.escalate!(shaped({ actions: ["click 1,1"] }))).toBe("a step on the screen, under Auto");
+    expect(risk.escalate!(shaped({ actions: ["wait 1", "screenshot"] }))).toBe(false);
+    // A line that spells nothing is no look.
+    expect(risk.escalate!(shaped({ actions: ["look"] }))).toBe("a step on the screen, under Auto");
+    expect(risk.beyondAuto!(shaped({ actions: ["click 5,5"], intent: "Place order" }))).toMatch(/places an order or pays/);
+    expect(risk.beyondAuto!(shaped({ actions: ["type x"], intent: "fill the name" }))).toBe(false);
+    fake.calls.length = 0;
+    const done = await call("computer.act", shaped({ actions: ["click 10,20", "type hi there", "key Return"], then: "none" }));
+    expect(textOf(done)).toMatch(/Clicked at \(10, 20\); Typed 8 characters; Pressed Return/);
+    expect(fake.calls.filter((c) => c.method !== "screen.capture").map((c) => c.method)).toEqual(["pointer.click", "keys.type", "keys.press"]);
+    // A line that spells nothing is refused before anyone is asked about it, and by the tool itself however it is reached.
+    expect(risk.refuse!(shaped({ actions: ["click 1,1", "dance"] }))).toMatch(/^step 2: "dance" spells no action/);
+    await expect(call("computer.act", shaped({ actions: ["dance"] }))).rejects.toThrow(/step 1: "dance" spells no action/);
+    // Typing as a line where the computer reported a password field is held back as the object is.
+    fake.answers.set("keys.type", () => ({ ok: false, code: "secure_input", message: "secure input" }));
+    await call("computer.act", shaped({ actions: ["type hunter2"] })).catch(() => undefined);
+    expect(risk.beyondAuto!(shaped({ actions: ["type x"] }))).toMatch(/password field/);
+  });
+
+  it("judge and run one list: a run under another name, or beside a single action, is refused and nothing is done", async () => {
+    const { call, pair, tools } = setup({ inAuto: () => true });
+    const fake = pair();
+    const risk = tools.get("computer.act")!.risk!;
+    await call("computer.start", { task: "t" });
+    fake.calls.length = 0;
+    // The rules read `actions`; a click hidden under `steps` beside a screenshot was judged a look and then run.
+    for (const hidden of [
+      { action: "screenshot", steps: ["click 400,300"], intent: "Place order" },
+      { action: "screenshot", steps: [{ action: "left_click", coordinate: [400, 300] }] },
+      { action: "screenshot", actions: [{ action: "type", text: "x" }] },
+      { actions: [{ action: "screenshot" }], steps: [{ action: "type", text: "x" }] },
+    ]) {
+      const input = risk.shape!(hidden);
+      expect(risk.refuse!(input), JSON.stringify(hidden)).toBeTruthy();
+      await expect(call("computer.act", input)).rejects.toThrow(/`steps` is not read|not both|`actions` alone/);
+    }
+    expect(fake.calls.filter((c) => c.method !== "session.status")).toEqual([]);
+    // What is judged is what runs: a run under `actions` is read by the tier, the bars and the runner alike.
+    const run = risk.shape!({ actions: ["click 400,300"], intent: "Place order" });
+    expect(risk.refuse!(run)).toBe(false);
+    expect(risk.escalate!(run)).toBe("a step on the screen, under Auto");
+    expect(risk.beyondAuto!(run)).toMatch(/places an order or pays/);
+  });
+
   it("ask for the owner's default length, and refuse work the owner did not start unless allowed", async () => {
     const { call, pair, hub } = setup();
     const fake = pair();

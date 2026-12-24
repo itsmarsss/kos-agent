@@ -39,6 +39,12 @@ export interface ListKeys {
   verbs?: Readonly<Record<string, (id: string) => void>>;
   /** Off while the list is not the page's (a phone showing the pane as the page). */
   enabled?: boolean;
+  /**
+   * Off where the page takes letters for itself (Files, where typing a
+   * name goes to it): j, k, x, e and a verb by its letter stand down; the
+   * arrows, Enter, Space, Escape, Cmd+A and verbs by a named key stay.
+   */
+  letters?: boolean;
 }
 
 /** Typing into something, or a control of its own that takes the key. */
@@ -96,6 +102,7 @@ export function useListKeys(keys: ListKeys): void {
       const at = k.current !== null ? k.ids.indexOf(k.current) : -1;
       const here = at >= 0 ? k.ids[at]! : null;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (k.letters === false && key.length === 1 && key !== " ") return;
 
       const move = (by: number): void => {
         if (k.ids.length === 0) return;

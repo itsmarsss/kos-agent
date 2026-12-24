@@ -11,10 +11,11 @@ import { PermissionStore } from "../ops/permissions.js";
 import { RunsLog } from "../ops/runs.js";
 import { Taint } from "../risk/taint.js";
 import { fileMarks, tableMarks } from "./marks.js";
+import { PAGE_UNCHECKED, PAGE_UNREAD } from "../risk/beyondauto.js";
 import { RISKY } from "../risk/tiers.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
-import { caller, isAttended, isOwnerTurn, onGrant, onSite, turnStop, turnTaint } from "./caller.js";
+import { caller, isAttended, isOwnerTurn, onGrant, onSite, onStepGate, turnStop, turnTaint } from "./caller.js";
 import { AUTO_PREFIX, GuardedTools, STOPPED_RESULT, approvedResult, autoCovers, finishedAfterStop, isUndone, undoneResult, type GuardedToolsDeps } from "./guarded.js";
 
 describe("GuardedTools", () => {
@@ -42,6 +43,12 @@ describe("GuardedTools", () => {
   function guarded(over: Partial<GuardedToolsDeps> = {}): GuardedTools {
     return new GuardedTools({ registry, secrets, audit, approvals, ...over });
   }
+
+  it("times a tool only for a host that logs step times", async () => {
+    registry.register({ name: "probe", description: "p", inputSchema: { type: "object" } }, () => "ok");
+    expect(await guarded().execute("probe", {})).toEqual({ content: "ok", isError: false });
+    expect((await guarded({ timeTools: true }).execute("probe", {})).ranMs).toBeGreaterThanOrEqual(0);
+  });
 
   it("tells a tool whether the owner started the turn calling it", async () => {
     registry.register({ name: "probe", description: "p", inputSchema: { type: "object" } }, () => (isAttended() ? "attended" : "unattended"));
@@ -166,6 +173,86 @@ describe("GuardedTools", () => {
     expect(approvals.pending()[0]).toMatchObject({ attended: false, waits: true });
     stop.abort();
     await asking;
+  });
+
+  describe("a run of steps let through on what its page was", () => {
+    const site = { browser: { prefix: "browser.", site: "shop.example" } };
+    const CHECKOUT = "acts on a page with a card field";
+    /** What the page reads as when a step of the run asks its gate. */
+    let reading: string | undefined;
+    const stepGate = (): ((step: Record<string, unknown>) => Promise<string | undefined>) => async () => reading;
+    /** A run that asks its gate about a step, as the browser's hands do, and says what it was told. */
+    const steps = (): void =>
+      registry.register(
+        { name: "browser.act", description: "b", inputSchema: { type: "object" } },
+        async () => {
+          const gate = onStepGate.getStore();
+          return gate ? `gated: ${(await gate({ click: "@e1" })) ?? "clear"}` : "ran free";
+        },
+        { floor: "safe", escalate: (input) => input["acts"] === true },
+      );
+    const approve = async (call: Promise<{ content: string }>): Promise<string> => {
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+      return (await call).content.split("\n").at(-1)!;
+    };
+    beforeEach(() => {
+      reading = undefined;
+      steps();
+    });
+
+    it("is held to its gate when Auto let it through, and a page that cannot be read then holds it as a checkout does", async () => {
+      const auto = (): GuardedTools => guarded({ conversationId: "c1", chatMode: () => ({ mode: "auto" }), owner: true, ownWords: true, beyondAutoNow: async () => undefined, stepGate });
+      expect((await auto().execute("browser.act", { acts: true })).content).toBe(`${AUTO_PREFIX}\ngated: clear`);
+      reading = CHECKOUT;
+      expect((await auto().execute("browser.act", { acts: true })).content).toBe(`${AUTO_PREFIX}\ngated: ${CHECKOUT}`);
+      reading = PAGE_UNREAD;
+      expect((await auto().execute("browser.act", { acts: true })).content).toBe(`${AUTO_PREFIX}\ngated: ${PAGE_UNREAD}`);
+    });
+
+    it("is held to its gate when a learned yes let it through, and not when the owner's standing yes for the site did", async () => {
+      const permissions = new PermissionStore(ws.db);
+      permissions.holdBurst("c1", "browser.act", { acts: true }, site);
+      reading = PAGE_UNCHECKED;
+      const learned = await guarded({ conversationId: "c1", permissions, permissionContext: () => site, beyondAutoNow: async () => undefined, stepGate, waitForApproval: false }).execute("browser.act", { acts: true });
+      expect(learned.content).toBe(`gated: ${PAGE_UNCHECKED}`);
+      const standing = await guarded({ conversationId: "c2", permissions: { allows: () => true }, permissionContext: () => site, stepGate, waitForApproval: false }).execute("browser.act", { acts: true });
+      expect(standing.content).toBe("ran free");
+      const session = await guarded({ conversationId: "c3", autoApproves: () => "site", permissionContext: () => site, stepGate, waitForApproval: false }).execute("browser.act", { acts: true });
+      expect(session.content).toBe("ran free");
+    });
+
+    it("is held to its gate when the owner said yes to a card that named no checkout: a checkout or an unread page since then holds it", async () => {
+      const asked = (): Promise<{ content: string }> => guarded({ conversationId: "c1", beyondAutoNow: async () => undefined, stepGate }).execute("browser.act", { acts: true });
+      expect(await approve(asked())).toBe("gated: clear");
+      reading = CHECKOUT;
+      expect(await approve(asked())).toBe(`gated: ${CHECKOUT}`);
+      reading = PAGE_UNREAD;
+      expect(await approve(asked())).toBe(`gated: ${PAGE_UNREAD}`);
+    });
+
+    it("runs free when the owner said yes to a card that named the checkout", async () => {
+      reading = CHECKOUT;
+      expect(await approve(guarded({ conversationId: "c1", beyondAutoNow: async () => CHECKOUT, stepGate }).execute("browser.act", { acts: true }))).toBe("ran free");
+    });
+
+    it("is still held when the card's page could not be read: the owner's yes covers a page that still cannot be, never a checkout named since", async () => {
+      for (const unread of [async () => PAGE_UNREAD, async () => Promise.reject(new Error("page gone"))]) {
+        const asked = (): Promise<{ content: string }> => guarded({ conversationId: "c1", beyondAutoNow: unread, stepGate }).execute("browser.act", { acts: true });
+        reading = PAGE_UNREAD;
+        expect(await approve(asked())).toBe("gated: clear");
+        reading = PAGE_UNCHECKED;
+        expect(await approve(asked())).toBe("gated: clear");
+        reading = CHECKOUT;
+        expect(await approve(asked())).toBe(`gated: ${CHECKOUT}`);
+      }
+    });
+
+    it("is not gated when it only looks, or when its tool has no gate", async () => {
+      expect((await guarded({ conversationId: "c1", stepGate }).execute("browser.act", {})).content).toBe("ran free");
+      const none = await guarded({ conversationId: "c1", chatMode: () => ({ mode: "auto" }), owner: true, ownWords: true, stepGate: () => undefined }).execute("browser.act", { acts: true });
+      expect(none.content).toBe(`${AUTO_PREFIX}\nran free`);
+    });
   });
 
   describe("a learned yes", () => {
@@ -580,6 +667,70 @@ describe("GuardedTools", () => {
       expect(seen).toContain("[secret long]");
     }
     warn.mockRestore();
+  });
+
+  describe("a tool that takes a shorter spelling", () => {
+    /** Steps as lines or as {do}: the rules below read only the object form, as a real tool's do. */
+    const shape = (input: Record<string, unknown>): Record<string, unknown> =>
+      Array.isArray(input["steps"]) ? { ...input, steps: (input["steps"] as unknown[]).map((s) => (typeof s === "string" && s.startsWith("do ") ? { do: s.slice(3) } : s)) } : input;
+    const does = (input: Record<string, unknown>): string[] => ((input["steps"] ?? []) as unknown[]).map((s) => (typeof s === "object" && s !== null ? String((s as { do?: unknown }).do) : "?"));
+    let ran: Record<string, unknown>[];
+    beforeEach(() => {
+      ran = [];
+      registry.register(
+        { name: "steps", description: "", inputSchema: { type: "object", properties: {} } },
+        (input) => {
+          ran.push(input);
+          return "ran";
+        },
+        {
+          floor: "safe",
+          shape,
+          refuse: (input) => (does(input).includes("forbidden") ? "that step is never done" : false),
+          escalate: (input) => does(input).some((d) => d !== "look"),
+          beyondAuto: (input) => (does(input).includes("pay") ? "pays" : false),
+        },
+      );
+    });
+
+    it("refuses a line as it refuses the object it spells", async () => {
+      expect(await guarded().execute("steps", { steps: ["do forbidden"] })).toEqual({ content: "that step is never done", isError: true });
+      expect(ran).toEqual([]);
+    });
+
+    it("judges a line by the tier of the object it spells: a look runs, an act asks", async () => {
+      expect((await guarded().execute("steps", { steps: ["do look"] })).content).toBe("ran");
+      await guarded({ waitForApproval: false }).execute("steps", { steps: ["do look", "do press"] });
+      expect(ran).toHaveLength(1);
+      // The owner is asked about the object form: the card never shows a spelling the rules did not read.
+      expect(approvals.pending().map((a) => JSON.parse(String(a.args)))).toEqual([{ steps: [{ do: "look" }, { do: "press" }] }]);
+    });
+
+    it("counts a line it cannot read as acting, never as a look", async () => {
+      await guarded({ waitForApproval: false }).execute("steps", { steps: ["look"] });
+      expect(ran).toEqual([]);
+      expect(approvals.pending()).toHaveLength(1);
+    });
+
+    it("keeps Auto away from a line that spells what Auto never covers", async () => {
+      const auto = { chatMode: () => ({ mode: "auto" as const }), owner: true, ownWords: true, conversationId: "c1", waitForApproval: false };
+      await guarded(auto).execute("steps", { steps: ["do press"] });
+      expect(ran).toHaveLength(1);
+      await guarded(auto).execute("steps", { steps: ["do pay"] });
+      expect(ran).toHaveLength(1);
+      expect(approvals.pending().map((a) => JSON.parse(String(a.args)))).toEqual([{ steps: [{ do: "pay" }] }]);
+    });
+
+    it("runs and audits the object form", async () => {
+      await guarded().execute("steps", { steps: ["do look"] });
+      expect(ran).toEqual([{ steps: [{ do: "look" }] }]);
+      expect(JSON.parse(String(audit.recent()[0]!.args))).toEqual({ steps: [{ do: "look" }] });
+    });
+
+    it("shapes a call run straight from the registry too", async () => {
+      await registry.execute("steps", { steps: ["do look"] });
+      expect(ran).toEqual([{ steps: [{ do: "look" }] }]);
+    });
   });
 
   it("refuses a call its rule refuses, before the owner is asked", async () => {

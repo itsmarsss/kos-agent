@@ -171,10 +171,29 @@ export function looksLikeCheckout(urls: readonly string[], page: PageLook | unde
  * page as read (`null`: no tab yet, nothing to read), and a page that could
  * not be read in time (`undefined`) holds back any step that touches it.
  */
+/** Why a step is held when its page would not be read in time: nothing was ruled out, so nothing is let through. */
+export const PAGE_UNREAD = "could not read the page to rule out a checkout";
+/** The same, when the reading itself failed. */
+export const PAGE_UNCHECKED = "could not check the page for a checkout";
+
+/** Whether a reading of a page named a checkout: not one that found none, and not one that could not be made. */
+export function namesCheckout(reason: string | undefined): boolean {
+  return reason !== undefined && reason !== "" && reason !== PAGE_UNREAD && reason !== PAGE_UNCHECKED;
+}
+
+/**
+ * The reading a call was let through on, made again for one step of its run
+ * (a StepGate): the step alone, on the page as it is by then. A reading that
+ * fails holds the step as one that could not be made does: never a pass.
+ */
+export function checkoutGate(says: (input: Record<string, unknown>) => Promise<string | undefined>): (step: Record<string, unknown>) => Promise<string | undefined> {
+  return (step) => says({ actions: [step] }).catch(() => PAGE_UNCHECKED);
+}
+
 export function checkoutVerdict(urls: readonly string[], look: PageLook | null | undefined, touches: boolean): string | false {
   const byAddress = looksLikeCheckout(urls, undefined);
   if (byAddress) return byAddress;
-  if (look === undefined) return touches ? "could not read the page to rule out a checkout" : false;
+  if (look === undefined) return touches ? PAGE_UNREAD : false;
   return look ? looksLikeCheckout([], look) : false;
 }
 

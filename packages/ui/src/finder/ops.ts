@@ -132,8 +132,20 @@ export function useFinderOps({ onChanged, send = (file, dir) => api.uploadFile(d
       if (failed.length) failedAt("upload", failed, "file");
       else if (fits.length) say(`Uploaded ${fits.length === 1 ? fits[0]!.name : `${fits.length} files`}`);
     },
+    // One at a time: each is held whole in memory until it is saved, and a browser asks before it saves several at once.
     download: (paths) => {
-      for (const p of paths) void api.downloadFile(p).catch(fail);
+      void (async () => {
+        const failed: string[] = [];
+        for (const p of paths) {
+          try {
+            await api.downloadFile(p);
+          } catch (err) {
+            failed.push(`${nameOf(p)}: ${message(err)}`);
+          }
+        }
+        if (failed.length) failedAt("download", failed, "file");
+        else if (paths.length > 1) say(`Downloaded ${paths.length} files`);
+      })();
     },
     copyPath: (paths) => {
       void navigator.clipboard

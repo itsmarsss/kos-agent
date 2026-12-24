@@ -70,6 +70,7 @@ node scripts/bench/agents.mjs --label main --dir <a new scratch folder> --port 4
 node scripts/bench/agents.mjs --serve --site-port 4460 --label claude-in-chrome
 node scripts/bench/agents.mjs --report bench-out/main.json bench-out/claude-in-chrome.json
 node scripts/bench/agents.mjs --trace bench-out/main.json [--tasks scroll] [--runners mac]
+node scripts/bench/agents.mjs --steps bench-out/main.json [--tasks scroll] [--runners mac]
 ```
 
 Every task three times on both KOS runners takes about 40 minutes. Start it with
@@ -144,6 +145,14 @@ models that answered (KOS's `token_usage`, a row per turn), and for the Mac ever
 device call with its time and each picture's weight. `--report` puts any number
 of result files side by side; `--trace` prints each run's steps with the seconds
 between them and, for the Mac, the time its device calls took.
+
+The scratch host runs with `KOS_STEP_TIMES=1`, so each run also keeps every
+model call of its turn (`model`): how long the model was waited for, how long
+it wrote, its tokens, and each tool call's length with the tool's own part of
+it. `--steps` prints the split per runner and task (wait, write, dispatch,
+tool, of it KOS's gate and the fake Mac's acting and pictures, the rest) and
+each call's line. `--engine-model sonnet:low` sets the owner's default model
+and thinking level on the chat engine for the run, as Settings, Models does.
 
 ## Headless Chrome in scripts
 
