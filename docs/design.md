@@ -429,9 +429,10 @@ fingertip does not scale with the density setting.
   a chat opened is a layer pushed in from the right over it, which never
   moves, and Back slides the layer off again (at once under reduced
   motion); over an open chat the list is a drawer of its own, clear of the
-  status bar and the home indicator, and a project's panel is a drawer
-  over the whole window; a project's rail scrolls as one, however long its
-  agents and its schedule;
+  status bar and the home indicator; a project's or a blob's panel is a
+  sheet from the foot, the chat's bar in sight over it, and a project's
+  chat has no list over it: its back goes to the project's page, which
+  lists its chats and scrolls as one;
   a list table is a card of two lines (`stackOnPhone`), its title and
   actions over its facts, a time said with its column's name.
 
@@ -477,7 +478,7 @@ Discord, the side panel, KOS for Mac, and in what KOS says.
 | --- | --- | --- |
 | KOS | the root, where work is routed from | KOS |
 | orchestrator | a project's own thread, one per project, which plans the work and hands it out | "Garden orchestrator"; inside the project's own rail or channel, Orchestrator |
-| agent | a chat inside a project, doing a piece of its work | its title ("Fix login"); "agent" is its kind, on the rail, in `/agents`, in counts |
+| agent | a chat inside a project, doing a piece of its work | its title ("Fix login"); on the dashboard a project's are its Chats (its page, its rail, a card's count); "agent" is its kind in `/agents` and what KOS says |
 | blob | a standing helper with a face and a thread of its own: "a helper that looks after one thing for you" | its name, never "agent"; its tools are offered in plain groups (Files and folders, The web, Memory, Schedules, Projects and tables, Messages and chats, Run code, Secrets, Your computer), Everything and None as the two named scopes, the families under Tool families |
 | build | coding work KOS runs in a folder | its folder; never "coding agent" |
 | chat | anything else: a chat at the root, a surface's own stream | its title |

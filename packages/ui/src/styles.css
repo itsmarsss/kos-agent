@@ -181,7 +181,7 @@ select {
   min-height: 100vh;
 }
 /* A row that spans its list answers the pointer with its fill, not by shrinking (kit.css's press is for controls). */
-:where(.finder-side-item, .set-rail-item, .trash-row-open, .artifact-rail-row, .drawer-row, .place-row, .recall-item, .side-link):active { transform: none; }
+:where(.finder-side-item, .set-rail-item, .trash-row-open, .drawer-row, .place-row, .recall-item, .side-link):active { transform: none; }
 /* The page's region takes the focus a sheet or a page move hands back; it is not a control, so no ring. */
 .ops:focus { outline: none; }
 
@@ -556,7 +556,6 @@ select {
 }
 /* A hint set in mono keeps the hint's size, not mono's smaller one. */
 .hint.ops-mono { font-size: var(--text-base); }
-
 
 .ops-alert {
   padding: 0.65rem 0.75rem;
@@ -1373,32 +1372,9 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   min-width: 0;
 }
 
-.insp-rows--stacked li {
-  align-items: flex-start;
-  justify-content: space-between;
-  padding-bottom: 0.3rem;
-  border-bottom: 1px solid var(--line);
-}
-
-.insp-rows--stacked li:last-child {
-  border-bottom: 0;
-}
-
 /* The time is short and fixed; the description is long and elastic. Without
    this the description took the width and "21h ago" was squeezed to "21...". */
-.insp-rows--stacked > li > .insp-meta:last-child {
-  flex: none;
-  white-space: nowrap;
-}
 
-.insp-act {
-  display: flex;
-  flex-direction: column;
-  gap: 0.05rem;
-  min-width: 0;
-}
-
-.insp-act .insp-meta,
 .insp-rows li > span:not(.pill) {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2264,41 +2240,7 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
 .chats-gutter:focus-visible::after,
 .chats-gutter.is-active::after { background: var(--accent); }
 .chats-gutter:focus { outline: none; }
-/* The line above a project's schedule: in the flow of the rail rather than
-   in a gap, a row's handle, faint at rest so it reads as a divider. */
-.chats-gutter--sched {
-  position: relative;
-  top: auto;
-  bottom: auto;
-  width: auto;
-  height: 9px;
-  flex: none;
-  margin: 0 -0.5rem;
-  cursor: row-resize;
-}
-.chats-gutter--sched::after {
-  top: 4px;
-  bottom: auto;
-  left: 0;
-  right: 0;
-  width: auto;
-  height: 1px;
-  background: var(--line);
-}
-.chats-sched { display: flex; flex-direction: column; flex: none; min-height: 0; }
-.chats-sched ul { flex: 1; min-height: 0; }
-.chats-sched.is-shut ul { display: none; }
-.chats-group-fold {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  cursor: pointer;
-}
-.chats-group-fold:hover { color: var(--text); }
+
 /* The list's border-right is its last pixel, at --rail-w minus one; the
    panel's border-left is its first, at --panel-w from the right. */
 .chats-gutter--rail { left: calc(var(--rail-w, 240px) - 5px); }
@@ -2343,17 +2285,25 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   .chats.is-project .artifact-strip { display: block; }
 }
 .chats-panel-backdrop { position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / 0.35); animation: panel-backdrop-in 180ms ease-out; }
-/* A phone: the panel over the whole window, as the chat list's drawer is, its backdrop every pixel beside it, so a tap anywhere off it shuts it. */
+/* A phone: the panel is a sheet from the foot (kit.css's .kos-sheet), as every drawer is there, the chat's bar still in sight over it; its backdrop is every pixel beside it, so a tap anywhere off it shuts it. */
 @media (max-width: 640px) {
   .chats-panel-backdrop { position: fixed; z-index: 69; bottom: auto; height: var(--window-h); }
   .chats.is-project.is-panel-drawer .project-panel {
     position: fixed;
     z-index: 70;
-    width: min(340px, calc(100vw - 3.5rem));
-    padding-top: calc(var(--safe-top, 0px) + 12px);
-    padding-right: calc(var(--safe-right, 0px) + var(--panel-inset-r));
-    padding-bottom: calc(var(--safe-bottom, 0px) + 12px);
+    top: auto;
+    left: 0;
+    width: auto;
+    max-height: calc(100dvh - var(--safe-top, 0px) - var(--page-bar-h, 48px) - 12px);
+    --panel-inset-l: var(--sheet-x, 10px);
+    --panel-inset-r: var(--sheet-x, 10px);
+    padding: 18px calc(var(--safe-right, 0px) + var(--panel-inset-r)) calc(var(--safe-bottom, 0px) + 12px) calc(var(--safe-left, 0px) + var(--panel-inset-l));
+    border: 0;
+    border-top: 1px solid var(--line-strong);
+    animation: kos-sheet-rise 260ms cubic-bezier(0.32, 0.72, 0, 1);
   }
+  /* The sheet is as tall as what it holds up to its bound, then scrolls: nothing in it is squeezed to fit. */
+  .chats.is-project.is-panel-drawer .project-panel > * { flex-shrink: 0; }
 }
 @keyframes panel-drawer-in { from { opacity: 0; transform: translateX(16px); } }
 @keyframes panel-backdrop-in { from { opacity: 0; } }
@@ -2675,7 +2625,6 @@ li:hover .chats-more,
 .chats-list ul { list-style: none; margin: 0; padding: 0.2rem 0; flex: 1; overflow-y: auto; }
 .chats-list-head { padding: 0.6rem; border-bottom: 1px solid var(--line); }
 
-
 .chats-item {
   position: relative;
   display: flex;
@@ -2711,7 +2660,6 @@ li:hover .chats-more,
 /* What a thread is doing, in the place the timestamp would otherwise sit. */
 /* A thread's state as a dot: blue working, yellow waiting on you, red
    broken. The word is in the tooltip. */
-
 
 /* Managing files by hand: a ⋯ on each row that appears under the pointer,
    a row that can be dragged onto a folder, and small dialogs for the
@@ -3099,17 +3047,7 @@ li:hover .chats-more,
 /* Compact by default: these are three short fields, not a form. */
 .settings .kos-field { gap: 0.15rem; display: flex; flex-direction: column; align-items: flex-start; }
 /* In a form the control should fill its field, and its menu drops down. */
-.settings-select,
-.insp-select { width: 100%; }
-.insp-select .sel-button {
-  width: 100%;
-  justify-content: space-between;
-  border-color: var(--line);
-  background: var(--bg);
-  padding: 0.35rem 0.5rem;
-  max-width: none;
-  font-family: var(--font);
-}
+.settings-select { width: 100%; }
 .settings-select .sel-button {
   width: 100%;
   justify-content: space-between;
@@ -3217,9 +3155,7 @@ li:hover .chats-more,
   .chats.is-narrow.has-view > .chats-list { visibility: hidden; transition: visibility 0s linear 300ms; }
   /* A project's rail scrolls as one, as the root's does: its agents and its schedule both reachable however long either is. */
   .chats-list--project { overflow-y: auto; overscroll-behavior: contain; }
-  .chats-list--project > ul.chats-flat,
-  .chats-list--project .chats-sched,
-  .chats-list--project .chats-sched ul { flex: none; overflow: visible; }
+  .chats-list--project > ul.chats-flat { flex: none; overflow: visible; }
 }
 .chats-drawer {
   position: fixed;
@@ -3355,7 +3291,6 @@ li:hover .chats-more,
   overflow: auto;
 }
 
-
 /* —— a chat's Configure sheet (ChatConfig.tsx) ——
    A drawer of sections, each the pane's (a small caps label, what is in
    force at its right), hairlines between them and none round them. */
@@ -3434,7 +3369,6 @@ li:hover .chats-more,
    scrolling. */
 .modal-body { overflow-y: auto; min-height: 0; padding: 1rem var(--sheet-x, 1.1rem) var(--sheet-x, 1.1rem); }
 .modal-body > .settings { padding: 0; }
-
 
 /* A queued call is not a failure and not a success; it is waiting on you. */
 .toolcall.is-queued { border-color: rgba(230, 184, 77, 0.45); }
@@ -3525,7 +3459,57 @@ li:hover .chats-more,
 .projects-group { display: flex; flex-direction: column; gap: 10px; }
 .projects-group + .projects-group { margin-top: 10px; }
 .projects-group-head { display: flex; align-items: center; gap: 0.4rem; }
-.project-grid { display: grid; gap: var(--stack-gap, 12px); grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
+.project-grid { display: grid; gap: var(--stack-gap, 12px); grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); list-style: none; margin: 0; padding: 0; }
+/* The card whose details the pane shows, as an open row is marked. */
+.project-card.is-open { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.project-status { min-width: 8.5rem; }
+.project-pane-why { margin: 0; white-space: normal; }
+.project-edit-elsewhere { margin: 0; }
+.project-edit-colour { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+
+/* —— a project's own page (ProjectOverview.tsx): what its orchestrator last said and a box to ask it, then what it holds, each the kit's group of rows —— */
+.project-ov { --stack: var(--stack-gap, 18px); display: flex; flex-direction: column; min-width: 0; }
+.project-ov-body { display: flex; flex-direction: column; gap: var(--stack); padding: 8px 0 24px; min-width: 0; }
+.project-ov-top { display: flex; flex-direction: column; gap: 10px; }
+.project-ov-last { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.project-ov-said { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.project-ov-who { margin: 0; color: var(--faint); font-size: var(--text-sm); }
+.project-ov-who a { color: var(--muted); text-decoration: none; }
+.project-ov-who a:hover { color: var(--accent); text-decoration: underline; }
+/* Its first lines, under a fade: the whole of it is in its chat. */
+.project-ov-words { max-height: 4.5em; overflow: hidden; overflow-wrap: anywhere; }
+.project-ov-words.is-cut { mask-image: linear-gradient(to bottom, #000 60%, transparent); }
+.project-ov-ask { position: relative; display: flex; align-items: center; }
+.project-ov-ask .kos-input { flex: 1; min-width: 0; height: 44px; padding-right: 46px; border-radius: var(--r-lg); background: var(--panel); }
+.project-ov-ask .send { position: absolute; right: 7px; }
+.project-ov-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--stack) 20px; align-items: start; }
+.project-ov-grid:empty { display: none; }
+.project-ov-grid > :only-child { grid-column: 1 / -1; }
+.project-ov-col { display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
+/* One row of the gallery's cards, as many as the window holds across and no more: the rest are All's. A phone keeps the gallery's rows, three of them. */
+.artifact-grid.project-ov-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1199px) {
+  .artifact-grid.project-ov-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .project-ov-cards > li:nth-child(n + 4) { display: none; }
+}
+@media (max-width: 860px) {
+  .artifact-grid.project-ov-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .project-ov-cards > li:nth-child(n + 3) { display: none; }
+}
+@media (max-width: 560px) {
+  .artifact-grid.project-ov-cards { grid-template-columns: minmax(0, 1fr); }
+  .project-ov-cards > li:nth-child(3) { display: flex; }
+}
+.project-ov-acts { display: inline-flex; gap: 14px; }
+.project-ov-size { color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) {
+  .project-ov-grid { grid-template-columns: minmax(0, 1fr); }
+}
+/* The project's own page, first in its chats' rail: a quiet row, the orchestrator's box under it. */
+.chats-root.chats-overview { display: flex; align-items: center; gap: 8px; border-color: transparent; background: none; color: var(--muted); text-decoration: none; }
+.chats-root.chats-overview:hover { background: var(--panel-2); color: var(--text); }
+.chats-overview .chats-root-title { font-weight: 500; }
+.project-panel-overview { font-size: var(--text-sm); }
 .project-card { position: relative; gap: 10px; padding: var(--card-pad-y, 12px) var(--card-pad-x, 14px); min-width: 0; }
 .project-card-link { color: var(--text); text-decoration: none; }
 .project-card-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
@@ -3927,20 +3911,7 @@ li:hover .chats-more,
 }
 
 /* Project drawer: what is in it, before what it is called. */
-.insp-desc { margin: 0 0 0.85rem; color: var(--muted); font-size: var(--text-md); line-height: 1.5; }
-.insp-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.25rem;
-  padding: 0.75rem 0.9rem;
-  margin-bottom: 1rem;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-}
-.insp-stat { display: flex; flex-direction: column; gap: 0.1rem; }
-.insp-stat-value { font-variant-numeric: tabular-nums; font-size: var(--text-xl); }
-.insp-stat-label { color: var(--faint); font-size: var(--text-xs); }
+
 .insp-table { width: 100%; border-collapse: collapse; font-size: var(--text-base); }
 .insp-table td { padding: 0.3rem 0; border-bottom: 1px solid var(--line); }
 .insp-table tr:last-child td { border-bottom: 0; }
@@ -4394,8 +4365,6 @@ body.is-arranging { user-select: none; }
 .chart-dayline-labels span:last-child { transform: translateX(-100%); }
 .panel-foot--chart { margin-top: 0.5rem; padding: 0.45rem 0 0; }
 .panel-row-project { color: var(--faint); font-size: var(--text-xs); }
-/* A project's jobs in its rail: a row like a thread's, the schedule where the time would be. */
-.chats-job { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 
 /* The map: KOS between what it is made of and what it keeps. */
 .map { display: block; margin: 0.25rem auto 0; font-family: inherit; }
@@ -4784,7 +4753,6 @@ a.health {
 }
 
 
-
 /* A switch that saves as it is flipped, so it needs no button beside it. */
 .set-toggle {
   display: inline-flex;
@@ -4894,7 +4862,6 @@ a.health {
 /* A foot pinned inside the body: a field scrolled to (by a tab, or as the
    keyboard on screen comes up) stops above it rather than behind it. */
 .drawer-body:has(.sheet-foot--inline) { scroll-padding-bottom: calc(var(--control-h) + 2rem); }
-
 
 .note-done { align-self: flex-start; margin-top: 0.6rem; }
 .chats-note { display: flex; flex-direction: column; }
@@ -6181,32 +6148,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 /* The chats page scoped to one project. The rail is the project's: a way
    out at the top, its name, its orchestrator, its agents. The third column
    is what the project has made and holds. */
-.chats-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.15rem;
-  align-self: flex-start;
-  margin-left: -0.2rem;
-  padding: 0.15rem 0.4rem 0.15rem 0.2rem;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-.chats-back:hover { color: var(--text); background: var(--panel-2); }
-.chats-project-head { display: flex; flex-direction: column; gap: 0.05rem; min-width: 0; padding: 0 0.1rem 0.15rem; }
-.chats-project-name {
-  font-weight: 600;
-  font-size: var(--text-lg);
-  letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chats-project-sub { color: var(--faint); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .chats-root.is-pending { opacity: 0.65; cursor: default; }
 
 .project-panel {
@@ -6464,22 +6406,9 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 /* The agent's column, in its own colour: a hero, then cards. */
 .project-panel { --tint: hsl(var(--blob-h, 214) 72% 62%); --tint-dim: hsl(var(--blob-h, 214) 72% 62% / 0.14); }
 /* A project's head (ProjectPanel.tsx): left-aligned and on the column's ground, the mark in its colour the one tinted thing. */
-/* How much it holds: four figures in a row, each under its label. */
 .pane-head-mark .hero-mark--sm { width: 36px; height: 36px; border-radius: var(--r-md); }
-/* Two to a row: a pane is narrow, and four across cut "Schedules" short. */
-.project-stats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); overflow: hidden; }
-.project-stats > li { display: flex; min-width: 0; }
-.project-stats { gap: 1px; background: var(--line); }
-.project-stats > li { background: var(--panel); }
-.project-stat { flex: 1; display: flex; flex-direction: column; gap: 1px; padding: 7px 8px; min-width: 0; text-align: left; }
-button.project-stat { appearance: none; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; transition: background var(--hover); }
-button.project-stat:hover { background: var(--panel-2); }
-button.project-stat:hover span { color: var(--accent); }
-button.project-stat:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.project-stat strong { font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; }
-.project-stat span { color: var(--faint); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .project-head-acts { display: flex; gap: 6px; }
-.project-head-colour { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; min-width: 0; }
 /* Its sections sit on the column, each under a hairline: the cards around everything are gone, the rows inside are what is touched. */
 .project-panel > .card { background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 2px 2px; }
 /* The folder's own controls, quiet beside its label: they are there when wanted, not the loud thing in the column. */
@@ -6640,17 +6569,7 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
 /* A project's mark is its first letter, as the rail and Files draw it, at the tile's size. */
 .hero-mark--letter { font-weight: 700; font-size: var(--text-md); line-height: 1; }
 
-/* The project drawer's head: the mark on its colour, the words, Edit beside Close. */
-.insp-hero-row { display: flex; align-items: flex-start; gap: 0.75rem; }
-.insp-hero { display: flex; align-items: flex-start; gap: 0.8rem; flex: 1; min-width: 0; }
-.insp-hero-words { min-width: 0; }
-.insp-hero-words .insp-desc { margin: 0.3rem 0 0; }
-.insp-hero-meta { justify-content: flex-start; margin-top: 0.5rem; }
-.insp-head-acts { display: flex; gap: 0.35rem; flex: none; }
-.insp-edit { display: flex; flex-direction: column; gap: 0.6rem; flex: 1; min-width: 0; max-width: 34rem; }
-.insp-edit-acts { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .insp-section .insp-rows { margin: 0; }
-.insp-stats { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
 
 /* —— the chats rail ——
    A search with New chat beside it, the streams, then sections that fold,
@@ -7181,25 +7100,7 @@ html.has-presenter { overflow: hidden; }
 }
 
 /* —— a project's or a blob's artifacts (ArtifactRail.tsx), and one open in place of the thread —— */
-.artifact-rail { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.artifact-rail-row {
-  all: unset;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 6px 8px;
-  border-radius: var(--r-sm);
-  cursor: pointer;
-  transition: background var(--hover);
-}
-.artifact-rail-row:hover { background: var(--panel-2); }
-.artifact-rail-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.artifact-rail-row.is-on { background: var(--accent-dim); }
-.artifact-rail-row .icon-tile { width: 28px; height: 28px; }
-.artifact-rail-row .icon-tile svg { width: 15px; height: 15px; }
-.artifact-rail-row .line-text strong { font-size: var(--text-base); font-weight: 500; }
+
 /* Under the chat when the panel beside it is folded away (a narrow window, a phone). */
 .artifact-strip { display: none; border-top: 1px solid var(--line); padding: 0.5rem 0.25rem var(--foot-inset); }
 .artifact-strip .collapse-body { padding-top: 0.4rem; max-height: 40dvh; overflow-y: auto; }
@@ -8277,7 +8178,6 @@ img.ov-shape { object-fit: fill; }
 
 /* A project's or blob's page: the rail's way back and the panel's head on the page bar's 48 px line. */
 .chats-list--project .chats-list-head { padding-top: 0; }
-.chats-list--project .chats-back { height: 30px; margin-block: 9px 0.35rem; }
 .project-panel .pane-head { padding-top: 0; }
 .project-panel .pane-head-top { min-height: 48px; align-items: center; }
 /* The phone's list of chats under its own bar, the bar at the page's gutter as on every page. */
@@ -8295,13 +8195,9 @@ img.ov-shape { object-fit: fill; }
 }
 .chats-welcome--thread { margin: auto; padding-block: 1.5rem; }
 @media (pointer: coarse) {
-  /* A rail group's head: its fold and its + each a finger's box, the head as tall as they are. */
+  /* A rail group's head: its + a finger's box, the head as tall as it is. */
   .chats-group-head { padding-block: 0; }
-  .chats-group-fold { align-self: stretch; min-height: var(--tap); padding-right: 1.5rem; }
   .chats-group-add { width: var(--tap); height: var(--tap); margin-right: -0.5rem; }
-  .chats-back,
-  .chats-list--project .chats-back { height: var(--tap); }
-  .chats-list--project .chats-back { margin-block: 2px 0; }
   /* What KOS recalled: each row opens from a finger's height. */
   .recall-toggle { min-height: var(--tap); }
   /* New chat's Recent: each chip a finger's box tall round its pill, the rows far enough apart that the boxes meet rather than overlap. */
@@ -8326,12 +8222,10 @@ img.ov-shape { object-fit: fill; }
   .live { max-width: 100%; }
   /* The chat's head has its menu where every page's bar has it. */
   .chats-view-head { padding-inline: 0; }
+  /* Its back (a project's chat) starts at the view's edge, which clips: the bar's 4 px outdent would cut its box. */
+  .chats-view-head .page-bar-back { margin-left: 0; }
 }
-/* Flush (kit.css, a phone: flush, not boxed): a project's figures run the gutter between hairlines. */
-@container style(--flush: on) {
-  .project-stats { border-width: 1px 0; border-radius: 0; }
-  .project-stats > li { background: var(--bg); }
-}
+
 /* Usage: figures, a chart, two tables, in a column of 1060. */
 .usage-page .list-col { max-width: 1060px; }
 .usage-report, .usage-loading { display: flex; flex-direction: column; gap: 16px; min-width: 0; }

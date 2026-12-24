@@ -229,14 +229,14 @@ describe("a blob's work for a project", () => {
   const all = [home, asked, own, orchestrator];
   const scope = { onBack: () => undefined, onOpenPage: () => undefined, onOpenFile: () => undefined, onError: () => undefined };
 
-  function scoped(mode: { agent: string } | { project: string }, onOpen: (id: string) => void = () => undefined): void {
+  function scoped(mode: { agent: string } | { project: string }, onOpen: (id: string) => void = () => undefined, activeId?: string): void {
     serve(() => ({ events: [] }));
     vi.spyOn(api, "conversations").mockResolvedValue(all);
     render(
       <ChatsPage
         conversations={all}
         projects={[career]}
-        activeId={"agent" in mode ? home.id : orchestrator.id}
+        activeId={activeId ?? ("agent" in mode ? home.id : orchestrator.id)}
         {...("agent" in mode ? { agent: { name: mode.agent, ...scope, onRemoved: () => undefined } } : { project: { slug: mode.project, ...scope } })}
         pendingApprovals={new Set()}
         approvals={[]}
@@ -323,6 +323,22 @@ describe("a blob's work for a project", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Read outside text" }));
     expect(screen.getByRole("dialog", { name: "About Read the web" }).querySelector(".kos-chat-flags")).toBeTruthy();
+  });
+
+  it("in a narrow project, a chat that is not there has the back to the project's page and no list toggle that opens nothing", async () => {
+    const wide = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width: 860px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as never;
+    try {
+      window.location.hash = "#/project/interview_prep/gone";
+      scoped({ project: "interview_prep" }, () => undefined, "gone");
+      expect(await screen.findByText("No such thread in this project.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Show chats" })).toBeNull();
+      expect(screen.queryByRole("complementary", { name: "Chats in this project" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Back to Career" }));
+      await waitFor(() => expect(window.location.hash).toBe("#/project/interview_prep"));
+    } finally {
+      window.matchMedia = wide;
+    }
   });
 
   it("is not among the chats of the project that asked", async () => {
