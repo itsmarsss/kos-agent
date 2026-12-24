@@ -230,8 +230,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     { what: "the chats rail's foot row", route: "/chats", last: ".chats-foot-btn", row: ".chats-foot" },
     { what: "the sidebar's status", route: "/chats", last: ".side-foot > :last-child", dock: ".side", phone: "menu" },
     { what: "a chat's composer", route: "/chats/primary%3Aowner", last: ".composer-box", row: ".chats-composer" },
-    // A project's page: its composer, or under it at a phone's width the strip of what it made, folded to its one row.
-    { what: "a project's last row", route: "/project/bakery", last: ".chats-view .composer-box, .chats-view .artifact-strip > .drawer-row, .chats-view .artifact-strip .collapse-body" },
+    // A project's chat: its composer, or under it at a phone's width the strip of what the project made, folded to its one row.
+    { what: "a project chat's last row", route: "/project/bakery/project%3Abakery", last: ".chats-view .composer-box, .chats-view .artifact-strip > .drawer-row, .chats-view .artifact-strip .collapse-body" },
     { what: "Files' Trash", route: "/files", last: ".finder-side-foot .finder-side-item", phone: false },
   ];
   for (const [name, size, safe] of [["a desk", DESK, 0], ["a phone", PHONE, 0], ["a phone with a home indicator", PHONE, SAFE]] as const) {
