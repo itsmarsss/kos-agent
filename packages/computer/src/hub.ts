@@ -6,7 +6,7 @@ import type { Build } from "./builds.js";
 import { publicKeyFromRaw, type HostKey } from "./keys.js";
 import { DeviceError, DeviceLink, type Refusal, type Socket } from "./link.js";
 import { PairingCodes, type CodeKind, type PairingCode } from "./pairing.js";
-import { BROWSER_PLATFORM, CLOSE, INDEX_VERSION, PHONE_PLATFORM, PROTOCOL_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type SessionAuto, type Size, type Target, readSessionAuto } from "./protocol.js";
+import { BROWSER_PLATFORM, CLOSE, INDEX_VERSION, PHONE_PLATFORM, PROTOCOL_VERSION, WATCH_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type SessionAuto, type Size, type Target, readSessionAuto } from "./protocol.js";
 import { MAX_ASK_MINUTES, type ComputerSettings, type Device, type DeviceStore } from "./store.js";
 
 /**
@@ -131,7 +131,7 @@ const MAX_REFUSALS_LOGGED = 100;
 export const loggable = (text: string, max = 64): string => text.replace(/[^\x20-\x7e]/g, "?").slice(0, max);
 
 /** Calls that only look, which leave the screen as it was. */
-const LOOKS: ReadonlySet<string> = new Set(["screen.capture", "keys.focus", "tabs.list", "element.at"]);
+const LOOKS: ReadonlySet<string> = new Set(["screen.capture", "screen.watch", "screen.unwatch", "keys.focus", "tabs.list", "element.at"]);
 /** How long after a device acted for KOS a yes on a secret's ask is not taken from it. */
 export const HANDS_OFF_MS = 5_000;
 
@@ -302,6 +302,16 @@ export class DeviceHub {
   indexVersion(deviceId: string): number {
     const link = this.links.get(deviceId);
     return link?.ready === true ? Math.max(0, Math.min(INDEX_VERSION, link.index)) : 0;
+  }
+
+  /**
+   * The version of `screen.watch` to ask a device for: the highest both it
+   * and this KOS know. 0 for a device that said none in its hello, or is
+   * offline: its screen is never streamed, only looked at.
+   */
+  watchVersion(deviceId: string): number {
+    const link = this.links.get(deviceId);
+    return link?.ready === true ? Math.max(0, Math.min(WATCH_VERSION, link.watch)) : 0;
   }
 
   /** Tell one device something that needs no answer; nothing when it is offline. */
@@ -699,7 +709,7 @@ export class DeviceHub {
     if (!session) throw new DeviceError("no_session", "no session");
     if (session.paused) throw new DeviceError("paused", "the owner has taken over");
     // Only a look goes ahead on a screen the owner scrolled: an action would be aimed by a picture that no longer holds.
-    if (session.scrolled && method !== "screen.capture") throw new DeviceError("scrolled", "the owner scrolled; look again before acting");
+    if (session.scrolled && method !== "screen.capture" && method !== "screen.watch" && method !== "screen.unwatch") throw new DeviceError("scrolled", "the owner scrolled; look again before acting");
     const link = this.links.get(session.device)?.ready ? this.links.get(session.device) : await this.lineBack(session, signal);
     // The wait may have been long: Stop or the kill switch meanwhile, and nothing is sent.
     if (signal?.aborted) throw new DeviceError("stopped", "the owner pressed Stop while the device's line was down");

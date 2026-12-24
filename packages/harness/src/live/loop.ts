@@ -195,6 +195,7 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
   const onScreen = (event: LiveScreenEvent): void => {
     if (ending) return;
     if (event.kind === "ended") return end("ended", event.why);
+    if (event.kind === "lost") return end("fallback", `the screen's stream was lost: ${event.why}`);
     if (event.kind === "paused") return pause("owner");
     if (event.kind === "resumed") return unpause("owner");
     seenSeq = event.seq;

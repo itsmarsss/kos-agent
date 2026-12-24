@@ -19,8 +19,10 @@ export type LiveScreenEvent =
   /** The owner took over on the device: nothing is streamed until they hand back. */
   | { kind: "paused" }
   | { kind: "resumed" }
-  /** The session is over on the device, or its stream is: nothing more comes. */
-  | { kind: "ended"; why: string };
+  /** The session is over on the device: nothing more comes, and nothing more can be done there. */
+  | { kind: "ended"; why: string }
+  /** The stream failed while the session goes on: the screen can still be looked at step by step. */
+  | { kind: "lost"; why: string };
 
 export interface LiveWatch {
   /** The stream event `seq` and all before it were taken: the device may send as many more. */
@@ -53,5 +55,11 @@ export interface LiveScreens {
   tools(conversation: string): string[];
   /** What a live session is told about this screen and how to act on it. */
   brief(conversation: string): string;
-  watch(conversation: string, on: (event: LiveScreenEvent) => void): Promise<LiveWatch>;
+  watch(conversation: string, options: LiveScreenOptions, on: (event: LiveScreenEvent) => void): Promise<LiveWatch>;
+}
+
+/** What the owner allows a watched screen to send (docs/configuration.md, Live sessions). */
+export interface LiveScreenOptions {
+  /** Pictures: none (words alone), one where the words say too little of the screen, or the part that changed each time. */
+  pictures: "never" | "thin" | "changed";
 }

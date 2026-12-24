@@ -40,7 +40,7 @@ function clip(s: string, max: number): string {
 }
 
 /** One element as a line: role, name, state, value, and its ref, as a page's index says it. */
-function lineOf(e: IndexElement): string {
+export function lineOf(e: IndexElement): string {
   if (e.ref === undefined) return `${e.role} ${quoted(clip(e.name ?? "", 400))}`;
   const name = e.name ? ` ${quoted(clip(e.name, 100))}` : "";
   const states = e.states?.length ? ` [${e.states.join(", ")}]` : "";

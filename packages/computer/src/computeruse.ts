@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 
-import { requireServices, SecretUses, type ApiExtension, type ApprovalRequest, type AuditEntry, type BrowserElsewhere, type KosModule, type ModuleContext, type VaultDevices } from "@kos/harness";
+import { requireServices, SecretUses, type ApiExtension, type ApprovalRequest, type AuditEntry, type BrowserElsewhere, type KosModule, type LiveScreens, type ModuleContext, type VaultDevices } from "@kos/harness";
 import type { DashboardTheme, FaceDrawing } from "@kos/shared";
 
 import type { Build, BuildKind } from "./builds.js";
@@ -72,6 +72,8 @@ export interface ComputerUse {
   module: KosModule;
   /** The owner's Chrome, for the kernel to send a chat's browser tools to while it works there. */
   chrome: BrowserElsewhere;
+  /** The paired computers' screens, for the kernel's live sessions to watch while computer use is on. */
+  live: LiveScreens;
   /** What the owner has paired, one line each, while computer use is on; nothing while it is off. */
   paired(): string | undefined;
   /** Why a yes on a secret's ask from this device, or from the dashboard, may be KOS's own hand (DeviceHub.handsOn). */
@@ -333,9 +335,20 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
     },
   };
 
+  // Computer use off: no screen is watched, and a live turn is told why.
+  const OFF = "computer use is off";
+  const live: LiveScreens = {
+    opening: (c, task) => active?.live.opening(c, task),
+    unwatchable: (c) => (active ? active.live.unwatchable(c) : OFF),
+    tools: (c) => active?.live.tools(c) ?? [],
+    brief: (c) => active?.live.brief(c) ?? "",
+    watch: (c, o, on) => (active ? active.live.watch(c, o, on) : Promise.reject(new Error(OFF))),
+  };
+
   return {
     module,
     chrome: elsewhere,
+    live,
     paired: () => active?.paired(),
     handsOn: (device, conversation) => hub?.handsOn(device, conversation),
     panel,

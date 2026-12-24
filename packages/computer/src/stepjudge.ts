@@ -84,6 +84,18 @@ export class StepJudge {
     this.current.add(chat);
   }
 
+  /**
+   * The screen changed while it was watched (watch.ts): what the model was
+   * shown is the chat's index from now. Never taken as current, since a
+   * change may have been on its way when a step went: a step whose effect
+   * depends on the screen reads it again before it goes, as after any step.
+   */
+  watched(chat: string, index: ScreenIndex | undefined): void {
+    if (index) this.indexes.set(chat, index);
+    else this.indexes.delete(chat);
+    this.current.delete(chat);
+  }
+
   /** A step went to the device: the screen is no longer known to be as the last look left it. */
   acted(chat: string): void {
     this.current.delete(chat);

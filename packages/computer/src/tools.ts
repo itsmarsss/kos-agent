@@ -1,5 +1,5 @@
 import { fenced } from "@kos/browser";
-import { isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
+import { isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type LiveScreens, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
 import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, runActions, runRefusal, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
 
 import type { OwnerChrome } from "./chrome.js";
@@ -10,6 +10,7 @@ import { readElementAt, readIndex, type Capture, type Point } from "./protocol.j
 import { elementOf, indexText, refOf, withoutScreen } from "./screenindex.js";
 import { macSecrets } from "./secretmac.js";
 import { StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
+import { ScreenWatches, liveScreens } from "./watch.js";
 import { NO_REF, menuItemOf, readTarget, type StepTarget } from "./targetrisk.js";
 import { registerClipboardRead } from "./clipboard.js";
 
@@ -138,6 +139,8 @@ export interface ComputerModule extends KosModule {
   left(conversation: string, kind: "computer" | "browser"): void;
   /** What is paired, one line each, as computer.devices says it: for each of the owner's turns to know before it calls a tool. */
   paired(): string;
+  /** Its computers' screens, for a live session to watch (watch.ts). */
+  live: LiveScreens;
 }
 
 const SETTLE_MS = 450;
@@ -347,6 +350,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     at: async (chat, point) => readElementAt(await hub.act(chat, "element.at", { x: point.x, y: point.y }, undefined, turnStop.getStore())),
   });
   const looked = new Map<string, string>();
+  /** A screen watched by a live session: each change it streams is the chat's index from then, as a look's is. */
+  const watches = new ScreenWatches(hub, { saw: (chat, index) => judge.watched(chat, index) });
 
   /** A chat that has not seen the last look (a new turn, a new session): the next one is sent whole. */
   const unseen = (chat: string): void => {
@@ -1365,6 +1370,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     stopped,
     beginPanelChrome: (chat, signal) => beginPanelChrome(chat, signal),
     paired: () => pairedText(),
+    live: liveScreens(hub, watches),
     left: (chat, kind) => {
       const session = hub.sessionOf(chat);
       if (!session || hub.list().find((d) => d.id === session.device)?.kind !== kind) return;
