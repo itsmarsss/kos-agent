@@ -2,7 +2,7 @@
 // KOS for Chrome, KOS for Mac and an agent driven by hand, on the same twelve tasks.
 //
 //   node scripts/bench/agents.mjs --label main --dir <scratch folder> --port 4441 --claude-home ~ \
-//     [--runners chrome,mac] [--tasks read,form,...] [--runs 3] [--out bench-out] [--unread-reports]
+//     [--runners chrome,mac] [--tasks read,form,...] [--runs 3] [--out bench-out] [--unread-reports] [--pictures]
 //   node scripts/bench/agents.mjs --serve --site-port 4460 --label claude-in-chrome [--out bench-out]
 //   node scripts/bench/agents.mjs --report bench-out/main.json bench-out/claude-in-chrome.json
 //   node scripts/bench/agents.mjs --trace bench-out/main.json [--tasks scroll] [--runners mac]
@@ -181,7 +181,7 @@ try {
     }
   }
   if (RUNNERS.includes("mac")) {
-    const mac = await benchMac({ root: ROOT, kos, chrome });
+    const mac = await benchMac({ root: ROOT, kos, chrome, pictures: args.pictures === "true" });
     for (const [task, n] of todo("mac")) {
       await measure("mac", task, n, async (open, prompt, limitMs) => {
         await mac.show(open);
