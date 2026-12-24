@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { caller, turn } from "../kernel/caller.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
-import { AuditLog } from "./audit.js";
+import { AuditLog, ensureAuditSchema } from "./audit.js";
 
 describe("AuditLog", () => {
   let root: string;
@@ -137,6 +137,21 @@ describe("AuditLog", () => {
     ]);
     // Since a moment: the earlier hour is left out, not truncated.
     expect(log.byHour(11 * hour)).toEqual([{ hour: 12 * hour, calls: 1, errors: 0 }]);
+  });
+
+  it("gives an older table the index the hourly count reads by, so a day's count never scans the log", () => {
+    // A table from before the index: the columns of today, the indexes of then.
+    new AuditLog(ws.db);
+    ws.db.exec(`DROP INDEX audit_log_at`);
+    const plan = (): string =>
+      (ws.db.prepare(`EXPLAIN QUERY PLAN SELECT COUNT(*) FROM audit_log WHERE created_at >= ? GROUP BY created_at / 3600000`).all(0) as { detail: string }[]).map((r) => r.detail).join("; ");
+    expect(plan()).toContain("SCAN audit_log");
+    ensureAuditSchema(ws.db);
+    expect(plan()).toContain("audit_log_at");
+    expect(plan()).not.toContain("SCAN audit_log");
+    // Made once: opening again changes nothing.
+    ensureAuditSchema(ws.db);
+    expect((ws.db.prepare(`SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'index' AND name = 'audit_log_at'`).get() as { n: number }).n).toBe(1);
   });
 });
 

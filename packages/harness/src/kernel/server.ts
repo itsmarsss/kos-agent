@@ -600,16 +600,24 @@ function skillsFor(kernel: Kernel, slug: string): { name: string; kind: "script"
 
 /** Runs due in the next day, soonest first, for a timeline of what is coming. */
 function upcomingRuns(kernel: Kernel, now: number): { id: number; name: string; at: number }[] {
+  // Working out when every schedule next runs is the dearest part of the Overview's read, and the answer only changes
+  // with a schedule or the minute: kept until either does.
+  const jobs = kernel.crons.list().filter((job) => job.enabled);
+  const sig = `${Math.floor(now / 60_000)}|${jobs.map((j) => `${j.id}:${j.name}:${j.schedule}`).join("|")}`;
+  const kept = upcomingKept.get(kernel);
+  if (kept?.sig === sig) return kept.runs;
   const out: { id: number; name: string; at: number }[] = [];
-  for (const job of kernel.crons.list()) {
-    if (!job.enabled) continue;
+  for (const job of jobs) {
     for (const at of kernel.cronNextRuns(job.id, 24)) {
       if (at > now + DAY_MS) break;
       out.push({ id: job.id, name: job.name, at });
     }
   }
-  return out.sort((a, b) => a.at - b.at);
+  const runs = out.sort((a, b) => a.at - b.at);
+  upcomingKept.set(kernel, { sig, runs });
+  return runs;
 }
+const upcomingKept = new WeakMap<Kernel, { sig: string; runs: { id: number; name: string; at: number }[] }>();
 
 /** The top of a project's folder. A project with no folder yet has no files, not an error. */
 function projectFiles(kernel: Kernel, slug: string): DirEntry[] {

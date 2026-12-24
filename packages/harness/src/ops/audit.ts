@@ -142,6 +142,8 @@ function ensureAuditIndexes(db: Db): void {
   // Calls with no run, by chat and time (how a run from before run ids finds its steps), and by time alone (what ran outside any run).
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_unrun ON audit_log (conversation_id, created_at) WHERE run_id IS NULL`);
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_unrun_at ON audit_log (created_at) WHERE run_id IS NULL`);
+  // Every call by time: the Overview counts the last day's by the hour every few seconds, and without this it read the whole log to do it.
+  db.exec(`CREATE INDEX IF NOT EXISTS audit_log_at ON audit_log (created_at)`);
 }
 
 /**
