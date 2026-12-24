@@ -40,6 +40,18 @@ const GOOD_COMPOSE = {
 const bashPath = spawnSync("sh", ["-c", "command -v bash"], { encoding: "utf8" }).stdout.trim();
 const runnable = process.platform !== "win32" && bashPath !== "" && spawnSync("jq", ["--version"]).status === 0;
 
+// The image store Docker and kosc share: <state>/tags/<name> holds the id
+// kos:<name> names. An image whose last tag moves away stays, untagged, on
+// the classic store (<state>/untagged) and is gone at once on the containerd
+// image store (<state>/containerd), as on a VM whose Docker uses it.
+const STORE = `named() { cat "$state"/tags/* 2>/dev/null | grep -qx "$1"; }
+exists() { named "$1" || grep -qx "$1" "$state/untagged" 2>/dev/null; }
+forget() { grep -vx "$1" "$state/untagged" >"$state/untagged.new" 2>/dev/null; mv -f "$state/untagged.new" "$state/untagged"; }
+image_id() { case "$1" in sha256:*) exists "$1" && echo "$1" ;; *) cat "$state/tags/\${1#kos:}" 2>/dev/null ;; esac; }
+orphan() { [ -z "$1" ] || named "$1" || [ -e "$state/containerd" ] || echo "$1" >>"$state/untagged"; }
+set_tag() { was=$(cat "$state/tags/$1" 2>/dev/null); echo "$2" >"$state/tags/$1"; forget "$2"; orphan "$was"; }
+no_image() { echo "Error response from daemon: No such image: $1" >&2; exit 1; }`;
+
 // Each stub: $state is <root>/.stub of the test that runs it; every call is logged to $state/calls.
 const STUBS = {
   id: `[ "$1" = -u ] && echo 0 || /usr/bin/id "$@"`,
@@ -82,13 +94,23 @@ case "$url" in
   http://127.0.0.1:4317/api/health) [ -e "$state/kos-healthy" ] || exit 22; echo '{"ok":true}' ;;
   *) exit 6 ;;
 esac`,
-  docker: `case "$1 $2" in
+  docker: `. "$(dirname "$0")/store.sh"
+case "$1 $2" in
   "inspect -f") case "$3" in *Labels*) cat "$state/running-rev" 2>/dev/null ;; *) cat "$state/running-image" 2>/dev/null || exit 1 ;; esac ;;
   "image inspect") for a; do t="$a"; done
-    case "$*" in *RepoTags*) cat "$state/tags" 2>/dev/null || echo 0; exit 0 ;; esac
-    case "$t" in kos:previous) cat "$state/previous-image" 2>/dev/null || exit 1 ;; *) cat "$state/local-image" ;; esac ;;
-  "image rm") echo "$3" >>"$state/removed" ;;
-  "tag "*) echo "$2 $3" >"$state/tagged"; [ "$3" = kos:previous ] && echo "$2" >"$state/previous-image"; true ;;
+    id=$(image_id "$t") || no_image "$t"
+    case "$*" in *RepoTags*) cat "$state"/tags/* | grep -cx "$id"; exit 0 ;; esac
+    echo "$id" ;;
+  # By id: an untagged image, or one a single tag names, unless KOS's container runs it. By name: the tag alone.
+  "image rm") case "$3" in
+      sha256:*) exists "$3" || no_image "$3"
+        [ "$(cat "$state/running-image" 2>/dev/null)" != "$3" ] || exit 1
+        for f in "$state"/tags/*; do [ "$(cat "$f")" != "$3" ] || rm "$f"; done
+        forget "$3"; echo "$3" >>"$state/removed" ;;
+      *) was=$(image_id "$3") || no_image "$3"; rm "$state/tags/\${3#kos:}"; orphan "$was" ;;
+    esac ;;
+  "tag "*) [ ! -e "$state/tag-fails" ] || { echo "Error response from daemon: the image store is not answering" >&2; exit 1; }
+    id=$(image_id "$2") || no_image "$2"; set_tag "\${3#kos:}" "$id" ;;
   *) exit 1 ;;
 esac`,
 };
@@ -98,8 +120,12 @@ state="$KOS_STUB_STATE"
 echo "kosc $*" >>"$state/calls"
 case "$1" in
   config) cat "$state/compose.json" ;;
-  build) [ -e "$state/build-fails" ] && { echo "ERR_PNPM_LOCKFILE: the lockfile is out of date"; exit 1; }; echo "sha256:image-of-$(cat "$state/head")" >"$state/local-image" ;;
-  up) cp "$state/local-image" "$state/running-image"; cat "$state/head" >"$state/running-rev"; touch "$state/kos-healthy" ;;
+  build) . "$KOS_STUB_STORE"
+    [ -e "$state/build-fails" ] && { echo "ERR_PNPM_LOCKFILE: the lockfile is out of date"; exit 1; }
+    set_tag local "sha256:image-of-$(cat "$state/head")"
+    # A build that names its image and then fails, as one of two services' can.
+    [ -e "$state/build-fails-late" ] && { echo "ERR: the second image did not build"; exit 1; }; true ;;
+  up) cp "$state/tags/local" "$state/running-image"; cat "$state/head" >"$state/running-rev"; touch "$state/kos-healthy" ;;
 esac
 `;
 
@@ -113,6 +139,12 @@ const requestFile = () => join(updateDir(), "requests/request.json");
 const calls = () => (existsSync(stub("calls")) ? readFileSync(stub("calls"), "utf8") : "");
 const status = () => JSON.parse(readFileSync(join(updateDir(), "status.json"), "utf8"));
 const head = () => readFileSync(stub("head"), "utf8").trim();
+/** The id kos:<name> names in the fake image store, or null. */
+const tagged = (name) => (existsSync(stub(`tags/${name}`)) ? readFileSync(stub(`tags/${name}`), "utf8").trim() : null);
+const hostState = () => readFileSync(join(root, "var/lib/kos-update/state"), "utf8");
+const STORES = ["classic", "containerd"];
+/** The image store of the fake Docker: classic unless said. */
+const store = (kind) => kind === "containerd" && put("containerd", "");
 
 function checks(sha, runs, code = 200, suites = [["completed", "success"]]) {
   mkdirSync(stub("ci"), { recursive: true });
@@ -143,6 +175,7 @@ function tick(cmd = "tick", env = {}) {
       HOME: root,
       KOS_UPDATE_ROOT: root,
       KOS_STUB_STATE: join(root, ".stub"),
+      KOS_STUB_STORE: join(stubDir, "store.sh"),
       KOS_UPDATE_HEALTH_WAIT: "0",
       KOS_UPDATE_OWNER_UID: String(process.getuid()),
       ...env,
@@ -157,6 +190,7 @@ const thisHour = () => new Date().getUTCHours();
 describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
   beforeAll(() => {
     stubDir = mkdtempSync(join(tmpdir(), "kos-vmupdate-stubs-"));
+    writeFileSync(join(stubDir, "store.sh"), `${STORE}\n`);
     for (const [name, body] of Object.entries(STUBS)) {
       const file = join(stubDir, name);
       writeFileSync(file, `#!/bin/sh\nstate="$KOS_STUB_STATE"\necho "${name} $*" >>"$state/calls"\n${body}\n`);
@@ -170,7 +204,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "kos-vmupdate-"));
-    mkdirSync(join(root, ".stub"), { recursive: true });
+    mkdirSync(join(root, ".stub/tags"), { recursive: true });
     mkdirSync(join(root, "srv/kos/src/.git"), { recursive: true });
     mkdirSync(join(root, "srv/kos/home"), { recursive: true });
     mkdirSync(join(root, "usr/local/bin"), { recursive: true });
@@ -181,7 +215,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     chmodSync(join(root, "usr/local/bin/kosc"), 0o755);
     put("head", `${OLD}\n`);
     put("remote", `${NEW}\n`);
-    put("local-image", "sha256:image-of-old\n");
+    put("tags/local", "sha256:image-of-old\n");
     put("running-image", "sha256:image-of-old\n");
     put("running-rev", `${OLD}\n`);
     put("compose.json", JSON.stringify(GOOD_COMPOSE));
@@ -203,7 +237,8 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("updates on a request once the checks passed and KOS is idle, and keeps the image before", () => {
+  it.each(STORES)("updates on a request once the checks passed and KOS is idle, and keeps the image before (%s image store)", (kind) => {
+    store(kind);
     passed(NEW);
     idle();
     request();
@@ -211,7 +246,12 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(code, out).toBe(0);
     expect(head()).toBe(NEW);
     expect(calls()).toMatch(/kosc build[\s\S]*kosc up -d --no-build/);
-    expect(readFileSync(stub("tagged"), "utf8").trim()).toBe("sha256:image-of-old kos:previous");
+    // The image before is tagged before the build moves kos:local: the containerd store keeps no untagged image.
+    expect(calls()).toMatch(/docker tag kos:local kos:before-build\n[\s\S]*kosc build/);
+    expect(tagged("previous")).toBe("sha256:image-of-old");
+    expect(tagged("local")).toBe(`sha256:image-of-${NEW}`);
+    expect(tagged("before-build")).toBeNull();
+    expect(readFileSync(stub("running-image"), "utf8").trim()).toBe(`sha256:image-of-${NEW}`);
     expect(readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim()).toBe(NEW);
     expect(existsSync(requestFile())).toBe(false);
     const s = status();
@@ -342,7 +382,9 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     request();
     const failed = tick();
     expect(calls()).not.toContain("kosc up");
-    expect(existsSync(stub("tagged"))).toBe(false);
+    expect(tagged("previous")).toBeNull();
+    expect(tagged("before-build")).toBeNull();
+    expect(tagged("local")).toBe("sha256:image-of-old");
     expect(readFileSync(stub("running-image"), "utf8").trim()).toBe("sha256:image-of-old");
     expect(readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim()).toBe(OLD);
     expect(status().last).toMatchObject({ result: "failed", to: NEW });
@@ -526,26 +568,120 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(status().last.error).toMatch(/^only \d+ GB free under \/srv\/kos; an update needs 1048576 GB$/);
   });
 
-  it("removes the image before kos:previous once the update is good", () => {
-    put("previous-image", "sha256:image-older\n");
+  it.each(STORES)("lets the image before kos:previous go once the update is good (%s image store)", (kind) => {
+    store(kind);
+    put("tags/previous", "sha256:image-older\n");
     passed(NEW);
     idle();
     request();
-    tick();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
     expect(status().last.result).toBe("updated");
-    expect(readFileSync(stub("removed"), "utf8").trim()).toBe("sha256:image-older");
-    expect(readFileSync(stub("previous-image"), "utf8").trim()).toBe("sha256:image-of-old");
+    expect(tagged("previous")).toBe("sha256:image-of-old");
+    // The classic store keeps it untagged until it is removed; the containerd store dropped it with its tag.
+    expect(existsSync(stub("removed")) ? readFileSync(stub("removed"), "utf8").trim() : null).toBe(kind === "classic" ? "sha256:image-older" : null);
+    expect(existsSync(stub("untagged")) ? readFileSync(stub("untagged"), "utf8") : "").toBe("");
+    expect(hostState()).not.toContain("prune_image");
   });
 
-  it("keeps the image before kos:previous when any tag names it", () => {
-    put("previous-image", "sha256:image-older\n");
-    put("tags", "1\n");
+  it.each(STORES)("keeps the image before kos:previous when any tag names it (%s image store)", (kind) => {
+    store(kind);
+    put("tags/previous", "sha256:image-older\n");
+    put("tags/keep", "sha256:image-older\n");
     passed(NEW);
     idle();
     request();
     tick();
     expect(status().last.result).toBe("updated");
     expect(existsSync(stub("removed"))).toBe(false);
+    expect(tagged("keep")).toBe("sha256:image-older");
+  });
+
+  it.each(STORES)("puts kos:local back on the image before when a build names its image and then fails (%s image store)", (kind) => {
+    store(kind);
+    put("tags/previous", "sha256:image-older\n");
+    put("build-fails-late", "");
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(status().last).toMatchObject({ result: "failed", to: NEW });
+    expect(calls()).not.toContain("kosc up");
+    expect(tagged("local")).toBe("sha256:image-of-old");
+    expect(tagged("previous")).toBe("sha256:image-older");
+    expect(tagged("before-build")).toBeNull();
+  });
+
+  it("never says updated while KOS's container is not on the image built", () => {
+    passed(NEW);
+    idle();
+    // kosc up -d answers, KOS is healthy, and the container is the one from before.
+    writeFileSync(join(root, "usr/local/bin/kosc"), KOSC.replace(/^ {2}up\) .*$/m, '  up) touch "$state/kos-healthy" ;;'));
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(calls()).toContain("kosc up -d --no-build");
+    expect(readFileSync(stub("running-image"), "utf8").trim()).toBe("sha256:image-of-old");
+    expect(status().last).toMatchObject({ result: "failed", to: NEW });
+    expect(status().last.error).toContain("its container is not on the image built from 2222222");
+    expect(out).not.toMatch(/kos-update: (updated|up to date)/);
+  });
+
+  it("says where it stopped when a step fails unforeseen, and does not build again every five minutes", () => {
+    config({ v: 1, enabled: true, hour: thisHour() });
+    put("tag-fails", "");
+    passed(NEW);
+    idle();
+    const first = tick();
+    expect(first.code, first.out).toBe(1);
+    expect(first.out).toContain("the image store is not answering");
+    expect(status()).toMatchObject({ state: "idle", detail: null });
+    expect(status().last).toMatchObject({ result: "failed", to: NEW, error: "the updater stopped while keeping the image before (exit 1); see journalctl -u kos-update" });
+    expect(readFileSync(stub("running-image"), "utf8").trim()).toBe("sha256:image-of-old");
+    // The next tick of the same night: nothing tagged, nothing built.
+    const tags = calls().match(/^docker tag /gm).length;
+    const next = tick();
+    expect(next.code, next.out).toBe(0);
+    expect(calls().match(/^docker tag /gm)).toHaveLength(tags);
+    expect(calls()).not.toContain("kosc build");
+    expect(status().last.result).toBe("failed");
+  });
+
+  it("stops trying at night after three failures at the same step, says so, and tries again when asked", () => {
+    put("tag-fails", "");
+    passed(NEW);
+    idle();
+    for (let i = 0; i < 3; i++) {
+      request({ v: 1, action: "update", at: Date.now() + i, by: "dashboard" });
+      expect(tick().code).toBe(1);
+    }
+    expect(hostState()).toMatch(/^fail_count=3$/m);
+    const tags = calls().match(/^docker tag /gm).length;
+    rmSync(stub("tag-fails"));
+    config({ v: 1, enabled: true, hour: thisHour() });
+    const night = tick();
+    expect(night.code, night.out).toBe(0);
+    expect(calls().match(/^docker tag /gm)).toHaveLength(tags);
+    expect(calls()).not.toContain("kosc build");
+    expect(status().last).toMatchObject({ result: "failed", to: NEW, error: "not tried: 3 updates in a row failed while keeping the image before; Update now tries again (journalctl -u kos-update)" });
+
+    request({ v: 1, action: "update", at: Date.now() + 10, by: "dashboard" });
+    const asked = tick();
+    expect(asked.code, asked.out).toBe(0);
+    expect(status().last).toMatchObject({ result: "updated", to: NEW });
+    expect(hostState()).not.toContain("fail_");
+  });
+
+  it("counts failures afresh once setup.sh seals again, the owner's hand", () => {
+    put("tag-fails", "");
+    passed(NEW);
+    idle();
+    request();
+    expect(tick().code).toBe(1);
+    expect(hostState()).toMatch(/^fail_count=1$/m);
+    expect(tick("seal").code).toBe(0);
+    expect(hostState()).not.toContain("fail_");
   });
 
   it("holds a rename of a held file, read as a delete and an add", () => {
