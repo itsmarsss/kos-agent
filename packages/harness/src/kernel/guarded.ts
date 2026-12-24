@@ -578,10 +578,13 @@ export class GuardedTools implements ToolBox {
     if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
     const { runId } = this.deps;
     const started: { ran: boolean; asked?: string } = { ran: false };
-    const calling = (runId !== undefined ? ranIn.run(runId, () => this.call(name, input, started)) : this.call(name, input, started)).finally(() => {
-      // A call the owner was asked about and that did not run was not a try at it: the same call made again may be asked, and approved, and run.
+    const calling = runId !== undefined ? ranIn.run(runId, () => this.call(name, input, started)) : this.call(name, input, started);
+    // A call the owner was asked about and that did not run was not a try at it: the same call made again may be asked, and approved, and run.
+    // Beside the call, not in its way: what waits on the call is not made to wait on this.
+    const notATry = (): void => {
       if (started.asked !== undefined && !started.ran) this.repeats.set(started.asked, Math.max(0, (this.repeats.get(started.asked) ?? 1) - 1));
-    });
+    };
+    void calling.then(notATry, notATry);
     /*
      * A stop answers now rather than when the call ends.
      *
