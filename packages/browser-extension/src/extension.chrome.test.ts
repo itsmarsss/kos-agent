@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -1174,6 +1174,10 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
 
     // A press listens; the words so far take the box's place, and none of them goes anywhere yet.
     const before = sends().length;
+    // What the owner last typed to each KOS, which is all that lifts a Stop: words heard never move it.
+    const typedAt = (): Promise<unknown> => devtools.evaluate(panel, "chrome.storage.session.get('stops').then((kept) => JSON.stringify(kept.stops?.saidAt ?? {}))");
+    const typedBefore = await typedAt();
+    expect(typedBefore).not.toBe("{}");
     await devtools.evaluate(panel, `${mic}.click()`);
     await shown(".heard");
     expect(await devtools.evaluate(panel, "document.querySelector('.heard').innerText.trim()")).toBe("Listening…");
@@ -1190,6 +1194,8 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(sends().at(-1)).toBe("What does shipping cost");
     // Marked as heard, so KOS reads no command in them.
     expect(events.filter((e) => e.name === "chat.send").at(-1)?.data["voice"]).toBe(true);
+    // Not typed, so no Stop is lifted by them: a voice in the room cannot undo the owner's Stop.
+    expect(await typedAt()).toBe(typedBefore);
     await shown(".heard", false);
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "What does shipping cost" }, { role: "kos", text: "Free." }] })).toMatchObject({ ok: true });
 
