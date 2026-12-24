@@ -67,6 +67,8 @@ HEALTH_WAIT="${KOS_UPDATE_HEALTH_WAIT:-180}"
 HOLD_TAG=kos:before-build
 # A night does not try again a step that failed this many times in a row; Update now does.
 SAME_FAILURES=3
+# How long a seal waits for an update that is running.
+SEAL_WAIT=120
 DEFAULT_HOUR=4
 
 NOW="$(date +%s)"
@@ -108,10 +110,15 @@ state_set() {
 
 # One updater at a time: flock on a file in the runtime directory, held by
 # file descriptor 9 until this process ends, however it ends.
+# take_lock [seconds]: at once, or waiting that long for the updater that holds it.
 take_lock() {
   mkdir -p "$(dirname "$LOCK")"
   exec 9>"$LOCK"
-  flock -n 9
+  if [[ -n "${1:-}" ]]; then
+    flock -w "$1" 9
+  else
+    flock -n 9
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -471,12 +478,26 @@ running_revision() {
   return 0
 }
 
-# Whether KOS's container runs the image built last: compared by image id, so an image without a label is known too.
-runs_built_image() {
-  local running built
+# image_revision tag: the commit an image was built from, by the same label.
+image_revision() {
+  local rev
+  rev="$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$1" 2>/dev/null || true)"
+  [[ "$rev" =~ ^[0-9a-f]{40}$ ]] && printf '%s' "$rev"
+  return 0
+}
+
+# container_runs tag: whether KOS's container runs the image a tag names. By
+# image id, so an image without a label is known too; else by the commit
+# both were built from, should an image store name an image one way in a
+# container and another under its tag.
+container_runs() {
+  local running image rev
   running="$(docker inspect -f '{{.Image}}' kos 2>/dev/null || true)"
-  built="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
-  [[ -n "$built" && "$running" == "$built" ]]
+  image="$(docker image inspect -f '{{.Id}}' "$1" 2>/dev/null || true)"
+  [[ -n "$image" ]] || return 1
+  [[ "$running" != "$image" ]] || return 0
+  rev="$(running_revision)"
+  [[ -n "$rev" && "$rev" == "$(image_revision "$1")" ]]
 }
 
 # kos_get path: a loopback route of KOS's, the token sent in curl's config on stdin, never in argv.
@@ -627,7 +648,6 @@ stuck() {
 on_exit() {
   local rc=$?
   trap - EXIT
-  [[ "$rc" -ne 0 ]] || return 0
   fail "the updater stopped while $STEP (exit $rc); see journalctl -u kos-update"
   write_status
 }
@@ -681,8 +701,25 @@ name_held() {
   docker image rm "$HOLD_TAG" >/dev/null
 }
 
+# remove_untagged id: removes an image no tag names (the classic store keeps
+# those; the containerd store has dropped it already). Never one a tag names:
+# rm by id would take its one tag with it. Docker refuses one in use.
+remove_untagged() {
+  [[ -n "$1" && "$(docker image inspect -f '{{len .RepoTags}}' "$1" 2>/dev/null || true)" == "0" ]] || return 1
+  docker image rm "$1" >/dev/null 2>&1
+}
+
+# put_local_back: kos:local names the held image again, and what a build
+# left under that name, never started, goes.
+put_local_back() {
+  local left
+  left="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
+  name_held kos:local
+  remove_untagged "$left" || true
+}
+
 update() {
-  local target head built running ci before old_previous
+  local target head built running ci before old_previous ran
   STARTED_AT="$NOW"
   inspect_checkout
   if [[ -n "$PROBLEM" ]]; then
@@ -753,34 +790,49 @@ update() {
     # the build moves kos:local, and the containerd image store drops an
     # image no tag names at once, where the classic store keeps it untagged.
     STEP="keeping the image before"
+    # An update that died mid-build left its hold: that image is held again, not the build nobody started.
+    if docker image inspect "$HOLD_TAG" >/dev/null 2>&1; then
+      put_local_back
+      log "an update that did not end left $HOLD_TAG; kos:local is back on that image"
+    fi
     before="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
     old_previous="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
+    # Only an image KOS runs and answers on is a way back: not one built
+    # and never started, nor one it does not answer on.
+    ran=0
+    if container_runs kos:local && kos_get /api/health >/dev/null; then
+      ran=1
+    fi
     [[ -z "$before" ]] || docker tag kos:local "$HOLD_TAG"
     STEP="building"
     if ! run_logged "kosc build" "$KOSC" build; then
-      # kos:local names the image before again, whatever the build left of it.
       STEP="keeping the image before"
       if [[ -n "$before" ]]; then
-        name_held kos:local
+        put_local_back
       fi
       state_set failed_sha "$head"
       finish failed "$head" "the build of $(short "$head") failed; KOS runs as it was (journalctl -u kos-update)"
       return
     fi
-    # It stays as kos:previous, the way back (docs/vm.md, Updates).
     STEP="keeping the image before"
-    if [[ -n "$before" ]]; then
+    if [[ "$ran" -eq 1 ]]; then
+      # The image KOS runs stays as kos:previous, the way back (docs/vm.md, Updates).
       name_held kos:previous
+      [[ -z "$old_previous" || "$old_previous" == "$before" ]] || state_set prune_image "$old_previous"
+    elif [[ -n "$before" ]]; then
+      docker image rm "$HOLD_TAG" >/dev/null
+      # It goes now, or once KOS's container has left it.
+      remove_untagged "$before" || [[ -n "$(state_get prune_image)" ]] || state_set prune_image "$before"
     fi
-    [[ -z "$old_previous" || "$old_previous" == "$before" ]] || state_set prune_image "$old_previous"
     printf '%s\n' "$head" >"$BUILT_MARK"
     state_set failed_sha ""
   fi
 
   STEP="restarting KOS"
-  if runs_built_image; then
+  if container_runs kos:local; then
     set_available "$target" "$head"
-    forget_failures
+    # KOS answering on the image built ends a run of failures; a container a failed kosc up -d left does not.
+    ! kos_get /api/health >/dev/null || forget_failures
     end_window
     log "up to date ($(short "$head"))"
     return
@@ -824,8 +876,8 @@ update() {
     finish failed "$head" "KOS did not answer within ${HEALTH_WAIT}s of starting on $(short "$head"); to go back, see docs/vm.md, Updates, Going back"
     return
   fi
-  # Updated only once KOS's container is the one built: by its image's id, or the commit its label names.
-  if ! runs_built_image && [[ "$(running_revision)" != "$head" ]]; then
+  # Updated only once KOS's container is the one built.
+  if ! container_runs kos:local; then
     fail "KOS answers, but its container is not on the image built from $(short "$head"): kosc up -d did not replace it"
     return
   fi
@@ -835,21 +887,15 @@ update() {
   finish updated "$head"
 }
 
-# prune_images: once KOS runs well on the new image, the image before
-# kos:previous goes; an image any tag names stays, and one in use too.
+# prune_images: once KOS runs well on the new image, the image the build
+# left without a name goes (the one that was kos:previous before), unless a
+# tag names it again by then.
 prune_images() {
-  local image tags
+  local image
   image="$(state_get prune_image)"
   [[ -n "$image" ]] || return 0
-  # Never an image a tag names now: kos:local or kos:previous after a hand
-  # rollback, or one the owner tagged; rm by id would take its one tag with it.
-  tags="$(docker image inspect -f '{{len .RepoTags}}' "$image" 2>/dev/null || true)"
-  if [[ "$tags" != "0" ]]; then
-    state_set prune_image ""
-    return 0
-  fi
-  if docker image rm "$image" >/dev/null 2>&1; then
-    log "removed the image before kos:previous"
+  if remove_untagged "$image"; then
+    log "removed an image no tag names any more"
   fi
   state_set prune_image ""
 }
@@ -875,6 +921,8 @@ main() {
     tick | now) ;;
     seal)
       [[ "$(id -u)" -eq 0 ]] || die "run as root"
+      # A seal writes the state a tick writes too: one at a time.
+      [[ "${2:-}" == --check ]] || take_lock "$SEAL_WAIT" || die "an update is running; seal again once it ended"
       seal "${2:-}"
       exit
       ;;
@@ -909,9 +957,15 @@ main() {
   fi
 
   if [[ -n "$WANT" ]]; then
+    # Set around the update alone, so whenever it fires the update did not end.
+    # A signal (a stop of the unit, its timeout) ends it the same way, with
+    # its own status: a hold tag stays for the next update to put back.
     trap on_exit EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     update
-    trap - EXIT
+    trap - EXIT HUP INT TERM
   else
     check
   fi
