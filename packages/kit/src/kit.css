@@ -1544,6 +1544,10 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) .tile:has(> a:active, > button:active, .tile-open:active):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *), :where([data-phone]) .tile.is-held:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { background: var(--panel-2); }
   :where([data-phone]) .tiles:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: flex; flex-direction: column; gap: var(--tile-gap, 12px); margin: 0; padding: 0; list-style: none; }
 
+  /* An ask is a tile: one fill. Why it asks and what a yes sets off are lines of words in their tone on that fill, not boxes inside it. */
+  :where([data-phone]) .kos-ask:not(.kos-ask--bare) { gap: 8px; padding: var(--tile-pad, 14px); border-radius: var(--tile-r, 14px); }
+  :where([data-phone]) .kos-ask :is(.kos-ask-notice, .kos-ask-detached) { padding: 0; border-radius: 0; background: none; }
+
   /* A settings card's words at the page's edge, its head a small caps line, its rows apart by hairlines. */
   :where([data-phone]) .settings-card > *:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *),
   :where([data-phone]) :is(.settings-card-head, .settings-card-body, .settings-card-note, .settings-card-foot, .setting-row):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }

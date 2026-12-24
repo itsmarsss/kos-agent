@@ -4416,6 +4416,8 @@ body.is-arranging { user-select: none; }
   :where([data-phone]) .panel:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding: 0; border: 0; border-radius: 0; background: none; }
   /* The head a small caps line, its All's finger box wholly in the head's own padding: clear of the first row under it. */
   :where([data-phone]) .panel .panel-head:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-block: 12px 8px; margin: 0; }
+  /* The map is a desk's picture: at a phone's width its words cannot be read, and the projects are a list a tap away. */
+  .home-cell:has(> .panel--map) { display: none; }
   /* With no border to turn red, a failing panel says so in its head. */
   :where([data-phone]) .panel--bad .panel-head .group-title:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--danger); }
 }
