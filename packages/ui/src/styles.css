@@ -2301,7 +2301,7 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
     top: auto;
     left: 0;
     width: auto;
-    max-height: calc(100dvh - var(--safe-top, 0px) - var(--page-bar-h, 48px) - 12px);
+    max-height: calc(var(--window-h) - var(--safe-top, 0px) - var(--page-bar-h, 48px) - 12px);
     --panel-inset-l: var(--sheet-x, 10px);
     --panel-inset-r: var(--sheet-x, 10px);
     padding: 18px calc(var(--safe-right, 0px) + var(--panel-inset-r)) calc(var(--safe-bottom, 0px) + 12px) calc(var(--safe-left, 0px) + var(--panel-inset-l));
@@ -4758,7 +4758,6 @@ a.health {
   text-decoration: none;
 }
 
-
 /* A switch that saves as it is flipped, so it needs no button beside it. */
 .set-toggle {
   display: inline-flex;
@@ -4790,7 +4789,6 @@ a.health {
 .insp-lead--bad {
   color: var(--danger);
 }
-
 
 /* Memory's mark before the recall chip's counts, at the chip's text size. */
 .recall-glyph { display: inline-flex; flex: none; margin-right: 0.3rem; vertical-align: -0.12em; }
@@ -6728,7 +6726,7 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
  * with nothing to scroll.
  */
 .artifact-stage[data-layout="deck"] {
-  width: min(100%, calc((100dvh - var(--artifact-top) - var(--artifact-foot, 1.5rem)) * 16 / 9));
+  width: min(100%, calc((var(--window-h) - var(--artifact-top) - var(--artifact-foot, 1.5rem)) * 16 / 9));
   aspect-ratio: 16 / 9;
   min-height: 12rem;
   margin-inline: auto;
@@ -6739,16 +6737,16 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
 /* With its notes on, the slide leaves them room in the view: they take up to --notes-room under it, and scroll past that.
    They are as wide as the slide and centred with it, so they read as its own, however far it shrinks. */
 .artifact { --notes-room: min(30dvh, 220px); }
-.artifact[data-notes] { --slide-width: min(100%, calc((100dvh - var(--artifact-top) - var(--artifact-foot, 1.5rem) - var(--notes-room) - 0.6rem) * 16 / 9)); }
+.artifact[data-notes] { --slide-width: min(100%, calc((var(--window-h) - var(--artifact-top) - var(--artifact-foot, 1.5rem) - var(--notes-room) - 0.6rem) * 16 / 9)); }
 .artifact[data-notes] .artifact-stage[data-layout="deck"] { width: var(--slide-width); }
 .artifact-notes { box-sizing: border-box; width: var(--slide-width, 100%); margin-inline: auto; display: flex; flex-direction: column; gap: 6px; max-height: var(--notes-room); overflow-y: auto; padding-top: 4px; font-size: var(--text-md); line-height: 1.5; overscroll-behavior: contain; }
 .artifact:fullscreen .artifact-notes { display: none; }
 .artifact-notes p { margin: 0; max-width: 72ch; text-wrap: pretty; }
 .artifact-notes-none { color: var(--muted); }
-.artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(100dvh - var(--artifact-top) - 4rem); min-height: 22rem; }
+.artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(var(--window-h) - var(--artifact-top) - 4rem); min-height: 22rem; }
 /* A phone's Ask bar is a finger high and its page has a deeper foot: the sheet leaves them room, so the page does not scroll as well as the grid. */
 @media (max-width: 860px) {
-  .artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(100dvh - var(--artifact-top) - 7.5rem - var(--safe-bottom, 0px)); }
+  .artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(var(--window-h) - var(--artifact-top) - 7.5rem - var(--safe-bottom, 0px)); }
 }
 .artifact-ask p { margin: 0 0 0.4rem; }
 .artifact-ask blockquote { margin: 0 0 0.6rem; padding: 0.4rem 0.7rem; border-left: 2px solid var(--accent); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
@@ -7016,7 +7014,7 @@ html.has-presenter { overflow: hidden; }
 .ask-bar-reply { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-bar-said-acts { display: inline-flex; align-items: center; gap: 0.25rem; flex: none; }
 /* Notes beside the artifact: held in view as the artifact scrolls under it, its list scrolling inside. */
-.artifact-notes-panel { position: sticky; top: 4rem; display: flex; flex-direction: column; gap: 0.6rem; max-height: calc(100dvh - 5rem); overflow-y: auto; padding: 0.75rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); box-sizing: border-box; }
+.artifact-notes-panel { position: sticky; top: 4rem; display: flex; flex-direction: column; gap: 0.6rem; max-height: calc(var(--window-h) - 5rem); overflow-y: auto; padding: 0.75rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); box-sizing: border-box; }
 .artifact-notes-head { display: flex; align-items: center; justify-content: space-between; }
 .artifact-notes-head h2 { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0; font-size: var(--text-md); font-weight: 600; }
 .artifact-notes-new { display: flex; flex-direction: column; gap: 0.35rem; }
@@ -7517,14 +7515,14 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
    scrolls, not a box in it; the root lists the places, a folder is pushed,
    and the rows run flush from the gutter (kit.css, --flush). No container
    of its own: a page pushed over it floats on the window, not on this box. */
-.ops-page.ops-page--files:has(.finder--phone) { height: auto; min-height: calc(100dvh - var(--safe-top, 0px)); padding: 0 var(--page-gutter) 2rem; --bar-bleed: var(--page-gutter); }
+.ops-page.ops-page--files:has(.finder--phone) { height: auto; min-height: calc(var(--window-h) - var(--safe-top, 0px)); padding: 0 var(--page-gutter) 2rem; --bar-bleed: var(--page-gutter); }
 .finder.finder--phone { container: none; display: block; height: auto; overflow: visible; }
 /* Its bar stands off what is under it as a list page's does, so a finger's box on the bar and one on the row under it do not meet. */
 .finder--phone .finder-bar.page-bar { padding: 0; margin-bottom: calc(0.75rem - var(--stack, 0px)); }
 .finder--phone .finder-main { display: block; overflow: visible; }
 .finder--phone .finder-list .list-row { padding-block: 0; }
 .finder--phone .finder-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 4px 0 0; }
-.finder--phone .finder-fileview { min-height: calc(100dvh - var(--page-bar-h) - 2rem); margin-inline: calc(-1 * var(--page-gutter)); }
+.finder--phone .finder-fileview { min-height: calc(var(--window-h) - var(--page-bar-h) - 2rem); margin-inline: calc(-1 * var(--page-gutter)); }
 .finder--phone .finder-trash-bar { padding-inline: 0; }
 .finder--phone .finder-trash .list-row { padding-block: 0; }
 .finder-places { display: flex; flex-direction: column; gap: var(--stack-gap, 14px); }
@@ -7676,7 +7674,7 @@ img.ov-shape { object-fit: fill; }
 }
 
 /* The token prompt: the one thing a tab without KOS's token can see. */
-.token-gate { min-height: 100dvh; display: grid; place-items: center; padding-inline: 16px; background: var(--bg); }
+.token-gate { min-height: var(--window-h); display: grid; place-items: center; padding-inline: 16px; background: var(--bg); }
 .token-gate__card { width: min(30rem, 100%); display: grid; gap: 0.75rem; }
 .token-gate__title { margin: 0; font-size: var(--text-xl); }
 /* A fold of settings few owners need: closed by default, its summary a quiet link. */
@@ -7816,7 +7814,7 @@ img.ov-shape { object-fit: fill; }
 .cal-dayhead.is-today .cal-dayhead-num { background: var(--accent); color: var(--on-accent); }
 .cal-allday-label { align-self: center; padding: 0 0.45rem; text-align: right; color: var(--faint); font-size: var(--text-xs); }
 .cal-allday-bars { display: grid; grid-template-columns: repeat(var(--cal-days), minmax(0, 1fr)); gap: 2px 0; padding: 3px 0; border-left: 1px solid var(--line); }
-.cal-grid-scroll { position: relative; max-height: clamp(20rem, calc(100dvh - 18rem), 60rem); overflow-y: auto; overscroll-behavior: contain; }
+.cal-grid-scroll { position: relative; max-height: clamp(20rem, calc(var(--window-h) - 18rem), 60rem); overflow-y: auto; overscroll-behavior: contain; }
 .cal-grid-body { position: relative; display: grid; grid-template-columns: var(--cal-gutter) minmax(0, 1fr); }
 .cal-hours { position: relative; }
 .cal-hour { position: absolute; right: 0.45rem; transform: translateY(-50%); color: var(--faint); font-size: var(--text-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }

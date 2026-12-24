@@ -1340,7 +1340,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 .list-split > .list-col { flex: 1; }
 .list-pane { display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; background: var(--panel); }
 /* Beside the list, a card of its own: its whole border and radius, 8 px under the bar, 12 px over the window's foot. */
-.list-pane--beside { --pane-stick: 48px; --pane-foot: 12px; position: sticky; top: calc(var(--pane-stick) + 8px); flex: none; width: 380px; height: calc(100dvh - var(--pane-top, calc(var(--pane-stick) + 8px)) - var(--pane-foot)); margin: 0 0 var(--pane-foot) auto; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.list-pane--beside { --pane-stick: 48px; --pane-foot: 12px; position: sticky; top: calc(var(--pane-stick) + 8px); flex: none; width: 380px; height: calc(var(--window-h, 100dvh) - var(--pane-top, calc(var(--pane-stick) + 8px)) - var(--pane-foot)); margin: 0 0 var(--pane-foot) auto; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
 .list-pane-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
 .list-pane-body > .pane-head { padding: var(--card-pad-y, 16px) var(--card-pad-x, 16px); border-bottom: 1px solid var(--line); }
 /* Its line wraps rather than ending in an ellipsis beside the state and the verbs. */
@@ -1363,7 +1363,7 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 .list-pane--sheet { flex: 1; border-left: 1px solid var(--line-strong); box-shadow: var(--float); }
 /* Below 640 the pane is the page: its own bar, its body, the primary pair at the thumb. */
 /* As tall as what is left under the page bar and the status bar, so its danger row sits at the window's foot over the bar and not past it. */
-.list-layout--page.has-pane { display: flex; flex-direction: column; min-height: calc(100dvh - var(--page-bar-h, 48px) - 0.75rem - env(safe-area-inset-top, 0px)); }
+.list-layout--page.has-pane { display: flex; flex-direction: column; min-height: calc(var(--window-h, 100dvh) - var(--page-bar-h, 48px) - 0.75rem - env(safe-area-inset-top, 0px)); }
 .list-pane--page { flex: 1; background: none; }
 .list-pane--page:has(> .list-pane-bottom) { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
 .list-pane--page .list-pane-body { overflow: visible; }
@@ -1371,6 +1371,9 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 .list-pane--page .list-pane-section { padding-inline: 0; }
 .list-pane--page .list-pane-danger { padding-inline: 0; margin-top: auto; }
 .list-pane-bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 8px; padding: 10px var(--page-gutter, 12px) calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--panel); }
+/* Hung from the window's height at its top, not from a foot the browser measures (the dashboard's --window-h; the dynamic viewport without it). */
+.list-pane-bottom { bottom: auto; top: var(--window-h, 100dvh); transform: translateY(-100%); }
+.list-over.is-floating { bottom: auto; height: var(--window-h, 100dvh); }
 .list-pane-bottom > * { flex: 1; }
 .list-pane-bottom .btn { width: 100%; height: 44px; }
 /* The page pushed over its list and taken back off it (PagePush.ts): at rest it is the window's, floating only while it moves,

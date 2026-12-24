@@ -550,8 +550,7 @@
   .composer-box:has(textarea:focus) .sheet-composer-bar > :is(.voice-input:not(.is-listening), .composer-model, .composer-engine, .ctx, .recall, .composer-spacer) {
     display: none;
   }
-  .ops-page--full:has(.composer-input textarea:focus),
-  .chats:has(.composer-input textarea:focus) {
+  .ops-page--full:has(.composer-input textarea:focus) {
     padding-bottom: 0;
   }
   .chats:has(.composer-input textarea:focus) .chats-composer {
@@ -664,7 +663,11 @@ body::before {
 .list-pane-backdrop,
 .recall-scrim,
 .preview-backdrop,
-.preview-wrap {
+.preview-wrap,
+.sheet,
+.lightbox,
+.presenter,
+.audience {
   bottom: auto;
   height: var(--window-h);
 }
