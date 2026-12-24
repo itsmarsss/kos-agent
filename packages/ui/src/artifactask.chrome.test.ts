@@ -369,8 +369,8 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
   it("fills the window exactly, and sends keys typed after the deck's arrows to the bar while a part is picked", async () => {
     await openArtifact("plan-deck", "Plan");
     // Nothing to scroll: the view is the window's height, the slide over the Ask bar with the page's foot under it.
-    const fit = `(() => { const css = (e) => getComputedStyle(e); const main = document.querySelector(".artifact-view-main"); const stage = document.querySelector('.artifact-stage[data-layout="deck"]').getBoundingClientRect(); const bar = document.querySelector(".ask-bar").getBoundingClientRect(); return { over: document.scrollingElement.scrollHeight - innerHeight, end: Math.round(main.getBoundingClientRect().bottom + parseFloat(css(document.querySelector(".ops-page")).paddingBottom)), window: innerHeight, stage: stage.height, bar: bar.height, apart: bar.top - stage.bottom }; })()`;
-    interface Fit { over: number; end: number; window: number; stage: number; bar: number; apart: number }
+    const fit = `(() => { const css = (e) => getComputedStyle(e); const main = document.querySelector(".artifact-view-main"); const stage = document.querySelector('.artifact-stage[data-layout="deck"]').getBoundingClientRect(); const bar = document.querySelector(".ask-bar").getBoundingClientRect(); return { over: document.scrollingElement.scrollHeight - innerHeight, end: Math.round(main.getBoundingClientRect().bottom + parseFloat(css(document.querySelector(".ops-page")).paddingBottom)), window: innerHeight, stage: stage.height, bar: bar.height, apart: bar.top - stage.bottom, foot: parseFloat(main.style.getPropertyValue("--artifact-foot")) }; })()`;
+    interface Fit { over: number; end: number; window: number; stage: number; bar: number; apart: number; foot: number }
     const rest = await value<Fit>(fit);
     expect(rest.over).toBe(0);
     expect(rest.end).toBe(rest.window);
@@ -380,10 +380,13 @@ describe.skipIf(!CHROME)("asking KOS about a part, in a real Chrome", () => {
     await tap(".ask-bar-pick");
     await pressIn('[data-kos-part="two"] h2');
     await until("document.querySelector('.ask-bar-chip-words')?.textContent === 'Slide 2'");
-    // The bar is taller by the chip's row: the slide gives it the room, and there is still nothing to scroll.
-    await until(`(${fit}).stage < ${rest.stage}`);
+    // The bar is taller by the chip's row. The viewer measures it at the next frame: read sooner, the page is a row too tall, and where a scroll bar
+    // takes width (Linux) that bar alone has already narrowed the slide. So the wait is for the measure, not for a smaller slide.
+    await until(`(${fit}).foot > ${rest.foot}`);
     const picked = await value<Fit>(fit);
     expect(picked.bar).toBeGreaterThan(rest.bar + 10);
+    // The slide gives the bar the room, and there is still nothing to scroll.
+    expect(picked.stage).toBeLessThan(rest.stage);
     expect(picked.over).toBe(0);
     expect(picked.end).toBe(picked.window);
     expect(picked.apart).toBeGreaterThanOrEqual(12);
