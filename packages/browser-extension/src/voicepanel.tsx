@@ -2,7 +2,7 @@ import { CloseIcon, IconButton, ListeningBars, MicIcon, RepeatIcon } from "@kos/
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
 import { ChromeRecognizer, KosRecognizer, chromeSpeech, micRecording, type Recorded, type VoiceSource } from "./recognizers.js";
-import { VoiceMachine, type VoiceView } from "./voice.js";
+import { VoiceMachine, type VoiceDrop, type VoiceView } from "./voice.js";
 
 /**
  * The side panel's microphone: the machine (voice.ts) over whichever
@@ -17,8 +17,10 @@ export interface Voice {
 }
 
 export interface VoiceHooks {
-  /** What the owner said, whole. */
-  heard: (words: string) => void;
+  /** What the owner said, whole, and whether any of it was heard while KOS worked this Chrome. */
+  heard: (words: string, duringSession: boolean) => void;
+  /** Words heard and not sent on purpose (voice.ts): the composer keeps them for the owner, and the note says why. */
+  dropped: (words: string, why: VoiceDrop) => void;
   /** The owner began to speak to KOS, or their words went. */
   speaking: (on: boolean) => void;
   /** A recording, for the owner's KOS to turn to words. */
@@ -27,9 +29,10 @@ export interface VoiceHooks {
 
 /**
  * The microphone for a source, or none without one. Listening ends with the panel, or when the source changes.
- * `session` is whether KOS is working this Chrome, for any chat: hands-free takes only Stop meanwhile.
+ * `session` is whether KOS is working this Chrome, for any chat: what is heard meanwhile says so, and where the
+ * owner chose it (`onlyStop`) hands-free takes only Stop.
  */
-export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks, session: boolean): Voice | undefined {
+export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks, session: boolean, onlyStop: boolean): Voice | undefined {
   const latest = useRef(hooks);
   latest.current = hooks;
   const [view, setView] = useState<VoiceView>();
@@ -38,7 +41,8 @@ export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks, ses
     const chrome = source === "chrome" ? chromeSpeech() : undefined;
     const recognizer = chrome ? new ChromeRecognizer(chrome, navigator.language) : new KosRecognizer(micRecording, (audio) => latest.current.transcribe(audio));
     const made: VoiceMachine = new VoiceMachine(recognizer, {
-      send: (words) => latest.current.heard(words),
+      send: (words, duringSession) => latest.current.heard(words, duringSession),
+      dropped: (words, why) => latest.current.dropped(words, why),
       speaking: (on) => latest.current.speaking(on),
       changed: () => setView(made.view()),
     });
@@ -49,6 +53,7 @@ export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks, ses
     return () => machine?.cancel();
   }, [machine]);
   useEffect(() => machine?.setSession(session), [machine, session]);
+  useEffect(() => machine?.setOnlyStop(onlyStop), [machine, onlyStop]);
   return machine && view ? { machine, view } : undefined;
 }
 
@@ -87,7 +92,7 @@ export function VoiceNote({ view }: { view: VoiceView }): ReactElement | null {
 /** How long the button is down before it is a hold, which sends on release, rather than a press. */
 const HOLD_MS = 300;
 
-/** The composer's voice controls: hands-free and the cross while it listens, then the microphone. */
+/** The composer's voice controls: hands-free, there before any press where words come live; the cross while it listens; then the microphone. */
 export function VoiceControls({ voice, disabled }: { voice: Voice; disabled: boolean }): ReactElement {
   const { machine, view } = voice;
   /** The press under way: whether it found the button listening, and whether it became a hold. */
@@ -115,12 +120,13 @@ export function VoiceControls({ voice, disabled }: { voice: Voice; disabled: boo
   };
   return (
     <span className="voice-controls">
-      {view.live && (view.active || view.handsFree) && (
+      {view.live && (
         <IconButton
           label={view.handsFree ? "Hands-free on" : "Hands-free"}
           // The panel is the page that holds the microphone: closed, it is closed.
-          title={view.handsFree ? "Hands-free: on until you turn it off or close this panel" : "Hands-free: keep listening"}
+          title={view.handsFree ? "Hands-free is on: listening until you turn it off or close this panel" : "Hands-free: keep listening until you turn it off"}
           lit={view.handsFree}
+          disabled={disabled}
           onClick={() => machine.setHandsFree(!view.handsFree)}
         >
           <RepeatIcon size={14} />
@@ -133,7 +139,7 @@ export function VoiceControls({ voice, disabled }: { voice: Voice; disabled: boo
       )}
       <IconButton
         label={view.active ? "Send what was heard" : "Talk to KOS"}
-        title={view.active ? "Send" : "Talk: press, or hold and release"}
+        title={view.active ? "Send" : "Talk once: listens until you stop talking, then sends. Or hold and release."}
         lit={view.active}
         disabled={disabled}
         onPointerDown={(e) => {

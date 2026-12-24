@@ -97,7 +97,7 @@ function useChat(windowId: number | undefined, online: boolean): {
   /** Said under the chat, until the owner does something else. */
   warn: (why: string) => void;
   say: (message: Record<string, unknown>) => void;
-  send: (text: string, selection?: Quote) => void;
+  send: (text: string, selection?: Quote, heard?: { duringSession: boolean }) => void;
   answer: (message: Record<string, unknown>) => void;
   answerRead: (id: string, granted: boolean) => void;
 } {
@@ -302,7 +302,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     post(message);
   }, []);
   const send = useCallback(
-    (text: string, about?: Quote, spoken = false) => {
+    (text: string, about?: Quote, heard?: { duringSession: boolean }) => {
       const said = text.trim();
       if (!said) return;
       if (about) setQuotes((q) => new Map(q).set(quoteKey(shownChat.current, said), about));
@@ -310,7 +310,9 @@ function useChat(windowId: number | undefined, online: boolean): {
       clearTimeout(taking.current);
       taking.current = setTimeout(() => giveBack("KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box."), TAKE_MS);
       // Typed in the box, or heard by the microphone: said which, since only typed words lift a Stop and KOS reads no command in heard ones.
-      say({ type: "send", ...(spoken ? { voice: true } : { typed: true }), text: said, ...(about ? { quote: { text: about.text } } : {}) });
+      // Heard while KOS worked this Chrome says that too: KOS taints the turn that takes it, as with a page's text.
+      const how = heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}) } : { typed: true };
+      say({ type: "send", ...how, text: said, ...(about ? { quote: { text: about.text } } : {}) });
     },
     [say],
   );
@@ -425,6 +427,12 @@ function Panel(): ReactElement {
   // When it was pressed goes with it: a Stop that waited for the worker is not for a turn begun since.
   const stop = (): void => say({ type: "stop", at: Date.now() });
   const micOpen = useCallback((on: boolean) => say({ type: "listening", on }), [say]);
+  // Words to a chat whose session the owner holds hand it back with them: KOS takes them at its next step, and
+  // nobody has to press Hand back first. A command of the chat's hands nothing back.
+  const sendOn = (text: string, about?: Quote, heard?: { duringSession: boolean }): void => {
+    send(text, about, heard);
+    if (session?.paused && text.trim() && (heard !== undefined || !isCommand(text))) say({ type: "handback" });
+  };
   // Stop, said aloud: whatever KOS is at in this Chrome ends, another chat's session too, and this chat's turn with it.
   const stopSaid = (): void => {
     if (state?.session && !session) say({ type: "stop.session" });
@@ -496,7 +504,7 @@ function Panel(): ReactElement {
       ) : (
         <>
           <Pictures.Provider value={{ cache: chat.pictures, hidden: state?.settings.hiddenSites ?? [] }}>
-            <Thread chat={chat} online={online} send={send} answer={answer} reads={reads} answerRead={answerRead} quotes={quotes} held={held} say={say} />
+            <Thread chat={chat} online={online} send={sendOn} answer={answer} reads={reads} answerRead={answerRead} quotes={quotes} held={held} say={say} />
           </Pictures.Provider>
           <AnimatePresence>
             {error && (
@@ -508,9 +516,10 @@ function Panel(): ReactElement {
           <Composer
             online={online}
             k={k}
-            send={send}
+            send={sendOn}
             busy={busy}
             working={Boolean(state?.session)}
+            onlyStop={state?.settings.onlyStopInSession === true}
             stop={stop}
             stopSaid={stopSaid}
             unsent={chat.unsent}
@@ -1069,15 +1078,18 @@ function Composer({
   micOpen,
   warn,
   working,
+  onlyStop,
 }: {
   online: boolean;
   k: KosState | undefined;
-  /** `spoken` marks words the microphone heard, which KOS reads no command in. */
-  send: (t: string, selection?: Quote, spoken?: boolean) => void;
+  /** `heard` marks words the microphone heard, which KOS reads no command in, and whether KOS worked this Chrome meanwhile. */
+  send: (t: string, selection?: Quote, heard?: { duringSession: boolean }) => void;
   /** A turn, a session or an ask is on the go: the button is Stop. */
   busy: boolean;
-  /** KOS is working this Chrome, for this chat or another: hands-free takes only Stop. */
+  /** KOS is working this Chrome, for this chat or another: what is heard meanwhile says so. */
   working: boolean;
+  /** The owner's choice: hands-free takes only Stop while it does. */
+  onlyStop: boolean;
   stop: () => void;
   /** Stop, heard by the microphone: this chat's turn, and a session at work in this Chrome whichever chat it is for. */
   stopSaid: () => void;
@@ -1136,16 +1148,23 @@ function Composer({
   // What was said goes as the owner's words, with the selection as typed words take it. Stop, said whole, is the
   // button; with nothing going there is nothing to stop, and the word goes to KOS.
   const voice = useVoice(source, {
-    heard: (words) => {
+    heard: (words, duringSession) => {
       if ((busy || working) && isStop(words)) return stopSaid();
-      // Hands-free stays on while KOS's line is down; what it hears then has nowhere to go, and says so.
-      if (!online) return warn("KOS is not connected, so that was not sent.");
-      send(words, quoting, true);
+      // Hands-free stays on while KOS's line is down; what it hears then has nowhere to go: said, and kept in the box.
+      if (!online) {
+        setText((t) => t || words);
+        return warn("KOS is not connected, so that was not sent.");
+      }
+      send(words, quoting, { duringSession });
       if (quoting) setSetAside(quoting.text);
+    },
+    // Not sent on purpose: the note under the box says why, and the words wait in it, unsent, unless a press took over.
+    dropped: (words, why) => {
+      if (why !== "tookOver") setText((t) => t || words);
     },
     speaking,
     transcribe,
-  }, working);
+  }, working, onlyStop);
   // What is heard takes the box's place. Hands-free with nothing heard yet leaves the box the owner's to type in.
   const listening = voice?.view.active === true && !voice.view.waitingOpen;
   const waiting = voice?.view.waitingOpen === true;

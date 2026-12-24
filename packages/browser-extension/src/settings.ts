@@ -56,6 +56,8 @@ export interface ExtensionSettings {
   fullBar: boolean;
   /** Talking to KOS in the side panel through Chrome's own speech recognition, which sends the audio to Google: off unless the owner turns it on. */
   chromeSpeech: boolean;
+  /** While KOS works this Chrome, hands-free takes Stop and nothing else. Off, what the owner says steers the work. */
+  onlyStopInSession: boolean;
   /** Sites KOS never opens, never acts on and never sees: hosts, each with its subdomains. */
   hiddenSites: string[];
   /**
@@ -90,6 +92,7 @@ export const DEFAULTS: ExtensionSettings = {
   timeOnIcon: true,
   fullBar: true,
   chromeSpeech: false,
+  onlyStopInSession: false,
   hiddenSites: DEFAULT_HIDDEN,
   grantedSites: {},
   askFirst: {},
@@ -115,6 +118,7 @@ export function readSettings(raw: unknown): ExtensionSettings {
     fullBar: typeof r["fullBar"] === "boolean" ? r["fullBar"] : DEFAULTS.fullBar,
     // Only a stored true turns it on: anything else keeps the owner's voice away from Google.
     chromeSpeech: r["chromeSpeech"] === true,
+    onlyStopInSession: r["onlyStopInSession"] === true,
     hiddenSites: [...new Set(sites)],
     grantedSites: readGrants(r["grantedSites"]),
     askFirst,

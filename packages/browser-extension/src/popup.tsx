@@ -620,6 +620,7 @@ function SettingsPage({ state, act, back }: { state: PopupState; act: Act; back:
       <Section label="Voice">
         <div className="card">
           <Toggle title="Chrome's speech recognition" detail={s.chromeSpeech ? "Sends your voice to Google." : "Off. On, it sends your voice to Google."} on={s.chromeSpeech} set={(on) => set({ chromeSpeech: on })} />
+          <Toggle title="During a session, hear only Stop" detail={s.onlyStopInSession ? "Other words want the button." : "Off. What you say steers the work."} on={s.onlyStopInSession} set={(on) => set({ onlyStopInSession: on })} />
           <hr className="rule" />
           <ShortcutsRow />
         </div>
