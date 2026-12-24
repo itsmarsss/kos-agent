@@ -1580,6 +1580,8 @@ rules that keep a stream from being a way round the judge
   known to be the card's still, KOS reads it again, and a click at a point
   that now holds something else, or keys that would now go somewhere else
   or press another default button, are refused as not what was approved.
+  A read, a wait or a pointer move before it is not a step done: the act
+  after it is still the first, and the screen is read again for it.
 - **A ref is held to the screen the model saw.** Each act of a live
   session says the last stream event its model had read. A step by ref
   whose control the model had not been shown (a cut screen lists fewer
