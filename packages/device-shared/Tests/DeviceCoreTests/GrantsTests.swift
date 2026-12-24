@@ -244,6 +244,63 @@ struct GrantsTests {
   }
 }
 
+@Suite("What a session is asked for")
+struct AskedScopeTests {
+  let textEdit = AppCandidate(name: "TextEdit", bundle: "com.apple.TextEdit")
+
+  @Test("an app named is that app, whether or not it is open, and never the screen")
+  func scoped() {
+    // Open: its window.
+    #expect(AskedScope.of(asked: "TextEdit", open: .one(textEdit), known: { .none }) == .window(textEdit))
+    // Not running, or running with no window: still the app, brought up, never the whole Mac.
+    #expect(AskedScope.of(asked: "TextEdit", open: .none, known: { .one(textEdit) }) == .app(textEdit))
+    #expect(AskedScope.of(asked: "com.apple.TextEdit", open: .none, known: { .one(textEdit) }) == .app(textEdit))
+    // A name nothing answers to, or two apps share, shares nothing: not the screen in its place.
+    for scope in [AskedScope.of(asked: "Txt", open: .none, known: { .none }), AskedScope.of(asked: "Notes", open: .several, known: { .none }), AskedScope.of(asked: "Notes", open: .none, known: { .several })] {
+      guard case .refused(let error) = scope else {
+        Issue.record("widened or guessed: \(scope)")
+        continue
+      }
+      #expect(error.code == .badRequest)
+    }
+    // An app that brought up no window is said so.
+    #expect(AskedScope.noWindow.code == .target)
+  }
+
+  @Test("a picked window that has gone is not the screen: the screen is given only when the screen was picked")
+  func given() {
+    #expect(AskedScope.given(picked: "42", screenChoice: "screen", windowThere: true) == .window)
+    #expect(AskedScope.given(picked: "screen", screenChoice: "screen", windowThere: false) == .screen)
+    for gone in ["42", AskedScope.appChoice, ""] {
+      guard case .refused(let error) = AskedScope.given(picked: gone, screenChoice: "screen", windowThere: false) else {
+        Issue.record("widened to the screen for \(gone)")
+        continue
+      }
+      #expect(error.code == .target)
+    }
+  }
+
+  @Test("the whole screen is what is asked for only when no app is named")
+  func screen() {
+    #expect(AskedScope.of(asked: nil, open: .none, known: { .one(textEdit) }) == .screen)
+    #expect(AskedScope.of(asked: "  ", open: .none, known: { .one(textEdit) }) == .screen)
+  }
+
+  @Test("an app that is not running starts on its own grant, never on the screen's")
+  func starting() {
+    let hidden: (String) -> Bool = { _ in false }
+    let app = GrantTarget.app(bundle: "com.apple.TextEdit", team: GrantTarget.appleSigner)
+    var whole = GrantTable()
+    whole.allow(.screen, for: "k", name: "", now: Date(timeIntervalSince1970: 0), hidden: hidden)
+    // Running with a window, the screen's grant covers it; to be started, the owner is asked for the app.
+    #expect(SessionGate.decide(paused: false, askFirst: true, target: app, kos: "k", grants: whole, hidden: hidden) == .granted(by: .screen))
+    #expect(SessionGate.decide(paused: false, askFirst: true, startsApp: true, target: app, kos: "k", grants: whole, hidden: hidden) == .ask)
+    var own = GrantTable()
+    own.allow(app, for: "k", name: "TextEdit", now: Date(timeIntervalSince1970: 0), hidden: hidden)
+    #expect(SessionGate.decide(paused: false, askFirst: true, startsApp: true, target: app, kos: "k", grants: own, hidden: hidden) == .granted(by: app))
+  }
+}
+
 @Suite("The owner typing")
 struct OwnerTypingTests {
   let now = Date(timeIntervalSince1970: 1_700_000_000)

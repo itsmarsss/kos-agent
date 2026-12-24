@@ -52,6 +52,11 @@ export const STEP_KEYS = ["open", "go", "click", "dblclick", "rightclick", "drag
 /** Steps that only look or move about: they run without asking. The rest act on the page. */
 const READING_STEPS: ReadonlySet<string> = new Set(["open", "go", "hover", "scroll", "wait", "read", "dialog"]);
 
+/** Whether a step does anything to the page, as touchesPage counts a call's: all but the ones that only look or move about. */
+export function actsOnPage(step: Step): boolean {
+  return !READING_STEPS.has(Object.keys(step)[0] ?? "");
+}
+
 /** The longest a step may wait. */
 export const WAIT_MAX_MS = 30_000;
 

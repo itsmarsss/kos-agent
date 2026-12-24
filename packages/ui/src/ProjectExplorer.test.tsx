@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, type DirEntry, type FileContent } from "./api.js";
@@ -28,7 +28,12 @@ const contents: Record<string, FileContent> = {
   [`${root}/cat.png`]: { path: `${root}/cat.png`, size: 10, modifiedAt: 0, omitted: "binary", language: "" },
 };
 
-const row = (path: string): HTMLElement => document.querySelector(`[data-path="${path}"]`) as HTMLElement;
+const row = (path: string): HTMLElement => [...document.querySelectorAll<HTMLElement>("[data-row-id]")].find((el) => el.dataset.rowId === path)!.querySelector<HTMLElement>("[data-row-main]")!;
+/** A key where a pressed row leaves the focus: on the row. */
+const key = (target: HTMLElement, init: KeyboardEventInit): void => {
+  act(() => target.focus());
+  fireEvent.keyDown(target, init);
+};
 
 function open(onAsk = vi.fn()) {
   const h = { onOpenInFiles: vi.fn(), onChanged: vi.fn(), onAsk };
@@ -68,27 +73,28 @@ describe("the project explorer", () => {
   it("lists the project's folder, folders first, kept inside the project", async () => {
     open();
     await screen.findByText("plan.md");
-    const names = [...document.querySelectorAll(".finder-row .finder-name")].map((n) => n.textContent);
+    const names = [...document.querySelectorAll(".list-row .finder-name")].map((n) => n.textContent);
     expect(names).toEqual(["pages", "cat.png", "plan.md"]);
     expect(screen.getByText("2 KB")).toBeTruthy();
-    expect(screen.queryByRole("navigation", { name: "Locations" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Places" })).toBeNull();
 
     fireEvent.doubleClick(row(`${root}/pages`));
     await screen.findByText("board.html");
     expect(api.files).toHaveBeenCalledWith(`${root}/pages`);
     // Up from the project's own folder goes nowhere: it is the root here.
-    fireEvent.keyDown(document.querySelector(".finder-main")!, { key: "ArrowUp", metaKey: true });
+    key(row(`${root}/pages/board.html`), { key: "ArrowUp", metaKey: true });
     await screen.findByText("plan.md");
-    fireEvent.keyDown(document.querySelector(".finder-main")!, { key: "ArrowUp", metaKey: true });
+    key(row(`${root}/plan.md`), { key: "ArrowUp", metaKey: true });
     expect(screen.getByText("plan.md")).toBeTruthy();
   });
 
   it("glances at a file on Space, opens it on the Files page on a double press, and shows its folder only when asked", async () => {
     const h = open();
-    fireEvent.mouseDown(await screen.findByText("plan.md"));
-    fireEvent.keyDown(document.querySelector(".finder-main")!, { key: " " });
+    await screen.findByText("plan.md");
+    fireEvent.click(row(`${root}/plan.md`));
+    key(row(`${root}/plan.md`), { key: " " });
     expect(await screen.findByText("Tiles first.")).toBeTruthy();
-    fireEvent.keyDown(document.querySelector(".finder-main")!, { key: " " });
+    fireEvent.keyDown(window, { key: " " });
     await waitFor(() => expect(screen.queryByText("Tiles first.")).toBeNull());
     fireEvent.doubleClick(row(`${root}/plan.md`));
     await waitFor(() => expect(window.location.hash).toBe(`#/files/${encodeURIComponent(`${root}/plan.md`)}?open=1`));
@@ -133,6 +139,6 @@ describe("the project explorer", () => {
   it("says when the folder is empty", async () => {
     tree[root] = [];
     open();
-    expect(await screen.findByText("This folder is empty.")).toBeTruthy();
+    expect(await screen.findByText("Drop files here, or use Upload.")).toBeTruthy();
   });
 });

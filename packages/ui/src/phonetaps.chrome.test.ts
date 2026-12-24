@@ -59,8 +59,25 @@ const CONFIGURE = `async (then, way) => {
   if (cut) body.scrollTop += way > 0 ? cut.bottom + 8 - foot : cut.top - 8 - foot;
 }`;
 
+/**
+ * On Files' workspace folder: a finger's tap on a row (a press scripted with
+ * `click()` alone is a pointer's, which only points), then `then`.
+ */
+const FILES = `async (name, then) => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const tap = (el) => { el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" })); el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch" })); el.click(); };
+  const row = (n) => [...document.querySelectorAll(".finder [data-row-id]")].find((r) => r.dataset.rowId === n)?.querySelector("[data-row-main]");
+  const menu = async (bar, label) => { (document.querySelector(bar + ' [aria-label="More"]') ?? [...document.querySelectorAll(bar + " button")].find((b) => b.textContent === "More"))?.click(); await wait(300); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes(label))?.click(); await wait(200); };
+  for (let i = 0; i < 50 && !row(name); i++) await wait(100);
+  await then({ tap, row, menu, wait });
+}`;
+
 const ROUTES: Array<[string, string, string?]> = [
   ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
+  ["Files' workspace folder", "/files/."],
+  ["a file's page", "/files/.", `(${FILES})("README.md", ({ tap, row }) => tap(row("README.md")))`],
+  ["files chosen", "/files/.", `(${FILES})("README.md", async ({ tap, row, menu }) => { await menu(".page-bar", "Select"); tap(row("README.md")); tap(row("notes")); })`],
+  ["a file renamed", "/files/.", `(${FILES})("README.md", async ({ tap, row, menu }) => { await menu(".page-bar", "Select"); tap(row("README.md")); await menu(".list-bulk", "Rename"); })`],
   ["a blob's pane", "/blobs", `document.querySelector('[data-row-id="recap"] [data-row-main]')?.click()`],
   ["a run's steps", "/runs", `document.querySelector('[data-row-id="14"] .list-row-fold-btn')?.click()`],
   ["a failed run's pane", "/runs", `document.querySelector('[data-row-id="13"] [data-row-main]')?.click()`],

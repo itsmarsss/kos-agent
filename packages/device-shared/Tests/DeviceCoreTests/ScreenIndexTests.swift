@@ -644,6 +644,39 @@ struct ScreenIndexTests {
     #expect(late.effect(since: indexer.reading(of: send, in: scene())) { indexer.reading(of: send, in: scene()) } == .changed)
   }
 
+  @Test("an act says what changed around its element: a sheet or window that came or went, where the keyboard is")
+  func actSurroundings() {
+    let tree = compose()
+    tree.named[0]?["AXFocusedUIElement"] = 11
+    let indexer = ScreenIndexer(tree)
+    let hands = ElementHands(tree, pause: {})
+    let read = { indexer.surroundings(in: scene()) }
+    var before = read()
+    // Nothing moved: nothing is said, whatever the pressed control reads as.
+    #expect(hands.changes(since: before, read) == [])
+    // A press that opens a sheet, which takes the keyboard.
+    tree.add(80, under: 1, ElementFacts(role: "AXSheet", frame: at(300, 200, 300, 200)))
+    tree.add(81, under: 80, ElementFacts(role: "AXButton", title: "Cancel", frame: at(320, 340)))
+    tree.named[0]?["AXFocusedUIElement"] = 81
+    #expect(hands.changes(since: before, read) == [.dialogOpened, .focusMoved])
+    // Cancel closes it: the dialog went, though Cancel itself never read differently.
+    before = read()
+    tree.kids[1]?.removeAll { $0 == 80 }
+    tree.named[0]?["AXFocusedUIElement"] = 11
+    #expect(hands.changes(since: before, read) == [.dialogClosed, .focusMoved])
+    // A window opened, and one closed.
+    before = read()
+    tree.add(2, under: 0, ElementFacts(role: "AXWindow", title: "Untitled", frame: Rect(x: 50, y: 50, width: 400, height: 300)))
+    #expect(hands.changes(since: before, read) == [.windowOpened])
+    before = read()
+    tree.kids[0]?.removeAll { $0 == 2 }
+    #expect(hands.changes(since: before, read) == [.windowClosed])
+    // One that shows a moment late is still seen.
+    before = read()
+    let late = ElementHands(tree, pause: { tree.named[0]?["AXFocusedUIElement"] = 10 })
+    #expect(late.changes(since: before, read) == [.focusMoved])
+  }
+
   @Test("a password field's value is never read to tell an act's effect")
   func actEffectsNeverReadSecrets() throws {
     let tree = compose()

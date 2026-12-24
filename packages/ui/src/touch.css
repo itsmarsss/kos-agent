@@ -141,7 +141,7 @@
     position: relative;
   }
   /* A long press on something to tap opens no callout and selects nothing: it is a press held, not words. Words (a message, a claim's text, a field) keep both. */
-  :where(button, [role="button"], [role="tab"], [role^="menuitem"], [role="option"], summary, .list-row, .chats-item, .side-link, .drawer-row, .set-rail-item, .finder-row, .page-tab, .phonebar .brand) {
+  :where(button, [role="button"], [role="tab"], [role^="menuitem"], [role="option"], summary, .list-row, .chats-item, .side-link, .drawer-row, .set-rail-item, .page-tab, .phonebar .brand) {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
@@ -186,16 +186,6 @@
     border: var(--switch-pad) solid transparent;
     background-clip: padding-box;
   }
-  button.finder-disclose {
-    width: var(--tap);
-    height: var(--tap);
-    margin: calc((0.95rem - var(--tap)) / 2);
-  }
-  /* In the compact list it sits on the name's first line, its box centred on the glyph (the list's own margin had moved the box, and the glyph with it, half a row down), and inside the list's left edge. */
-  .finder-row--compact .finder-col--name > button.finder-disclose {
-    margin-top: calc((1.3em - var(--tap)) / 2 + 0.05rem);
-    margin-left: calc((0.95rem - var(--tap)) / 2 + 0.25rem);
-  }
   /* An attachment's ×: a 24 px circle on its tile's corner, centred on it,
      inside a clear 44 px box, so the box takes a corner of the picture and
      not the half of it a 44 px circle on top did. */
@@ -232,18 +222,12 @@
     padding-block: 0;
   }
 
-  /* Files under a finger: rows and their names at a finger's size (a size or a date keeps its own, or "109 bytes" no longer fit its column), the path at the foot a row too. */
-  .finder {
-    --finder-row: var(--tap);
-  }
-  .finder :is(.finder-row .finder-col--name, .finder-crow, .finder-side-item) {
-    font-size: var(--tap-text);
-  }
-  .finder-pathbar {
+  /* Files under a finger: a place at a finger's size. */
+  .finder-side-item {
     height: var(--tap);
   }
-  .finder-pathbar .finder-crumb {
-    min-height: var(--tap);
+  .finder-side-item {
+    font-size: var(--tap-text);
   }
   /* A colour a size up, so a finger's area round each overlaps its neighbour's least. */
   .swatch:not(.swatch--any) {
@@ -305,7 +289,7 @@
   .chips button,
   .mode-chip button,
   .mode-menu-spans button,
-  :is(.sheet-composer-bar, .list-filters, .list-filter-bar, .artifacts-bar, .know-bar, .finder-places) .sel-button {
+  :is(.sheet-composer-bar, .list-filters, .list-filter-bar, .artifacts-bar, .know-bar) .sel-button {
     min-height: 0;
   }
   /* An icon with a ring of its own (a card's menu) is drawn small, its 44 the box round it. */
@@ -326,7 +310,9 @@
   .toolcall-head {
     min-height: var(--tap);
   }
-  .mode-menu-fold-head {
+  .mode-menu-link {
+    display: flex;
+    align-items: center;
     min-height: var(--tap);
   }
   /* The map's nodes are 18 px and 22 apart at a phone's width: no finger's box fits between them, so they are a picture there, and the panel's All goes to Projects. */
@@ -353,8 +339,7 @@
     gap: 0.5rem;
     min-height: var(--tap);
   }
-  .chips button,
-  .finder-places .sel-button {
+  .chips button {
     min-height: var(--control-h-sm);
   }
   .setting-ctl .chips button,

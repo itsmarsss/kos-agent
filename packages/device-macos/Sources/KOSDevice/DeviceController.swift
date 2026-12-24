@@ -237,22 +237,54 @@ final class DeviceController {
     }
 
     let minutes: Int
-    let picked: String
+    var picked: String
     let longest = settings.longestMinutes
     // What KOS may work in: the screen, or one of the windows open now. KOS's suggestion, if it made one, comes first.
-    let windows = await WindowCatalog.windows(hiding: settings)
-    // The app KOS named, exactly (its name as the Mac shows it, or its bundle id): never a part of a name.
-    let named: AppCandidate? = params.target?.app.flatMap { asked in
-      if case .one(let app) = AppNames.pick(asked, from: windows.map { AppCandidate(name: $0.app, bundle: $0.bundle) }) { return app }
-      return nil
-    }
-    let suggested = named.flatMap { app in windows.first { $0.bundle == app.bundle } }
-    // What is asked for, as a standing grant names it: the suggested window's app, else the whole screen.
-    let wanted = suggested.flatMap { Apps.grantTarget(pid: $0.pid) } ?? .screen
+    var windows = await WindowCatalog.windows(hiding: settings)
     let hidden: (String) -> Bool = { [settings] in settings.isHidden($0) }
+    // What is asked for (AskedScope): the app KOS named, exactly (its name as the Mac shows it, or its bundle id),
+    // whether or not it is open; the whole screen only when no app is named. Never the screen for want of a window.
+    let askedApp = params.target?.app
+    let scope = AskedScope.of(
+      asked: askedApp, open: AppNames.pick(askedApp ?? "", from: windows.map { AppCandidate(name: $0.app, bundle: $0.bundle) }),
+      known: { Apps.find(askedApp ?? "") })
+    var suggested: WindowCatalog.Entry?
+    // An app named with no window open: brought up once the owner, a grant or KOS's own approvals allow the session.
+    var unopened: AppCandidate?
+    var wanted = GrantTarget.screen
+    switch scope {
+    case .screen: break
+    case .window(let app):
+      suggested = windows.first { $0.bundle == app.bundle }
+      wanted = suggested.flatMap { Apps.grantTarget(pid: $0.pid) } ?? .screen
+    case .app(let app):
+      do {
+        if app.bundle == Bundle.main.bundleIdentifier { throw DeviceError(.target, "KOS works in nothing of KOS for Mac itself.") }
+        if hidden(app.bundle) { throw DeviceError(.hiddenApp, "\(app.name) is hidden from KOS on this Mac.") }
+      } catch {
+        sessions.deny(params.session)
+        throw error
+      }
+      unopened = app
+      if let running = Apps.running(app) {
+        wanted = Apps.grantTarget(pid: running.processIdentifier) ?? .app(bundle: app.bundle, team: nil)
+      } else if let url = Apps.location(of: app, asked: askedApp ?? "") {
+        wanted = await Task.detached(priority: .userInitiated) { Apps.grantTarget(bundle: app.bundle, at: url) }.value
+      } else {
+        wanted = .app(bundle: app.bundle, team: nil)
+      }
+    case .refused(let error):
+      sessions.deny(params.session)
+      throw error
+    }
+    let startsApp = unopened.map { Apps.running($0) == nil } ?? false
     // After the owner's Stop this KOS's next start asks once, unless they have typed to it in this Mac's chat since.
     let afterStop = stops.asks(origin, ownMessageAt: ownMessageAt(origin))
-    let gate = SessionGate.decide(paused: settings.pausedHere, askFirst: settings.askFirst(for: origin), afterStop: afterStop, target: wanted, kos: origin, grants: settings.grants, hidden: hidden)
+    let gate = SessionGate.decide(
+      paused: settings.pausedHere, askFirst: settings.askFirst(for: origin), afterStop: afterStop, startsApp: startsApp, target: wanted, kos: origin,
+      grants: settings.grants, hidden: hidden)
+    // What the session starts on when nobody picks: the named app's window, the named app itself, else the screen.
+    let preset = suggested.map { String($0.id) } ?? (unopened == nil ? TargetChoice.screen : AskedScope.appChoice)
     if gate == .refused {
       sessions.deny(params.session)
       try refuseWhilePaused()
@@ -262,7 +294,7 @@ final class DeviceController {
     if case .granted(let by) = gate {
       // The owner said Always for this on this Mac: no ask, a sound and the border as the signs, their longest session at most.
       minutes = Durations.unattended(requested: params.minutes, longest: longest)
-      picked = suggested.map { String($0.id) } ?? TargetChoice.screen
+      picked = preset
       allowed = by
       standing = true
       Log.session.notice("starts on a standing grant")
@@ -270,7 +302,12 @@ final class DeviceController {
     } else if gate == .ask {
       // What each choice is as a grant: an app nobody signed can be allowed this time, never always.
       let targets = Dictionary(uniqueKeysWithValues: windows.map { (String($0.id), Apps.grantTarget(pid: $0.pid)) })
+      // The named app with no window open is a choice of its own, named as what it is: the ask says exactly what is given.
+      let unopenedChoice = unopened.map { app in
+        TargetChoice(id: AskedScope.appChoice, title: "No window open yet", app: app.name, icon: Apps.running(app)?.icon, keepable: wanted.keepable)
+      }
       let choices = [TargetChoice(id: TargetChoice.screen, title: "Entire screen", app: nil, icon: nil)]
+        + (unopenedChoice.map { [$0] } ?? [])
         + windows.map {
           TargetChoice(
             id: String($0.id), title: $0.title, app: $0.app, icon: NSRunningApplication(processIdentifier: $0.pid)?.icon,
@@ -280,7 +317,7 @@ final class DeviceController {
         task: task, requester: params.requester, kos: kosName(origin), face: faceOf(origin),
         chat: params.conversation.flatMap { chatLink(origin, $0) },
         offered: Durations.offered(requested: params.minutes, longest: longest), longest: longest, wait: settings.promptWaitSeconds,
-        targets: choices, target: suggested.map { String($0.id) } ?? TargetChoice.screen, suggested: suggested?.app,
+        targets: choices, target: preset, suggested: suggested?.app ?? unopened?.name,
         chime: settings.sounds,
         showsWeb: { [tree] id in
           guard let pid = windows.first(where: { String($0.id) == id })?.pid else { return false }
@@ -298,11 +335,12 @@ final class DeviceController {
         minutes = chosen
         picked = target
         // What they allowed is what they picked, not what KOS suggested.
-        let target = windows.first { String($0.id) == picked }.flatMap { Apps.grantTarget(pid: $0.pid) } ?? (picked == TargetChoice.screen ? GrantTarget.screen : nil)
+        let target = windows.first { String($0.id) == picked }.flatMap { Apps.grantTarget(pid: $0.pid) }
+          ?? (picked == TargetChoice.screen ? GrantTarget.screen : picked == AskedScope.appChoice ? wanted : nil)
         allowed = target
         if always, let target {
           var table = settings.grants
-          let name = windows.first { String($0.id) == picked }?.app ?? ""
+          let name = windows.first { String($0.id) == picked }?.app ?? (picked == AskedScope.appChoice ? unopened?.name : nil) ?? ""
           if table.allow(target, for: origin, name: name, now: Date(), hidden: hidden) {
             settings.grants = table
             standing = true
@@ -325,15 +363,50 @@ final class DeviceController {
     } else {
       // The owner chose, on this Mac, to let KOS's approval queue decide: the window KOS named, if open, else the screen.
       minutes = Durations.unattended(requested: params.minutes, longest: longest)
-      picked = suggested.map { String($0.id) } ?? TargetChoice.screen
+      picked = preset
       // Nothing asked, so a sound is the owner's first sign KOS has the Mac, beside the border.
       if settings.sounds { NSSound(named: "Tink")?.play() }
     }
 
+    // The named app with no window: brought up now that the session is allowed, and the session is its first window.
+    // One that opens none is said so; the session never becomes the screen in its place.
+    if picked == AskedScope.appChoice, let app = unopened {
+      // Still a start being asked for while the app comes up: the menu's Stop KOS and the stop key end it, as they
+      // end an ask, and a Stop meanwhile leaves nothing to give when the window arrives.
+      asking = Asking(origin: origin, conversation: params.conversation, task: task, until: Date().addingTimeInterval(TimeInterval(Self.windowChecks) / 4))
+      onChange?()
+      defer {
+        asking = nil
+        onChange?()
+      }
+      do {
+        _ = try await Apps.open(app, asked: askedApp ?? "")
+        var found: WindowCatalog.Entry?
+        for _ in 0..<Self.windowChecks where found == nil {
+          try await Task.sleep(nanoseconds: 250_000_000)
+          guard sessions.phase == .asking(params.session) else { throw DeviceError(.denied, "The owner stopped it on this Mac.") }
+          windows = await WindowCatalog.windows(hiding: settings)
+          found = windows.first { $0.bundle == app.bundle }
+        }
+        guard sessions.phase == .asking(params.session) else { throw DeviceError(.denied, "The owner stopped it on this Mac.") }
+        guard let found else { throw AskedScope.noWindow }
+        picked = String(found.id)
+        suggested = found
+      } catch {
+        sessions.deny(params.session)
+        throw error
+      }
+    }
     let target: SessionTarget
     let frame: CGRect
     let id: CGDirectDisplayID
-    if let window = windows.first(where: { String($0.id) == picked }) {
+    let window = windows.first { String($0.id) == picked }
+    // The screen is given only when the screen is what was picked: a picked window that has gone is refused, not widened.
+    if case .refused(let error) = AskedScope.given(picked: picked, screenChoice: TargetChoice.screen, windowThere: window != nil) {
+      sessions.deny(params.session)
+      throw error
+    }
+    if let window {
       frame = WindowCatalog.frame(of: window.id) ?? window.frame
       target = .window(id: window.id, pid: window.pid, app: window.app, title: window.title)
       id = Self.display(at: CGPoint(x: frame.midX, y: frame.midY))
@@ -366,8 +439,7 @@ final class DeviceController {
       overlay.show(display: id, task: task, until: session.until, face: faceOf(origin))
       // The app KOS said it would work in, up front once, so its first look is at it; the screen is still all shared.
       // One with no window open is started, as `app.open` would: a name nothing answers to changes nothing.
-      // One that is not running is started only on its own grant (SessionGate.mayStart): a name nothing answers to changes nothing.
-      if let suggested { await WindowCatalog.raise(suggested) } else if let asked = params.target?.app { _ = try? await open(asked, start: false, for: origin, in: session) }
+      if let suggested { await WindowCatalog.raise(suggested) }
     }
     // The owner allowed it in KOS for Mac's own prompt or asked in its chat: the keyboard goes to what the session
     // works in, once their hands are off the keys; if they keep typing it stays theirs, and the first key step asks again.
@@ -463,6 +535,9 @@ final class DeviceController {
     Log.session.notice("opened \(found.bundle, privacy: .public)\(launched ? ", started" : "", privacy: .public)")
     return AppOpenResult(app: found.name, launched: launched, front: Targets.frontmost()?.processIdentifier == app.processIdentifier)
   }
+
+  /// How many times, a quarter of a second apart, a named app's first window is looked for after it is brought up.
+  private static let windowChecks = 40
 
   /// How many times, a tenth of a second apart, an app is looked for in front after it is asked there.
   private static let frontChecks = 30
@@ -659,7 +734,7 @@ final class DeviceController {
       let p = try call.params(ElementActParams.self)
       let session = try await bringForward(try authorize(p.session, from: origin, needs: .input))
       let acted = try await elementAct(p, in: session)
-      return ElementActResult(cursor: cursor(in: session).cursor, unconfirmed: !acted.confirmed, by: acted.by, effect: acted.effect, holds: acted.holds)
+      return ElementActResult(cursor: cursor(in: session).cursor, unconfirmed: !acted.confirmed, by: acted.by, effect: acted.effect, holds: acted.holds, around: acted.around)
 
     case .appOpen:
       let p = try call.params(AppOpenParams.self)
@@ -982,6 +1057,8 @@ final class DeviceController {
     var by: ActMeans?
     var effect: ActEffect?
     var holds: Bool?
+    /// What changed around the element: a sheet or window that came or went, the keyboard moved.
+    var around: [SceneChange] = []
   }
 
   /// Something done to the element a ref names, and what came of it, said the same way for every act: the means
@@ -1000,6 +1077,8 @@ final class DeviceController {
     let hands = ElementHands(tree)
     let read: @Sendable () -> ElementReading? = { [indexer] in indexer.reading(of: target, in: scene) }
     let before = try await offMain(session, read)
+    let look: @Sendable () -> SceneReading<AXUIElement> = { [indexer] in indexer.surroundings(in: scene) }
+    let stood = try await offMain(session, look)
     var acted = Acted()
     switch p.do {
     case .press:
@@ -1028,6 +1107,7 @@ final class DeviceController {
     // An app that had not answered is not asked again what its element reads: it is busy with the act.
     guard acted.confirmed else { return acted }
     acted.effect = try await offMain(session) { hands.effect(since: before, read) }
+    acted.around = try await offMain(session) { hands.changes(since: stood, look) }
     if p.do == .set, let text = p.text { acted.holds = try await offMain(session) { read()?.holds(text) } }
     return acted
   }

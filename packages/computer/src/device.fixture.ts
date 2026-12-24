@@ -66,7 +66,17 @@ export class FakeDevice {
     readonly key: KeyObject = generateKeyPairSync("ed25519").privateKey,
   ) {
     this.publicKey = rawPublicKey(key);
-    this.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: Date.now() + 15 * 60_000, space: { width: 1232, height: 800 } } }));
+    // A session asked for an app is that app's window, open or not (it is brought up); a name nothing answers to
+    // shares nothing. Asked for no app, it is the screen. As KOS for Mac scopes one (DeviceCore, AskedScope).
+    this.answers.set("session.begin", (params) => {
+      const granted = { granted: true, until: Date.now() + 15 * 60_000, space: { width: 1232, height: 800 } };
+      const asked = (params.target as { app?: unknown } | undefined)?.app;
+      if (typeof asked !== "string" || !asked.trim()) return { ok: true, result: granted };
+      const app = this.apps.find((a) => a.toLowerCase() === asked.trim().toLowerCase());
+      if (!app) return { ok: false, code: "bad_request", message: "No app on this Mac answers to that name." };
+      this.running.add(app);
+      return { ok: true, result: { ...granted, target: { kind: "window", app, title: "Untitled" } } };
+    });
     this.answers.set("screen.capture", (params) => {
       const picture = { image: "SU1H", mediaType: "image/jpeg", width: 1232, height: 800, cursor: { x: 10, y: 20 }, app: { name: "Finder", bundle: "com.apple.finder" } };
       // The index is answered in the version asked for; one this device does not know gets the picture alone.

@@ -75,6 +75,6 @@ struct ChatModeTests {
     #expect(ChatMode.ask.tip(now: now) == "Ask: KOS asks you before anything risky in this chat. Press to choose a mode.")
     #expect(ChatMode.ask.tip(now: now, keys: false).hasSuffix("Tap to choose a mode."))
     #expect(ChatMode(.auto).tip(now: now).hasSuffix("Press for Ask; more in the menu."))
-    #expect(ChatMode.never.count == 12)
+    #expect(ChatMode.neverDoc.fragment == "the-chats-mode")
   }
 }

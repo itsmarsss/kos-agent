@@ -1,5 +1,3 @@
-import { hasActions } from "@kos/shared";
-
 import type { Point, ScreenIndex } from "./protocol.js";
 import { elementAt, elementOf, refOf } from "./screenindex.js";
 import { byRef, factsOf, needsScreen, pointsOf, readTarget, stepGate, type ScreenFacts, type StepTarget } from "./targetrisk.js";
@@ -56,7 +54,7 @@ const same = (a: StepTarget | undefined, b: StepTarget | undefined): boolean => 
 
 const isStep = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-const stepsOf = (input: Record<string, unknown>): unknown[] => (hasActions(input) && Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
+const stepsOf = (input: Record<string, unknown>): unknown[] => (Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
 
 const appKey = (name: unknown): string => (typeof name === "string" ? name.trim().toLowerCase() : "");
 
@@ -126,7 +124,7 @@ export class StepJudge {
 
   /** A call as it is judged, asked about and run: each step's target stamped. */
   stamp(chat: string | undefined, input: Record<string, unknown>): Record<string, unknown> {
-    if (hasActions(input) && Array.isArray(input.actions)) return { ...input, actions: (input.actions as unknown[]).map((a) => this.withTarget(chat, a)) };
+    if (Array.isArray(input.actions)) return { ...input, actions: (input.actions as unknown[]).map((a) => this.withTarget(chat, a)) };
     return this.withTarget(chat, input) as Record<string, unknown>;
   }
 

@@ -32,14 +32,15 @@ describe("ModeChip", () => {
     render(<Composer start={{ mode: "ask" }} told={told} />);
     const main = screen.getByRole("button", { name: /Mode: Ask/ });
     expect(main.getAttribute("title")).toBe("Ask: KOS asks you before anything risky in this chat. Press to choose a mode.");
-    // One tap in Ask opens the menu, which says what Auto does; it does not switch.
+    // One tap in Ask opens the menu; it does not switch. The menu is labels and controls: no sentence under a mode.
     fireEvent.click(main);
     expect(told).not.toHaveBeenCalled();
     const menu = screen.getByRole("menu");
-    expect(menu.textContent).toContain("Goes ahead without asking");
+    expect(menu.textContent).toBe("AskAutoWhat Auto never covers");
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^Auto/ }));
     expect(told).toHaveBeenLastCalledWith({ mode: "auto" });
-    expect(screen.queryByRole("menu")).toBeNull();
+    // In Auto the menu stays, now with how long it lasts and the sessions switch.
+    expect(screen.getByRole("menu").textContent).toBe("AskAutoUntil offThis task1 hour8 hoursStart sessions tooWhat Auto never covers");
     expect(screen.getByRole("button", { name: /Mode: Auto/ }).getAttribute("title")).toMatch(/^Auto: KOS goes ahead without asking/);
     fireEvent.click(screen.getByRole("button", { name: /Mode: Auto/ }));
     expect(told).toHaveBeenLastCalledWith({ mode: "ask" });
@@ -55,18 +56,22 @@ describe("ModeChip", () => {
     expect(screen.getByRole("button", { name: /Mode: Ask/ })).toBeTruthy();
   });
 
-  it("opens a menu of how long Auto lasts, sessions, and what it never covers", () => {
+  it("shows how long Auto lasts and the sessions switch only in Auto, and links to what Auto never covers", () => {
     const told = vi.fn();
     render(<ModeChip mode={{ mode: "ask" }} onChange={told} />);
     fireEvent.click(screen.getByRole("button", { name: "Mode options" }));
-    const menu = screen.getByRole("menu");
-    expect(menu.textContent).toContain("What Auto never does");
-    expect(menu.textContent).toContain("Buying or paying for anything");
-    expect(menu.textContent).toContain("Starting a session on your Mac or Chrome");
-    // Sessions are Auto's; in Ask the switch waits.
-    expect((screen.getByRole("switch") as HTMLButtonElement).disabled).toBe(true);
+    // In Ask: the two modes and the link. Nothing to read, nothing that scrolls.
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Auto lasts" })).toBeNull();
+    const link = screen.getByRole("link", { name: "What Auto never covers" });
+    expect(link.getAttribute("href")).toMatch(/docs\/browser-extension\.md#the-chats-mode$/);
+    expect(link.getAttribute("target")).toBe("_blank");
+    cleanup();
+    render(<ModeChip mode={{ mode: "auto" }} onChange={told} />);
+    fireEvent.click(screen.getByRole("button", { name: "Mode options" }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Until this task finishes/ }));
     expect(told).toHaveBeenLastCalledWith({ mode: "auto", until: "task" });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("sets sessions on Auto, keeping its bounds, and marks a running turn under Auto", () => {

@@ -90,6 +90,18 @@ struct SessionsTests {
     #expect(code { _ = try sessions.grant("s2", task: "", requester: "", minutes: 5, space: space, now: start) } == .noSession)
   }
 
+  @Test func aStopWhileAStartIsPendingLeavesNothingToGive() throws {
+    var sessions = Sessions()
+    try sessions.ask("s1", from: home)
+    // The owner allowed it and the named app is being brought up: still being asked for, so Stop reaches it.
+    #expect(sessions.phase == .asking("s1"))
+    #expect(sessions.owns(home))
+    #expect(sessions.end() == "s1")
+    #expect(sessions.phase == .idle)
+    // The window arriving after that starts nothing.
+    #expect(code { _ = try sessions.grant("s1", task: "", requester: "", minutes: 5, space: space, now: start) } == .noSession)
+  }
+
   @Test func aDenialFreesTheDevice() throws {
     var sessions = Sessions()
     try sessions.ask("s1", from: home)

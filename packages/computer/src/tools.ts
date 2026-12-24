@@ -1,6 +1,6 @@
 import { fenced } from "@kos/browser";
 import { isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
-import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, hasActions, runActions, summarizeAction, type RunAdapter } from "@kos/shared";
+import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, runActions, runRefusal, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
 
 import type { OwnerChrome } from "./chrome.js";
 import type { DeviceHub, Session } from "./hub.js";
@@ -147,6 +147,14 @@ const STOPPED_TEXT = "The owner pressed Stop. Do not start a session again unles
 const LOOKS = new Set(["screenshot", "zoom", "wait"]);
 /** The actions that go only by ref, on a computer that indexes its screen. */
 const REF_ONLY = new Set<Action>(["fill", "focus", "scroll_to"]);
+/** What an act by ref changed around its element, as the computer says it (`around`), in words. */
+const AROUND = {
+  window_opened: "A window opened.",
+  window_closed: "A window closed.",
+  dialog_opened: "A dialog opened.",
+  dialog_closed: "A dialog closed.",
+  focus_moved: "The keyboard moved.",
+} as const;
 /** What a chat is told in place of an index of a screen that has not changed since it was last listed. */
 const UNCHANGED_LOOK = "The screen has not changed since your last look; its refs still hold.";
 /** As much of the owner's words as a session's prompt shows for a task KOS did not write. */
@@ -629,7 +637,9 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * approvals, once a session is live (the first call only starts one, and
    * the Mac asks for that itself).
    */
-  const stepsOf = (input: Record<string, unknown>): unknown[] => (hasActions(input) && Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
+  /** The run a call carries, by the one name it is read under; none for a single action. What is judged and what is run both come from here. */
+  const runOf = (input: Record<string, unknown>): unknown[] | undefined => (input.actions === undefined ? undefined : actionsOf({ actions: input.actions }, RUN_MAX));
+  const stepsOf = (input: Record<string, unknown>): unknown[] => (Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
 
   /** Why a call is held whatever lets its ordinary steps through (Auto, the owner's grant on the device), or false. */
   const heldBy = (chat: string | undefined, input: Record<string, unknown>): string | false => {
@@ -640,6 +650,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
 
   const actRisk: ToolRisk = {
     floor: "safe",
+    // An action written as a line is its object form before anything below reads the call.
+    shape: (input) => withLines("computer.act", input),
+    // A run said under another name or twice, or a line that spells nothing, is refused before the owner is asked about it.
+    refuse: (input) => runRefusal("computer.act", input) ?? false,
     escalate: (input) => {
       const chat = deps.caller();
       if (!chat || !hub.sessionOf(chat)) return false;
@@ -712,9 +726,13 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       throw new Error(err instanceof DeviceError && err.code === "offline" ? `${refusalText(err)}. Paired:\n${pairedText()}` : refusalText(err));
     }
     const lasting = lasts(chat, session, input.keep);
+    // The scope the computer gave, said as it is: one app's window, or the whole screen. Asked for an app and given
+    // the screen (the owner picked it on the ask, or an older computer that scopes nothing), that is said, never assumed.
     const shared = session.target.kind === "window"
       ? `the ${session.target.app ?? "app"} window${session.target.title ? ` "${session.target.title}"` : ""} on ${device.name}, and only it`
-      : device.name;
+      : input.app
+        ? `the whole screen of ${device.name}, not only ${input.app.replace(/\s+/g, " ").trim().slice(0, 80)}: the screen is what was shared there`
+        : device.name;
     const until = untilText(session, lasting, "computer.end");
     const how = hub.indexVersion(device.id) > 0 ? "Act by @ref where one is listed; coordinates are pixels of this picture." : "Coordinates are pixels of this picture.";
     return look(chat, `Using ${shared} ${until}. ${how}`, undefined, 0, true);
@@ -956,8 +974,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "list says too little of it (a canvas, a game, a video) or the computer lists nothing, and says so in words when nothing changed; " +
           "\"picture\" sends the picture too, for when how it looks matters; \"none\" skips it. The look after an action is taken once the screen " +
           "settles, so do not add waits after clicks; wait only for something you know is slow. `actions` does several in one call, in " +
-          `order, each {action, ref, coordinate, text, ...}, with one look at the end (at most ${RUN_MAX}): fill a field, fill the next, press a button; ` +
-          "a zoom as the last of them is that look, closer. " +
+          `order, with one look at the end (at most ${RUN_MAX}): fill a field, fill the next, press a button; ` +
+          "a zoom as the last of them is that look, closer. Write each as a line, which is the quickest to write: " +
+          "\"click 261,230\" (also double_click, triple_click, right_click, middle_click; keys to hold after it, \"click 261,230 cmd\"), " +
+          "\"type the text as it is\", \"key cmd+a\", \"scroll down 5 400,300\", \"drag 100,200 300,200\", \"move 50,60\", \"wait 3\", " +
+          "\"zoom 0,0,512,320\"; or as {action, ref, coordinate, text, ...} when a line cannot say it (a step by ref, text that begins or ends with a line break). " +
           "Their refs and coordinates are from the look you last had, so chain only what you can already see. " +
           "Say what the call is for in `intent`, a few words the owner reads as the step, like \"open the Quizzes tab\" or " +
           "\"search for the engagement form\": without it they see only clicks and keys. When the owner speaks in the KOS for Mac window, the first call " +
@@ -977,13 +998,16 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
             region: { type: "array", items: { type: "number" }, minItems: 4, maxItems: 4 },
             then: { type: "string", enum: ["look", "picture", "none"] },
             intent: { type: "string", description: "What this does, in a few words the owner will read, like 'open the Quizzes tab' or 'search for the engagement form'. For the whole call, one action or several." },
-            actions: { type: "array", items: { type: "object" }, maxItems: RUN_MAX, description: "several actions in order, each with its own fields, and one picture at the end" },
+            actions: { type: "array", items: {}, maxItems: RUN_MAX, description: "several actions in order, each a line like \"click 261,230\" or an object with its own fields, and one picture at the end" },
           },
         },
       },
       async (input) => {
         const chat = conversation();
-        const raw = hasActions(input) ? actionsOf(input, RUN_MAX) : undefined;
+        // Refused here as at the guard's door: a call that reaches the tool another way is read no differently.
+        const refused = runRefusal("computer.act", input);
+        if (refused) throw new Error(refused);
+        const raw = runOf(input);
         const action = input.action as Action;
         if (!raw && !ACTIONS.includes(action)) throw new Error(`action is one of: ${ACTIONS.join(", ")}`);
         try {
@@ -1190,16 +1214,23 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
      * that did not do what it says, so the run stops there with the screen
      * as it is. What to do about any of it is the model's to choose.
      */
-    const said = (done: string, result: unknown): string => {
+    const said = (done: string, result: unknown, into = false): string => {
       const r = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
       const stem = done.replace(/\.$/, "");
       if (r.unconfirmed === true) return `${stem}: pressed, the app had not answered; look before repeating.`;
-      const reads = r.effect === "same" ? "it reads as before" : r.effect === "gone" ? "it is no longer on the screen" : "";
       if (r.holds === false) {
         staleIn.add(chat);
-        throw new Error(`@${ref ?? ""} took the value and does not read back what was set${reads ? `: ${reads}` : ""}.`);
+        throw new Error(`@${ref ?? ""} took the value and does not read back what was set${r.effect === "same" ? ": it reads as before" : ""}.`);
       }
-      return `${stem}${r.by === "pointer" ? ", by a click at its middle" : ""}.${reads ? ` ${reads[0]!.toUpperCase()}${reads.slice(1)}.` : ""}`;
+      // What changed, where the computer saw it: the element gone, and around it a sheet or window that came or went,
+      // the keyboard moved. An element that merely reads the same says nothing of a press, whose effect is elsewhere;
+      // of text typed into a field it is the fact that matters.
+      const seen = [
+        ...(r.effect === "gone" ? ["It is no longer on the screen."] : []),
+        ...(r.effect === "same" && into ? ["It reads as before."] : []),
+        ...(Array.isArray(r.around) ? r.around.flatMap((c) => (typeof c === "string" && Object.hasOwn(AROUND, c) ? [AROUND[c as keyof typeof AROUND]] : [])) : []),
+      ];
+      return [`${stem}${r.by === "pointer" ? ", by a click at its middle" : ""}.`, ...seen].join(" ");
     };
     const click = CLICKS[action];
     if (click) {
@@ -1276,7 +1307,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         if (!text) throw new Error("type needs text");
         if (text.length > 4000) throw new Error("type at most 4000 characters at a time");
         const typed = `Typed ${text.length} character${text.length === 1 ? "" : "s"}${ref ? ` into @${ref}` : ""}.`;
-        if (ref) return said(typed, await call("element.act", { ...named(), do: "type", text }));
+        if (ref) return said(typed, await call("element.act", { ...named(), do: "type", text }), true);
         await call("keys.type", { text, ...(expect.keys ? { expect: expect.keys } : {}) });
         return typed;
       }

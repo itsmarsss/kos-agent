@@ -49,6 +49,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var terminator: DispatchSourceSignal?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    // No menu shows for a menu bar app, but the standard editing keys are found through this one in every window.
+    NSApp.mainMenu = EditMenu.main()
+
     NSAppleEventManager.shared().setEventHandler(
       self, andSelector: #selector(openURL(_:reply:)),
       forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
@@ -92,10 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.setTakeover = { [unowned self] in settings.takeover = $0 }
     model.actions.removeGrant = { [unowned self] target, kos in controller.removeGrant(target, for: kos) }
     model.actions.removeAllGrants = { [unowned self] in controller.removeAllGrants() }
-    model.actions.setPausedHere = { [unowned self] on in
-      // A Keychain that will not keep the change leaves the switch where it was: said, so the owner knows why.
-      model.pauseProblem = controller.setPausedHere(on) ? nil : "The Keychain would not keep this. Allow KOS for Mac its Keychain item, then try again."
-    }
+    model.actions.setPausedHere = { [unowned self] on in setPausedHere(on) }
     model.actions.setStopKey = { [unowned self] in
       settings.stopKey = $0
       armStopKey()
@@ -180,6 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return chat.model.asks.first?.id
     }
     chat.model.onAnswered = { [unowned self] ask in controller.ownerAnswered(ask) }
+    menu.pausedHere = { [unowned self] in settings.pausedHere }
+    menu.onSetPaused = { [unowned self] on in setPausedHere(on) }
     menu.sessionLive = { [unowned self] in controller.live != nil || controller.asking != nil }
     armStopKey()
     // A yes to an ask for a one-time code needs the code, typed on the card: the window opens to it.
@@ -544,7 +546,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
   }
 
-  /// The menu's Stop: the session on this Mac and the window chat's turn, whichever are going.
+  /// "Pause KOS on this Mac", from Settings or the menu bar's panel. A Keychain that will not keep the change leaves
+  /// the switch where it was: said in Settings, so the owner knows why.
+  private func setPausedHere(_ on: Bool) {
+    home.model.pauseProblem = controller.setPausedHere(on) ? nil : "The Keychain would not keep this. Allow KOS for Mac its Keychain item, then try again."
+  }
+
   /// The owner's key to stop KOS, taken from macOS afresh whenever they change it. Stops as the menu's Stop does,
   /// mid-step too: the session ends on this Mac at once and KOS is told.
   private func armStopKey() {

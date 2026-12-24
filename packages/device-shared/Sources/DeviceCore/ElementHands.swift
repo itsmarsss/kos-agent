@@ -98,6 +98,17 @@ public struct ElementHands<Access: TreeAccess> {
     access.setValue(text, of: target.element)
   }
 
+  /// What an act changed around its element, read a few short looks apart, since a sheet takes a moment to go or
+  /// come: the first difference seen, or none.
+  public func changes<E: Equatable>(since before: SceneReading<E>, _ read: () -> SceneReading<E>) -> [SceneChange] {
+    for look in 0..<Self.effectLooks {
+      if look > 0 { pause() }
+      let now = read().changes(since: before)
+      if !now.isEmpty { return now }
+    }
+    return []
+  }
+
   /// What an act did to the element it was done to, as far as the element says: read a few short looks apart, since
   /// an app may show a change a moment late. None when it could not be read before the act.
   public func effect(since before: ElementReading?, _ read: () -> ElementReading?) -> ActEffect? {

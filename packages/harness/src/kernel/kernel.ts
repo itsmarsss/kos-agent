@@ -72,7 +72,7 @@ import { Taint } from "../risk/taint.js";
 import { privateMatcher } from "../risk/exposes.js";
 import { fileTainted, readsPrivate } from "../risk/untrusted.js";
 import { tokensOf } from "../risk/words.js";
-import { addressesIn, CHECKOUT_WORDS, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
+import { addressesIn, CHECKOUT_WORDS, checkoutGate, checkoutVerdict, looksLikeCheckout, mcpBrowserStep, PAY_BUTTON, PAY_FRAMES, type PageLook } from "../risk/beyondauto.js";
 
 /** What a checkout check reads of a page: the first checkout phrase anywhere in its words, a card field, a payment provider's frame. */
 const CHECKOUT_LOOK = `(() => {
@@ -144,6 +144,7 @@ import { AuditLog } from "../ops/audit.js";
 import { ApprovalQueue, approvalExpiry, keepOnRecord, type PendingAction } from "../ops/approvals.js";
 import { PersistentKillSwitch } from "../ops/killswitch.js";
 import { priorForSdk, runSdkChat, sdkCallMessages, withoutCalls, type SdkChatResult, type SdkToolCall } from "../chat/sdkchat.js";
+import type { StepTime } from "../chat/steptimes.js";
 import { HealthMonitor } from "../ops/health.js";
 import { ModelReach } from "../ops/reach.js";
 import { reclassifyUnreachableRuns } from "../ops/reclassify.js";
@@ -544,6 +545,9 @@ const CUT_TOLD_WITHIN_MS = 24 * 60 * 60_000;
 export const SHUT_DOWN = "KOS stopped while it was running.";
 
 const PICTURES_PER_QUERY = Number(process.env["KOS_PICTURES_PER_QUERY"] ?? 8);
+
+/** KOS_STEP_TIMES=1 writes where each model call of an SDK turn spent its time to the host's log, a line a step. */
+const STEP_TIMES = process.env["KOS_STEP_TIMES"] === "1";
 
 function sameWords(a: ModelMessage, b: ModelMessage): boolean {
   const words = (m: ModelMessage): string => JSON.stringify(m.content.filter((c) => c.type === "text").map((c) => (c as { text: string }).text));
@@ -1880,6 +1884,7 @@ export class Kernel {
             // A screen agent's context has seen no picture yet: the chat's last one is forgotten, so its first look is sent whole.
             onScreenAgent: () => this.bus.emit({ kind: "query:fresh", conversationId: sessionId }),
             ...(this.sdkScreen() ? { screen: this.sdkScreen()! } : {}),
+            ...(STEP_TIMES ? { onStep: (step: StepTime) => console.log(`[steps] ${JSON.stringify({ chat: sessionId, ...step })}`) } : {}),
             onDelta: (delta) =>
               this.progress.emit({
                 kind: "delta",
@@ -5224,6 +5229,9 @@ export class Kernel {
         if (opts.conversationId) this.underAuto.set(opts.conversationId, true);
       },
       beyondAutoNow: (tool, input) => (opts.conversationId && (tool.startsWith(BROWSER_PREFIX) || mcpBrowserStep(tool)) ? this.checkoutSays(opts.conversationId, input) : Promise.resolve(undefined)),
+      ...(STEP_TIMES ? { timeTools: true } : {}),
+      // Each step of a run of browser steps that acts, read as the call was: on the page as it is by then.
+      stepGate: (tool) => (opts.conversationId && tool === `${BROWSER_PREFIX}act` ? checkoutGate((input) => this.checkoutSays(opts.conversationId!, input)) : undefined),
       halted: () => this.killSwitch.halted,
       autoApproves: (tool, context) => (opts.conversationId !== undefined && actsInYourChrome(tool, context) ? this.sessionAllows(opts.conversationId, context?.browser?.site) : false),
       leavesSite: (tool, input, site) => tool.startsWith(BROWSER_PREFIX) && opensElsewhere(input, site),

@@ -68,9 +68,9 @@ public struct ModeChip: View {
   }
 }
 
-/// What the mode chip opens: Ask or Auto, how long Auto lasts, whether it starts sessions too, and what Auto never
-/// covers. Drawn by the window itself, as the / menu is, so it looks the same on the Mac and the phone. `choose`
-/// is told each change; picking a mode or a span is done with it, the sessions switch is not.
+/// What the mode chip opens, as labels and controls alone: Ask or Auto; in Auto, how long it lasts and whether it
+/// starts sessions too; and one link to what Auto never covers. Nothing to read, nothing that scrolls. Drawn by the
+/// window itself, as the / menu is, so it looks the same on the Mac and the phone. `choose` is told each change.
 public struct ModeMenu: View {
   private let mode: ChatMode
   private let now: Date
@@ -83,41 +83,20 @@ public struct ModeMenu: View {
   }
 
   public var body: some View {
-    let auto = mode.mode == .auto
     VStack(alignment: .leading, spacing: 10) {
-      VStack(alignment: .leading, spacing: 6) {
-        SectionLabel("Mode")
-        KOSChoices(ChatMode.Name.allCases.map { ($0, $0 == .auto ? "Auto" : "Ask") }, selected: mode.mode) { choose(mode.picking($0)) }
-        Text(ChatMode.short(mode.mode)).font(.kos(.small)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-      }
-      VStack(alignment: .leading, spacing: 6) {
-        SectionLabel(auto && mode.span == nil ? "Auto lasts · \(ChatMode.leftWords(left)) left" : "Auto lasts")
-        KOSChoices(ChatMode.Span.allCases.map { (Optional($0), $0.short) }, selected: auto ? mode.span : nil) { span in
+      KOSChoices(ChatMode.Name.allCases.map { ($0, $0 == .auto ? "Auto" : "Ask") }, selected: mode.mode) { choose(mode.picking($0)) }
+      if mode.mode == .auto {
+        KOSChoices(ChatMode.Span.allCases.map { (Optional($0), $0.short) }, selected: mode.span) { span in
           if let span { choose(mode.lasting(span, now: now)) }
         }
-      }
-      Hairline()
-      SwitchRow(ChatMode.sessionsLabel, ChatMode.sessionsHint, isOn: auto && mode.sessions) { on in choose(mode.starting(sessions: on)) }
-        .disabled(!auto)
-        .opacity(auto ? 1 : 0.5)
-      Hairline()
-      VStack(alignment: .leading, spacing: 3) {
-        SectionLabel("Auto never covers").padding(.bottom, 2)
-        ForEach(ChatMode.never, id: \.self) { line in
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("·").foregroundStyle(Theme.faint)
-            Text(line).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-          }
-          .font(.kos(.small))
+        HStack(spacing: 8) {
+          Text(ChatMode.sessionsLabel).font(.kos(.control)).foregroundStyle(Theme.text)
+          Spacer(minLength: 8)
+          KOSSwitch(isOn: mode.sessions) { on in choose(mode.starting(sessions: on)) }
+            .accessibilityLabel(ChatMode.sessionsLabel)
         }
       }
-      .accessibilityElement(children: .combine)
+      KOSLink("What Auto never covers", to: ChatMode.neverDoc)
     }
-  }
-
-  /// What a timed Auto has left.
-  private var left: TimeInterval {
-    if case .at(let end) = mode.until { return end.timeIntervalSince(now) }
-    return 0
   }
 }

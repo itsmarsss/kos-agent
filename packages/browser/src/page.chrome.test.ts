@@ -36,6 +36,21 @@ const HOOKED = page(
    </script>`,
 );
 
+/** Three steps that each show a code to type before Next, then a pay button where Next was: what a run planned ahead meets. */
+const CODES = page(
+  "Codes",
+  `<main><p id=at></p><p>Code: <code id=code></code></p><input id=box><button id=next>Next</button><p id=out></p></main>
+   <script>
+     const codes = ["HAZEL", "OPAL", "QUILL"]; let i = 0; window.typed = []; window.paid = 0;
+     const show = () => {
+       if (i >= codes.length) { document.querySelector("main").innerHTML = "<h1>Checkout</h1><input id=box><button id=next onclick='window.paid++'>Pay now</button>"; return; }
+       document.getElementById("at").textContent = "Step " + (i + 1) + " of 3"; document.getElementById("code").textContent = codes[i]; document.getElementById("box").value = "";
+     };
+     document.getElementById("next").onclick = () => { const v = document.getElementById("box").value; window.typed.push(v); if (v === codes[i]) { i++; show(); } };
+     show();
+   </script>`,
+);
+
 /** Markup like the grant's real stores: an Indigo-like search form, a Shopify search and collection filters, a formless search box, and a form submitted through a default button that sends elsewhere. */
 const FIXTURES = page(
   "Fixtures",
@@ -327,7 +342,7 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     if (url.startsWith("/beacon") || url.startsWith("/pixel")) return void res.writeHead(204).end();
     if (url === "/api/settings") return void setTimeout(() => res.writeHead(200, { "content-type": "application/json" }).end('{"user":"Ada"}'), 200);
     if (url === "/inner") return html(page("Inner", `<button onclick="parent.postMessage('inner ' + location.port, '*')">Inner button</button>`));
-    const pages: Record<string, string> = { "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/late": LATE, "/hostile": HOSTILE, "/keynav": KEYNAV, "/keycount": KEYCOUNT, "/jobs": JOBS, "/endless": ENDLESS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
+    const pages: Record<string, string> = { "/codes": CODES, "/elsewhere": elsewhere(), "/fidelity": FIDELITY, "/finder": SEARCH, "/waiting": SLOW, "/fetched": FETCHED, "/chatty": CHATTY, "/stepped": STEPPED, "/app": SPA, "/big": BIG, "/hidden": HIDDEN, "/drawn": DRAWN, "/next": NEXT, "/controls": CONTROLS, "/paged": PAGED, "/late": LATE, "/hostile": HOSTILE, "/keynav": KEYNAV, "/keycount": KEYCOUNT, "/jobs": JOBS, "/endless": ENDLESS, "/secrets": SECRETS, "/framed": framed(), "/grantfacts": GRANT_FACTS, "/hooked": HOOKED, "/fixtures": FIXTURES, "/stores": STORES, "/getter": GETTER };
     html(pages[url] ?? page("Start", `<a id=go href="/next">Next</a>`));
   };
 
@@ -535,11 +550,12 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     const seen = await visit(tab, [`${base}/secrets`], { then: "look" });
     for (const label of ["Password", "Number", "Code", "Security", "Your PIN", "API token"]) expect(seen.text).toContain(`textbox "${label}" = "(hidden)"`);
     expect(seen.text).toContain('"Email" = "ada@example.com"');
-    // The test server's random port is in the page's address and can hold these digits (37377); only the page's own words are judged.
-    const words = (text: string): string => text.replaceAll(base, "").replaceAll(new URL(base).host, "");
-    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(words(seen.text)).not.toContain(leaked);
+    // Only the page's own words are judged: the test server's port is in the page's address and the fence's id is random hex, and
+    // either can hold these digits (37377, a7373b1c). A failure says the whole text, so a value that did get through is seen.
+    const words = (text: string): string => text.replaceAll(base, "").replaceAll(new URL(base).host, "").replace(/(\[(?:end of )?page content) [0-9a-f]{8}/g, "$1");
+    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(words(seen.text), `the look holds ${leaked}:\n${seen.text}`).not.toContain(leaked);
     const outline = await tab.page.tree();
-    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(words(outline.text)).not.toContain(leaked);
+    for (const leaked of ["hunter2", "4242", "918273", "737", "5555", "tok-in-editable", "•"]) expect(words(outline.text), `the outline holds ${leaked}:\n${outline.text}`).not.toContain(leaked);
   });
 
   it("reads open shadow roots, the frames it can reach and those of other processes through their own sessions, and acts in them", async () => {
@@ -686,6 +702,31 @@ document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<but
     // Its range is read and written by the browser's own type and value, not the ones the page put in their place.
     expect((await act(tab, stepsOf([{ set: { target: "#r", value: 72 } }]), "none")).text).toBe("Done: set #r; it holds 70, the nearest it takes to 72.");
     expect((await act(tab, stepsOf([{ set: { target: "#r", value: 30 } }]), "none")).text).toBe("Done: set #r to 30.");
+  }, 30_000);
+
+  it("asks the call's gate before each step that acts, on the page as it is by then, and runs nothing past its no", async () => {
+    await visit(tab, [`${base}/codes`], { then: "none" });
+    const code = (text: string): object => ({ fill: { target: "#box", text } });
+    const asked: string[] = [];
+    // The gate reads the page as the harness's does: a button that pays is there once the codes are done.
+    const gate = async (step: object): Promise<string | undefined> => {
+      asked.push(Object.keys(step)[0]!);
+      return (await tab.page.evaluate("document.getElementById('next').textContent")).includes("Pay now") ? "acts on a page with a button that pays" : undefined;
+    };
+    const plan = stepsOf([code("HAZEL"), { click: "#next" }, { read: {} }, code("OPAL"), { click: "#next" }, code("QUILL"), { click: "#next" }, { scroll: "down" }, { click: "#next" }, { click: "#next" }]);
+    const stopped = await act(tab, plan, "none", undefined, { gate }).catch((err: Error) => err.message);
+    expect(stopped).toMatch(/Step 9 was not run: the page as it is now is not what this call was let through on \(acts on a page with a button that pays\), so it and the steps after it need the owner's OK\. Call again for them and the owner is asked\./);
+    // Every step that acts is asked about, the first too; a read and a scroll never are.
+    expect(asked).toEqual(["fill", "click", "fill", "click", "fill", "click", "click"]);
+    expect(await tab.page.evaluate("String(window.paid)")).toContain("0");
+    // A call judged before the page became a checkout is stopped at its first step: the yes may be minutes old.
+    const late = await act(tab, stepsOf([{ click: "#next" }]), "none", undefined, { gate }).catch((err: Error) => err.message);
+    expect(late).toMatch(/^Step 1 was not run/);
+    expect(await tab.page.evaluate("String(window.paid)")).toContain("0");
+    // Without a gate the same step runs, as an owner's standing yes for the site lets it.
+    const ran = await act(tab, stepsOf([{ click: "#next" }]), "none");
+    expect(ran.text).toBe("Done: clicked #next.");
+    expect(await tab.page.evaluate("String(window.paid)")).toContain("1");
   }, 30_000);
 
   it("presses a key several times in one step, and drags a handle to a place on its track", async () => {
