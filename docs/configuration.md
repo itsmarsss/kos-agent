@@ -71,9 +71,12 @@ POST /api/message           { "sessionId": "<chat>", "text": "...", "live": true
   its acts, its tokens as the provider reports them, and how many acts may
   start in a second. `stallSeconds` is how long the model may say nothing
   before the turn goes on stepwise.
-- A chat set to live tries each of the owner's own turns as a live
-  session first. It grants nothing: a session still starts only as the
-  device allows, and only from the owner's own words.
+- `live: true` on a message tries that turn as a live session, asking the
+  owner for a session on a computer if the chat has none. A chat set to
+  live tries each of the owner's own turns that way once the chat has a
+  session, and never asks for one itself. Neither grants anything: a
+  session still starts only as the device allows, and only from the
+  owner's own words.
 
 `KOS_LIVE_SCRIPT=<file>` registers a provider named `scripted` that replays
 that file and runs no model (`KOS_LIVE_SCRIPT_LATENCY_MS` puts a wait

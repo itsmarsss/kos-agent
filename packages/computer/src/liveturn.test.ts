@@ -214,10 +214,16 @@ describe("a turn asked to be live", () => {
     expect(r.sent().find((e) => e.kind === "owner")).toMatchObject({ text: "make it Grace, not Ada", epoch: 1 });
   });
 
-  it("is live for a chat set so, with nothing said on the turn", async () => {
+  it("is live for a chat set so once the chat has a session, and never asks for a computer by itself", async () => {
     const r = await rig([{ until: "screen" }, { done: "Live by the chat's setting." }]);
     r.kernel.setChatLive(CHAT, true);
+    // No session yet: an ordinary turn, with no line and no ask on the device.
+    expect((await r.kernel.handleMessage("hi", { sessionId: CHAT, owner: true })).reply).toBe("Done step by step.");
+    expect(r.mac.calls.some((c) => c.method === "session.begin")).toBe(false);
+    // Asked for on the turn, the session is asked for and stays with the chat; from then the setting alone is enough.
+    await live(r);
     expect((await r.kernel.handleMessage("look", { sessionId: CHAT, owner: true })).reply).toBe("Live by the chat's setting.");
+    expect(r.provider.sessions).toHaveLength(2);
     r.kernel.setChatLive(CHAT, false);
     expect((await r.kernel.handleMessage("look", { sessionId: CHAT, owner: true })).reply).toBe("Done step by step.");
   });

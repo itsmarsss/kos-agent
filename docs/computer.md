@@ -1430,8 +1430,7 @@ still hold." On a device with no index the tool is as it was.
 
 ### Watching the screen
 
-A live session (below, and [the design note](../dev/research/live-session.md))
-has the device stream what changes on its screen while it runs, in place of
+A live session (below) has the device stream what changes on its screen while it runs, in place of
 a look after every step. KOS asks with `screen.watch`, only of a device whose
 hello said `watch`, in the highest version both sides know (1). The device
 answers `{}` and then sends `screen.changed` events until the watch ends.
@@ -1517,8 +1516,10 @@ ever; Stop ends the act in flight and the stream; the owner taking over
 pauses it; words they say to the chat go in mid-stream. With no live route
 set, on a device that does not stream, or when the route fails, stalls or
 misbehaves, the turn goes on step by step and its answer opens with a line
-saying why. Not yet: KOS for Mac does not stream (the Swift work is listed
-in the design note), and KOS for Chrome's tabs are not watched.
+saying why. Not yet: KOS for Mac does not stream (it says no `watch`, so every
+turn on it is stepwise), KOS for Chrome's tabs are not watched, and no
+provider adapter ships: the scripted one (docs/configuration.md) is what
+the tests and the bench run on.
 
 ### Held in Auto
 

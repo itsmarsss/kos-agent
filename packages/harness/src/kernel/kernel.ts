@@ -1825,8 +1825,10 @@ export class Kernel {
           remembers: remembersTurn(opts),
           ...(saidHere ? { said: saidHere } : {}),
         };
+        // Asked for on the turn, a chat with no session asks the owner for one; set on the chat, it is live only once it has one,
+        // so a turn that needs no screen never asks for a computer.
         const live: Promise<LiveTurnOutcome> | undefined =
-          opts.live === true || this.chatLive(sessionId)
+          opts.live === true || (this.chatLive(sessionId) && this.liveScreens !== undefined && this.liveScreens.opening(sessionId, text) === undefined)
             ? this.liveTurn({ sessionId, text, tools, signal: stop.signal, mark, taint, barred: ownWords && attended && !guest && scheduledId === undefined && !opts.noSession ? undefined : "a live session starts only from the owner's own words in a chat" })
             : undefined;
         /** Set when the live session gave way: why, and what the stepwise turn after it is told. */
@@ -5652,6 +5654,7 @@ export class Kernel {
     const { sessionId } = turn;
     const route = this.inference.liveRoute?.();
     const settings = parseLiveSettings(this.settings.get(LIVE_SETTINGS_KEY));
+    // Whatever goes wrong holding a session is the live route's failure, never the turn's: it goes on stepwise.
     const outcome = await runLiveTurn({
       conversation: sessionId,
       task: turn.text,
@@ -5680,7 +5683,7 @@ export class Kernel {
       onSay: (text) => this.progress.emit({ kind: "delta", conversationId: sessionId, of: "text", text }),
       read: () => turn.taint.mark({ kind: "page", where: "your screen" }),
       scrub: (text) => this.secrets.scrub(text),
-    });
+    }).catch((err: unknown): LiveTurnOutcome => ({ kind: "stepwise", why: `the live session failed: ${err instanceof Error ? err.message : String(err)}`, messages: [] }));
     // Written down whichever way it went: that a session was held, on which route, and what the screen was allowed to send.
     const result = outcome.kind === "ran" ? outcome.result : undefined;
     this.audit.record({
