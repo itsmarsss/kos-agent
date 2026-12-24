@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { ScriptedLiveProvider } from "../live/scripted.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { createDefaultRouter } from "./router.js";
-import { applyModelSettings, parseModelSettings } from "./settings.js";
+import type { LiveProvider } from "../live/types.js";
+import { applyModelSettings, localEndpoint, parseModelSettings } from "./settings.js";
 
 function router() {
   const secrets = new SecretsRegistry();
@@ -139,7 +140,8 @@ describe("the live route", () => {
     expect(applyModelSettings(r, saved)).toEqual([]);
     expect(r.liveRoute()).toEqual({ provider: "scripted", spec: { model: "script" } });
     expect(r.liveUnready()).toBeUndefined();
-    expect(r.describeRoutes().live).toEqual({ provider: "scripted", model: "script" });
+    expect(r.describeRoutes().live).toEqual({ provider: "scripted", model: "script", endpoint: "in-process" });
+    expect(r.liveEndpoint()).toBe("in-process");
     const session = await r.openLive({ instructions: "", task: "anything", tools: [], signal: new AbortController().signal });
     session.close();
     applyModelSettings(r, {});
@@ -154,5 +156,35 @@ describe("the live route", () => {
     expect(applyModelSettings(r, parseModelSettings({ live: { provider: "openai", model: "gpt-5.5" } }))).toEqual(['live: the saved model gpt-5.5 is on provider "openai", which holds no live session here; no session is live']);
     expect(r.liveRoute()).toBeUndefined();
     expect(() => r.setLiveRoute({ provider: "openai", spec: { model: "gpt-5.5" } })).toThrow(/no live provider/);
+  });
+
+  /** A provider that would hold sessions on somebody else's computer. It is never opened here. */
+  const cloud = (endpoint: string): LiveProvider => ({ name: "elsewhere", keyName: "elsewhere", optionalKey: true, endpoint: () => endpoint, open: () => Promise.reject(new Error("not opened in a test")) });
+
+  it("is not set on a provider elsewhere without the owner's word that the screen may stream there, and says what that means", () => {
+    const r = router();
+    r.addLiveProvider(cloud("https://api.elsewhere.example/v1"));
+    const asked = parseModelSettings({ live: { provider: "elsewhere", model: "rt-1" } });
+    const warnings = applyModelSettings(r, asked);
+    expect(r.liveRoute()).toBeUndefined();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("https://api.elsewhere.example/v1");
+    expect(warnings[0]).toContain("streams the words on your screen there continuously");
+    expect(warnings[0]).toContain('"sendsScreen": true');
+    // Only the literal acknowledgement counts.
+    expect(parseModelSettings({ live: { provider: "elsewhere", model: "rt-1", sendsScreen: "yes" } }).live).toEqual({ provider: "elsewhere", model: "rt-1" });
+    expect(parseModelSettings({ reasoning: { model: "m", sendsScreen: true } }).reasoning).toEqual({ model: "m" });
+    expect(applyModelSettings(r, parseModelSettings({ live: { provider: "elsewhere", model: "rt-1", sendsScreen: true } }))).toEqual([]);
+    expect(r.liveRoute()).toEqual({ provider: "elsewhere", spec: { model: "rt-1" } });
+    expect(r.liveEndpoint()).toBe("https://api.elsewhere.example/v1");
+  });
+
+  it("needs no such word for a provider on this computer or the owner's own network", () => {
+    for (const endpoint of ["in-process", "http://127.0.0.1:11434/v1", "http://localhost:8080", "http://[::1]:9000", "http://192.168.1.20:8000", "http://10.0.0.4/v1", "http://172.20.1.1", "http://100.101.102.103:11434", "http://studio.local:1234"]) expect(localEndpoint(endpoint), endpoint).toBe(true);
+    for (const endpoint of ["https://api.elsewhere.example/v1", "http://8.8.8.8", "http://172.32.0.1", "http://100.128.0.1", "http://localhost.evil.example", "http://127.0.0.1.evil.example", "not a url", ""]) expect(localEndpoint(endpoint), endpoint).toBe(false);
+    const r = router();
+    r.addLiveProvider(cloud("http://127.0.0.1:11434/v1"));
+    expect(applyModelSettings(r, parseModelSettings({ live: { provider: "elsewhere", model: "local-rt" } }))).toEqual([]);
+    expect(r.liveRoute()?.provider).toBe("elsewhere");
   });
 });

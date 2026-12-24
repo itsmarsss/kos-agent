@@ -11,7 +11,11 @@ describe("the owner's live settings", () => {
   });
 
   it("keep what is a limit, cap it, and drop the rest", () => {
-    expect(parseLiveSettings({ pictures: "changed", maxActs: 50.9, maxMinutes: 9_999, actsPerSecond: -1, maxTokens: "lots" })).toEqual({ ...DEFAULT_LIVE_SETTINGS, pictures: "changed", maxActs: 50, maxMinutes: 60 });
+    expect(parseLiveSettings({ pictures: "changed", maxActs: 50.9, maxMinutes: 9_999, actsPerSecond: -1, maxTokens: "lots" })).toEqual({ ...DEFAULT_LIVE_SETTINGS, pictures: "changed", maxActs: 50, maxMinutes: 15 });
+    // The ceilings, and a floor under the rate: a slow rate is a long wait before an act, in which the screen can change.
+    expect(parseLiveSettings({ maxMinutes: 600, maxActs: 1e9, maxTokens: 1e12, actsPerSecond: 500, pausedMinutes: 1e6 })).toMatchObject({ maxMinutes: 15, maxActs: 500, maxTokens: 1_000_000, actsPerSecond: 5, pausedMinutes: 30 });
+    expect(parseLiveSettings({ actsPerSecond: 0.01 }).actsPerSecond).toBe(1);
+    expect(limitsOf(parseLiveSettings({ pausedMinutes: 2 }))).toMatchObject({ maxPausedMs: 120_000 });
     expect(parseLiveSettings({ pictures: "always" }).pictures).toBe("never");
     expect(limitsOf(parseLiveSettings({ maxMinutes: 2, stallSeconds: 5 }))).toMatchObject({ maxMs: 120_000, stallMs: 5_000 });
   });

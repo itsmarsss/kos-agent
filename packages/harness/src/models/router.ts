@@ -202,6 +202,16 @@ export class ModelRouter {
     return this.live;
   }
 
+  /** Where the live route's sessions send what they are sent: the provider's own word for it. Undefined with no route. */
+  liveEndpoint(): string | undefined {
+    return this.live ? this.liveProviders.get(this.live.provider)?.endpoint() : undefined;
+  }
+
+  /** Where a live provider would send a session, by its name. */
+  liveEndpointOf(provider: string): string | undefined {
+    return this.liveProviders.get(provider)?.endpoint();
+  }
+
   /** Why a live session cannot be opened now, or undefined when it can. */
   liveUnready(): string | undefined {
     if (!this.live) return "no live model route is set";
@@ -252,9 +262,9 @@ export class ModelRouter {
    * by status so that is visible rather than something you find out by
    * reading the router.
    */
-  describeRoutes(): Record<Task, RouteSummary> & { live?: RouteSummary } {
-    const out = {} as Record<Task, RouteSummary> & { live?: RouteSummary };
-    if (this.live) out.live = { provider: this.live.provider, model: this.live.spec.model };
+  describeRoutes(): Record<Task, RouteSummary> & { live?: RouteSummary & { endpoint: string } } {
+    const out = {} as Record<Task, RouteSummary> & { live?: RouteSummary & { endpoint: string } };
+    if (this.live) out.live = { provider: this.live.provider, model: this.live.spec.model, endpoint: this.liveEndpoint() ?? "" };
     for (const task of [...Object.keys(this.routing), "screen"].filter((t, i, all) => all.indexOf(t) === i) as Task[]) {
       const route = this.routeFor(task);
       out[task] = {

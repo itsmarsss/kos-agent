@@ -894,6 +894,8 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   // A scripted live provider, for the bench and the demo: it replays a file and runs no model (live/scripted.ts).
   const liveScript = process.env["KOS_LIVE_SCRIPT"]?.trim();
   if (router && liveScript) {
+    // Said loudly: with it set, a live route can be pointed at a script that acts with no model reading the screen.
+    console.warn(`[live] KOS_LIVE_SCRIPT is set: the provider "scripted" replays ${liveScript} and runs no model. For the bench and the demo only.`);
     router.addLiveProvider(new ScriptedLiveProvider(readScripts(JSON.parse(readFileSync(liveScript, "utf8"))), { latencyMs: Number(process.env["KOS_LIVE_SCRIPT_LATENCY_MS"]) || 0 }));
   }
   // Saved model choices are applied before anything runs, so the first turn

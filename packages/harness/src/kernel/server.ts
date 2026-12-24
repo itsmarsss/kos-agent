@@ -745,9 +745,8 @@ export function streamTo(body: Readable, res: Writable): void {
  * the dashboard, the extension or a device, so these are their own words.
  */
 async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
-  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}) };
-  // A live session is a chat's own: a project's thread and KOS's own run stepwise.
-  if (live) return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true, live: true });
+  // Asked to be live, a thread still goes through its own door: a project's and KOS's own are run as theirs, never as a plain chat.
+  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}) };
   if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
   if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
   return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
@@ -1179,7 +1178,8 @@ export async function handleApiRequest(
 
   /** What a live session may send and how far it may run: pictures, and its limits (docs/configuration.md, Live sessions). */
   if (path === "/api/settings/live" && (method === "GET" || method === "POST")) {
-    if (method === "POST") kernel.settings.set(LIVE_SETTINGS_KEY, parseLiveSettings(body));
+    // What is posted is laid over what is saved: a limit left out keeps its value, never falls back to a default unasked.
+    if (method === "POST") kernel.settings.set(LIVE_SETTINGS_KEY, parseLiveSettings({ ...parseLiveSettings(kernel.settings.get(LIVE_SETTINGS_KEY)), ...body }));
     return ok({ live: parseLiveSettings(kernel.settings.get(LIVE_SETTINGS_KEY)), providers: kernel.liveProviderNames() });
   }
 
@@ -1204,7 +1204,11 @@ export async function handleApiRequest(
     // Applied in place: the owner changing a model should not have to restart
     // the host to see it take effect.
     const warnings = kernel.applyModelSettings(settings);
-    return ok({ saved: settings, routes: kernel.routes() ?? null, ...(warnings.length ? { warnings } : {}) });
+    const routes = kernel.routes() ?? null;
+    // Said with the answer, at the moment it is set: what a live route means for the screen.
+    const live = (routes as { live?: { provider: string; endpoint?: string } } | null)?.live;
+    const streams = live ? { liveStreams: `While a live session runs, the words on the screen stream continuously to ${live.provider} at ${live.endpoint || "its endpoint"}; pictures too if the live settings allow them.` } : {};
+    return ok({ saved: settings, routes, ...streams, ...(warnings.length ? { warnings } : {}) });
   }
 
   /**

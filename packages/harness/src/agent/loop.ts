@@ -30,6 +30,8 @@ export interface Inference {
   /** What holds a live session, when the owner named one (live/types.ts); and why one cannot be opened now. */
   liveRoute?(): Route | undefined;
   liveUnready?(): string | undefined;
+  /** Where the live route's sessions send what they are sent. */
+  liveEndpoint?(): string | undefined;
   openLive?(open: LiveOpen): Promise<LiveSession>;
 }
 

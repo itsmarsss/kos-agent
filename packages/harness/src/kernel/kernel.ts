@@ -3,6 +3,7 @@ import { existsSync, readFileSync, mkdirSync, statSync, writeFileSync } from "no
 import { basename, join } from "node:path";
 import { runAgent, type AgentResult, type Inference } from "../agent/loop.js";
 import type { LiveScreens } from "../live/screens.js";
+import { errorLine } from "../live/loop.js";
 import { afterLive, CHAT_LIVE_KEY, LIVE_SETTINGS_KEY, liveAgentResult, parseLiveSettings, runLiveTurn, stepwiseLine, stepwiseNote, withReply, type LiveTurnOutcome } from "./liveturn.js";
 import { PressRoutes } from "../channels/presses.js";
 import { BindingGoneError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
@@ -286,6 +287,9 @@ export interface HandleResult {
 
 /** How a turn that answered "waiting on you" ended: with its reply, or stopped short of it, and why. */
 export type TurnEnd = { reply: string } | { stopped: string };
+
+/** Where words are the owner's own typing: the dashboard and each device's own chat. A chat's live setting speaks for these alone. */
+const TYPED_SURFACES: ReadonlySet<string> = new Set(["dashboard", "chrome", "mac", "phone"]);
 
 /** What became of words said while a turn ran: heard by it, left for a turn of their own, or dropped while they waited. */
 type Heard = "heard" | "left" | "dropped";
@@ -781,6 +785,8 @@ export class Kernel {
   private paired: (() => string | undefined) | undefined;
   /** The screens a live session may watch, when a package offers them. */
   private liveScreens: LiveScreens | undefined;
+  /** The chats with a live session now: one a chat. */
+  private readonly liveChats = new Set<string>();
   private handsOn: ((device: string | undefined, conversationId: string | null) => string | undefined) | undefined;
   /** The owner's Discord server, when KOS lives in one; what a "#channel" in a message is comes from here. */
   readonly discord: DiscordServices | undefined;
@@ -1827,9 +1833,14 @@ export class Kernel {
         };
         // Asked for on the turn, a chat with no session asks the owner for one; set on the chat, it is live only once it has one,
         // so a turn that needs no screen never asks for a computer.
-        const live: Promise<LiveTurnOutcome> | undefined =
-          opts.live === true || (this.chatLive(sessionId) && this.liveScreens !== undefined && this.liveScreens.opening(sessionId, text) === undefined)
-            ? this.liveTurn({ sessionId, text, tools, signal: stop.signal, mark, taint, barred: ownWords && attended && !guest && scheduledId === undefined && !opts.noSession ? undefined : "a live session starts only from the owner's own words in a chat" })
+        const liveBarred = ownWords && attended && !guest && scheduledId === undefined && !opts.noSession ? undefined : "a live session starts only from the owner's own words in a chat";
+        // The chat's own setting speaks only for words typed on the dashboard or in a device's own chat: never for words
+        // that came by a channel (Discord, iMessage, a text), and never for a turn that could not be live anyway, which runs as it always did, unremarked.
+        const liveBySetting = !liveBarred && TYPED_SURFACES.has(opts.channel ?? "dashboard") && this.chatLive(sessionId) && this.liveScreens !== undefined && this.liveScreens.opening(sessionId, text) === undefined;
+        // Started where it is chained to the turn's own run, never before: nothing can leave a session acting with nobody to settle it.
+        const live: (() => Promise<LiveTurnOutcome>) | undefined =
+          opts.live === true || liveBySetting
+            ? () => this.liveTurn({ sessionId, text, tools, signal: stop.signal, mark, taint, barred: liveBarred })
             : undefined;
         /** Set when the live session gave way: why, and what the stepwise turn after it is told. */
         let liveWhy: string | undefined;
@@ -1976,7 +1987,7 @@ export class Kernel {
             }
             throw err;
           });
-          const sdkRun: Promise<SdkChatResult | AgentResult> = live ? live.then<SdkChatResult | AgentResult>((outcome) => liveEnd(outcome) ?? sdkStepwise()) : sdkStepwise();
+          const sdkRun: Promise<SdkChatResult | AgentResult> = live ? live().then<SdkChatResult | AgentResult>((outcome) => liveEnd(outcome) ?? sdkStepwise()) : sdkStepwise();
 
           const settleSdk = async (sdk: SdkChatResult, resumed = false): Promise<string> => {
             // A turn the step limit or an error ended says so, as on the other engine.
@@ -2078,7 +2089,7 @@ export class Kernel {
               text: delta.text,
             }),
         }).then((r) => (liveWhy === undefined ? r : withReply(r, afterLiveLine(r.finalText))));
-        const running = live ? live.then((outcome) => liveEnd(outcome) ?? stepwise()) : stepwise();
+        const running = live ? live().then((outcome) => liveEnd(outcome) ?? stepwise()) : stepwise();
 
         /*
          * A turn that is waiting on the owner answers the owner.
@@ -3075,7 +3086,7 @@ export class Kernel {
    */
   async handleOrchestratorTurn(
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number } } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureOrchestratorConversation().id;
     const res = await this.handleMessage(text, {
@@ -3085,6 +3096,7 @@ export class Kernel {
       allow: [...ORCHESTRATOR_SCOPE],
       ...(opts.channel ? { channel: opts.channel } : {}),
       ...(opts.attachments ? { attachments: opts.attachments } : {}),
+      ...(opts.live ? { live: true } : {}),
       // A guest's words in a project's channel were arriving as the owner's:
       // the guest was in opts and went no further than here.
       ...(opts.guest ? { guest: opts.guest } : {}),
@@ -3837,7 +3849,7 @@ export class Kernel {
   async handleProjectTurn(
     slug: string,
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number } } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureProjectConversation(slug).id;
     const res = await this.handleMessage(text, {
@@ -3847,6 +3859,7 @@ export class Kernel {
       allow: [...PROJECT_ORCHESTRATOR_SCOPE],
       ...(opts.channel ? { channel: opts.channel } : {}),
       ...(opts.attachments ? { attachments: opts.attachments } : {}),
+      ...(opts.live ? { live: true } : {}),
       // A guest's words in a project's channel were arriving as the owner's:
       // the guest was in opts and went no further than here.
       ...(opts.guest ? { guest: opts.guest } : {}),
@@ -5654,49 +5667,58 @@ export class Kernel {
     const { sessionId } = turn;
     const route = this.inference.liveRoute?.();
     const settings = parseLiveSettings(this.settings.get(LIVE_SETTINGS_KEY));
-    // Whatever goes wrong holding a session is the live route's failure, never the turn's: it goes on stepwise.
-    const outcome = await runLiveTurn({
-      conversation: sessionId,
-      task: turn.text,
-      barred: turn.barred,
-      inference: this.inference,
-      screens: this.liveScreens,
-      toolbox: turn.tools,
-      settings,
-      signal: turn.signal,
-      heard: () => this.hear(sessionId, turn.mark),
-      // An ask about one of this chat's acts stops the stream until it is settled, however it is.
-      onHold: (listener) => {
-        const asked = new Set<number>();
-        const offs = [
-          this.bus.on("approval:requested", (e) => {
-            if (e.conversationId !== sessionId) return;
-            asked.add(e.id);
-            listener(true);
-          }),
-          this.bus.on("approval:decided", (e) => {
-            if (asked.delete(e.id) && asked.size === 0) listener(false);
-          }),
-        ];
-        return () => offs.forEach((off) => off());
-      },
-      onSay: (text) => this.progress.emit({ kind: "delta", conversationId: sessionId, of: "text", text }),
-      read: () => turn.taint.mark({ kind: "page", where: "your screen" }),
-      scrub: (text) => this.secrets.scrub(text),
-    }).catch((err: unknown): LiveTurnOutcome => ({ kind: "stepwise", why: `the live session failed: ${err instanceof Error ? err.message : String(err)}`, messages: [] }));
-    // Written down whichever way it went: that a session was held, on which route, and what the screen was allowed to send.
-    const result = outcome.kind === "ran" ? outcome.result : undefined;
-    this.audit.record({
-      tool: "live.session",
-      args: { route: route ? `${route.provider}/${route.spec.model}` : null, pictures: settings.pictures },
-      result: outcome.kind === "ran" ? `${outcome.result.outcome}${outcome.result.why ? `: ${outcome.result.why}` : ""}; ${outcome.result.acts} acts in ${Math.round(outcome.result.ms / 1000)} s` : `not live: ${outcome.why}`,
-      isError: outcome.kind !== "ran",
-      riskTier: "safe",
-      userId: this.profile.ownerId,
-      conversationId: sessionId,
-    });
-    if (result && route) this.spend.record({ conversationId: sessionId, task: "live", provider: route.provider, model: route.spec.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
-    return outcome;
+    // Where the screen's words go, as written down: the provider's own endpoint, not only its name.
+    const sentTo = { route: route ? `${route.provider}/${route.spec.model}` : null, endpoint: this.inference.liveEndpoint?.() ?? null, pictures: settings.pictures };
+    const row = (result: string, isError: boolean, more: Record<string, unknown> = {}): void =>
+      void this.audit.record({ tool: "live.session", args: { ...sentTo, ...more }, result, isError, riskTier: "safe", userId: this.profile.ownerId, conversationId: sessionId });
+    // One live session a chat: a second, started while the first waits on the owner, would be two models on one screen.
+    if (this.liveChats.has(sessionId)) {
+      row("not live: this chat already has a live session", true);
+      return { kind: "stepwise", why: "this chat already has a live session, which is waiting on you or still working", messages: [] };
+    }
+    this.liveChats.add(sessionId);
+    try {
+      // Whatever goes wrong holding a session is the live route's failure, never the turn's: it goes on stepwise.
+      const outcome = await runLiveTurn({
+        conversation: sessionId,
+        task: turn.text,
+        barred: turn.barred,
+        inference: this.inference,
+        screens: this.liveScreens,
+        toolbox: turn.tools,
+        settings,
+        signal: turn.signal,
+        heard: () => this.hear(sessionId, turn.mark),
+        // An ask about one of this chat's acts stops the stream until it is settled, however it is.
+        onHold: (listener) => {
+          const asked = new Set<number>();
+          const offs = [
+            this.bus.on("approval:requested", (e) => {
+              if (e.conversationId !== sessionId) return;
+              asked.add(e.id);
+              listener(true);
+            }),
+            this.bus.on("approval:decided", (e) => {
+              if (asked.delete(e.id) && asked.size === 0) listener(false);
+            }),
+          ];
+          return () => offs.forEach((off) => off());
+        },
+        onSay: (text) => this.progress.emit({ kind: "delta", conversationId: sessionId, of: "text", text }),
+        read: () => turn.taint.mark({ kind: "page", where: "your screen" }),
+        scrub: (text) => this.secrets.scrub(text),
+        // Written before anything is sent: a host that dies mid-session still leaves the record that the screen went to this route.
+        onOpen: () => row("started: the screen streams to this route until the session ends", false),
+      }).catch((err: unknown): LiveTurnOutcome => ({ kind: "stepwise", why: `the live session failed: ${errorLine(err)}`, messages: [] }));
+      if (outcome.kind === "ran") {
+        const { result } = outcome;
+        row(`${result.outcome}${result.why ? `: ${result.why}` : ""}; ${result.acts} acts in ${Math.round(result.ms / 1000)} s`, result.outcome === "fallback", { screenChars: result.screenChars });
+        if (route) this.spend.record({ conversationId: sessionId, task: "live", provider: route.provider, model: route.spec.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
+      } else row(`not live: ${outcome.why}`, true);
+      return outcome;
+    } finally {
+      this.liveChats.delete(sessionId);
+    }
   }
 
   /**
