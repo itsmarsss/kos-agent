@@ -178,6 +178,10 @@ export function TokenGate({ children }: { children: ReactNode }): ReactElement |
       live = false;
     };
   }, [gate]);
+  // The page's own bars (index.html) stay until the gate has its answer, so the wait for it is not a bare page.
+  useEffect(() => {
+    if (gate !== "checking") document.getElementById("boot")?.remove();
+  }, [gate]);
   if (gate === "checking") return null;
   if (gate === "locked") {
     return (

@@ -27,7 +27,7 @@
       } catch (e) {}
     </script>
     <!-- What shows until the sheet and the script arrive: the page's own ground (styles.css's --bg for each theme), and bars where the page will be.
-         The same waiting rule as the kit's placeholders (wait.tsx): nothing for the first 150 ms, so a fast load flashes none. The app draws over it. -->
+         The same waiting rule as the kit's placeholders (wait.tsx): nothing for the first 150 ms, so a fast load flashes none. It stays until KOS has taken this tab (TokenGate.tsx), which takes it away. -->
     <style>
       :root { background: #0c0e12; }
       :root[data-theme="light"] { background: #f4f5f8; }
@@ -41,7 +41,8 @@
     </style>
   </head>
   <body>
-    <div id="root"><div class="boot" role="status" aria-busy="true" aria-label="Loading KOS"><i></i><i></i><i></i><i></i></div></div>
+    <div id="boot" class="boot" role="status" aria-busy="true" aria-label="Loading KOS"><i></i><i></i><i></i><i></i></div>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
