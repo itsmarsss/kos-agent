@@ -90,7 +90,9 @@ const answers = window.ANSWERS;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
 window.HOLD = null;
-window.fetch = async (input) => {
+window.POSTED = [];
+window.fetch = async (input, init) => {
+  if (init && init.method === "POST") window.POSTED.push([new URL(String(input), location.href).pathname, JSON.parse(init.body || "{}")]);
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   while (window.HOLD && new RegExp(window.HOLD).test(url.pathname)) await new Promise((r) => setTimeout(r, 30));
   const key = url.pathname + url.search;
@@ -371,6 +373,28 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       expect(m.footWords).toMatch(/^7 of last 100 runs failed( · \d+ of \d+ steps, 24h)? · Runs$/);
     }, 60_000);
   }
+
+  it("a finger dismisses a failure from the card: a long press on its row opens the row's menu, Dismiss in it", async () => {
+    await frame(PHONE);
+    await open("/home", ".panel .list-rows--bare > .list-row .list-row-action");
+    const at = await value<{ x: number; y: number }>(`(() => { const row = document.querySelectorAll(".panel .list-rows--bare > .list-row")[1]; row.scrollIntoView({ block: "center" }); const r = row.querySelector(".list-row-title").getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    // No control for it is drawn on the row: a phone's row keeps no column of icons.
+    expect(await value<number>(`[...document.querySelectorAll(".panel .list-row-acts")].filter((e) => getComputedStyle(e).display !== "none").length`)).toBe(0);
+    await touch("touchStart", at.x, at.y);
+    await until(`!!document.querySelector('[role="menu"]')`, "the row's menu");
+    await touch("touchEnd", at.x, at.y);
+    await pause(200);
+    // Still open once the finger lifts, the page where it was, and its rows a finger's height.
+    const menu = await value<{ rows: string[]; least: number; hash: string }>(`({ rows: [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.textContent), least: Math.min(...[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.getBoundingClientRect().height)), hash: location.hash })`);
+    expect(menu.rows).toEqual(["Open", "Dismiss"]);
+    expect(menu.least).toBeGreaterThanOrEqual(44);
+    expect(menu.hash).toBe("#/home");
+    const dismiss = await value<{ x: number; y: number }>(`(() => { const r = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((e) => e.textContent === "Dismiss").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await touch("touchStart", dismiss.x, dismiss.y);
+    await touch("touchEnd", dismiss.x, dismiss.y);
+    await until(`window.POSTED.some(([path, body]) => path === "/api/health/dismiss" && body.key === "cron:8")`, "the failure dismissed");
+    await until(`!document.querySelector('[role="menu"]')`, "the menu shut");
+  }, 60_000);
 
   for (const theme of ["light", "dark"] as const) {
     it(`Usage draws its series in the Overview's spend card's colours, ${theme}: the same tokens, in the same order, Other last`, async () => {

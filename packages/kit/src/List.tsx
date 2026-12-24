@@ -45,6 +45,8 @@ export interface RowProps {
   actions?: ReactNode;
   /** The one thing to do about the row (a failure's Fix), always there, last in the trail: after the time, at the row's edge. */
   action?: ReactNode;
+  /** A finger's long press on a row that does not choose, and where the finger is: for the row's menu, which holds what a pointer has in `actions` (a finger has no hover, and a phone's row keeps no column of icons). */
+  onHold?: (id: string, at: { x: number; y: number }) => void;
   size?: RowSize;
   /** Shown in the pane beside the list. */
   open?: boolean;
@@ -141,7 +143,13 @@ export function useLongPress(act: (() => void) | undefined): {
 
 export function Row(props: RowProps): ReactElement {
   const { id, title, meta = [], size = meta.length > 0 ? "two" : "one", open = false, chosen = false, choosing = false } = props;
-  const { by: pressedBy, ...longPress } = useLongPress(props.onChoose && !choosing ? () => props.onChoose?.(id, false) : undefined);
+  /** Where the finger came down, for a held row's menu. */
+  const downAt = useRef({ x: 0, y: 0 });
+  const { by: pressedBy, onPointerDown: pressDown, ...longPress } = useLongPress(props.onChoose ? (choosing ? undefined : () => props.onChoose?.(id, false)) : props.onHold ? () => props.onHold?.(id, downAt.current) : undefined);
+  const onPointerDown = (e: ReactPointerEvent): void => {
+    downAt.current = { x: e.clientX, y: e.clientY };
+    pressDown(e);
+  };
   // Chosen is said with the row's name, as its lead's box says it to the eye.
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
   const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
@@ -167,7 +175,7 @@ export function Row(props: RowProps): ReactElement {
     </>
   );
   return (
-    <li className={classes} data-row-id={id} {...(props.draggable ? { draggable: true } : {})} {...longPress}>
+    <li className={classes} data-row-id={id} {...(props.draggable ? { draggable: true } : {})} {...(props.onHold ? { "data-row-hold": "" } : {})} onPointerDown={onPointerDown} {...longPress}>
       {props.onChoose ? (
         <button
           type="button"

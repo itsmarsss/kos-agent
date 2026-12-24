@@ -1295,7 +1295,7 @@ button.list-row-lead:focus-visible { outline: 2px solid var(--accent); outline-o
 @media (hover: none) {
   .list-row-acts { display: none; }
   /* A long press chooses a row: no callout and no words picked up under the finger. */
-  .list-row:has(> button.list-row-lead) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .list-row:has(> button.list-row-lead), .list-row[data-row-hold] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 }
 @media (max-width: 640px) {
   .list-row { min-height: 60px; padding: 0 12px; }

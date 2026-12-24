@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentInfo, HomeData } from "./api.js";
@@ -202,6 +202,37 @@ describe("the charts", () => {
     expect(row.querySelector(".list-row-acts [aria-label='Dismiss']")).toBeTruthy();
     fireEvent.click(row.querySelector("[data-row-main]")!);
     expect(onOpenFailure).toHaveBeenCalledWith("cron:1");
+  });
+
+  it("keeps Dismiss in reach of a finger: a long press on a failure opens its menu, with no column of icons on the row", () => {
+    vi.useFakeTimers();
+    try {
+      const onDismissFailure = vi.fn();
+      const failure = { key: "cron:1", label: "Nightly", streak: 2, error: "boom", since: Date.now() - 3_600_000, lastAt: Date.now() };
+      render(
+        <Panel
+          panel={{ id: "failures", kind: "failures", span: "half" }}
+          data={data({ health: { ok: false, failing: [failure], recent: { total: 2, errors: 2, rate: 1 } } })}
+          editing={false}
+          onChange={() => {}}
+          onOpenChat={() => {}}
+          onGo={() => {}}
+          onDecide={() => {}}
+          deciding={new Set()}
+          onDismissFailure={onDismissFailure}
+          onOpenFailure={() => {}}
+          onFixFailure={() => {}}
+        />,
+      );
+      expect(screen.queryByRole("menu")).toBeNull();
+      fireEvent.pointerDown(document.querySelector("[data-row-main]")!, { pointerType: "touch", clientX: 40, clientY: 60 });
+      act(() => void vi.advanceTimersByTime(600));
+      const menu = screen.getByRole("menu");
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Dismiss" }));
+      expect(onDismissFailure).toHaveBeenCalledWith("cron:1");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("titles a run's tick in Runs' words, never its stored status", () => {

@@ -1,7 +1,7 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type { HomePanel } from "@kos/shared";
 import { errorWords, momentWords, SERIES_TOKENS, STATE_WORDS, stateOfRun, stepLine, timeWords } from "@kos/shared";
-import { CloseIcon, ease, EmptyState, Face, GroupHead, IconButton, moodOf, RefChip, rise, Row, RowGroup, StatusDot, When } from "@kos/kit";
+import { CloseIcon, ease, EmptyState, Face, GroupHead, IconButton, Menu, moodOf, RefChip, rise, Row, RowGroup, StatusDot, When } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 
 import { titleOf } from "./AgentEditor.js";
@@ -269,51 +269,7 @@ export function Panel({
                   : "Everything is working."}
             </EmptyState>
           ) : (
-            /* The kit's rows: the name over the reason opens the job; at
-               the row's end how long, then the one thing to do, on the
-               card's own edge. Dismiss takes the time's place under a
-               pointer, so no empty column is kept for it. */
-            <RowGroup bare label={title ?? "Failed"}>
-              {rows.map((f) => (
-                <Row
-                  key={f.key}
-                  id={f.key}
-                  size="two"
-                  title={f.key.startsWith("cron:") ? jobTitle(f.label) : f.label}
-                  meta={[f.error ? errorWords(f.error) : "Failed"]}
-                  onOpen={onOpenFailure}
-                  time={
-                    <>
-                      {f.streak > 1 ? `${f.streak}x · ` : ""}
-                      <When at={f.since} />
-                    </>
-                  }
-                  actions={
-                    /* Without this the only way to clear a failure the owner
-                       has already handled is to wait for the job to succeed,
-                       which for a nightly job means a red header until
-                       tomorrow. */
-                    <IconButton tone="bare" label="Dismiss" onClick={() => onDismissFailure(f.key)}>
-                      <CloseIcon size={12} title="" />
-                    </IconButton>
-                  }
-                  action={
-                    f.fixing ? (
-                      /* KOS already has a chat open on this: go there,
-                         rather than start a second look at the same thing. */
-                      <button type="button" className="btn btn--sm btn--onit" title={fixLabel(f.fixing.activity)} onClick={() => onOpenChat(f.fixing!.conversationId)}>
-                        <ActivityDot activity={f.fixing.activity} />
-                        Open
-                      </button>
-                    ) : (
-                      <button type="button" className="btn btn--sm" title="Open a chat where KOS looks into this" onClick={() => onFixFailure(f)}>
-                        Fix
-                      </button>
-                    )
-                  }
-                />
-              ))}
-            </RowGroup>
+            <FailureRows label={title ?? "Failed"} rows={rows} onOpenFailure={onOpenFailure} onFixFailure={onFixFailure} onDismissFailure={onDismissFailure} onOpenChat={onOpenChat} />
           )}
           {data.runs.length > 0 && (
             /* The last runs in order, oldest on the left, so a bad patch
@@ -655,6 +611,86 @@ export function Panel({
 }
 
 /** A step in a panel's row: what it did, then what to in a quieter tone. */
+/**
+ * The Failed card's rows, the kit's: the name over the reason opens the
+ * job; at the row's end how long, then the one thing to do, on the card's
+ * own edge. Dismiss takes the time's place under a pointer, so no empty
+ * column is kept for it; a finger has it in the row's menu, by a long
+ * press, as a list's rows are chosen.
+ */
+function FailureRows({
+  label,
+  rows,
+  onOpenFailure,
+  onFixFailure,
+  onDismissFailure,
+  onOpenChat,
+}: {
+  label: string;
+  rows: FailingJob[];
+  onOpenFailure: (key: string) => void;
+  onFixFailure: (f: FailingJob) => void;
+  onDismissFailure: (key: string) => void;
+  onOpenChat: (id: string) => void;
+}): ReactElement {
+  const [held, setHeld] = useState<{ key: string; at: { x: number; y: number } } | null>(null);
+  const name = (f: FailingJob): string => (f.key.startsWith("cron:") ? jobTitle(f.label) : f.label);
+  const heldRow = held ? rows.find((f) => f.key === held.key) : undefined;
+  return (
+    <>
+      <RowGroup bare label={label}>
+        {rows.map((f) => (
+          <Row
+            key={f.key}
+            id={f.key}
+            size="two"
+            title={name(f)}
+            meta={[f.error ? errorWords(f.error) : "Failed"]}
+            onOpen={onOpenFailure}
+            onHold={(key, at) => setHeld({ key, at })}
+            time={
+              <>
+                {f.streak > 1 ? `${f.streak}x · ` : ""}
+                <When at={f.since} />
+              </>
+            }
+            actions={
+              /* Without this the only way to clear a failure the owner
+                 has already handled is to wait for the job to succeed,
+                 which for a nightly job means a red header until
+                 tomorrow. */
+              <IconButton tone="bare" label="Dismiss" onClick={() => onDismissFailure(f.key)}>
+                <CloseIcon size={12} title="" />
+              </IconButton>
+            }
+            action={
+              f.fixing ? (
+                /* KOS already has a chat open on this: go there, rather
+                   than start a second look at the same thing. */
+                <button type="button" className="btn btn--sm btn--onit" title={fixLabel(f.fixing.activity)} onClick={() => onOpenChat(f.fixing!.conversationId)}>
+                  <ActivityDot activity={f.fixing.activity} />
+                  Open
+                </button>
+              ) : (
+                <button type="button" className="btn btn--sm" title="Open a chat where KOS looks into this" onClick={() => onFixFailure(f)}>
+                  Fix
+                </button>
+              )
+            }
+          />
+        ))}
+      </RowGroup>
+      <Menu
+        open={heldRow !== undefined}
+        onClose={() => setHeld(null)}
+        label={heldRow ? name(heldRow) : label}
+        {...(held ? { at: held.at } : {})}
+        items={heldRow ? [{ label: "Open", act: () => onOpenFailure(heldRow.key) }, { label: "Dismiss", act: () => onDismissFailure(heldRow.key) }] : []}
+      />
+    </>
+  );
+}
+
 function StepRow({ tool, args }: { tool: string; args: unknown }): ReactElement {
   const line = stepLine(tool, args);
   return (
