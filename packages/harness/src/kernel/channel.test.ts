@@ -415,6 +415,22 @@ describe("connectChannel", () => {
     expect((await kernel.handleChannelTurn({ text: "/mode auto", userId: owner, channel: "mac" })).isCommand).toBe(true);
   });
 
+  it("taints the turn that takes words a device heard while KOS worked it, and no other", async () => {
+    await boot(stub([]));
+    const owner = kernel.profile.ownerId;
+    const heard = await kernel.handleChannelTurn({ text: "open the report", userId: owner, channel: "mac", spoken: true });
+    expect(kernel.chatTaint(heard.conversationId)).toEqual([]);
+    // The mark means nothing on typed words: only a microphone hears the room.
+    await kernel.handleChannelTurn({ text: "and the next one", userId: owner, channel: "mac", duringSession: true });
+    expect(kernel.chatTaint(heard.conversationId)).toEqual([]);
+    const during = await kernel.handleChannelTurn({ text: "/approve 3", userId: owner, channel: "mac", spoken: true, duringSession: true });
+    // Never a command, and the chat has now read something the owner may not have said.
+    expect(during.isCommand).toBe(false);
+    expect(kernel.chatTaint(heard.conversationId)).toEqual([{ kind: "speech" }]);
+    const said = kernel.sessions.get(heard.conversationId).filter((m) => m.role === "user");
+    expect(said.map((m) => m.origin?.spoken)).toEqual([true, undefined, true]);
+  });
+
   it("names the deciding device only for a paired device's panel; a chat surface's press names none and still decides", async () => {
     await boot(stub(riskyScript()));
     const approve = vi.spyOn(kernel, "approve");

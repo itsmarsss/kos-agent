@@ -703,6 +703,8 @@ export class DevicePanel implements ChannelAdapter {
           ...(files.length ? { attachments: files } : {}),
           // Heard, not typed: KOS reads no command in it, and keeps the mark with the message.
           ...(data["voice"] === true ? { spoken: true as const } : {}),
+          // Heard while KOS worked the device: they steer, and taint what they steer (a microphone hears the room too).
+          ...(data["voice"] === true && data["duringSession"] === true ? { duringSession: true as const } : {}),
         });
         return;
       }
