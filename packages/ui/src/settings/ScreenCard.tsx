@@ -1,54 +1,53 @@
-import { SettingRow, SettingsCard } from "@kos/kit";
-import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { SettingRow, SettingsCard, toast } from "@kos/kit";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
 
-import { logChanges, logLine, mountProbe, readScreen, screenChanges, screenRows, screenText, shortValue, watchScreen, type ScreenLogEntry, type ScreenProbe, type ScreenRow } from "./screenreadout.js";
+import { LOG_SHOWN, logLine, movingRows, readMoving, screenText, shortValue, watchMoving, type ScreenRow } from "./screenreadout.js";
+import { onRecorded, recorded, startScreenRecorder } from "./screenrecorder.js";
 
-interface Shown {
-  rows: ScreenRow[];
-  log: ScreenLogEntry[];
-}
+const same = (a: readonly ScreenRow[], b: readonly ScreenRow[]): boolean => a.length === b.length && a.every((row, i) => row.label === b[i]!.label && row.value === b[i]!.value);
 
-/** What this device measures of its screen, live, the last changes under it, and all of it to copy. */
+/**
+ * What this device measures of its screen, live: the steady readings and
+ * their log from the recorder, which has run since the app started, and
+ * while the card is open what a scroll moves. Copy takes all of it; where
+ * the browser has no clipboard, or refuses, the text is laid out to copy
+ * by hand.
+ */
 export function ScreenCard(): ReactElement {
-  const [{ rows, log }, setShown] = useState<Shown>({ rows: [], log: [] });
+  const { rows: steady, log } = useSyncExternalStore(onRecorded, recorded);
+  const [moving, setMoving] = useState<ScreenRow[]>([]);
   const [copied, setCopied] = useState(false);
-  const probe = useRef<ScreenProbe | null>(null);
+  const [byHand, setByHand] = useState<string | null>(null);
+  useLayoutEffect(() => startScreenRecorder(), []);
   useLayoutEffect(() => {
-    const boxes = mountProbe(document);
-    probe.current = boxes;
-    let first = true;
     const read = (): void => {
-      const next = screenRows(readScreen(window, boxes));
-      const start = first;
-      first = false;
-      const at = Date.now();
-      setShown((was) => {
-        if (start) return { rows: next, log: [] };
-        const changes = screenChanges(was.rows, next);
-        return changes.length === 0 ? was : { rows: next, log: logChanges(was.log, at, changes) };
-      });
+      const next = movingRows(readMoving(window), window.innerHeight);
+      setMoving((was) => (same(was, next) ? was : next));
     };
     read();
-    const stop = watchScreen(window, read);
-    return () => {
-      stop();
-      boxes.remove();
-      probe.current = null;
-    };
+    return watchMoving(window, read);
   }, []);
-  // The log growing moves the page under it: that is read at once and kept unlogged, so the log never logs itself.
-  useLayoutEffect(() => {
-    const boxes = probe.current;
-    if (!boxes || log.length === 0) return;
-    const next = screenRows(readScreen(window, boxes));
-    setShown((was) => (screenChanges(was.rows, next).length === 0 ? was : { rows: next, log: was.log }));
-  }, [log]);
+  const hand = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => hand.current?.select(), [byHand]);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 2_000);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const rows = [...steady, ...moving, { label: "User agent", value: navigator.userAgent }];
   const copy = (): void => {
-    void navigator.clipboard.writeText(screenText(rows, log)).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2_000);
-    });
+    const text = screenText(rows, log);
+    const wrote = navigator.clipboard?.writeText(text);
+    if (!wrote) return setByHand(text);
+    void wrote.then(
+      () => setCopied(true),
+      (err: unknown) => {
+        toast.error(err);
+        setByHand(text);
+      },
+    );
   };
+  const shown = log.slice(-LOG_SHOWN);
   return (
     <SettingsCard
       title="Screen"
@@ -58,6 +57,12 @@ export function ScreenCard(): ReactElement {
         </button>
       }
     >
+      {byHand !== null && (
+        <SettingRow
+          label="Copy by hand"
+          below={<textarea className="kos-input" style={{ height: "auto" }} readOnly rows={8} aria-label="The screen's figures" value={byHand} ref={hand} onFocus={(e) => e.currentTarget.select()} />}
+        />
+      )}
       {rows.map((row) => (
         <SettingRow key={row.label} label={row.label}>
           <span className="setting-value" title={row.value}>
@@ -68,9 +73,9 @@ export function ScreenCard(): ReactElement {
       <SettingRow
         label="Changes"
         below={
-          log.length > 0 ? (
+          shown.length > 0 ? (
             <>
-              {log.map((entry, i) => (
+              {shown.map((entry, i) => (
                 <p key={`${i}:${entry.at}`} className="setting-desc" data-screen-change>
                   {logLine(entry)}
                 </p>
