@@ -1398,6 +1398,28 @@ describe("a computer that indexes its screen", () => {
     expect(fake.calls.find((c) => c.method === "pointer.click")!.params).toMatchObject({ expect: { role: "button", name: "Attach" } });
   });
 
+  it("holds the first step that acts to its card, however many reads and waits come before it", async () => {
+    for (const idle of [{ action: "read" }, { action: "wait", duration: 0 }, { action: "mouse_move", coordinate: [5, 5] }]) {
+      const t = setup();
+      const fake = t.pair("Studio MacBook", [...compose().slice(0, 3), { key: 4, tag: "button", name: "Send", submits: true, box: { x: 340, y: 300, width: 80, height: 28 } }]);
+      await t.call("computer.start", { task: "t" });
+      // The owner is asked about a Return that would press Send. While they decide, the sheet becomes one whose Return pays.
+      const call = (await t.tools.get("computer.act")!.risk!.stamp!({ actions: [idle, { action: "key", text: "Return" }], then: "none" })) as Record<string, unknown>;
+      fake.page![3] = { key: 9, tag: "button", name: "Pay", submits: true, box: { x: 340, y: 300, width: 80, height: 28 } };
+      const refused = await t.call("computer.act", call).catch((e: Error) => e.message);
+      // The Return goes with what its card was written from, not with what a read or a wait found since: the computer refuses it.
+      const sent = fake.calls.find((c) => c.method === "keys.press")!;
+      expect(sent.params, String(idle.action)).toMatchObject({ expect: { default: { role: "button", name: "Send" } } });
+      expect(refused, String(idle.action)).toMatch(/Step 2 \(key\) failed: .*Return now presses something else/);
+    }
+    // After a step that acted, the owner approved the run as it was written: the next is not held to the first look.
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    await stampedCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "read" }, { action: "key", text: "Tab" }], then: "none" });
+    expect(fake.calls.find((c) => c.method === "keys.press")!.params).not.toHaveProperty("expect");
+  });
+
   it("writes a start made unasked to the audit without the screen it listed", async () => {
     const audits: { tool: string; result: string }[] = [];
     const at: { mac?: { device: string } } = {};
