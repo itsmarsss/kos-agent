@@ -181,7 +181,7 @@ describe("the light chart's edges", () => {
 
   it("stand at 3:1 or more on the panel and the ground for every slot and every report series, Other's grey too", () => {
     expect(share).toBeGreaterThan(0);
-    for (const slot of [...CHART_COLOURS.light, ...[...SERIES_TOKENS, SERIES_OTHER_TOKEN].map((token) => seriesColour(token, "light"))]) {
+    for (const slot of [...CHART_COLOURS.light, ...([...SERIES_TOKENS, SERIES_OTHER_TOKEN] as const).map((token) => seriesColour(token, "light"))]) {
       const a = toOk(hex(slot).map(lin));
       const b = toOk(hex(LIGHT_COLOURS.text).map(lin));
       const edge = luminance(fromOk(a.map((v, i) => (v * share) / 100 + b[i]! * (1 - share / 100))));
