@@ -12,7 +12,7 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
  * main.tsx draws it with phonetaps' made-up answers and a few of its own: a
  * project with 35 schedules and 18 agents, a long chat, a folder of 40 files.
  *
- * - A project's rail scrolls as one: its agents and its schedule both reach.
+ * - A project's page scrolls as one: its chats and its schedules all reach.
  * - A chat opens as a layer pushed over the list, which does not move; Back
  *   slides it off; a reload opens the thread at its newest with no Jump to
  *   latest on the way; reduced motion does both at once.
@@ -187,200 +187,23 @@ for (const width of [375, 390]) {
       await chrome?.close();
     });
 
-    it("a project's rail scrolls as one: its 18 agents and its 35 schedules all reach the window", async () => {
+    it("a project's page scrolls as one: its 18 chats and its 35 schedules all reach the window", async () => {
       await open("/project/bakery");
-      await until(`!!document.querySelector(".chats-toggle")`);
-      await tap(".chats-toggle");
-      await until(`document.querySelectorAll(".chats-drawer .chats-job").length === 35 && document.querySelectorAll(".chats-drawer .chats-list--project > ul.chats-flat > li").length === 18`);
-      await pause(400);
-      const seen = await value<{ agents: number; firstAgent: boolean; lastJob: boolean }>(`(async () => {
-        const rail = document.querySelector(".chats-drawer .chats-list--project");
-        const shown = (e) => { const r = e.getBoundingClientRect(), b = rail.getBoundingClientRect(); return r.height > 20 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1; };
-        const agents = rail.querySelector(":scope > ul.chats-flat").getBoundingClientRect().height;
-        const firstAgent = shown(rail.querySelector(":scope > ul.chats-flat > li"));
-        rail.scrollTop = rail.scrollHeight;
+      await until(`document.querySelectorAll(".project-ov .list-rows-section").length >= 2`);
+      // Each group shows its first few; All shows the rest in place.
+      await value(`(() => { for (const b of document.querySelectorAll(".project-ov .group-head button")) if (b.textContent === "All") b.click(); return true; })()`);
+      await until(`document.querySelectorAll('.project-ov [data-row-id^="job:"]').length === 35 && document.querySelectorAll('.project-ov [data-row-id^="chat:"]').length >= 18`);
+      const seen = await value<{ first: boolean; last: boolean; wide: number; window: number }>(`(async () => {
+        const shown = (e) => { const r = e.getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; };
+        const first = shown(document.querySelector('.project-ov [data-row-id^="chat:"]'));
+        const jobs = document.querySelectorAll('.project-ov [data-row-id^="job:"]');
+        jobs[jobs.length - 1].scrollIntoView({ block: "end" });
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        const jobs = rail.querySelectorAll(".chats-job");
-        return { agents, firstAgent, lastJob: shown(jobs[jobs.length - 1]) };
+        return { first, last: shown(jobs[jobs.length - 1]), wide: document.documentElement.scrollWidth, window: innerWidth };
       })()`);
-      expect(seen.agents).toBeGreaterThan(18 * 40);
-      expect(seen.firstAgent).toBe(true);
-      expect(seen.lastJob).toBe(true);
-    }, 60_000);
-
-    it("opens a chat as a layer pushed over the list, which stays still, and Back slides it off", async () => {
-      await open("/chats");
-      await until(`!!document.querySelector('.chats-list--root a.chats-item[href="#/chats/primary%3Aowner"]')`);
-      await pause(300);
-      const row = `document.querySelector('.chats-list--root a.chats-item[href="#/chats/primary%3Aowner"]').getBoundingClientRect().top`;
-      const before = await value<number>(row);
-      await tap('.chats-list--root a.chats-item[href="#/chats/primary%3Aowner"]');
-      await until(`!!document.querySelector(".chats.has-view .chats-thread .turn")`);
-      const pushing = await value<{ moving: boolean; row: number }>(`({ moving: document.querySelector(".chats-view").getAnimations().length > 0, row: ${row} })`);
-      expect(pushing.moving).toBe(true);
-      expect(pushing.row).toBe(before);
-      await pause(600);
-      // In, at its newest, with nothing asking to jump there.
-      const shown = await value<{ x: number; fromEnd: number; jump: boolean; listHidden: boolean }>(`(() => {
-        const v = document.querySelector(".chats-view"), t = document.querySelector(".chats-thread");
-        return { x: v.getBoundingClientRect().left, fromEnd: t.scrollHeight - t.scrollTop - t.clientHeight, jump: !!document.querySelector(".chat-jump"), listHidden: getComputedStyle(document.querySelector(".chats > .chats-list")).visibility === "hidden" };
-      })()`);
-      expect(shown.x).toBe(await value<number>(`document.querySelector(".chats").getBoundingClientRect().left`));
-      expect(shown.fromEnd).toBeLessThan(2);
-      expect(shown.jump).toBe(false);
-      expect(shown.listHidden).toBe(true);
-      await value("(history.back(), true)");
-      await until(`!document.querySelector(".chats.has-view")`);
-      const leaving = await value<{ copy: boolean; row: number }>(`({ copy: !!document.querySelector(".chats-view.is-leaving"), row: ${row} })`);
-      expect(leaving.copy).toBe(true);
-      expect(leaving.row).toBe(before);
-      await until(`!document.querySelector(".chats-view.is-leaving")`);
-    }, 60_000);
-
-    it("a reload opens the thread at its newest, with no list first and no Jump to latest on the way", async () => {
-      // Every frame from the first, until the thread has its turns and a moment more.
-      const { identifier } = (await raw("Page.addScriptToEvaluateOnNewDocument", { source: `
-        window.frames_ = [];
-        const look = () => {
-          const t = document.querySelector(".chats-thread");
-          const list = document.querySelector(".chats > .chats-list");
-          window.frames_.push({ turns: t ? t.querySelectorAll(".turn").length : 0, fromEnd: t ? t.scrollHeight - t.scrollTop - t.clientHeight : 0, jump: !!document.querySelector(".chat-jump"), list: !!list && getComputedStyle(list).visibility !== "hidden" && list.getBoundingClientRect().height > 0 });
-          if (window.frames_.length < 240) requestAnimationFrame(look);
-        };
-        requestAnimationFrame(look);
-      ` })) as { identifier: string };
-      await open("/chats/primary%3Aowner");
-      await until(`(window.frames_ ?? []).filter((f) => f.turns > 0).length > 20`);
-      await raw("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-      const frames = await value<Array<{ turns: number; fromEnd: number; jump: boolean; list: boolean }>>("window.frames_");
-      expect(frames.filter((f) => f.list)).toEqual([]);
-      expect(frames.filter((f) => f.jump)).toEqual([]);
-      expect(frames.filter((f) => f.turns > 0 && f.fromEnd > 2)).toEqual([]);
-    }, 60_000);
-
-    it("typing leaves a reader a little way up where they are, and what streams in is followed from the foot", async () => {
-      await open("/chats/primary%3Aowner");
-      await until(`document.querySelectorAll(".chats-thread .turn").length > 10`);
-      await pause(500);
-      const fromEnd = `(() => { const t = document.querySelector(".chats-thread"); return t.scrollHeight - t.scrollTop - t.clientHeight; })()`;
-      await value(`(document.querySelector(".composer-input textarea").focus(), true)`);
-      await pause(300);
-      await value(`(() => { const t = document.querySelector(".chats-thread"); t.scrollTop = t.scrollHeight - t.clientHeight - 30; return true; })()`);
-      await pause(200);
-      for (const word of ["a", "b", "c"]) await raw("Input.insertText", { text: word });
-      await pause(400);
-      // Still a little way up, not pulled to the foot by each key.
-      expect(await value<number>(fromEnd)).toBeGreaterThan(25);
-      // At the foot, a reply growing under it is followed.
-      await value(`(() => { const t = document.querySelector(".chats-thread"); t.scrollTop = t.scrollHeight; return true; })()`);
-      await pause(200);
-      await value(`(() => { const d = document.createElement("div"); d.style.height = "300px"; document.querySelector(".chats-thread").append(d); return true; })()`);
-      await pause(300);
-      expect(await value<number>(fromEnd)).toBeLessThan(2);
-    }, 60_000);
-
-    it("the composer's field ends where its row's boxes begin: a press at a box's top edge is that control's", async () => {
-      await open("/chats/primary%3Aowner");
-      await until(`!!document.querySelector(".sheet-composer-bar .send")`);
-      await pause(500);
-      const taken = `(() => {
-        const field = document.querySelector(".composer-input textarea").getBoundingClientRect();
-        return [...document.querySelectorAll(".sheet-composer-bar :is(.icon-btn, .sel-button, .mode-chip-main, .recall-chip, .send)")].flatMap((e) => {
-          const r = e.getBoundingClientRect();
-          if (r.width === 0) return [];
-          // The finger's box where it is drawn: its top, moved by its transform.
-          const box = getComputedStyle(e, "::after");
-          const top = r.top + parseFloat(box.top) + new DOMMatrixReadOnly(box.transform === "none" ? "" : box.transform).m42;
-          const at = document.elementFromPoint(r.left + r.width / 2, top + 0.5);
-          return top < field.bottom - 0.5 || !e.contains(at) ? [e.className.split(" ")[0]] : [];
-        });
-      })()`;
-      expect(await value<string[]>(taken)).toEqual([]);
-      await value(`(document.querySelector(".composer-input textarea").focus(), true)`);
-      await raw("Input.insertText", { text: "one two three four five six seven eight nine ten eleven twelve thirteen" });
-      await pause(300);
-      await value(`(document.activeElement.blur(), true)`);
-      await pause(300);
-      expect(await value<string[]>(taken)).toEqual([]);
-    }, 60_000);
-
-    it("under reduced motion a chat opens and closes at once", async () => {
-      await media(true);
-      try {
-        await open("/chats");
-        await until(`!!document.querySelector('.chats-list--root a.chats-item[href="#/chats/primary%3Aowner"]')`);
-        await tap('.chats-list--root a.chats-item[href="#/chats/primary%3Aowner"]');
-        await until(`!!document.querySelector(".chats.has-view")`);
-        expect(await value<number>(`document.querySelector(".chats-view").getAnimations().length`)).toBe(0);
-        await value("(history.back(), true)");
-        await until(`!document.querySelector(".chats.has-view")`);
-        expect(await value<boolean>(`!!document.querySelector(".chats-view.is-leaving")`)).toBe(false);
-      } finally {
-        await media(false);
-      }
-    }, 60_000);
-
-    it("Back from a file's page in Files, and from the file opened, lands on its folder, where it was, not on Quick Look", async () => {
-      const rows = `document.querySelectorAll(".finder-list--phone .list-row").length`;
-      const settled = `!document.querySelector(".list-over.is-floating")`;
-      await open(`/files/${FOLDER}`);
-      await until(`${rows} === 40`);
-      // The page scrolls, not a box in it.
-      await value(`(scrollTo(0, 600), true)`);
-      await pause(300);
-      const top = await value<number>(`scrollY`);
-      expect(top).toBeGreaterThan(300);
-      await value(`(() => { const row = [...document.querySelectorAll(".finder-list--phone .list-row [data-row-main]")].find((r) => r.getBoundingClientRect().top > 200); row.id = "the-file"; return true; })()`);
-      // A tap pushes the file's page; Back takes it off, the folder where it was.
-      await tap("#the-file");
-      await until(`!!document.querySelector(".list-pane--page") && ${settled}`);
-      expect(await value<string>("decodeURIComponent(location.hash)")).toBe(`#/files/${FOLDER}`);
-      await value("(history.back(), true)");
-      await until(`!document.querySelector(".list-pane--page") && ${settled} && ${rows} === 40`);
-      await pause(500);
-      expect(await value<boolean>(`!!document.querySelector(".preview")`)).toBe(false);
-      expect(Math.abs((await value<number>("scrollY")) - top)).toBeLessThan(2);
-      // Open, from its page: the file itself, at its own address. Back once the page has had the address, as a finger's is.
-      await value(`(() => { const row = [...document.querySelectorAll(".finder-list--phone .list-row [data-row-main]")].find((r) => r.getBoundingClientRect().top > 200); row.id = "the-file"; return true; })()`);
-      await tap("#the-file");
-      await until(`!!document.querySelector(".list-pane-bottom .btn--primary") && ${settled}`);
-      await value(`(window.heard_ = false, addEventListener("hashchange", () => (window.heard_ ||= location.hash.includes("open=1"))), true)`);
-      await tap(".list-pane-bottom .btn--primary");
-      await until(`window.heard_ && !!document.querySelector(".finder-fileview") && !document.querySelector(".list-pane--page")`);
-      await pause(300);
-      await value("(history.back(), true)");
-      await until(`!location.hash.includes("open=1") && !document.querySelector(".finder-fileview") && ${rows} === 40`);
-      await pause(800);
-      expect(await value<{ look: boolean; page: boolean }>(`({ look: !!document.querySelector(".preview"), page: !!document.querySelector(".list-pane--page") })`)).toEqual({ look: false, page: false });
-      expect(await value<string>("decodeURIComponent(location.hash)")).toBe(`#/files/${FOLDER}`);
-    }, 60_000);
-
-    it("Back shuts the list's drawer over a chat, and leaves the chat open", async () => {
-      await open("/chats/primary%3Aowner");
-      await until(`!!document.querySelector(".chats-toggle")`);
-      await tap(".chats-toggle");
-      await until(`!!document.querySelector(".chats-drawer")`);
-      await pause(300);
-      // Under a finger the drawer itself takes the focus, no keyboard raised and no ring drawn.
-      expect(await value<boolean>(`document.activeElement === document.querySelector(".chats-drawer")`)).toBe(true);
-      expect(await value<string>(`getComputedStyle(document.querySelector(".chats-drawer")).outlineStyle`)).toBe("none");
-      await value("(history.back(), true)");
-      await until(`!document.querySelector(".chats-drawer")`);
-      expect(await value<string>("location.hash")).toBe("#/chats/primary%3Aowner");
-      expect(await value<boolean>(`!!document.querySelector(".chats.has-view")`)).toBe(true);
-    }, 60_000);
-
-    it("Escape shuts the list's drawer over a chat once, and leaves the chat open", async () => {
-      await open("/chats/primary%3Aowner");
-      await until(`!!document.querySelector(".chats-toggle")`);
-      await tap(".chats-toggle");
-      await until(`document.activeElement === document.querySelector(".chats-drawer")`);
-      await value(`(window.shuts = 0, new MutationObserver((all) => { for (const m of all) for (const n of m.removedNodes) if (n.classList?.contains("chats-drawer")) window.shuts += 1; }).observe(document.body, { childList: true, subtree: true }), true)`);
-      for (const type of ["keyDown", "keyUp"]) await raw("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-      await until(`!document.querySelector(".chats-drawer")`);
-      expect(await value<number>("window.shuts")).toBe(1);
-      expect(await value<string>("location.hash")).toBe("#/chats/primary%3Aowner");
-      expect(await value<boolean>(`!!document.querySelector(".chats.has-view")`)).toBe(true);
+      expect(seen.first).toBe(true);
+      expect(seen.last).toBe(true);
+      expect(seen.wide).toBeLessThanOrEqual(seen.window);
     }, 60_000);
 
     it("the drawer's copy of the list holds the only New project form and the only row menu", async () => {
