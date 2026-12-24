@@ -1093,7 +1093,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "(start_coordinate to coordinate); scroll (scroll_direction up, down, left or right, scroll_amount in lines, at ref or coordinate); " +
           "scroll_to (bring ref into view); focus (ref); fill (ref, text: replaces what the field holds); type (text, into ref when given, else " +
           "where the keyboard is); key (one combination in text, like \"cmd+s\" or \"Return\"); pick (a menu item by its path in text, like " +
-          "\"File > Save As…\" from the menu bar, or an item of the pop-up at ref); open (an app by its name or bundle id in text: " +
+          "\"File > Save As…\" from the menu bar, or an item of the menu a pop-up button at ref opens: only on a pop-up or a menu, " +
+          "never on a list or dropdown the window draws itself, whose items are listed and clicked); open (an app by its name or bundle id in text: " +
           "brings it to the front, starting it if it is not running); " +
           "read (the screen in words as it is at that point of a run, with no picture, each read listed in the result in order: " +
           "\"key pagedown\", \"read\", \"key pagedown\", \"read\" reads a long page or list in one call in place of a call a screen, and a page key " +
@@ -1109,7 +1110,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           `order, with one look at the end (at most ${RUN_MAX}): fill a field, fill the next, press a button; ` +
           "a zoom as the last of them is that look, closer. Write each as a line, which is the quickest to write: " +
           "\"click @e12\" or \"click 261,230\" (also double_click, triple_click, right_click, middle_click; keys to hold after it, \"click @e12 cmd\"), " +
-          "\"fill @e4 the text as it is\", \"focus @e4\", \"scroll_to @e30\", \"pick File > Save As…\", \"pick @e9 the item\", \"open TextEdit\", " +
+          "\"fill @e4 the text as it is\", \"focus @e4\", \"scroll_to @e30\", \"pick File > Save As…\", \"open TextEdit\", " +
           "\"type the text as it is\", \"key cmd+a\", \"scroll down 5 @e7\" or \"scroll down 5 400,300\", \"drag 100,200 300,200\", \"move 50,60\", \"wait 3\", \"read\", " +
           "\"zoom 0,0,512,320\"; or as {action, ref, coordinate, text, ...} when a line cannot say it (typing into a ref, text that begins or ends with a line break). " +
           "Their refs and coordinates are from the look you last had, so chain only what you can already see. " +
