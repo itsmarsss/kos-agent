@@ -85,10 +85,11 @@ export function indexText(index: ScreenIndex): string {
   return `On the screen, with a @ref on what can be acted on${more}:\n${fencedScreen(out.join("\n"))}`;
 }
 
-/** Whether a screen as listed says some words anywhere in a name or a value, whatever their case. Nothing is said of a screen that was not listed. */
-export function says(index: ScreenIndex | undefined, words: string): boolean {
+/** How many things on a screen as listed say some words, in a name or a value, whatever their case. None on a screen that was not listed. */
+export function saying(index: ScreenIndex | undefined, words: string): number {
   const wanted = words.toLowerCase();
-  return wanted !== "" && (index?.elements ?? []).some((e) => (e.name ?? "").toLowerCase().includes(wanted) || (e.value ?? "").toLowerCase().includes(wanted));
+  if (wanted === "") return 0;
+  return (index?.elements ?? []).filter((e) => (e.name ?? "").toLowerCase().includes(wanted) || (e.value ?? "").toLowerCase().includes(wanted)).length;
 }
 
 /** A ref as an action names it ("@e12", or "e12"), bare; undefined for anything else. */

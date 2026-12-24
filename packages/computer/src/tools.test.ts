@@ -1188,10 +1188,22 @@ describe("a computer that indexes its screen", () => {
     const call = risk.shape!({ actions: ["wait 30 report  READY"], then: "none" });
     expect(call).toEqual({ actions: [{ action: "wait", duration: 30, text: "report READY" }], then: "none" });
     expect(textOf(await t.call("computer.act", call))).toBe("Done: Waited 4s of 30s: the words waited for are on the screen.");
-    // Already there: no wait at all. Never there: the whole time, and said.
+    // They came before the wait began, since the chat last looked: no wait at all. Never there: the whole time, and said.
     onSleep = () => undefined;
-    expect(textOf(await t.call("computer.act", { action: "wait", duration: 30, text: "Report ready", then: "none" }))).toBe("Done: Waited 0s of 30s: the words waited for are on the screen.");
+    await t.call("computer.act", { action: "screenshot" });
+    fake.page!.push({ key: 60, tag: "#text", name: "Export finished", box: { x: 20, y: 700, width: 200, height: 18 } });
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 30, text: "export finished", then: "none" }))).toBe("Done: Waited 0s of 30s: the words waited for are on the screen.");
     expect(textOf(await t.call("computer.act", { action: "wait", duration: 2, text: "Shipped", then: "none" }))).toBe("Done: Waited 2s: the words waited for are not on the screen.");
+    // Words the screen said already (a button's own name) are waited for as something new: once more, or not at all.
+    await t.call("computer.act", { action: "screenshot" });
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 2, text: "send", then: "none" }))).toBe("Done: Waited 2s: the screen said the words waited for already, and nothing more has said them.");
+    slept.length = 0;
+    onSleep = () => {
+      if (slept.length === 3) fake.page!.push({ key: 61, tag: "#text", name: "Sending failed", box: { x: 20, y: 720, width: 200, height: 18 } });
+    };
+    await t.call("computer.act", { action: "screenshot" });
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 20, text: "send", then: "none" }))).toBe("Done: Waited 1.5s of 20s: the words waited for are on the screen.");
+    onSleep = () => undefined;
     // A wait for words asks nobody, as any wait.
     expect(risk.escalate!(call)).toBe(false);
   });

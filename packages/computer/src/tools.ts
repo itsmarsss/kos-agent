@@ -7,7 +7,7 @@ import type { DeviceHub, Session } from "./hub.js";
 import { CHROME_PANEL, MAC_PANEL } from "./panel.js";
 import { DeviceError } from "./link.js";
 import { readElementAt, readIndex, type Capture, type Point, type Region, type ScreenIndex } from "./protocol.js";
-import { elementOf, indexText, refOf, says, withoutFenceIds, withoutScreen } from "./screenindex.js";
+import { elementOf, indexText, refOf, saying, withoutFenceIds, withoutScreen } from "./screenindex.js";
 import { macSecrets } from "./secretmac.js";
 import { StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
 import { Stillness } from "./stillness.js";
@@ -1102,7 +1102,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "moves one screenful, so nothing is passed unread as a long scroll can; \"click @e9\", \"read\", \"click @e9\", \"read\" reads the pages " +
           "a Next button turns, its ref holding while the button is still there); " +
           "wait (duration in seconds, at most 60; text names words to wait for, as a line \"wait 30 Report ready\", and the wait is over as soon as " +
-          "the screen lists them): for something slow, such as a build or a test run, wait once for about as long as it " +
+          "the screen lists them, or lists them once more where it said them already): for something slow, such as a build or a test run, wait once for about as long as it " +
           "should take, naming the words that will say it is done where you know them, not a few seconds at a time. With no words named a wait " +
           "is over early only when the screen changed and then held still for a third of the time asked; one that keeps changing is waited on for all of it. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
           "list says too little of it (a canvas, a game, a video) or the computer lists nothing, and says so in words when nothing changed; " +
@@ -1505,18 +1505,21 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         }
         // Against what the chat last saw (`looked`: nothing was done since): a screen that moved on before the wait began has already changed.
         const start = await reading(chat);
-        const still = new Stillness(screenKey(looked ? judge.indexOf(chat) : start), Math.max(STILL_MS, granted * STILL_SHARE));
+        const seen = looked ? judge.indexOf(chat) : start;
+        const still = new Stillness(screenKey(seen), Math.max(STILL_MS, granted * STILL_SHARE));
         still.read(screenKey(start), 0);
+        // Words are waited for as something new: a screen that said them already (a button's own name) has to say them once more.
+        const said = saying(seen, words);
         const over = (screen: ScreenIndex | undefined, at: number): boolean => {
-          if (words) return says(screen, words);
+          if (words) return saying(screen, words) > said;
           still.read(screenKey(screen), at);
           return still.settled(at);
         };
-        const held = words && says(start, words) ? { ms: 0, early: true } : await watch(chat, session, granted, over, signal);
+        const held = words && saying(start, words) > said ? { ms: 0, early: true } : await watch(chat, session, granted, over, signal);
         // What a wait that ended early did not use is the call's to wait with again.
         waits.refund(granted - held.ms);
         const waited = `Waited ${secondsOf(held.ms)}s`;
-        if (words) return held.early ? `${waited} of ${asked}s: the words waited for are on the screen.` : `${waited}${capped}: the words waited for are not on the screen.`;
+        if (words) return held.early ? `${waited} of ${asked}s: the words waited for are on the screen.` : `${waited}${capped}: ${said ? "the screen said the words waited for already, and nothing more has said them" : "the words waited for are not on the screen"}.`;
         return held.early ? `${waited} of ${asked}s: the screen changed and then held still.` : `${waited}${capped}.`;
       }
       default:
