@@ -22,7 +22,7 @@ import { changed } from "./marks.js";
 import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
-import { allowsTool, approvedAs, attendance, caller, guested, onGrant, onSite, onStepGate, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
+import { allowsTool, approvedAs, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
 
 export interface GuardedToolsDeps {
   /** A big result set aside as it comes back: whole with its handle, or its start and an outline when huge (in an SDK query). */
@@ -650,7 +650,8 @@ export class GuardedTools implements ToolBox {
         let done: ToolExecution;
         const began = Date.now();
         try {
-          done = await within(() => (yes ? approvedAs.run(yes, execute) : execute()));
+          // On the owner's yes, recorded for this call as it runs; with none, on none: a yes around this call is not this call's.
+          done = await within(() => approvedAs.run(yes ? { ...yes, call: callKey(n, placed.input) } : undefined, execute));
         } finally {
           journaled?.();
         }

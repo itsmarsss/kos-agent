@@ -147,7 +147,7 @@ export class ScreenWatches {
       if (!text) return ack(seq);
       const where = picture ? `\nA picture of the part at ${picture.region.x},${picture.region.y} (${picture.region.width} by ${picture.region.height}) is with this.`.slice(0, NOTE_CHARS) : "";
       // What the model is shown, kept for telling which screen its next act was decided on.
-      judge.passedOn(conversation, seq);
+      judge.passedOn(conversation, seq, [...text.matchAll(/ @(e[1-9][0-9]{0,6})(?= |$)/gm)].map((m) => m[1]!), whole);
       on({ kind: "change", seq, full: whole, text: `${text}${where}`, ...(picture ? { image: { mediaType: picture.mediaType, data: picture.image } } : {}) });
     };
     /** Take what has come due, and wait for the next. KOS passes nothing on faster than it asked for, whatever arrives. */

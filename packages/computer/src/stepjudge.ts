@@ -46,14 +46,19 @@ export interface StepExpect {
 export const heldNowText = (index: number): string => `Step ${index + 1} was not done: as the screen is now it is a step the owner approves first, and this call was not approved for it.`;
 
 /** What an approved step that no longer lands on what its card said is told. */
+/**
+ * What a step run on the owner's yes is told when KOS no longer has the screen that yes was given on (the host
+ * restarted, the session ended, the same call was judged again since): they did approve it, and are asked again.
+ */
+export const movedText = (index: number): string => `Step ${index + 1} was not done: the screen has moved since the owner approved this, and KOS no longer has what they approved it on. Call it again: it asks them to approve it again.`;
 export const notApprovedText = (index: number): string => `Step ${index + 1} was not done: what is there now is not what the owner approved.`;
 
 const NOTHING_LISTED: StepTarget = { role: "none" };
 
 const same = (a: StepTarget | undefined, b: StepTarget | undefined): boolean => a?.role === b?.role && (a?.name ?? "") === (b?.name ?? "");
 
-/** How many stream events' readings a chat keeps for telling what the model had seen. */
-const STREAM_KEPT = 32;
+/** How much of what a watching model was shown a chat keeps, in characters, for telling what it had seen: by weight, so a busy screen and a slow model still meet. */
+const STREAM_BYTES = 512_000;
 /** What a control is, as a step is held to it: its role and its name. */
 const whatItIs = (e: { role: string; name?: string }): string => JSON.stringify([e.role, e.name ?? ""]);
 const isStep = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -93,7 +98,7 @@ export class StepJudge {
   /** How many times each chat's index was replaced: a call frozen at one count knows if the screen was read again since. */
   private readonly revs = new Map<string, number>();
   /** Each chat's calls as stamped, and the screen each was judged on. */
-  private readonly frozen = new Map<string, Map<string, Frozen>>();
+  private readonly frozen = new Map<string, Map<string, Frozen[]>>();
   /** The screen events a watching model had seen, per chat: what each ref read as at each (watch.ts). */
   private readonly streamed = new Map<string, Map<number, Map<string, string>>>();
   /** The stream event the model had seen when it decided the act now running, per chat, while a live session acts. */
@@ -140,12 +145,32 @@ export class StepJudge {
     this.current.delete(chat);
   }
 
-  /** A stream event was passed on to the model: what each ref read as then, kept so an act decided on it can be told from one decided before it. */
-  passedOn(chat: string, seq: number): void {
+  /**
+   * A stream event was passed on to the model: what each ref it has been
+   * shown is, kept so an act decided on that event can be told from one
+   * decided before it. `shown` is the refs the event's own words listed (a
+   * screen cut to fit lists fewer than the index holds); a change adds to
+   * what the model was shown before, and a whole screen replaces it.
+   */
+  passedOn(chat: string, seq: number, shown: readonly string[], whole: boolean): void {
     const events = this.streamed.get(chat) ?? new Map<number, Map<string, string>>();
     this.streamed.set(chat, events);
-    events.set(seq, new Map((this.indexes.get(chat)?.elements ?? []).filter((e) => e.ref !== undefined).map((e) => [e.ref!, whatItIs(e)])));
-    for (const old of [...events.keys()].slice(0, -STREAM_KEPT)) events.delete(old);
+    const before = whole ? undefined : [...events.values()].at(-1);
+    const refs = new Set([...(before?.keys() ?? []), ...shown]);
+    const index = this.indexes.get(chat);
+    const now = new Map<string, string>();
+    for (const ref of refs) {
+      const e = elementOf(index, ref);
+      if (e) now.set(ref, whatItIs(e));
+    }
+    events.set(seq, now);
+    const weight = (m: Map<string, string>): number => [...m].reduce((sum, [ref, what]) => sum + ref.length + what.length, 0);
+    let kept = [...events.values()].reduce((sum, m) => sum + weight(m), 0);
+    for (const [old, m] of events) {
+      if (kept <= STREAM_BYTES || old === seq) break;
+      events.delete(old);
+      kept -= weight(m);
+    }
   }
 
   /** A live session's act is about to run, decided on stream event `seq`; undefined once it has run, or the stream is over. */
@@ -229,12 +254,14 @@ export class StepJudge {
   stamp(chat: string | undefined, input: Record<string, unknown>): Record<string, unknown> {
     const stamped = Array.isArray(input.actions) ? { ...input, actions: (input.actions as unknown[]).map((a) => this.withTarget(chat, a)) } : (this.withTarget(chat, input) as Record<string, unknown>);
     if (chat) {
-      const calls = this.frozen.get(chat) ?? new Map<string, Frozen>();
+      const calls = this.frozen.get(chat) ?? new Map<string, Frozen[]>();
       this.frozen.set(chat, calls);
       const key = JSON.stringify(stamped);
-      // Stamped again, it is judged on the screen as it is now.
+      // The very same call judged again is judged on the screen as it is now; the reading before it is kept beside it,
+      // so a yes given to one of them is never taken as given on the other's screen.
+      const readings = [...(calls.get(key) ?? []), { index: this.indexes.get(chat), rev: this.rev(chat) }].slice(-2);
       calls.delete(key);
-      calls.set(key, { index: this.indexes.get(chat), rev: this.rev(chat) });
+      calls.set(key, readings);
       for (const old of [...calls.keys()].slice(0, -FROZEN_KEPT)) calls.delete(old);
     }
     return stamped;
@@ -242,7 +269,21 @@ export class StepJudge {
 
   /** The screen a stamped call was judged on; undefined for one that was never stamped here. */
   private frozenFor(chat: string | undefined, input: Record<string, unknown>): Frozen | undefined {
-    return chat ? this.frozen.get(chat)?.get(JSON.stringify(input)) : undefined;
+    return chat ? this.frozen.get(chat)?.get(JSON.stringify(input))?.at(-1) : undefined;
+  }
+
+  /**
+   * The screen a call was judged on, taken as its run begins. For a run on
+   * the owner's yes it must be the one reading there is: where the same call
+   * was judged twice on different screens, nothing says which the yes was
+   * for, and it is as gone.
+   */
+  private takeFrozen(chat: string, input: Record<string, unknown>, approved: boolean): Frozen | undefined {
+    const key = JSON.stringify(input);
+    const readings = this.frozen.get(chat)?.get(key) ?? [];
+    this.frozen.get(chat)?.delete(key);
+    if (approved && readings.length > 1 && readings.some((r) => r.rev !== readings[0]!.rev)) return undefined;
+    return readings.at(-1);
   }
 
   /** Why a stamped call is beyond Auto, by its first step that is; false for one that is not. Judged on the screen it was stamped from. */
@@ -284,8 +325,10 @@ export class StepJudge {
    * it was: held to its stamps while the last look is current.
    */
   begin(chat: string, input: Record<string, unknown>, actions: readonly unknown[], intent: string | undefined, under: RunUnder): StepRun {
-    const at = this.frozenFor(chat, input);
+    const at = this.takeFrozen(chat, input, under.approval !== undefined);
     const yes = under.approval !== undefined && at !== undefined;
+    // The owner did say yes, and what they said it on is gone: held steps are asked again, and told why.
+    const lost = under.approval !== undefined && at === undefined && under.regime !== "unheld";
     const facts = factsOf(at?.index);
     const approved = new Set(
       under.regime === "unheld"
@@ -296,7 +339,7 @@ export class StepJudge {
     );
     // The card's screen is the chat's still when nothing replaced the index since the gate and nothing was done since it was read.
     const card = yes ? { facts, unmoved: at.rev === this.rev(chat) && this.current.has(chat) } : undefined;
-    return new StepRun(this, chat, actions, intent, approved, card);
+    return new StepRun(this, chat, actions, intent, approved, card, lost);
   }
 
   /** Whether nothing was done on the chat's screen since its last look was read. */
@@ -352,7 +395,14 @@ export class StepRun {
     private readonly approved: ReadonlySet<unknown>,
     /** The screen the owner's card was raised on, for a run on their recorded yes: its facts, and whether the chat's screen is known to be that one still. */
     private readonly card?: { facts: ScreenFacts | undefined; unmoved: boolean },
+    /** Run on the owner's yes with the screen it was given on no longer kept. */
+    private readonly lost = false,
   ) {}
+
+  /** What a step that is the owner's to approve, and is not covered here, is told. */
+  private heldText(index: number): string {
+    return this.lost ? movedText(index) : heldNowText(index);
+  }
 
   /** A step of this run has gone to the device. */
   private stepped = false;
@@ -383,10 +433,11 @@ export class StepRun {
       expect[point.field === "origin" ? "from" : "point"] = target ?? NOTHING_LISTED;
     }
     const onScreen = needsScreen(step);
-    if (!points.length && !onScreen) return undefined;
+    // A step held by what it names (a press of "Send" by ref, a purchase in its intent) needs no screen to be judged: no yes, no press.
+    if (!points.length && !onScreen) return stepGate(step, undefined, this.intent) ? this.heldText(index) : undefined;
     // What the device cannot check itself (what is beside a point, the default button under a field named by ref) is read again.
     const facts = onScreen ? await this.judge.factsNow(this.chat, points.length > 0 || byRef(raw)) : undefined;
-    if (stepGate(step, facts, this.intent)) return heldNowText(index);
+    if (stepGate(step, facts, this.intent)) return this.heldText(index);
     // Keys go where the keyboard is: what had it, and what Return would press, are checked again as they are pressed.
     if (facts && !points.length && !byRef(raw)) expect.keys = keysOf(facts);
     this.expects.set(raw, expect);

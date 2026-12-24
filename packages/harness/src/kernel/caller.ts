@@ -140,7 +140,20 @@ export const underAuto = new AsyncLocalStorage<boolean>();
  * ask's id and who decided. A tool that records each use (a secret's)
  * names the approval it ran under.
  */
-export const approvedAs = new AsyncLocalStorage<{ id: number; by: string }>();
+export const approvedAs = new AsyncLocalStorage<{ id: number; by: string; call?: string } | undefined>();
+
+/** A call as an approval is recorded for it: its tool and its arguments as run. */
+export const callKey = (tool: string, input: Record<string, unknown>): string => `${tool}\n${JSON.stringify(input)}`;
+
+/**
+ * The owner's yes for this very call, or undefined: the approval in
+ * context only when it was recorded for this tool with these arguments. A
+ * call made from inside an approved one runs on no yes of its own.
+ */
+export function approvalOf(tool: string, input: Record<string, unknown>): { id: number; by: string } | undefined {
+  const yes = approvedAs.getStore();
+  return yes?.call === callKey(tool, input) ? yes : undefined;
+}
 
 /**
  * The scheduled job whose run is making the current call: a job's prompt
