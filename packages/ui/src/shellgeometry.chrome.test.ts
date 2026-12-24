@@ -24,7 +24,9 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
  * - Usage draws its series in the Overview's spend card's colours.
  * - A phone: the app, the menu and its dim reach the window's foot, the menu
  *   stops dead at open and at shut under a finger, and no page pans
- *   sideways.
+ *   sideways. Chrome cannot be an installed app (its display mode is not
+ *   emulated), so what an installed app is given is read from the sheet's
+ *   own cascade.
  *
  * Nothing here leans on hover: every figure is read from boxes, with the
  * pointer wherever the last test left it. Skipped without Chrome.
@@ -130,6 +132,8 @@ window.footInset = () => parseFloat(getComputedStyle(document.documentElement).g
 
 const DESK = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
+/** An iPad upright, or a large phone on its side: the sidebar beside the page, and a home indicator. */
+const WIDE = { width: 1024, height: 768 };
 /** The first card of a Settings tab's pane, where it is drawn. */
 const FIRST_CARD = `(() => { const r = document.querySelector(".set-pane .settings-card").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`;
 /** A home indicator's inset, as an iPhone's. */
@@ -158,13 +162,13 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
   const until = async (expression: string, what: string): Promise<void> => {
     for (const end = Date.now() + BOUND_MS; !(await value<boolean>(expression).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`${what} did not happen`);
   };
-  /** The window: a desk's or a phone's (a finger, no hover), with the home indicator's inset or none, installed or in a tab. */
-  const frame = async (size: { width: number; height: number }, safe = 0, standalone = false): Promise<void> => {
+  /** The window: a desk's or a phone's (a finger, no hover), with the home indicator's inset or none. */
+  const frame = async (size: { width: number; height: number }, safe = 0): Promise<void> => {
     const phone = size.width < 700;
     await raw("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: phone });
     await raw("Emulation.setTouchEmulationEnabled", { enabled: phone, maxTouchPoints: 5 });
     await raw("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: safe } });
-    await raw("Emulation.setEmulatedMedia", { features: [...(phone ? [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] : []), ...(standalone ? [{ name: "display-mode", value: "standalone" }] : [])] });
+    await raw("Emulation.setEmulatedMedia", { features: phone ? [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] : [] });
   };
   /** A page of the dashboard, drawn: its reads in and its boxes still. */
   const open = async (route: string, ready: string, theme = "light"): Promise<void> => {
@@ -234,7 +238,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     { what: "a project chat's last row", route: "/project/bakery/project%3Abakery", last: ".chats-view .composer-box, .chats-view .artifact-strip > .drawer-row, .chats-view .artifact-strip .collapse-body" },
     { what: "Files' Trash", route: "/files", last: ".finder-side-foot .finder-side-item", phone: false },
   ];
-  for (const [name, size, safe] of [["a desk", DESK, 0], ["a phone", PHONE, 0], ["a phone with a home indicator", PHONE, SAFE]] as const) {
+  for (const [name, size, safe] of [["a desk", DESK, 0], ["a phone", PHONE, 0], ["a phone with a home indicator", PHONE, SAFE], ["a wide window with a home indicator", WIDE, 20]] as const) {
     for (const foot of FEET) {
       if (size === PHONE && foot.phone === false) continue;
       it(`${foot.what} on ${name}: one foot inset over the window's edge${safe ? ", the home indicator's inset added once" : ""}`, async () => {
@@ -378,15 +382,36 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     }, 60_000);
   }
 
-  for (const [name, safe, standalone] of [["in a tab", 0, false], ["with a home indicator", SAFE, false], ["installed, with a home indicator", SAFE, true]] as const) {
+  it("the window's height is the dynamic viewport in a tab, and an installed app's large one wins the cascade over it", async () => {
+    await frame({ width: 375, height: 812 });
+    await open("/chats", ".chats-foot-btn");
+    // As computed here, in a tab.
+    expect(await value<string>(`getComputedStyle(document.documentElement).getPropertyValue("--window-h").trim()`)).toBe("100dvh");
+    // Chrome cannot be told it is an installed app, so the cascade is walked as the browser walks it with that one
+    // query taken as true: every rule that declares the token, in the sheet's order, the last of equal weight kept.
+    // A rule for the installed app set before the tokens' own block is there and loses, and reads here as the tab's.
+    const installed = await value<{ selectors: string[]; last: string }>(`(() => {
+      const found = [];
+      const walk = (rules) => { for (const r of rules) {
+        if (r instanceof CSSMediaRule) { if (/display-mode:\\s*standalone/.test(r.conditionText) || matchMedia(r.conditionText).matches) walk(r.cssRules); }
+        else if (r instanceof CSSSupportsRule) { if (CSS.supports(r.conditionText)) walk(r.cssRules); }
+        else if (r instanceof CSSStyleRule && [...r.style].includes("--window-h")) found.push([r.selectorText, r.style.getPropertyValue("--window-h").trim()]);
+        else if (r.cssRules && !(r instanceof CSSStyleRule)) walk(r.cssRules);
+      } };
+      for (const sheet of document.styleSheets) walk(sheet.cssRules);
+      return { selectors: [...new Set(found.map((f) => f[0]))], last: found.at(-1)?.[1] ?? "" };
+    })()`);
+    // One selector declares it everywhere, so the order alone decides.
+    expect(installed.selectors).toEqual([":root"]);
+    expect(installed.last).toBe("100lvh");
+  }, 60_000);
+
+  for (const [name, safe] of [["in a tab", 0], ["with a home indicator", SAFE]] as const) {
     it(`a phone ${name}: the app, the menu and its dim reach the window's foot; the menu stops at open and at shut; nothing pans sideways`, async () => {
       const size = { width: 375, height: 812 };
-      await frame(size, safe, standalone);
+      await frame(size, safe);
       await open("/chats", ".chats-foot-btn");
       const foot = async (): Promise<{ app: number; view: number; wide: number; left: number }> => value(`({ app: document.querySelector(".app").getBoundingClientRect().bottom, view: visualViewport.offsetTop + visualViewport.height, wide: document.scrollingElement.scrollWidth - innerWidth, left: document.scrollingElement.scrollLeft + visualViewport.pageLeft })`);
-      // The window's height as the stylesheet declares it here, not as Chrome happens to resolve it (its large and dynamic
-      // viewports are one): an override that lost the cascade reads as the tab's.
-      expect(await value<string>(`getComputedStyle(document.documentElement).getPropertyValue("--window-h").trim()`)).toBe(standalone ? "100lvh" : "100dvh");
       const shut = await foot();
       expect(shut.app).toBeCloseTo(shut.view, 0);
       expect(shut.view).toBe(size.height);

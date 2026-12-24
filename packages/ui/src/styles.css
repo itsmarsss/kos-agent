@@ -1560,7 +1560,8 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   /* Under the last control of what is docked at a window's foot (a rail's
      foot row, the sidebar's status, a composer, Files' Trash): the same
      room as over it in its row, and nothing more from the column it is
-     in. A phone adds the home indicator's inset to it, once (touch.css). */
+     in. Where there is a home indicator (a phone, an iPad, a phone on its
+     side) its inset is added to it, once, at any width (touch.css). */
   --foot-inset: 8px;
   /* The window's height, for what fills it (the shell, a full page, a
      drawer, a dim). Raised just under this block, where the browser can:
@@ -5261,7 +5262,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  padding: 0.85rem 0.5rem var(--foot-inset);
+  padding: 0.85rem 0.5rem calc(var(--foot-inset) + var(--safe-bottom, 0px));
   background: var(--panel);
   border-right: 1px solid var(--line);
 }
@@ -6021,7 +6022,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   .side-brand > span:not(.blob) { display: inline-block; vertical-align: top; }
   :root[data-sidebar="rail"] .side-search kbd { margin-left: 0; padding: 0; border-color: transparent; }
   :root[data-sidebar="rail"] .app { grid-template-columns: 3.4rem minmax(0, 1fr); }
-  :root[data-sidebar="rail"] .side { padding: 1rem 0.4rem var(--foot-inset); gap: 0.2rem; }
+  :root[data-sidebar="rail"] .side { padding: 1rem 0.4rem calc(var(--foot-inset) + var(--safe-bottom, 0px)); gap: 0.2rem; }
   :root[data-sidebar="rail"] .side-label,
   :root[data-sidebar="rail"] .side-brand > span:not(.blob),
   :root[data-sidebar="rail"] .side-search kbd,

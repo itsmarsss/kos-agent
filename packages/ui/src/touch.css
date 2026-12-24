@@ -684,6 +684,11 @@ body::before {
   padding-bottom: var(--safe-bottom);
   padding-right: var(--safe-right);
 }
+/* A page the window's height keeps its foot (a composer, a rail's foot row, Files' Trash) off the home indicator at every width: an iPad's and a phone's on its side too. A computer's inset is 0. */
+.ops-page--full,
+.ops-page.ops-page--files:not(:has(.finder--phone)) {
+  padding-bottom: var(--safe-bottom);
+}
 .modal-wrap {
   padding-top: max(1rem, var(--safe-top));
   padding-bottom: max(1rem, var(--safe-bottom));
@@ -697,6 +702,7 @@ body::before {
   /* A chat's composer sits above the home indicator, the page no taller than what is left. */
   .ops-page--full {
     height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top));
+    /* Said again after the page's own phone padding just above, which would otherwise win. */
     padding-bottom: var(--safe-bottom);
   }
   /* The drawer runs under the status bar in its own colour, its rows clear of it and of the home indicator. */
@@ -705,7 +711,6 @@ body::before {
     bottom: auto;
     height: var(--window-h);
     padding-top: var(--safe-top);
-    padding-bottom: calc(var(--foot-inset) + var(--safe-bottom));
   }
   .set-side { top: calc(var(--phonebar-h, 0px) + var(--safe-top)); }
   /* The page bar is the phone's top bar: under the status bar's strip. */
