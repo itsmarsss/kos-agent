@@ -181,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     chat.model.onAnswered = { [unowned self] ask in controller.ownerAnswered(ask) }
     menu.pausedHere = { [unowned self] in settings.pausedHere }
+    menu.pauseProblem = { [unowned self] in home.model.pauseProblem }
     menu.onSetPaused = { [unowned self] on in setPausedHere(on) }
     menu.sessionLive = { [unowned self] in controller.live != nil || controller.asking != nil }
     armStopKey()

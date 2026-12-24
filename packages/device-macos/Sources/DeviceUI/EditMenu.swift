@@ -1,6 +1,6 @@
 import AppKit
 
-/// The app's main menu: an Edit menu, and nothing else.
+/// The app's main menu: Quit, and an Edit menu.
 ///
 /// KOS for Mac lives in the menu bar and shows no menu of its own there, but AppKit finds the standard key
 /// equivalents (⌘X, ⌘C, ⌘V, ⌘A, ⌘Z, ⇧⌘Z) through the main menu all the same. Each item goes to the first responder
@@ -25,8 +25,14 @@ public enum EditMenu {
     Command(title: "Select All", action: #selector(NSText.selectAll(_:)), key: "a", modifiers: [.command]),
   ]
 
-  /// The main menu to give NSApp: one item, Edit, holding the commands.
+  /// The main menu to give NSApp: the app's own item with Quit under ⌘Q, which the menu bar panel's row shows and
+  /// any KOS window with the keyboard now answers, then Edit, holding the commands.
   public static func main() -> NSMenu {
+    let app = NSMenu(title: "KOS for Mac")
+    // To no target: the application itself answers terminate.
+    app.addItem(NSMenuItem(title: "Quit KOS for Mac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    let appHolder = NSMenuItem(title: "KOS for Mac", action: nil, keyEquivalent: "")
+    appHolder.submenu = app
     let edit = NSMenu(title: "Edit")
     for command in commands {
       let item = NSMenuItem(title: command.title, action: command.action, keyEquivalent: command.key)
@@ -36,6 +42,7 @@ public enum EditMenu {
       edit.addItem(item)
     }
     let main = NSMenu()
+    main.addItem(appHolder)
     let holder = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
     holder.submenu = edit
     main.addItem(holder)

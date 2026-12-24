@@ -592,6 +592,10 @@ struct RenderTests {
         $0.sessionLive = true
       }, 1),
       ("paused", state { $0.pausedHere = true }, nil),
+      ("pause-refused", state {
+        $0.pausedHere = true
+        $0.pauseProblem = "The Keychain would not keep this. Allow KOS for Mac its Keychain item, then try again."
+      }, nil),
       ("disconnected", state {
         $0.kos = [StatusLine(id: "1", host: "home.local:4417", words: "Disconnected", tone: .off)]
         $0.canDisconnect = false

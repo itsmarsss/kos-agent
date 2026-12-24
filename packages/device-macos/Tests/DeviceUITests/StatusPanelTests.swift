@@ -1,4 +1,5 @@
 import DeviceKit
+import Foundation
 import Testing
 
 @testable import DeviceUI
@@ -71,6 +72,63 @@ struct StatusPanelTests {
     let rows = StatusRow.rows(for: state)
     #expect(rows.suffix(2).map(\.kind) == [.pause(true), .quit])
     #expect(rows.last?.keys == "⌘Q")
+  }
+
+  private func rows(ask: Bool) -> [StatusRow] {
+    var state = StatusPanelState()
+    state.kos = [line]
+    state.canDisconnect = true
+    if ask {
+      state.sessionLive = true
+      state.turn = MenuTurn(state: .waiting, ask: ChatModel.Ask(id: "a1", tool: "computer.act", summary: "Click Submit", chat: "mac:owner"), session: true)
+    }
+    return StatusRow.rows(for: state)
+  }
+
+  @Test("the open panel's rows are never rearranged under the pointer")
+  func heldUnderThePointer() {
+    let idle = rows(ask: false)
+    let asking = rows(ask: true)
+    // An ask arrives with the pointer inside: Approve would land where another row was. Held until the pointer leaves.
+    #expect(!StatusPanelRule.mayRedraw(shown: idle, next: asking, pointerInside: true))
+    #expect(StatusPanelRule.mayRedraw(shown: idle, next: asking, pointerInside: false))
+    #expect(!StatusPanelRule.mayRedraw(shown: asking, next: idle, pointerInside: true))
+    // The same rows in the same order are drawn at once: the pause switch flipping, a line's words changing.
+    var paused = StatusPanelState()
+    paused.kos = [line]
+    paused.canDisconnect = true
+    paused.pausedHere = true
+    #expect(StatusPanelRule.mayRedraw(shown: idle, next: StatusRow.rows(for: paused), pointerInside: true))
+  }
+
+  @Test("a press on Approve or Deny counts only once the row has stood in place; Stop counts at once")
+  func settles() throws {
+    let now = Date(timeIntervalSince1970: 1_000)
+    let idle = StatusPanelRule.placements(rows(ask: false), before: [:], now: now.addingTimeInterval(-60))
+    let asking = rows(ask: true)
+    let placed = StatusPanelRule.placements(asking, before: idle, now: now)
+    let approve = try #require(asking.first { $0.title == "Approve" })
+    let deny = try #require(asking.first { $0.title == "Deny" })
+    let stop = try #require(asking.first { $0.title == "Stop KOS" })
+    // Just arrived: a press on a deciding row is ignored; Stop, which arrived with them, is not.
+    #expect(!StatusPanelRule.mayPress(approve, placed: placed[approve.id], now: now.addingTimeInterval(0.2)))
+    #expect(!StatusPanelRule.mayPress(deny, placed: placed[deny.id], now: now.addingTimeInterval(0.49)))
+    #expect(StatusPanelRule.mayPress(stop, placed: placed[stop.id], now: now))
+    #expect(StatusPanelRule.mayPress(approve, placed: placed[approve.id], now: now.addingTimeInterval(0.5)))
+    // A row that kept its place keeps its time; one that moved starts again.
+    let quit = try #require(asking.last)
+    #expect(placed[quit.id]?.since == now)
+    #expect(idle["Disconnect"]?.index == 0)
+    #expect(placed["Disconnect"]?.since == now)
+    let still = StatusPanelRule.placements(asking, before: placed, now: now.addingTimeInterval(5))
+    #expect(still[approve.id]?.since == now)
+    // Approve moved by a row arriving above it is held again.
+    let above = StatusRow(kind: .takeOver, title: "Take over", symbol: "hand.raised")
+    let moved = StatusPanelRule.placements([stop, above, approve], before: placed, now: now.addingTimeInterval(9))
+    #expect(!StatusPanelRule.mayPress(approve, placed: moved[approve.id], now: now.addingTimeInterval(9.1)))
+    // A deciding row nobody placed is never pressed; any other row always is.
+    #expect(!StatusPanelRule.mayPress(approve, placed: nil, now: now))
+    #expect(StatusPanelRule.mayPress(quit, placed: nil, now: now))
   }
 
   @Test("the arrows walk the rows round the ends")
