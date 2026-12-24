@@ -479,7 +479,8 @@ function ProjectBit({ project }: { project: Project }): ReactElement {
 function runMeta(v: RunView, narrow: boolean): ReactNode[] {
   const r = v.run;
   const project = v.project && <ProjectBit project={v.project} />;
-  if (narrow) return [project];
+  // Narrow, what tells one run of a chat from the next: how much it did.
+  if (narrow) return [project, r.steps > 0 ? stepsWords(r.steps, r.failedSteps) : null];
   return [project, KIND_WORDS[v.kind], v.kind === "blob" && v.job ? scheduleWords(v.job.schedule) : null, r.steps > 0 ? stepsWords(r.steps) : null, r.durationMs ? tookWords(r.durationMs) : null];
 }
 

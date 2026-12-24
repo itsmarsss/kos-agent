@@ -171,7 +171,7 @@ export function Row(props: RowProps): ReactElement {
     props.onHold(id, { x: e.clientX, y: e.clientY });
   };
   // A state and a time are two things at a row's end: on a phone the state stays there and the time joins the meta line.
-  const stated = Boolean(props.status) && props.time !== undefined;
+  const stated = Boolean(props.status) && props.time !== undefined && props.time !== null && props.time !== "";
   // Chosen is said with the row's name, as its lead's box says it to the eye.
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
   const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;

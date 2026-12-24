@@ -1562,6 +1562,18 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) .empty:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
   /* An empty place says one short line and offers one thing at most: the sentence under its title is a desk's. */
   :where([data-phone]) .empty:has(> .empty-title) > .empty-text:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  /* How many is said once on a screen, beside the page's title: not again on the tab that is the page, nor on All. */
+  :where([data-phone]) .list-pages .count, :where([data-phone]) .list-filter-bar .chips > button:first-child > .count { display: none; }
+  /* Settings on a phone are labels and controls: the sentence under a card's title and under each setting is a desk's, and so is the summary that repeats the rows under it. */
+  :where([data-phone]) :is(.settings-card-sub, .setting-row:not(.setting-row--item) .setting-desc, dl.status-strip):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  /* A thing in settings (a device, an account): its name and state, two lines about it at most, and what it can be told on a row of their own under them. */
+  :where([data-phone]) .setting-row--item:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-template-columns: auto minmax(0, 1fr); }
+  :where([data-phone]) .setting-row--item > .setting-ctl:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-column: 2; justify-self: start; }
+  :where([data-phone]) .setting-row--item .setting-desc:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  /* A card's buttons on a row of their own under its title, never beside a wrapping line. */
+  :where([data-phone]) .settings-card-head:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex-direction: column; align-items: stretch; }
+  :where([data-phone]) .settings-card-action:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-left: 0; }
+  :where([data-phone]) .settings-card-action:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .btn { flex: 1 1 0; justify-content: center; }
   /* A filter that would show nothing is not offered: a count of zero is no chip, unless it is the one chosen or the first (All). */
   :where([data-phone]) .chips > button:has(> .count[data-n="0"]):not([aria-pressed="true"], :first-child) { display: none; }
 

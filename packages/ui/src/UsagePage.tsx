@@ -56,27 +56,31 @@ export function UsagePage({ ratesOpen, onRates }: { ratesOpen: boolean; onRates:
   const shown = load.state === "ready" ? load.read : null;
   const models = useMemo(() => (shown ? rateModels(rankModels(shown.models, measureOf(shown.models)), shown.rates) : []), [shown]);
 
+  /** The window the page reads over: in the bar at a desk, a row of its own under a phone's. */
+  const range = (
+    <Chips
+      small
+      options={RANGES.map(
+        (d) =>
+          [
+            d,
+            <>
+              {d}
+              <span className="usage-range-unit"> days</span>
+            </>,
+          ] as const,
+      )}
+      selected={days}
+      onChoose={setDays}
+      label="Window"
+    />
+  );
   const bar = (
     <PageBar
       title="Usage"
       actions={
         <>
-          <Chips
-            small
-            options={RANGES.map(
-              (d) =>
-                [
-                  d,
-                  <>
-                    {d}
-                    <span className="usage-range-unit"> days</span>
-                  </>,
-                ] as const,
-            )}
-            selected={days}
-            onChoose={setDays}
-            label="Window"
-          />
+          {mode !== "page" && range}
           <button type="button" className="btn btn--sm page-bar-wide" aria-pressed={ratesOpen} disabled={!shown} onClick={() => onRates(!ratesOpen)}>
             Rates
           </button>
@@ -88,6 +92,7 @@ export function UsagePage({ ratesOpen, onRates }: { ratesOpen: boolean; onRates:
 
   return (
     <ListLayout className="usage-page" bar={bar} mode={mode} pane={ratesOpen && shown && <RatesPane models={models} kept={shown.rates} at={at} onSaved={reread} onClose={() => onRates(false)} />}>
+      {mode === "page" && <div className="list-filter-bar usage-range-row">{range}</div>}
       {load.state === "loading" && (
         <div className="usage-loading" aria-busy="true" aria-label="Usage">
           <Skeleton width="60%" height={28} />

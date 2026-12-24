@@ -3473,7 +3473,7 @@ li:hover .chats-more,
   .projects-group + .projects-group { margin-top: 8px; }
 }
 .projects-group-head { display: flex; align-items: center; gap: 0.4rem; }
-.project-grid { display: grid; gap: var(--stack-gap, 12px); grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); list-style: none; margin: 0; padding: 0; }
+.project-grid { display: grid; gap: var(--tile-gap, var(--stack-gap, 12px)); grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); list-style: none; margin: 0; padding: 0; }
 /* The card whose details the pane shows, as an open row is marked. */
 .project-card.is-open { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .project-status { min-width: 8.5rem; }
@@ -8360,4 +8360,31 @@ img.ov-shape { object-fit: fill; }
   .usage-figures > .stat { padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
   .usage-card { padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
   .usage-figures + .usage-card { border-top: 0; }
+}
+
+/* —— a phone's menu ——
+   Its head is a page bar's height, with KOS's name where a page's title is;
+   what follows the pages follows them (no gap to the foot of the screen); the
+   state at its foot is one line: the model is in Settings. */
+@media (max-width: 640px) {
+  .side .side-brand-row { min-height: var(--page-bar-h, 48px); padding: 0 var(--page-gutter); box-sizing: border-box; }
+  .side .side-brand-row .side-brand { margin: 0; padding: 0; background: none; }
+  .side .side-foot { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); flex: 1 1 auto; }
+  .side .side-health { margin-top: auto; }
+  .side .side-health .side-model { display: none; }
+}
+
+/* —— a phone's chats list: one mark, one place ——
+   A chat's state is one dot in one slot, at the row's end before its time:
+   needs you, working, failed, unread. Read is no dot at all, and an unread
+   chat's name is heavier. No ⋯ column: a long press holds the row's menu. */
+@media (max-width: 640px) {
+  .chats-list .chats-row > .chats-more { display: none; }
+  .chats-list .chats-item-top > .chats-lead:has(> .status-dot) { order: 4; width: auto; }
+  .chats-list .chats-item-top > .status-dot { order: 4; }
+  .chats-list .chats-item-top > :is(.chats-item-when, .chats-queued) { order: 5; }
+  .chats-list .chats-item-top > .chats-lead:has(> .status-dot--read) { display: none; }
+  .chats-list .chats-item:has(.status-dot--unread) .chats-item-title { font-weight: 600; }
+  /* The composer's tools are attach, mic, model, mode and send: how full the chat is shows only once it is nearly full. */
+  .composer-box .sheet-composer-bar :is(.ctx, .recall--none, .recall:not(:has(.recall-meter))) { display: none; }
 }
