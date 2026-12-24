@@ -122,6 +122,8 @@ type Look = string | { text: string; images: { mediaType: string; data: string }
 interface DeviceAction {
   action: Action;
   input: Record<string, unknown>;
+  /** Set once it is done: the computer did it by the element and read what came of it before answering. */
+  observed?: boolean;
 }
 
 /** The computer behind a module, for the kernel's browser tools to start a session in the owner's Chrome. */
@@ -165,7 +167,11 @@ const SAID_MAX = 120;
  * still sharp enough to read a menu and hit a button, at about 870.
  */
 const SCREEN_EDGE = 1024;
-/** The most actions one call does, and the pause that lets each land before the next. */
+/**
+ * The most actions one call does, and the pause that lets each land before
+ * the next. An act by ref needs none: the computer answers it only once it
+ * has read what the element came to (`element.act`), so it has landed.
+ */
 const RUN_MAX = 10;
 const BETWEEN_MS = 120;
 /** The most one computer.act call waits, in all its waits together: the shared runner's budget. */
@@ -842,7 +848,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     perform: async (a, ctx) => {
       // Whatever the step does, the screen is no longer known to be as the last look left it.
       judge.acted(chat);
-      const done = await perform(chat, session, a.action, a.input, ctx.waits, { ...judged.expectOf(a.input), approved: judged.wasApproved(a.input) }, ctx.signal);
+      const done = await perform(chat, session, a.action, a.input, ctx.waits, { ...judged.expectOf(a.input), approved: judged.wasApproved(a.input) }, ctx.signal, () => (a.observed = true));
       // A click or a key that went through moves focus on from the password field the computer reported.
       if (a.action !== "type" && a.action !== "fill" && a.action !== "wait" && a.action !== "mouse_move") secureFocus.delete(chat);
       return done;
@@ -854,7 +860,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     },
     // A ref that no longer holds: what the screen lists now, so the next call can be the right one.
     afterFailure: async () => (staleIn.delete(chat) ? listedNow(chat) : ""),
-    betweenMs: BETWEEN_MS,
+    betweenMs: (a) => (a.observed ? 0 : BETWEEN_MS),
     // A wait ends at Stop; a device call, once sent, cannot be taken back.
     cancels: (a) => a.action === "wait",
     place: "on the device",
@@ -1191,7 +1197,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * a device call cannot be taken back once sent, so the runner stops
    * waiting on it rather than on the device.
    */
-  const perform = async (chat: string, session: Session, action: Action, input: Record<string, unknown>, waits: WaitBudget, expect: StepExpect & { approved: boolean }, signal?: AbortSignal): Promise<string> => {
+  const perform = async (chat: string, session: Session, action: Action, input: Record<string, unknown>, waits: WaitBudget, expect: StepExpect & { approved: boolean }, signal?: AbortSignal, observed: () => void = () => undefined): Promise<string> => {
     const call = (method: Parameters<DeviceHub["act"]>[1], params: Record<string, unknown>): Promise<unknown> => abortable(hub.act(chat, method, params, undefined, signal), signal);
     const at = pair(input.coordinate, "coordinate");
     const ref = refOf(input.ref);
@@ -1218,6 +1224,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const said = (done: string, result: unknown, into = false): string => {
       const r = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
       const stem = done.replace(/\.$/, "");
+      // Answered with what it read of the element afterwards: the act has landed, and the next step need not be held back for it.
+      if (r.unconfirmed !== true && (typeof r.effect === "string" || typeof r.holds === "boolean")) observed();
       if (r.unconfirmed === true) return `${stem}: pressed, the app had not answered; look before repeating.`;
       if (r.holds === false) {
         staleIn.add(chat);

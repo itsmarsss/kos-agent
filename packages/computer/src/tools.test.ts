@@ -973,6 +973,29 @@ describe("a computer that indexes its screen", () => {
     expect(sent[5]).not.toHaveProperty("x");
   });
 
+  it("holds no step back after one the computer saw land, and still pauses after a click or a key", async () => {
+    const slept: number[] = [];
+    const t = setup({ sleep: async (ms) => void slept.push(ms) });
+    t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    // Each act by ref is answered with what the element read as afterwards: nothing is waited between them.
+    await stampedCall(t, { actions: [{ action: "fill", ref: "@e1", text: "a@b.c" }, { action: "fill", ref: "@e2", text: "Hi" }, { action: "left_click", ref: "@e3" }], then: "none" });
+    expect(slept).toEqual([]);
+    // A right click is the pointer's and a key the keyboard's: neither says what came of it, so the next waits for it.
+    await stampedCall(t, { actions: [{ action: "right_click", ref: "@e3" }, { action: "key", text: "Escape" }, { action: "focus", ref: "@e1" }, { action: "fill", ref: "@e1", text: "x" }], then: "none" });
+    expect(slept).toEqual([120, 120]);
+  });
+
+  it("does not take a press the app had not answered as landed", async () => {
+    const slept: number[] = [];
+    const t = setup({ sleep: async (ms) => void slept.push(ms) });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    fake.slow = true;
+    await stampedCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "focus", ref: "@e1" }], then: "none" });
+    expect(slept).toEqual([120]);
+  });
+
   it("fails a stale ref with why and the screen as it is now", async () => {
     const t = setup();
     const fake = t.pair("Studio MacBook", compose());

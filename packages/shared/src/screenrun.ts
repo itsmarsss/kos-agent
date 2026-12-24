@@ -63,8 +63,8 @@ export interface RunAdapter<A> {
   why?(err: unknown): string;
   /** What to add to a failure, such as what the page offers now. */
   afterFailure?(): Promise<string>;
-  /** A pause after each action but the last, so each lands before the next. */
-  betweenMs?: number;
+  /** A pause after each action but the last, so each lands before the next; a function where it depends on the action just done. */
+  betweenMs?: number | ((done: A) => number);
   /**
    * Whether the owner's Stop ends this action where it is. One that cannot be
    * taken back once sent (a device call) may still finish after the run has
@@ -170,7 +170,8 @@ export async function runActions<A>(adapter: RunAdapter<A>, raw: unknown[], opti
       const more = (await adapter.afterFailure?.().catch(() => "")) ?? "";
       throw new RunError(done, `Step ${index + 1} (${adapter.name(action)}) failed: ${why.replace(/\.$/, "")}.${more}`);
     }
-    if (index < actions.length - 1 && adapter.betweenMs) await sleep(adapter.betweenMs, signal);
+    const between = typeof adapter.betweenMs === "function" ? adapter.betweenMs(action) : (adapter.betweenMs ?? 0);
+    if (index < actions.length - 1 && between > 0) await sleep(between, signal);
   }
   return done;
 }
