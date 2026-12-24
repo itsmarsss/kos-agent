@@ -27,6 +27,8 @@ public struct StatusPanelState: Equatable {
   public var turn: MenuTurn = .idle
   /// A session is live or being asked for: Stop KOS leads the panel.
   public var sessionLive = false
+  /// The chat's microphone is open, hands-free between words included: the panel says so, with the way to close it.
+  public var listening = false
   /// "Pause KOS on this Mac" is on.
   public var pausedHere = false
   /// A line dropped or was taken, which Try now dials again; some line is off; some line is on.
@@ -42,6 +44,7 @@ public struct StatusPanelState: Equatable {
 /// What the panel's rows do. Each closes the panel after it, but the pause switch.
 public struct StatusPanelActions {
   public var stop: () -> Void = {}
+  public var stopListening: () -> Void = {}
   public var approve: (String) -> Void = { _ in }
   public var deny: (String) -> Void = { _ in }
   public var takeOver: () -> Void = {}
@@ -69,7 +72,7 @@ public struct StatusPanelActions {
 /// One row of the panel: what it says, its symbol, its key when it has one, and what it is.
 public struct StatusRow: Equatable, Identifiable {
   public enum Kind: Equatable {
-    case stop, approve(String), deny(String), takeOver, handBack, extend, retry, connect, disconnect, chat, sendClipboard, calendar, open, quit
+    case stop, stopListening, approve(String), deny(String), takeOver, handBack, extend, retry, connect, disconnect, chat, sendClipboard, calendar, open, quit
     /// The pause switch, with where it stands.
     case pause(Bool)
   }
@@ -114,6 +117,8 @@ public struct StatusRow: Equatable, Identifiable {
     } else if turn.state != .idle {
       out.append(StatusRow(kind: .stop, title: "Stop", symbol: "stop.fill", tone: .danger))
     }
+    // The microphone open is said here whatever else is: a row that names it, and closes it. Stop closes it too.
+    if state.listening { out.append(StatusRow(kind: .stopListening, title: "Stop listening", symbol: "mic.fill", tone: .accent)) }
     switch turn.state {
     case .waiting:
       if let ask = turn.ask {
@@ -350,6 +355,7 @@ public struct StatusPanel: View {
     switch row.kind {
     case .pause(let on): return actions.setPaused(!on)
     case .stop: actions.stop()
+    case .stopListening: actions.stopListening()
     case .approve(let id): actions.approve(id)
     case .deny(let id): actions.deny(id)
     case .takeOver: actions.takeOver()

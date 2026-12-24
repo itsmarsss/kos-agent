@@ -36,6 +36,9 @@ final class StatusMenu: NSObject {
   var onStop: (() -> Void)?
   /// Whether a session is live or being asked for: the panel then opens on Stop KOS.
   var sessionLive: () -> Bool = { false }
+  /// Whether the chat's microphone is open, and the owner's word to close it.
+  var listening: () -> Bool = { false }
+  var onStopListening: (() -> Void)?
   /// "Pause KOS on this Mac": where it stands, and the owner's change to it.
   var pausedHere: () -> Bool = { false }
   var onSetPaused: ((Bool) -> Void)?
@@ -140,6 +143,7 @@ final class StatusMenu: NSObject {
     }
     state.turn = now.turn
     state.sessionLive = sessionLive()
+    state.listening = listening()
     state.pausedHere = pausedHere()
     let links = now.kos.map(\.link)
     state.canRetry = links.contains(where: Self.redialable)
@@ -166,6 +170,7 @@ final class StatusMenu: NSObject {
     placed = StatusPanelRule.placements(shown, before: placed, now: Date())
     var actions = StatusPanelActions()
     actions.stop = { [weak self] in self?.onStop?() }
+    actions.stopListening = { [weak self] in self?.onStopListening?() }
     actions.approve = { [weak self] id in self?.onDecide?(id, true) }
     actions.deny = { [weak self] id in self?.onDecide?(id, false) }
     actions.takeOver = { [weak self] in self?.onPause?() }

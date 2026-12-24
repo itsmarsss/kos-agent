@@ -22,6 +22,21 @@ struct StatusPanelTests {
     #expect(titles { _ in } == ["Pair with KOS…", "Pause KOS on this Mac", "Quit"])
   }
 
+  @Test("the microphone open is a row of its own, under Stop, and gone when it closes")
+  func listening() {
+    let quiet = titles { $0.kos = [line]; $0.listening = true }
+    #expect(quiet.first == "Stop listening")
+    #expect(!titles { $0.kos = [line] }.contains("Stop listening"))
+    let live = titles { $0.kos = [line]; $0.sessionLive = true; $0.listening = true }
+    #expect(Array(live.prefix(2)) == ["Stop KOS", "Stop listening"])
+    var state = StatusPanelState()
+    state.listening = true
+    let row = StatusRow.rows(for: state)[0]
+    #expect(row.kind == .stopListening && row.symbol == "mic.fill")
+    // It decides nothing for the owner: pressable the moment it is drawn, as Stop is.
+    #expect(!row.decides)
+  }
+
   @Test("several KOS act together, as the menu's rows did")
   func several() {
     let rows = titles {

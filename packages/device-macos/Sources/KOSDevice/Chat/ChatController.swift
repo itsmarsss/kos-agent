@@ -25,8 +25,11 @@ final class ChatController {
   let voice: VoiceModel
   /// Pauses the session on this Mac, as the owner's hand does.
   var pause: () -> Void = {}
-  /// Stop, said aloud: true when something was going here and it stopped.
-  var stopSaid: () -> Bool = { false }
+  /// Whether anything is going that Stop, said aloud, would stop; and the Stop itself.
+  var going: () -> Bool = { false }
+  var stopSaid: () -> Void = {}
+  /// "Pause KOS on this Mac" is on: nothing heard is sent.
+  var pausedHere: () -> Bool = { false }
   /// The microphone opened or closed, hands-free between words included: the session's bar says so.
   var onListening: ((Bool) -> Void)?
   private var listeningWatch: AnyCancellable?
@@ -220,7 +223,7 @@ final class ChatController {
 
   /// `spoken` has no default: whoever sends says which it was, so words a microphone heard are never taken for typed.
   private func say(_ text: String, quote: ChatModel.Quote?, spoken: Bool) {
-    if !spoken, let kos = talkingTo { saidAt[kos] = Date() }
+    if VoiceCommand.liftsStop(spoken: spoken), let kos = talkingTo { saidAt[kos] = Date() }
     // A picture from the clipboard goes ahead of the words, in parts, as a phone's files do.
     let files = clipboardPicture.map { [$0] } ?? []
     clipboardPicture = nil
@@ -254,12 +257,19 @@ final class ChatController {
 
   /// What the owner said, once they finished: Stop, or their words to KOS, which a running turn takes at its next step.
   private func heard(_ words: String) {
-    if VoiceCommand.isStop(words), stopSaid() { return }
-    guard model.usable else {
-      model.error = "KOS is not connected, so that was not sent."
-      return
+    switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere(), connected: model.usable) {
+    case .stop: stopSaid()
+    case .refused(let why): model.error = why
+    case .send: model.sayHeard(words)
     }
-    model.sayHeard(words)
+  }
+
+  /// The microphone is open: listening, about to, or hands-free between two things said.
+  var listening: Bool { voice.active || voice.handsFree }
+
+  /// The owner's Stop, or their pause of KOS on this Mac: the microphone closes with whatever else ends.
+  func stopListening() {
+    voice.cancel()
   }
 
   /// Speaking pauses this chat's session as the owner's hand would; their words gone, the Mac is handed back.
