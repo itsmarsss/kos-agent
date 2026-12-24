@@ -210,6 +210,42 @@ public enum ActEffect: String, Encodable, Sendable {
   case gone
 }
 
+/// What an act changed around the element it was done to: the things a press is usually for. Facts read from the
+/// app before and after, never a judgment of whether the act did what was meant.
+public enum SceneChange: String, Encodable, Equatable, Sendable {
+  case windowOpened = "window_opened"
+  case windowClosed = "window_closed"
+  /// A sheet or a popover on the window in front.
+  case dialogOpened = "dialog_opened"
+  case dialogClosed = "dialog_closed"
+  case focusMoved = "focus_moved"
+}
+
+/// How an app stands around any one element: how many windows it has, how many sheets or popovers are on the one in
+/// front, and what has the keyboard.
+public struct SceneReading<Element: Equatable>: Equatable {
+  public let windows: Int
+  public let dialogs: Int
+  public let focus: Element?
+
+  public init(windows: Int, dialogs: Int, focus: Element?) {
+    self.windows = windows
+    self.dialogs = dialogs
+    self.focus = focus
+  }
+
+  /// What is different now, in the order it is said.
+  public func changes(since before: SceneReading) -> [SceneChange] {
+    var out: [SceneChange] = []
+    if windows > before.windows { out.append(.windowOpened) }
+    if windows < before.windows { out.append(.windowClosed) }
+    if dialogs > before.dialogs { out.append(.dialogOpened) }
+    if dialogs < before.dialogs { out.append(.dialogClosed) }
+    if focus != before.focus { out.append(.focusMoved) }
+    return out
+  }
+}
+
 /// `element.act`'s answer: what was done, by what means, and what the element read as afterwards. Said of every
 /// act alike; nothing here is a judgment of whether the act did what was meant.
 public struct ElementActResult: Encodable, Sendable {
@@ -222,13 +258,16 @@ public struct ElementActResult: Encodable, Sendable {
   public let effect: ActEffect?
   /// For `set`: whether the field now reads as the text set. None where its value cannot be read.
   public let holds: Bool?
+  /// What changed around the element (`SceneChange`); left out when nothing did.
+  public let around: [SceneChange]?
 
-  public init(cursor: Point, unconfirmed: Bool, by: ActMeans? = nil, effect: ActEffect? = nil, holds: Bool? = nil) {
+  public init(cursor: Point, unconfirmed: Bool, by: ActMeans? = nil, effect: ActEffect? = nil, holds: Bool? = nil, around: [SceneChange] = []) {
     self.cursor = cursor
     self.unconfirmed = unconfirmed ? true : nil
     self.by = by
     self.effect = effect
     self.holds = holds
+    self.around = around.isEmpty ? nil : around
   }
 }
 

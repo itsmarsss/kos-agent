@@ -449,6 +449,15 @@ public final class ScreenIndexer<Access: TreeAccess>: @unchecked Sendable {
       enabled: facts.enabled, focused: facts.focused, selected: facts.selected, expanded: facts.expanded)
   }
 
+  /// How the app stands around any one element now, for what an act changed there to be told from.
+  public func surroundings(in scene: IndexScene<Access.Element>) -> SceneReading<Access.Element> {
+    let app = access.application(scene.pid)
+    let dialogs = window(of: app, at: scene.window).map { window in
+      access.children(of: window).filter { access.facts(of: $0).map { Self.dialogRoles.contains($0.role) } ?? false }.count
+    } ?? 0
+    return SceneReading(windows: access.elements("AXWindows", of: app).count, dialogs: dialogs, focus: access.element("AXFocusedUIElement", of: app))
+  }
+
   // MARK: What a key or a click at a point would act on
 
   /// What has the keyboard in the app, and the button Return presses: the front sheet's default, else the window's.
