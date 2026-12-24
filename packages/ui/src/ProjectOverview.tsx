@@ -8,6 +8,7 @@ import { useOwnedArtifacts } from "./ArtifactRail.js";
 import { ArtifactCard } from "./ArtifactsPage.js";
 import { FileIcon } from "./FileIcon.js";
 import { withParams } from "./hashparams.js";
+import { KIND_WORD } from "./artifactowner.js";
 import { ConfirmButton } from "./kit.js";
 import { ProjectEdit } from "./ProjectEdit.js";
 import { ProjectMark } from "./ProjectMark.js";
@@ -354,13 +355,22 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
                 </a>
               }
             />
-            <ul className="artifact-grid project-ov-cards">
-              {artifacts.slice(0, CARDS).map((a) => (
-                <li key={a.id}>
-                  <ArtifactCard a={a} theme={theme} onOpen={() => onOpenArtifact(a.id)} />
-                </li>
-              ))}
-            </ul>
+            {phone ? (
+              // On a phone's page of one project, an artifact is a row as its chats and files are: the kind's mark, its title, when.
+              <ul className="list-rows">
+                {artifacts.slice(0, CARDS).map((a) => (
+                  <Row key={a.id} id={`artifact:${a.id}`} lead={<NavIcon name={a.artifactKind} />} tone="muted" title={a.title} meta={[a.kind === "html" ? KIND_WORD[a.artifactKind] : "Widget page"]} time={<When at={a.updatedAt} />} onOpen={() => onOpenArtifact(a.id)} />
+                ))}
+              </ul>
+            ) : (
+              <ul className="artifact-grid project-ov-cards">
+                {artifacts.slice(0, CARDS).map((a) => (
+                  <li key={a.id}>
+                    <ArtifactCard a={a} theme={theme} onOpen={() => onOpenArtifact(a.id)} />
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         )}
 
