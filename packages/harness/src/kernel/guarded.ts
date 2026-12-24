@@ -954,6 +954,13 @@ export class GuardedTools implements ToolBox {
       const assessed = { beyond: assessment.beyondAuto ?? null, reached: assessment.reached === true, checkout: pageSays ?? null };
       // The picture takes a moment; a stop in it leaves nobody to show a card to.
       if (signal?.aborted) return { content: STOPPED_RESULT, isError: true };
+      // A run nobody attends queues and moves on. The very same call it already has waiting in this chat's queue is that ask:
+      // one row in the Inbox, however many times the run tries it. Another run's is its own.
+      if (this.deps.waitForApproval === false && conversationId) {
+        const same = JSON.stringify(input);
+        const waiting = approvals.pending().find((a) => a.conversationId === conversationId && a.tool === name && a.args === same && (a.runId ?? null) === audit.callingRun());
+        if (waiting) return { content: `Already queued for approval (#${waiting.id}). Nothing was done. It runs if the owner approves it.`, isError: false };
+      }
       const action = approvals.enqueue({
         assessed,
         tool: name,
@@ -985,8 +992,6 @@ export class GuardedTools implements ToolBox {
       });
       askRaised(action.id);
       this.deps.onQueued?.(action);
-      // Asked about: if it never runs (a no, a lapse, a stop), making it again is asking again, not a repeat.
-      started.asked = repeatKey;
 
       /*
        * Nobody is waiting on an unattended run, so it does not wait either.
@@ -1034,6 +1039,9 @@ export class GuardedTools implements ToolBox {
       this.deps.onDecided?.(action, decision);
 
       if (decision !== "approved") {
+        // The owner was there to be asked, and said no or let it lapse: making the call again is asking again, not a repeat.
+        // A run nobody attends never gets here: what it queues counts as a try, so it cannot queue the same thing over and over.
+        started.asked = repeatKey;
         return { content: undoneResult(decision === "denied" ? "denied" : "expired", summarizeAction(name, input)), isError: false };
       }
 
