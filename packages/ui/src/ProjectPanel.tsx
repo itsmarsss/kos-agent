@@ -3,7 +3,7 @@ import { hueOfHex } from "@kos/shared";
 import { Card, ClockIcon, EmptyState, lookOf, NavIcon, PaneHead, Row, RowGroup, StatusChip, When } from "@kos/kit";
 
 import { api, type CronJob, type ProjectDetail } from "./api.js";
-import { panelFrame } from "./paneldrawer.js";
+import { panelFrame, usePanelSheet } from "./paneldrawer.js";
 import { ProjectExplorer } from "./ProjectExplorer.js";
 import { markLetter, markStyle } from "./ProjectMark.js";
 import { rowsWords, statusChip, tableWords, useFailingJobs } from "./projectstate.js";
@@ -45,6 +45,7 @@ export function ProjectPanel({ slug, crons, onEditCron, onOpenFile, onAskAboutFi
   const [detail, setDetail] = useState<ProjectDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const failing = useFailingJobs();
+  const frame = `project-panel${usePanelSheet(modal)}`;
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -75,7 +76,7 @@ export function ProjectPanel({ slug, crons, onEditCron, onOpenFile, onAskAboutFi
 
   if (error) {
     return (
-      <aside className="project-panel" {...panelFrame(hidden, modal)}>
+      <aside className={frame} {...panelFrame(hidden, modal)}>
         <p className="ops-alert ops-alert--err" role="alert">
           {error}
         </p>
@@ -84,7 +85,7 @@ export function ProjectPanel({ slug, crons, onEditCron, onOpenFile, onAskAboutFi
   }
   if (!detail) {
     return (
-      <aside className="project-panel" {...panelFrame(hidden, modal)}>
+      <aside className={frame} {...panelFrame(hidden, modal)}>
         <p className="ops-muted">Loading…</p>
       </aside>
     );
@@ -96,7 +97,7 @@ export function ProjectPanel({ slug, crons, onEditCron, onOpenFile, onAskAboutFi
   const hue = (project.colour ? hueOfHex(project.colour) : null) ?? lookOf(project.slug).hue;
 
   return (
-    <aside className="project-panel" {...panelFrame(hidden, modal)} aria-label={`${project.name} workspace`} style={{ "--blob-h": String(hue) } as CSSProperties}>
+    <aside className={frame} {...panelFrame(hidden, modal)} aria-label={`${project.name} workspace`} style={{ "--blob-h": String(hue) } as CSSProperties}>
       <PaneHead
         {...(modal && onClose ? { onClose } : {})}
         mark={
