@@ -321,7 +321,7 @@ export {
 export {
   ASK,
   AUTO_DECIDER,
-  AUTO_NEVER,
+  AUTO_NEVER_DOC,
   AUTO_SESSIONS,
   AUTO_SPANS,
   CHAT_MODES,

@@ -19,6 +19,8 @@ public enum ErrorCode: String, Codable, Sendable {
   case secretField = "secret_field"
   /// keys.secret: stopped after part of the secret went in; the message says how much.
   case partial
+  /// A ref's element is gone, or is no longer what KOS judged it to be: KOS looks again.
+  case stale
   /// clipboard.read: an item on the clipboard is marked concealed, transient or auto-generated.
   case concealed
   /// clipboard.read: something else was copied since the owner was shown the preview.

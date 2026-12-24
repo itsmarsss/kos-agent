@@ -28,6 +28,21 @@ idle, as long as your signing key (below) is set up; until it is, the window
 says an update is ready and how to set the key up, and Settings, Devices in
 KOS offers Update anyway.
 
+A second copy, to try a branch beside the app you use:
+
+```sh
+KOS_DEVICE_VARIANT=Test ./scripts/bundle.sh   # builds build/KOS for Mac Test.app
+```
+
+It has its own bundle identifier (`com.itsmarsss.kos-device.test`), so its
+own settings and its own rows under Privacy & Security; its own Keychain
+service ("KOS Device Test"), so its own pairings, vault key and grants; and
+its own link scheme, so a pairing link never opens it: paste the link into
+its window. It is always signed ad hoc and `--install` refuses it. With
+`KOS_DEVICE_OUT=build-2` it is built into that folder instead, so a copy
+running from `build/` is left whole. ⌥⌘K is one per Mac, so whichever copy
+opened first has it.
+
 `scripts/test.sh` is `swift test`, pointed at the Testing framework when only
 the Command Line Tools are installed. With `KOS_SNAPSHOT_DIR` set, each window
 state is also written there as a PNG.
@@ -70,7 +85,9 @@ KOS paired, the name at the very top chooses which one you talk to.
 The app asks for two, in System Settings, Privacy & Security:
 
 - **Screen Recording**, to show KOS the screen.
-- **Accessibility**, to move the pointer and type, and to notice when you take over.
+- **Accessibility**, to move the pointer and type, to notice when you take over,
+  and to read the window in front in words (its buttons, fields and labels)
+  so KOS can press a control by name instead of guessing a point.
 
 The window shows both, and Grant opens the right switch.
 
@@ -105,9 +122,9 @@ hoc.
 - Click or type and KOS pauses. Resume or Stop from the bar at the top of the
   screen, or from the menu. Settings, What pauses KOS sets how much it takes:
   any move, a real move, or only clicks and keys (the default).
-- Password fields are never typed into. Apps under Hidden from KOS are left out
-  of what KOS sees and cannot be clicked or typed in; password managers are
-  there from the start.
+- Password fields are never typed into and never read. Apps under Hidden from
+  KOS are left out of what KOS sees, in pictures and in words, and cannot be
+  clicked or typed in; password managers are there from the start.
 - A session ends at its time limit, after the idle limit, on Stop, on Quit,
   or the moment the line to the KOS that owns it drops.
 

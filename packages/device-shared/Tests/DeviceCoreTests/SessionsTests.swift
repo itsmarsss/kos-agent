@@ -90,12 +90,78 @@ struct SessionsTests {
     #expect(code { _ = try sessions.grant("s2", task: "", requester: "", minutes: 5, space: space, now: start) } == .noSession)
   }
 
+  @Test func aStopWhileAStartIsPendingLeavesNothingToGive() throws {
+    var sessions = Sessions()
+    try sessions.ask("s1", from: home)
+    // The owner allowed it and the named app is being brought up: still being asked for, so Stop reaches it.
+    #expect(sessions.phase == .asking("s1"))
+    #expect(sessions.owns(home))
+    #expect(sessions.end() == "s1")
+    #expect(sessions.phase == .idle)
+    // The window arriving after that starts nothing.
+    #expect(code { _ = try sessions.grant("s1", task: "", requester: "", minutes: 5, space: space, now: start) } == .noSession)
+  }
+
   @Test func aDenialFreesTheDevice() throws {
     var sessions = Sessions()
     try sessions.ask("s1", from: home)
     sessions.deny("s1")
     #expect(sessions.phase == .idle)
     try sessions.ask("s2", from: home)
+  }
+
+  @Test func anAnswerThisMacSawEndsAPauseThatWasTheHandGoingToIt() throws {
+    var sessions = try liveSessions()
+    // An ask is showing; the owner's pointer moves (to this Mac's card, or the dashboard in a browser here).
+    #expect(sessions.pause(now: start, showing: "a1") == "s1")
+    sessions.ownerInput(.move)
+    sessions.ownerInput(.click)
+    // Another ask's answer is not this one's.
+    #expect(sessions.answered(ask: "a2", now: start.addingTimeInterval(3)) == nil)
+    #expect(sessions.answered(ask: "a1", now: start.addingTimeInterval(3)) == "s1")
+    #expect(sessions.live?.paused == false)
+    // Once per ask: the same ask ends no second pause.
+    #expect(sessions.pause(now: start.addingTimeInterval(4), showing: "a1") == "s1")
+    #expect(sessions.answered(ask: "a1", now: start.addingTimeInterval(5)) == nil)
+    #expect(code { _ = try sessions.authorize("s1", from: home, now: start) } == .paused)
+  }
+
+  @Test func theOwnersOwnPauseIsNeverLiftedByAnAnswer() throws {
+    var sessions = try liveSessions()
+    // Pause on the bar, the menu or the key, with an ask open: a takeover, whatever is answered after.
+    #expect(sessions.pause(now: start, showing: nil) == "s1")
+    #expect(sessions.answered(ask: "a1", now: start.addingTimeInterval(1)) == nil)
+    #expect(code { _ = try sessions.authorize("s1", from: home, now: start) } == .paused)
+    #expect(sessions.resume(now: start) == "s1")
+    // The plain pause is the same.
+    #expect(sessions.pause() == "s1")
+    #expect(sessions.answered(ask: "a1", now: start) == nil)
+  }
+
+  @Test func aKeyOrALateAnswerLeavesThePauseTheOwners() throws {
+    var sessions = try liveSessions()
+    #expect(sessions.pause(now: start, showing: "a1") == "s1")
+    // They typed: they are working, not answering.
+    sessions.ownerInput(.key)
+    #expect(sessions.answered(ask: "a1", now: start.addingTimeInterval(2)) == nil)
+    #expect(sessions.resume(now: start) == "s1")
+    // Past the window the answer ends nothing either.
+    #expect(sessions.pause(now: start, showing: "a2") == "s1")
+    #expect(sessions.answered(ask: "a2", now: start.addingTimeInterval(Sessions.answerWindow + 1)) == nil)
+    #expect(sessions.answered(ask: "a2", now: start.addingTimeInterval(-5)) == nil)
+    #expect(sessions.live?.paused == true)
+  }
+
+  @Test func nothingKOSSaysOfItsOwnWaitEndsAPause() throws {
+    var sessions = try liveSessions()
+    // KOS says it waits, the owner takes over with no ask shown here, KOS says it waits no more: still paused.
+    _ = sessions.status("s1", from: home, step: nil, waiting: true)
+    #expect(sessions.pause(now: start, showing: nil) == "s1")
+    _ = sessions.status("s1", from: home, step: nil, waiting: false)
+    _ = sessions.status("s1", from: home, step: "next", waiting: true)
+    _ = sessions.status("s1", from: home, step: nil, waiting: false)
+    #expect(sessions.live?.paused == true)
+    #expect(code { _ = try sessions.authorize("s1", from: home, now: start) } == .paused)
   }
 
   @Test func theOwnerPausesAndOnlyTheOwnerResumes() throws {

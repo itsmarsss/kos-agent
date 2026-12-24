@@ -254,10 +254,10 @@ struct ModeSheet: View {
         .padding(.top, 20)
         .padding(.bottom, 12)
         ModeMenu(mode: chat.mode) { mode in
-          // A mode or a span picked is done with; the sessions switch is not.
-          let onlySessions = mode.mode == chat.mode.mode && mode.until == chat.mode.until
+          // Going into Auto leaves the sheet up, where how long it lasts now shows; Ask, or a span picked, is done with.
+          let stays = mode.mode == .auto && mode.until == chat.mode.until
           chat.choose(mode)
-          if !onlySessions { dismiss() }
+          if !stays { dismiss() }
         }
         .padding(.bottom, 20)
       }

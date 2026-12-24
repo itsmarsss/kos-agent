@@ -101,13 +101,6 @@ public struct ChatMode: Codable, Equatable, Sendable {
     }
   }
 
-  /// What a mode does in a few words, for the menu.
-  public static func short(_ mode: Name) -> String {
-    switch mode {
-    case .ask: "Asks you before anything risky"
-    case .auto: "Goes ahead without asking; each step is in the Inbox"
-    }
-  }
 
   /// How long Auto may be set for, as the chip's menu offers it.
   public enum Span: String, CaseIterable, Sendable {
@@ -152,25 +145,11 @@ public struct ChatMode: Codable, Equatable, Sendable {
     }
   }
 
-  /// What Auto never covers: it asks as Ask does, or refuses, whatever the chat is set to. KOS enforces it.
-  public static let never: [String] = [
-    "Anything KOS refuses outright; Stop and the kill switch always win, and the kill switch turns Auto off",
-    "Secrets, and any step marked to ask every time",
-    "Purchases and payments: paying tools, and steps on a checkout or card page",
-    "Deleting for good: a whole folder, a destructive command, a permanent delete, or a delete outside the workspace",
-    "A shell command past reading, building and testing, and any shell or Python run where nothing narrower than the container holds the network",
-    "Writing into another project or a blob's folder, or the whole workspace from one",
-    "Messages, posts, reactions and roles anyone but you sees, data sent to a site you have not listed, and opening a place to others",
-    "Changing KOS itself or what runs without you: a skill, a module, an app, a site, a schedule, a coding agent",
-    "Running script in a page, or handing a page to you",
-    "Typing where a computer reported a password field",
-    "Anything but your own words in this chat: a schedule, a guest, work another chat passed on",
-    "A device's own ask for a session, and its time limits",
-  ]
+  /// Where what Auto never covers is written out: the menu links there and says none of it. KOS enforces it.
+  public static let neverDoc = URL(string: "https://github.com/itsmarsss/kos-agent/blob/main/docs/browser-extension.md#the-chats-mode")!
 
   /// The sessions setting, as the menu says it.
   public static let sessionsLabel = "Start sessions too"
-  public static let sessionsHint = "On a Mac or Chrome that leaves its sessions to KOS. One that asks on itself still asks there."
 
   // MARK: The wire: { mode, until?: epoch ms | "task", sessions? }
 

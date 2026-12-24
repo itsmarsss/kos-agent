@@ -29,10 +29,13 @@ final class ConsentPrompt: NSObject {
     let suggested: String?
     /// The owner wants a sound when KOS asks.
     let chime: Bool
+    /// Whether a choice's app shows web pages now, read off the main thread as the prompt is up.
+    var showsWeb: (String) async -> Bool = { _ in false }
   }
 
   enum Answer: Equatable {
-    case allowed(minutes: Int, target: String)
+    /// `always`: the owner chose Always allow, so the target is theirs to keep as a standing grant.
+    case allowed(minutes: Int, target: String, always: Bool)
     case denied
     case unanswered
     case withdrawn
@@ -63,18 +66,24 @@ final class ConsentPrompt: NSObject {
     model.targets = request.targets
     model.target = request.target
     model.suggested = request.suggested
-    model.allow = { [weak self] minutes, target in self?.finish(.allowed(minutes: minutes, target: target)) }
+    model.allow = { [weak self] minutes, target in self?.finish(.allowed(minutes: minutes, target: target, always: false)) }
+    model.always = { [weak self] minutes, target in self?.finish(.allowed(minutes: minutes, target: target, always: true)) }
     // Each choice's picture, as it comes: the prompt does not wait on them.
     for (index, choice) in request.targets.enumerated() {
       Task { [weak model] in
         let picture: NSImage?
         if let window = UInt32(choice.id) {
           picture = await WindowCatalog.thumbnail(of: window)
-        } else {
+        } else if choice.id == TargetChoice.screen {
           picture = await WindowCatalog.thumbnail(display: Displays.underCursor())
+        } else {
+          // An app with no window open has nothing to picture yet.
+          picture = nil
         }
+        let web = await request.showsWeb(choice.id)
         guard let model, model.targets.indices.contains(index), model.targets[index].id == choice.id else { return }
         model.targets[index].thumbnail = picture
+        model.targets[index].web = web
       }
     }
     model.deny = { [weak self] in self?.finish(.denied) }

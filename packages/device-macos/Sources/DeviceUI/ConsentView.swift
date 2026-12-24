@@ -12,13 +12,18 @@ public struct TargetChoice: Identifiable, Equatable {
   public let app: String?
   public let icon: NSImage?
   public var thumbnail: NSImage?
+  /// Whether the owner may say Always for it: not an app nobody signed, which anything could claim to be.
+  public let keepable: Bool
+  /// The app shows web pages now: allowing it is allowing every site in it.
+  public var web = false
 
-  public init(id: String, title: String, app: String?, icon: NSImage?, thumbnail: NSImage? = nil) {
+  public init(id: String, title: String, app: String?, icon: NSImage?, thumbnail: NSImage? = nil, keepable: Bool = true) {
     self.id = id
     self.title = title
     self.app = app
     self.icon = icon
     self.thumbnail = thumbnail
+    self.keepable = keepable
   }
 }
 
@@ -52,6 +57,8 @@ public final class ConsentModel: ObservableObject {
   /// The app KOS asked to work in, when it said.
   public var suggested: String?
   public var allow: (Int, String) -> Void = { _, _ in }
+  /// Allowed, and from now on without asking: the chosen target is remembered on this Mac.
+  public var always: (Int, String) -> Void = { _, _ in }
   public var deny: () -> Void = {}
 
   var chosen: TargetChoice? { targets.first { $0.id == target } }
@@ -140,19 +147,31 @@ public struct ConsentView: View {
       if model.targets.count > 1 { TargetPicker(model: model) }
 
       Text(model.target == TargetChoice.screen
-        ? "It will see this screen and use the mouse and keyboard. Touch either to pause it. It never types into password fields or sees the apps you hid."
+        ? "It will see this screen and use the mouse and keyboard: that includes any app already open. Touch either to pause it. It never types into password fields or sees the apps you hid."
         : "It will see only this window and act only in it, bringing it to the front first. Touch the mouse or keyboard to pause it.")
         .font(.kos(.small))
         .foregroundStyle(Theme.muted)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
 
+      if model.chosen?.web == true, let app = model.chosen?.app {
+        Text("\(app) shows web pages: allowing it is allowing every site in it.")
+          .font(.kos(.small))
+          .foregroundStyle(Theme.warn)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 8) {
-          Button("Deny", action: model.deny)
+          Button("No", action: model.deny)
             .buttonStyle(KOSButtonStyle(.secondary))
             .keyboardShortcut(.cancelAction)
           Spacer()
+          if model.chosen?.keepable ?? true {
+            Button(alwaysLabel) { model.always(model.minutes, model.target) }
+              .buttonStyle(KOSButtonStyle(.secondary))
+          }
           Button(allowLabel) { model.allow(model.minutes, model.target) }
             .buttonStyle(KOSButtonStyle(.primary))
             .keyboardShortcut(.defaultAction)
@@ -198,8 +217,13 @@ struct Countdown: View {
 
 extension ConsentView {
   var allowLabel: String {
-    if let app = model.chosen?.app { return "Allow \(app) for \(minutesWords(model.minutes))" }
-    return "Allow for \(minutesWords(model.minutes))"
+    "This time, \(minutesWords(model.minutes))"
+  }
+
+  /// What Always keeps, said on the button: the app by name, or the screen.
+  var alwaysLabel: String {
+    if let app = model.chosen?.app { return "Always allow \(app)" }
+    return "Always allow the screen"
   }
 }
 

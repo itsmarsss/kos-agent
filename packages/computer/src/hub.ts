@@ -6,7 +6,7 @@ import type { Build } from "./builds.js";
 import { publicKeyFromRaw, type HostKey } from "./keys.js";
 import { DeviceError, DeviceLink, type Refusal, type Socket } from "./link.js";
 import { PairingCodes, type CodeKind, type PairingCode } from "./pairing.js";
-import { BROWSER_PLATFORM, CLOSE, PHONE_PLATFORM, PROTOCOL_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type Size, type Target } from "./protocol.js";
+import { BROWSER_PLATFORM, CLOSE, INDEX_VERSION, PHONE_PLATFORM, PROTOCOL_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type SessionAuto, type Size, type Target, readSessionAuto } from "./protocol.js";
 import { MAX_ASK_MINUTES, type ComputerSettings, type Device, type DeviceStore } from "./store.js";
 
 /**
@@ -29,11 +29,15 @@ export interface Session {
   /** What the owner shared: the screen, or one window. */
   target: Target;
   paused: boolean;
+  /** The last pause ended as the device said it was only the owner answering an ask: nothing to look at again. */
+  answering?: boolean;
   /** The owner scrolled since KOS last saw the whole screen: a coordinate from that picture may land on something else now. */
   scrolled?: boolean;
   startedAt: number;
   /** The site the owner let this session act on without asking each step, when they did. */
   site?: string;
+  /** What the owner allowed on the computer, this time or always: the session's ordinary steps are not asked one by one. */
+  auto?: SessionAuto;
 }
 
 /** A paired device as the dashboard and the agent are told of it. */
@@ -127,7 +131,7 @@ const MAX_REFUSALS_LOGGED = 100;
 export const loggable = (text: string, max = 64): string => text.replace(/[^\x20-\x7e]/g, "?").slice(0, max);
 
 /** Calls that only look, which leave the screen as it was. */
-const LOOKS: ReadonlySet<string> = new Set(["screen.capture", "keys.focus", "tabs.list"]);
+const LOOKS: ReadonlySet<string> = new Set(["screen.capture", "keys.focus", "tabs.list", "element.at"]);
 /** How long after a device acted for KOS a yes on a secret's ask is not taken from it. */
 export const HANDS_OFF_MS = 5_000;
 
@@ -289,6 +293,17 @@ export class DeviceHub {
     return { ...(link.build ? { build: link.build } : {}), ...(link.install ? { install: link.install } : {}), local: link.local, loopback: link.loopback };
   }
 
+  /**
+   * The version of the element index to ask a device for: the highest both
+   * it and this KOS know, which the device answers in. 0 for a device that
+   * said none in its hello, or is offline: it is asked for pictures alone
+   * and never sent a ref.
+   */
+  indexVersion(deviceId: string): number {
+    const link = this.links.get(deviceId);
+    return link?.ready === true ? Math.max(0, Math.min(INDEX_VERSION, link.index)) : 0;
+  }
+
   /** Tell one device something that needs no answer; nothing when it is offline. */
   tellDevice(deviceId: string, frame: { t: string } & Record<string, unknown>): void {
     this.links.get(deviceId)?.tell(frame);
@@ -388,8 +403,14 @@ export class DeviceHub {
       return;
     }
     if (!session) return;
-    if (event.name === "session.paused") session.paused = true;
-    else if (event.name === "session.resumed") session.paused = false;
+    if (event.name === "session.paused") {
+      session.paused = true;
+      session.answering = false;
+    } else if (event.name === "session.resumed") {
+      session.paused = false;
+      // The device says the pause was only the owner's hand on its way to answer an ask, not a takeover.
+      session.answering = event.data.answered === true;
+    }
     else if (event.name === "session.scrolled") session.scrolled = true;
     // The owner gave it more time on the device; never on the cloud browser, where nobody is to give it.
     else if (event.name === "session.extended" && typeof event.data.until === "number" && event.data.until > session.until && !this.isCloud(link.device!)) session.until = event.data.until;
@@ -611,6 +632,8 @@ export class DeviceHub {
       paused: false,
       startedAt: this.now(),
       ...(grant.site && !cloud ? { site: grant.site } : {}),
+      // What the owner allowed on the device is read only from one that said it keeps grants: an older one keeps asking, as it did.
+      ...(grant.auto && !cloud && (this.links.get(input.device.id)?.grants ?? 0) >= 1 ? { auto: grant.auto } : {}),
     };
     this.sessions.set(id, session);
     this.log(`devices: session ${id} on ${this.named(input.device.id)} for chat ${input.conversation} began, ${Math.round((session.until - this.now()) / 60_000)} min${session.site ? ", its site's steps unasked" : ""}`);
@@ -633,7 +656,9 @@ export class DeviceHub {
 
   /**
    * Until the owner hands the conversation's session back: at once when they
-   * have not taken it over. True when it waited. A wait the owner does not
+   * have not taken it over. True when it waited on a takeover; false when
+   * the device says the pause was only the owner answering an ask (their
+   * hand on the way to Approve), which leaves nothing to look at again. A wait the owner does not
    * end in time is refused as `held`; the session ending, as `no_session`;
    * Stop, as `stopped_in_control`: not the `stopped` of an ask, since a
    * session was started and is now over.
@@ -641,19 +666,19 @@ export class DeviceHub {
   untilHandedBack(conversation: string, signal?: AbortSignal): Promise<boolean> {
     if (!this.sessionOf(conversation)?.paused) return Promise.resolve(false);
     return new Promise((resolve, reject) => {
-      const done = (err?: DeviceError): void => {
+      const done = (err?: DeviceError, answered = false): void => {
         clearTimeout(timer);
         off();
         signal?.removeEventListener("abort", stopped);
         if (err) reject(err);
-        else resolve(true);
+        else resolve(!answered);
       };
       const stopped = (): void => done(new DeviceError("stopped_in_control", "the owner pressed Stop while they had control"));
       const timer = setTimeout(() => done(new DeviceError("held", "the owner kept control and did not hand it back")), this.deps.handBackWaitMs ?? HAND_BACK_WAIT_MS);
       const off = this.onChange(() => {
         const session = this.sessionOf(conversation);
         if (!session) done(new DeviceError("no_session", "the session ended while the owner had control"));
-        else if (!session.paused) done();
+        else if (!session.paused) done(undefined, session.answering === true);
       });
       signal?.addEventListener("abort", stopped, { once: true });
       if (signal?.aborted) stopped();
@@ -693,7 +718,8 @@ export class DeviceHub {
     if (hand) this.handBegins(session.device);
     try {
       const result = await link.call(method, { ...params, session: session.id }, timeoutMs ?? this.deps.callTimeoutMs ?? CALL_TIMEOUT_MS);
-      if (method === "screen.capture" && params["region"] === undefined) session.scrolled = false;
+      // A whole look the model is shown answers the owner's scroll. One KOS made only to judge a step (no picture) does not.
+      if (method === "screen.capture" && params["region"] === undefined && params["picture"] !== "never") session.scrolled = false;
       return result;
     } catch (err) {
       if (err instanceof DeviceError && err.code === "no_session") this.drop(session, "host", "the device, which said it holds none");
@@ -914,7 +940,8 @@ function readBrowserGrant(result: Record<string, unknown>): Grant | undefined {
 function readGrant(result: Record<string, unknown>): Grant | undefined {
   const space = result.space as Record<string, unknown> | undefined;
   if (result.granted !== true || typeof result.until !== "number" || typeof space?.width !== "number" || typeof space.height !== "number") return undefined;
-  return { granted: true, until: result.until, space: { width: space.width, height: space.height }, target: readTarget(result.target) };
+  const auto = readSessionAuto(result.auto);
+  return { granted: true, until: result.until, space: { width: space.width, height: space.height }, target: readTarget(result.target), ...(auto ? { auto } : {}) };
 }
 
 /** What the device says it shared; a device that does not say shared the screen. */
