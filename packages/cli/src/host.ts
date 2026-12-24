@@ -64,6 +64,7 @@ import {
   updateDir,
   updateNotice,
   updateRoutes,
+  watchClaudeCode,
 } from "@kos/harness";
 import { createComputerUse, enginePanelModels, readApnsEnv, type Glance, type PanelArtifact, type PanelArtifacts, type PanelDeps, type PanelModels, type PanelPlaceOf } from "@kos/computer";
 import { KOS_SEED, drawingOf, lookOf } from "@kos/shared";
@@ -995,6 +996,11 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
    */
   const kosVersion = readVersion(process.env, contained ? undefined : fileURLToPath(new URL("../../../", import.meta.url)));
   const updates = updateDir();
+  // Which Claude Code runs, read now and again whenever the host's copy changes; said here only for a copy that is not the SDK's own.
+  const claudeCode = watchClaudeCode((s) => {
+    if (s.source === "shared") console.log(`Claude Code: ${s.unavailable ? `unavailable. ${s.unavailable}` : `${s.version} at ${s.path}${s.warning ? `. ${s.warning}` : ""}`}`);
+  });
+  claudeCode();
 
   /** The dashboard as the server answers it, but for the token, which a phone's asks of it go without. */
   const dashboard: DashboardServerOptions = {
@@ -1011,6 +1017,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       const available = kosVersion ? availableUpdate(kosVersion, readUpdateStatus(updates)) : null;
       return kosVersion ? { ...kosVersion, ...(available ? { available } : {}) } : null;
     },
+    claudeCode,
     extensions: [
       computer.routes,
       webPush.routes,
