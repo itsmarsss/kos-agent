@@ -101,7 +101,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
 
   useListKeys({
     ids,
-    current: keyAt,
+    current,
     setCurrent,
     list,
     enabled: !(mode === "page" && shownProject) && editing === null && !making,

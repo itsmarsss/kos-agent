@@ -41,6 +41,7 @@ export interface ProjectPaneProps {
 export function ProjectPane({ project: p, detail, attention, busy, onClose, onEdit, onStatus, onDelete, onEditCron }: ProjectPaneProps): ReactElement {
   const own = p.type !== "system";
   const tables = detail?.tables ?? [];
+  const pages = (detail?.pages ?? []).filter((a) => a.trashedAt === undefined);
   const jobs = detail?.crons ?? [];
   const sites = detail?.sites ?? [];
   const skills = detail?.skills ?? [];
@@ -122,6 +123,27 @@ export function ProjectPane({ project: p, detail, attention, busy, onClose, onEd
           <RowGroup bare label="Tables">
             {tables.map((t) => (
               <Row key={t.name} id={t.name} size="compact" lead={<NavIcon name="sheet" />} tone="muted" title={<span title={t.name}>{tableWords(t.name, p.slug)}</span>} time={`${rowsWords(t.rows)} · ${t.columns} cols`} />
+            ))}
+          </RowGroup>
+        </PaneSection>
+      )}
+      {pages.length > 0 && (
+        <PaneSection label="Artifacts">
+          <RowGroup bare label="Artifacts">
+            {pages.map((a) => (
+              <Row
+                key={a.id}
+                id={`artifact:${a.id}`}
+                size="compact"
+                lead={<NavIcon name={a.artifactKind} />}
+                tone="muted"
+                title={
+                  <a className="link link--quiet" href={hrefFor({ name: "artifacts", id: a.id })}>
+                    {a.title}
+                  </a>
+                }
+                time={<When at={a.updatedAt} />}
+              />
             ))}
           </RowGroup>
         </PaneSection>

@@ -2020,7 +2020,7 @@ export function ChatsPage({
   };
 
   /** On a phone a project's chat goes back to the project's own page, which lists its chats: no list over the chat there. */
-  const projectBack = project && narrow ? { label: projectName(project.slug), onBack: () => goBack(hrefFor({ name: "project", slug: project.slug })) } : undefined;
+  const projectBack = project && narrow ? { label: `Back to ${projectName(project.slug)}`, onBack: () => goBack(hrefFor({ name: "project", slug: project.slug })) } : undefined;
   /** The list's show/hide, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (
     <IconButton
@@ -2048,6 +2048,7 @@ export function ChatsPage({
         {onCreateProject && <NewProjectDialog open={makingProject} onClose={() => setMakingProject(false)} onCreate={onCreateProject} taken={projects.map((p) => p.name)} />}
         {narrow &&
           !agent &&
+          !project &&
           createPortal(
             <AnimatePresence>
               {listOpen && hasView && (
@@ -2061,7 +2062,7 @@ export function ChatsPage({
                   className="chats-drawer"
                   role="dialog"
                   aria-modal="true"
-                  aria-label={project ? "Chats in this project" : "Chats"}
+                  aria-label="Chats"
                   initial={{ x: "-100%" }}
                   animate={{ x: 0 }}
                   exit={{ x: "-100%" }}
@@ -2077,7 +2078,7 @@ export function ChatsPage({
         {agent ? (
           /* No rail, but its place in the grid kept at 0 px, so the thread and the panel stay in their columns. */
           narrow ? null : <div className="chats-rail-none" aria-hidden="true" />
-        ) : (
+        ) : project && narrow ? null : (
           rail(railScroll, false)
         )}
 

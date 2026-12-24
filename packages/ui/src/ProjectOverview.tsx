@@ -30,6 +30,8 @@ export interface ProjectOverviewProps {
   project: Project;
   projects: Project[];
   conversations: Conversation[];
+  /** The chats have not been read yet: no orchestrator is known to be missing. */
+  loading?: boolean;
   crons: CronJob[];
   /** A chat of the project's, its orchestrator's or a blob's work for it, wherever that opens. */
   onOpenChat: (id: string) => void;
@@ -55,7 +57,7 @@ const words = (err: unknown): string => (err instanceof Error ? err.message : St
 /** What a project's page last read of it, so coming back does not pass through an empty page. */
 const remembered = new Map<string, ProjectDetail>();
 
-export function ProjectOverview({ project, projects, conversations, crons, onOpenChat, onOpenFile, onOpenArtifact, onEditCron, onDelete, onBack, onChanged, onError }: ProjectOverviewProps): ReactElement {
+export function ProjectOverview({ project, projects, conversations, loading = false, crons, onOpenChat, onOpenFile, onOpenArtifact, onEditCron, onDelete, onBack, onChanged, onError }: ProjectOverviewProps): ReactElement {
   const { slug, name } = project;
   const own = project.type !== "system";
   const orchestratorId = `project:${slug}`;
@@ -66,6 +68,7 @@ export function ProjectOverview({ project, projects, conversations, crons, onOpe
   const [starting, setStarting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [allChats, setAllChats] = useState(false);
+  const [allJobs, setAllJobs] = useState(false);
   const [current, setCurrent] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const failing = useFailingJobs();
@@ -100,12 +103,12 @@ export function ProjectOverview({ project, projects, conversations, crons, onOpe
   // A project built inline has no orchestrator thread until something opens it: opening its page stands it up.
   const standing = Boolean(orchestrator);
   useEffect(() => {
-    if (standing) return;
+    if (standing || loading) return;
     void api
       .projectChat(slug)
       .then(() => onChanged())
       .catch((err: unknown) => onError(words(err)));
-  }, [slug, standing]);
+  }, [slug, standing, loading]);
 
   // The orchestrator's last word, read again whenever its thread moves.
   const moved = orchestrator?.updatedAt;
@@ -127,9 +130,10 @@ export function ProjectOverview({ project, projects, conversations, crons, onOpe
 
   const chats = useMemo(() => chatsOf(conversations, slug), [conversations, slug]);
   const blobs = useMemo(() => blobsFor(conversations, slug), [conversations, slug]);
-  const jobs = useMemo(() => crons.filter((c) => c.projectSlug === slug), [crons, slug]);
+  const everyJob = useMemo(() => crons.filter((c) => c.projectSlug === slug), [crons, slug]);
+  const jobs = useMemo(() => (allJobs ? everyJob : everyJob.slice(0, SHOWN)), [everyJob, allJobs]);
   const files = useMemo(() => [...(detail?.files ?? [])].sort((a, b) => b.modifiedAt - a.modifiedAt).slice(0, SHOWN), [detail]);
-  const shownChats = allChats ? chats : chats.slice(0, SHOWN - 1);
+  const shownChats = useMemo(() => (allChats ? chats : chats.slice(0, SHOWN - 1)), [chats, allChats]);
   const tables = detail?.tables ?? [];
   const sites = detail?.sites ?? [];
   const folder = detail?.folder ?? `projects/${slug}`;
@@ -154,7 +158,7 @@ export function ProjectOverview({ project, projects, conversations, crons, onOpe
     },
     [onOpenChat, onOpenFile, onEditCron, jobs],
   );
-  useListKeys({ ids, current: keyAt, setCurrent, list, onOpen: open, enabled: !editing });
+  useListKeys({ ids, current, setCurrent, list, onOpen: open, enabled: !editing });
   const keyed = (id: string): { id: string; current: boolean; onFocus: (id: string) => void; onOpen: (id: string) => void } => ({ id, current: keyAt === id, onFocus: setCurrent, onOpen: open });
 
   /** A chat for one piece of the project's work, opened empty, to be named by what is said in it. */
@@ -181,7 +185,9 @@ export function ProjectOverview({ project, projects, conversations, crons, onOpe
     onOpenChat(orchestratorId);
   };
 
-  const chip = attentionOf(slug, conversations, crons, failing) ?? statusChip(project.status);
+  const attention = attentionOf(slug, conversations, crons, failing);
+  // A phone's bar says it in the state's one word; which schedule and why is in its row below.
+  const chip = attention ? (phone ? { tone: attention.tone } : attention) : statusChip(project.status);
   const headline = artifacts.find((a) => a.headline)?.headline;
   const archived = project.status === "archived";
   const facts = [
@@ -201,7 +207,7 @@ export function ProjectOverview({ project, projects, conversations, crons, onOpe
         title={name}
         mark={<ProjectMark slug={slug} name={name} colour={project.colour} />}
         {...(own ? { crumbs: [{ label: "Projects", href: hrefFor({ name: "projects" }) }] } : {})}
-        {...(folded ? { back: { label: own ? "Projects" : "Chats", onBack } } : {})}
+        {...(folded ? { back: { label: own ? "Back to Projects" : "Back to Chats", onBack } } : {})}
         {...(chip ? { status: chip } : {})}
         details={{ ...(project.description ? { about: project.description } : {}), facts }}
         {...(own ? { onRename: (title: string) => ops.save(slug, { name: title }).catch((err: unknown) => onError(words(err))) } : {})}
@@ -281,11 +287,18 @@ export function ProjectOverview({ project, projects, conversations, crons, onOpe
           <div className="project-ov-col">
             <RowGroup
               title="Schedules"
-              count={jobs.length}
+              count={everyJob.length}
               action={
-                <button type="button" className="link" onClick={() => onEditCron()}>
-                  New
-                </button>
+                <span className="project-ov-acts">
+                  {everyJob.length > jobs.length && (
+                    <button type="button" className="link" onClick={() => setAllJobs(true)}>
+                      All
+                    </button>
+                  )}
+                  <button type="button" className="link" onClick={() => onEditCron()}>
+                    New
+                  </button>
+                </span>
               }
             >
               {jobs.map((c) => {
@@ -303,7 +316,7 @@ export function ProjectOverview({ project, projects, conversations, crons, onOpe
                   />
                 );
               })}
-              {jobs.length === 0 && <EmptyState variant="inline">None yet</EmptyState>}
+              {everyJob.length === 0 && <EmptyState variant="inline">None yet</EmptyState>}
             </RowGroup>
             {blobs.length > 0 && (
               <RowGroup title="Blobs" count={blobs.length}>

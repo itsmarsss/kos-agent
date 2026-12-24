@@ -1147,6 +1147,7 @@ export function App(): React.ReactElement {
             project={record}
             projects={projects}
             conversations={conversations}
+            loading={!read.has("conversations")}
             crons={crons}
             onOpenChat={openConversation}
             onOpenFile={(path) => go({ name: "files", path })}
