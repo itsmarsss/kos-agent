@@ -1638,8 +1638,11 @@ message. It is one machine on every device (`VoiceModel` in device-shared;
 listen, listening with the words so far in the field, finishing, or
 unavailable, with why. Three ways in:
 
-- **a press** of the button listens; a pause in speaking, or a second
-  press, sends;
+- **a press** of the button listens until the owner stops talking: a
+  pause after their words, or a second press, sends. It waits twenty
+  seconds for a first word, through the recognizer's own shorter waits
+  (it is started again under the press), and only then stops by itself,
+  with "Heard nothing";
 - **the talk shortcut, held**, listens for as long as it is held and sends
   on release, whatever the pauses. It works in any app and brings the chat
   window up without taking the keyboard. ⌃Space until the owner chooses
@@ -1649,8 +1652,23 @@ unavailable, with why. Three ways in:
   pressed, it is the owner's hand like any key. A shortcut every app uses
   (⌘C, ⌘V, ⌘Q, ⌘Tab, the screenshot keys) cannot be chosen. KOS never
   presses the talk key itself: `keys.press` refuses it, as it does ⌥⌘K;
-- **hands-free** (the repeat button beside the microphone while it
-  listens) listens again after each thing said. There is no wake word.
+- **hands-free** (the repeat button beside the microphone, there before
+  any press) listens again after each thing said. There is no wake word.
+
+**Words heard are never lost.** A recognizer revises what it heard and
+also loses it: a last result that is empty or holds only the tail, a
+partial that starts over after a breath. What is shown and sent is never
+less than was heard (`Utterance`): an empty result changes nothing, a much
+shorter last one is ignored, a partial that starts over follows what came
+before it. When the thing said ends, by the last result, by an error, by
+the wait for a last result running out, what was heard is sent. "Heard
+nothing" is said only when no word ever was. Words not sent on purpose are
+never dropped silently: the chat says why ("Not sent: KOS is working. Hold
+to talk.", "Not sent: stopped.", "KOS is paused on this Mac, so that was
+not sent.", "KOS is not connected, so that was not sent.") and the words
+wait in the box, unsent, for the owner to send by hand; only a press or
+the key taking a listening over drops what came before it, and says
+"Earlier words dropped."
 
 **Hands-free is the owner's switch.** Once on, it stays on until the owner
 turns it off (the repeat button, the cross, **Stop listening** in the menu
@@ -1667,7 +1685,9 @@ owner took it back. Nothing else turns it off:
   10 s, and meanwhile the indicators say **reconnecting** (a struck
   microphone in the menu bar and on the session's bar, "Reconnecting…" in
   the box);
-- a session ending returns it from taking only Stop to hearing anything;
+- a session beginning or ending changes nothing (where the owner chose
+  "During a session, hear only Stop", its end returns it to hearing
+  anything);
 - Stop, said, pressed on the bar or in the panel, or by the stop key, ends
   what it ends and drops whatever was being heard; hands-free listens on;
 - the chat window closing, stepping aside for a session, or KOS for Mac
@@ -1702,7 +1722,8 @@ the mark with it, and the device drops a leading slash besides: no
 `/approve`, `/mode` or `/halt` can be spoken, and an approval, a session's
 ask and Auto are answered by a press, never by voice. A microphone hears
 the room, and what the computer plays; hands-free is off until turned on
-for that reason, and while KOS works the device it takes only Stop ([security.md](security.md), Findings log, device voice).
+for that reason, and what is heard while KOS works the device taints the
+turn that takes it ([security.md](security.md), Findings log, device voice).
 
 **Where the words are made.** On the Mac and the iPhone, by Apple's Speech
 framework, on the device (`requiresOnDeviceRecognition`). Where the device
@@ -1721,14 +1742,54 @@ flight is not followed by another. Their words go as `chat.send`, which a
 running turn takes in at its next step, and then the session is handed back
 (`session.resumed`). A click or a key of theirs meanwhile makes the pause
 theirs, handed back only by them, as ever. Another chat's session is left
-alone. Hands-free is narrower while any session is live on the device,
-this chat's or another's: it takes only Stop, pauses nothing for anything
-else it hears, and says "Say Stop, or hold to talk". What it hears during
-a session is dropped as it is heard, so it is not sent when the session
-ends before the pause does. The talk key held, or the microphone button
-pressed, sends words as before, from a listening begun afresh: nothing
-hands-free had heard goes with them. When the session ends hands-free
-listens afresh, for anything again. "Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
+alone.
+
+Words heard while any session is live on the device, this chat's or
+another's, by hands-free, the key or a press, steer the work: they are
+sent to the chat as the owner's, and say so twice, `"voice": true` and
+`"duringSession": true`. A microphone cannot tell the owner from the room
+or from what the computer plays, so KOS takes such words as it takes text
+off the screen: the turn that takes them is tainted (`speech`), and
+nothing it does from then on rides Auto or a saved yes; what would be held
+asks, as always. They are never a command, never an approval, and never
+lift a Stop. That is judged as the words are heard, not as they are sent:
+a thing said that began or ended while the session was live is marked.
+
+The owner may have hands-free hear only Stop meanwhile instead: Settings,
+Voice, **During a session, hear only Stop**, off by default. On, hands-free
+pauses nothing for what it hears during a session and says "Say Stop, or
+hold to talk"; anything else heard then is not sent, the session over
+since or not, and the chat says so with the words in the box. The talk key
+held, or the button pressed, sends words as before, from a listening begun
+afresh: nothing hands-free had heard goes with them. When the session ends
+hands-free listens afresh, for anything again.
+
+**A message never waits for the turn.** Words sent while a turn runs,
+typed or heard, on the Mac or in Chrome, are the owner's next instruction
+to it: the turn takes them at its next step, in the same chat, and the
+chat shows them where it heard them. What came with them that the owner
+did not write (the title of the window or the page beside the chat, the
+`speech` mark) holds nothing back: the running turn is tainted with it
+from that step on, as a turn of their own would have been. Sent to a chat
+whose session the owner holds ("Paused, you have control"), they hand the
+session back with them, so nobody presses Hand back first; KOS still waits
+out the owner's typing before it types (`OwnerTyping`), and their hand on
+the Mac takes it over again as ever. A command of the chat's hands nothing
+back. Stop stops everything, as before.
+
+**The bar.** The bar at the top of the screen is as wide as what it says
+and never wider than the screen's free part, under the menu bar and the
+notch (`SessionBar.frame`); its window is fitted again whenever what it
+says changes. Short of room the words give way, the line under the
+headline first, then the headline; the microphone has its own place,
+listening or not, and the buttons keep their size on one line, Stop whole.
+
+**The voice log.** KOS for Mac writes one line at each change of the
+microphone's state to the unified log, subsystem
+`com.itsmarsss.kos-device`, category `voice`: reasons and counts, never a
+word that was heard ([device-macos README](../packages/device-macos/README.md), Reading the voice log).
+
+"Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
 "abort"), is the Stop button while something is going, and is not sent;
 "stop scrolling and open the other one" is steering, and is.
 

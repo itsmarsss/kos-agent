@@ -245,14 +245,27 @@ pause sends too), or hold the button and let go; the words so far take the
 box's place, the cross drops them, and nothing is sent or acted on before
 you finish. Speaking while KOS works this Chrome for the chat pauses its
 session and your words hand it back, and "stop", said whole, is Stop.
-Hands-free, while KOS works this Chrome for any chat, takes only Stop and
-says so ("Say Stop, or hold to talk"): the button gives it anything else,
-and starts listening afresh when pressed, so nothing hands-free had heard
-goes with your words. Stop, heard while the panel shows another chat than
-the one KOS works for, still ends that session, and is never posted to
-the chat shown. What it hears during a session is dropped, even if
-the session ends before you pause, and when the session ends hands-free
+What is heard while KOS works this Chrome, for any chat, steers the work:
+it is sent as your words and says it was heard during a session
+(`voice` and `duringSession`), and KOS taints the turn that takes it as it
+does with a page's text, so nothing it leads to rides Auto or a saved yes.
+Words typed or heard while you hold the chat's session ("You have it")
+hand it back with them. Stop, heard while the panel shows another chat
+than the one KOS works for, still ends that session, and is never posted
+to the chat shown.
+
+The extension's settings have **During a session, hear only Stop**, off by
+default. On, hands-free takes only Stop while KOS works this Chrome and
+says so ("Say Stop, or hold to talk"): anything else it hears then is not
+sent, even if the session ends before you pause, the note under the box
+says why and the words wait in the box; the button gives KOS anything
+else, from a listening begun afresh. When the session ends hands-free
 listens afresh, for anything again.
+
+Words heard are never lost to a later, emptier result of the recognizer's,
+and go when the thing said ends by any route, an error included. A press
+waits twenty seconds for a first word before it stops with "Heard
+nothing". The hands-free button is there before any press.
 
 Hands-free is your switch: on, it stays on until you turn it off (the
 repeat button or the cross), Chrome refuses the microphone, or you close
