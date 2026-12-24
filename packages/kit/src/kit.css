@@ -1457,7 +1457,7 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
    ask). What held a page's content at a desk (a group of rows, a settings
    card, a tab's facts, a card, an empty list) draws no box. A state (pressed,
    open, chosen, held, edited) is never a slab to the window's edges: it is a
-   rounded fill inset from them (--fill-inset, --fill-r), drawn behind the
+   rounded fill inset from them (--fill-inset, --r-md), drawn behind the
    row's words.
    What floats over the page (a pane, a sheet, a pop) is its own frame and
    keeps the desk's look inside it; a desk, and KOS for Chrome, are not
@@ -1507,7 +1507,7 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row-fold + .list-row:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border-top: 0; }
   /* A state's fill: rounded, inset from the window's edges, behind the words. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { content: ""; position: absolute; inset: 2px var(--fill-inset, 8px); z-index: -1; width: auto; border-radius: var(--fill-r, 10px); background: transparent; pointer-events: none; transition: background var(--hover); }
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { content: ""; position: absolute; inset: 2px var(--fill-inset, 8px); z-index: -1; width: auto; border-radius: var(--r-md); background: transparent; pointer-events: none; transition: background var(--hover); }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:is(.is-open, .is-chosen, .is-editing, .is-held, :hover):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { background-color: transparent; }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> button.list-row-main:active):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before,
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row.is-held:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::before { background: var(--panel-2); }
@@ -1539,13 +1539,13 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) .group-head .group-title > .count:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
 
   /* A tile: something rich, on the surface a step off the ground, rounded, its own inset, no rule inside it. A list of them (.tiles) keeps them apart. */
-  :where([data-phone]) .tile:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin: 0; padding: var(--tile-pad, 14px); border: 0; border-radius: var(--tile-r, 14px); background: var(--panel); box-shadow: none; transition: background var(--hover); }
+  :where([data-phone]) .tile:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin: 0; padding: var(--tile-pad, 14px); border: 0; border-radius: var(--r-lg); background: var(--panel); box-shadow: none; transition: background var(--hover); }
   :root[data-theme="light"] :where([data-phone]) .tile:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { box-shadow: inset 0 0 0 1px var(--line); }
   :where([data-phone]) .tile:has(> a:active, > button:active, .tile-open:active):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *), :where([data-phone]) .tile.is-held:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { background: var(--panel-2); }
   :where([data-phone]) .tiles:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: flex; flex-direction: column; gap: var(--tile-gap, 12px); margin: 0; padding: 0; list-style: none; }
 
   /* An ask is a tile: one fill. Why it asks and what a yes sets off are lines of words in their tone on that fill, not boxes inside it. */
-  :where([data-phone]) .kos-ask:not(.kos-ask--bare) { gap: 8px; padding: var(--tile-pad, 14px); border-radius: var(--tile-r, 14px); }
+  :where([data-phone]) .kos-ask:not(.kos-ask--bare) { gap: 8px; padding: var(--tile-pad, 14px); border-radius: var(--r-lg); }
   :where([data-phone]) .kos-ask :is(.kos-ask-notice, .kos-ask-detached) { padding: 0; border-radius: 0; background: none; }
 
   /* A settings card's words at the page's edge, its head a small caps line, its rows apart by hairlines. */

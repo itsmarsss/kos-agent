@@ -193,22 +193,36 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   them, so each piece keeps its own there. A chat's thread and composer sit
   2 inside the gutter, its messages 5 apart. Only the room shrinks: targets
   stay 44 and words their size.
-- **Phone: flush, not boxed.** Under 640 px what holds a page's content
-  draws no box: a group of rows (`RowGroup`, `.list-rows`), a settings card,
-  a tab's facts, a card in the page's flow (a project, a panel's section),
-  the Overview's panels, Calendar's list, an empty list. Each runs the
-  page's width; a list's rows reach past the column by the gutter and take
-  the gutter as their inset, so a row's press and fill meet the window's
-  edges and its words start where the page's do. Hairlines between rows
-  start at the words (past a row's lead) and stop at the gutter; a group's
-  or a card's head is a small caps line over it (`--faint`, `--text-xs`,
-  600, 0.08em). Boxes stay where a box means something on its own: an ask
-  and its warning, an artifact's tile in a grid, a sheet, a toast, a
-  menu. The dashboard says so once (`--flush: on` in its 640 px `:root`);
-  `kit.css` reads it (`@container style(--flush: on)`), so a desk and KOS
-  for Chrome keep their cards. At 390 the words of a list's rows gain 21
-  to 27 px and a settings row's 22, the box's border and inset gone from
-  each side; `phonetaps.chrome.test.ts` holds every page to it.
+- **Phone: rows and tiles.** Under 640 px a page is built from two
+  surfaces and nothing else. A ROW has no fill and one hairline from its
+  words to the gutter; it is 64 high (52 with one line) and ends in one
+  thing: a state or a time, never both (the time joins the meta line), and
+  never a ⋯ or a column of icons. A TILE is for something rich (a project,
+  a build, an artifact, an ask): `--panel`, `--r-lg`, 14 inside, 12 apart,
+  no rule inside, three lines at most. A state's fill (open, held, chosen)
+  is inset 8 from the window's edges and rounded (`--r-md`): never a
+  square slab cut off by the screen. One gutter, 16, for the bar, the
+  content, a sheet and the composer. Groups read as groups: 24 over a
+  group's caps head, 8 under it. Four sizes of type (12 a caps head, 13 a
+  meta line, 15 body, 16 a row's or a tile's title; 13 is the floor in a
+  row). A count is said once, in the page bar; a filter chip with nothing
+  in it is not drawn; an empty list is one short line and one action at
+  most; settings are labels and controls, their sentences a desk's. A
+  dialog is a bottom sheet. A chat's state is one dot in one slot (the
+  row's end, before its time) and an unread chat's name is heavier; read
+  is no dot.
+- **Long press.** A tap opens; a finger held 500 ms opens the row's menu
+  at the finger: Open, the row's verbs, Select where rows can be chosen,
+  what destroys last in red after a rule. Every list row and tile with a
+  verb has one, by the same handlers its desk buttons call; the calendar's
+  grid, a chat's message and the page bar's back do not. A keyboard and a
+  screen reader reach it by the row's "More" button; a desk keeps its
+  hover buttons, ⋯ and right click.
+- The dashboard marks its root `data-phone` and `kit.css` draws all of
+  this from a plain `@media (max-width: 640px)` on that mark, so a desk
+  and KOS for Chrome keep their cards; `phonelayout.test.ts` fails if a
+  `@container style()` query returns, and `phonegeo.chrome.test.ts` and
+  `phonetaps.chrome.test.ts` hold the pages to it.
 
 ## Elevation
 

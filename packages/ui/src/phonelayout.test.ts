@@ -1,0 +1,30 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const sheets = {
+  "kit.css": readFileSync(new URL("../../kit/src/kit.css", import.meta.url), "utf8"),
+  "page.css": readFileSync(new URL("../../kit/src/page.css", import.meta.url), "utf8"),
+  "styles.css": readFileSync(new URL("./styles.css", import.meta.url), "utf8"),
+};
+/** A sheet's rules without its comments, which may name what is forbidden. */
+const rules = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
+
+describe("a phone's layout", () => {
+  for (const [name, css] of Object.entries(sheets)) {
+    it(`${name} hangs no layout on a style() container query`, () => {
+      // Safari before 18 and Firefox do not read one: the phone's whole layout fell back to a desk's cards.
+      expect(rules(css)).not.toMatch(/@container[^{]*style\(/);
+      expect(rules(css)).not.toMatch(/--flush\s*:/);
+    });
+  }
+
+  it("is drawn from the root's mark under one width", () => {
+    expect(rules(sheets["kit.css"])).toMatch(/@media \(max-width: 640px\) \{\s*:where\(\[data-phone\]\)/);
+    expect(readFileSync(new URL("./App.tsx", import.meta.url), "utf8")).toMatch(/className="app" data-phone=""/);
+  });
+
+  it("keeps one gutter and the two surfaces' measures as tokens", () => {
+    const phone = /@media \(max-width: 640px\) \{\s*:root \{([^}]*)\}/.exec(rules(sheets["styles.css"]))?.[1] ?? "";
+    for (const token of ["--page-gutter: 1rem", "--sheet-x: 1rem", "--row-h: 64px", "--row-h-one: 52px", "--tile-pad: 14px", "--tile-gap: 12px", "--fill-inset: 8px"]) expect(phone).toContain(token);
+  });
+});

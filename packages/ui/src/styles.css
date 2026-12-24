@@ -5522,12 +5522,12 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
     --row-h: 64px;
     --row-h-one: 52px;
     /* A tile: its corner, its inset, the room between two. */
-    --tile-r: 14px;
+   
     --tile-pad: 14px;
     --tile-gap: 12px;
     /* A state's fill: how far in from the window's edges, and its corner. */
     --fill-inset: 8px;
-    --fill-r: 10px;
+   
     /* A phone's type (design.ts, TYPE_PHONE): four sizes on a screen, nothing read under 13. */
     --text-xs: 0.75rem;
     --text-sm: 0.8125rem;
@@ -7570,7 +7570,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 
 /* The Files page on a phone: a list page as the others are. The page
    scrolls, not a box in it; the root lists the places, a folder is pushed,
-   and the rows run flush from the gutter (kit.css, --flush). No container
+   and the rows run flush from the gutter (kit.css, [data-phone]). No container
    of its own: a page pushed over it floats on the window, not on this box. */
 .ops-page.ops-page--files:has(.finder--phone) { height: auto; min-height: calc(var(--window-h) - var(--safe-top, 0px)); padding: 0 var(--page-gutter) 2rem; --bar-bleed: var(--page-gutter); }
 .finder.finder--phone { container: none; display: block; height: auto; overflow: visible; }
@@ -8406,5 +8406,5 @@ img.ov-shape { object-fit: fill; }
    the screen, the page's gutter inside it, its foot over the home indicator. */
 @media (max-width: 640px) {
   .modal-wrap { place-items: end stretch; padding: 0; }
-  .modal, .modal--sm { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 1.5rem); border-width: 1px 0 0; border-radius: var(--tile-r, 14px) var(--tile-r, 14px) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
+  .modal, .modal--sm { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 1.5rem); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
 }

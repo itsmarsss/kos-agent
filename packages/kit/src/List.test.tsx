@@ -25,7 +25,10 @@ describe("Row", () => {
       </ul>,
     );
     expect(container.querySelector(".list-row")?.classList.contains("list-row--two")).toBe(true);
-    expect([...container.querySelectorAll(".list-row-bit")].map((b) => b.textContent)).toEqual(["Writes a recap", "Every day"]);
+    // With a status and a time, the time is said once more on the meta line, which a phone shows in the trail's place.
+    expect([...container.querySelectorAll(".list-row-bit:not(.list-row-bit--when)")].map((b) => b.textContent)).toEqual(["Writes a recap", "Every day"]);
+    expect(container.querySelector(".list-row")?.classList.contains("list-row--stated")).toBe(true);
+    expect(container.querySelector(".list-row-bit--when")?.textContent).toBe("now");
     expect(container.querySelector(".list-row-trail .st")?.textContent).toBe("Working");
     expect(container.querySelector(".list-row-time")?.textContent).toBe("now");
   });
@@ -114,6 +117,38 @@ describe("Row", () => {
 });
 
 describe("a row held by a finger", () => {
+  it("opens its menu rather than choosing when it has both, and offers More to a keyboard", () => {
+    vi.useFakeTimers();
+    try {
+      const onHold = vi.fn();
+      const onChoose = vi.fn();
+      const { container } = render(<ul><Row id="a" title="A" label="Alpha" onOpen={() => undefined} onHold={onHold} onChoose={onChoose} held /></ul>);
+      const main = container.querySelector("[data-row-main]")!;
+      fireEvent.pointerDown(main, { pointerType: "touch", clientX: 5, clientY: 6 });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onHold).toHaveBeenCalledWith("a", { x: 5, y: 6 });
+      expect(onChoose).not.toHaveBeenCalled();
+      expect(container.querySelector(".list-row")?.classList.contains("is-held")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers its menu to a keyboard and a screen reader as More", () => {
+    const onHold = vi.fn();
+    const { container } = render(<ul><Row id="a" title="A" label="Alpha" onOpen={() => undefined} onHold={onHold} /></ul>);
+    const more = container.querySelector<HTMLButtonElement>(".list-row-more")!;
+    expect(more.getAttribute("aria-label")).toBe("More for Alpha");
+    fireEvent.click(more);
+    expect(onHold).toHaveBeenCalledTimes(1);
+  });
+
+  it("says no time twice when it has none", () => {
+    const { container } = render(<ul><Row id="a" title="A" meta={["On"]} status={<span>Off</span>} time="" /></ul>);
+    expect(container.querySelector(".list-row-bit--when")).toBeNull();
+    expect(container.querySelector(".list-row")?.classList.contains("list-row--stated")).toBe(false);
+  });
+
   it("tells the list where, for its menu, when it does not choose; a mouse or a finger that moved off does not", () => {
     vi.useFakeTimers();
     try {
