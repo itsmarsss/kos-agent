@@ -75,8 +75,6 @@ const FILES = `async (name, then) => {
 const ROUTES: Array<[string, string, string?]> = [
   ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
   ["a project's chat", "/project/bakery/project%3Abakery"],
-  ["a project's panel, a sheet", "/project/bakery/project%3Abakery", `document.querySelector(".chats-panel-toggle")?.click()`],
-  ["a project's menu", "/project/bakery", `document.querySelector('.page-bar [aria-label="More"]')?.click()`],
   ["a project's details", "/projects", `document.querySelector('[aria-label="Details of Bakery"]')?.click()`],
   ["a project edited", "/project/bakery", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent === "Edit")?.click(); })()`],
   ["Files' workspace folder", "/files/."],

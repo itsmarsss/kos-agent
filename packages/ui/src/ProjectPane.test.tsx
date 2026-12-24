@@ -94,7 +94,7 @@ describe("a project's details in the pane", () => {
     expect(within(rows[0]!).getByText("Beds").getAttribute("title")).toBe("garden_beds");
   });
 
-  it("lists its artifacts, each a link to it, the trash left out", () => {
+  it("lists its artifacts, each opening it, the trash left out", () => {
     show({
       detail: detail({
         pages: [
@@ -105,7 +105,8 @@ describe("a project's details in the pane", () => {
     });
     const rows = within(section("Artifacts")).getAllByRole("listitem");
     expect(rows).toHaveLength(1);
-    expect(within(rows[0]!).getByRole("link", { name: "Planting plan" }).getAttribute("href")).toBe(hrefFor({ name: "artifacts", id: "planting" }));
+    fireEvent.click(within(rows[0]!).getByRole("button", { name: /Planting plan/ }));
+    expect(window.location.hash).toBe(hrefFor({ name: "artifacts", id: "planting" }));
     expect(within(rows[0]!).getByText("1h ago").tagName).toBe("TIME");
     cleanup();
     // Only trash: no section at all.

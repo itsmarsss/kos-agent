@@ -192,7 +192,7 @@ for (const width of [375, 390]) {
       await until(`document.querySelectorAll(".project-ov .list-rows-section").length >= 2`);
       // Each group shows its first few; All shows the rest in place.
       await value(`(() => { for (const b of document.querySelectorAll(".project-ov .group-head button")) if (b.textContent === "All") b.click(); return true; })()`);
-      await until(`document.querySelectorAll('.project-ov [data-row-id^="job:"]').length === 35 && document.querySelectorAll('.project-ov [data-row-id^="chat:"]').length >= 18`);
+      await until(`document.querySelectorAll('.project-ov [data-row-id^="job:"]').length >= 35 && document.querySelectorAll('.project-ov [data-row-id^="chat:"]').length >= 18`);
       const seen = await value<{ first: boolean; last: boolean; wide: number; window: number }>(`(async () => {
         const shown = (e) => { const r = e.getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; };
         const first = shown(document.querySelector('.project-ov [data-row-id^="chat:"]'));

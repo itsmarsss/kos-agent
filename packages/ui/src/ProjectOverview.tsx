@@ -243,12 +243,11 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
             <div className="project-ov-last">
               <Face seed={KOS_SEED} look={faceLookOf(kos)} size={28} mood={moodOf(orchestrator?.activity)} label="" />
               <div className="project-ov-said">
-                <span className="project-ov-who">
-                  <a className="link link--quiet" href={hrefFor({ name: "project", slug, id: orchestratorId })}>
-                    Orchestrator
-                  </a>
+                {/* A link in a line of words: its words' size, as a link in prose is. */}
+                <p className="project-ov-who">
+                  <a href={hrefFor({ name: "project", slug, id: orchestratorId })}>Orchestrator</a>
                   {last.at !== undefined && <> · <When at={last.at} /></>}
-                </span>
+                </p>
                 <div className={`project-ov-words${last.text.length > 240 || last.text.split("\n").length > 3 ? " is-cut" : ""}`}>
                   <Markdown text={last.text} />
                 </div>

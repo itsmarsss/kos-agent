@@ -2292,6 +2292,8 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
     border-top: 1px solid var(--line-strong);
     animation: kos-sheet-rise 260ms cubic-bezier(0.32, 0.72, 0, 1);
   }
+  /* The sheet is as tall as what it holds up to its bound, then scrolls: nothing in it is squeezed to fit. */
+  .chats.is-project.is-panel-drawer .project-panel > * { flex-shrink: 0; }
 }
 @keyframes panel-drawer-in { from { opacity: 0; transform: translateX(16px); } }
 @keyframes panel-backdrop-in { from { opacity: 0; } }
@@ -3460,7 +3462,9 @@ li:hover .chats-more,
 .project-ov-top { display: flex; flex-direction: column; gap: 10px; }
 .project-ov-last { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .project-ov-said { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.project-ov-who { color: var(--faint); font-size: var(--text-sm); }
+.project-ov-who { margin: 0; color: var(--faint); font-size: var(--text-sm); }
+.project-ov-who a { color: var(--muted); text-decoration: none; }
+.project-ov-who a:hover { color: var(--accent); text-decoration: underline; }
 /* Its first lines, under a fade: the whole of it is in its chat. */
 .project-ov-words { max-height: 4.5em; overflow: hidden; overflow-wrap: anywhere; }
 .project-ov-words.is-cut { mask-image: linear-gradient(to bottom, #000 60%, transparent); }
@@ -8234,6 +8238,8 @@ img.ov-shape { object-fit: fill; }
   .live { max-width: 100%; }
   /* The chat's head has its menu where every page's bar has it. */
   .chats-view-head { padding-inline: 0; }
+  /* Its back (a project's chat) starts at the view's edge, which clips: the bar's 4 px outdent would cut its box. */
+  .chats-view-head .page-bar-back { margin-left: 0; }
 }
 
 /* Usage: figures, a chart, two tables, in a column of 1060. */

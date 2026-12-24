@@ -387,7 +387,9 @@ describe.skipIf(!CHROME)("Projects, a project's page and its panel, in a real Ch
     expect(open1.href).toBe("#/project/bakery");
     expect(open1.bottom).toBeGreaterThan(844 - 120);
     expect(await value<string[]>(TAPS)).toEqual([]);
-    await value(`(document.querySelector('.list-pane--page [aria-label="Edit Bakery"]').click(), true)`);
+    await value(`(document.querySelector('.list-pane--page .page-bar [aria-label="More"]').click(), true)`);
+    await until(`[...document.querySelectorAll(".kos-menu-row")].some((r) => r.textContent === "Edit")`, "the menu");
+    await value(`([...document.querySelectorAll(".kos-menu-row")].find((r) => r.textContent === "Edit").click(), true)`);
     await until(`!!document.querySelector("#project-edit-form")`, "the form");
     await settled("the form at rest");
     expect(await value<string>(`document.activeElement?.tagName ?? ""`)).not.toBe("INPUT");

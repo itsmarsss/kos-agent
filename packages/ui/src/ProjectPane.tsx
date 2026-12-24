@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { DetailPane, EditIcon, Facts, IconButton, NavIcon, PaneSection, Row, RowGroup, StatusChip, When } from "@kos/kit";
+import { DetailPane, EditIcon, Facts, IconButton, NavIcon, PaneSection, Row, RowGroup, StatusChip, usePaneMode, When } from "@kos/kit";
 import { kindWord, STATE_WORDS, stepLine } from "@kos/shared";
 
 import type { CronJob, Project, ProjectDetail } from "./api.js";
@@ -40,6 +40,7 @@ export interface ProjectPaneProps {
 
 export function ProjectPane({ project: p, detail, attention, busy, onClose, onEdit, onStatus, onDelete, onEditCron }: ProjectPaneProps): ReactElement {
   const own = p.type !== "system";
+  const phone = usePaneMode() === "page";
   const tables = detail?.tables ?? [];
   const pages = (detail?.pages ?? []).filter((a) => a.trashedAt === undefined);
   const jobs = detail?.crons ?? [];
@@ -86,11 +87,16 @@ export function ProjectPane({ project: p, detail, attention, busy, onClose, onEd
       onClose={onClose}
       {...(own
         ? {
-            headActs: (
-              <IconButton tone="bare" label={`Edit ${p.name}`} disabled={busy} onClick={onEdit}>
-                <EditIcon size={14} title="" />
-              </IconButton>
-            ),
+            // As the page on a phone its bar's menu holds Edit: no second control under the bar's own.
+            ...(phone
+              ? {}
+              : {
+                  headActs: (
+                    <IconButton tone="bare" label={`Edit ${p.name}`} disabled={busy} onClick={onEdit}>
+                      <EditIcon size={14} title="" />
+                    </IconButton>
+                  ),
+                }),
             menu: [{ label: "Edit", act: onEdit }],
           }
         : {})}
@@ -137,12 +143,11 @@ export function ProjectPane({ project: p, detail, attention, busy, onClose, onEd
                 size="compact"
                 lead={<NavIcon name={a.artifactKind} />}
                 tone="muted"
-                title={
-                  <a className="link link--quiet" href={hrefFor({ name: "artifacts", id: a.id })}>
-                    {a.title}
-                  </a>
-                }
+                title={a.title}
                 time={<When at={a.updatedAt} />}
+                onOpen={() => {
+                  window.location.hash = hrefFor({ name: "artifacts", id: a.id });
+                }}
               />
             ))}
           </RowGroup>
