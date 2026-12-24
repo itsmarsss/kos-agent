@@ -376,8 +376,10 @@ and only with `KOS_VAULT_ALLOW_SHARED_UID=1` in the env file (see
 [secrets.md](secrets.md), In the container). The image carries git,
 python3 and uv, and no Claude Code: the SDK engine and builds run the
 host's copy, `/opt/claude-code/claude` (the glibc Linux build, root's),
-mounted read-only and updated on the host, never by KOS. Without one KOS
-starts and says Claude Code is unavailable ([vm.md](vm.md), Claude Code).
+mounted read-only and updated on the host, never by KOS. The host has to
+provide it: nothing here installs it, Docker makes the folder empty when
+it is not there, and KOS then starts and says Claude Code is unavailable
+until a copy is put there ([vm.md](vm.md), Claude Code).
 
 An older compose file kept only `/home/kos/.kos`, in a volume named after
 the checkout's folder (`<folder>_kos-state`, since that file set no
@@ -565,8 +567,9 @@ kosc logs --tail 40 kos     # KOS host on http://0.0.0.0:4317 ... Discord on
 
 **The Claude sign-in.** Once, in the running container; it is kept in
 `/srv/kos/home` (`.claude`, `.claude.json`), so a rebuild keeps it. The
-program is the host's copy in `/opt/claude-code` ([vm.md](vm.md), Claude
-Code); `kosc exec kos claude --version` says which:
+program is the host's copy in `/opt/claude-code`, which must be there
+first ([vm.md](vm.md), Claude Code); `kosc exec kos claude --version` says
+which, and fails when there is none:
 
 ```bash
 kosc exec -it kos claude
