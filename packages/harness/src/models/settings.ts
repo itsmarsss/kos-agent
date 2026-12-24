@@ -21,7 +21,8 @@ export interface TaskModelSetting {
   maxTokens?: number;
 }
 
-export type ModelSettings = Partial<Record<Task, TaskModelSetting>>;
+/** `live` is the route a live session is held on: no task falls back to it and it falls back to none. */
+export type ModelSettings = Partial<Record<Task | "live", TaskModelSetting>>;
 
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -33,7 +34,7 @@ export function parseModelSettings(raw: unknown): ModelSettings {
   const input = raw as Record<string, unknown>;
   const out: ModelSettings = {};
 
-  for (const task of TASKS) {
+  for (const task of [...TASKS, "live" as const]) {
     const entry = input[task];
     if (typeof entry !== "object" || entry === null) continue;
     const e = entry as Record<string, unknown>;
@@ -101,6 +102,15 @@ export function applyModelSettings(
         ...(setting.maxTokens ? { maxTokens: setting.maxTokens } : {}),
       },
     });
+  }
+  // The live route is set only whole, a provider and a model both named, and unset otherwise: it has no default to borrow from.
+  const live = settings.live;
+  if (live?.provider && live.model && router.liveProviderNames().includes(live.provider)) {
+    router.setLiveRoute({ provider: live.provider, spec: { model: live.model, ...(live.effort ? { effort: live.effort } : {}), ...(live.maxTokens ? { maxTokens: live.maxTokens } : {}) } });
+  } else {
+    router.setLiveRoute(undefined);
+    if (live?.provider && live.model) warnings.push(`live: the saved model ${live.model} is on provider "${live.provider}", which holds no live session here; no session is live`);
+    else if (live) warnings.push("live: a live route needs a provider and a model; no session is live");
   }
   return warnings;
 }
