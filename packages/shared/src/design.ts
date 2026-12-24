@@ -64,6 +64,16 @@ export const CHART_COLOURS = {
 } as const;
 
 /**
+ * The series of KOS's own reports (the Overview's spend card, Usage): a
+ * short ordered palette out of the palette's own tokens, the accent first,
+ * and a neutral last for Other (a fourth series, or the rest folded into
+ * one). The dashboard names them --series-1 to --series-3 and
+ * --series-other, and both pages draw from those, so they cannot drift.
+ */
+export const SERIES_TOKENS = ["accent", "ok", "warn"] as const satisfies readonly ColourToken[];
+export const SERIES_OTHER_TOKEN = "line-strong" satisfies ColourToken;
+
+/**
  * The states' bright steps, for a dot, an edge or a tint (--ok-fill): the
  * text steps (--ok, --warn, --danger) are dark enough to read on white, and
  * a tint of one turns khaki or grey-teal. In dark the two are one.

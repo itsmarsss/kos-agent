@@ -1,14 +1,14 @@
 import type { ReactElement } from "react";
 import type { HomePanel } from "@kos/shared";
-import { errorWords, momentWords, STATE_WORDS, stateOfRun, stepLine, timeWords } from "@kos/shared";
-import { CloseIcon, ease, EmptyState, Face, GroupHead, IconButton, moodOf, RefChip, rise, StatusDot, type Tone, When } from "@kos/kit";
+import { errorWords, momentWords, SERIES_TOKENS, STATE_WORDS, stateOfRun, stepLine, timeWords } from "@kos/shared";
+import { CloseIcon, ease, EmptyState, Face, GroupHead, IconButton, moodOf, RefChip, rise, Row, RowGroup, StatusDot, When } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 
 import { titleOf } from "./AgentEditor.js";
 import type { AgentInfo, FailingJob, HomeData, ModelSpend, RunRecord } from "./api.js";
 import { dayLabel, hourLabel, padHours } from "./chartdata.js";
 import { runKind } from "./runview.js";
-import { Bars, DayLine, ProjectMap, Share, Ticks, type Tick } from "./charts.js";
+import { Bars, DayLine, ProjectMap, Share, Ticks, type SeriesSlot, type Slice, type Tick } from "./charts.js";
 import { PendingAsk } from "./PendingAsk.js";
 import { hrefFor } from "./routes.js";
 import { ActivityDot, buildDot, fixLabel } from "./StatusDot.js";
@@ -87,16 +87,17 @@ export function runTick(r: RunRecord): Tick {
   return { tone, title: `${runKind(r.kind)} · ${how} · ${timeWords(r.startedAt)}` };
 }
 
-const SHARE_TONES: Tone[] = ["accent", "ok", "warn", "muted"];
+/** The report series in order (design.ts SERIES_TOKENS), Other's neutral last. */
+const SHARE_SERIES: SeriesSlot[] = [...SERIES_TOKENS.map((_, i) => (i + 1) as SeriesSlot), "other"];
 
 /** The models by share of tokens, the long tail folded into "other". */
-function modelShares(models: ModelSpend[]): { label: string; value: number; tone: Tone }[] {
+function modelShares(models: ModelSpend[]): Slice[] {
   const sorted = [...models].sort((a, b) => b.inputTokens + b.outputTokens - (a.inputTokens + a.outputTokens));
-  const top = sorted.slice(0, SHARE_TONES.length - (sorted.length > SHARE_TONES.length ? 1 : 0));
+  const top = sorted.slice(0, SHARE_SERIES.length - (sorted.length > SHARE_SERIES.length ? 1 : 0));
   const rest = sorted.slice(top.length).reduce((n, m) => n + m.inputTokens + m.outputTokens, 0);
   return [
-    ...top.map((m, i) => ({ label: m.model, value: m.inputTokens + m.outputTokens, tone: SHARE_TONES[i]! })),
-    ...(rest > 0 ? [{ label: "other", value: rest, tone: "muted" as Tone }] : []),
+    ...top.map((m, i) => ({ label: m.model, value: m.inputTokens + m.outputTokens, series: SHARE_SERIES[i]! })),
+    ...(rest > 0 ? [{ label: "other", value: rest, series: "other" as const }] : []),
   ];
 }
 

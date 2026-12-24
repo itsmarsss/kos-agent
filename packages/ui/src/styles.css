@@ -120,6 +120,11 @@
   --ok-fill: #3ecf8e;
   --warn-fill: #e6b84d;
   --danger-fill: #f07178;
+  /* The series of KOS's own reports (design.ts SERIES_TOKENS): the Overview's spend card and Usage draw from these, in this order, Other last. */
+  --series-1: var(--accent);
+  --series-2: var(--ok);
+  --series-3: var(--warn);
+  --series-other: var(--line-strong);
 }
 :root[data-theme="light"] {
   --chart-1: #3558d6;
@@ -4085,7 +4090,7 @@ li:hover .chats-more,
 .home-add-item:disabled { opacity: 0.4; cursor: default; }
 .home-add-name { font-size: var(--text-md); }
 .home-add-blurb { color: var(--faint); font-size: var(--text-sm); }
-.panel-stat--lead { color: var(--accent); }
+.panel-stat--lead { color: var(--series-1); }
 
 /* A head's actions: small, quiet, each with a glyph, the same height as the
    icon buttons beside them. Bare words at the end of a header bar read as
@@ -4321,6 +4326,11 @@ body.is-arranging { user-select: none; }
 .chart-part--warn { background: var(--warn); }
 .chart-part--danger { background: var(--danger); }
 .chart-part--muted { background: var(--line-strong); }
+/* A share's parts are series, not states (--series-*). */
+.chart-series--1 { background: var(--series-1); }
+.chart-series--2 { background: var(--series-2); }
+.chart-series--3 { background: var(--series-3); }
+.chart-series--other { background: var(--series-other); }
 .chart-labels { display: flex; gap: 2px; margin-top: 0.3rem; }
 .chart-label {
   flex: 1 1 0;
@@ -8361,8 +8371,11 @@ img.ov-shape { object-fit: fill; }
 .chart-draw .kos-chart .axis { stroke: var(--line-strong); }
 .chart-draw .kos-chart .hit { fill: transparent; cursor: pointer; }
 .chart-draw .kos-chart .mark { transition: opacity 120ms ease-out; }
+/* Usage's series are the Overview's spend card's (--series-*): the slots its models take (usage.ts) are these here, in the chart, the swatches and the meters, and its headline is the first. */
+.usage-page { --chart-1: var(--series-1); --chart-2: var(--series-2); --chart-3: var(--series-3); --chart-4: var(--series-other); }
+.usage-figures > .stat--lead .stat-value { color: var(--series-1); }
 .usage-chart { min-height: 120px; }
-/* Light slots under 3:1 on the panel (the yellow, the pink) are edged in their own hue taken toward the text: 3:1 or more for every slot (usage.test.ts). */
+/* A light series under 3:1 on the panel (Other's grey) is edged in its own hue taken toward the text: 3:1 or more for every series (usage.test.ts). */
 :root[data-theme="light"] .usage-chart .kos-chart :is(.mark, .key) { stroke: color-mix(in oklab, var(--slot) 70%, var(--text)); stroke-width: 1.5; }
 :root[data-theme="light"] .usage-swatch:not(.usage-swatch--none) { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--slot) 70%, var(--text)); }
 .usage-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
