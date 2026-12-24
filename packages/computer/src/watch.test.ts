@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
-import { openDatabase, type LiveScreenEvent, type LiveWatch, type ModuleContext, type ToolRisk } from "@kos/harness";
+import { approvedAs, openDatabase, type LiveScreenEvent, type LiveWatch, type ModuleContext, type ToolRisk } from "@kos/harness";
 
 import { OwnerChrome } from "./chrome.js";
 import { FakeDevice } from "./device.fixture.js";
@@ -420,6 +420,114 @@ describe("a step on a watched screen", () => {
     const fill = (await risk.stamp!({ action: "fill", ref: "@e4", text: "x", then: "none" })) as Record<string, unknown>;
     await expect(t.call("computer.act", fill)).rejects.toThrow(/password field/i);
     expect(t.mac.acted).toHaveLength(0);
+  });
+});
+
+/** A payment form taking the place of a search box: what Return does is now a payment. */
+const PAYMENT: DomNode[] = [
+  { key: 7, tag: "input", type: "text", name: "Card number", focused: true, box: { x: 20, y: 380, width: 200, height: 24 } },
+  { key: 8, tag: "button", name: "Pay", submits: true, box: { x: 240, y: 380, width: 90, height: 28 } },
+];
+const SEARCH = (): DomNode[] => [
+  { key: 1, tag: "input", type: "search", name: "Search", focused: true, box: { x: 20, y: 40, width: 400, height: 24 } },
+  { key: 2, tag: "button", name: "Go", submits: true, box: { x: 440, y: 40, width: 60, height: 24 } },
+  { key: 3, tag: "button", name: "Help", box: { x: 520, y: 40, width: 60, height: 24 } },
+];
+
+describe("what the owner approved, on a watched screen", () => {
+  it("is never read off the screen: a payment form that appears between the gate and the run holds the step, and nothing is pressed", async () => {
+    const t = await watching({ inAuto: true, page: SEARCH() });
+    const risk = t.tools.get("computer.act")!.risk!;
+    await t.open({ minIntervalMs: 0 });
+    await settle();
+    // At the gate the screen is a search box: Return is an ordinary step, and no one is asked.
+    const call = (await risk.stamp!({ action: "key", text: "Return", then: "none" })) as Record<string, unknown>;
+    expect(risk.beyondAuto!(call)).toBe(false);
+    // Before the run begins the page becomes a payment form, and the stream says so.
+    t.mac.page!.splice(0, 3, ...PAYMENT);
+    t.mac.tick();
+    await settle();
+    expect(t.changes().at(-1)!.text).toContain('button "Pay"');
+    // The gate still reads the screen the call was stamped on; the run reads the screen as it is, and stops.
+    expect(risk.beyondAuto!(call)).toBe(false);
+    await expect(t.call("computer.act", call)).rejects.toThrow(/Step 1 was not done: as the screen is now it is a step the owner approves first/);
+    expect(t.mac.calls.some((c) => c.method === "keys.press")).toBe(false);
+  });
+
+  it("is never read off the screen for a press by ref either", async () => {
+    const t = await watching({ inAuto: true, page: [...SEARCH(), { key: 5, tag: "button", name: "Continue", submits: true, box: { x: 20, y: 100, width: 90, height: 28 } }] });
+    const risk = t.tools.get("computer.act")!.risk!;
+    await t.open({ minIntervalMs: 0 });
+    await settle();
+    const call = (await risk.stamp!({ action: "left_click", ref: "@e4", then: "none" })) as Record<string, unknown>;
+    expect(risk.beyondAuto!(call)).toBe(false);
+    t.mac.page!.push({ key: 7, tag: "input", type: "text", name: "Card number", box: { x: 20, y: 380, width: 200, height: 24 } });
+    t.mac.tick();
+    await settle();
+    await expect(t.call("computer.act", call)).rejects.toThrow(/was not done: as the screen is now it is a step the owner approves first/);
+    expect(t.mac.acted).toHaveLength(0);
+  });
+
+  it("is only what the guard recorded a yes for: the same held step with no recorded approval is not run", async () => {
+    const t = await watching({ inAuto: true, page: [...SEARCH().slice(2), ...PAYMENT] });
+    const risk = t.tools.get("computer.act")!.risk!;
+    const call = (await risk.stamp!({ action: "key", text: "Return", then: "none" })) as Record<string, unknown>;
+    expect(risk.beyondAuto!(call)).toMatch(/Return on a form with payment fields/);
+    // Reaching the tool with no approval recorded for it (a learned yes, a caller that skipped the ask): judged again, and held.
+    await expect(t.call("computer.act", call)).rejects.toThrow(/was not done: as the screen is now/);
+    // On the owner's recorded yes, with the screen as the card showed it, it goes, with what it was judged on for the device to check.
+    expect(await approvedAs.run({ id: 7, by: "owner" }, () => t.call("computer.act", call))).toMatch(/^Done: /);
+    expect(t.mac.calls.at(-1)).toMatchObject({ method: "keys.press", params: { expect: { focused: { role: "textbox", name: "Card number" }, default: { role: "button", name: "Pay" } } } });
+  });
+
+  it("holds an approved key to its card: the stream was off while the owner decided, and the keyboard moved", async () => {
+    const t = await watching({ inAuto: true, page: [...SEARCH().slice(2), ...PAYMENT] });
+    const risk = t.tools.get("computer.act")!.risk!;
+    const watch = await t.open({ minIntervalMs: 0 });
+    await settle();
+    const call = (await risk.stamp!({ action: "key", text: "Return", then: "none" })) as Record<string, unknown>;
+    expect(risk.beyondAuto!(call)).toMatch(/payment fields/);
+    // KOS asks the owner; the stream stops. Minutes pass, and the app swaps the dialog: Return now confirms a transfer.
+    watch.pause();
+    await settle();
+    t.mac.page!.splice(1, 2, { key: 11, tag: "input", type: "text", name: "Amount", focused: true, box: { x: 20, y: 380, width: 200, height: 24 } }, { key: 12, tag: "button", name: "Transfer", submits: true, box: { x: 240, y: 380, width: 90, height: 28 } });
+    watch.resume();
+    await settle();
+    await expect(approvedAs.run({ id: 7, by: "owner" }, () => t.call("computer.act", call))).rejects.toThrow(/Step 1 was not done: what is there now is not what the owner approved/);
+    expect(t.mac.calls.some((c) => c.method === "keys.press")).toBe(false);
+  });
+
+  it("holds an approved key to its card with nothing streamed at all: KOS reads the screen again before it goes", async () => {
+    const t = await watching({ inAuto: true, page: [...SEARCH().slice(2), ...PAYMENT] });
+    const risk = t.tools.get("computer.act")!.risk!;
+    const watch = await t.open({ minIntervalMs: 0 });
+    await settle();
+    const call = (await risk.stamp!({ action: "key", text: "Return", then: "none" })) as Record<string, unknown>;
+    watch.pause();
+    await settle();
+    t.mac.page![1]!.focused = false;
+    t.mac.page!.push({ key: 13, tag: "input", type: "text", name: "Promo code", focused: true, box: { x: 20, y: 420, width: 200, height: 24 } });
+    // Approved before the stream is back: nothing told KOS the keyboard moved.
+    await expect(approvedAs.run({ id: 7, by: "owner" }, () => t.call("computer.act", call))).rejects.toThrow(/what is there now is not what the owner approved/);
+    expect(t.mac.calls.some((c) => c.method === "keys.press")).toBe(false);
+  });
+
+  it("holds an approved click at a point to its card the same way", async () => {
+    const t = await watching({ inAuto: true });
+    const risk = t.tools.get("computer.act")!.risk!;
+    t.mac.page!.push(SEND);
+    const watch = await t.open({ minIntervalMs: 0 });
+    await settle();
+    const call = (await risk.stamp!({ action: "left_click", coordinate: [380, 314], then: "none" })) as Record<string, unknown>;
+    expect(risk.beyondAuto!(call)).toMatch(/send/i);
+    watch.pause();
+    await settle();
+    // Where "Send" was, there is now "Delete all".
+    t.mac.page![t.mac.page!.length - 1] = { key: 14, tag: "button", name: "Delete all", box: SEND.box };
+    watch.resume();
+    await settle();
+    await expect(approvedAs.run({ id: 7, by: "owner" }, () => t.call("computer.act", call))).rejects.toThrow(/what is there now is not what the owner approved/);
+    expect(t.mac.calls.some((c) => c.method === "pointer.click")).toBe(false);
   });
 });
 

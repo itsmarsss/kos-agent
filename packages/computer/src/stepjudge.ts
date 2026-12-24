@@ -52,6 +52,8 @@ const NOTHING_LISTED: StepTarget = { role: "none" };
 
 const same = (a: StepTarget | undefined, b: StepTarget | undefined): boolean => a?.role === b?.role && (a?.name ?? "") === (b?.name ?? "");
 
+/** How many stream events' readings a chat keeps for telling what the model had seen. */
+const STREAM_KEPT = 32;
 const isStep = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 const stepsOf = (input: Record<string, unknown>): unknown[] => (Array.isArray(input.actions) ? (input.actions as unknown[]) : [input]);
@@ -60,8 +62,40 @@ const appKey = (name: unknown): string => (typeof name === "string" ? name.trim(
 
 const spotKey = (p: Point): string => `${p.x},${p.y}`;
 
+/**
+ * Who answers for a call's steps. `judged`: Auto, or a session the owner
+ * granted on the device: each step runs unasked unless held, and a held one
+ * only on the owner's recorded yes. `asked`: a chat set to Ask, where every
+ * step is the owner's to approve. `unheld`: neither, where the device's own
+ * consent covers the session's steps and none is asked or judged.
+ */
+export type StepRegime = "judged" | "asked" | "unheld";
+
+/** How a call is run: its regime, and the id of the owner's approval it runs on, when the guard recorded one for this call. */
+export interface RunUnder {
+  regime: StepRegime;
+  approval?: number;
+}
+
+/** The screen a call was judged on at the gate, kept for its run: its index then, and which reading of the chat's screen that was. */
+interface Frozen {
+  index: ScreenIndex | undefined;
+  rev: number;
+}
+
+/** How many calls' gate readings a chat keeps: one waits on the owner while others come and go. */
+const FROZEN_KEPT = 16;
+
 export class StepJudge {
   private readonly indexes = new Map<string, ScreenIndex>();
+  /** How many times each chat's index was replaced: a call frozen at one count knows if the screen was read again since. */
+  private readonly revs = new Map<string, number>();
+  /** Each chat's calls as stamped, and the screen each was judged on. */
+  private readonly frozen = new Map<string, Map<string, Frozen>>();
+  /** The screen events a watching model had seen, per chat: what each ref read as at each (watch.ts). */
+  private readonly streamed = new Map<string, Map<number, Map<string, string>>>();
+  /** The stream event the model had seen when it decided the act now running, per chat, while a live session acts. */
+  private readonly decidedAt = new Map<string, number>();
   /** Chats whose index is of the screen as KOS last left it: nothing was done there since it was read. */
   private readonly current = new Set<string>();
   /** What the device said is at a point, per chat, since the last step there: its word outranks the look's geometry. */
@@ -79,9 +113,18 @@ export class StepJudge {
 
   /** A look came back: its index, or none, is the chat's from now. */
   saw(chat: string, index: ScreenIndex | undefined): void {
+    this.replace(chat, index);
+    this.current.add(chat);
+  }
+
+  private replace(chat: string, index: ScreenIndex | undefined): void {
     if (index) this.indexes.set(chat, index);
     else this.indexes.delete(chat);
-    this.current.add(chat);
+    this.revs.set(chat, this.rev(chat) + 1);
+  }
+
+  private rev(chat: string): number {
+    return this.revs.get(chat) ?? 0;
   }
 
   /**
@@ -91,9 +134,37 @@ export class StepJudge {
    * depends on the screen reads it again before it goes, as after any step.
    */
   watched(chat: string, index: ScreenIndex | undefined): void {
-    if (index) this.indexes.set(chat, index);
-    else this.indexes.delete(chat);
+    this.replace(chat, index);
     this.current.delete(chat);
+  }
+
+  /** A stream event was passed on to the model: what each ref read as then, kept so an act decided on it can be told from one decided before it. */
+  passedOn(chat: string, seq: number): void {
+    const events = this.streamed.get(chat) ?? new Map<number, Map<string, string>>();
+    this.streamed.set(chat, events);
+    events.set(seq, new Map((this.indexes.get(chat)?.elements ?? []).filter((e) => e.ref !== undefined).map((e) => [e.ref!, JSON.stringify([e.role, e.name, e.value, e.states])])));
+    for (const old of [...events.keys()].slice(0, -STREAM_KEPT)) events.delete(old);
+  }
+
+  /** A live session's act is about to run, decided on stream event `seq`; undefined once it has run, or the stream is over. */
+  deciding(chat: string, seq: number | undefined): void {
+    if (seq === undefined) this.decidedAt.delete(chat);
+    else this.decidedAt.set(chat, seq);
+  }
+
+  /**
+   * Whether a ref reads now as it did on the screen the model decided on.
+   * True outside a live session's act. A ref the model had not been shown,
+   * one that reads differently since ("Mute" now "Unmute"), and a decision
+   * on an event too old to be kept are all stale: the model acts on what it
+   * saw, never on what the stream showed after.
+   */
+  asDecided(chat: string, ref: string): boolean {
+    const seq = this.decidedAt.get(chat);
+    if (seq === undefined) return true;
+    const then = this.streamed.get(chat)?.get(seq)?.get(ref);
+    const e = elementOf(this.indexes.get(chat), ref);
+    return then !== undefined && e !== undefined && then === JSON.stringify([e.role, e.name, e.value, e.states]);
   }
 
   /** A step went to the device: the screen is no longer known to be as the last look left it. */
@@ -106,7 +177,16 @@ export class StepJudge {
   forget(chat: string): void {
     this.closed.delete(chat);
     this.indexes.delete(chat);
+    this.revs.delete(chat);
+    this.frozen.delete(chat);
+    this.unwatched(chat);
     this.acted(chat);
+  }
+
+  /** The chat's stream is over: nothing of what it showed is kept, and no act is a live session's. */
+  unwatched(chat: string): void {
+    this.streamed.delete(chat);
+    this.decidedAt.delete(chat);
   }
 
   /**
@@ -134,15 +214,36 @@ export class StepJudge {
     return step;
   }
 
-  /** A call as it is judged, asked about and run: each step's target stamped. */
+  /**
+   * A call as it is judged, asked about and run: each step's target
+   * stamped, and the screen it was stamped from frozen for it. The gate,
+   * the owner's card and the run all read that one screen: a change that
+   * arrives between them (a watched screen streams at any moment) can make
+   * a step stale, and never one the owner is taken to have approved.
+   */
   stamp(chat: string | undefined, input: Record<string, unknown>): Record<string, unknown> {
-    if (Array.isArray(input.actions)) return { ...input, actions: (input.actions as unknown[]).map((a) => this.withTarget(chat, a)) };
-    return this.withTarget(chat, input) as Record<string, unknown>;
+    const stamped = Array.isArray(input.actions) ? { ...input, actions: (input.actions as unknown[]).map((a) => this.withTarget(chat, a)) } : (this.withTarget(chat, input) as Record<string, unknown>);
+    if (chat) {
+      const calls = this.frozen.get(chat) ?? new Map<string, Frozen>();
+      this.frozen.set(chat, calls);
+      const key = JSON.stringify(stamped);
+      // Stamped again, it is judged on the screen as it is now.
+      calls.delete(key);
+      calls.set(key, { index: this.indexes.get(chat), rev: this.rev(chat) });
+      for (const old of [...calls.keys()].slice(0, -FROZEN_KEPT)) calls.delete(old);
+    }
+    return stamped;
   }
 
-  /** Why a stamped call is beyond Auto, by its first step that is; false for one that is not. */
+  /** The screen a stamped call was judged on; undefined for one that was never stamped here. */
+  private frozenFor(chat: string | undefined, input: Record<string, unknown>): Frozen | undefined {
+    return chat ? this.frozen.get(chat)?.get(JSON.stringify(input)) : undefined;
+  }
+
+  /** Why a stamped call is beyond Auto, by its first step that is; false for one that is not. Judged on the screen it was stamped from. */
   gate(chat: string | undefined, input: Record<string, unknown>, intent: string | undefined): string | false {
-    const facts = factsOf(chat ? this.indexes.get(chat) : undefined);
+    const at = this.frozenFor(chat, input);
+    const facts = factsOf(at ? at.index : chat ? this.indexes.get(chat) : undefined);
     for (const step of stepsOf(input)) {
       const held = isStep(step) && this.held(chat, step, facts, intent);
       if (held) return held;
@@ -164,12 +265,33 @@ export class StepJudge {
     else apps.delete(appKey(app));
   }
 
-  /** A run of steps about to start. `auto`: under Auto, where a step runs unasked unless held; elsewhere the owner approved every one. */
-  begin(chat: string, actions: readonly unknown[], intent: string | undefined, auto: boolean): StepRun {
-    const facts = factsOf(this.indexes.get(chat));
-    // A step held on the look the call was judged by was the owner's to approve, and they did: it is not judged again.
-    const approved = new Set(actions.filter((step) => !auto || (isStep(step) && this.held(chat, step, facts, intent) !== false)));
-    return new StepRun(this, chat, actions, intent, approved);
+  /**
+   * A run of steps about to start: `input` the call as stamped, `actions`
+   * its steps that act.
+   *
+   * Which steps the owner approved is never read off the screen. A step is
+   * approved only when the guard recorded the owner's yes for this very
+   * call (`under.approval`), and then only the steps the card was raised
+   * for: every step in a chat set to Ask, and under Auto or a grant the
+   * ones held on the screen the call was judged on at the gate. With no
+   * recorded yes nothing is approved, and each step is judged as it comes
+   * up. Where no step is asked or judged at all (`unheld`), the run is as
+   * it was: held to its stamps while the last look is current.
+   */
+  begin(chat: string, input: Record<string, unknown>, actions: readonly unknown[], intent: string | undefined, under: RunUnder): StepRun {
+    const at = this.frozenFor(chat, input);
+    const yes = under.approval !== undefined && at !== undefined;
+    const facts = factsOf(at?.index);
+    const approved = new Set(
+      under.regime === "unheld"
+        ? actions
+        : yes
+          ? actions.filter((step) => under.regime === "asked" || (isStep(step) && this.held(chat, step, facts, intent) !== false))
+          : [],
+    );
+    // The card's screen is the chat's still when nothing replaced the index since the gate and nothing was done since it was read.
+    const card = yes ? { facts, unmoved: at.rev === this.rev(chat) && this.current.has(chat) } : undefined;
+    return new StepRun(this, chat, actions, intent, approved, card);
   }
 
   /** Whether nothing was done on the chat's screen since its last look was read. */
@@ -223,7 +345,12 @@ export class StepRun {
     private readonly actions: readonly unknown[],
     private readonly intent: string | undefined,
     private readonly approved: ReadonlySet<unknown>,
+    /** The screen the owner's card was raised on, for a run on their recorded yes: its facts, and whether the chat's screen is known to be that one still. */
+    private readonly card?: { facts: ScreenFacts | undefined; unmoved: boolean },
   ) {}
+
+  /** A step of this run has gone to the device. */
+  private stepped = false;
 
   /**
    * A reason not to start the step at `index`, checked just before it. A
@@ -232,9 +359,15 @@ export class StepRun {
    * One let through leaves what it was judged by for the device to check.
    */
   async before(index: number): Promise<string | undefined> {
+    const held = await this.judgedNow(index);
+    if (held === undefined) this.stepped = true;
+    return held;
+  }
+
+  private async judgedNow(index: number): Promise<string | undefined> {
     const raw = this.actions[index];
     if (!isStep(raw)) return undefined;
-    if (this.approved.has(raw)) return this.approvedStill(index, raw);
+    if (this.approved.has(raw)) return this.card ? this.heldToCard(index, raw, this.card) : this.approvedStill(index, raw);
     const step = { ...raw };
     const expect: StepExpect = {};
     const points = pointsOf(raw);
@@ -279,7 +412,38 @@ export class StepRun {
     return undefined;
   }
 
-  /** Whether the owner approved this step: asked about it and said yes, or, outside Auto, approved every step. */
+  /**
+   * A step run on the owner's recorded yes, about to go. The first thing
+   * done on that yes is held to its card whatever happened meanwhile: the
+   * owner may have taken minutes, and on a watched screen the stream was
+   * off while they decided. Unless the chat's screen is known to be the
+   * card's still, it is read again: a point must hold what was stamped,
+   * and keys must go where the keyboard was and press what Return pressed
+   * then. Anything else is not what the owner approved. After an earlier
+   * step of the run the screen is known to have moved, and the owner
+   * approved the run as it was written.
+   */
+  private async heldToCard(index: number, raw: Record<string, unknown>, card: { facts: ScreenFacts | undefined; unmoved: boolean }): Promise<string | undefined> {
+    if (this.stepped) return undefined;
+    const now = card.unmoved ? card.facts : await this.judge.factsNow(this.chat, true);
+    const expect: StepExpect = {};
+    for (const point of pointsOf(raw)) {
+      const stamped = readTarget(raw[point.field]);
+      const target = await this.judge.atNow(this.chat, point);
+      if (stamped ? !same(stamped, target) : target !== undefined && stepGate({ ...raw, [point.field]: target }, now, this.intent) !== false) return notApprovedText(index);
+      expect[point.field === "origin" ? "from" : "point"] = target ?? NOTHING_LISTED;
+    }
+    if (!byRef(raw) && !expect.point && !expect.from && needsScreen(raw)) {
+      const then = card.facts ? keysOf(card.facts) : {};
+      const keys = now ? keysOf(now) : {};
+      if (!same(then.focused, keys.focused) || !same(then.default, keys.default)) return notApprovedText(index);
+      expect.keys = then;
+    }
+    this.expects.set(raw, expect);
+    return undefined;
+  }
+
+  /** Whether this step runs as approved: on the owner's recorded yes, or in a chat where the device's own consent covers every step. */
   wasApproved(step: unknown): boolean {
     return this.approved.has(step);
   }

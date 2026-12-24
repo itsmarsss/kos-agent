@@ -1,5 +1,5 @@
 import { fenced } from "@kos/browser";
-import { isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type LiveScreens, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
+import { approvedAs, isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type LiveScreens, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
 import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, doneText, runActions, runRefusal, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
 
 import type { OwnerChrome } from "./chrome.js";
@@ -872,7 +872,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * its end instead (asked so to read what the run brought up); the run stops
    * at the first action that fails, saying what was done.
    */
-  const run = async (chat: string, session: Session, raw: unknown[], then: "look" | "picture" | "none", intent?: string): Promise<Look> => {
+  const run = async (chat: string, session: Session, input: Record<string, unknown>, raw: unknown[], then: "look" | "picture" | "none", intent?: string): Promise<Look> => {
     const isLook = (item: unknown): boolean => typeof item === "object" && item !== null && (item as Record<string, unknown>).action === "screenshot";
     const last = raw.at(-1);
     const zoom = typeof last === "object" && last !== null && (last as Record<string, unknown>).action === "zoom" ? regionOf(session, last as Record<string, unknown>) : undefined;
@@ -883,7 +883,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // One budget for the call: its waits, and the settle before its picture.
     const waits = new WaitBudget();
     // On a computer that indexes its screen each step is judged again, or held to what was approved, as it comes up (stepjudge.ts).
-    const stepRun = judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true || session.auto !== undefined);
+    // Approved only where the guard recorded the owner's yes for this very call: never read off the screen.
+    const regime = deps.inAuto?.(chat) === true || session.auto !== undefined ? "judged" : deps.asksEachStep?.(chat) === true ? "asked" : "unheld";
+    const yes = approvedAs.getStore()?.id;
+    const stepRun = judge.begin(chat, input, actions, intent, { regime, ...(yes !== undefined ? { approval: yes } : {}) });
     const judged = indexed(chat) ? stepRun : undefined;
     const before = async (i: number): Promise<string | undefined> => {
       const held = await judged?.before(i);
@@ -1035,11 +1038,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           if (!session) throw new DeviceError("no_session", "no session");
           const then = input.then === "none" || input.then === "picture" ? input.then : "look";
           const intent = str(input.intent);
-          if (raw) return await run(chat, session, raw, then, intent);
+          if (raw) return await run(chat, session, input, raw, then, intent);
           // Asked for outright, the picture is sent: the model may not have the last one any more.
           if (action === "screenshot") return await look(chat, "", undefined, 0, true);
           if (action === "zoom") return await look(chat, "", regionOf(session, input));
-          return await run(chat, session, [input], then, intent);
+          return await run(chat, session, input, [input], then, intent);
         } catch (err) {
           if (err instanceof DeviceError) throw new Error(refusalText(err, hub.takeEnding(chat)));
           throw err;
@@ -1208,6 +1211,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const named = (): { ref: string; expect: StepTarget } => {
       const judged = readTarget(input.target);
       if (!ref || !judged || !elementOf(judge.indexOf(chat), ref)) throw new DeviceError("stale", `@${ref ?? ""} is not in your last look.`);
+      // A live session's act names what the model saw: a ref that reads differently since is not the one it chose.
+      if (!judge.asDecided(chat, ref)) throw new DeviceError("stale", `@${ref} is not as it was on the screen you decided this on.`);
       return { ref, expect: judged };
     };
     /**
