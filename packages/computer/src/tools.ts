@@ -10,6 +10,7 @@ import { readElementAt, readIndex, type Capture, type Point } from "./protocol.j
 import { elementOf, indexText, refOf, withoutFenceIds, withoutScreen } from "./screenindex.js";
 import { macSecrets } from "./secretmac.js";
 import { StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
+import { Stillness } from "./stillness.js";
 import { NO_REF, menuItemOf, readTarget, type StepTarget } from "./targetrisk.js";
 import { registerClipboardRead } from "./clipboard.js";
 
@@ -197,6 +198,17 @@ const MAX_WAIT_S = WAIT_BUDGET_MS / 1000;
 const KEEPALIVE_MS = 30_000;
 /** A look at one pixel: the cheapest call the device counts as activity. */
 const TOUCH = { region: { x: 0, y: 0, width: 1, height: 1 } };
+/**
+ * How often a wait reads the screen of a computer that lists it, and how
+ * long a screen that has changed holds still before the wait is over: a
+ * tenth of the time asked for, and never less than STILL_MS. The thing
+ * waited for has usually come by then, and the rest of the time would be
+ * spent looking at it; a longer wait is for a slower thing, which may also
+ * sit longer between two signs of life.
+ */
+const WATCH_MS = 500;
+const STILL_MS = 600;
+const STILL_SHARE = 0.1;
 
 const COMPUTER_TOOLS = ["computer.devices", "computer.start", "computer.act", "computer.end"];
 /** Offered with the computer tools, where the host's scrubber is at hand. */
@@ -866,9 +878,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     perform: async (a, ctx) => {
       // A read does nothing to the screen: it is a look, and what follows is judged by it.
       if (a.action === "read") return reads.take(ctx.waits);
+      // Whether the chat's last look is still of the screen as KOS left it: a wait that starts there watches against what the model saw.
+      const looked = judge.isCurrent(chat);
       // Whatever the step does, the screen is no longer known to be as the last look left it.
       judge.acted(chat);
-      const done = await perform(chat, session, a.action, a.input, ctx.waits, { ...judged.expectOf(a.input), approved: judged.wasApproved(a.input) }, ctx.signal, () => (a.observed = true));
+      const done = await perform(chat, session, a.action, a.input, ctx.waits, { ...judged.expectOf(a.input), approved: judged.wasApproved(a.input), looked }, ctx.signal, () => (a.observed = true));
       // A click or a key that went through moves focus on from the password field the computer reported.
       if (a.action !== "type" && a.action !== "fill" && a.action !== "wait" && a.action !== "mouse_move") secureFocus.delete(chat);
       return done;
@@ -1193,10 +1207,19 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   };
 
   /**
-   * Hold for `ms`, showing the computer it is still in use, and end at
+   * Hold for up to `ms`, showing the computer it is still in use, and end at
    * once when the owner presses Stop, KOS halts or the session ends.
+   *
+   * On a computer that lists its screen the wait watches it, in words alone:
+   * it is over once the screen has changed and then held still (stillness.ts),
+   * since what was waited for has come. `looked` says the chat's last look is
+   * still of the screen as KOS left it, so the wait watches against what the
+   * model saw; otherwise against the screen as the wait finds it. A screen
+   * that never changes is waited on for all of `ms`, as on a computer that
+   * sends pictures alone. Answers how long it held, and whether the screen
+   * going still ended it.
    */
-  const hold = async (chat: string, session: Session, ms: number, signal?: AbortSignal): Promise<void> => {
+  const hold = async (chat: string, session: Session, ms: number, looked: boolean, signal?: AbortSignal): Promise<{ ms: number; stilled: boolean }> => {
     let wake: (why: Error) => void = () => undefined;
     const woken = new Promise<Error>((resolve) => (wake = resolve));
     const ended = (): boolean => hub.sessionOf(chat)?.id !== session.id;
@@ -1211,16 +1234,29 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const onAbort = (): void => onStop(chat);
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) onAbort();
+    // What the screen says now, as one string; reading it is also what shows the computer it is still in use.
+    const reading = async (): Promise<string> => JSON.stringify(readIndex((await hub.act(chat, "screen.capture", { index: indexVersion(chat), picture: "never" }, undefined, turnStop.getStore())).index) ?? null);
+    const watching = indexed(chat) && ms > 0;
     try {
-      let left = ms;
-      while (left > 0) {
+      // Against what the chat last saw (`looked`: nothing was done since): a screen that moved on before the wait began has already changed.
+      const seen = watching && looked ? JSON.stringify(judge.indexOf(chat) ?? null) : undefined;
+      const still = watching ? new Stillness(seen ?? (await reading()), Math.max(STILL_MS, ms * STILL_SHARE)) : undefined;
+      if (still && seen !== undefined) still.read(await reading(), 0);
+      let held = 0;
+      while (held < ms && !still?.settled(held)) {
         if (ended()) throw new DeviceError("no_session", "the session ended");
-        const slice = Math.min(left, KEEPALIVE_MS);
+        const slice = Math.min(ms - held, still ? WATCH_MS : KEEPALIVE_MS);
+        const began = Date.now();
         const why = await Promise.race([sleep(slice).then(() => undefined), woken]);
         if (why) throw why;
-        left -= slice;
-        if (left > 0) await hub.act(chat, "screen.capture", TOUCH, undefined, turnStop.getStore());
+        if (held + slice < ms) {
+          if (still) still.read(await reading(), held + slice);
+          else await hub.act(chat, "screen.capture", TOUCH, undefined, turnStop.getStore());
+        }
+        // The slice, or the time it and the reading really took where that was longer: a wait never outruns what was asked by its own looking.
+        held += Math.max(slice, Date.now() - began);
       }
+      return { ms: Math.min(held, ms), stilled: held < ms };
     } finally {
       offChange();
       stops.delete(onStop);
@@ -1234,7 +1270,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * a device call cannot be taken back once sent, so the runner stops
    * waiting on it rather than on the device.
    */
-  const perform = async (chat: string, session: Session, action: Action, input: Record<string, unknown>, waits: WaitBudget, expect: StepExpect & { approved: boolean }, signal?: AbortSignal, observed: () => void = () => undefined): Promise<string> => {
+  const perform = async (chat: string, session: Session, action: Action, input: Record<string, unknown>, waits: WaitBudget, expect: StepExpect & { approved: boolean; looked: boolean }, signal?: AbortSignal, observed: () => void = () => undefined): Promise<string> => {
     const call = (method: Parameters<DeviceHub["act"]>[1], params: Record<string, unknown>): Promise<unknown> => abortable(hub.act(chat, method, params, undefined, signal), signal);
     const at = pair(input.coordinate, "coordinate");
     const ref = refOf(input.ref);
@@ -1366,9 +1402,13 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       }
       case "wait": {
         const asked = Math.max(0, typeof input.duration === "number" ? input.duration : 1);
-        const seconds = waits.take(asked * 1000) / 1000;
-        await hold(chat, session, seconds * 1000, signal);
-        return asked > seconds ? `Waited ${seconds}s (one call waits at most ${MAX_WAIT_S}s in all).` : `Waited ${seconds}s.`;
+        const granted = waits.take(asked * 1000);
+        const held = await hold(chat, session, granted, expect.looked, signal);
+        // What a wait that ended early did not use is the call's to wait with again.
+        waits.refund(granted - held.ms);
+        const seconds = Math.round(held.ms / 100) / 10;
+        if (held.stilled) return `Waited ${seconds}s of ${asked}s: the screen changed and then held still.`;
+        return asked * 1000 > granted ? `Waited ${seconds}s (one call waits at most ${MAX_WAIT_S}s in all).` : `Waited ${seconds}s.`;
       }
       default:
         throw new Error(`action is one of: ${ACTIONS.join(", ")}`);

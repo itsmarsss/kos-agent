@@ -1069,6 +1069,37 @@ describe("a computer that indexes its screen", () => {
     expect(outcome({ content: "The screen, 10x10.", isError: false, images: [{ data: "AAAA" }] })).not.toBe(outcome({ content: "The screen, 10x10.", isError: false, images: [{ data: "AAAB" }] }));
   });
 
+  it("ends a wait once the screen it lists has changed and held still, and waits its time on one that never changes", async () => {
+    const slept: number[] = [];
+    let onSleep = (): void => undefined;
+    const t = setup({ sleep: async (ms) => { slept.push(ms); onSleep(); } });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    // Nothing changes: the whole wait, read in words every half second, which is also what keeps the session alive.
+    const before = fake.calls.length;
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 3 }))).toMatch(/^Done: Waited 3s\. The screen has not changed/);
+    expect(slept).toEqual([500, 500, 500, 500, 500, 500]);
+    const watched = fake.calls.slice(before, -1);
+    expect(watched.every((c) => c.method === "screen.capture" && c.params.picture === "never" && c.params.index === 1)).toBe(true);
+    expect(watched.length).toBeGreaterThan(4);
+    // The result comes a second in: the wait is over once it has held still for a tenth of the 20 s asked.
+    slept.length = 0;
+    onSleep = () => {
+      if (slept.length === 2) fake.page!.push({ key: 30, tag: "#text", name: "Report ready", box: { x: 20, y: 380, width: 200, height: 18 } });
+    };
+    const waited = textOf(await t.call("computer.act", { actions: [{ action: "wait", duration: 20 }, { action: "wait", duration: 50 }], then: "none" }));
+    // What the first wait did not use is the second's: the call's one budget is not spent by time not waited.
+    expect(waited).toBe("Done: Waited 3s of 20s: the screen changed and then held still; Waited 50s.");
+    // A screen that moved on before the wait began has already changed: it only has to hold still.
+    slept.length = 0;
+    onSleep = () => undefined;
+    await t.call("computer.act", { action: "screenshot" });
+    fake.page!.push({ key: 31, tag: "#text", name: "Invoice 7", box: { x: 20, y: 400, width: 200, height: 18 } });
+    const late = textOf(await t.call("computer.act", { action: "wait", duration: 5 }));
+    expect(late).toMatch(/^Done: Waited 1s of 5s: the screen changed and then held still\./);
+    expect(late).toContain('text "Invoice 7"');
+  });
+
   it("fails a stale ref with why and the screen as it is now", async () => {
     const t = setup();
     const fake = t.pair("Studio MacBook", compose());
