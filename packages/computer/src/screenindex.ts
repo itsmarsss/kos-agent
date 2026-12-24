@@ -31,7 +31,7 @@ export function withoutScreen(text: string): string {
   return text.replace(/\[screen content ([0-9a-f]{8}): [^\]\n]*\]\n[\s\S]*?\n\[end of screen content \1\]/g, "[the screen as listed: not kept]");
 }
 
-function quoted(s: string): string {
+export function quoted(s: string): string {
   return `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 

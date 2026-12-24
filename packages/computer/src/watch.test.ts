@@ -51,7 +51,7 @@ async function watching(opts: { page?: DomNode[]; version?: number; inAuto?: boo
   const call = (name: string, input: Record<string, unknown>): Promise<unknown> => Promise.resolve(tools.get(name)!.handler(input));
   await call("computer.start", { task: "write to Ada" });
   const events: LiveScreenEvent[] = [];
-  const open = (options: Partial<WatchOptions> = {}): Promise<LiveWatch> => mod.live.watch("c1", { pictures: "never", ...options } as WatchOptions, (e) => events.push(e));
+  const open = (options: Partial<WatchOptions> = {}): Promise<LiveWatch> => mod.live.watch("c1", { pictures: "never", maxChars: 12_000, ...options } as WatchOptions, (e) => events.push(e));
   const changes = (): Extract<LiveScreenEvent, { kind: "change" }>[] => events.filter((e): e is Extract<LiveScreenEvent, { kind: "change" }> => e.kind === "change");
   const session = hub.sessionOf("c1")!.id;
   return { hub, mod, mac, tools, call, events, open, changes, session };
@@ -73,7 +73,7 @@ describe("screen.watch, by version", () => {
     expect(t.mac.calls.at(-1)).toMatchObject({ method: "screen.watch", params: { version: 1, index: 1, pictures: "never", session: t.session, ...WATCH_DEFAULTS } });
   });
 
-  it("is refused for a screen with no words while pictures are off", async () => {
+  it("is refused for a screen with no words unless the owner allowed a picture of every change: `thin` is not stretched to mean it", async () => {
     const t = await watching();
     t.mac.indexVersion = 0;
     const bare = new FakeDevice(t.mac.id, t.mac.key);
@@ -83,7 +83,11 @@ describe("screen.watch, by version", () => {
     await settle();
     // The session went with the older line; a new one on a Mac that lists nothing.
     await t.call("computer.start", { task: "again" });
-    await expect(t.open()).rejects.toThrow(/lists nothing of its screen in words, and live pictures are off/);
+    await expect(t.open()).rejects.toThrow(/lists nothing of its screen in words, and live pictures of every change are off/);
+    await expect(t.open({ pictures: "thin" })).rejects.toThrow(/live pictures of every change are off/);
+    expect(bare.calls.some((c) => c.method === "screen.watch")).toBe(false);
+    await t.open({ pictures: "changed" });
+    expect(bare.calls.at(-1)).toMatchObject({ method: "screen.watch", params: { index: 0, pictures: "changed" } });
   });
 });
 
@@ -250,7 +254,87 @@ describe("a watched screen's bounds", () => {
   });
 });
 
+describe("what KOS itself holds a watched screen to", () => {
+  it("passes nothing on faster than it asked for: an event that comes early is held until its time", async () => {
+    const t = await watching();
+    const watch = await t.open({ minIntervalMs: 80 });
+    await settle();
+    watch.ack(1);
+    // A device a little ahead of its clock: early, not rude.
+    t.mac.watching.rude.early = true;
+    await new Promise((r) => setTimeout(r, 50));
+    t.mac.page![2]!.value = "early";
+    expect(t.mac.tick()).toBe(true);
+    await settle();
+    expect(t.changes()).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(t.changes()).toHaveLength(2);
+    expect(t.changes()[1]!.text).toContain('= "early" @e2');
+    // And it was not counted against the device.
+    expect(t.mac.calls.filter((c) => c.method === "screen.watch")).toHaveLength(1);
+  });
+
+  it("cuts a screen that says more than one event may carry, a whole screen included, and says it was cut", async () => {
+    const many: DomNode[] = Array.from({ length: 60 }, (_, i) => ({ key: i + 1, tag: "button", name: `Button number ${i} ${"z".repeat(30)}`, box: { x: 10, y: 10 + i * 12, width: 300, height: 10 } }));
+    const t = await watching({ page: many });
+    await t.open({ maxChars: 1_200 });
+    await settle();
+    const whole = t.changes()[0]!;
+    expect(whole.full).toBe(true);
+    expect(whole.text.length).toBeLessThanOrEqual(1_200);
+    expect(whole.text).toContain("cut;");
+    expect(whole.text).toContain("@e1");
+    expect(whole.text).not.toContain("@e60");
+    // The fence still closes: the cut is of elements, never of the words' end.
+    expect(whole.text).toMatch(/\[end of screen content [0-9a-f]{8}\]$/);
+  });
+
+  it("has one watch on a chat and on a screen: a second is refused while the first is on", async () => {
+    const t = await watching();
+    const first = await t.open();
+    await expect(t.open()).rejects.toThrow(/already being watched by a live session/);
+    expect(t.mod.live.unwatchable("c1")).toBe("this chat already has a live session watching its screen");
+    expect(t.mac.calls.filter((c) => c.method === "screen.watch")).toHaveLength(1);
+    first.stop();
+    await settle();
+    expect(t.mod.live.unwatchable("c1")).toBeUndefined();
+    await t.open();
+  });
+
+  it("stops the device's stream though the owner has control: an unwatch is never held back", async () => {
+    const t = await watching();
+    const watch = await t.open();
+    await settle();
+    t.mac.event("session.paused", { session: t.session });
+    await settle();
+    watch.stop();
+    await settle();
+    expect(t.mac.calls.at(-1)).toMatchObject({ method: "screen.unwatch" });
+    expect(t.mac.watching.on).toBeUndefined();
+    // Handed back, nothing starts again.
+    t.mac.event("session.resumed", { session: t.session });
+    expect(t.mac.tick()).toBe(false);
+  });
+});
+
 describe("what a watched screen never sends", () => {
+  it("is anything of KOS for Mac's own window, though a device sent it: no element and no picture", async () => {
+    const t = await watching();
+    await t.open({ minIntervalMs: 0, pictures: "changed" });
+    await settle();
+    const own = { full: true, index: { elements: [{ role: "text", name: "the owner's other chat, in KOS's own window" }], total: 0 }, picture: { image: "OWNWINDOW", mediaType: "image/jpeg", region: { x: 0, y: 0, width: 5, height: 5 } } };
+    t.mac.event("screen.changed", { session: t.session, watch: t.mac.watching.on!.watch, seq: 2, ...own, app: { name: "KOS", bundle: "com.itsmarsss.kos-device" } });
+    t.mac.event("screen.changed", { session: t.session, watch: t.mac.watching.on!.watch, seq: 3, ...own, app: { bundle: "com.itsmarsss.kos-device.feat-x" } });
+    await settle();
+    const said = JSON.stringify(t.changes().slice(1));
+    expect(said).not.toContain("the owner's other chat");
+    expect(said).not.toContain("OWNWINDOW");
+    // Another app whose id only begins the same way is not taken for it.
+    t.mac.event("screen.changed", { session: t.session, watch: t.mac.watching.on!.watch, seq: 4, full: true, index: { elements: [{ role: "text", name: "an app of another name" }], total: 0 }, app: { bundle: "com.itsmarsss.kos-devices" } });
+    await settle();
+    expect(t.changes().at(-1)!.text).toContain("an app of another name");
+  });
+
   it("is a secure field's value, though the device sent one", async () => {
     const t = await watching();
     await t.open({ minIntervalMs: 0 });
@@ -412,6 +496,31 @@ describe("a step on a watched screen", () => {
     expect(t.mac.acted).toHaveLength(0);
   });
 
+  it("is refused by ref when its control reads differently than on the screen the model decided on", async () => {
+    const t = await watching({ page: [...compose(), { key: 8, tag: "button", name: "Mute", box: { x: 120, y: 300, width: 60, height: 28 } }] });
+    const risk = t.tools.get("computer.act")!.risk!;
+    const watch = await t.open({ minIntervalMs: 0 });
+    await settle();
+    const seen = t.changes().at(-1)!.seq;
+    // The model decides to press "Mute" on the screen it was sent; before its act arrives the button has become "Unmute".
+    t.mac.page!.at(-1)!.name = "Unmute";
+    t.mac.tick();
+    await settle();
+    expect(t.changes().at(-1)!.text).toContain('~ button "Unmute" @e5');
+    const press = async (): Promise<unknown> => t.call("computer.act", (await risk.stamp!({ action: "left_click", ref: "@e5", then: "none" })) as Record<string, unknown>);
+    watch.deciding(seen);
+    await expect(press()).rejects.toThrow(/@e5 is not as it was on the screen you decided this on/);
+    expect(t.mac.acted).toHaveLength(0);
+    // Decided on the screen as it is now, it goes; and outside a live session's act nothing is asked of a ref but that it is listed.
+    watch.deciding(t.changes().at(-1)!.seq);
+    expect(await press()).toMatch(/^Done: /);
+    watch.deciding(undefined);
+    expect(await press()).toMatch(/^Done: /);
+    // A control the model was never shown, and a screen too old to be kept, are stale too.
+    watch.deciding(0);
+    await expect(press()).rejects.toThrow(/not as it was/);
+  });
+
   it("never types into a password field, as on any screen", async () => {
     const t = await watching();
     await t.open({ minIntervalMs: 0 });
@@ -545,6 +654,6 @@ describe("a live session's start on a computer", () => {
 describe("ScreenWatches", () => {
   it("says no version for a chat with no session", () => {
     const hub = new DeviceHub({ store: new DeviceStore(openDatabase(":memory:")), hostKey: { privateKey: hostPrivate, publicKey: rawPublicKey(hostPrivate) }, halted: () => false, log: () => undefined });
-    expect(new ScreenWatches(hub, { saw: () => undefined }).version("nobody")).toBe(0);
+    expect(new ScreenWatches(hub, { watched: () => undefined, passedOn: () => undefined, deciding: () => undefined, unwatched: () => undefined }).version("nobody")).toBe(0);
   });
 });

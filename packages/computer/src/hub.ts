@@ -707,7 +707,8 @@ export class DeviceHub {
     }
     const session = this.sessionOf(conversation);
     if (!session) throw new DeviceError("no_session", "no session");
-    if (session.paused) throw new DeviceError("paused", "the owner has taken over");
+    // Stopping a stream is never held back: the owner having control is when it most needs to reach the device.
+    if (session.paused && method !== "screen.unwatch") throw new DeviceError("paused", "the owner has taken over");
     // Only a look goes ahead on a screen the owner scrolled: an action would be aimed by a picture that no longer holds.
     if (session.scrolled && method !== "screen.capture" && method !== "screen.watch" && method !== "screen.unwatch") throw new DeviceError("scrolled", "the owner scrolled; look again before acting");
     const link = this.links.get(session.device)?.ready ? this.links.get(session.device) : await this.lineBack(session, signal);

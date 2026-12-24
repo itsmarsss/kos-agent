@@ -1,5 +1,5 @@
 import { readIndex, type IndexElement, type Region, type ScreenIndex } from "./protocol.js";
-import { fencedScreen, indexText, lineOf } from "./screenindex.js";
+import { fencedScreen, indexText, lineOf, quoted } from "./screenindex.js";
 
 /**
  * `screen.watch` as data: what KOS asks of a device that streams its
@@ -52,7 +52,15 @@ export interface ScreenChange {
   picture?: ChangePicture;
   /** A web page is blacked out whole (a secret was typed into it): no picture is sent. */
   masked?: boolean;
+  /** The app in front, as a look says it. */
+  app?: { name?: string; bundle?: string };
 }
+
+/** KOS for Mac's own bundle id, and its per-build variants under it: its windows are never a session's to read. */
+export const KOS_FOR_MAC_BUNDLE = "com.itsmarsss.kos-device";
+
+/** Whether a stream event is of KOS for Mac's own window in front. The device sends nothing of it; KOS reads nothing of it if one did. */
+export const ownWindow = (change: ScreenChange): boolean => change.app?.bundle === KOS_FOR_MAC_BUNDLE || change.app?.bundle?.startsWith(`${KOS_FOR_MAC_BUNDLE}.`) === true;
 
 /**
  * The device's half: the event for a screen that reads as `now` after one
@@ -88,7 +96,8 @@ export function readChange(data: Record<string, unknown>): ScreenChange | undefi
   const r = p && isObject(p.region) ? p.region : undefined;
   const region = r && [r.x, r.y, r.width, r.height].every((n) => typeof n === "number" && Number.isFinite(n)) ? { x: r.x as number, y: r.y as number, width: r.width as number, height: r.height as number } : undefined;
   const picture = p && region && typeof p.image === "string" && (p.mediaType === "image/jpeg" || p.mediaType === "image/png") ? { image: p.image, mediaType: p.mediaType, region } : undefined;
-  return { watch: data.watch, seq: data.seq, full: data.full, ...(index ? { index } : {}), ...(picture ? { picture } : {}), ...(data.masked === true ? { masked: true } : {}) };
+  const app = isObject(data.app) && typeof data.app.bundle === "string" && data.app.bundle.length <= 200 ? { bundle: data.app.bundle } : undefined;
+  return { watch: data.watch, seq: data.seq, full: data.full, ...(index ? { index } : {}), ...(picture ? { picture } : {}), ...(data.masked === true ? { masked: true } : {}), ...(app ? { app } : {}) };
 }
 
 /**
@@ -98,6 +107,8 @@ export function readChange(data: Record<string, unknown>): ScreenChange | undefi
  * applied: a place that the index before does not have.
  */
 export function applied(before: ScreenIndex | undefined, change: ScreenChange): { index: ScreenIndex | undefined } | undefined {
+  // KOS for Mac's own window in front: read as a hidden app is, whatever the device listed of it.
+  if (ownWindow(change)) return { index: { elements: [], total: 0, hidden: true } };
   if (!change.index) return { index: undefined };
   const elements: unknown[] = [];
   for (const e of change.index.elements) {
@@ -115,7 +126,7 @@ export function applied(before: ScreenIndex | undefined, change: ScreenChange): 
 /** How many lines of change are said as a change; past it the screen is said whole, which reads better. */
 const CHANGE_LINES = 40;
 
-const grouped = (e: IndexElement): string => `${lineOf(e)}${e.menu !== undefined ? ` (in the menu "${e.menu}")` : e.dialog !== undefined ? ` (in the dialog "${e.dialog}")` : ""}`;
+const grouped = (e: IndexElement): string => `${lineOf(e)}${e.menu !== undefined ? ` (in the menu ${quoted(e.menu)})` : e.dialog !== undefined ? ` (in the dialog ${quoted(e.dialog)})` : ""}`;
 
 /**
  * A change in words, as the model reads it: what appeared (+), what reads
@@ -127,7 +138,7 @@ export function changeText(before: ScreenIndex | undefined, now: ScreenIndex | u
   if (!now) return { text: "The screen changed; a picture shows it.", whole: true };
   if (full || !before || now.hidden || before.hidden) return { text: indexText(now), whole: true };
   const lines: string[] = [];
-  if (now.window !== before.window && now.window) lines.push(`window "${now.window}"`);
+  if (now.window !== before.window && now.window) lines.push(`window ${quoted(now.window)}`);
   const was = new Map(before.elements.filter((e) => e.ref !== undefined).map((e) => [e.ref!, grouped(e)]));
   const is = new Map(now.elements.filter((e) => e.ref !== undefined).map((e) => [e.ref!, grouped(e)]));
   for (const [ref, line] of is) {
@@ -143,4 +154,22 @@ export function changeText(before: ScreenIndex | undefined, now: ScreenIndex | u
   if (!lines.length) return { text: "", whole: false };
   if (lines.length > CHANGE_LINES) return { text: indexText(now), whole: true };
   return { text: `The screen changed (+ appeared, ~ reads differently, - went):\n${fencedScreen(lines.join("\n"))}`, whole: false };
+}
+
+/**
+ * A change in words that fit `maxChars`, a whole screen included: one that
+ * would say more is said as the whole screen with its elements cut from the
+ * end until it fits, and says it was cut. KOS's own bound on what one event
+ * sends a model, whatever the device's budget was.
+ */
+export function changeWithin(before: ScreenIndex | undefined, now: ScreenIndex | undefined, full: boolean, maxChars: number): { text: string; whole: boolean } {
+  const said = changeText(before, now, full);
+  if (said.text.length <= maxChars || !now) return { text: said.text.slice(0, maxChars), whole: said.whole };
+  const elements = [...now.elements];
+  let text = indexText({ ...now, elements, cut: true });
+  while (elements.length && text.length > maxChars) {
+    elements.splice(Math.floor(elements.length * 0.9));
+    text = indexText({ ...now, elements, cut: true });
+  }
+  return { text: text.length <= maxChars ? text : "The screen says more than one event may carry; a look shows it.", whole: true };
 }

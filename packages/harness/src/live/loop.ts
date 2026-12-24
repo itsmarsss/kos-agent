@@ -40,8 +40,16 @@ export interface LiveLimits {
   strikes: number;
   /** How many acts in a row may come from an epoch already gone. */
   staleActs: number;
-  /** The most of the screen's words folded into one event while the provider is slow to take them; past it the whole screen is sent again instead. */
+  /** The most of the screen's words in one event, changes folded together and whole screens alike; past it the whole screen is asked for again, cut to fit. */
   screenChars: number;
+  /** The most of the screen's words sent in any one minute: past it nothing is sent until the minute has room, and then the whole screen. */
+  screenCharsPerMinute: number;
+  /** The most of the screen's words sent in a session, whatever the provider counts: past it the session ends. */
+  screenCharsPerSession: number;
+  /** How long the stream may stay stopped for the owner (a takeover, an ask) before the session lets go of the model. */
+  maxPausedMs: number;
+  /** How long a whole screen that was asked for may take to come. */
+  screenTimeoutMs: number;
 }
 
 export const LIVE_LIMITS: LiveLimits = {
@@ -55,7 +63,14 @@ export const LIVE_LIMITS: LiveLimits = {
   strikes: 3,
   staleActs: 10,
   screenChars: 12_000,
+  screenCharsPerMinute: 150_000,
+  screenCharsPerSession: 1_000_000,
+  maxPausedMs: 10 * 60_000,
+  screenTimeoutMs: 10_000,
 };
+
+/** The fewest acts a second a limit may be set to: lower, and the wait before an act is a window things change in. */
+export const MIN_ACTS_PER_SECOND = 1;
 
 export interface LiveRun {
   /** Open a session on the live route. */
@@ -94,6 +109,8 @@ export interface LiveResult {
   ms: number;
   inputTokens: number;
   outputTokens: number;
+  /** How many characters of the screen's words KOS sent the model, by its own count. */
+  screenChars: number;
 }
 
 /** How often the owner's words are looked for between acts. */
@@ -120,10 +137,13 @@ function within<T>(work: Promise<T>, ms: number): Promise<Timed<T>> {
   });
 }
 
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+/** An error's words for a line the owner and a model read: one line, printable, short. A device or a provider wrote them. */
+export const errorLine = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/[^\x20-\x7e]+/g, " ").trim().slice(0, 160);
+const messageOf = errorLine;
 
 export async function runLive(run: LiveRun): Promise<LiveResult> {
-  const limits = { ...LIVE_LIMITS, ...run.limits };
+  const merged = { ...LIVE_LIMITS, ...run.limits };
+  const limits = { ...merged, actsPerSecond: Math.max(MIN_ACTS_PER_SECOND, merged.actsPerSecond) };
   const now = run.now ?? Date.now;
   const started = now();
   const allowed = new Set(run.tools.map((t) => t.name));
@@ -149,17 +169,45 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
   let lastActAt = -Infinity;
   /** The last screen event the watch gave. */
   let seenSeq = 0;
-  /** A whole screen was asked for: changes are dropped until it comes. */
-  let awaitingFull = false;
+  /** A whole screen is due (the first, one asked for, one after a pause): changes are dropped and no act is run until it comes. */
+  let awaitingFull = true;
+  let awaitingSince = started;
+  /** The last screen event the model was sent. */
+  let sentSeq = 0;
+  let screenChars = 0;
+  /** What was sent of the screen in the last minute: when, and how much. */
+  const lately: { at: number; chars: number }[] = [];
+  /** The minute's allowance ran out: nothing of the screen is sent until it has room. */
+  let throttled = false;
+  let pauseTimer: ReturnType<typeof setTimeout> | undefined;
   let session: LiveSession | undefined;
   let watch: LiveWatch | undefined;
   /** The owner's words not yet kept beside a result. */
   let unkept: HeardWords | undefined;
   const seenIds = new Set<string>();
 
+  /** Let go of the model's session and the device's stream. Done the moment the session's end is decided, though an act in flight has yet to return. */
+  const letGo = (): void => {
+    clearTimeout(pauseTimer);
+    over.abort();
+    session?.close();
+    watch?.deciding(undefined);
+    watch?.stop();
+  };
   const end = (outcome: LiveOutcome, why?: string, text?: string): void => {
     ending ??= { outcome, ...(why !== undefined ? { why } : {}), ...(text !== undefined ? { text } : {}) };
+    letGo();
     poke?.();
+  };
+  /** A whole screen is wanted: nothing is run until it has come and been sent. */
+  const wantWhole = (ask: boolean): void => {
+    if (!awaitingFull) awaitingSince = now();
+    awaitingFull = true;
+    if (ask) watch?.resync();
+  };
+  const sentLately = (): number => {
+    while (lately.length && now() - lately[0]!.at >= 60_000) lately.shift();
+    return lately.reduce((sum, l) => sum + l.chars, 0);
   };
   const worked = (): number => now() - started - pausedMs - (paused.size ? now() - pausedAt : 0);
 
@@ -174,8 +222,14 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
         const event = queue.shift()!;
         const sent = await within(session.send(event), limits.sendTimeoutMs);
         if (!sent.ok) return end("fallback", "the live model stopped taking what it was sent");
-        lastSign = now();
-        if (event.kind === "screen") watch?.ack(event.seq);
+        // Taking what it is sent is not a sign of life: a model that says nothing on a busy screen is still stalled.
+        if (event.kind === "screen") {
+          sentSeq = event.seq;
+          screenChars += event.text.length;
+          lately.push({ at: now(), chars: event.text.length });
+          watch?.ack(event.seq);
+          if (screenChars > limits.screenCharsPerSession) return end("budget", `the live session reached its limit on what the screen may send (${limits.screenCharsPerSession} characters)`);
+        }
       }
     } catch (err) {
       end("fallback", `the live session failed: ${messageOf(err)}`);
@@ -199,22 +253,29 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
     if (event.kind === "paused") return pause("owner");
     if (event.kind === "resumed") return unpause("owner");
     seenSeq = event.seq;
-    // Stopped, or waiting for the whole screen: this change is not sent, and the device is not kept waiting on it.
-    if (paused.size || (awaitingFull && !event.full)) return void watch?.ack(event.seq);
+    // Stopped, over the minute's allowance, or waiting for the whole screen: this change is not sent, and the device is not kept waiting on it.
+    if (paused.size || throttled || (awaitingFull && !event.full)) return void watch?.ack(event.seq);
+    // The source words within the cap it was given; one that did not is not sent.
+    if (event.text.length > limits.screenChars) return end("fallback", "the screen's stream sent more words in one event than it was allowed");
+    if (sentLately() + queued() + event.text.length > limits.screenCharsPerMinute) {
+      throttled = true;
+      for (let i = queue.length - 1; i >= 0; i -= 1) if (queue[i]!.kind === "screen") queue.splice(i, 1);
+      return void watch?.ack(event.seq);
+    }
     if (event.full) {
-      awaitingFull = false;
       // A whole screen replaces every change still waiting to be sent.
       for (let i = queue.length - 1; i >= 0; i -= 1) if (queue[i]!.kind === "screen") queue.splice(i, 1);
+      // One that was due (asked for, or after a pause) overtakes what the model decided before it: it is the first event of a new epoch.
+      if (awaitingFull) overtaken();
+      awaitingFull = false;
       return post({ kind: "screen", seq: event.seq, full: true, text: event.text, ...(event.image ? { image: event.image } : {}) });
     }
     // Folded into a change still waiting to be sent; never into a whole screen, which is sent as it is.
     const tail = queue.at(-1);
     if (tail?.kind === "screen" && !tail.full && tail.epoch === epoch) {
-      if (tail.text.length + event.text.length > limits.screenChars) {
+      if (tail.text.length + event.text.length + 1 > limits.screenChars) {
         queue.pop();
-        awaitingFull = true;
-        watch?.resync();
-        return;
+        return wantWhole(true);
       }
       tail.text = `${tail.text}\n${event.text}`;
       tail.seq = event.seq;
@@ -223,6 +284,8 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
     }
     post({ kind: "screen", seq: event.seq, full: false, text: event.text, ...(event.image ? { image: event.image } : {}) });
   };
+  /** The screen's words waiting to be sent. */
+  const queued = (): number => queue.reduce((sum, e) => sum + (e.kind === "screen" ? e.text.length : 0), 0);
 
   function pause(why: "owner" | "hold"): void {
     if (paused.has(why)) return;
@@ -230,15 +293,20 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
       pausedAt = now();
       overtaken();
       post({ kind: "paused", why });
+      // Stopped for the owner too long, the model is let go: its connection is not held open on a wait nobody is timing.
+      pauseTimer = setTimeout(() => end("budget", `the live session waited on the owner for ${Math.round(limits.maxPausedMs / 60_000)} min`), limits.maxPausedMs);
     }
     paused.add(why);
   }
   function unpause(why: "owner" | "hold"): void {
     if (!paused.delete(why) || paused.size) return;
+    clearTimeout(pauseTimer);
     pausedMs += now() - pausedAt;
     lastSign = now();
     overtaken();
     post({ kind: "resumed" });
+    // The owner, or whatever was under their card, may have changed anything: nothing is run until the whole screen has come.
+    wantWhole(false);
     poke?.();
   }
 
@@ -246,7 +314,8 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
     if (!heard?.words.length) return;
     unkept = { mark: heard.mark, words: [...(unkept?.words ?? []), ...heard.words] };
     overtaken();
-    for (const w of heard.words) post({ kind: "owner", text: w.where ? `${w.text}\n\n[where the owner said that]\n${w.where}` : w.text });
+    // Their words alone; where they said them is a page's or an app's to name, and rides apart.
+    for (const w of heard.words) post({ kind: "owner", mark: heard.mark, text: w.text, ...(w.where ? { where: w.where } : {}) });
   };
 
   const strike = (what: string): void => {
@@ -257,7 +326,7 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
   const result = (): LiveResult => {
     const { outcome, why, text } = ending ?? { outcome: "fallback" as const, why: "the live session ended unexpectedly", text: undefined };
     keepHeard(messages, unkept);
-    return { outcome, ...(why !== undefined ? { why } : {}), text: text ?? said.trim(), messages, acts, ms: now() - started, inputTokens, outputTokens };
+    return { outcome, ...(why !== undefined ? { why } : {}), text: text ?? said.trim(), messages, acts, ms: now() - started, inputTokens, outputTokens, screenChars };
   };
 
   const onAbort = (): void => end("stopped", "the owner pressed Stop");
@@ -313,6 +382,15 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
         end("fallback", `the live model said nothing for ${Math.round(limits.stallMs / 1000)} s`);
         break;
       }
+      if (!paused.size && awaitingFull && !throttled && now() - awaitingSince >= limits.screenTimeoutMs) {
+        end("fallback", "the screen's stream did not send the whole screen when it was asked for");
+        break;
+      }
+      // The minute has room again: the whole screen, since what changed meanwhile was not sent.
+      if (throttled && sentLately() < limits.screenCharsPerMinute / 2) {
+        throttled = false;
+        wantWhole(true);
+      }
       pull ??= events.next().then(
         (event) => ({ event }),
         (failed: unknown) => ({ failed }),
@@ -358,24 +436,16 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
       }
       if (event.kind === "look") {
         overtaken();
-        awaitingFull = true;
-        watch.resync();
+        wantWhole(true);
         continue;
       }
       if (event.kind === "done") {
         end("done", undefined, event.text);
         break;
       }
-      // An act. Made before the model heard of what overtook it, or while the stream is stopped: not run, and it is told so.
-      if (event.epoch !== epoch || paused.size) {
-        stale += 1;
-        if (stale >= limits.staleActs) end("fallback", "the live model kept acting on a screen it had been told was gone");
-        post({ kind: "result", id: event.id, content: `${NOT_RUN_PREFIX}something changed since you decided this (an act failed, the owner spoke or took over, or the screen was sent again). Read what was sent since and decide again.`, isError: false, after: seenSeq });
-        continue;
-      }
-      stale = 0;
+      // An act. One the session was not given, or said twice, is the model's mistake, whenever it comes.
       if (!allowed.has(event.name)) {
-        strike(`it called ${event.name.slice(0, 80)}, which this session does not have`);
+        strike(`it called ${event.name.replace(/[^\x20-\x7e]+/g, " ").slice(0, 80)}, which this session does not have`);
         post({ kind: "result", id: event.id, content: `${NOT_RUN_PREFIX}this session has no such tool.`, isError: true, after: seenSeq });
         continue;
       }
@@ -383,17 +453,34 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
         strike("it used one act id twice");
         continue;
       }
-      seenIds.add(event.id);
+      if (event.seq > sentSeq) {
+        strike("it said it had seen a screen it was not sent");
+        post({ kind: "result", id: event.id, content: `${NOT_RUN_PREFIX}you named a screen you were not sent.`, isError: true, after: seenSeq });
+        continue;
+      }
       if (acts >= limits.maxActs) {
         end("budget", `the live session reached its limit of ${limits.maxActs} acts`);
         break;
       }
+      // No faster than the rate, and judged only once the wait is over: what changes in the wait counts.
       const gap = lastActAt + 1000 / limits.actsPerSecond - now();
       if (gap > 0) await new Promise<void>((resolve) => setTimeout(resolve, gap));
       if (ending) break;
+      hear(run.heard?.());
+      // Made before the model read what overtook it, while the stream is stopped, or before the whole screen it is owed: not run, and it is told so.
+      if (event.epoch !== epoch || paused.size || awaitingFull) {
+        stale += 1;
+        if (stale >= limits.staleActs) end("fallback", "the live model kept acting on a screen it had been told was gone");
+        post({ kind: "result", id: event.id, content: `${NOT_RUN_PREFIX}something changed since you decided this (an act failed, the owner spoke or took over, or the screen was sent again). Read what was sent since and decide again.`, isError: false, after: seenSeq });
+        continue;
+      }
+      stale = 0;
+      seenIds.add(event.id);
       acts += 1;
       lastActAt = now();
-      const done = await toolUse.run(event.id, () => run.toolbox.execute(event.name, event.input));
+      // The screen the model decided on goes with the act: a control that reads differently since is refused where it is acted on.
+      watch.deciding(event.seq);
+      const done = await toolUse.run(event.id, () => run.toolbox.execute(event.name, event.input)).finally(() => watch?.deciding(undefined));
       // The owner's words that rode in with the result are the session's to hear too.
       const heardWith = done.heard;
       const block: ContentBlock = {
@@ -413,9 +500,7 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
   } finally {
     run.signal.removeEventListener("abort", onAbort);
     offHold?.();
-    over.abort();
-    session?.close();
-    watch?.stop();
+    letGo();
   }
 }
 

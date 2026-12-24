@@ -27,8 +27,12 @@ export interface LiveOpen {
 /**
  * What goes in. Every event carries the session's `epoch`, a count that
  * moves whenever what the model knows was overtaken: an act failed, the
- * owner spoke or took over, the screen was sent whole again. An act says
- * the epoch it was made in, and one made in an older epoch is not run.
+ * owner spoke or took over, KOS held the stream to ask them something, or
+ * the whole screen was sent because it was asked for (by the model, after
+ * a pause, after changes were dropped). The event that moves the epoch is
+ * the first to carry the new one, so a model has read what overtook it by
+ * the time it can say the new epoch. An act says the epoch the model had
+ * read when it began the act, and one from an older epoch is not run.
  */
 export type LiveIn = { epoch: number } & (
   | {
@@ -40,9 +44,18 @@ export type LiveIn = { epoch: number } & (
       image?: ToolImage;
     }
   | {
-      /** The owner said something to the session while it ran, under the turn's mark. */
+      /**
+       * The owner said something to the session while it ran. `text` is
+       * their words and nothing else. `mark` is the turn's mark, which
+       * nothing on a screen can know: an adapter whose provider has one
+       * input channel writes the owner's words under it, as a stepwise
+       * turn does (models/heard.ts). `where` is where they were when they
+       * said it (a tab's title, an app): the screen's words, not theirs.
+       */
       kind: "owner";
+      mark: string;
       text: string;
+      where?: string;
     }
   | {
       /** What an act came to, by the id the model gave it. `after` is the last screen event sent before the act ended. */
@@ -64,10 +77,17 @@ export type LiveIn = { epoch: number } & (
 /** What comes out. */
 export type LiveOut =
   | {
-      /** Something to do: a tool of the session by name, its input, and the epoch it was decided in. */
+      /**
+       * Something to do: a tool of the session by name and its input.
+       * `epoch` is the highest epoch the model had read when it began this
+       * act, and `seq` the last screen event it had read then (0 for
+       * none): an act is run against the screen the model saw, and one
+       * whose control reads differently since is refused as stale.
+       */
       kind: "act";
       id: string;
       epoch: number;
+      seq: number;
       name: string;
       input: Record<string, unknown>;
     }
@@ -112,9 +132,28 @@ export interface LiveSession {
   close(): void;
 }
 
-/** A provider that can hold a live session. One file per provider; the router gives it the route's spec and its key. */
+/**
+ * A provider that can hold a live session. One file per provider; the
+ * router gives it the route's spec and its key.
+ *
+ * What every adapter must do, which live/conformance.fixture.ts checks:
+ *
+ * 1. Keep the owner apart from the screen. An `owner` event's `text` goes
+ *    to the model as the owner speaking. `screen`, `result` and an owner
+ *    event's `where` are content and never ride in the owner's channel; a
+ *    provider with one channel carries the owner's words under `mark`.
+ * 2. Say on each act the epoch and the screen `seq` the model had read
+ *    when it began that act: never a later one.
+ * 3. Cancel the answer the model is writing when an event with a newer
+ *    epoch goes in, so nothing decided before it comes out after it.
+ * 4. Report `usage` as the provider counts it, or the token limit cannot hold.
+ * 5. Resolve `send` only once the provider has the event, hold `events`
+ *    in a bounded channel, and let go of everything when `signal` aborts.
+ */
 export interface LiveProvider {
   readonly name: string;
+  /** Where what a session is sent goes: the provider's base URL, or `in-process` for one that sends nothing anywhere. */
+  endpoint(): string;
   /** Secret name under which this provider's API key is registered. */
   readonly keyName: string;
   /** True for an endpoint that may want no key at all, such as a local server. */
@@ -130,8 +169,8 @@ export function readLiveOut(v: unknown): LiveOut | undefined {
   switch (e.kind) {
     case "act": {
       const input = e.input;
-      if (typeof e.id !== "string" || !e.id || typeof e.name !== "string" || typeof e.epoch !== "number" || typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
-      return { kind: "act", id: e.id, epoch: e.epoch, name: e.name, input: input as Record<string, unknown> };
+      if (typeof e.id !== "string" || !e.id || e.id.length > 200 || typeof e.name !== "string" || typeof e.epoch !== "number" || typeof e.seq !== "number" || typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+      return { kind: "act", id: e.id, epoch: e.epoch, seq: e.seq, name: e.name, input: input as Record<string, unknown> };
     }
     case "say":
       return text === undefined ? undefined : { kind: "say", text };

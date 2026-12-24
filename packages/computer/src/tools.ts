@@ -351,7 +351,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   });
   const looked = new Map<string, string>();
   /** A screen watched by a live session: each change it streams is the chat's index from then, as a look's is. */
-  const watches = new ScreenWatches(hub, { saw: (chat, index) => judge.watched(chat, index) });
+  const watches = new ScreenWatches(hub, judge);
 
   /** A chat that has not seen the last look (a new turn, a new session): the next one is sent whole. */
   const unseen = (chat: string): void => {
@@ -1375,7 +1375,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     stopped,
     beginPanelChrome: (chat, signal) => beginPanelChrome(chat, signal),
     paired: () => pairedText(),
-    live: liveScreens(hub, watches),
+    live: liveScreens(hub, watches, (chat) => deps.asksEachStep?.(chat) === true),
     left: (chat, kind) => {
       const session = hub.sessionOf(chat);
       if (!session || hub.list().find((d) => d.id === session.device)?.kind !== kind) return;

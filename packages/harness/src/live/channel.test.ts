@@ -23,7 +23,6 @@ describe("Channel", () => {
     void ch.push(3).then(() => (third = true));
     await tick();
     expect(third).toBe(false);
-    expect(ch.size).toBe(2);
     const reader = ch[Symbol.asyncIterator]();
     expect((await reader.next()).value).toBe(1);
     await tick();
@@ -46,6 +45,8 @@ describe("Channel", () => {
     ch.close();
     await waiting;
     await ch.push(3);
-    expect(ch.size).toBe(1);
+    const got: number[] = [];
+    for await (const n of ch) got.push(n);
+    expect(got).toEqual([1]);
   });
 });

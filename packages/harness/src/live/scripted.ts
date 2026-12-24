@@ -1,3 +1,5 @@
+import { NOT_RUN_PREFIX } from "@kos/shared";
+
 import { Channel } from "./channel.js";
 import type { LiveIn, LiveOpen, LiveOut, LiveProvider, LiveSession } from "./types.js";
 
@@ -8,10 +10,13 @@ import type { LiveIn, LiveOpen, LiveOut, LiveProvider, LiveSession } from "./typ
  * take each thing it is sent) and can misbehave (`raw`, `fail`, `stall`,
  * an act in a stale epoch or with no wait for the one before).
  *
- * It is also the smallest adapter there is, so it shows the shape of one:
- * a bounded channel out, `send` that resolves when the event is taken, the
- * latest epoch it was sent echoed on each act, and everything let go when
- * the signal aborts.
+ * It is also the smallest adapter there is, so it shows the shape of one
+ * (types.ts, LiveProvider; it passes live/conformance.fixture.ts): a
+ * bounded channel out; `send` that resolves when the event is taken; on
+ * each act the epoch and the screen it had read when it began the act; an
+ * act it was still "writing" (its latency) dropped and decided again when
+ * a newer epoch goes in; an act answered "not run" decided again once it
+ * has read what was sent since; everything let go when the signal aborts.
  */
 
 export type ScriptStep =
@@ -58,11 +63,14 @@ export class ScriptedLiveProvider implements LiveProvider {
   readonly name = SCRIPTED_PROVIDER;
   readonly keyName = SCRIPTED_PROVIDER;
   readonly optionalKey = true;
+  endpoint(): string {
+    return "in-process";
+  }
   /** Every session opened, oldest first, for a test to read what each was sent. */
   readonly sessions: ScriptedSession[] = [];
 
   constructor(
-    private readonly scripts: Script[],
+    private readonly scripts: (Script | { when?: string; steps: AsyncIterable<ScriptStep> })[],
     private readonly options: ScriptedOptions = {},
   ) {}
 
@@ -87,11 +95,15 @@ export class ScriptedSession implements LiveSession {
   private cursor = 0;
   private arrived: (() => void) | undefined;
   private acts = 0;
+  /** The last screen event it was sent. */
+  private seq = 0;
+  /** How many acts it dropped part way because something newer went in. */
+  cancelled = 0;
   /** The controls on the screen as it was last sent, by ref: each one's line. */
   private readonly lines = new Map<string, string>();
 
   constructor(
-    steps: ScriptStep[],
+    steps: Iterable<ScriptStep> | AsyncIterable<ScriptStep>,
     readonly open: LiveOpen,
     private readonly options: ScriptedOptions,
   ) {
@@ -111,7 +123,10 @@ export class ScriptedSession implements LiveSession {
     if (this.options.acceptMs) await this.sleep(this.options.acceptMs);
     if (this.stop.signal.aborted) return;
     this.received.push(event);
-    if (event.kind === "screen") this.read(event.text, event.full);
+    if (event.kind === "screen") {
+      this.seq = event.seq;
+      this.read(event.text, event.full);
+    }
     this.epoch = Math.max(this.epoch, event.epoch);
     const arrived = this.arrived;
     this.arrived = undefined;
@@ -174,14 +189,11 @@ export class ScriptedSession implements LiveSession {
     }
   }
 
-  private async play(steps: ScriptStep[]): Promise<void> {
-    for (const step of steps) {
+  private async play(steps: Iterable<ScriptStep> | AsyncIterable<ScriptStep>): Promise<void> {
+    for await (const step of steps) {
       if (this.stop.signal.aborted) return;
       if ("act" in step) {
-        const id = step.id ?? `act_${++this.acts}`;
-        const input = step.find === undefined ? step.input : { ...step.input, ref: this.refOf(step.find, step.nth) };
-        await this.say({ kind: "act", id, epoch: step.epoch ?? this.epoch, name: step.act, input });
-        if (step.wait !== false) await this.result(id);
+        await this.act(step);
       } else if ("say" in step) await this.say({ kind: "say", text: step.say });
       else if ("look" in step) await this.say({ kind: "look" });
       else if ("alive" in step) await this.say({ kind: "alive" });
@@ -197,15 +209,60 @@ export class ScriptedSession implements LiveSession {
     }
   }
 
-  /** Until the result of the act `id` has been sent, wherever `until` has read to. */
-  private async result(id: string): Promise<void> {
-    while (!this.stop.signal.aborted && !this.received.some((e) => e.kind === "result" && e.id === id)) {
+  /**
+   * One act of the script, as a model makes one: decided on what it has
+   * read (its epoch, its screen), written over its latency, and dropped and
+   * decided again if something newer goes in meanwhile or KOS answers that
+   * it was not run. A step that pins its `epoch` or does not wait is sent
+   * once, as written: that is the script misbehaving on purpose.
+   */
+  private async act(step: Extract<ScriptStep, { act: string }>): Promise<void> {
+    for (let tries = 0; tries < ACT_TRIES && !this.stop.signal.aborted; tries += 1) {
+      const id = tries === 0 && step.id ? step.id : `act_${++this.acts}`;
+      const epoch = step.epoch ?? this.epoch;
+      const seq = this.seq;
+      const input = step.find === undefined ? step.input : { ...step.input, ref: this.refOf(step.find, step.nth) };
+      if (this.options.latencyMs) await this.sleep(this.options.latencyMs);
+      if (step.epoch === undefined && this.epoch !== epoch) {
+        this.cancelled += 1;
+        continue;
+      }
+      if (!this.stop.signal.aborted) await this.out.push({ kind: "act", id, epoch, seq, name: step.act, input });
+      if (step.wait === false || step.epoch !== undefined) return;
+      const result = await this.result(id);
+      if (!result?.content.startsWith(NOT_RUN_PREFIX) || result.isError) return;
+      // Not run: read whatever was sent since, then decide again.
+      if (this.received.at(-1) === result) await this.wake(RETRY_MS);
+    }
+  }
+
+  /** Until something is sent, or `ms` at most. */
+  private wake(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      this.arrived = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
+  /** The result of the act `id`, once it has been sent, wherever `until` has read to; undefined if the session closed first. */
+  private async result(id: string): Promise<Extract<LiveIn, { kind: "result" }> | undefined> {
+    for (;;) {
+      const found = this.received.find((e): e is Extract<LiveIn, { kind: "result" }> => e.kind === "result" && e.id === id);
+      if (found || this.stop.signal.aborted) return found;
       await new Promise<void>((arrived) => {
         this.arrived = arrived;
       });
     }
   }
 }
+
+/** How many times one act of a script is decided again before the script goes on. */
+const ACT_TRIES = 6;
+/** How long a script waits for something new before deciding an act again. */
+const RETRY_MS = 250;
 
 const STEP_KEYS = ["act", "say", "look", "alive", "usage", "until", "sleep", "done", "raw", "fail", "stall"];
 

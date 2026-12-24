@@ -32,6 +32,12 @@ export interface LiveWatch {
   /** Stop the device streaming while KOS waits on the owner; `resume` starts it again with the whole screen. */
   pause(): void;
   resume(): void;
+  /**
+   * A live session's act is about to run, decided on stream event `seq`:
+   * a control it names that reads differently since is stale. Undefined
+   * once the act has run.
+   */
+  deciding(seq: number | undefined): void;
   /** Stop for good. Safe to call twice. */
   stop(): void;
 }
@@ -62,4 +68,6 @@ export interface LiveScreens {
 export interface LiveScreenOptions {
   /** Pictures: none (words alone), one where the words say too little of the screen, or the part that changed each time. */
   pictures: "never" | "thin" | "changed";
+  /** The most words one event may carry, a whole screen included: one that would say more is cut, and says so. */
+  maxChars: number;
 }
