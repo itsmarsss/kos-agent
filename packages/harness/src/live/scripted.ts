@@ -15,8 +15,11 @@ import type { LiveIn, LiveOpen, LiveOut, LiveProvider, LiveSession } from "./typ
  */
 
 export type ScriptStep =
-  /** An act, and by default a wait for its result. `wait: false` goes straight on; `epoch` pins the epoch it claims. */
-  | { act: string; input: Record<string, unknown>; wait?: false; epoch?: number; id?: string }
+  /**
+   * An act, and by default a wait for its result. `wait: false` goes straight on; `epoch` pins the epoch it claims.
+   * `find` names its control by words of its line on the screen as streamed (`button "Next"`): its ref goes in as `ref`.
+   */
+  | { act: string; input: Record<string, unknown>; wait?: false; epoch?: number; id?: string; find?: string }
   | { say: string }
   | { look: true }
   | { alive: true }
@@ -83,6 +86,8 @@ export class ScriptedSession implements LiveSession {
   private cursor = 0;
   private arrived: (() => void) | undefined;
   private acts = 0;
+  /** The controls on the screen as it was last sent, by ref: each one's line. */
+  private readonly lines = new Map<string, string>();
 
   constructor(
     steps: ScriptStep[],
@@ -105,6 +110,7 @@ export class ScriptedSession implements LiveSession {
     if (this.options.acceptMs) await this.sleep(this.options.acceptMs);
     if (this.stop.signal.aborted) return;
     this.received.push(event);
+    if (event.kind === "screen") this.read(event.text, event.full);
     this.epoch = Math.max(this.epoch, event.epoch);
     const arrived = this.arrived;
     this.arrived = undefined;
@@ -115,6 +121,24 @@ export class ScriptedSession implements LiveSession {
     this.stop.abort();
     this.out.close();
     this.arrived?.();
+  }
+
+  /** Keep the screen's controls as its events list them: a whole screen replaces them, a change adds, rewrites and removes. */
+  private read(text: string, full: boolean): void {
+    if (full) this.lines.clear();
+    for (const line of text.split("\n")) {
+      const m = /^\s*([+~-] )?(.*) @(e\d+)(?: \(in the .*\))?$/.exec(line);
+      if (!m) continue;
+      if (m[1] === "- ") this.lines.delete(m[3]!);
+      else this.lines.set(m[3]!, m[2]!);
+    }
+  }
+
+  /** The ref of the control whose line holds `words`: the last listed, as the newest is what a step means. */
+  private refOf(words: string): string {
+    const found = [...this.lines].filter(([, line]) => line.includes(words)).at(-1);
+    if (!found) throw new Error(`the script looked for ${words} on the screen, and it is not there`);
+    return `@${found[0]}`;
   }
 
   private sleep(ms: number): Promise<void> {
@@ -154,7 +178,8 @@ export class ScriptedSession implements LiveSession {
       if (this.stop.signal.aborted) return;
       if ("act" in step) {
         const id = step.id ?? `act_${++this.acts}`;
-        await this.say({ kind: "act", id, epoch: step.epoch ?? this.epoch, name: step.act, input: step.input });
+        const input = step.find === undefined ? step.input : { ...step.input, ref: this.refOf(step.find) };
+        await this.say({ kind: "act", id, epoch: step.epoch ?? this.epoch, name: step.act, input });
         if (step.wait !== false) await this.result(id);
       } else if ("say" in step) await this.say({ kind: "say", text: step.say });
       else if ("look" in step) await this.say({ kind: "look" });

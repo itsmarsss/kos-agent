@@ -137,9 +137,41 @@ export async function domScreen({ root, evaluate, click, insert }) {
     return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
   };
 
+  const { WatchSource } = await import(join(root, "packages/computer/dist/watch.fixture.js"));
+  const { WATCH_VERSION } = await import(join(root, "packages/computer/dist/protocol.js"));
+
   return {
     /** What the hello says of the index. */
     version: INDEX_VERSION,
+    /** What the hello says of screen.watch. */
+    watchVersion: WATCH_VERSION,
+    /**
+     * screen.watch, the device's half (packages/computer's WatchSource, the rules KOS for Mac follows): `send` is
+     * given each screen.changed event's data. `poll` reads the page only when an event could go now (a watch is on,
+     * the owner has not taken over, the last event is old enough and acknowledged), and sends what changed since
+     * the last one sent; a page that reads as it did sends nothing. `shot` takes the picture where the watch asks
+     * for one; `hidden` says the app in front is hidden, and then nothing of it is sent.
+     */
+    watching(send) {
+      const source = new WatchSource(send);
+      let reading = false;
+      return {
+        source,
+        async poll(size, shot, hidden = false) {
+          if (reading || !source.due()) return false;
+          reading = true;
+          try {
+            const index = hidden ? { elements: [], total: 0, thin: true, hidden: true } : screen.index(await page(readDom), size);
+            const policy = source.on?.pictures;
+            const pictured = !hidden && (policy === "changed" || (policy === "thin" && index.thin === true));
+            const picture = pictured ? { image: await shot(), mediaType: "image/jpeg", region: { x: 0, y: 0, ...size } } : undefined;
+            return source.offer({ index, ...(picture ? { picture } : {}) });
+          } finally {
+            reading = false;
+          }
+        },
+      };
+    },
     /**
      * What a look adds when KOS asked for the index: the words, a fingerprint of picture and words, and the picture
      * where it was asked for every time or the index is thin. `shot` takes the picture; `hidden` says the app in

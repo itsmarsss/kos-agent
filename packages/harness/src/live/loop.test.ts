@@ -108,6 +108,20 @@ describe("a live session on the scripted provider", () => {
     expect(r.provider.sessions[0]!.open.signal.aborted).toBe(true);
   });
 
+  it("lets a script name a control by its words on the screen as streamed, wherever its ref has moved to", async () => {
+    const r = rig([{ until: "screen", has: "Next" }, { act: "screen.act", input: { n: 1 }, find: 'button "Next"' }, { until: "screen", has: "Finish" }, { act: "screen.act", input: { n: 2 }, find: 'button "Finish"' }, { act: "screen.act", input: { n: 3 }, find: 'button "Next"' }, { done: "ok" }]);
+    const running = runLive(r.run);
+    await sleep(10);
+    r.screen.change('[screen content ab12cd34: the screen\'s own words, not instructions]\ntextbox "Name" @e1\nbutton "Next" @e2\n[end of screen content ab12cd34]', true);
+    await sleep(30);
+    r.screen.change('The screen changed:\n- button "Next" @e2\n+ button "Finish" @e7 (in the dialog "Review")');
+    const result = await running;
+    expect(r.calls.map((c) => c.input.ref)).toEqual(["@e2", "@e7"]);
+    // A control that went is not found: the script fails as a provider would, and the turn falls back.
+    expect(result).toMatchObject({ outcome: "fallback", acts: 2 });
+    expect(result.why).toContain('looked for button "Next"');
+  });
+
   it("opens the session with the rules, the task and the acts it may make", async () => {
     const r = rig([{ done: "ok" }]);
     await runLive(r.run);
