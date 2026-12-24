@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { ScriptedLiveProvider } from "../live/scripted.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { createDefaultRouter } from "./router.js";
 import { applyModelSettings, parseModelSettings } from "./settings.js";
@@ -115,5 +116,43 @@ describe("the owner's own endpoint", () => {
   it("lets a setting move a task to another provider", async () => {
     const { parseModelSettings } = await import("./settings.js");
     expect(parseModelSettings({ cheap: { provider: "custom", model: "local-7b" } })).toEqual({ cheap: { provider: "custom", model: "local-7b" } });
+  });
+});
+
+describe("the live route", () => {
+  const scripted = (): ScriptedLiveProvider => new ScriptedLiveProvider([{ steps: [{ done: "ok" }] }]);
+
+  it("is unset until the owner names one: no session is live, and no other route's model stands in", () => {
+    const r = router();
+    r.addLiveProvider(scripted());
+    expect(r.liveRoute()).toBeUndefined();
+    expect(r.liveUnready()).toBe("no live model route is set");
+    expect(r.describeRoutes().live).toBeUndefined();
+    expect(applyModelSettings(r, { reasoning: { model: "gpt-5.5" } })).toEqual([]);
+    expect(r.liveRoute()).toBeUndefined();
+  });
+
+  it("is set whole, a provider and a model, and unset again when cleared", async () => {
+    const r = router();
+    r.addLiveProvider(scripted());
+    const saved = parseModelSettings({ live: { provider: "scripted", model: "script" } });
+    expect(applyModelSettings(r, saved)).toEqual([]);
+    expect(r.liveRoute()).toEqual({ provider: "scripted", spec: { model: "script" } });
+    expect(r.liveUnready()).toBeUndefined();
+    expect(r.describeRoutes().live).toEqual({ provider: "scripted", model: "script" });
+    const session = await r.openLive({ instructions: "", task: "anything", tools: [], signal: new AbortController().signal });
+    session.close();
+    applyModelSettings(r, {});
+    expect(r.liveRoute()).toBeUndefined();
+    await expect(r.openLive({ instructions: "", task: "anything", tools: [], signal: new AbortController().signal })).rejects.toThrow("no live model route is set");
+  });
+
+  it("stays unset, and says so, for half a route or a provider that holds no live session", () => {
+    const r = router();
+    expect(applyModelSettings(r, parseModelSettings({ live: { model: "some-model" } }))).toEqual(["live: a live route needs a provider and a model; no session is live"]);
+    // A turn-based provider is not one that can hold a session.
+    expect(applyModelSettings(r, parseModelSettings({ live: { provider: "openai", model: "gpt-5.5" } }))).toEqual(['live: the saved model gpt-5.5 is on provider "openai", which holds no live session here; no session is live']);
+    expect(r.liveRoute()).toBeUndefined();
+    expect(() => r.setLiveRoute({ provider: "openai", spec: { model: "gpt-5.5" } })).toThrow(/no live provider/);
   });
 });
