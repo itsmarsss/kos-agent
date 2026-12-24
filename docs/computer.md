@@ -1605,7 +1605,18 @@ the window stepping aside for a session, KOS for Mac hidden, the display
 or the Mac asleep, the screen locked or its saver up, another user
 switched to (`ListeningGuard`). While a session runs the window sits under
 what KOS works in, so the session's bar carries a microphone for as long
-as the chat's is open.
+as the chat's is open, and the menu bar's panel has a **Stop listening**
+row whenever it is open, session or not.
+
+**The shut-offs close it.** Stop KOS, from the panel, the bar or the stop
+key, ends listening with whatever else it ends, hands-free too. Turning on
+**Pause KOS on this Mac** closes the microphone, and while it is on
+nothing heard is sent ("KOS is paused on this Mac, so that was not
+sent."): a microphone is no way round the pause. Stop, said whole, still
+stops. Heard words never lift a Stop the owner pressed, on the Mac
+(`spoken`) or in Chrome (a send without `typed`): only what they type
+does. The talk key cannot be one of the stop keys, set or not, and KOS
+presses neither.
 
 The words are the owner's message and nothing else: nothing is sent, and
 nothing acted on, until they have finished. The cross drops what was heard.
