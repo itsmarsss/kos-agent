@@ -1,11 +1,11 @@
 import type { ReactElement } from "react";
-import { DetailPane, EditIcon, Facts, IconButton, NavIcon, PaneSection, Row, RowGroup, StatusChip, usePaneMode, When } from "@kos/kit";
+import { ClockIcon, DetailPane, EditIcon, Facts, IconButton, NavIcon, PaneSection, Row, RowGroup, StatusChip, usePaneMode, When } from "@kos/kit";
 import { kindWord, STATE_WORDS, stepLine } from "@kos/shared";
 
 import type { CronJob, Project, ProjectDetail } from "./api.js";
 import { ConfirmButton } from "./kit.js";
 import { markLetter, markStyle } from "./ProjectMark.js";
-import { rowsWords, tableWords, type Attention } from "./projectstate.js";
+import { jobChip, rowsWords, tableWords, type Attention } from "./projectstate.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle } from "./schedulewords.js";
@@ -28,6 +28,10 @@ export interface ProjectPaneProps {
   project: Project;
   /** Read when the pane opens; nothing until it has been. */
   detail: ProjectDetail | null;
+  /** Every job as the page holds them now; the pane lists the project's own. */
+  crons: readonly CronJob[];
+  /** The jobs failing now, by id. */
+  failing: ReadonlyMap<number, string>;
   attention: Attention | null;
   busy: boolean;
   onClose: () => void;
@@ -38,12 +42,12 @@ export interface ProjectPaneProps {
   onEditCron: (job: CronJob) => void;
 }
 
-export function ProjectPane({ project: p, detail, attention, busy, onClose, onEdit, onStatus, onDelete, onEditCron }: ProjectPaneProps): ReactElement {
+export function ProjectPane({ project: p, detail, crons, failing, attention, busy, onClose, onEdit, onStatus, onDelete, onEditCron }: ProjectPaneProps): ReactElement {
   const own = p.type !== "system";
   const phone = usePaneMode() === "page";
   const tables = detail?.tables ?? [];
   const pages = (detail?.pages ?? []).filter((a) => a.trashedAt === undefined);
-  const jobs = detail?.crons ?? [];
+  const jobs = crons.filter((c) => c.projectSlug === p.slug);
   const sites = detail?.sites ?? [];
   const skills = detail?.skills ?? [];
   const facts = [
@@ -157,7 +161,7 @@ export function ProjectPane({ project: p, detail, attention, busy, onClose, onEd
         <PaneSection label="Schedules">
           <RowGroup bare label="Schedules">
             {jobs.map((c) => (
-              <Row key={c.id} id={String(c.id)} size="one" title={jobTitle(c.name)} meta={[scheduleWords(c.schedule)]} status={!c.enabled && <StatusChip tone="off" quiet />} onOpen={() => onEditCron(c)} />
+              <Row key={c.id} id={String(c.id)} size="compact" lead={<ClockIcon size={14} />} tone="muted" title={<span title={scheduleWords(c.schedule)}>{jobTitle(c.name)}</span>} status={jobChip(c, failing) && <StatusChip tone={jobChip(c, failing)!.tone} word={jobChip(c, failing)!.word} quiet />} time={c.enabled && c.nextRunAt && !jobChip(c, failing) ? <When at={c.nextRunAt} /> : undefined} onOpen={() => onEditCron(c)} />
             ))}
           </RowGroup>
         </PaneSection>

@@ -2220,17 +2220,6 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
 .chats-gutter.is-active::after { background: var(--accent); }
 .chats-gutter:focus { outline: none; }
 
-.chats-group-fold {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
-  cursor: pointer;
-}
-.chats-group-fold:hover { color: var(--text); }
 /* The list's border-right is its last pixel, at --rail-w minus one; the
    panel's border-left is its first, at --panel-w from the right. */
 .chats-gutter--rail { left: calc(var(--rail-w, 240px) - 5px); }
@@ -3454,6 +3443,7 @@ li:hover .chats-more,
 .project-card.is-open { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .project-status { min-width: 8.5rem; }
 .project-pane-why { margin: 0; white-space: normal; }
+.project-edit-elsewhere { margin: 0; }
 .project-edit-colour { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 
 /* —— a project's own page (ProjectOverview.tsx): what its orchestrator last said and a box to ask it, then what it holds, each the kit's group of rows —— */
@@ -8210,9 +8200,8 @@ img.ov-shape { object-fit: fill; }
 }
 .chats-welcome--thread { margin: auto; padding-block: 1.5rem; }
 @media (pointer: coarse) {
-  /* A rail group's head: its fold and its + each a finger's box, the head as tall as they are. */
+  /* A rail group's head: its + a finger's box, the head as tall as it is. */
   .chats-group-head { padding-block: 0; }
-  .chats-group-fold { align-self: stretch; min-height: var(--tap); padding-right: 1.5rem; }
   .chats-group-add { width: var(--tap); height: var(--tap); margin-right: -0.5rem; }
   /* What KOS recalled: each row opens from a finger's height. */
   .recall-toggle { min-height: var(--tap); }

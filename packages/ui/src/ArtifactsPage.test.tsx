@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { api, type AgentInfo, type ArtifactSummary, type Project } from "./api.js";
-import { ArtifactViewer, ArtifactsPage, afterViewer, chatOf, chatOpen, convertRequest, settleOpenViewers } from "./ArtifactsPage.js";
+import { ArtifactViewer, ArtifactsPage, afterViewer, chatOf, ownerPlace, chatOpen, convertRequest, settleOpenViewers } from "./ArtifactsPage.js";
 import { HANDOFF_MS, newRequest } from "./NewArtifact.js";
 import { pushLayer, startHistory } from "./navhistory.js";
 import { hrefFor, NAV, parseRoute } from "./routes.js";
@@ -334,6 +334,10 @@ describe("one artifact, full size", () => {
     expect(hrefFor(await chatOf(null))).toBe(hrefFor({ name: "chats", id: "primary:kenny" }));
     expect(await chatOf({ project: "budget" })).toEqual({ name: "project", slug: "budget", id: "project:budget" });
     expect(await chatOf({ blob: "noter" })).toEqual({ name: "blobs", blob: "noter" });
+    // The owner's crumb goes to the owner, not to a chat: a project's own page.
+    expect(await ownerPlace({ project: "budget" })).toEqual({ name: "project", slug: "budget" });
+    expect(await ownerPlace({ blob: "noter" })).toEqual({ name: "blobs", blob: "noter" });
+    expect(await ownerPlace(null)).toEqual({ name: "chats", id: "primary:kenny" });
   });
 
   it("knows when the chat a request went to is open, which then says its failure itself", async () => {

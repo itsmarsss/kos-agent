@@ -44,7 +44,7 @@ import { UsagePage } from "./UsagePage.js";
 import { chooseTheme, heardDrawnTheme, reconcileTheme, reportDrawnTheme, themeStamp } from "./theme.js";
 import { ProjectOverview } from "./ProjectOverview.js";
 import { ProjectsPage } from "./ProjectsPage.js";
-import { ArtifactViewer, ArtifactsPage, chatOf, chatOpen, settleOpenViewers } from "./ArtifactsPage.js";
+import { ArtifactViewer, ArtifactsPage, chatOf, chatOpen, ownerPlace, settleOpenViewers } from "./ArtifactsPage.js";
 import { blobThread, placeOf } from "./chattree.js";
 import { MemoryPage } from "./MemoryPage.js";
 import { SecretsPage } from "./SecretsPage.js";
@@ -64,7 +64,7 @@ import { useAnnounceArrivals } from "./arrivals.js";
 import { KeysSheet } from "./KeysSheet.js";
 import { isLooseKey } from "./shortcuts.js";
 import { useReach } from "./reach.js";
-import { closeTo, goBack, previousHash, replaceHash } from "./navhistory.js";
+import { closeTo, goBack, goUp, previousHash, replaceHash } from "./navhistory.js";
 import { jobTitle } from "./schedulewords.js";
 
 
@@ -822,7 +822,8 @@ export function App(): React.ReactElement {
     await refresh();
   };
   /** The thread the quick question is asked beside, if one is open. */
-  const askContext = chatShown(route);
+  // A quick question on a project's own page is asked beside its orchestrator, as one in any of its chats is beside that chat.
+  const askContext = chatShown(route) ?? (route.name === "project" ? `project:${route.slug}` : undefined);
 
   const inboxCount = inbox ? inbox.approvals.length + inbox.decisions.length + inbox.failures.length + inbox.suggestions.length : approvals.length;
   const barShell = { menu: <PhoneMenuButton className="phonebar-menu page-bar-menu" inboxCount={inboxCount} open={menuOpen} onOpen={() => setMenuOpen(true)} /> };
@@ -1056,7 +1057,7 @@ export function App(): React.ReactElement {
           backTo={backPlace(owner ? "Projects" : "Overview")}
           onBack={() => goBack(hrefFor(back))}
           onOpenChat={(owner) => void chatOf(owner).then(go)}
-          onOpenOwner={(owner) => void chatOf(owner).then(go)}
+          onOpenOwner={(owner) => void ownerPlace(owner).then(go)}
         />,
       );
     }
@@ -1129,9 +1130,8 @@ export function App(): React.ReactElement {
 
   if (route.name === "project") {
     /*
-     * A project is a chat page of its own: its orchestrator in the middle,
-     * its agents in the rail, and its files, pages and tables beside the
-     * thread. The orchestrator is the thread by default.
+     * A project's address is its own page; with a chat's id, that chat
+     * between the project's rail and its panel.
      */
     const slug = route.slug;
     // No such project: said in words with the way back, not a rail of chats to start in it.
@@ -1154,7 +1154,7 @@ export function App(): React.ReactElement {
             onOpenArtifact={(id) => go({ name: "artifacts", id })}
             onEditCron={(job) => setEditingCron(job ? { job } : { projectSlug: slug })}
             onDelete={deleteProject}
-            onBack={() => goBack(hrefFor(record.type === "system" ? { name: "chats" } : { name: "projects" }))}
+            onBack={() => goUp(hrefFor(record.type === "system" ? { name: "chats" } : { name: "projects" }))}
             onChanged={refresh}
             onError={(text) => toast.error(text)}
           />
@@ -1209,7 +1209,7 @@ export function App(): React.ReactElement {
           backTo={backPlace("Artifacts")}
           onBack={() => goBack(hrefFor({ name: "artifacts" }))}
           onOpenChat={(owner) => void chatOf(owner).then(go)}
-          onOpenOwner={(owner) => void chatOf(owner).then(go)}
+          onOpenOwner={(owner) => void ownerPlace(owner).then(go)}
         />
       ) : (
         <ArtifactsPage

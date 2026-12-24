@@ -3,6 +3,7 @@ import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type Html
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 
 import { api, HttpError, type AnchorPlace, type AnyPagePayload, type ArtifactSummary, type PageSummary, type PageVersion, type Project } from "./api.js";
+import { hashParam } from "./hashparams.js";
 import { chatIdOf, KIND_WORD, ownerOf, type ArtifactOwner } from "./artifactowner.js";
 import { Drawer } from "./Drawer.js";
 import { ProjectMark } from "./ProjectMark.js";
@@ -189,7 +190,8 @@ export function ArtifactsPage({
   /** What was just put in the trash, with a way to take it back. */
   const [trashed, setTrashed] = useState<ArtifactSummary>();
   const [kind, setKind] = useState<ArtifactKind | "all">("all");
-  const [project, setProject] = useState(ALL_PROJECTS);
+  // One owner's, when the address asks for it (`?owner=<slug>`, a project's All); the select changes it from there.
+  const [project, setProject] = useState(() => hashParam(window.location.hash, "owner") ?? ALL_PROJECTS);
   const [query, setQuery] = useState("");
   const [grouping, setGrouping] = useState<Grouping>("recent");
   const [making, setMaking] = useState(false);
@@ -447,6 +449,11 @@ export function rootChatId(): Promise<string> {
 export async function chatOf(owner: ArtifactOwner): Promise<Route> {
   if (!owner) return rootChatId().then((id): Route => ({ name: "chats", id }), (): Route => ({ name: "chats" }));
   return "project" in owner ? { name: "project", slug: owner.project, id: `project:${owner.project}` } : { name: "blobs", blob: owner.blob };
+}
+
+/** Where an artifact's owner crumb goes: the project's own page, the blob's, or the root chat. */
+export async function ownerPlace(owner: ArtifactOwner): Promise<Route> {
+  return owner && "project" in owner ? { name: "project", slug: owner.project } : chatOf(owner);
 }
 
 /** Whether the route shows the owner's chat, where a request sent to it says its own failure; the root chat unnamed is not shown. */

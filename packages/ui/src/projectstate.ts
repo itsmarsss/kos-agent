@@ -57,6 +57,14 @@ export function attentionOf(slug: string, conversations: readonly Conversation[]
   return null;
 }
 
+/** A schedule's state at its row's trail: failing, running now, off; nothing while it only waits for its time. */
+export function jobChip(job: Pick<CronJob, "id" | "enabled" | "running">, failing: ReadonlyMap<number, string>): Attention | null {
+  if (failing.has(job.id)) return { tone: "failed", word: "Failed" };
+  if (job.running) return { tone: "working", word: "Running" };
+  if (!job.enabled) return { tone: "off", word: "Off" };
+  return null;
+}
+
 /** A status other than active, as a quiet chip; an active project says nothing. */
 export function statusChip(status: string): Attention | null {
   if (status === "active") return null;

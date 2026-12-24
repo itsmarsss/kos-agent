@@ -149,7 +149,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         {p.description && <p className="project-desc">{p.description}</p>}
         {headline?.headline && (
           // The figure a page offers, so the card answers a question before it is opened.
-          <a className="project-headline" tabIndex={-1} href={hrefFor({ name: "page", id: headline.id })}>
+          <a className="project-headline" href={hrefFor({ name: "page", id: headline.id })}>
             <span className="project-headline-value">{String(headline.headline.value)}</span>
             <span className="project-headline-label">{headline.headline.label}</span>
           </a>
@@ -193,6 +193,8 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
             <ProjectPane
               project={shownProject}
               detail={detail?.project.slug === shownProject.slug ? detail : null}
+              crons={crons}
+              failing={failing}
               attention={attentionOf(shownProject.slug, conversations, crons, failing)}
               busy={ops.busy || deleting}
               onClose={close}

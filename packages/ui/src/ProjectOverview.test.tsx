@@ -118,8 +118,8 @@ describe("a project's own page", () => {
     expect(within(beds!).getByText("1h ago").tagName).toBe("TIME");
     expect(within(orchestrator!).queryByText("Needs you")).toBeNull();
     expect(within(seeds!).getByText("2d ago")).toBeTruthy();
-    // Counted as the Projects list counts them: its chats, not its orchestrator.
-    expect(screen.getByRole("heading", { name: /^Chats\s*2$/ })).toBeTruthy();
+    // The count is of the rows under it, the orchestrator's among them.
+    expect(screen.getByRole("heading", { name: /^Chats\s*3$/ })).toBeTruthy();
     expect(detail).toHaveBeenCalledWith("garden");
     expect(await screen.findByText("Beds")).toBeTruthy();
   });

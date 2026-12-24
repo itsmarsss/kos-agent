@@ -6,7 +6,7 @@ import { api, type CronJob, type ProjectDetail } from "./api.js";
 import { panelFrame, usePanelSheet } from "./paneldrawer.js";
 import { ProjectExplorer } from "./ProjectExplorer.js";
 import { markLetter, markStyle } from "./ProjectMark.js";
-import { rowsWords, statusChip, tableWords, useFailingJobs } from "./projectstate.js";
+import { jobChip, rowsWords, statusChip, tableWords, useFailingJobs } from "./projectstate.js";
 import { hrefFor } from "./routes.js";
 import { jobTitle } from "./schedulewords.js";
 
@@ -138,8 +138,8 @@ export function ProjectPanel({ slug, crons, onEditCron, onOpenFile, onAskAboutFi
                 lead={<ClockIcon size={14} />}
                 tone="muted"
                 title={jobTitle(c.name)}
-                status={failing.has(c.id) ? <StatusChip tone="failed" quiet /> : !c.enabled && <StatusChip tone="off" quiet />}
-                time={c.enabled && c.nextRunAt && !failing.has(c.id) ? <When at={c.nextRunAt} /> : undefined}
+                status={jobChip(c, failing) && <StatusChip tone={jobChip(c, failing)!.tone} word={jobChip(c, failing)!.word} quiet />}
+                time={c.enabled && c.nextRunAt && !jobChip(c, failing) ? <When at={c.nextRunAt} /> : undefined}
                 onOpen={() => onEditCron(c)}
               />
             ))}

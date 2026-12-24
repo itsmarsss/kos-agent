@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Conversation, CronJob, Project } from "./api.js";
-import { attentionOf, blobsFor, chatsOf, failingJobs, groupWords, lastMoved, projectGroups, rowsWords, statusChip, tableWords, threadChip, threadsOf } from "./projectstate.js";
+import { attentionOf, jobChip, blobsFor, chatsOf, failingJobs, groupWords, lastMoved, projectGroups, rowsWords, statusChip, tableWords, threadChip, threadsOf } from "./projectstate.js";
 
 /**
  * What the Projects list, a project's page and its panel all read of a
@@ -181,5 +181,15 @@ describe("the jobs failing now", () => {
       [13, "bakery.dusk"],
     ]);
     expect(failingJobs([]).size).toBe(0);
+  });
+});
+
+describe("a schedule's state at its row", () => {
+  const job = { id: 7, enabled: true };
+  it("says failing first, then running, then off, and nothing while it only waits", () => {
+    expect(jobChip({ ...job, running: true }, new Map([[7, "the pump is offline"]]))).toEqual({ tone: "failed", word: "Failed" });
+    expect(jobChip({ ...job, running: true }, new Map())).toEqual({ tone: "working", word: "Running" });
+    expect(jobChip({ ...job, enabled: false }, new Map())).toEqual({ tone: "off", word: "Off" });
+    expect(jobChip(job, new Map())).toBeNull();
   });
 });

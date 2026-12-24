@@ -76,12 +76,19 @@ export const SHORTCUTS: readonly ShortcutGroup[] = [
     ],
   },
   {
-    where: "Projects, and a project's page",
+    where: "Projects",
     keys: [
-      { keys: "J  K  ↓  ↑", does: "The next or the last card or row" },
-      { keys: "↵", does: "Open it" },
-      { keys: "Space", does: "A card's details" },
-      { keys: "E", does: "Edit the project" },
+      { keys: "J  K  ↓  ↑", does: "The next or the last card" },
+      { keys: "↵", does: "Open the project" },
+      { keys: "Space", does: "Its details" },
+      { keys: "E", does: "Edit it" },
+    ],
+  },
+  {
+    where: "A project's page",
+    keys: [
+      { keys: "J  K  ↓  ↑", does: "The next or the last row" },
+      { keys: "↵", does: "Open the row" },
     ],
   },
   {

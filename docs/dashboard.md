@@ -402,7 +402,8 @@ opens the project and a modified one a tab. The list's keys walk the cards
 beside the cards at a desk, a sheet when narrower, the page on a phone. It
 holds the status (a select, saved as it is picked, with Undo in the toast),
 the kind, the folder, when it was made and last touched, its tables,
-schedules (a row opens the editor), sites, skills, the schema's history and
+artifacts (a row opens one), schedules (the live list, each saying Failed,
+Running or Off; a row opens the editor), sites, skills, the schema's history and
 what was last done in it, then Open, Edit, and Delete at its foot, asked
 once: its tables, artifacts and files go for good, its chats are kept,
 archived at the root, and its schedules are turned off. Maintenance has
@@ -413,10 +414,11 @@ orchestrator last said and a box to ask it for more (the words go to the
 orchestrator and its chat opens on the turn), then what the project holds,
 each a group of the kit's rows under its count: Chats (the orchestrator
 first, then newest first, each with its state; the first few, the rest
-behind All), Schedules (when each runs and next runs, a failing one marked
-with why, New; a row opens the editor), Blobs working for it (a row opens
+behind All; the count is of the rows, the orchestrator's among them),
+Schedules (when each runs and next runs, a failing one marked with why, one
+running or off said so, New; a row opens the editor), Blobs working for it (a row opens
 that work on the blob's page), Artifacts (cards, having pictures; All goes
-to Artifacts), Tables (rows and columns), Files (the folder's newest, Open
+to Artifacts with this project chosen as the owner, `#/artifacts?owner=<slug>`), Tables (rows and columns), Files (the folder's newest, Open
 in Files) and Sites. The list's keys walk the rows that open something. The
 bar: Projects / the name with its mark; one chip while something wants the
 owner or the status is not active; the title's details card (what it is
@@ -424,10 +426,20 @@ for, kind, status, the headline figure, colour, created); the title renamed
 in place; Open in Files; a ⋯ (Edit, New schedule, Archive or Unarchive,
 which act at once with Undo, and Delete project, asked once); and New chat,
 which starts a chat for one piece of the project's work, named by its first
-message. On a phone New chat is in the ⋯, so the name stays whole.
+message. On a phone New chat is in the ⋯, so the name stays whole. What is
+asked and does not reach the orchestrator is back in the box. A quick
+question asked on this page is asked beside the project's orchestrator. A
+back named for a place goes to it: a chat's "Back to <project>" opens this
+page and this page's "Back to Projects" opens Projects, wherever the chat
+was reached from.
 **Edit** is one sheet: the name, what it is for, the kind and the colour (a
 swatch, anything from the picker, or From the name), nothing written until
-Save and then only what changed; the slug stays, since it names the folder
+Save and then only what the owner changed in the sheet: a field they did
+not touch follows the project, so a change made elsewhere meanwhile is
+never written back over, and one made to a field they did change is said
+before Save ("Changed elsewhere: Name. Save keeps yours."). A changed sheet
+asks before it is left, by the ×, Cancel, Escape or Back, and a pull does
+not shut it. The slug stays, since it names the folder
 and the tables. **New project** makes an empty one: a name and a kind, then
 a chat of its own and nothing else until you or KOS put something there.
 

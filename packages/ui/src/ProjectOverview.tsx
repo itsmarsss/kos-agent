@@ -7,12 +7,13 @@ import { api, type Conversation, type CronJob, type Project, type ProjectDetail 
 import { useOwnedArtifacts } from "./ArtifactRail.js";
 import { ArtifactCard } from "./ArtifactsPage.js";
 import { FileIcon } from "./FileIcon.js";
+import { withParams } from "./hashparams.js";
 import { ConfirmButton } from "./kit.js";
 import { ProjectEdit } from "./ProjectEdit.js";
 import { ProjectMark } from "./ProjectMark.js";
 import { useProjectOps } from "./projectops.js";
 import { deleteWords } from "./ProjectPane.js";
-import { attentionOf, blobsFor, chatsOf, rowsWords, statusChip, tableWords, threadChip, useFailingJobs } from "./projectstate.js";
+import { attentionOf, blobsFor, chatsOf, jobChip, rowsWords, statusChip, tableWords, threadChip, useFailingJobs } from "./projectstate.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
 import { jobTitle } from "./schedulewords.js";
@@ -54,6 +55,9 @@ const CARDS = 4;
 
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** What was asked of a project and did not reach it, kept for its box. */
+const unsent = new Map<string, string>();
+
 /** What a project's page last read of it, so coming back does not pass through an empty page. */
 const remembered = new Map<string, ProjectDetail>();
 
@@ -64,7 +68,12 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
   const orchestrator = conversations.find((c) => c.id === orchestratorId);
   const [detail, setDetail] = useState<ProjectDetail | undefined>(remembered.get(slug));
   const [last, setLast] = useState<{ text: string; at?: number } | null>(null);
-  const [ask, setAsk] = useState("");
+  const [ask, setAsk] = useState(() => unsent.get(slug) ?? "");
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => void (shown.current = false);
+  }, []);
   const [starting, setStarting] = useState(false);
   const [editing, setEditing] = useState(false);
   const [allChats, setAllChats] = useState(false);
@@ -179,7 +188,13 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
     e.preventDefault();
     const text = ask.trim();
     if (!text || !standing) return;
-    void api.message(text, orchestratorId).catch((err: unknown) => onError(words(err)));
+    unsent.delete(slug);
+    // Not sent: the words are back in the box, here or when this page is next opened.
+    void api.message(text, orchestratorId).catch((err: unknown) => {
+      unsent.set(slug, text);
+      if (shown.current) setAsk((now) => now || text);
+      onError(words(err));
+    });
     setAsk("");
     void onChanged();
     onOpenChat(orchestratorId);
@@ -265,7 +280,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
         <div className="project-ov-grid">
           <RowGroup
             title="Chats"
-            count={chats.length}
+            count={chats.length + (orchestrator ? 1 : 0)}
             action={
               chats.length > shownChats.length ? (
                 <button type="button" className="link" onClick={() => setAllChats(true)}>
@@ -302,6 +317,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
             >
               {jobs.map((c) => {
                 const broken = failing.get(c.id);
+                const state = jobChip(c, failing);
                 return (
                   <Row
                     key={c.id}
@@ -310,7 +326,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
                     tone={broken ? "danger" : "violet"}
                     title={jobTitle(c.name)}
                     meta={[broken ?? scheduleWords(c.schedule)]}
-                    status={broken ? <StatusChip tone="failed" quiet /> : !c.enabled && <StatusChip tone="off" quiet />}
+                    status={state && <StatusChip tone={state.tone} word={state.word} quiet />}
                     time={c.enabled && c.nextRunAt ? <When at={c.nextRunAt} /> : undefined}
                   />
                 );
@@ -333,7 +349,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
               title="Artifacts"
               count={artifacts.length}
               action={
-                <a className="link" href={hrefFor({ name: "artifacts" })}>
+                <a className="link" href={withParams(hrefFor({ name: "artifacts" }), { owner: slug })}>
                   All
                 </a>
               }

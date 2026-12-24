@@ -51,7 +51,7 @@ type Handlers = { [K in "onClose" | "onEdit" | "onStatus" | "onDelete" | "onEdit
 
 function show(over: Partial<ProjectPaneProps> = {}): Handlers {
   const h: Handlers = { onClose: vi.fn(), onEdit: vi.fn(), onStatus: vi.fn(), onDelete: vi.fn(), onEditCron: vi.fn() };
-  render(<ProjectPane project={GARDEN} detail={detail()} attention={null} busy={false} {...h} {...over} />);
+  render(<ProjectPane project={GARDEN} detail={detail()} crons={[WATER, FROST]} failing={new Map()} attention={null} busy={false} {...h} {...over} />);
   return h;
 }
 
@@ -83,7 +83,8 @@ describe("a project's details in the pane", () => {
     expect(fact("Kind").textContent).toBe("Tracker");
     expect(screen.queryByText("Folder")).toBeNull();
     expect(screen.queryByRole("region", { name: "Tables" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "Schedules" })).toBeNull();
+    // Its schedules are the page's own list, so they are there before the rest is read.
+    expect(within(section("Schedules")).getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("lists its tables by their names in words, with what each holds", () => {
@@ -126,8 +127,19 @@ describe("a project's details in the pane", () => {
     expect(h.onEditCron).toHaveBeenLastCalledWith(FROST);
   });
 
+  it("reads its schedules from the live list, not from what it read as it opened: one paused since says Off, one running or failing says so", () => {
+    show({ detail: detail({ crons: [] }), crons: [{ ...WATER, enabled: false }, { ...FROST, enabled: true, running: true }, { ...WATER, id: 99, name: "Other project's", projectSlug: "bakery" }], failing: new Map() });
+    const rows = within(section("Schedules")).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]!).getByText("Off")).toBeTruthy();
+    expect(within(rows[1]!).getByText("Running")).toBeTruthy();
+    cleanup();
+    show({ failing: new Map([[WATER.id, "the pump is offline"]]) });
+    expect(within(within(section("Schedules")).getAllByRole("listitem")[0]!).getByText("Failed")).toBeTruthy();
+  });
+
   it("leaves out a section for what the project has none of", () => {
-    show({ detail: detail({ tables: [], crons: [] }) });
+    show({ detail: detail({ tables: [], crons: [] }), crons: [] });
     for (const name of ["Tables", "Artifacts", "Schedules", "Sites", "Skills", "Schema", "Recent", "Now"]) expect(screen.queryByRole("region", { name })).toBeNull();
   });
 
@@ -221,7 +233,7 @@ describe("a project's details in the pane", () => {
 
   it("gives KOS's own project no Edit and no Delete, and says its status rather than setting it", () => {
     const { onDelete: _, ...rest } = { onClose: vi.fn(), onEdit: vi.fn(), onStatus: vi.fn(), onDelete: vi.fn(), onEditCron: vi.fn() };
-    render(<ProjectPane project={MAINTENANCE} detail={detail({ project: MAINTENANCE, tables: [], crons: [], folder: "projects/maintenance" })} attention={null} busy={false} {...rest} />);
+    render(<ProjectPane project={MAINTENANCE} detail={detail({ project: MAINTENANCE, tables: [], crons: [], folder: "projects/maintenance" })} crons={[]} failing={new Map()} attention={null} busy={false} {...rest} />);
     expect(screen.getByRole("heading", { name: "Maintenance" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Edit/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
