@@ -88,6 +88,27 @@ struct ThemeFollowsTests {
     return Double(differ) / Double(a.count / 4)
   }
 
+  /// Where two pictures differ, for a failure to say: the box that holds every differing pixel, how many there are
+  /// in each tenth of its height, and the colour each picture has at the first of them.
+  private func whereApart(_ a: [UInt8], _ b: [UInt8], width: Int) -> String {
+    guard a.count == b.count, width > 0 else { return "sizes differ" }
+    var xs = (Int.max, -1), ys = (Int.max, -1), first: Int?
+    var rows: [Int: Int] = [:]
+    for i in stride(from: 0, to: a.count, by: 4) where (0..<3).contains(where: { abs(Int(a[i + $0]) - Int(b[i + $0])) > 8 }) {
+      let x = (i / 4) % width, y = (i / 4) / width
+      xs = (min(xs.0, x), max(xs.1, x))
+      ys = (min(ys.0, y), max(ys.1, y))
+      rows[y, default: 0] += 1
+      if first == nil { first = i }
+    }
+    guard let first else { return "nowhere" }
+    let bands = rows.keys.sorted().reduce(into: [(Int, Int, Int)]()) { out, y in
+      if let last = out.last, y - last.1 <= 2 { out[out.count - 1] = (last.0, y, last.2 + rows[y]!) } else { out.append((y, y, rows[y]!)) }
+    }
+    let hex = { (p: [UInt8]) in String(format: "%02x%02x%02x", p[first], p[first + 1], p[first + 2]) }
+    return "x \(xs.0)...\(xs.1), y \(ys.0)...\(ys.1) from the bottom; bands \(bands.prefix(12).map { "\($0.0)-\($0.1):\($0.2)" }.joined(separator: " ")); first pixel \(hex(a)) against \(hex(b))"
+  }
+
   /// Opened as the app would open it: no appearance of its own, so the app's shows through.
   private func open<V: View>(_ view: V, _ size: CGSize) -> (NSView, NSWindow) {
     let host = NSHostingView(rootView: view)
@@ -117,7 +138,7 @@ struct ThemeFollowsTests {
       settle(window)
       let after = pixels(host)
       let fresh = pixels(open(make(), size).0)
-      #expect(apart(after, fresh) < 0.01, "\(V.self) did not redraw in \(to.rawValue)")
+      #expect(apart(after, fresh) < 0.01, "\(V.self) did not redraw in \(to.rawValue): \(whereApart(after, fresh, width: Int(host.bounds.width)))")
       #expect(apart(after, before) > 0.5, "\(V.self) kept its look from \(from.rawValue)")
     }
   }
