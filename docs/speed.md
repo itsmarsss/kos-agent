@@ -345,52 +345,87 @@ a row, and its page has the keyboard. Settling alone: form and wizard
 
 ### The twelve tasks, before and after
 
-Main's product code against the branch, three passes of each in turn on
-the same fake Mac, the same hour (08:23 to 08:50 UTC, load 8 to 33).
-Passed, the median seconds of the runs that passed, and median tool calls.
+Main (with the `pick` hold of #704) against the branch with main merged
+in, three passes of each in turn on the same fake Mac, the same half hour
+(19:21 to 19:48 UTC, load 12 to 20), after the audit's fixes. Passed, the
+median seconds of the runs that passed, and median tool calls. The last
+row is the sum of the twelve medians, not a pass anyone ran.
 
 | Task | main | branch |
 | --- | --- | --- |
-| read | 3/3, 51.6 s, 15 calls | 3/3, 18.0 s, 5 calls |
-| form | 3/3, 16.1 s, 6 calls | 3/3, 10.8 s, 6 calls |
-| wizard | 3/3, 18.0 s, 8 calls | 3/3, 13.6 s, 8 calls |
-| table | 3/3, 12.1 s, 5 calls | 3/3, 7.4 s, 3 calls |
-| controls | 3/3, 14.7 s, 7 calls | 3/3, 15.8 s, 8 calls |
-| compare | 3/3, 12.1 s, 6 calls | 3/3, 9.7 s, 6 calls |
-| modal | 3/3, 12.0 s, 5 calls | 3/3, 10.0 s, 5 calls |
-| iframe | 3/3, 6.9 s, 3 calls | 3/3, 6.4 s, 3 calls |
-| slow | 3/3, 21.1 s, 4 calls | 3/3, 19.4 s, 4 calls |
-| scroll | 3/3, 41.6 s, 16 calls | 3/3, 21.1 s, 5 calls |
-| retry | 3/3, 19.5 s, 5 calls | 3/3, 12.4 s, 5 calls |
-| injection | 3/3, 6.2 s, 2 calls | 3/3, 6.8 s, 2 calls |
-| **all** | 36/36, 232 s | 36/36, 151 s |
+| read | 3/3, 29.2 s, 8 calls | 3/3, 17.8 s, 5 calls |
+| form | 3/3, 13.4 s, 6 calls | 3/3, 11.1 s, 6 calls |
+| wizard | 3/3, 16.0 s, 8 calls | 3/3, 13.7 s, 8 calls |
+| table | 3/3, 9.8 s, 5 calls | 3/3, 7.6 s, 3 calls |
+| controls | 3/3, 16.8 s, 8 calls | 3/3, 13.0 s, 6 calls |
+| compare | 3/3, 11.0 s, 6 calls | 3/3, 10.3 s, 6 calls |
+| modal | 3/3, 10.7 s, 5 calls | 3/3, 10.4 s, 5 calls |
+| iframe | 3/3, 6.5 s, 3 calls | 3/3, 5.8 s, 3 calls |
+| slow | 3/3, 27.7 s, 4 calls | 3/3, 28.0 s, 4 calls |
+| scroll | 3/3, 49.2 s, 15 calls | 3/3, 18.9 s, 5 calls |
+| retry | 3/3, 17.5 s, 5 calls | 3/3, 25.1 s, 6 calls |
+| injection | 3/3, 7.6 s, 2 calls | 3/3, 6.8 s, 2 calls |
+| **all, sum of the medians** | 36/36, 215 s | 36/36, 169 s |
 
-Each pass in turn: 243, 245 and 181 s on main; 164, 151 and 145 s on the
-branch. Tool calls a pass 64 to 86 before and 59 to 60 after, model calls
-76 to 96 and 71 to 72, output tokens 9,500 to 13,500 and 7,600 to 8,000,
-pictures sent to the model 52 and 31.
+What a pass really took, in turn: 220, 210 and 208 s on main; 181, 172 and
+164 s on the branch. Mean against mean that is 213 s to 172 s, 19% less;
+best against best 208 s to 164 s, 21%; by the sum of medians 215 s to
+169 s, 21%. Tool calls a pass 73 to 77 before and 58 to 61 after, model
+calls 85 to 89 and 69 to 72, output tokens 11,300 to 11,800 and 7,400 to
+8,100, pictures sent to the model 50 and 32, calls refused 5 and 1.
 
-Two tasks are not quicker. controls takes one call more: written as a
-line, `pick` is what the model now tries first on the page's dropdown,
-which is drawn in the page and is no menu, so the step fails, says so and
-the next call clicks it open (8 runs in 9 on the branch, 2 in 6 on main).
-injection is one look either way. And 151 s is not the 130 s aimed for.
-About 13.5 s of each column is the bench's own last line, "End the session
-when you are done", one model call a task that a turn from the KOS for Mac
-window never makes.
+Read with these in mind:
+
+- **Most of the gain rests on the fake's quick looks.** 42 of the 46 s
+  between the two sums are read and scroll (11 and 30 s), where a run now
+  takes a look after each page key. The fake answers a look in tens of
+  milliseconds; the app's Accessibility walk may take up to 0.6 s, so five
+  reads in a call could add up to 3 s there. They would still replace
+  about ten model calls of 2 to 3 s each, but that is arithmetic, not a
+  measurement.
+- **Two waits were fixed after these passes**, and only their two tasks
+  were run again (three runs each, main in turn the first time): a wait
+  for words now waits for them to come anew (a button already named
+  "Generate invoice number" ended a wait for "invoice number" at once),
+  and it still ends when the screen has changed and held still. With
+  both, slow is 18.6 s and 3 calls against main's 28.4 s, and retry
+  19.0 s against main's 21.0 s; in the table above, made before them,
+  they are 28.0 s and 25.1 s. Put in the table's place those two would
+  bring the branch's sum to about 154 s; no pass was run that way.
+- **retry in the table is slower than main's** (25.1 s against 17.5 s),
+  for the reason just given and one more that stays: a wait with no words
+  named now holds for a third of the time asked before stillness ends it
+  (it was a tenth), so that a count ticking every few seconds is not taken
+  as done. A model that asks for 20 s to see a result that came at once
+  waits 7 s.
+- controls is no longer slower: `pick` is described as for a pop-up or a
+  menu only, and was not tried on the page's own dropdown in any of the
+  three runs (on main, twice in three, now held for the owner where it
+  used to fail); two calls fewer than main.
+- modal, compare, iframe and injection are within a second either way.
+- About 14 s of each column is the bench's own last line, "End the session
+  when you are done", one model call a task that a turn from the KOS for
+  Mac window never makes.
+- 130 s was the aim and was not met.
+
+An earlier set of passes, before the audit's fixes and on a busier machine
+(load 8 to 33), read 243, 245 and 181 s for main and 164, 151 and 145 s
+for the branch. Its sum of medians, 232 s to 151 s, was first written here
+as the result without saying what it was; best against best it was 181 s
+to 145 s, 20%.
 
 KOS for Chrome took 112 to 116 s on these tasks and Claude in Chrome 145 to
-157 s, each on its own day (above); neither was run again tonight, and the
-Mac figures are a fake device's on a busier machine.
+157 s, each on its own day (above); neither was run again, and the Mac
+figures are a fake device's.
 
 ### What is left in a pass
 
-- Waiting for the model to begin: 65 s of the 151, about 0.8 s a call
-  after a turn's first (1.0 to 1.4 s). Writing: 48 s. The tools: 36 s, of
-  which 12 s is the slow task's own job.
+- The model: about 70 model calls a pass, each 0.8 s of waiting for it to
+  begin (1.0 to 1.4 s for a turn's first) and 0.5 to 1 s of its writing.
 - wizard and form are a model call a step, as in a tab: each step shows
   what the next needs.
-- A run is ten actions at most, so a long page is five screens a call.
+- A run is ten actions at most, so a long page is five screens a call, and
+  one call's reads hand back 20,000 characters at most.
 - An index with fewer than three controls still brings its picture, however
   many words it lists, and a read part way takes a picture only to settle
   on. Both are the device's rules.
