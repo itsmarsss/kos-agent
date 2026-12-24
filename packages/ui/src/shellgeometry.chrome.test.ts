@@ -406,6 +406,25 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     expect(installed.last).toBe("100lvh");
   }, 60_000);
 
+  it("a phone's sheet ends above the keyboard on screen: its foot over what the keyboard covers, not under it", async () => {
+    await frame(PHONE, SAFE);
+    await open("/schedule/kos.backup", ".drawer-backdrop .drawer");
+    const at = `(() => { const b = document.querySelector(".drawer-backdrop").getBoundingClientRect(), d = document.querySelector(".drawer-backdrop .drawer").getBoundingClientRect(); return { hold: b.bottom, sheet: d.bottom, top: d.top }; })()`;
+    const rest = await value<{ hold: number; sheet: number; top: number }>(at);
+    expect(rest.hold).toBeCloseTo(PHONE.height, 0);
+    expect(rest.sheet).toBeCloseTo(PHONE.height, 0);
+    // The keyboard up, as watchKeyboard says it (iOS shrinks only the visible viewport, which Chrome's window cannot).
+    const keyboard = 300;
+    await value(`(document.documentElement.style.setProperty("--kb-inset", "${keyboard}px"), true)`);
+    await pause(300);
+    const typing = await value<{ hold: number; sheet: number; top: number }>(at);
+    expect(typing.hold).toBeCloseTo(PHONE.height - keyboard, 0);
+    expect(typing.sheet).toBeLessThanOrEqual(PHONE.height - keyboard + 0.5);
+    // Still on screen, under the status bar's strip.
+    expect(typing.top).toBeGreaterThanOrEqual(0);
+    await value(`(document.documentElement.style.removeProperty("--kb-inset"), true)`);
+  }, 60_000);
+
   for (const [name, safe] of [["in a tab", 0], ["with a home indicator", SAFE]] as const) {
     it(`a phone ${name}: the app, the menu and its dim reach the window's foot; the menu stops at open and at shut; nothing pans sideways`, async () => {
       const size = { width: 375, height: 812 };
