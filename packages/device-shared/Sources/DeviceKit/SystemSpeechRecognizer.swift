@@ -9,8 +9,11 @@ public struct SpeechWords: Equatable, Sendable {
   public let busy: String
   /// This device cannot recognise speech itself in its language, and the owner has not allowed Apple's servers.
   public let offDevice: String
+  /// The microphone changed under the listening: another was plugged in, or took over.
+  public let changed: String
 
-  public init(unavailable: String, restricted: String, busy: String, offDevice: String) {
+  public init(unavailable: String, restricted: String, busy: String, offDevice: String, changed: String = "The microphone changed") {
+    self.changed = changed
     self.unavailable = unavailable
     self.restricted = restricted
     self.busy = busy
@@ -27,13 +30,39 @@ public struct SpeechWords: Equatable, Sendable {
 /// after its own wait, or a retry or a cancel as it winds down. Those are the ordinary end of a quiet listening,
 /// which hands-free starts again without a word; anything else is a failure, to try again and say so.
 public enum SpeechEnd {
-  /// The speech service's own error domain, and its codes for an end that is not a failure: 203 retry, 216 and
-  /// 301 cancelled, 1110 no speech detected.
-  static let service = "kAFAssistantErrorDomain"
-  static let quiet: Set<Int> = [203, 216, 301, 1110]
+  /// The speech service's error domain and the on-device recognizer's, with their codes for an end that is not a
+  /// failure: 203 retry, 216 and 301 cancelled, 1110 no speech detected.
+  static let quiet: [String: Set<Int>] = ["kAFAssistantErrorDomain": [203, 216, 301, 1110], "kLSRErrorDomain": [301]]
 
   public static func isQuiet(domain: String, code: Int) -> Bool {
-    domain == service && quiet.contains(code)
+    quiet[domain]?.contains(code) == true
+  }
+}
+
+/// Which language the recognizer listens in: the owner's. Apple's default takes the device's region as well as its
+/// language (`en_CA`, `en_150`), and where it knows no such pairing there is no recognizer at all. So: the owner's
+/// languages in their order, each as written, then by language alone, in a region the recognizer has.
+public enum SpeechLocale {
+  /// `preferred` and `supported` are locale identifiers, with `-` or `_`. Nothing when no language of the owner's is known.
+  public static func pick(preferred: [String], supported: [String]) -> String? {
+    let known = supported.map { (id: $0, parts: parts($0)) }
+    for wanted in preferred.map(parts) {
+      guard let language = wanted.first else { continue }
+      if let exact = known.first(where: { $0.parts == wanted }) { return exact.id }
+      if let region = wanted.last, wanted.count > 1, let same = known.first(where: { $0.parts.first == language && $0.parts.last == region }) {
+        return same.id
+      }
+      let spoken = known.filter { $0.parts.first == language }
+      // The language's own home first where it is one of them (en-US for English), else whichever the recognizer lists first.
+      if let home = spoken.first(where: { $0.parts.last == Self.home[language] }) ?? spoken.first { return home.id }
+    }
+    return nil
+  }
+
+  private static let home = ["en": "us", "fr": "fr", "es": "es", "pt": "br", "de": "de", "zh": "cn"]
+
+  private static func parts(_ id: String) -> [String] {
+    id.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
   }
 }
 
@@ -42,21 +71,42 @@ public enum SpeechEnd {
 /// KOS. Where the device cannot recognise its language itself, Apple's
 /// servers would have to, and that is the owner's to allow (`servers`):
 /// until they do, it says so and does not listen.
+///
+/// Each listening is its own: a new audio engine, so the microphone as it
+/// is now is the one tapped (an engine kept from before a headset connected
+/// still holds the old input's format, and hears nothing); a new request
+/// and task; and a number (`run`), so that a late word from one that was
+/// cancelled, which Apple delivers after the next has begun, ends nothing
+/// of the new one's. The microphone changing mid-listening is told as a
+/// failure, and what was heard up to then is the model's to send.
 @MainActor
 public final class SystemSpeechRecognizer: SpeechRecognizer {
-  private let recognizer = SFSpeechRecognizer()
-  /// Made at the first listen: nothing of the microphone is touched before the owner asks.
-  private lazy var engine = AVAudioEngine()
+  /// Made at the first listen, in the owner's language.
+  private lazy var recognizer: SFSpeechRecognizer? = Self.make(log)
+  private var engine: AVAudioEngine?
   private let words: SpeechWords
   /// Whether the owner allowed Apple's servers where the device cannot recognise speech itself.
   private let servers: () -> Bool
+  /// One line for the device's log at each thing worth knowing: counts and codes, never a word heard.
+  private let log: (String) -> Void
   private var request: SFSpeechAudioBufferRecognitionRequest?
   private var task: SFSpeechRecognitionTask?
-  private var tapped = false
+  /// This listening's number: what a callback must still hold to be heard.
+  private var run = 0
+  private var changeWatch: NSObjectProtocol?
 
-  public init(words: SpeechWords = .desk, servers: @escaping () -> Bool = { false }) {
+  public init(words: SpeechWords = .desk, servers: @escaping () -> Bool = { false }, log: @escaping (String) -> Void = { _ in }) {
     self.words = words
     self.servers = servers
+    self.log = log
+  }
+
+  private static func make(_ log: (String) -> Void) -> SFSpeechRecognizer? {
+    let supported = SFSpeechRecognizer.supportedLocales().map(\.identifier)
+    let picked = SpeechLocale.pick(preferred: Locale.preferredLanguages + [Locale.current.identifier], supported: supported)
+    let made = picked.flatMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) } ?? SFSpeechRecognizer()
+    log("recognizer locale=\(made?.locale.identifier ?? "none") onDevice=\(made?.supportsOnDeviceRecognition ?? false) available=\(made?.isAvailable ?? false)")
+    return made
   }
 
   public func requestAccess() async -> SpeechAccess {
@@ -85,29 +135,47 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
     self.request = request
 
+    let engine = AVAudioEngine()
+    self.engine = engine
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
+    log("audio rate=\(Int(format.sampleRate)) channels=\(format.channelCount) onDevice=\(request.requiresOnDeviceRecognition)")
     // No input to hear (another app holds the microphone, or a call does): a tap on it would trap.
     guard format.sampleRate > 0, format.channelCount > 0 else {
       release()
       throw SpeechFailure(message: words.busy)
     }
     Self.tap(input, format: format, into: request)
-    tapped = true
     engine.prepare()
-    try engine.start()
+    do {
+      try engine.start()
+    } catch {
+      release()
+      throw error
+    }
 
-    // What was heard last, for an end that brings no words of its own: the recognizer giving up on silence.
-    var last = ""
-    task = Self.recognize(recognizer, request) { [weak self] words, final, failure in
-      if let words {
-        last = words
-        heard(words, final || failure != nil)
-      } else if final, failure == nil {
-        heard(last, true)
+    run += 1
+    let mine = run
+    // Another microphone plugged in, or the input taken over: the engine has stopped, and this listening with it.
+    let changed = words.changed
+    changeWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, self.run == mine else { return }
+        self.log("recognizer ended route=microphoneChanged")
+        self.task?.cancel()
+        self.release()
+        failed(changed)
       }
-      if final || failure != nil { self?.release() }
-      if words == nil, let failure { failed(failure) }
+    }
+    task = Self.recognize(recognizer, request) { [weak self] result in
+      // One that was cancelled says so after the next has begun: nothing of this one is its to end.
+      guard let self, self.run == mine else { return }
+      if let code = result.code { self.log("recognizer error \(code) quiet=\(result.quiet) hadResult=\(result.words != nil)") }
+      let ended = result.final || result.failure != nil
+      // A last result is told as it is, empty or not: what was heard before it is the model's to keep.
+      if let words = result.words { heard(words, ended) } else if result.final, result.failure == nil { heard("", true) }
+      if ended { self.release() }
+      if result.words == nil, let failure = result.failure { failed(failure) }
     }
   }
 
@@ -121,22 +189,35 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     release()
   }
 
+  /// This listening is over: its audio stopped, and its number spent, so nothing still to come from it is heard.
   private func release() {
+    run += 1
     stopAudio()
     request?.endAudio()
     request = nil
     task = nil
+    engine = nil
     #if os(iOS)
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     #endif
   }
 
   private func stopAudio() {
+    if let changeWatch { NotificationCenter.default.removeObserver(changeWatch) }
+    changeWatch = nil
+    guard let engine else { return }
     if engine.isRunning { engine.stop() }
-    if tapped {
-      engine.inputNode.removeTap(onBus: 0)
-      tapped = false
-    }
+    engine.inputNode.removeTap(onBus: 0)
+  }
+
+  /// One callback of the recognizer's, as the main actor is told it.
+  private struct Told: Sendable {
+    let words: String?
+    let final: Bool
+    let failure: String?
+    /// The error's domain and code, for the log.
+    let code: String?
+    let quiet: Bool
   }
 
   // The system calls these back off the main thread, so each is made outside the main actor and hops to it.
@@ -154,16 +235,17 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   }
 
   nonisolated private static func recognize(
-    _ recognizer: SFSpeechRecognizer, _ request: SFSpeechAudioBufferRecognitionRequest,
-    told: @escaping @MainActor (_ words: String?, _ final: Bool, _ failure: String?) -> Void
+    _ recognizer: SFSpeechRecognizer, _ request: SFSpeechAudioBufferRecognitionRequest, told: @escaping @MainActor (Told) -> Void
   ) -> SFSpeechRecognitionTask {
     recognizer.recognitionTask(with: request) { result, error in
-      let words = result?.bestTranscription.formattedString
-      let final = result?.isFinal ?? false
-      // Ending on silence, or because it was asked to, is how a recognizer ends, not a failure: nothing heard, finally.
-      let quiet = result == nil && (error as NSError?).map { SpeechEnd.isQuiet(domain: $0.domain, code: $0.code) } == true
-      let failure = quiet ? nil : error?.localizedDescription
-      Task { @MainActor in told(words, final || quiet, failure) }
+      let problem = error as NSError?
+      // Ending on silence, or because it was asked to, is how a recognizer ends, not a failure.
+      let quiet = problem.map { SpeechEnd.isQuiet(domain: $0.domain, code: $0.code) } == true
+      let heard = Told(
+        words: result?.bestTranscription.formattedString, final: (result?.isFinal ?? false) || (result == nil && quiet),
+        failure: quiet ? nil : problem?.localizedDescription, code: problem.map { "domain=\($0.domain) code=\($0.code)" }, quiet: quiet)
+      // In the order they came: the main queue keeps it, where a task for each would not have to.
+      DispatchQueue.main.async { MainActor.assumeIsolated { told(heard) } }
     }
   }
 }

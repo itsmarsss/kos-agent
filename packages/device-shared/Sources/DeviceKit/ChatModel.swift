@@ -335,7 +335,7 @@ public final class ChatModel: ObservableObject {
   @Published public var face: FaceLook = .kos
 
   /// What the owner does, for the app to send on.
-  public var send: (_ text: String, _ quote: Quote?, _ spoken: Bool) -> Void = { _, _, _ in }
+  public var send: (_ text: String, _ quote: Quote?, _ said: Said) -> Void = { _, _, _ in }
   /// The box has the owner's attention: what they selected in the app in front is read afresh.
   public var readSelection: () -> Void = {}
   /// What the owner copied, read once as they asked and sent as their message.
@@ -377,19 +377,19 @@ public final class ChatModel: ObservableObject {
   }
 
   /// Words the microphone heard: the owner's, and never a command, whatever they begin with.
-  public func sayHeard(_ words: String) {
-    say(words, files: [], spoken: true)
+  public func sayHeard(_ words: String, duringSession: Bool = false) {
+    say(words, files: [], said: .heard(duringSession: duringSession))
   }
 
   /// The owner's words and the names of the files that go with them, which may be all there is. `quoting` false
   /// sends them without the selection, which waits for the next words: what the owner sent from their clipboard.
-  public func say(_ text: String, files: [String], quoting: Bool = true, spoken: Bool = false) {
+  public func say(_ text: String, files: [String], quoting: Bool = true, said how: Said = .typed) {
     let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !said.isEmpty || !files.isEmpty else { return }
     error = nil
     hint = nil
     // A command is about the chat, not the app: it goes without the selection, which waits for the next words.
-    let command = !spoken && ChatMenus.isCommand(said)
+    let command = !how.spoken && ChatMenus.isCommand(said)
     let quoted = command || !quoting ? nil : quote
     if !command {
       if !files.isEmpty { sendingFiles[said] = files }
@@ -401,7 +401,10 @@ public final class ChatModel: ObservableObject {
       quote = nil
     }
     working = true
-    send(said, quoted, spoken)
+    send(said, quoted, how)
+    // Words to a chat whose session the owner holds hand it back with them: KOS takes them at its next step, and
+    // nobody has to press Hand back first. Their hands still come first there (the device waits out their typing).
+    if !command, session == .paused { handBack() }
   }
 
   /// What the owner has selected now, read afresh: nothing, or what they put aside or sent, offers nothing.

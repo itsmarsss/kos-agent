@@ -5,6 +5,12 @@ import Foundation
 /// differs: a phone points at Settings and the keyboard, a Mac or a browser
 /// says it in a few words (`desk`, which KOS for Chrome's voice.ts repeats).
 public struct VoiceWords: Equatable, Sendable {
+  /// Heard hands-free while KOS worked the device, and not Stop: not sent, and why.
+  public let working: String
+  /// Dropped by the owner's Stop.
+  public let stopped: String
+  /// Dropped because the button or the key took the listening over, to hear the owner afresh.
+  public let tookOver: String
   /// The owner refused the microphone or speech recognition.
   public let denied: String
   /// Listening could not start, and the recognizer did not say why.
@@ -16,7 +22,14 @@ public struct VoiceWords: Equatable, Sendable {
   /// Nobody spoke for as long as the button waits.
   public let silence: String
 
-  public init(denied: String, noStart: String, missed: String, empty: String, silence: String) {
+  public init(
+    denied: String, noStart: String, missed: String, empty: String, silence: String,
+    working: String = "Not sent: KOS is working. Hold to talk.", stopped: String = "Not sent: stopped.",
+    tookOver: String = "Earlier words dropped."
+  ) {
+    self.working = working
+    self.stopped = stopped
+    self.tookOver = tookOver
     self.denied = denied
     self.noStart = noStart
     self.missed = missed
@@ -27,6 +40,66 @@ public struct VoiceWords: Equatable, Sendable {
   /// A Mac's and a browser's: a label's worth each.
   public static let desk = VoiceWords(
     denied: "Microphone access is off", noStart: "Could not listen", missed: "Did not catch that.", empty: "Did not catch that", silence: "Heard nothing")
+}
+
+/// Why words the owner watched being heard were not sent, when that was on purpose: said where they were shown,
+/// never a silent discard.
+public enum VoiceDrop: String, Equatable, Sendable {
+  /// Hands-free, while KOS worked the device, and it was not Stop.
+  case working
+  /// The owner's Stop.
+  case stopped
+  /// The button or the key took the listening over.
+  case tookOver
+}
+
+extension VoiceWords {
+  public func reason(_ drop: VoiceDrop) -> String {
+    switch drop {
+    case .working: return working
+    case .stopped: return stopped
+    case .tookOver: return tookOver
+    }
+  }
+}
+
+/// What has been heard of one thing said, as the recognizer's results come. A recognizer revises what it heard, and
+/// it also loses it: a last result that is empty, or holds only the tail, or a partial that starts over after a
+/// breath because the recognizer began a new segment. One rule: words once heard are never lost to a later result
+/// that carries less.
+public struct Utterance: Equatable, Sendable {
+  /// Segments the recognizer has moved on from, and the one it is on.
+  private var done = ""
+  private var live = ""
+
+  public init() {}
+
+  /// Everything heard so far: what is shown, and what is sent when the utterance ends, by whatever route.
+  public var text: String { done.isEmpty ? live : live.isEmpty ? done : "\(done) \(live)" }
+
+  /// A result of the recognizer's. Empty, it changes nothing. One less than half as long as what the segment held is
+  /// not a revision: as a partial it is the recognizer starting a new segment, so the old one is kept and this
+  /// follows it; as the last result it is a truncation, and what was heard stands.
+  public mutating func hear(_ words: String, final: Bool) {
+    let heard = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !heard.isEmpty else { return }
+    if heard.count * 2 < live.count {
+      if final { return }
+      done = text
+    }
+    live = heard
+  }
+}
+
+/// How the owner's words reached the device: typed, or heard by its microphone. Heard, they are never a command
+/// and never lift a Stop; heard while KOS worked the device, KOS takes them as it takes text off the screen, so
+/// nothing they lead to rides Auto or a saved yes.
+public enum Said: Equatable, Sendable {
+  case typed
+  case heard(duringSession: Bool)
+
+  public var spoken: Bool { self != .typed }
+  public var duringSession: Bool { self == .heard(duringSession: true) }
 }
 
 /// What the owner said, when it is a command of the device's own and not

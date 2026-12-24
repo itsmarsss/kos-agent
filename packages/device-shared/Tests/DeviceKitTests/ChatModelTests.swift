@@ -519,16 +519,42 @@ struct ChatModelTests {
   /// Words the microphone heard are marked as heard and are never a command of the chat's, whatever they begin with.
   @Test func wordsHeardAreMarkedAndNeverACommand() {
     let model = ChatModel()
-    var sent: [(String, Bool)] = []
-    model.send = { text, _, spoken in sent.append((text, spoken)) }
+    var sent: [(String, Said)] = []
+    model.send = { text, _, said in sent.append((text, said)) }
     model.say("/new")
     #expect(model.sending.isEmpty)
     model.sayHeard("/new")
     model.say("typed")
-    #expect(sent.map(\.0) == ["/new", "/new", "typed"])
-    #expect(sent.map(\.1) == [false, true, false])
+    model.sayHeard("use the blue one", duringSession: true)
+    #expect(sent.map(\.0) == ["/new", "/new", "typed", "use the blue one"])
+    #expect(sent.map(\.1) == [.typed, .heard(duringSession: false), .typed, .heard(duringSession: true)])
+    #expect(sent.map(\.1.spoken) == [false, true, false, true])
     // Heard, it is words in the chat like any others.
-    #expect(model.sending == ["/new", "typed"])
+    #expect(model.sending == ["/new", "typed", "use the blue one"])
+  }
+
+  /// Words to a chat whose session the owner holds hand it back with them, typed or heard, each time; a command of
+  /// the chat's, and words while KOS works, hand nothing back.
+  @Test func wordsToAPausedSessionHandItBack() {
+    let model = ChatModel()
+    var handed = 0
+    var sent: [String] = []
+    model.handBack = { handed += 1 }
+    model.send = { text, _, _ in sent.append(text) }
+    model.session = .working
+    model.say("use the blue one")
+    #expect(handed == 0)
+    model.session = .paused
+    model.say("/new")
+    #expect(handed == 0)
+    model.say("open the other tab")
+    #expect(handed == 1)
+    model.sayHeard("and scroll down", duringSession: true)
+    model.say("then stop there")
+    #expect(handed == 3)
+    #expect(sent == ["use the blue one", "/new", "open the other tab", "and scroll down", "then stop there"])
+    // Sent while it works or is held, the composer never waits for the turn: each goes at once.
+    #expect(model.sending == ["use the blue one", "open the other tab", "and scroll down", "then stop there"])
   }
 
   /// What the owner selected goes once, with their next words and not with a command, and is not offered again until they select something else.
