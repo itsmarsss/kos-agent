@@ -39,6 +39,8 @@ final class StatusMenu: NSObject {
   /// "Pause KOS on this Mac": where it stands, and the owner's change to it.
   var pausedHere: () -> Bool = { false }
   var onSetPaused: ((Bool) -> Void)?
+  /// Why the pause could not be changed, when the Keychain refused: said in the panel beside the switch.
+  var pauseProblem: () -> String? = { nil }
   var onExtend: (() -> Void)?
   /// An approval decided from the panel, by its id.
   var onDecide: ((String, Bool) -> Void)?
@@ -47,6 +49,11 @@ final class StatusMenu: NSObject {
   private var panel: NSPanel?
   /// What closes the panel when the owner clicks anywhere else: one for other apps, one for this app's own windows.
   private var outside: [Any] = []
+  /// The rows the open panel shows, where each has stood and since when, and whether a rearrangement is waiting
+  /// for the pointer to leave (StatusPanelRule).
+  private var shown: [StatusRow] = []
+  private var placed: [String: RowPlacement] = [:]
+  private var held: Timer?
   /// Open now: its keys are the panel's while it is, so nothing is typed for KOS then.
   var isOpen: Bool { panel != nil }
 
@@ -68,7 +75,7 @@ final class StatusMenu: NSObject {
   /// The panel under the menu bar item, with the keyboard, as it stands now.
   private func open() {
     guard let button = item.button, let anchor = button.window else { return }
-    let host = hosted()
+    let host = hosted(state())
     let size = host.frame.size
     let panel = KeyPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     panel.isFloatingPanel = true
@@ -104,6 +111,10 @@ final class StatusMenu: NSObject {
   }
 
   func close() {
+    held?.invalidate()
+    held = nil
+    shown = []
+    placed = [:]
     outside.forEach(NSEvent.removeMonitor)
     outside = []
     panel?.orderOut(nil)
@@ -112,7 +123,7 @@ final class StatusMenu: NSObject {
   }
 
   /// The panel's content as things stand; drawn again whenever they change while it is open.
-  private func content() -> StatusPanel {
+  private func state() -> StatusPanelState {
     let now = snapshot()
     var state = StatusPanelState()
     state.kos = now.kos.enumerated().map { index, kos in
@@ -126,6 +137,14 @@ final class StatusMenu: NSObject {
     state.canRetry = links.contains(where: Self.redialable)
     state.canConnect = links.contains(.disconnected)
     state.canDisconnect = links.contains { $0 != .disconnected }
+    state.pauseProblem = pauseProblem()
+    return state
+  }
+
+  /// The panel for a state, its rows placed: a row that is new or has moved stands where it is from now.
+  private func content(_ state: StatusPanelState) -> StatusPanel {
+    shown = StatusRow.rows(for: state)
+    placed = StatusPanelRule.placements(shown, before: placed, now: Date())
     var actions = StatusPanelActions()
     actions.stop = { [weak self] in self?.onStop?() }
     actions.approve = { [weak self] id in self?.onDecide?(id, true) }
@@ -146,12 +165,12 @@ final class StatusMenu: NSObject {
     }
     actions.quit = { NSApp.terminate(nil) }
     actions.close = { [weak self] in self?.close() }
-    return StatusPanel(state: state, actions: actions)
+    return StatusPanel(state: state, actions: actions, placed: placed)
   }
 
   /// The panel's content in a view of its own shape: rounded, hairlined, as tall as its rows.
-  private func hosted() -> NSView {
-    let host = NSHostingView(rootView: content().kosWindowVisibility())
+  private func hosted(_ state: StatusPanelState) -> NSView {
+    let host = NSHostingView(rootView: content(state).kosWindowVisibility())
     host.frame = CGRect(origin: .zero, size: host.fittingSize)
     host.wantsLayer = true
     host.layer?.cornerRadius = 10
@@ -162,9 +181,20 @@ final class StatusMenu: NSObject {
   }
 
   /// The open panel drawn again as things changed, at the size its rows now need, its top where it was.
+  /// Its rows are never rearranged under the pointer: with the pointer inside and the rows changed it waits, and
+  /// is drawn when the pointer has left.
   private func redraw() {
     guard let panel else { return }
-    let host = hosted()
+    let next = state()
+    guard StatusPanelRule.mayRedraw(shown: shown, next: StatusRow.rows(for: next), pointerInside: panel.frame.contains(NSEvent.mouseLocation)) else {
+      if held == nil {
+        held = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.redraw() } }
+      }
+      return
+    }
+    held?.invalidate()
+    held = nil
+    let host = hosted(next)
     let top = panel.frame.maxY
     panel.contentView = host
     panel.setFrame(CGRect(x: panel.frame.minX, y: top - host.frame.height, width: host.frame.width, height: host.frame.height), display: true)

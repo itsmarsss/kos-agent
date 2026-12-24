@@ -33,6 +33,8 @@ public struct StatusPanelState: Equatable {
   public var canRetry = false
   public var canConnect = false
   public var canDisconnect = false
+  /// Why the pause could not be changed, when the Keychain refused to keep it.
+  public var pauseProblem: String?
 
   public init() {}
 }
@@ -80,6 +82,15 @@ public struct StatusRow: Equatable, Identifiable {
 
   public var id: String { title }
 
+  /// A row that decides something for the owner: an approval given or refused. Stop is not one: a mistaken Stop is
+  /// safe, so it is pressable the moment it is drawn.
+  public var decides: Bool {
+    switch kind {
+    case .approve, .deny: return true
+    default: return false
+    }
+  }
+
   /// The panel's rows for a state, top to bottom: the same actions, on the same conditions, as the menu had.
   /// Stop leads whenever a session is live or asked for, or a turn is running; then what the turn offers; each
   /// KOS's line; the windows; the pause; Quit.
@@ -124,12 +135,56 @@ public struct StatusRow: Equatable, Identifiable {
   }
 }
 
+/// Where a row stands in the panel, and since when: what a press on a row that decides is held to.
+public struct RowPlacement: Equatable {
+  public let index: Int
+  public let since: Date
+
+  public init(index: Int, since: Date) {
+    self.index = index
+    self.since = since
+  }
+}
+
+/// The panel is open while things change under it. Two rules keep a row that decides something (Approve, Deny) from
+/// arriving under a pointer that did not move onto it: the rows are not rearranged while the pointer is inside the
+/// panel, and a press on such a row counts only once the row has stood where it is for a moment.
+public enum StatusPanelRule {
+  /// How long a deciding row must have stood in its place before a press on it counts.
+  public static let settle: TimeInterval = 0.5
+
+  /// Whether the open panel may be drawn again now. Always when its rows are the same rows in the same order (a
+  /// switch flipped, a word changed); with the rows changed, only while the pointer is outside it. Held, it is
+  /// drawn when the pointer leaves.
+  public static func mayRedraw(shown: [StatusRow], next: [StatusRow], pointerInside: Bool) -> Bool {
+    !pointerInside || shown.map(\.id) == next.map(\.id)
+  }
+
+  /// Where each row stands now and since when: a row that is new, or that moved, stands there from `now`.
+  public static func placements(_ rows: [StatusRow], before: [String: RowPlacement], now: Date) -> [String: RowPlacement] {
+    var out: [String: RowPlacement] = [:]
+    for (index, row) in rows.enumerated() {
+      if let was = before[row.id], was.index == index { out[row.id] = was } else { out[row.id] = RowPlacement(index: index, since: now) }
+    }
+    return out
+  }
+
+  /// Whether a press on a row counts. Any row that decides nothing, Stop above all, at once; Approve and Deny only
+  /// after standing in place for `settle`.
+  public static func mayPress(_ row: StatusRow, placed: RowPlacement?, now: Date) -> Bool {
+    guard row.decides else { return true }
+    guard let placed else { return false }
+    return now.timeIntervalSince(placed.since) >= settle
+  }
+}
+
 /// The menu bar item's panel, in the app's own look: each KOS's line at its head, what KOS is at, then rows the
 /// arrows walk and Return presses, Stop first in danger whenever KOS has this Mac or asks for it, the pause as a
 /// switch, Quit last.
 public struct StatusPanel: View {
   let state: StatusPanelState
   let actions: StatusPanelActions
+  let placed: [String: RowPlacement]
   @State private var picked: Int?
   @FocusState private var focused: Bool
 
@@ -137,9 +192,11 @@ public struct StatusPanel: View {
   /// How wide the rows' symbols stand, and the head's dots with them.
   static let symbolColumn: CGFloat = 16
 
-  public init(state: StatusPanelState, actions: StatusPanelActions, picked: Int? = nil) {
+  /// `placed`: where each row has stood and since when, as whoever shows the panel keeps it across redraws.
+  public init(state: StatusPanelState, actions: StatusPanelActions, placed: [String: RowPlacement] = [:], picked: Int? = nil) {
     self.state = state
     self.actions = actions
+    self.placed = placed
     _picked = State(initialValue: picked)
   }
 
@@ -154,6 +211,10 @@ public struct StatusPanel: View {
       ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
         if row.leads { Hairline().padding(.vertical, 3).padding(.horizontal, 8) }
         line(row, lit: picked == index)
+        if case .pause = row.kind, let problem = state.pauseProblem {
+          Text(problem).font(.kos(.detail)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 8).padding(.leading, Self.symbolColumn + 8).padding(.bottom, 4)
+        }
       }
     }
     .padding(5)
@@ -239,6 +300,8 @@ public struct StatusPanel: View {
 
   /// A row pressed, by the pointer or Return. The pause is a switch and leaves the panel up; any other is done with.
   private func press(_ row: StatusRow) {
+    // A row that decides, pressed before it has stood where it is: the press was aimed at what was there before.
+    guard StatusPanelRule.mayPress(row, placed: placed[row.id], now: Date()) else { return }
     switch row.kind {
     case .pause(let on): return actions.setPaused(!on)
     case .stop: actions.stop()
