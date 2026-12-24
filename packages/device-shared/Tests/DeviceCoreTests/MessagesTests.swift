@@ -102,6 +102,12 @@ struct MessagesTests {
     #expect(display["main"] as? Bool == true)
     let app = try #require(body["app"] as? [String: String])
     #expect(app == ["version": "0.1.0", "platform": "macos", "os": "26.4.1"])
+    // A device that indexes no screen says nothing of it, and KOS asks it for pictures alone.
+    #expect(body["index"] == nil)
+    var indexing = state
+    indexing.index = IndexVersion.current
+    let said = try json(Outbound.hello(device: "dev_1", nonce: "n", signature: "s", app: AppInfo(version: "0.1.0", os: "26.4.1"), state: indexing))
+    #expect(said["index"] as? Int == 1)
   }
 
   @Test func writesState() throws {
@@ -159,18 +165,18 @@ struct MessagesTests {
   }
 
   @Test func everyErrorCodeIsTheProtocolsSpelling() {
-    let spelled = [ErrorCode.noSession, .paused, .busy, .denied, .permission, .secureInput, .hiddenApp, .badRequest, .internal, .target, .origin, .field, .secretField, .partial, .concealed, .changed]
+    let spelled = [ErrorCode.noSession, .paused, .busy, .denied, .permission, .secureInput, .hiddenApp, .badRequest, .internal, .target, .origin, .field, .secretField, .partial, .stale, .concealed, .changed]
       .map(\.rawValue)
     #expect(spelled == [
       "no_session", "paused", "busy", "denied", "permission", "secure_input", "hidden_app", "bad_request", "internal", "target", "origin",
-      "field", "secret_field", "partial", "concealed", "changed",
+      "field", "secret_field", "partial", "stale", "concealed", "changed",
     ])
   }
 
   @Test func everyMethodIsTheProtocolsSpelling() {
     #expect(CallMethod.allCases.map(\.rawValue) == [
       "session.begin", "session.end", "session.status", "screen.capture", "pointer.move", "pointer.click", "pointer.drag",
-      "pointer.scroll", "keys.type", "keys.press", "keys.focus", "keys.secret",
+      "pointer.scroll", "keys.type", "keys.press", "keys.focus", "keys.secret", "element.act", "element.at", "app.open",
       "clipboard.read", "vault.key", "vault.unwrap",
     ])
   }

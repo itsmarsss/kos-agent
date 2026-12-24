@@ -186,6 +186,7 @@ function Home({ state, tab, act }: { state: PopupState; tab: chrome.tabs.Tab | u
         <AnimatePresence initial={false}>{state.session && <SessionCard key="session" session={state.session} act={act} />}</AnimatePresence>
         {state.kos.length > 0 && <ThisTab state={state} tab={tab} act={act} />}
         <KosSection state={state} act={act} />
+        <GrantsSection state={state} act={act} />
         <HiddenSection state={state} tab={tab} act={act} />
       </div>
     </LayoutGroup>
@@ -475,6 +476,37 @@ function PairForm({ first = false, again, cancel, act }: { first?: boolean; agai
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * The owner's standing grants on this Chrome, each with the KOS it was given
+ * to when there are several: removed by its cross, or all at once. Removing
+ * one in use ends its session.
+ */
+function GrantsSection({ state, act }: { state: PopupState; act: Act }): ReactElement | null {
+  const grants = Object.entries(state.settings.grantedSites).flatMap(([kos, sites]) => sites.map((site) => ({ kos, site })));
+  if (!grants.length) return null;
+  const several = state.kos.length > 1;
+  const nameOf = (kos: string): string => state.kos.find((k) => k.id === kos)?.host ?? "a KOS no longer paired";
+  return (
+    <Section label="Always allowed">
+      <div className="card">
+        <div className="tags">
+          {grants.map(({ kos, site }) => (
+            <Tag key={`${kos} ${site}`} remove={{ label: `Remove ${site}`, onRemove: () => void act({ type: "ungrant", kos, site }) }}>
+              {site.replace(/^https:\/\//, "")}
+              {several ? ` · ${nameOf(kos)}` : ""}
+            </Tag>
+          ))}
+        </div>
+        <div className="row">
+          <button type="button" className="btn" onClick={() => void act({ type: "ungrant" })}>
+            Remove all
+          </button>
+        </div>
+      </div>
+    </Section>
   );
 }
 

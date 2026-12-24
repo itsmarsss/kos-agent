@@ -1,4 +1,5 @@
 import AppKit
+import DeviceCore
 import DeviceUI
 
 /// Notices the owner's own hand on the mouse or keyboard while KOS has the computer.
@@ -23,11 +24,16 @@ final class OwnerInputMonitor {
   private var travelled: CGFloat = 0
   private var travelStarted = Date.distantPast
 
-  var onOwnerInput: (() -> Void)?
+  /// The owner's own hand, by what it was: a takeover, and while paused what tells an answer from work.
+  var onOwnerInput: ((OwnerHand.Kind) -> Void)?
   /// The owner scrolled without taking over.
   var onOwnerScroll: (() -> Void)?
   /// Whether an event is KOS's own, posted by the injector.
   var isFromKOS: (CGEvent) -> Bool = { _ in false }
+  /// Whether the pointer is over one of KOS for Mac's own windows that takes it, and whether one has the keyboard:
+  /// input there is the owner talking to KOS, never a takeover (`OwnerHand`).
+  var overOwnWindow: () -> Bool = { false }
+  var ownHasKeyboard: () -> Bool = { false }
 
   func start(grace: TimeInterval, takeover: Takeover) {
     stop()
@@ -57,9 +63,17 @@ final class OwnerInputMonitor {
 
   private func handle(_ event: NSEvent) {
     if let raw = event.cgEvent, isFromKOS(raw) { return }
+    let kind: OwnerHand.Kind
+    switch event.type {
+    case .scrollWheel: kind = .scroll
+    case .mouseMoved, .leftMouseDragged, .rightMouseDragged: kind = .move
+    case .keyDown: kind = .key
+    default: kind = .click
+    }
+    guard OwnerHand.takesOver(kind, overOwnWindow: overOwnWindow(), ownHasKeyboard: ownHasKeyboard()) else { return }
     switch event.type {
     case .scrollWheel:
-      if takeover.scrollTakesOver { onOwnerInput?() } else { onOwnerScroll?() }
+      if takeover.scrollTakesOver { onOwnerInput?(kind) } else { onOwnerScroll?() }
     case .mouseMoved, .leftMouseDragged, .rightMouseDragged:
       guard let travel = takeover.travel else { return }
       let now = Date()
@@ -69,9 +83,9 @@ final class OwnerInputMonitor {
         travelled = 0
       }
       travelled += hypot(event.deltaX, event.deltaY)
-      if travelled >= travel { onOwnerInput?() }
+      if travelled >= travel { onOwnerInput?(kind) }
     default:
-      onOwnerInput?()
+      onOwnerInput?(kind)
     }
   }
 }

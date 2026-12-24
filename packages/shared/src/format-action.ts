@@ -254,12 +254,28 @@ function withIntent(intent: unknown, parts: Part[]): string {
   return only && only.length <= SHORT_MECHANICS ? `${head} (${following(lines[0]!)})` : head;
 }
 
-/** One computer action as words, naming where it lands by its point on the screen. */
+/**
+ * What a computer action acts on, as the computer's last look named it
+ * (its `target`, stamped on the call before it is judged): "the button
+ * “Send”". A ref the look did not list is something on the screen; with
+ * neither, nothing is said and the caller names the point.
+ */
+function screenTarget(a: Record<string, unknown>): string {
+  const target = a.target && typeof a.target === "object" && !Array.isArray(a.target) ? (a.target as Record<string, unknown>) : undefined;
+  if (!target) return typeof a.ref === "string" ? " something on the screen" : "";
+  const kind = roleWord(target.role);
+  const name = typeof target.name === "string" && target.name ? quotedName(target.name) : "";
+  if (name) return kind ? ` the ${kind} “${name}”` : ` “${name}”`;
+  return kind ? ` ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}` : " something on the screen";
+}
+
+/** One computer action as words, naming what it lands on as the screen's index named it, else its point on the screen. */
 function computerAction(a: Record<string, unknown>, platform: KeyPlatform): Part {
   const action = typeof a.action === "string" ? a.action : "";
   const click = COMPUTER_CLICKS[action];
+  const on = screenTarget(a);
   if (click) {
-    const where = `${click}${at(a.coordinate)}`;
+    const where = `${click}${on || at(a.coordinate)}`;
     const held = typeof a.text === "string" && a.text ? keyCaps(a.text.replace(/\s+/g, "+"), platform) : [];
     return held.length ? { pieces: [{ text: `${where} holding ` }, ...spaced(held)], raw: undefined } : words(where);
   }
@@ -278,9 +294,19 @@ function computerAction(a: Record<string, unknown>, platform: KeyPlatform): Part
       return words(`Drag${from}${to}`);
     }
     case "scroll":
-      return words(`Scroll ${fmtVal(a.scroll_direction ?? "down")}${typeof a.scroll_amount === "number" ? ` ${a.scroll_amount}` : ""}${at(a.coordinate)}`);
+      return words(`Scroll ${fmtVal(a.scroll_direction ?? "down")}${typeof a.scroll_amount === "number" ? ` ${a.scroll_amount}` : ""}${on ? ` in${on}` : at(a.coordinate)}`);
+    case "scroll_to":
+      return words(`Scroll to${on || " something on the screen"}`);
+    case "focus":
+      return words(`Focus${on || " something on the screen"}`);
+    case "fill":
+      return withTyped("Fill in ", a.text, on ? ` into${on}` : "");
+    case "open":
+      return words(`Open ${quotedName(typeof a.text === "string" ? a.text : "") || "an app"}`);
+    case "pick":
+      return words(`Pick “${quotedName(typeof a.text === "string" ? a.text : "")}” from ${on ? `${on.trim()}` : "the menu bar"}`);
     case "type":
-      return withTyped("Type ", a.text);
+      return withTyped("Type ", a.text, on ? ` into${on}` : "");
     case "key":
       return press(a.text, platform);
     case "wait":

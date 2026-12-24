@@ -88,21 +88,61 @@ struct ThemeFollowsTests {
     return Double(differ) / Double(a.count / 4)
   }
 
+  /// Where two pictures differ, for a failure to say: the box that holds every differing pixel, how many there are
+  /// in each tenth of its height, and the colour each picture has at the first of them.
+  private func whereApart(_ a: [UInt8], _ b: [UInt8], width: Int) -> String {
+    guard a.count == b.count, width > 0 else { return "sizes differ" }
+    var xs = (Int.max, -1), ys = (Int.max, -1), first: Int?
+    var rows: [Int: Int] = [:]
+    for i in stride(from: 0, to: a.count, by: 4) where (0..<3).contains(where: { abs(Int(a[i + $0]) - Int(b[i + $0])) > 8 }) {
+      let x = (i / 4) % width, y = (i / 4) / width
+      xs = (min(xs.0, x), max(xs.1, x))
+      ys = (min(ys.0, y), max(ys.1, y))
+      rows[y, default: 0] += 1
+      if first == nil { first = i }
+    }
+    guard let first else { return "nowhere" }
+    let bands = rows.keys.sorted().reduce(into: [(Int, Int, Int)]()) { out, y in
+      if let last = out.last, y - last.1 <= 2 { out[out.count - 1] = (last.0, y, last.2 + rows[y]!) } else { out.append((y, y, rows[y]!)) }
+    }
+    let hex = { (p: [UInt8]) in String(format: "%02x%02x%02x", p[first], p[first + 1], p[first + 2]) }
+    return "x \(xs.0)...\(xs.1), y \(ys.0)...\(ys.1) from the bottom; bands \(bands.prefix(12).map { "\($0.0)-\($0.1):\($0.2)" }.joined(separator: " ")); first pixel \(hex(a)) against \(hex(b))"
+  }
+
   /// Opened as the app would open it: no appearance of its own, so the app's shows through.
   private func open<V: View>(_ view: V, _ size: CGSize) -> (NSView, NSWindow) {
     let host = NSHostingView(rootView: view)
     host.frame = CGRect(origin: .zero, size: size)
     let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.contentView = host
-    settle(window)
+    _ = settled(host, window)
     return (host, window)
   }
 
-  /// A turn of the run loop and a display pass, as the app's run loop gives a window, not a redraw forced on it.
-  private func settle(_ window: NSWindow) {
-    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
-    window.displayIfNeeded()
-    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+  /// The longest a window is given to finish drawing.
+  private static let patience: TimeInterval = 8
+
+  /// The window's picture once it has finished drawing, as the app's run loop draws it, not by a redraw forced on
+  /// it: turns of the run loop and display passes until two pictures a turn apart are the same. With `since`, a
+  /// picture it must first have moved away from: a redraw that is on its way (a theme change) is waited for, however
+  /// late it starts and in however many passes it lands. A fixed wait was not that: this suite shares the main
+  /// thread with every other suite's drawing, and on a slow machine a window was pictured part way through.
+  private func settled(_ host: NSView, _ window: NSWindow, since before: [UInt8]? = nil) -> [UInt8] {
+    let deadline = Date().addingTimeInterval(Self.patience)
+    var last: [UInt8] = []
+    var same = 0
+    while Date() < deadline {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      window.displayIfNeeded()
+      let now = pixels(host)
+      let moved = before.map { apart(now, $0) > 0.01 } ?? true
+      // The same but for what is always moving (a face that blinks): well under what the comparison allows.
+      same = moved && apart(now, last) < 0.002 ? same + 1 : 0
+      last = now
+      // Three in a row: nothing has changed for a tenth of a second of run loop.
+      if same >= 3 { break }
+    }
+    return last
   }
 
   private func follows<V: View>(_ make: () -> V, _ size: CGSize) {
@@ -114,12 +154,63 @@ struct ThemeFollowsTests {
       let (host, window) = open(make(), size)
       let before = pixels(host)
       app.appearance = NSAppearance(named: to)
-      settle(window)
-      let after = pixels(host)
-      let fresh = pixels(open(make(), size).0)
-      #expect(apart(after, fresh) < 0.01, "\(V.self) did not redraw in \(to.rawValue)")
+      let after = settled(host, window, since: before)
+      let (freshHost, freshWindow) = open(make(), size)
+      let fresh = settled(freshHost, freshWindow)
+      #expect(apart(after, fresh) < 0.01, "\(V.self) did not redraw in \(to.rawValue): \(whereApart(after, fresh, width: Int(host.bounds.width)))")
       #expect(apart(after, before) > 0.5, "\(V.self) kept its look from \(from.rawValue)")
     }
+  }
+
+  /// A view that redraws late and in two passes, as a window on a slow, busy machine does after a theme change.
+  private final class LateView: NSView {
+    private let halves = [CALayer(), CALayer()]
+
+    override init(frame: CGRect) {
+      super.init(frame: frame)
+      wantsLayer = true
+      layer?.backgroundColor = NSColor.white.cgColor
+      for (index, half) in halves.enumerated() {
+        half.frame = CGRect(x: 0, y: CGFloat(index) * frame.height / 2, width: frame.width, height: frame.height / 2)
+        half.backgroundColor = NSColor.white.cgColor
+        half.actions = ["backgroundColor": NSNull()]
+        layer?.addSublayer(half)
+      }
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+    /// Goes black, one half after `first`, the other after `second`. By timers of the run loop, which a run loop
+    /// turned from inside a test still fires; the main queue's own blocks wait for the test to return.
+    func darken(after first: TimeInterval, and second: TimeInterval) {
+      for (half, wait) in zip(halves, [first, second]) {
+        Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { _ in
+          MainActor.assumeIsolated { half.backgroundColor = NSColor.black.cgColor }
+        }
+      }
+    }
+  }
+
+  /// The picture a window is compared by is its finished one: a redraw that starts late and lands in two passes is
+  /// waited for whole, where a fixed fifth of a second pictured it part way (the failure this suite had on CI).
+  @Test func aLateRedrawInTwoPassesIsPicturedWhole() {
+    let view = LateView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+    let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = view
+    let before = settled(view, window)
+    #expect(before.first == 255)
+    // Later than the old fixed wait of a fifth of a second, and the second pass a turn of the run loop after the first.
+    view.darken(after: 0.3, and: 0.38)
+    let after = settled(view, window, since: before)
+    let black = stride(from: 0, to: after.count, by: 4).filter { after[$0] < 8 }.count
+    #expect(black == after.count / 4, "pictured with \(black * 4 * 100 / max(after.count, 1))% redrawn")
+    // With nothing on its way, the picture is the one there is, and soon.
+    let began = Date()
+    let again = settled(view, window)
+    let took = Date().timeIntervalSince(began)
+    let unchanged = again == after
+    #expect(unchanged)
+    #expect(took < 2)
   }
 
   @Test func anOpenHomeWindowFollows() {

@@ -73,10 +73,18 @@ line you can open, and an approval the chat asks for is decided in place.
   the task, and the session works in the tab beside it, where you are
   looking; no `chrome.start` call is needed. Any other turn in that chat
   (one typed on the dashboard, a dispatch, a schedule, a resumed approval)
-  calls `chrome.start`. The ask shows how long it waits, and offers to let
-  the session act on the tab's site without asking each step, so the first
-  step is not a second prompt (running script in a page and the other strict
-  tools still ask). After a no, an ask left unanswered (told to KOS as not
+  calls `chrome.start`. The ask shows how long it waits and has three
+  answers: This time, Always allow, No. Either yes lets the session act on
+  the tab's site without asking each ordinary step (running script in a
+  page and the other strict tools still ask); Always keeps the site, one
+  origin, as a standing grant in this Chrome, so the next session on it
+  starts without the ask. The popup lists them under Always allowed, each
+  with Remove, and Remove all; removing one ends a session that started on
+  it. A grant belongs to the KOS it was given to (the list says whose when
+  there are several) and goes when that KOS is unpaired. After your Stop,
+  that KOS's next start asks once even on a granted site, unless you have
+  typed to it in the panel since. A hidden site can never be granted. See
+  computer.md, Standing grants. After a no, an ask left unanswered (told to KOS as not
   answered), or Stop, the turn does not ask again. It never falls back to
   KOS's own browser: a session that cannot start refuses the call, and the
   chat says why. A Chrome set to leave sessions to KOS's approvals is the
@@ -597,6 +605,11 @@ Auto never covers, whatever the chat is set to (`autoCovers` in
   `cron.schedule`, `builds.run` (a coding agent that runs on its own);
 - speaking in public on the server: `discord.react`, `discord.role`;
 - `browser.eval` and `browser.handoff`;
+- on a computer that indexes its screen, a step that acts on a control
+  named for sending, posting, deleting or paying, a submit or a Return on
+  a form with payment fields, Command-Return, and Command-Delete outside a
+  text field, judged from the element and not the model's words
+  ([computer.md](computer.md#held-in-auto));
 - typing on a computer after it reported a password field, until a click
   or key there goes through;
 - any turn but the owner's own words in that chat: a schedule's run, a

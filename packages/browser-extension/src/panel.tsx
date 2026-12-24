@@ -257,7 +257,8 @@ function useChat(windowId: number | undefined, online: boolean): {
       setChat((c) => sent(c, said));
       clearTimeout(taking.current);
       taking.current = setTimeout(() => giveBack("KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box."), TAKE_MS);
-      say({ type: "send", text: said, ...(about ? { quote: { text: about.text } } : {}) });
+      // Typed in the box: said so, since only typed words lift a Stop.
+      say({ type: "send", typed: true, text: said, ...(about ? { quote: { text: about.text } } : {}) });
     },
     [say],
   );
@@ -698,7 +699,7 @@ function Thread({
         {chat.asks.map((a) => (
           <Ask key={`ask${a.id}`} approval={a} decide={(approved, remember, code) => answer({ type: "decide", approval: a.id, approved, ...(remember ? { remember: true } : {}), ...(code !== undefined ? { code } : {}) })} />
         ))}
-        {chat.consent && <ConsentCard key={`consent${chat.consent.id}`} request={chat.consent} answer={(allowed, minutes, site) => answer({ type: "consent.answer", id: chat.consent!.id, allowed, minutes, ...(site ? { site: true } : {}) })} />}
+        {chat.consent && <ConsentCard key={`consent${chat.consent.id}`} request={chat.consent} answer={(allowed, minutes, always) => answer({ type: "consent.answer", id: chat.consent!.id, allowed, minutes, ...(always ? { always: true } : {}) })} />}
         {reads.map((r) => (
           <ReadCard key={`read${r.id}`} ask={r} answer={(granted) => answerRead(r.id, granted)} />
         ))}
@@ -944,13 +945,13 @@ function ReadCard({ ask: read, answer }: { ask: ReadAsk; answer: (granted: boole
 
 /**
  * KOS asks to work in the tab beside the panel: for how long, and whether
- * its steps on this site may go unasked for this session, so the first one
- * is not a second prompt. Running script in a page and the other strict
- * tools ask either way.
+ * this time or always. Either way its ordinary steps on this site are not
+ * asked one by one; Always keeps the site as a standing grant, so the next
+ * session on it starts without this card. Running script in a page and
+ * the other strict tools ask either way.
  */
-function ConsentCard({ request, answer }: { request: ConsentRequest; answer: (allowed: boolean, minutes: number, site: boolean) => void }): ReactElement {
+function ConsentCard({ request, answer }: { request: ConsentRequest; answer: (allowed: boolean, minutes: number, always: boolean) => void }): ReactElement {
   const [minutes, setMinutes] = useState(request.minutes);
-  const [alone, setAlone] = useState(false);
   const choices = [...new Set([5, 15, 30, 60, 120].filter((v) => v <= Math.min(request.longest, Math.max(request.minutes, 5))).concat(request.minutes))].sort((a, b) => a - b);
   return (
     <m.section className="card ask-card ask-card--consent" layout {...enter}>
@@ -960,19 +961,18 @@ function ConsentCard({ request, answer }: { request: ConsentRequest; answer: (al
       </div>
       <p className="quote">{request.task}</p>
       <Chips options={choices.map((v) => [v, minutesWords(v)])} selected={minutes} onChoose={setMinutes} />
-      {request.site && (
-        <label className="check">
-          <input type="checkbox" checked={alone} onChange={(e) => setAlone(e.target.checked)} />
-          <span>And act on {request.site} this session without asking</span>
-        </label>
-      )}
       <p className="hint">It works in the tab beside this panel, with a border on it. Click or type there to take over; Stop ends it.</p>
       <div className="row">
-        <button type="button" className="btn btn--primary" autoFocus onClick={() => answer(true, minutes, alone)}>
-          Allow
+        <button type="button" className="btn btn--primary" autoFocus onClick={() => answer(true, minutes, false)}>
+          This time
         </button>
+        {request.site && (
+          <button type="button" className="btn" title={`${request.site} starts without asking from now on`} onClick={() => answer(true, minutes, true)}>
+            Always allow
+          </button>
+        )}
         <button type="button" className="btn" onClick={() => answer(false, 0, false)}>
-          Deny
+          No
         </button>
       </div>
     </m.section>

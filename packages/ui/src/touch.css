@@ -310,7 +310,9 @@
   .toolcall-head {
     min-height: var(--tap);
   }
-  .mode-menu-fold-head {
+  .mode-menu-link {
+    display: flex;
+    align-items: center;
     min-height: var(--tap);
   }
   /* The map's nodes are 18 px and 22 apart at a phone's width: no finger's box fits between them, so they are a picture there, and the panel's All goes to Projects. */

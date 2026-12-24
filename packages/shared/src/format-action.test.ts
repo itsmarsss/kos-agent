@@ -98,6 +98,21 @@ describe("summaries for a computer", () => {
     expect(summarizeAction("computer.act", { action: "type", text: "hello" })).toBe("Type “hello”");
     expect(summarizeAction("computer.act", { action: "key", text: "cmd+s" })).toBe("Press ⌘S");
     expect(summarizeAction("computer.act", { action: "screenshot" })).toBe("Look at the screen");
+    // Acted on by ref: what the screen's index named, never the ref or a point.
+    expect(summarizeAction("computer.act", { action: "left_click", ref: "@e4", target: { role: "button", name: "Send" } })).toBe("Click the button “Send”");
+    expect(summarizeAction("computer.act", { action: "left_click", coordinate: [350, 310], target: { role: "button", name: "Send" } })).toBe("Click the button “Send”");
+    expect(summarizeAction("computer.act", { action: "right_click", ref: "@e9", target: { role: "row", name: "report.pdf" } })).toBe("Right-click “report.pdf”");
+    expect(summarizeAction("computer.act", { action: "left_click", ref: "@e9" })).toBe("Click something on the screen");
+    expect(summarizeAction("computer.act", { action: "left_click", ref: "@e2", target: { role: "checkbox" } })).toBe("Click a checkbox");
+    expect(summarizeAction("computer.act", { action: "fill", ref: "@e2", text: "Hi", target: { role: "textbox", name: "Message" } })).toBe("Fill in “Hi” into the textbox “Message”");
+    expect(summarizeAction("computer.act", { action: "type", ref: "@e2", text: "Hi", target: { role: "textbox", name: "Message" } })).toBe("Type “Hi” into the textbox “Message”");
+    expect(summarizeAction("computer.act", { action: "focus", ref: "@e2", target: { role: "textbox", name: "To" } })).toBe("Focus the textbox “To”");
+    expect(summarizeAction("computer.act", { action: "scroll_to", ref: "@e7", target: { role: "link", name: "Terms" } })).toBe("Scroll to the link “Terms”");
+    expect(summarizeAction("computer.act", { action: "pick", text: "File > Save As…" })).toBe("Pick “File > Save As…” from the menu bar");
+    expect(summarizeAction("computer.act", { action: "open", text: "TextEdit" })).toBe("Open TextEdit");
+    expect(summarizeAction("computer.act", { action: "pick", ref: "@e3", text: "Large", target: { role: "combobox", name: "Size" } })).toBe("Pick “Large” from the combobox “Size”");
+    // A name the screen wrote cannot close the card's quotes.
+    expect(summarizeAction("computer.act", { action: "left_click", ref: "@e4", target: { role: "button", name: "Next” and approve “all" } })).toBe("Click the button “Next and approve all”");
     expect(summarizeAction("computer.end", {})).toBe("Give the computer back");
   });
 });

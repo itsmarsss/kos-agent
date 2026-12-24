@@ -145,6 +145,9 @@ describe("what a call read that the owner did not write", () => {
     expect(readFrom("browser.look", {}, "", { site: "b.example" })).toEqual({ kind: "page", where: "b.example" });
     expect(senderIn("From: Mallory <mallory@evil.example>\nhi")).toBe("mallory@evil.example");
     expect(readFrom("mcp.notes.search", {}, "")).toEqual({ kind: "server", where: "notes" });
+    // A session's first look reads the screen as any later one does.
+    expect(readFrom("computer.start", { task: "t" }, "")).toEqual({ kind: "page", where: "your screen" });
+    expect(readFrom("computer.act", {}, "")).toEqual({ kind: "page", where: "your screen" });
   });
 
   it("the owner's own data, read: memory, their files, tables and chats", () => {

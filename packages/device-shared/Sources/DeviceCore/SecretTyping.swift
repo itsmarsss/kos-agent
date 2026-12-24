@@ -620,6 +620,12 @@ public final class SecretDesk<Access: FieldAccess> {
     throw DeviceError(.target, refusal)
   }
 
+  /// The same for an element acted on by its ref: where it is, read from the element itself.
+  public func refuseOwnPage(of element: Access.Element, hosts: [String], browser: Bool) throws {
+    guard let refusal = PagePlace.ownPage(of: element, access, hosts: hosts, browser: browser) else { return }
+    throw DeviceError(.target, refusal)
+  }
+
   public func refuseOwnPage(focusedIn pid: Int32?, hosts: [String], browser: Bool) throws {
     guard let pid, let element = access.focused(pid: pid),
           let refusal = PagePlace.ownPage(of: element, access, hosts: hosts, browser: browser) else { return }
