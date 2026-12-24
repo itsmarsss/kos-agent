@@ -138,7 +138,9 @@ hoc.
   Settings, Voice, During a session, hear only Stop narrows it to "stop".
   The menu bar icon is a microphone for as long as it is open.
 - A message sent while KOS works, typed or spoken, steers it at its next
-  step. Sent while you have control, it also hands the Mac back.
+  step. Typed while you have control, or said under the button or the talk
+  key, it also hands the Mac back; what hands-free hears then is sent, and
+  the Mac stays yours until you hand it back.
 - Password fields are never typed into and never read. Apps under Hidden from
   KOS are left out of what KOS sees, in pictures and in words, and cannot be
   clicked or typed in; password managers are there from the start.
@@ -203,8 +205,8 @@ which of them happened and why:
 | `listening` | The recognizer started. Without it after `began`, access was refused or it could not start (`ended route=denied|unavailable|noStart`). |
 | `heard chars=N kept=N final=…` | The first words of a thing said, and its last result: what that result held, and what is kept. `chars=0 kept=12 final=true` is an empty last result that lost nothing. |
 | `recognizer error domain=… code=… quiet=… hadResult=…` | Apple's error as it came. `quiet=true` is its own ordinary end (silence, its time limit). |
-| `ended route=…  chars=N` | How the thing said ended: `final`, `error`, `timeout` (no last result came), `cancel reason=…`, `silence` (a press nobody spoke into for twenty seconds). |
-| `sent chars=N duringSession=…` | The words went to KOS. |
+| `ended route=…  chars=N [segments=N]` | How the thing said ended: `final`, `error`, `timeout` (no last result came), `noStart` (a held key's recognizer would not start again), `cancel reason=…`, `silence` (a press nobody spoke into for twenty seconds). `segments` above 1 is the recognizer starting over mid-sentence, or being started again under a held key: joined, not lost. |
+| `sent chars=N duringSession=… byHand=…` | The words went to KOS. `byHand=false` is hands-free, which hands no paused session back. |
 | `dropped reason=working|stopped|tookOver chars=N`, `kept chars=N inBox=…` | Not sent on purpose, and whether the words were put in the box. |
 | `restart afterMs=N [failures=N] [way=…]` | It listens again after that wait: the recognizer ended by itself, or failed and is being tried again. |
 | `session live`, `session over` | KOS began or stopped working this Mac. |
