@@ -90,8 +90,11 @@ createRoot(document.getElementById("root")).render(h(LazyMotion, { features: dom
 /**
  * The sampler: from `lfWatch` on, each frame notes whether the pane holds
  * content or a placeholder (and how solid the placeholder is drawn), and
- * where the tracked boxes are. Times are from the press's release; `ack` is
- * from its start to the first frame the pressed thing shows it.
+ * where the tracked boxes are. Times are from the press's release. `ack` is
+ * the first frame the pressed thing shows it (pressed, or chosen): from the
+ * press's start while it is held, as a mouse's shows, and from its release
+ * for a finger's tap, which Chrome shows pressed only once it knows the
+ * touch was a tap and not the start of a scroll.
  */
 const PAGE = `
 window.boxOf = (sel) => { const e = [...document.querySelectorAll(sel)].filter((x) => x.getBoundingClientRect().height > 0).at(-1); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
@@ -107,8 +110,8 @@ window.lfWatch = (spec) => {
     if (window.lf !== s) return;
     const now = performance.now();
     if (spec.press && s.down !== null && s.ack === null) {
-      const el = [...document.querySelectorAll(spec.press)].find((x) => x.getBoundingClientRect().height > 0);
-      if (el && (el.matches(":active") || el.getAttribute("aria-current") === "page")) s.ack = now - s.down;
+      const el = [...document.querySelectorAll(spec.press)].filter((x) => x.getBoundingClientRect().height > 0).at(-1);
+      if (el && (el.matches(":active") || el.getAttribute("aria-current") === "page")) s.ack = now - (s.up ?? s.down);
     }
     if (s.up !== null) {
       const mark = [...document.querySelectorAll(spec.placeholder)].find((x) => x.getBoundingClientRect().height > 0);
