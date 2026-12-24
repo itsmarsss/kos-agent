@@ -795,7 +795,9 @@ export function ChatsPage({
     const mine = loadedFor?.id === activeId;
     // Mid-send the optimistic bubble is the only record of what was typed.
     if (mine && sendingIn === activeId) return;
-    const holdTranscript = Boolean(mine) && turnRunningHere && !justEnded;
+    // A copy kept from an earlier visit (its stamp is no stamp) is never the transcript to hold: it is from before
+    // the turn, and the read is what shows the message sent and the steps since.
+    const holdTranscript = Boolean(mine) && !Number.isNaN(loadedFor!.stamp) && turnRunningHere && !justEnded;
     if (mine && !holdTranscript && loadedFor.stamp === stamp && !justEnded) {
       return;
     }

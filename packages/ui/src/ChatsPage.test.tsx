@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { api, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
 import { chatRowWords, ChatsPage } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
+import { clearProgress, seedProgress } from "./progress.js";
 
 /**
  * The chat as a screen reader and a keyboard meet it: a log of who said
@@ -46,10 +47,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function page(activeId: string | null = "c1"): ReturnType<typeof render> {
+function page(activeId: string | null = "c1", conversations: Conversation[] = [chat]): ReturnType<typeof render> {
   return render(
     <ChatsPage
-      conversations={[chat]}
+      conversations={conversations}
       projects={[]}
       {...(activeId ? { activeId } : {})}
       pendingApprovals={new Set()}
@@ -122,6 +123,22 @@ describe("a long chat", () => {
     expect(within(old).queryByRole("button", { name: /^Retry/ })).toBeNull();
     fireEvent.click(within(log).getByRole("button", { name: /^Retry your message “[^”]+”, / }));
     await waitFor(() => expect(rewind).toHaveBeenCalledWith("c1", 0, {}));
+  });
+});
+
+describe("a chat opened again while KOS works in it", () => {
+  afterEach(() => clearProgress("c1"));
+
+  it("draws what KOS holds now, not the copy kept from before the turn", async () => {
+    serve(() => ({ events: [you("Plan the weekend", 1), kos("Here is a plan.", 2)] }));
+    const first = page();
+    await screen.findByText("Here is a plan.");
+    first.unmount();
+    // Away, a message was sent and KOS is at work on it: the list says working, and the live view runs.
+    seedProgress(["c1"]);
+    serve(() => ({ events: [you("Plan the weekend", 1), kos("Here is a plan.", 2), you("Add a market trip", 3)] }));
+    page("c1", [{ ...chat, activity: "working" }]);
+    expect(await screen.findByText("Add a market trip")).toBeTruthy();
   });
 });
 
