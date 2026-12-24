@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AgentFaces, Announcer, PageBar, PageBarShell, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, sheetOpen, toast, ToastHost } from "@kos/kit";
+import { AgentFaces, Announcer, PageBar, PageBarShell, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, RowsLoading, sheetOpen, toast, ToastHost } from "@kos/kit";
 import { errorWords, fileRef, slugWords } from "@kos/shared";
 
 import {
@@ -42,6 +42,7 @@ import { BuildsPage } from "./BuildsPage.js";
 import { SettingsPage } from "./SettingsPage.js";
 import { UsagePage } from "./UsagePage.js";
 import { chooseTheme, heardDrawnTheme, reconcileTheme, reportDrawnTheme, themeStamp } from "./theme.js";
+import { ProjectOverview } from "./ProjectOverview.js";
 import { ProjectsPage } from "./ProjectsPage.js";
 import { ArtifactViewer, ArtifactsPage, chatOf, chatOpen, settleOpenViewers } from "./ArtifactsPage.js";
 import { blobThread, placeOf } from "./chattree.js";
@@ -774,9 +775,7 @@ export function App(): React.ReactElement {
       ? lastInspect.current
       : inspect.kind === "tool"
         ? `tool-${inspect.data.id}`
-        : inspect.kind === "run"
-          ? `run-${inspect.data.id}`
-          : `project-${inspect.data.slug}`;
+        : `run-${inspect.data.id}`;
   lastInspect.current = inspectKey;
 
   /** A project's threads open inside the project; the rest open in Chats. */
@@ -816,11 +815,10 @@ export function App(): React.ReactElement {
       toast.error(err);
       throw err;
     });
-    setInspect(null);
     const name = projects.find((p) => p.slug === slug)?.name ?? slugWords(slug);
     const kept = gone.trashKept ? `; what was in its trash is in the workspace's trash` : "";
     toast.success(`Deleted ${name}: ${count(gone.tablesDropped.length, "table")}, ${count(gone.pagesRemoved, "artifact")}; ${count(gone.conversationsArchived, "chat")} archived, ${count(gone.jobsDisabled, "schedule")} off${kept}`);
-    if (route.name === "project" && route.slug === slug) go({ name: "chats" });
+    if (route.name === "project" && route.slug === slug) go({ name: "projects" });
     await refresh();
   };
   /** The thread the quick question is asked beside, if one is open. */
@@ -879,7 +877,6 @@ export function App(): React.ReactElement {
             target={inspect}
             {...(status?.workspace ? { workspace: status.workspace } : {})}
             onClose={() => setInspect(null)}
-            onOpenPage={openPage}
             crons={crons}
             chats={chatIds}
             onOpenChat={(id) => {
@@ -887,29 +884,6 @@ export function App(): React.ReactElement {
               go({ name: "chats", id });
             }}
             onFix={(detail) => void beginFix(detail)}
-            onOpenProjectChat={(slug) => {
-              setInspect(null);
-              go({ name: "project", slug });
-            }}
-            onOpenFolder={(path) => {
-              setInspect(null);
-              go({ name: "files", path });
-            }}
-            onSaved={() => void refresh()}
-            onUpdateProject={async (slug, patch) => {
-              await api.updateProject(slug, patch);
-              await refresh();
-            }}
-            onSetProjectColour={async (slug, colour) => {
-              await api.setProjectColour(slug, colour);
-              await refresh();
-            }}
-            onSetProjectStatus={async (slug, st) => {
-              await api.setProjectStatus(slug, st);
-              toast.success(`${projects.find((p) => p.slug === slug)?.name ?? slugWords(slug)} is ${st}`);
-              await refresh();
-            }}
-            onDeleteProject={deleteProject}
           />
 
         {/* A page arriving. Keyed on the route so switching tabs is a change
@@ -1164,12 +1138,39 @@ export function App(): React.ReactElement {
     if (projectsRead && !projects.some((p) => p.slug === slug)) {
       return gone(<NotFound what="project" name={slug} back={{ label: "Back to Projects", href: hrefFor({ name: "projects" }) }} />, "Projects", hrefFor({ name: "projects" }));
     }
+    // The project's own page, until one of its chats is opened: what it holds, and the way into each.
+    const record = projects.find((p) => p.slug === slug);
+    if (route.id === undefined) {
+      return shell(
+        record ? (
+          <ProjectOverview
+            project={record}
+            projects={projects}
+            conversations={conversations}
+            crons={crons}
+            onOpenChat={openConversation}
+            onOpenFile={(path) => go({ name: "files", path })}
+            onOpenArtifact={(id) => go({ name: "artifacts", id })}
+            onEditCron={(job) => setEditingCron(job ? { job } : { projectSlug: slug })}
+            onDelete={deleteProject}
+            onBack={() => goBack(hrefFor(record.type === "system" ? { name: "chats" } : { name: "projects" }))}
+            onChanged={refresh}
+            onError={(text) => toast.error(text)}
+          />
+        ) : (
+          <div className="project-ov" aria-busy="true">
+            <PageBar title="Project" />
+            <RowsLoading />
+          </div>
+        ),
+      );
+    }
     return shell(
       <ChatsPage
         conversations={conversations}
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}
-        activeId={route.id ?? `project:${slug}`}
+        activeId={route.id}
         pendingApprovals={pendingIds}
         approvals={approvals}
         deciding={deciding}
@@ -1182,7 +1183,6 @@ export function App(): React.ReactElement {
         onDeleteProject={deleteProject}
         project={{
           slug,
-          onBack: () => go({ name: "chats" }),
           onOpenPage: openPage,
           onOpenFile: (path) => go({ name: "files", path }),
           onError: (text) => toast.error(text),
@@ -1330,10 +1330,11 @@ export function App(): React.ReactElement {
         pagesByProject={pagesByProject}
         conversations={conversations}
         crons={crons}
-        onInspect={(project, pages) =>
-          openInspect({ kind: "project", data: project, pages })
-        }
+        onOpen={(slug) => go({ name: "project", slug })}
         onCreate={createProject}
+        onDelete={deleteProject}
+        onEditCron={(job) => setEditingCron({ job })}
+        onChanged={refresh}
       />,
     );
   }

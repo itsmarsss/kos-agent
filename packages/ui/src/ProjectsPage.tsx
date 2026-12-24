@@ -1,191 +1,226 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
-import { m } from "motion/react";
-import { card, EmptyState, GroupHead, PageBar, Pill, stagger, StatusPill, type Tone, When } from "@kos/kit";
-import { isState, kindWord, STATE_WORDS } from "@kos/shared";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { EmptyState, GroupHead, ListLayout, PageBar, StatusChip, useListKeys, usePaneMode, When } from "@kos/kit";
+import { kindWord } from "@kos/shared";
 
-import { api, type Conversation, type CronJob, type PageSummary, type Project } from "./api.js";
-import { NewProjectDialog } from "./NewProjectDialog.js";
-import { markLetter, markStyle } from "./ProjectMark.js";
+import { api, type Conversation, type CronJob, type PageSummary, type Project, type ProjectDetail } from "./api.js";
+import { useBackCloses } from "./backcloses.js";
 import { useCreateParam } from "./hashparams.js";
+import { NewProjectDialog } from "./NewProjectDialog.js";
+import { ProjectEdit } from "./ProjectEdit.js";
+import { markLetter, markStyle } from "./ProjectMark.js";
+import { useProjectOps } from "./projectops.js";
+import { ProjectPane } from "./ProjectPane.js";
+import { attentionOf, chatsOf, groupWords, lastMoved, projectGroups, statusChip, useFailingJobs } from "./projectstate.js";
 import { hrefFor } from "./routes.js";
 
 /**
- * Projects as cards, one shape each: the mark, the name and its kind, what it
- * is for, the figure a page offers, then one quiet line of what it holds
- * (agents, tables, artifacts) and when it last moved. A card says when it
- * wants the owner (a job failing, a chat waiting on them) and is otherwise
- * quiet: its name, a link over the whole card, opens the project, Details
- * its drawer.
+ * Projects as cards, because each has a figure: the mark, the name and its
+ * kind, what it is for, the figure a page offers, then one quiet line of
+ * what it holds and when it last moved. A card says when it wants the owner
+ * and is otherwise quiet. Its name, a link over the whole card, opens the
+ * project; Details (or Space) opens the kit's pane beside the cards, and
+ * the list's keys walk them.
  */
 
 export interface ProjectsPageProps {
   projects: Project[];
   pagesByProject: Map<string, PageSummary[]>;
-  /** Every conversation, so a card can count its agents and say when one is working or waiting. */
+  /** Every conversation, so a card can count its chats and say when one is working or waiting. */
   conversations: Conversation[];
   /** Every job, so a card can say one of its own is failing. */
   crons: CronJob[];
-  /** The drawer, for status and metadata. */
-  onInspect: (project: Project, pages: PageSummary[]) => void;
+  onOpen: (slug: string) => void;
   /** An empty project of the owner's own, with nothing in it until they or KOS put something there. */
   onCreate?: (input: { name: string; type: string }) => Promise<void>;
+  onDelete: (slug: string) => Promise<void>;
+  onEditCron: (job: CronJob) => void;
+  /** A project was changed: the lists the rest of the dashboard holds are read again. */
+  onChanged: () => void | Promise<void>;
   /** The projects have not been read yet: where the cards will be, never "No projects yet". */
   loading?: boolean;
 }
 
-/** Active first: dormant and archived are things you look up, not scan. */
-const ORDER = ["active", "born", "dormant", "done", "archived"];
-
-
-/** What a card says first, when anything: the one thing that wants the owner. */
-interface Attention {
-  tone: Tone;
-  word: string;
-  why?: string;
-}
-
-/** A thread doing a piece of a project's work, as the owner counts them: a chat of its own, not archived, not a schedule's. */
-export const isProjectAgent = (c: Pick<Conversation, "kind" | "archived">): boolean => c.kind === "chat" && !c.archived;
-
 /** How many of a thing, in words, or nothing when there are none. */
 const many = (n: number, one: string): string | null => (n > 0 ? `${n} ${n === 1 ? one : `${one}s`}` : null);
 
-/** The jobs failing now, by their id, with what went wrong, read once the page opens. */
-function useFailingJobs(): Map<number, string> {
-  const [failing, setFailing] = useState(new Map<number, string>());
-  useEffect(() => {
-    let stale = false;
-    void api
-      .health()
-      .then((h) => {
-        if (stale) return;
-        // A job's health is kept under "cron:<id>".
-        const jobs = h.failing.flatMap((f): [number, string][] => (/^cron:\d+$/.test(f.key) ? [[Number(f.key.slice(5)), f.error ?? f.label]] : []));
-        setFailing(new Map(jobs));
-      })
-      .catch(() => undefined);
-    return () => {
-      stale = true;
-    };
-  }, []);
-  return failing;
-}
-
-export function ProjectsPage({ projects, pagesByProject, conversations, crons, onInspect, onCreate, loading = false }: ProjectsPageProps): ReactElement {
+export function ProjectsPage({ projects, pagesByProject, conversations, crons, onOpen, onCreate, onDelete, onEditCron, onChanged, loading = false }: ProjectsPageProps): ReactElement {
   const [query, setQuery] = useState("");
   const [making, setMaking] = useState(false);
   useCreateParam(() => setMaking(true), Boolean(onCreate));
   const failing = useFailingJobs();
+  const ops = useProjectOps(onChanged);
+  const mode = usePaneMode();
+  const list = useRef<HTMLDivElement>(null);
+  /** The project in the pane, the one being edited, and where the keys are. */
+  const [shown, setShown] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [detail, setDetail] = useState<ProjectDetail | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  // A blob's work for a project is the blob's, not one of the project's threads.
-  const threadsOf = (slug: string): Conversation[] => conversations.filter((c) => c.projectSlug === slug && !c.blob && !c.archived);
-  const agentsOf = (slug: string): number => threadsOf(slug).filter(isProjectAgent).length;
-  /** When anything in it last moved: the project itself, or any of its threads. */
-  const lastOf = (p: Project): number => Math.max(p.lastTouchedAt, ...threadsOf(p.slug).map((c) => c.updatedAt));
-  const attentionOf = (p: Project): Attention | null => {
-    const broken = crons.find((c) => c.projectSlug === p.slug && failing.has(c.id));
-    if (broken) return { tone: "danger", word: "Job failing", why: `${broken.name}: ${failing.get(broken.id)}` };
-    const threads = threadsOf(p.slug);
-    if (threads.some((c) => c.activity === "needs-you")) return { tone: "warn", word: "Needs you" };
-    if (threads.some((c) => c.activity === "error")) return { tone: "danger", word: "Chat failed" };
-    if (threads.some((c) => c.activity === "working")) return { tone: "accent", word: "Working" };
-    return null;
+  // KOS's own (Maintenance) is not the owner's work: it is not counted, and
+  // is kept in a group of its own after theirs, as the chats rail keeps it at its foot.
+  const owned = projects.filter((p) => p.type !== "system");
+  const groups = useMemo(() => projectGroups(projects, query), [projects, query]);
+  const ids = useMemo(() => groups.flatMap(([, items]) => items.map((p) => p.slug)), [groups]);
+  const shownProject = shown === null ? undefined : projects.find((p) => p.slug === shown);
+  const keyAt = current !== null && ids.includes(current) ? current : (ids[0] ?? null);
+
+  // The pane's project gone (deleted here or elsewhere): the pane goes with it.
+  useEffect(() => {
+    if (shown !== null && !loading && !shownProject) setShown(null);
+  }, [shown, loading, shownProject]);
+  // What the pane holds beyond the card, read as it opens and again when the project changes.
+  const stamp = shownProject ? `${shownProject.slug}:${shownProject.lastTouchedAt}:${shownProject.status}` : null;
+  useEffect(() => {
+    if (shown === null) return;
+    let stale = false;
+    void api
+      .projectDetail(shown)
+      .then((d) => !stale && setDetail(d))
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [shown, stamp]);
+
+  const focusCard = useCallback((slug: string | null): void => {
+    requestAnimationFrame(() => {
+      const card = [...(list.current?.querySelectorAll<HTMLElement>("[data-row-id]") ?? [])].find((el) => el.dataset.rowId === slug);
+      card?.querySelector<HTMLElement>("[data-row-main]")?.focus();
+    });
+  }, []);
+  const close = useCallback((): void => {
+    if (shown !== null) {
+      setCurrent(shown);
+      focusCard(shown);
+    }
+    setShown(null);
+  }, [shown, focusCard]);
+  useBackCloses(shownProject !== undefined && mode !== "beside", close);
+
+  useListKeys({
+    ids,
+    current: keyAt,
+    setCurrent,
+    list,
+    enabled: !(mode === "page" && shownProject) && editing === null && !making,
+    onOpen,
+    onPreview: (slug) => setShown((was) => (was === slug ? null : slug)),
+    onEdit: (slug) => projects.find((p) => p.slug === slug)?.type !== "system" && setEditing(slug),
+    onEscape: () => {
+      if (shown === null) return false;
+      close();
+      return true;
+    },
+  });
+
+  const remove = (slug: string): void => {
+    setDeleting(true);
+    void onDelete(slug)
+      .then(() => setShown(null))
+      // The refusal is said by whoever deletes; the pane stays on the project it could not delete.
+      .catch(() => undefined)
+      .finally(() => setDeleting(false));
   };
 
-  // KOS's own (Maintenance) is not the owner's work: it is neither counted
-  // nor among their cards, but kept in a group of its own after them, as
-  // the chats rail keeps it at its foot.
-  const owned = projects.filter((p) => p.type !== "system");
-  const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const matched = q ? projects.filter((p) => [p.name, p.slug, p.type, p.description ?? ""].some((w) => w.toLowerCase().includes(q))) : projects;
-    // By name, as every list of projects is: the rail, Files, a Move.
-    const sorted = [...matched].sort((a, b) => a.name.localeCompare(b.name));
-    const byStatus = new Map<string, Project[]>();
-    for (const p of sorted) {
-      const group = p.type === "system" ? "system" : p.status;
-      byStatus.set(group, [...(byStatus.get(group) ?? []), p]);
-    }
-    const rank = (group: string): number => (group === "system" ? 100 : ORDER.indexOf(group) + 1 || 99);
-    return [...byStatus.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
-  }, [projects, query]);
-
   const cardOf = (p: Project): ReactElement => {
-    const pages = pagesByProject.get(p.slug) ?? [];
-    const live = pages.filter((pg) => pg.trashedAt === undefined);
+    const live = (pagesByProject.get(p.slug) ?? []).filter((pg) => pg.trashedAt === undefined);
     const headline = live.find((pg) => pg.headline);
-    const attention = attentionOf(p);
-    const holds = [many(agentsOf(p.slug), "agent"), many(p.tableCount ?? 0, "table"), many(live.length, "artifact")].filter(Boolean);
+    const chip = attentionOf(p.slug, conversations, crons, failing) ?? statusChip(p.status);
+    const holds = [many(chatsOf(conversations, p.slug).length, "chat"), many(p.tableCount ?? 0, "table"), many(live.length, "artifact")].filter(Boolean);
     return (
-      <m.div key={p.slug} variants={card} className="card card--opens project-card">
+      <li key={p.slug} className={`card card--opens project-card${shown === p.slug ? " is-open" : ""}`} data-row-id={p.slug}>
         <div className="project-card-head">
           <span className="hero-mark hero-mark--sm hero-mark--letter" aria-hidden="true" style={markStyle(p.slug, p.colour)}>
             {markLetter(p.name)}
           </span>
           <div className="project-card-titles">
             {/* The card is the project: its name is the link, stretched over the card, so a press anywhere opens it and a modified one opens a tab. */}
-            <a className="card-name project-card-link" href={hrefFor({ name: "project", slug: p.slug })}>
+            <a className="card-name project-card-link" data-row-main="" tabIndex={keyAt === p.slug ? 0 : -1} href={hrefFor({ name: "project", slug: p.slug })} onFocus={() => setCurrent(p.slug)}>
               {p.name}
             </a>
             <span className="project-card-sub">{p.module ? `${kindWord(p.type)} · from ${p.module}` : kindWord(p.type)}</span>
           </div>
-          {attention ? <Pill tone={attention.tone}>{attention.word}</Pill> : p.status !== "active" && isState(p.status) && <StatusPill state={p.status} />}
+          {chip && <StatusChip tone={chip.tone} word={chip.word} quiet />}
         </div>
         {/* Why, in words on the card: a title is out of reach of a keyboard and a finger. */}
-        {attention?.why && <p className="project-card-why">{attention.why}</p>}
+        {chip && "why" in chip && chip.why && <p className="project-card-why">{chip.why}</p>}
         {p.description && <p className="project-desc">{p.description}</p>}
         {headline?.headline && (
           // The figure a page offers, so the card answers a question before it is opened.
-          <a className="project-headline" href={hrefFor({ name: "page", id: headline.id })}>
+          <a className="project-headline" tabIndex={-1} href={hrefFor({ name: "page", id: headline.id })}>
             <span className="project-headline-value">{String(headline.headline.value)}</span>
             <span className="project-headline-label">{headline.headline.label}</span>
           </a>
         )}
         <div className="project-card-foot">
-          <span className="project-card-holds">{holds.length > 0 ? holds.join(" · ") : "Nothing in it yet"}</span>
+          <span className="project-card-holds">{holds.length > 0 ? holds.join(" · ") : "Empty"}</span>
           <span className="project-card-time">
-            <When at={lastOf(p)} />
+            <When at={lastMoved(p, conversations)} />
           </span>
-          <button type="button" className="btn btn--sm btn--ghost project-card-details" onClick={() => onInspect(p, pages)} aria-label={`Details of ${p.name}`}>
+          <button type="button" className="btn btn--sm btn--ghost project-card-details" tabIndex={-1} aria-expanded={shown === p.slug} onClick={() => setShown((was) => (was === p.slug ? null : p.slug))} aria-label={`Details of ${p.name}`}>
             Details
           </button>
         </div>
-      </m.div>
+      </li>
     );
   };
 
   // Status heads only where the owner's own fall into more than one.
   const several = groups.filter(([group]) => group !== "system").length > 1;
+  const editingProject = editing === null ? null : (projects.find((p) => p.slug === editing) ?? null);
   return (
-    <div className="projects-page">
-      <PageBar
-        title="Projects"
-        {...(loading ? {} : { count: owned.length })}
-        search={{ value: query, onChange: setQuery, noun: "projects" }}
-        primary={
-          onCreate && (
-            <button type="button" className="btn btn--primary" onClick={() => setMaking(true)}>
-              New project
-            </button>
+    <div className="projects-page" ref={list}>
+      <ListLayout
+        mode={mode}
+        bar={
+          <PageBar
+            title="Projects"
+            {...(loading ? {} : { count: owned.length })}
+            search={{ value: query, onChange: setQuery, noun: "projects", onEscape: () => focusCard(keyAt) }}
+            primary={
+              onCreate && (
+                <button type="button" className="btn btn--primary" onClick={() => setMaking(true)}>
+                  New project
+                </button>
+              )
+            }
+          />
+        }
+        pane={
+          shownProject && (
+            <ProjectPane
+              project={shownProject}
+              detail={detail?.project.slug === shownProject.slug ? detail : null}
+              attention={attentionOf(shownProject.slug, conversations, crons, failing)}
+              busy={ops.busy || deleting}
+              onClose={close}
+              onEdit={() => setEditing(shownProject.slug)}
+              onStatus={(status) => void ops.setStatus(shownProject, status)}
+              {...(shownProject.type !== "system" ? { onDelete: () => remove(shownProject.slug) } : {})}
+              onEditCron={onEditCron}
+            />
           )
         }
-      />
+      >
+        {owned.length === 0 && (
+          <EmptyState loading={loading} shape="cards" title="No projects yet">
+            Ask KOS to build something, or make one with New project.
+          </EmptyState>
+        )}
+        {query.trim() && groups.length === 0 && <EmptyState query={{ noun: "projects", onClear: () => setQuery("") }} />}
+
+        {groups.map(([group, items]) => (
+          <section key={group} className="projects-group" aria-label={group === "system" || several ? groupWords(group) : "Projects"}>
+            {(several || group === "system") && <GroupHead title={groupWords(group)} count={items.length} />}
+            <ul className="project-grid arrive">{items.map(cardOf)}</ul>
+          </section>
+        ))}
+      </ListLayout>
 
       {onCreate && <NewProjectDialog open={making} onClose={() => setMaking(false)} onCreate={onCreate} taken={projects.map((p) => p.name)} />}
-
-      {owned.length === 0 && <EmptyState loading={loading} shape="cards" title="No projects yet">Ask KOS to build something, or make an empty one with New project, and it shows up here.</EmptyState>}
-      {query.trim() && groups.length === 0 && <EmptyState query={{ noun: "projects", onClear: () => setQuery("") }} />}
-
-      {groups.map(([status, items]) => (
-        <section key={status} className="projects-group" aria-label={status === "system" ? "KOS's upkeep" : several ? status : "Projects"}>
-          {(several || status === "system") && (
-            <GroupHead title={status === "system" ? "KOS's upkeep" : isState(status) ? STATE_WORDS[status].word : kindWord(status)} count={items.length} />
-          )}
-          <m.div className="project-grid" variants={stagger} initial="hidden" animate="show">
-            {items.map(cardOf)}
-          </m.div>
-        </section>
-      ))}
+      <ProjectEdit project={editingProject} taken={projects.map((p) => p.name)} onSave={ops.save} onClose={() => setEditing(null)} />
     </div>
   );
 }

@@ -88,7 +88,7 @@ const kindWord = (a: ArtifactSummary): string => (isWidgetPage(a) ? WIDGET_PAGE_
  * line of description when it has one, then one quiet line of kind, owner and
  * time. Its menu sits over the capture's corner, beside the card's button.
  */
-function ArtifactCard({ a, projects, theme, onOpen, menu }: { a: ArtifactSummary; projects: Project[]; theme: "light" | "dark"; onOpen: () => void; menu: MenuItem[] }): ReactElement {
+export function ArtifactCard({ a, projects, theme, onOpen, menu }: { a: ArtifactSummary; /** Every project, to name its owner; none where the page is its owner's own. */ projects?: Project[]; theme: "light" | "dark"; onOpen: () => void; /** Its verbs, over the capture's corner; none where the card only opens (a project's page). */ menu?: MenuItem[] }): ReactElement {
   return (
     <div className="artifact-card-wrap">
       <button type="button" className="artifact-card" onClick={onOpen}>
@@ -110,15 +110,17 @@ function ArtifactCard({ a, projects, theme, onOpen, menu }: { a: ArtifactSummary
             <span className="artifact-card-kind" {...(isWidgetPage(a) ? { title: WIDGET_PAGE_HINT } : {})}>
               {kindWord(a)}
             </span>
-            <span className="artifact-card-owner">
-              <OwnerMark record={a} projects={projects} />
-            </span>
+            {projects && (
+              <span className="artifact-card-owner">
+                <OwnerMark record={a} projects={projects} />
+              </span>
+            )}
             <span className="artifact-card-time"><When at={a.updatedAt} /></span>
           </span>
         </span>
       </button>
       {/* Beside the card's button, not in it: a button holds no other. */}
-      <ArtifactMenu className="artifact-card-menu" label={`Actions for ${a.title}`} items={menu} />
+      {menu && <ArtifactMenu className="artifact-card-menu" label={`Actions for ${a.title}`} items={menu} />}
     </div>
   );
 }

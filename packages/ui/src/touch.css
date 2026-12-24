@@ -137,7 +137,7 @@
     content: "";
   }
   /* A control that unsets all of its own (all: unset) unset what its box hangs from too, and the box hung from the row or the page round it instead: set again here. */
-  :is(.crumb-link, .page-bar-title-btn, .list-row-fold-btn, .mention-picker button, .new-artifact-kind, .trash-row-open, .artifact-step-thumb, .artifact-card, .artifact-rail-row, .finder-col-label, .month-picker-day, .cal-week-day) {
+  :is(.crumb-link, .page-bar-title-btn, .list-row-fold-btn, .mention-picker button, .new-artifact-kind, .trash-row-open, .artifact-step-thumb, .artifact-card, .finder-col-label, .month-picker-day, .cal-week-day) {
     position: relative;
   }
   /* A long press on something to tap opens no callout and selects nothing: it is a press held, not words. Words (a message, a claim's text, a field) keep both. */

@@ -9,9 +9,9 @@ export type Route =
   | { name: "calendar" }
   | { name: "projects" }
   /**
-   * One project's workspace: its orchestrator and agent threads, with its
-   * files, pages and tables beside them. `id` is the thread open in it; none
-   * means the orchestrator.
+   * One project: its own page (what it holds, and the way into each), or
+   * with `id` the chat of its open, its orchestrator's or an agent's, with
+   * its panel beside it.
    */
   | { name: "project"; slug: string; id?: string }
   | { name: "crons"; job?: string }
@@ -53,8 +53,9 @@ export function pageKeyOf(route: Route): string {
   switch (route.name) {
     case "blobs":
       return route.blob && route.blob !== "new" ? `blobs:${route.blob}` : "blobs";
+    // A project's page and its chats are two pages; one of its chats to another is the same one.
     case "project":
-      return `project:${route.slug}`;
+      return route.id === undefined ? `project:${route.slug}` : `project:${route.slug}:chats`;
     case "artifacts":
       return route.id ? `artifacts:${route.id}` : route.trash ? "artifacts:trash" : "artifacts";
     // Runs' three sub-pages are one page: its bar and its tabs stay still as the tab changes.
@@ -241,7 +242,7 @@ export const RUNS_ROUTES: ReadonlySet<Route["name"]> = new Set(["history", "cron
 /** The chat a route shows, by its conversation's id: a chat's, a project's (its orchestrator unless another is open), a blob's (its own unless another is open). */
 export function chatShown(route: Route): string | undefined {
   if (route.name === "chats") return route.id;
-  if (route.name === "project") return route.id ?? `project:${route.slug}`;
+  if (route.name === "project") return route.id;
   if (route.name === "blobs" && route.blob !== undefined && route.blob !== "new") return route.id ?? `agent:${route.blob}`;
   return undefined;
 }
@@ -278,9 +279,11 @@ export type PageFrame = "full" | "list";
 export function frameOf(route: Route): PageFrame {
   switch (route.name) {
     case "chats":
-    case "project":
     case "files":
       return "full";
+    // A project's own page is a list of what it holds; one of its chats, a workspace.
+    case "project":
+      return route.id === undefined ? "list" : "full";
     case "blobs":
       return route.blob !== undefined && route.blob !== "new" ? "full" : "list";
     default:

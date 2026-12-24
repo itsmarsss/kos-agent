@@ -1,0 +1,399 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { ChatIcon, ClockIcon, EmptyState, Face, faceLookOf, GroupHead, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, SendIcon, StatusChip, useCrumbsFolded, useKosLook, useListKeys, usePaneMode, When } from "@kos/kit";
+import { bytesWords, kindWord, momentWords, STATE_WORDS } from "@kos/shared";
+
+import { titleOf } from "./AgentEditor.js";
+import { api, type Conversation, type CronJob, type Project, type ProjectDetail } from "./api.js";
+import { useOwnedArtifacts } from "./ArtifactRail.js";
+import { ArtifactCard } from "./ArtifactsPage.js";
+import { FileIcon } from "./FileIcon.js";
+import { ConfirmButton } from "./kit.js";
+import { ProjectEdit } from "./ProjectEdit.js";
+import { ProjectMark } from "./ProjectMark.js";
+import { useProjectOps } from "./projectops.js";
+import { deleteWords } from "./ProjectPane.js";
+import { attentionOf, blobsFor, chatsOf, rowsWords, statusChip, tableWords, threadChip, useFailingJobs } from "./projectstate.js";
+import { hrefFor } from "./routes.js";
+import { scheduleWords } from "./schedule.js";
+import { jobTitle } from "./schedulewords.js";
+import { useDashboardTheme } from "./theme.js";
+
+/**
+ * A project's own page: what its orchestrator last said and a box to ask it
+ * for more, then what the project holds, each a group of the kit's rows
+ * under its count: its chats, its schedules, the blobs working for it, its
+ * artifacts (cards, having pictures), its tables and its files. The panel
+ * beside one of its chats says the same things in the same rows.
+ */
+
+export interface ProjectOverviewProps {
+  project: Project;
+  projects: Project[];
+  conversations: Conversation[];
+  crons: CronJob[];
+  /** A chat of the project's, its orchestrator's or a blob's work for it, wherever that opens. */
+  onOpenChat: (id: string) => void;
+  onOpenFile: (path: string) => void;
+  onOpenArtifact: (id: string) => void;
+  /** The editor on a job, or on a new one for this project. */
+  onEditCron: (job?: CronJob) => void;
+  onDelete: (slug: string) => Promise<void>;
+  onBack: () => void;
+  onChanged: () => void | Promise<void>;
+  onError: (message: string) => void;
+}
+
+/** How often the page reads the project again, so what an agent made shows up. */
+const POLL_MS = 5000;
+/** How many rows a group shows before All. */
+const SHOWN = 6;
+/** How many artifacts, as cards. */
+const CARDS = 3;
+
+const words = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** What a project's page last read of it, so coming back does not pass through an empty page. */
+const remembered = new Map<string, ProjectDetail>();
+
+export function ProjectOverview({ project, projects, conversations, crons, onOpenChat, onOpenFile, onOpenArtifact, onEditCron, onDelete, onBack, onChanged, onError }: ProjectOverviewProps): ReactElement {
+  const { slug, name } = project;
+  const own = project.type !== "system";
+  const orchestratorId = `project:${slug}`;
+  const orchestrator = conversations.find((c) => c.id === orchestratorId);
+  const [detail, setDetail] = useState<ProjectDetail | undefined>(remembered.get(slug));
+  const [last, setLast] = useState<{ text: string; at?: number } | null>(null);
+  const [ask, setAsk] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [allChats, setAllChats] = useState(false);
+  const [current, setCurrent] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const failing = useFailingJobs();
+  const ops = useProjectOps(onChanged);
+  const kos = useKosLook();
+  const theme = useDashboardTheme();
+  const folded = useCrumbsFolded();
+  // A phone keeps the name whole in its bar: New chat is in the bar's menu there.
+  const phone = usePaneMode() === "page";
+  const artifacts = useOwnedArtifacts(useMemo(() => ({ project: slug }), [slug]));
+
+  useEffect(() => {
+    let stale = false;
+    const load = (): void =>
+      void api
+        .projectDetail(slug)
+        .then((d) => {
+          if (stale) return;
+          remembered.set(slug, d);
+          setDetail(d);
+        })
+        .catch((err: unknown) => !stale && !remembered.has(slug) && onError(words(err)));
+    load();
+    // Nothing is fetched for a tab nobody is looking at.
+    const t = setInterval(() => document.visibilityState !== "hidden" && load(), POLL_MS);
+    return () => {
+      stale = true;
+      clearInterval(t);
+    };
+  }, [slug]);
+
+  // A project built inline has no orchestrator thread until something opens it: opening its page stands it up.
+  const standing = Boolean(orchestrator);
+  useEffect(() => {
+    if (standing) return;
+    void api
+      .projectChat(slug)
+      .then(() => onChanged())
+      .catch((err: unknown) => onError(words(err)));
+  }, [slug, standing]);
+
+  // The orchestrator's last word, read again whenever its thread moves.
+  const moved = orchestrator?.updatedAt;
+  useEffect(() => {
+    if (!standing) return;
+    let stale = false;
+    void api
+      .conversation(orchestratorId, 20)
+      .then((r) => {
+        if (stale) return;
+        const said = [...r.events].reverse().find((e) => e.kind === "message" && e.role === "kos" && e.text.trim() !== "");
+        setLast(said && said.kind === "message" ? { text: said.text, ...(said.at === undefined ? {} : { at: said.at }) } : null);
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [orchestratorId, standing, moved]);
+
+  const chats = useMemo(() => chatsOf(conversations, slug), [conversations, slug]);
+  const blobs = useMemo(() => blobsFor(conversations, slug), [conversations, slug]);
+  const jobs = useMemo(() => crons.filter((c) => c.projectSlug === slug), [crons, slug]);
+  const files = useMemo(() => [...(detail?.files ?? [])].sort((a, b) => b.modifiedAt - a.modifiedAt).slice(0, SHOWN), [detail]);
+  const shownChats = allChats ? chats : chats.slice(0, SHOWN - 1);
+  const tables = detail?.tables ?? [];
+  const sites = detail?.sites ?? [];
+  const folder = detail?.folder ?? `projects/${slug}`;
+
+  /** Every row that opens, in the page's order: where the list's keys walk. */
+  const ids = useMemo(
+    () => [...(standing ? [`chat:${orchestratorId}`] : []), ...shownChats.map((c) => `chat:${c.id}`), ...jobs.map((c) => `job:${c.id}`), ...blobs.map((c) => `chat:${c.id}`), ...files.map((f) => `file:${f.path}`)],
+    [standing, orchestratorId, shownChats, jobs, blobs, files],
+  );
+  const keyAt = current !== null && ids.includes(current) ? current : (ids[0] ?? null);
+  const open = useCallback(
+    (id: string): void => {
+      const at = id.indexOf(":");
+      const kind = id.slice(0, at);
+      const rest = id.slice(at + 1);
+      if (kind === "chat") onOpenChat(rest);
+      else if (kind === "file") onOpenFile(rest);
+      else if (kind === "job") {
+        const job = jobs.find((c) => String(c.id) === rest);
+        if (job) onEditCron(job);
+      }
+    },
+    [onOpenChat, onOpenFile, onEditCron, jobs],
+  );
+  useListKeys({ ids, current: keyAt, setCurrent, list, onOpen: open, enabled: !editing });
+  const keyed = (id: string): { id: string; current: boolean; onFocus: (id: string) => void; onOpen: (id: string) => void } => ({ id, current: keyAt === id, onFocus: setCurrent, onOpen: open });
+
+  /** A chat for one piece of the project's work, opened empty, to be named by what is said in it. */
+  const startChat = (): void => {
+    if (starting) return;
+    setStarting(true);
+    void api
+      .createProjectAgent(slug)
+      .then(async (made) => {
+        await onChanged();
+        onOpenChat(made.id);
+      })
+      .catch((err: unknown) => onError(words(err)))
+      .finally(() => setStarting(false));
+  };
+  /** What was typed goes to the orchestrator, and its chat opens on the turn. */
+  const send = (e: FormEvent): void => {
+    e.preventDefault();
+    const text = ask.trim();
+    if (!text || !standing) return;
+    void api.message(text, orchestratorId).catch((err: unknown) => onError(words(err)));
+    setAsk("");
+    void onChanged();
+    onOpenChat(orchestratorId);
+  };
+
+  const chip = attentionOf(slug, conversations, crons, failing) ?? statusChip(project.status);
+  const headline = artifacts.find((a) => a.headline)?.headline;
+  const archived = project.status === "archived";
+  const facts = [
+    { label: "Kind", value: kindWord(project.type) },
+    { label: "Status", value: STATE_WORDS[project.status as keyof typeof STATE_WORDS]?.word ?? project.status },
+    ...(headline ? [{ label: headline.label, value: String(headline.value) }] : []),
+    {
+      label: "Colour",
+      value: <ProjectMark slug={slug} name={name} colour={project.colour} />,
+    },
+    ...(project.createdAt ? [{ label: "Created", value: momentWords(project.createdAt) }] : []),
+  ];
+
+  return (
+    <div className="project-ov" ref={list}>
+      <PageBar
+        title={name}
+        mark={<ProjectMark slug={slug} name={name} colour={project.colour} />}
+        {...(own ? { crumbs: [{ label: "Projects", href: hrefFor({ name: "projects" }) }] } : {})}
+        {...(folded ? { back: { label: own ? "Projects" : "Chats", onBack } } : {})}
+        {...(chip ? { status: chip } : {})}
+        details={{ ...(project.description ? { about: project.description } : {}), facts }}
+        {...(own ? { onRename: (title: string) => ops.save(slug, { name: title }).catch((err: unknown) => onError(words(err))) } : {})}
+        actions={
+          <span className="page-bar-wide">
+            <IconLink label="Open in Files" href={hrefFor({ name: "files", path: folder })}>
+              <NavIcon name="files" />
+            </IconLink>
+          </span>
+        }
+        menu={[
+          ...(phone ? [{ label: "New chat", act: startChat }] : []),
+          ...(own ? [{ label: "Edit", act: () => setEditing(true) }] : []),
+          { label: "Open in Files", act: () => onOpenFile(folder), narrow: true },
+          { label: "New schedule", act: () => onEditCron() },
+          ...(own ? [{ label: archived ? "Unarchive" : "Archive", act: () => void ops.setStatus(project, archived ? "active" : "archived"), divided: true }] : []),
+        ]}
+        {...(own ? { menuRows: <ConfirmButton role="menuitem" className="kos-menu-row is-danger" label="Delete project" confirmLabel="Delete for good" text={deleteWords(name)} onConfirm={() => void onDelete(slug).catch(() => undefined)} /> } : {})}
+        {...(phone
+          ? {}
+          : {
+              primary: (
+                <button type="button" className="btn btn--primary" disabled={starting} onClick={startChat}>
+                  New chat
+                </button>
+              ),
+            })}
+      />
+
+      <div className="project-ov-body">
+        <section className="project-ov-top" aria-label="Orchestrator">
+          {last && (
+            <div className="project-ov-last">
+              <Face seed={KOS_SEED} look={faceLookOf(kos)} size={28} mood={moodOf(orchestrator?.activity)} label="" />
+              <div className="project-ov-said">
+                <span className="project-ov-who">
+                  <a className="link link--quiet" href={hrefFor({ name: "project", slug, id: orchestratorId })}>
+                    Orchestrator
+                  </a>
+                  {last.at !== undefined && <> · <When at={last.at} /></>}
+                </span>
+                <div className={`project-ov-words${last.text.length > 240 || last.text.split("\n").length > 3 ? " is-cut" : ""}`}>
+                  <Markdown text={last.text} />
+                </div>
+              </div>
+            </div>
+          )}
+          <form className="project-ov-ask" onSubmit={send}>
+            <input className="kos-input" value={ask} aria-label={`Ask ${name}`} placeholder={`Ask ${name}`} enterKeyHint="send" onChange={(e) => setAsk(e.target.value)} />
+            <button type="submit" className="send" aria-label="Send" disabled={!ask.trim() || !standing}>
+              <SendIcon size={15} />
+            </button>
+          </form>
+        </section>
+
+        <div className="project-ov-grid">
+          <RowGroup
+            title="Chats"
+            count={chats.length}
+            action={
+              chats.length > shownChats.length ? (
+                <button type="button" className="link" onClick={() => setAllChats(true)}>
+                  All
+                </button>
+              ) : undefined
+            }
+          >
+            {orchestrator && (
+              <Row {...keyed(`chat:${orchestratorId}`)} size="one" lead={<ChatIcon size={15} />} tone="violet" title="Orchestrator" status={chipOf(orchestrator)} time={<When at={orchestrator.updatedAt} />} />
+            )}
+            {shownChats.map((c) => (
+              <Row key={c.id} {...keyed(`chat:${c.id}`)} size="one" lead={<ChatIcon size={15} />} tone="accent" title={c.title} status={chipOf(c)} time={<When at={c.updatedAt} />} />
+            ))}
+            {!orchestrator && chats.length === 0 && <EmptyState variant="inline">None yet</EmptyState>}
+          </RowGroup>
+
+          <div className="project-ov-col">
+            <RowGroup
+              title="Schedules"
+              count={jobs.length}
+              action={
+                <button type="button" className="link" onClick={() => onEditCron()}>
+                  New
+                </button>
+              }
+            >
+              {jobs.map((c) => {
+                const broken = failing.get(c.id);
+                return (
+                  <Row
+                    key={c.id}
+                    {...keyed(`job:${c.id}`)}
+                    lead={<ClockIcon size={15} />}
+                    tone={broken ? "danger" : "violet"}
+                    title={jobTitle(c.name)}
+                    meta={[broken ?? scheduleWords(c.schedule)]}
+                    status={broken ? <StatusChip tone="failed" quiet /> : !c.enabled && <StatusChip tone="off" quiet />}
+                    time={c.enabled && c.nextRunAt ? <When at={c.nextRunAt} /> : undefined}
+                  />
+                );
+              })}
+              {jobs.length === 0 && <EmptyState variant="inline">None yet</EmptyState>}
+            </RowGroup>
+            {blobs.length > 0 && (
+              <RowGroup title="Blobs" count={blobs.length}>
+                {blobs.map((c) => (
+                  <Row key={c.id} {...keyed(`chat:${c.id}`)} size="one" bareLead lead={<Face seed={c.blob!} look={c.face ?? {}} size={28} mood={moodOf(c.activity)} label="" />} title={titleOf(c.blob!)} status={chipOf(c)} time={<When at={c.updatedAt} />} />
+                ))}
+              </RowGroup>
+            )}
+          </div>
+        </div>
+
+        {artifacts.length > 0 && (
+          <section className="list-rows-section" aria-label="Artifacts">
+            <GroupHead
+              title="Artifacts"
+              count={artifacts.length}
+              action={
+                artifacts.length > CARDS ? (
+                  <a className="link" href={hrefFor({ name: "artifacts" })}>
+                    All
+                  </a>
+                ) : undefined
+              }
+            />
+            <ul className="artifact-grid project-ov-cards">
+              {artifacts.slice(0, CARDS).map((a) => (
+                <li key={a.id}>
+                  <ArtifactCard a={a} theme={theme} onOpen={() => onOpenArtifact(a.id)} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <div className="project-ov-grid">
+          {tables.length > 0 && (
+            <RowGroup title="Tables" count={tables.length}>
+              {tables.map((t) => (
+                <Row key={t.name} id={`table:${t.name}`} lead={<NavIcon name="sheet" />} tone="muted" title={<span title={t.name}>{tableWords(t.name, slug)}</span>} meta={[rowsWords(t.rows), `${t.columns} columns`]} />
+              ))}
+            </RowGroup>
+          )}
+          <RowGroup
+            title="Files"
+            count={detail?.files.length ?? 0}
+            action={
+              <a className="link" href={hrefFor({ name: "files", path: folder })}>
+                Open in Files
+              </a>
+            }
+          >
+            {files.map((f) => (
+              <Row key={f.path} {...keyed(`file:${f.path}`)} size="one" lead={<FileIcon name={f.name} kind={f.kind} size={16} />} tone="muted" title={f.name} status={f.kind === "file" ? <span className="project-ov-size">{bytesWords(f.size)}</span> : undefined} time={<When at={f.modifiedAt} />} />
+            ))}
+            {detail && files.length === 0 && <EmptyState variant="inline">Empty</EmptyState>}
+          </RowGroup>
+          {sites.length > 0 && (
+            <RowGroup title="Sites" count={sites.length}>
+              {sites.map((site) => (
+                <Row
+                  key={site.path}
+                  id={`site:${site.path}`}
+                  size="one"
+                  lead={<NavIcon name="browser" />}
+                  tone="muted"
+                  title={
+                    detail?.sitesBase && site.hasIndex ? (
+                      <a className="link" href={`${detail.sitesBase}/${encodeURIComponent(site.project)}/${encodeURIComponent(site.name)}/`} target="_blank" rel="noreferrer noopener">
+                        {site.name}
+                      </a>
+                    ) : (
+                      site.name
+                    )
+                  }
+                  status={!site.hasIndex && <StatusChip tone="off" word="Not live" quiet />}
+                  time={<When at={site.modifiedAt} />}
+                />
+              ))}
+            </RowGroup>
+          )}
+        </div>
+      </div>
+
+      <ProjectEdit project={editing ? project : null} taken={projects.map((p) => p.name)} onSave={ops.save} onClose={() => setEditing(false)} />
+    </div>
+  );
+}
+
+/** A thread's state at its row's trail, or nothing while it is quiet. */
+function chipOf(c: Conversation): ReactElement | undefined {
+  const chip = threadChip(c);
+  return chip ? <StatusChip tone={chip.tone} word={chip.word} quiet /> : undefined;
+}
