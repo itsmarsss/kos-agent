@@ -326,7 +326,7 @@ export function Panel({
             // right now and these are over time: each figure says what it
             // counts (runs, steps), in the words Runs uses, and no more.
             <p className="panel-foot panel-foot--chart">
-              {[report.recent.total > 0 ? `${report.recent.errors} of last ${report.recent.total} runs failed` : null, steps > 0 ? `${stepsFailed} of ${steps} steps today` : null].filter(Boolean).join(" · ")}
+              {[report.recent.total > 0 ? `${report.recent.errors} of last ${report.recent.total} runs failed` : null, steps > 0 ? `${stepsFailed} of ${steps} steps, 24h` : null].filter(Boolean).join(" · ")}
               {" · "}
               <button type="button" className="link" onClick={() => onGo("history")}>
                 Runs

@@ -226,7 +226,7 @@ describe("the charts", () => {
     expect(screen.queryByText(/Nothing is failing/)).toBeNull();
     expect(screen.getByText("Nothing is still failing. What failed earlier is counted below.")).toBeTruthy();
     // The figures and what each counts, no sentence round them.
-    expect(document.querySelector(".panel-foot")?.textContent).toBe("0 of last 20 runs failed · 4 of 28 steps today · Runs");
+    expect(document.querySelector(".panel-foot")?.textContent).toBe("0 of last 20 runs failed · 4 of 28 steps, 24h · Runs");
     fireEvent.click(screen.getByRole("button", { name: "Runs" }));
     expect(onGo).toHaveBeenCalledWith("history");
     cleanup();

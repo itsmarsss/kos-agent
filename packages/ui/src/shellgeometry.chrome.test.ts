@@ -354,11 +354,21 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       }
       // No finger, no column kept for a pointer's Dismiss.
       if (size === PHONE) expect(m.rows.every((r) => r.acts === 0)).toBe(true);
+      // The strip is the card's width, its ticks packed from the start: a bad patch reads as one.
       expect(m.ticks[0]).toBeCloseTo(left, 0);
       expect(m.ticks[1]).toBeCloseTo(right, 0);
+      const strip = `document.querySelector(".panel .list-rows--bare").closest(".panel")`;
+      expect(await value<number>(`${strip}.querySelector(".chart-tick").getBoundingClientRect().left`)).toBeCloseTo(left, 0);
+      expect(await value<string>(`getComputedStyle(${strip}.querySelector(".chart-ticks")).justifyContent`)).toBe("normal");
+      // Under a finger the foot's Runs is a finger's box.
+      if (size === PHONE) {
+        const runs = await value<{ w: number; h: number }>(`(() => { const r = ${strip}.querySelector(".panel-foot .link").getBoundingClientRect(); return { w: r.width, h: r.height }; })()`);
+        expect(runs.w).toBeGreaterThanOrEqual(44);
+        expect(runs.h).toBeGreaterThanOrEqual(43.5);
+      }
       expect(m.foot[0]).toBeCloseTo(left, 0);
       expect(m.foot[1]).toBeCloseTo(right, 0);
-      expect(m.footWords).toMatch(/^7 of last 100 runs failed( · \d+ of \d+ steps today)? · Runs$/);
+      expect(m.footWords).toMatch(/^7 of last 100 runs failed( · \d+ of \d+ steps, 24h)? · Runs$/);
     }, 60_000);
   }
 

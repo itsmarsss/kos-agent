@@ -4445,8 +4445,6 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
 /* The kit's rows in a panel (Failed): their words, their trail and the hairlines between them on the panel's own edges, under its head's link and over its strip; the fill under a pointer runs 8 past them into the panel's inset. */
 .panel .list-rows--bare > .list-row { margin-inline: -8px; }
 .panel .list-rows--bare:not(.list-rows--fold) > .list-row + .list-row::after { left: 8px; right: 8px; }
-/* The strip of runs is as wide as the rows over it, however many runs it holds. */
-.panel .chart-ticks { justify-content: space-between; }
 .panel-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .panel-stats { display: flex; gap: 1.5rem; }
 .panel-stat { display: block; font-variant-numeric: tabular-nums; font-size: var(--text-2xl); }

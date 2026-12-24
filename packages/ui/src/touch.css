@@ -212,6 +212,8 @@
     margin-block: calc(-1 * var(--link-pad));
     padding-block: var(--link-pad);
   }
+  /* A panel's foot ends in a short word (Runs): a finger wide, its word where the line left off. */
+  .panel-foot > .link:last-child { display: inline-block; min-width: var(--tap); text-align: start; }
   /* A setting's More is a word: a finger wide. */
   .setting-more {
     min-width: var(--tap);
