@@ -1,5 +1,6 @@
 # KOS container jail, a Compose project of its own. The workspace and KOS's
-# home are the only host paths it sees. On a VM kosc runs a root-owned copy
+# home are the only host paths it can write; the host's Claude Code is the
+# one other it sees, read-only. On a VM kosc runs a root-owned copy
 # of this file from /srv/kos/deploy, never this one, so a commit cannot
 # change what Compose runs (docs/vm.md, Updates); relative paths below are
 # then under /srv/kos/deploy, not the checkout. Secrets stay in a host env
@@ -41,12 +42,21 @@ services:
       KOS_WORKSPACE: /workspace
       KOS_HOST: "0.0.0.0"
       KOS_PORT: "4317"
+      # Claude Code is the host's copy, mounted below: the image holds none.
+      # Read-only and updated on the host, so it never updates itself.
+      KOS_CLAUDE_BIN: /opt/claude-code/claude
+      DISABLE_AUTOUPDATER: "1"
+      DISABLE_UPDATES: "1"
     volumes:
       - ${KOS_HOST_WORKSPACE:-./workspace}:/workspace
       # KOS's whole home: its own state (~/.kos: the vault, device keys,
       # connections) and Claude Code's sign-in (~/.claude, ~/.claude.json),
       # so a rebuild keeps both. A host folder owned by uid 10001, or a volume.
       - ${KOS_HOST_HOME:-kos-home}:/home/kos
+      # The host's one copy of Claude Code, the program alone, read-only
+      # (docs/vm.md, Claude Code). Its sign-in stays in KOS's home, above.
+      # A folder with no copy in it: KOS starts and says so.
+      - ${KOS_HOST_CLAUDE:-/opt/claude-code}:/opt/claude-code:ro
     # No docker.sock, no host network, no privileged, no capabilities.
     cap_drop:
       - ALL
