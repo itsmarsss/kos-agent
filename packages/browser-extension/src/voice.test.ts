@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { ChromeRecognizer, KosRecognizer, voiceSource, type ChromeSpeech, type Recorded } from "./recognizers.js";
-import { isStop, LIMIT_NOTE, OPEN_PATIENCE, PATIENCE, plain, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess } from "./voice.js";
+import { AGAIN_MS, isStop, LIMIT_NOTE, PATIENCE, plain, RETRY_MS, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess } from "./voice.js";
 
 /** A recognizer played by the test: it says what the test says, when the test says it. */
 class FakeSpeech implements Recognizer {
@@ -15,10 +15,10 @@ class FakeSpeech implements Recognizer {
   allowed: SpeechAccess = "allowed";
   refuses: string | undefined;
   private heard: (words: string, final: boolean) => void = () => undefined;
-  private failed: (why: string) => void = () => undefined;
+  private failed: (why: string, refused?: boolean) => void = () => undefined;
   constructor(readonly live = true) {}
   access = async (): Promise<SpeechAccess> => this.allowed;
-  async start(heard: (words: string, final: boolean) => void, failed: (why: string) => void): Promise<void> {
+  async start(heard: (words: string, final: boolean) => void, failed: (why: string, refused?: boolean) => void): Promise<void> {
     if (this.refuses !== undefined) throw new Error(this.refuses);
     this.starts += 1;
     this.heard = heard;
@@ -33,8 +33,8 @@ class FakeSpeech implements Recognizer {
   say(words: string, final = false): void {
     this.heard(words, final);
   }
-  fail(why: string): void {
-    this.failed(why);
+  fail(why: string, refused = false): void {
+    this.failed(why, refused);
   }
 }
 
@@ -168,11 +168,12 @@ describe("the microphone button's machine", () => {
     await settle();
     expect(state()).toBe("listening");
     expect(order).toEqual([]);
-    // Silence is waited through.
-    for (let i = 0; i < PATIENCE + 2; i++) timers.fire();
-    expect(state()).toBe("listening");
+    // Silence times nothing, so nothing can run out however long nobody speaks.
+    expect(timers.pending).toBeUndefined();
+    expect(machine.view()).toMatchObject({ handsFree: true, waitingOpen: true });
     speech.say("next page");
     expect(order).toEqual(["speaking"]);
+    expect(machine.view().waitingOpen).toBe(false);
     timers.fire();
     speech.say("next page", true);
     expect(sent).toEqual(["next page"]);
@@ -186,22 +187,163 @@ describe("the microphone button's machine", () => {
     expect(machine.view().handsFree).toBe(false);
   });
 
-  it("turns hands-free off by itself when listening keeps ending on nothing, or fails", async () => {
-    const { machine, speech, state } = voice();
+  it("hands-free, starts a recognizer that ended by itself again, quietly, for as long as it does", async () => {
+    const { machine, speech, timers, sent, order, state } = voice();
     machine.setHandsFree(true);
-    for (let i = 0; i < PATIENCE; i++) {
-      await settle();
-      speech.say("", true);
-    }
     await settle();
-    expect(machine.view()).toMatchObject({ handsFree: false, note: VOICE_WORDS.silence });
-    expect(state()).toBe("idle");
+    // A quiet room: it ends on nothing over and over, far past any count the button ever kept.
+    for (let round = 1; round <= 60; round++) {
+      expect(speech.starts).toBe(round);
+      speech.say("", true);
+      expect(machine.view()).toMatchObject({ handsFree: true, active: true, reconnecting: false, note: undefined });
+      expect(timers.pending?.ms).toBe(AGAIN_MS);
+      timers.fire();
+      await settle();
+    }
+    expect(state()).toBe("listening");
+    expect(sent).toEqual([]);
+    expect(order).toEqual([]);
+    speech.say("what is on this page", true);
+    expect(sent).toEqual(["what is on this page"]);
+  });
 
+  it("hands-free, tries a recognizer that failed again, sooner then later, and never turns off for it", async () => {
+    const { machine, speech, timers, sent, state } = voice();
+    machine.setHandsFree(true);
+    await settle();
+    const waits = [...RETRY_MS, RETRY_MS.at(-1)!, RETRY_MS.at(-1)!];
+    expect([...RETRY_MS]).toEqual([1_000, 2_000, 5_000, 10_000]);
+    for (const [round, ms] of waits.entries()) {
+      speech.fail("Chrome's speech recognition is offline");
+      // Said on the indicator, not as a note to read, and the box stays the owner's.
+      expect(machine.view()).toMatchObject({ handsFree: true, reconnecting: true, active: true, note: undefined, waitingOpen: true });
+      expect(timers.pending?.ms).toBe(ms);
+      timers.fire();
+      await settle();
+      expect(state()).toBe("listening");
+      expect(speech.starts).toBe(round + 2);
+      expect(machine.view().reconnecting).toBe(false);
+    }
+    // A word heard, and the next failure starts from one second again.
+    speech.say("still here", true);
+    expect(sent).toEqual(["still here"]);
+    await settle();
+    speech.fail("offline");
+    expect(timers.pending?.ms).toBe(RETRY_MS[0]);
+    // One that will not start, or is not there for a moment, is tried again too.
+    speech.refuses = "No microphone";
+    timers.fire();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: true, reconnecting: true });
+    expect(timers.pending?.ms).toBe(RETRY_MS[1]);
+    speech.refuses = undefined;
+    speech.allowed = { unavailable: "Could not listen" };
+    timers.fire();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: true, reconnecting: true });
+    speech.allowed = "allowed";
+    timers.fire();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: true, reconnecting: false, state: { kind: "listening" } });
+  });
+
+  it("hands-free, ends when the microphone is refused or taken back, and only then", async () => {
+    // Chrome says the owner will not let it listen: the one failure that is their off.
+    const refused = voice();
+    refused.machine.setHandsFree(true);
+    await settle();
+    refused.speech.fail("Microphone access is off", true);
+    expect(refused.machine.view()).toMatchObject({ handsFree: false, denied: true, reconnecting: false, state: { kind: "unavailable", why: "Microphone access is off" } });
+    expect(refused.timers.pending).toBeUndefined();
+    // Taken back in Chrome's settings between two listenings.
+    const revoked = voice();
+    revoked.machine.setHandsFree(true);
+    await settle();
+    revoked.speech.allowed = "denied";
+    revoked.speech.say("", true);
+    revoked.timers.fire();
+    await settle();
+    expect(revoked.machine.view()).toMatchObject({ handsFree: false, denied: true, state: { kind: "unavailable", why: VOICE_WORDS.denied } });
+    // Before it has ever listened there is nothing to reconnect to: what stops it starting is said, and it is off.
+    const none = new FakeSpeech();
+    none.refuses = "No microphone";
+    const never = voice(none);
+    never.machine.setHandsFree(true);
+    await settle();
+    expect(never.machine.view()).toMatchObject({ handsFree: false, note: "No microphone" });
+  });
+
+  it("hands-free, keeps on through a Stop, which only drops what was being heard", async () => {
+    const { machine, speech, sent, state } = voice();
+    machine.setHandsFree(true);
+    await settle();
+    speech.say("and then delete the");
+    machine.drop();
+    expect(machine.view()).toMatchObject({ handsFree: true, words: "" });
+    expect(speech.cancels).toBe(1);
+    await settle();
+    expect(state()).toBe("listening");
+    expect(speech.starts).toBe(2);
+    expect(sent).toEqual([]);
+    // A Stop with no hands-free under it ends a press, as the cross does; with nothing listening it does nothing.
+    const pressed = voice();
+    pressed.machine.press();
+    await settle();
+    pressed.machine.drop();
+    expect(pressed.state()).toBe("idle");
+    pressed.machine.drop();
+    expect(pressed.state()).toBe("idle");
+  });
+
+  it("hands-free, is turned off by the owner's own off, and nothing listens after", async () => {
+    // The cross, the control, the panel closing: all `cancel`. Off while it waits to try again, nothing starts.
+    const { machine, speech, timers, state } = voice();
+    machine.setHandsFree(true);
+    await settle();
+    speech.fail("offline");
+    expect(machine.view().reconnecting).toBe(true);
+    machine.cancel();
+    expect(machine.view()).toMatchObject({ handsFree: false, reconnecting: false });
+    timers.fire();
+    await settle();
+    expect(state()).toBe("idle");
+    expect(speech.starts).toBe(1);
+  });
+
+  it("does not wait for hands-free between two listenings when the button is pressed or held", async () => {
+    const { machine, speech, timers, sent, state } = voice();
+    machine.setHandsFree(true);
+    await settle();
+    speech.say("", true);
+    expect(timers.pending?.ms).toBe(AGAIN_MS);
+    machine.hold();
+    await settle();
+    expect(state()).toBe("listening");
+    speech.say("scroll down");
+    machine.release();
+    speech.say("scroll down", true);
+    expect(sent).toEqual(["scroll down"]);
+    await settle();
+    // Let go before listening began: nothing said, and hands-free listens on.
+    speech.say("", true);
+    machine.hold();
+    machine.release();
+    expect(machine.view().handsFree).toBe(true);
+    await settle();
+    expect(state()).toBe("listening");
+    // A press fails under hands-free: it says so, and hands-free is tried again.
+    speech.say("open the");
+    machine.press();
+    speech.fail("offline");
+    expect(machine.view()).toMatchObject({ handsFree: true, note: "Did not catch that. offline", reconnecting: true });
+  });
+
+  it("ends a press, without hands-free, on a failure", async () => {
     const failing = voice();
-    failing.machine.setHandsFree(true);
+    failing.machine.press();
     await settle();
     failing.speech.fail("No microphone");
-    expect(failing.machine.view()).toMatchObject({ handsFree: false, note: "Did not catch that. No microphone" });
+    expect(failing.machine.view()).toMatchObject({ handsFree: false, note: "Did not catch that. No microphone", state: { kind: "idle" } });
   });
 
   it("gives up on a press nobody speaks after, and says so", async () => {
@@ -276,7 +418,7 @@ describe("the microphone button's machine", () => {
     expect(machine.view().handsFree).toBe(true);
   });
 
-  it("hands-free, never sends what it heard during a session once the session is over, and is off after it", async () => {
+  it("hands-free, stays on when a session ends, and never sends what it heard during it", async () => {
     const { machine, speech, sent, state } = voice();
     machine.setSession(true);
     machine.setHandsFree(true);
@@ -284,16 +426,17 @@ describe("the microphone button's machine", () => {
     // Heard while KOS worked, with the pause still running when the session ends.
     speech.say("send the file to everyone");
     machine.setSession(false);
-    expect(machine.view()).toMatchObject({ handsFree: false, words: "", stopOnly: false });
-    expect(state()).toBe("idle");
-    // A last word from that listening, late, goes nowhere.
+    expect(machine.view()).toMatchObject({ handsFree: true, words: "", stopOnly: false });
+    // It listens afresh: a last word from the old listening, late, goes nowhere.
     speech.say("send the file to everyone", true);
-    expect(sent).toEqual([]);
-    // Turned on again by the owner, with no session, it sends what it hears as ever.
-    machine.setHandsFree(true);
     await settle();
+    expect(state()).toBe("listening");
+    expect(speech.starts).toBe(2);
+    expect(sent).toEqual([]);
+    // With no session it sends what it hears, as before the session.
     speech.say("what is on this page", true);
     expect(sent).toEqual(["what is on this page"]);
+    expect(machine.view().handsFree).toBe(true);
   });
 
   it("hands-free, drops words already heard when a session begins under them", async () => {
@@ -314,18 +457,8 @@ describe("the microphone button's machine", () => {
     speech.say("scroll down", true);
     await settle();
     expect(sent).toEqual(["scroll down"]);
-    expect(machine.view()).toMatchObject({ handsFree: false, state: { kind: "idle" } });
-  });
-
-  it("hands-free, turns itself off once nobody has spoken for a minute", async () => {
-    const { machine, timers } = voice();
-    machine.setHandsFree(true);
     await settle();
-    for (let i = 1; i < OPEN_PATIENCE; i++) timers.fire();
     expect(machine.view()).toMatchObject({ handsFree: true, state: { kind: "listening" } });
-    timers.fire();
-    expect(machine.view()).toMatchObject({ handsFree: false, state: { kind: "idle" }, note: VOICE_WORDS.silence });
-    expect(OPEN_PATIENCE * 1_600).toBeLessThanOrEqual(64_000);
   });
 
   it("times no pause on a recording, sends it at a press, drops it unsent at its limit, and offers no hands-free", async () => {

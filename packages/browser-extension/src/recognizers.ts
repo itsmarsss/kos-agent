@@ -78,7 +78,7 @@ export class ChromeRecognizer implements Recognizer {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async start(heard: (words: string, final: boolean) => void, failed: (why: string) => void): Promise<void> {
+  async start(heard: (words: string, final: boolean) => void, failed: (why: string, refused?: boolean) => void): Promise<void> {
     let said = "";
     let finishing = false;
     const listen = (): void => {
@@ -98,7 +98,8 @@ export class ChromeRecognizer implements Recognizer {
       engine.onend = () => {
         if (this.engine !== engine) return;
         const why = error === undefined ? undefined : CHROME_ERRORS[error];
-        if (why !== undefined) return failed(why);
+        // Chrome or the owner will not let it listen: the one failure that is not tried again.
+        if (why !== undefined) return failed(why, error === "not-allowed" || error === "service-not-allowed");
         if (said || finishing) return heard(said, true);
         if (this.now() - began < TOO_SHORT_MS) return failed("");
         listen();

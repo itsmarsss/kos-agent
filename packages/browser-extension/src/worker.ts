@@ -148,6 +148,8 @@ const handFrames = new HandFrames((target, method, params) => chrome.debugger.se
 /** The pause a session is under while the owner speaks to KOS in a panel, and the panel they speak in. */
 const voiceHold = new VoiceHold();
 let speakingIn: Panel | undefined;
+/** The panels whose microphone is open, hands-free between words included: the toolbar icon says so while there is one. */
+const listeningIn = new Set<Panel>();
 /** What the owner's hand on a KOS tab took, while it may yet turn out to be the talk shortcut's keys. */
 const talkKeys = new ChordHand();
 /** The talk shortcut as last pressed, and when: a key of it that reaches the page just after is the command's. */
@@ -526,6 +528,8 @@ const links = lines.links;
 
 /** The KOS icon says a session is on, the owner has it, or how long it has left. */
 function badgeText(): string {
+  // A microphone open in a side panel is said on the icon whatever else is: the panel may be out of sight, the icon is not.
+  if (listeningIn.size) return "MIC";
   if (!session) return "";
   if (session.paused) return "YOU";
   if (!settings.timeOnIcon) return "ON";
@@ -2046,6 +2050,10 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       return resume();
     case "speaking":
       return message["on"] === true ? voiceBegan(panel) : voiceEnded(panel);
+    case "listening":
+      if (message["on"] === true) listeningIn.add(panel);
+      else listeningIn.delete(panel);
+      return badge();
     case "transcribe": {
       // A recording for KOS to turn to words: down this panel's own line, or answered here when there is none.
       const link = panel.kos ? links.get(panel.kos) : undefined;
@@ -2195,6 +2203,8 @@ chrome.runtime.onConnect.addListener((port) => {
   });
   port.onDisconnect.addListener(() => {
     panels.delete(panel);
+    // The panel is the page that held the microphone: closed, nothing listens, and the icon stops saying so.
+    if (listeningIn.delete(panel)) void badge();
     // Closed mid-sentence: nothing more is coming, so a session paused for the owner's voice goes on.
     void voiceEnded(panel);
     // An ask in a panel that closed has no one to answer it: no.

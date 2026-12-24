@@ -424,6 +424,7 @@ function Panel(): ReactElement {
   const busy = chat.working || chat.consent !== undefined || session !== undefined;
   // When it was pressed goes with it: a Stop that waited for the worker is not for a turn begun since.
   const stop = (): void => say({ type: "stop", at: Date.now() });
+  const micOpen = useCallback((on: boolean) => say({ type: "listening", on }), [say]);
   // Stop, said aloud: whatever KOS is at in this Chrome ends, another chat's session too, and this chat's turn with it.
   const stopSaid = (): void => {
     if (state?.session && !session) say({ type: "stop.session" });
@@ -524,6 +525,7 @@ function Panel(): ReactElement {
             talks={talks}
             transcribe={transcribe}
             speaking={(on) => say({ type: "speaking", on })}
+            micOpen={micOpen}
             warn={warn}
           />
         </>
@@ -1064,6 +1066,7 @@ function Composer({
   talks,
   transcribe,
   speaking,
+  micOpen,
   warn,
   working,
 }: {
@@ -1095,6 +1098,8 @@ function Composer({
   transcribe: (audio: Recorded) => Promise<string>;
   /** The owner began to speak to KOS, or their words went: a session at work pauses between the two. */
   speaking: (on: boolean) => void;
+  /** The microphone opened or closed, hands-free between words included: the toolbar icon says so. */
+  micOpen: (on: boolean) => void;
   warn: (why: string) => void;
 }): ReactElement {
   const [text, setText] = useState("");
@@ -1133,13 +1138,26 @@ function Composer({
   const voice = useVoice(source, {
     heard: (words) => {
       if ((busy || working) && isStop(words)) return stopSaid();
+      // Hands-free stays on while KOS's line is down; what it hears then has nowhere to go, and says so.
+      if (!online) return warn("KOS is not connected, so that was not sent.");
       send(words, quoting, true);
       if (quoting) setSetAside(quoting.text);
     },
     speaking,
     transcribe,
   }, working);
-  const listening = voice?.view.active === true;
+  // What is heard takes the box's place. Hands-free with nothing heard yet leaves the box the owner's to type in.
+  const listening = voice?.view.active === true && !voice.view.waitingOpen;
+  const waiting = voice?.view.waitingOpen === true;
+  const waitingWords = voice?.view.reconnecting ? "Reconnecting…" : voice?.view.stopOnly ? "Say Stop, or hold to talk" : "Listening, or type";
+  // Open for as long as it may hear: listening, about to, or hands-free between two things said.
+  const open = voice !== undefined && (voice.view.active || voice.view.handsFree);
+  useEffect(() => micOpen(open), [open]);
+  // Stop drops what was being heard with whatever else it stops. Hands-free, the owner's to turn off, stays on.
+  const stopAll = (): void => {
+    voice?.machine.drop();
+    stop();
+  };
   // Send, while listening, sends what was heard: words in the box, or a recording, whose words are not known yet.
   const sendable = voice?.view.state.kind === "listening" && (voice.view.words !== "" || !voice.view.live);
   // The shortcut is a press of the button: start, or send. With nothing to listen with, it says so.
@@ -1151,9 +1169,9 @@ function Composer({
     if (voice) voice.machine.press();
     else warn("No speech to text. Set one in KOS: Settings, Models.");
   }, [talks]);
-  // KOS's line went while listening: nothing heard could be sent.
+  // KOS's line went while listening: what was being said could not be sent, and is dropped. Hands-free stays on.
   useEffect(() => {
-    if (!online) voice?.machine.cancel();
+    if (!online) voice?.machine.drop();
   }, [online]);
   /** What was picked in the menu, in place of the token typed. */
   const take = (option: Option): void => {
@@ -1168,7 +1186,7 @@ function Composer({
     // Cmd or Ctrl with Enter stops, as on the dashboard; Enter alone sends, which a running turn takes in.
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
-      if (busy) stop();
+      if (busy) stopAll();
       return;
     }
     if (options.length && !e.nativeEvent.isComposing) {
@@ -1218,7 +1236,7 @@ function Composer({
         ref={box}
         rows={1}
         value={text}
-        placeholder={online ? (quoting ? "Ask about the selection" : "Message KOS, / for commands, @ to name things") : k?.held ? "Disconnected. Connect it from the KOS icon." : k ? `${linkWords(k).word}. See the KOS icon.` : "KOS is not connected"}
+        placeholder={online ? (waiting ? waitingWords : quoting ? "Ask about the selection" : "Message KOS, / for commands, @ to name things") : k?.held ? "Disconnected. Connect it from the KOS icon." : k ? `${linkWords(k).word}. See the KOS icon.` : "KOS is not connected"}
         disabled={!online}
         hidden={listening}
         onChange={(e) => {
@@ -1238,7 +1256,7 @@ function Composer({
         {online && <ModeChip mode={mode} onChange={setMode} running={busy} />}
         {voice && <VoiceControls voice={voice} disabled={!online} />}
         {busy && online ? (
-          <m.button type="button" className="send send--stop" aria-label="Stop" title="Stop (Cmd+Enter)" onClick={stop} whileTap={{ scale: 0.97 }} transition={spring}>
+          <m.button type="button" className="send send--stop" aria-label="Stop" title="Stop (Cmd+Enter)" onClick={stopAll} whileTap={{ scale: 0.97 }} transition={spring}>
             <StopIcon />
           </m.button>
         ) : (
