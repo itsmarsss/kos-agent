@@ -162,3 +162,25 @@ group with a throwaway `kos-*` profile in the temp folder; `close()` stops the
 group, waits for it to exit and then deletes the profile, and the script
 ending any other way (an error, Ctrl-C, a kill) does the same before it goes.
 A new script that needs a Chrome uses it rather than spawning one.
+
+## agents.mjs --live: the live plumbing, with no model
+
+```sh
+node scripts/bench/agents.mjs --live --label live --dir <scratch folder> --port 4551 [--runs 3] [--latency 300]
+```
+
+A scratch KOS of its own (API engine, no model key, no engine login, a home
+of its own) whose `live` route is the scripted provider replaying a
+recorded good run of `form` and `wizard`, on a stand-in Mac that indexes a
+page in a headless Chrome and streams it (`screen.watch`,
+`scripts/lib/domscreen.mjs`). Every act is a real turn's: the guard, the
+audit row, the hub, the device line. It needs `pnpm build:ts` only.
+
+It reports, for each task, the whole turn's wall time, the time from the
+session being allowed to the last act, acts a minute over that, the stream's
+events and weight, the device calls, and the model requests (none). A run
+passes only if the live session ran to its own end and the page's own check
+agrees. `--latency` puts that many ms before each thing the script says.
+
+**It is not a model result.** The script knows the answers. It measures
+what KOS adds to a live session with the model's latency taken out.

@@ -853,6 +853,11 @@ device that sends none is asked for pictures alone and is never sent a
 ref; a KOS that does not know the field never asks for an index, and the
 device then answers as it always has.
 
+`watch` is the version of [`screen.watch`](#watching-the-screen) the device
+streams its screen by (1). A device that sends none is never asked to
+stream and is looked at step by step, as before; a KOS that does not know
+the field never asks.
+
 `grants` is the version of [standing grants](#standing-grants) the device
 keeps (1). KOS reads what a session was allowed (`session.begin`'s `auto`)
 only from a device whose hello says it; from any other, `auto` is ignored
@@ -979,6 +984,8 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 | `session.end` | `session` | `{}` |
 | `session.status` | `session`, `step?` (the step under way, as its line says it), `waiting?` (true while the session's chat waits on the owner for an approval) | `{}` |
 | `screen.capture` | `session`, `region? {x,y,width,height}`, `settle?` (ms, at most 1000: after an action, look until two pictures 50 ms apart agree, once the screen has changed or 120 ms have passed, or the time is up), `index?` (the index version KOS reads; with no `region`), `picture?` (`always`, `thin`, `never`; with `index`) | `image?` (base64; left out as `picture` says), `mediaType`, `width`, `height`, `cursor {x,y}`, `app?`, `settled?` (true when it waited as asked; KOS then stops waiting on its side), `index?`, `digest?` |
+| `screen.watch` | `session`, `watch` (the watch's id), `version`, `index` (as a look's; 0 for pictures alone), `pictures` (`never`, `thin`, `changed`), `minIntervalMs`, `maxBytes`, `window` (see [Watching the screen](#watching-the-screen)) | `{}`, and then `screen.changed` events |
+| `screen.unwatch` | `session`, `watch` | `{}` |
 | `pointer.move` | `session`, `x`, `y` | `cursor` |
 | `pointer.click` | `session`, `x`, `y` or `ref`, `expect? {role, name?}` (with `x`, `y`: what KOS judged to be at the point, role `none` for nothing listed), `button?` (left, right, middle), `count?` (1 to 3), `modifiers?` | `cursor` |
 | `pointer.drag` | `session`, `from {x,y}`, `to {x,y}`, `expect? {from?, to?}` (each `{role, name?}`, as a click's: what KOS judged to be at each end) | `cursor` |
@@ -1421,6 +1428,98 @@ if the index is thin), `picture`, or `none`. A screen that has not changed
 is said so: "The screen has not changed since your last look; its refs
 still hold." On a device with no index the tool is as it was.
 
+### Watching the screen
+
+A live session (below, and [the design note](../dev/research/live-session.md))
+has the device stream what changes on its screen while it runs, in place of
+a look after every step. KOS asks with `screen.watch`, only of a device whose
+hello said `watch`, in the highest version both sides know (1). The device
+answers `{}` and then sends `screen.changed` events until the watch ends.
+
+```json
+{ "t": "event", "name": "screen.changed", "data": {
+  "session": "ses_...", "watch": "w_...", "seq": 7, "full": false,
+  "index": { "total": 5, "elements": [ 0, 1, { "ref": "e2", "role": "textbox", "name": "Message", "value": "Hello", "frame": { "x": 20, "y": 80, "width": 400, "height": 200 } }, 3 ] }
+} }
+```
+
+- **Whole first, then only what changed.** The first event of a watch is
+  the whole screen (`full: true`): the index as a look answers it. Each
+  later one is the index again with every element that reads exactly as it
+  did replaced by a number, its place in the `elements` of the event
+  before. The fields beside `elements` (`total`, `window`, `menus`, `cut`,
+  `thin`, `hidden`, `keys`) are sent whole each time. `seq` counts up by
+  one for the life of the watch's id.
+- **Unchanged costs nothing.** A screen that reads as it did when the last
+  event was sent sends no event.
+- **Bounded in rate.** No event sooner than `minIntervalMs` after the last
+  (200 by default). What changes meanwhile is folded into the next event,
+  which is always against the last one sent.
+- **Bounded in size.** No event heavier than `maxBytes` characters of JSON
+  (262,144 by default). One that would be is sent without its picture; one
+  still too heavy is sent whole, its elements cut from the end until it
+  fits, with `cut: true`.
+- **Flow control.** KOS acknowledges with a frame of its own,
+  `{ "t": "ack", "watch": "w_...", "seq": 7 }`, once the live session has
+  taken the event. The device keeps at most `window` events unacknowledged
+  (2) and holds what changes until one is.
+- **Pictures.** `pictures` says which a watch sends: `never` (words alone,
+  the default until the owner says otherwise), `thin` (one where the index
+  says too little of the screen, as a look's `thin`), `changed` (the part
+  that changed, with each event). A picture rides as `picture { image,
+  mediaType, region {x,y,width,height} }`, the region in the session's
+  space. A device with no index is watched only with pictures.
+- **What is never sent** is what a look never sends, by the same code on
+  the device: an app on the hidden list sends `index: { elements: [],
+  hidden: true }` and no picture; a secure field is listed with `secure`
+  and no value; a page blacked out for a secret sends `masked: true` and
+  no picture.
+- **It stops at once** when the session ends (however it ends), when the
+  owner takes over (`session.paused`: nothing is sent while paused, and the
+  whole screen is sent first after `session.resumed`), and on
+  `screen.unwatch`. KOS sends `screen.unwatch` when the live session ends
+  or is stopped, and while it waits on the owner about a held step.
+  `screen.watch` again with the id of the watch that is on means: send the
+  whole screen next, and count every event as acknowledged.
+
+KOS holds a device to all of it and trusts none of it. An event for
+another watch or session, one sent while the owner has control, one that
+comes sooner than half the interval or weighs more than `maxBytes`, and a
+change it cannot place (a `seq` out of turn, a place the index before does
+not have) are not passed on; for the last three it asks for the whole
+screen again, and after five such events it gives the watch up and the
+turn goes on stepwise. Every index is read as a look's is (`readIndex`): a
+secure field's value is dropped if one came, and so is a picture beside a
+hidden app or a masked page. What the model is sent is the change in
+words, inside the screen's fence: `+` for what appeared, `~` for what
+reads differently, `-` for what went, each a line of the index. A change
+of more than forty lines is said as the whole screen. A change nothing in
+those words shows (a control moved a little) is acknowledged and not sent
+on.
+
+Each change is the chat's index from then, as a look's is: a step by ref
+is stamped and judged from it ([Held in Auto](#held-in-auto)), and a ref
+the stream showed gone is refused as stale. A change never counts as a
+fresh look for the judge, so a step whose effect depends on the screen
+still reads it again before it goes.
+
+**Live sessions.** A turn asked to be live (`live: true` on the message,
+or the chat set so with `POST /api/conversations/live`) is tried as one
+session on the `live` model route (docs/configuration.md). It can start
+only from the owner's own words in a chat, on a computer whose session the
+owner allowed on the device as ever; a chat with none asks with
+`computer.start` through the guard. The session is given `computer.act`
+alone, and each act it makes is one call of the turn's guard, one at a
+time: the tier, the target-based holds, the stamp and `expect`, the
+password and hidden rules, the repeat guard, taint and the audit row are
+the stepwise turn's own. A hold stops the stream and asks the owner as
+ever; Stop ends the act in flight and the stream; the owner taking over
+pauses it; words they say to the chat go in mid-stream. With no live route
+set, on a device that does not stream, or when the route fails, stalls or
+misbehaves, the turn goes on step by step and its answer opens with a line
+saying why. Not yet: KOS for Mac does not stream (the Swift work is listed
+in the design note), and KOS for Chrome's tabs are not watched.
+
 ### Held in Auto
 
 In Auto a `computer.act` call runs unasked unless a step of it is held.
@@ -1585,6 +1684,7 @@ Device: `{ "t": "event", "name": "session.paused", "data": { "session": "...", "
 | `session.scrolled` | `session` (the owner scrolled without taking over; sent once until KOS takes a whole-screen picture, and until then KOS acts on nothing but a look) |
 | `session.extended` | `session`, `until` (the owner gave it more time on the device) |
 | `session.ended` | `session`, `reason` (`owner`, `expired`, `idle`, `quit`, `host`, `window`, `detached`: Chrome's debugging bar was closed, `restarted`: a Chrome's worker started again and lost it) |
+| `screen.changed` | `session`, `watch`, `seq`, `full`, `index?`, `picture?`, `masked?` (see [Watching the screen](#watching-the-screen)) |
 | `update.state` | `build` (the id KOS told of), `state` (`reloading`: a Chrome reloads into it now; `missing`: its folder never came to hold it, so it is loaded from another, and KOS settles it as still behind) |
 | `push.token` | A phone's only: `token` (APNs' device token, hex) and `env` (`sandbox`, `production`); with no `token`, notifications are off and KOS forgets the one it had (see [Push](#push)) |
 

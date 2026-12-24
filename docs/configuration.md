@@ -42,6 +42,44 @@ cannot run falls back to the default, once with a note to the owner, and the
 chat is put back on the default. On the API loop the chip picks the
 reasoning model for every chat, as before.
 
+### Live sessions
+
+A live session holds one model session open over a screen that streams
+(docs/computer.md, Watching the screen). It runs on a route of its own,
+`live`, which is **unset by default**: unset, no session is live, every
+turn is stepwise, and no other route's model stands in for it.
+
+```
+POST /api/settings/models   { ..., "live": { "provider": "<name>", "model": "<id>" } }
+POST /api/settings/live     { "pictures": "never", "maxMinutes": 10, "maxActs": 200,
+                              "maxTokens": 400000, "actsPerSecond": 5, "stallSeconds": 20 }
+POST /api/conversations/live { "id": "<chat>", "live": true }
+POST /api/message           { "sessionId": "<chat>", "text": "...", "live": true }
+```
+
+- The route needs a provider and a model both, and the provider must be
+  one that can hold a live session (`GET /api/settings/live` lists them).
+  None ships yet: an adapter is one file against `LiveProvider`
+  (packages/harness/src/live/types.ts). A route that cannot be applied is
+  left unset and said in the host's log.
+- `pictures` is what the stream may carry besides words: `never` (the
+  default), `thin` (a picture only where the words say too little of the
+  screen) or `changed` (the part that changed, each time). With a cloud
+  model on the route, anything but `never` sends pictures of the screen as
+  it changes.
+- The limits end a session: its time (not counting waits on the owner),
+  its acts, its tokens as the provider reports them, and how many acts may
+  start in a second. `stallSeconds` is how long the model may say nothing
+  before the turn goes on stepwise.
+- A chat set to live tries each of the owner's own turns as a live
+  session first. It grants nothing: a session still starts only as the
+  device allows, and only from the owner's own words.
+
+`KOS_LIVE_SCRIPT=<file>` registers a provider named `scripted` that replays
+that file and runs no model (`KOS_LIVE_SCRIPT_LATENCY_MS` puts a wait
+before each thing it says). It is for the bench and the demo
+(`node scripts/bench/agents.mjs --live`), never for work.
+
 ## Host
 
 ```
