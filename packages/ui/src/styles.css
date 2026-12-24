@@ -4404,18 +4404,13 @@ body.is-arranging { user-select: none; }
   border-radius: var(--r-lg);
 }
 .panel--bad { border-color: var(--danger); }
-/* What floats over the page keeps the desk's look inside it (kit.css, flush, not boxed): a drawer, a dialog, Quick Look, the palette. */
-:where(.drawer, .modal, .preview, .pal) { --flush: off; }
-/* A phone: the Overview's panels run flush (kit.css, flush, not boxed), a hairline between one and the next. */
-@container style(--flush: on) {
-  .panel { padding: 12px 0; border: 0; border-radius: 0; background: none; }
-  /* A hairline between one panel and the next, never over the first, whichever that is (Today's strip, or the grid's first when the calendar is off). */
-  .home-cell + .home-cell > .panel,
-  .panel ~ .home-grid > .home-cell:first-child > .panel { border-top: 1px solid var(--line); }
-  /* The head a small caps line, its All's finger box (touch.css, 12 px past the line each way) wholly in the head's own padding, which the panel's takes back above: clear of the first row under it. */
-  .panel .panel-head { padding-block: 12px; margin: -12px 0 0; }
+/* A phone: the Overview's panels are sections on the page's ground (kit.css, a phone), a caps head over rows, apart by room and not by boxes. */
+@media (max-width: 640px) {
+  :where([data-phone]) .panel:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding: 0; border: 0; border-radius: 0; background: none; }
+  /* The head a small caps line, its All's finger box wholly in the head's own padding: clear of the first row under it. */
+  :where([data-phone]) .panel .panel-head:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-block: 12px 8px; margin: 0; }
   /* With no border to turn red, a failing panel says so in its head. */
-  .panel--bad .panel-head .group-title { color: var(--danger); }
+  :where([data-phone]) .panel--bad .panel-head .group-title:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--danger); }
 }
 .panel-head { margin-bottom: 0.6rem; }
 .panel-more { font-size: var(--text-sm); }
@@ -5480,18 +5475,34 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
    words their size: only the room round them shrinks. */
 @media (max-width: 640px) {
   :root {
-    --page-gutter: 0.625rem;
+    /* One gutter: every page, sheet, composer and opened file starts its words 16 from the window's edge. */
+    --page-gutter: 1rem;
     --page-top: 0.25rem;
-    --stack-gap: 0.5rem;
-    --card-pad-y: 0.5rem;
-    --card-pad-x: 0.625rem;
-    --empty-pad: 0.75rem 0.625rem;
-    --sheet-x: 0.625rem;
+    --stack-gap: 1rem;
+    --card-pad-y: 0.75rem;
+    --card-pad-x: 1rem;
+    --empty-pad: 1.5rem 1rem;
+    --sheet-x: 1rem;
     /* A finger's target and 2 px over and under it. */
     --page-bar-h: 48px;
-    --group-head-gap: 4px;
-    /* What holds a page's content draws no box (kit.css, a phone: flush, not boxed). */
-    --flush: on;
+    --group-head-gap: 8px;
+    /* A row: two lines, one line. */
+    --row-h: 64px;
+    --row-h-one: 52px;
+    /* A tile: its corner, its inset, the room between two. */
+    --tile-r: 14px;
+    --tile-pad: 14px;
+    --tile-gap: 12px;
+    /* A state's fill: how far in from the window's edges, and its corner. */
+    --fill-inset: 8px;
+    --fill-r: 10px;
+    /* A phone's type (design.ts, TYPE_PHONE): four sizes on a screen, nothing read under 13. */
+    --text-xs: 0.75rem;
+    --text-sm: 0.8125rem;
+    --text-base: 0.8125rem;
+    --text-md: 0.9375rem;
+    --text-lg: 1rem;
+    --text-xl: 1.0625rem;
   }
 }
 

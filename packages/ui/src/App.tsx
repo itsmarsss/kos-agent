@@ -838,7 +838,7 @@ export function App(): React.ReactElement {
       <KosLook.Provider value={kosLook}>
       <AgentFaces.Provider value={agentFaces}>
       <MentionNames resolve={mentionName}>
-      <div className="app">
+      <div className="app" data-phone="">
       <Sidebar
         route={route}
         status={status}
