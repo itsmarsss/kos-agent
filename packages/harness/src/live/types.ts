@@ -148,7 +148,11 @@ export interface LiveSession {
  *    epoch goes in, so nothing decided before it comes out after it.
  * 4. Report `usage` as the provider counts it, or the token limit cannot hold.
  * 5. Resolve `send` only once the provider has the event, hold `events`
- *    in a bounded channel, and let go of everything when `signal` aborts.
+ *    in a bounded channel (stop reading the provider while it is full),
+ *    and let go of everything when `signal` aborts.
+ * 6. Say nothing bigger than `LIVE_OUT_MAX`: words in pieces of at most
+ *    `say` characters, and no act whose input is heavier than `input`.
+ *    KOS cuts and refuses these itself, whatever an adapter sends.
  */
 export interface LiveProvider {
   readonly name: string;
@@ -161,7 +165,10 @@ export interface LiveProvider {
   open(open: LiveOpen, spec: ModelSpec, apiKey: string): Promise<LiveSession>;
 }
 
-/** An event read off a provider's stream, checked: undefined for anything that is not one. */
+/** The most one event out may carry: the characters of a `say` or a `done`, and of an act's input as JSON. */
+export const LIVE_OUT_MAX = { say: 4_000, done: 20_000, input: 32_000 } as const;
+
+/** An event read off a provider's stream, checked and cut to size: undefined for anything that is not one, an act with an oversized input included. */
 export function readLiveOut(v: unknown): LiveOut | undefined {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined;
   const e = v as Record<string, unknown>;
@@ -170,12 +177,13 @@ export function readLiveOut(v: unknown): LiveOut | undefined {
     case "act": {
       const input = e.input;
       if (typeof e.id !== "string" || !e.id || e.id.length > 200 || typeof e.name !== "string" || typeof e.epoch !== "number" || typeof e.seq !== "number" || typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+      if (JSON.stringify(input).length > LIVE_OUT_MAX.input) return undefined;
       return { kind: "act", id: e.id, epoch: e.epoch, seq: e.seq, name: e.name, input: input as Record<string, unknown> };
     }
     case "say":
-      return text === undefined ? undefined : { kind: "say", text };
+      return text === undefined ? undefined : { kind: "say", text: text.slice(0, LIVE_OUT_MAX.say) };
     case "done":
-      return text === undefined ? undefined : { kind: "done", text };
+      return text === undefined ? undefined : { kind: "done", text: text.slice(0, LIVE_OUT_MAX.done) };
     case "look":
       return { kind: "look" };
     case "alive":

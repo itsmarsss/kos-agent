@@ -14,6 +14,11 @@ export class Channel<T> implements AsyncIterable<T> {
 
   constructor(private readonly capacity = 8) {}
 
+  /** How many items wait to be read: never more than the capacity. */
+  get size(): number {
+    return this.items.length;
+  }
+
   async push(item: T): Promise<void> {
     while (!this.ended && this.items.length >= this.capacity) await new Promise<void>((room) => this.writers.push(room));
     // Closed while it waited, or before: nobody is left to read it.

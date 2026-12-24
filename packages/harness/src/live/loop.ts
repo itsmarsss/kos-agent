@@ -259,6 +259,8 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
     if (event.text.length > limits.screenChars) return end("fallback", "the screen's stream sent more words in one event than it was allowed");
     if (sentLately() + queued() + event.text.length > limits.screenCharsPerMinute) {
       throttled = true;
+      // What changes from here is not shown to the model, so nothing it decides is run until it has been sent the whole screen again.
+      wantWhole(false);
       for (let i = queue.length - 1; i >= 0; i -= 1) if (queue[i]!.kind === "screen") queue.splice(i, 1);
       return void watch?.ack(event.seq);
     }
@@ -389,6 +391,7 @@ export async function runLive(run: LiveRun): Promise<LiveResult> {
       // The minute has room again: the whole screen, since what changed meanwhile was not sent.
       if (throttled && sentLately() < limits.screenCharsPerMinute / 2) {
         throttled = false;
+        awaitingSince = now();
         wantWhole(true);
       }
       pull ??= events.next().then(

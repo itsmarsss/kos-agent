@@ -410,7 +410,32 @@ describe("what a live model may act on", () => {
   });
 });
 
+describe("what a live model sends", () => {
+  it("is cut to what one event may carry, and an act with an oversized input is not run", async () => {
+    const said: string[] = [];
+    const r = rig([{ raw: { kind: "say", text: "y".repeat(50_000) } }, { raw: { kind: "act", id: "big", epoch: 1, seq: 1, name: "screen.act", input: { text: "z".repeat(40_000) } } }, act(1), { done: "ok" }]);
+    const result = await runLive({ ...r.run, onSay: (t) => said.push(t) });
+    expect(result.outcome).toBe("done");
+    expect(said.map((t) => t.length)).toEqual([4_000]);
+    expect(r.calls.map((c) => c.input.n)).toEqual([1]);
+  });
+});
+
 describe("how much of the screen a live session sends", () => {
+  it("runs nothing the model decides while the minute's allowance is spent: it is not being shown the screen", async () => {
+    const r = rig([{ until: "screen", has: "big" }, { sleep: 30 }, act(1, { wait: false }), { alive: true }, { sleep: 60 }, { done: "ok" }], { limits: { screenCharsPerMinute: 60 } });
+    const running = runLive(r.run);
+    await sleep(10);
+    r.screen.change(`big ${"x".repeat(30)}`);
+    await sleep(5);
+    // Over the allowance: not sent, and from here the model is acting blind.
+    r.screen.change(`more ${"x".repeat(40)}`);
+    const result = await running;
+    expect(result.outcome).toBe("done");
+    expect(r.calls).toHaveLength(0);
+    expect(r.sent().at(-1)).toMatch(/^result act_\d+ ok/);
+  });
+
   it("is counted by KOS, whatever the provider reports", async () => {
     const r = rig([{ until: "screen", has: "second" }, { done: "ok" }]);
     const running = runLive(r.run);

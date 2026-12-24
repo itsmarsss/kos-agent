@@ -1,7 +1,7 @@
 import { NOT_RUN_PREFIX } from "@kos/shared";
 
 import { Channel } from "./channel.js";
-import type { LiveIn, LiveOpen, LiveOut, LiveProvider, LiveSession } from "./types.js";
+import { LIVE_OUT_MAX, type LiveIn, type LiveOpen, type LiveOut, type LiveProvider, type LiveSession } from "./types.js";
 
 /**
  * A live provider that runs no model: it replays a script. For the tests,
@@ -115,6 +115,11 @@ export class ScriptedSession implements LiveSession {
     );
   }
 
+  /** How many events it holds that have not been read. */
+  get unread(): number {
+    return this.out.size;
+  }
+
   get events(): AsyncIterable<LiveOut> {
     return this.out;
   }
@@ -194,7 +199,10 @@ export class ScriptedSession implements LiveSession {
       if (this.stop.signal.aborted) return;
       if ("act" in step) {
         await this.act(step);
-      } else if ("say" in step) await this.say({ kind: "say", text: step.say });
+      } else if ("say" in step) {
+        // In pieces no bigger than one event may be.
+        for (let at = 0; at < step.say.length; at += LIVE_OUT_MAX.say) await this.say({ kind: "say", text: step.say.slice(at, at + LIVE_OUT_MAX.say) });
+      }
       else if ("look" in step) await this.say({ kind: "look" });
       else if ("alive" in step) await this.say({ kind: "alive" });
       else if ("usage" in step) await this.say({ kind: "usage", inputTokens: step.usage[0], outputTokens: step.usage[1] });
