@@ -4428,7 +4428,6 @@ body.is-arranging { user-select: none; }
   .panel ~ .home-grid > .home-cell:first-child > .panel { border-top: 1px solid var(--line); }
   /* The head a small caps line, its All's finger box (touch.css, 12 px past the line each way) wholly in the head's own padding, which the panel's takes back above: clear of the first row under it. */
   .panel .panel-head { padding-block: 12px; margin: -12px 0 0; }
-  .panel-foot { padding-inline: 0; }
   /* With no border to turn red, a failing panel says so in its head. */
   .panel--bad .panel-head .group-title { color: var(--danger); }
 }
@@ -4457,6 +4456,11 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
 .panel-row-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-row-side { flex: none; color: var(--faint); font-size: var(--text-sm); }
 .panel-row.is-error .panel-row-main { color: var(--danger); }
+/* The kit's rows in a panel (Failed): their words, their trail and the hairlines between them on the panel's own edges, under its head's link and over its strip; the fill under a pointer runs 8 past them into the panel's inset. */
+.panel .list-rows--bare > .list-row { margin-inline: -8px; }
+.panel .list-rows--bare:not(.list-rows--fold) > .list-row + .list-row::after { left: 8px; right: 8px; }
+/* The strip of runs is as wide as the rows over it, however many runs it holds. */
+.panel .chart-ticks { justify-content: space-between; }
 .panel-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .panel-stats { display: flex; gap: 1.5rem; }
 .panel-stat { display: block; font-variant-numeric: tabular-nums; font-size: var(--text-2xl); }
@@ -4748,22 +4752,10 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
   font-size: var(--text-sm);
 }
 
-/* A failing job reads as a name and a reason, not one run-on line. */
-.fail-label {
-  display: block;
-  font-weight: 500;
-}
-.fail-why {
-  display: block;
-  font-size: var(--text-xs);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* A panel's foot is on the panel's own edges, as its rows, its strip and its head are: no inset of its own. */
 .panel-foot {
   margin: 0;
-  padding: 0.4rem 0.7rem;
+  padding: 0.4rem 0;
   border-top: 1px solid var(--line);
   font-size: var(--text-xs);
   color: var(--muted);
@@ -4780,10 +4772,6 @@ a.health {
   text-decoration: none;
 }
 
-/* A dismiss that stays out of the way until the row is under the pointer. */
-.panel-list .icon-btn--bare { margin-left: 0.4rem; opacity: 0; }
-.panel-list li:hover .icon-btn--bare,
-.panel-list .icon-btn--bare:focus-visible { opacity: 1; }
 
 
 /* A switch that saves as it is flipped, so it needs no button beside it. */
@@ -4818,26 +4806,6 @@ a.health {
   color: var(--danger);
 }
 
-/* The clickable part of a failure row: the name and the reason. The actions
-   are siblings, because a button inside a button is invalid and the browser
-   un-nests it. */
-.panel-row-open {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  min-width: 0;
-  flex: 1;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.panel-row-open:hover .fail-label {
-  text-decoration: underline;
-}
 
 /* Memory's mark before the recall chip's counts, at the chip's text size. */
 .recall-glyph { display: inline-flex; flex: none; margin-right: 0.3rem; vertical-align: -0.12em; }

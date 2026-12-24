@@ -14,7 +14,8 @@ import { motionStill } from "./still.js";
  * A row is a lead (the kind's icon on its tone, or a face), a title over a
  * faint line of meta, and at its right one status and the time. Under the
  * pointer or the focus the row's actions take the time's place, in the
- * same box, so nothing moves.
+ * same box, so nothing moves. A row that asks for something (a failure)
+ * ends with its one action, always there, the trail's gap after the time.
  */
 
 /** The lead's tone: the tint its icon sits on. */
@@ -42,6 +43,8 @@ export interface RowProps {
   time?: ReactNode;
   /** In the time's place under the pointer or the focus. */
   actions?: ReactNode;
+  /** The one thing to do about the row (a failure's Fix), always there, last in the trail: after the time, at the row's edge. */
+  action?: ReactNode;
   size?: RowSize;
   /** Shown in the pane beside the list. */
   open?: boolean;
@@ -219,6 +222,7 @@ export function Row(props: RowProps): ReactElement {
               {props.actions !== undefined && <span className="list-row-acts">{props.actions}</span>}
             </span>
           )}
+          {props.action !== undefined && <span className="list-row-action">{props.action}</span>}
           {props.fold && (
             <button
               type="button"

@@ -249,7 +249,6 @@ export function Panel({
       // makes the real one harder to find.
       const report = data.health;
       const rows = report.failing.slice(0, limit);
-      const rate = report.recent.total > 0 ? report.recent.rate : 0;
       // The steps Runs lists as failed, over the day the Last 24 hours panel counts, so the two panels and Runs agree.
       const day = padHours(data.pulse, 24);
       const steps = day.reduce((n, h) => n + h.calls, 0);
@@ -270,62 +269,51 @@ export function Panel({
                   : "Everything is working."}
             </EmptyState>
           ) : (
-            <ul className="panel-list">
+            /* The kit's rows: the name over the reason opens the job; at
+               the row's end how long, then the one thing to do, on the
+               card's own edge. Dismiss takes the time's place under a
+               pointer, so no empty column is kept for it. */
+            <RowGroup bare label={title ?? "Failed"}>
               {rows.map((f) => (
-                <li key={f.key}>
-                  {/* The label opens the job; the actions sit beside it as
-                      siblings. Wrapping the whole row in a button put these
-                      buttons inside a button, which is invalid, and the
-                      browser un-nests it: Fix then also opened the editor. */}
-                  <span className="panel-row is-error">
-                    <button
-                      type="button"
-                      className="panel-row-open"
-                      onClick={() => onOpenFailure(f.key)}
-                    >
-                      <span className="fail-label">{f.key.startsWith("cron:") ? jobTitle(f.label) : f.label}</span>
-                      <span className="fail-why">{f.error ? errorWords(f.error) : "Failed"}</span>
-                    </button>
-                    <span className="panel-row-side">
+                <Row
+                  key={f.key}
+                  id={f.key}
+                  size="two"
+                  title={f.key.startsWith("cron:") ? jobTitle(f.label) : f.label}
+                  meta={[f.error ? errorWords(f.error) : "Failed"]}
+                  onOpen={onOpenFailure}
+                  time={
+                    <>
                       {f.streak > 1 ? `${f.streak}x · ` : ""}
                       <When at={f.since} />
-                      {/* Without this the only way to clear a failure the
-                          owner has already handled is to wait for the job to
-                          succeed, which for a nightly job means a red header
-                          until tomorrow. */}
-                      {f.fixing ? (
-                        /* KOS already has a chat open on this: go there,
-                           rather than start a second look at the same thing. */
-                        <button
-                          type="button"
-                          className="btn btn--sm btn--onit"
-                          title={fixLabel(f.fixing.activity)}
-                          onClick={() => onOpenChat(f.fixing!.conversationId)}
-                        >
-                          <ActivityDot activity={f.fixing.activity} />
-                          Open
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn--sm"
-                          title="Open a chat where KOS looks into this"
-                          onClick={() => onFixFailure(f)}
-                        >
-                          Fix
-                        </button>
-                      )}
-                      <IconButton tone="bare"
-                        label="Dismiss"
-                        onClick={() => onDismissFailure(f.key)}
-                      >
-                        <CloseIcon size={12} title="" />
-                      </IconButton>
-                    </span>
-                  </span>
-                </li>
+                    </>
+                  }
+                  actions={
+                    /* Without this the only way to clear a failure the owner
+                       has already handled is to wait for the job to succeed,
+                       which for a nightly job means a red header until
+                       tomorrow. */
+                    <IconButton tone="bare" label="Dismiss" onClick={() => onDismissFailure(f.key)}>
+                      <CloseIcon size={12} title="" />
+                    </IconButton>
+                  }
+                  action={
+                    f.fixing ? (
+                      /* KOS already has a chat open on this: go there,
+                         rather than start a second look at the same thing. */
+                      <button type="button" className="btn btn--sm btn--onit" title={fixLabel(f.fixing.activity)} onClick={() => onOpenChat(f.fixing!.conversationId)}>
+                        <ActivityDot activity={f.fixing.activity} />
+                        Open
+                      </button>
+                    ) : (
+                      <button type="button" className="btn btn--sm" title="Open a chat where KOS looks into this" onClick={() => onFixFailure(f)}>
+                        Fix
+                      </button>
+                    )
+                  }
+                />
               ))}
-            </ul>
+            </RowGroup>
           )}
           {data.runs.length > 0 && (
             /* The last runs in order, oldest on the left, so a bad patch
@@ -335,22 +323,13 @@ export function Panel({
           {/* Only when something failed: with none, the ticks and "Everything is working" say it, and a count of none is a footnote. */}
           {(report.recent.errors > 0 || stepsFailed > 0) && (
             // Labelled, because the count in the header is what is broken
-            // right now and these are over time: "Everything is working"
-            // above "4 failed" read as a contradiction unless each says what
-            // it counts, in the words Runs uses.
+            // right now and these are over time: each figure says what it
+            // counts (runs, steps), in the words Runs uses, and no more.
             <p className="panel-foot panel-foot--chart">
-              {report.recent.total > 0 && (
-                <span>
-                  Chats and schedules: {report.recent.errors} of the last {report.recent.total} failed ({Math.round(rate * 100)}%).{" "}
-                </span>
-              )}
-              {steps > 0 && (
-                <span>
-                  Steps in the last day: {stepsFailed} of {steps} failed.
-                </span>
-              )}{" "}
+              {[report.recent.total > 0 ? `${report.recent.errors} of last ${report.recent.total} runs failed` : null, steps > 0 ? `${stepsFailed} of ${steps} steps today` : null].filter(Boolean).join(" · ")}
+              {" · "}
               <button type="button" className="link" onClick={() => onGo("history")}>
-                See them in Runs
+                Runs
               </button>
             </p>
           )}
