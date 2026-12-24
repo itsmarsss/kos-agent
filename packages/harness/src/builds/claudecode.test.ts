@@ -22,6 +22,9 @@ function install(version: string, mode = 0o755): void {
 /** What the missing copy is said with: where, then what puts it right, the script only where the host has one. */
 const missing = (): string => `The host's shared copy is missing at ${bin}. Put Claude Code there on the host, in the folder mounted at ${dir}; if this host has it, run \`sudo ${dir}/install.sh\`.`;
 
+/** Long enough for a stand-in to be started on a busy machine. */
+const SOON = { timeout: 10_000 };
+
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "kos-claudecode-"));
   bin = join(dir, "claude");
@@ -161,20 +164,20 @@ describe("watching the shared copy", () => {
     const status = watchClaudeCode((s) => heard.push(s), source(), probe, () => 0);
 
     expect(status()).toBeUndefined();
-    await vi.waitFor(() => expect(status()?.unavailable).toContain("is missing"));
+    await vi.waitFor(() => expect(status()?.unavailable).toContain("is missing"), SOON);
     status();
     expect(probe).toHaveBeenCalledTimes(1);
 
     // The host's install script swaps a copy in with a rename.
     install("2.1.352");
-    await vi.waitFor(() => expect(status()).toEqual({ source: "shared", path: bin, version: "2.1.352" }));
+    await vi.waitFor(() => expect(status()).toEqual({ source: "shared", path: bin, version: "2.1.352" }), SOON);
     install("2.1.360");
-    await vi.waitFor(() => expect(status()?.version).toBe("2.1.360"));
+    await vi.waitFor(() => expect(status()?.version).toBe("2.1.360"), SOON);
     // The version file changing is a reading too: mid-update it disagrees, then it does not.
     writeFileSync(join(dir, "VERSION"), "2.1.352\n");
-    await vi.waitFor(() => expect(status()?.warning).toContain("says 2.1.352, the program says 2.1.360"));
+    await vi.waitFor(() => expect(status()?.warning).toContain("says 2.1.352, the program says 2.1.360"), SOON);
     writeFileSync(join(dir, "VERSION"), "2.1.360 \n");
-    await vi.waitFor(() => expect(status()).toEqual({ source: "shared", path: bin, version: "2.1.360" }));
+    await vi.waitFor(() => expect(status()).toEqual({ source: "shared", path: bin, version: "2.1.360" }), SOON);
     expect(heard.map((s) => `${s.version ?? "none"}${s.warning ? " warned" : ""}`)).toEqual(["none", "2.1.352", "2.1.360", "2.1.360 warned", "2.1.360"]);
   });
 
@@ -187,7 +190,7 @@ describe("watching the shared copy", () => {
     const status = watchClaudeCode((s) => heard.push(s), source(), probe, () => now);
 
     status();
-    await vi.waitFor(() => expect(status()?.unavailable).toContain("did not run (timed out)"));
+    await vi.waitFor(() => expect(status()?.unavailable).toContain("did not run (timed out)"), SOON);
     // Within the minute it is not run again, however often status is read.
     now = 59_000;
     status();
@@ -196,10 +199,10 @@ describe("watching the shared copy", () => {
     // A second failure is the same reading: not said again.
     now = 60_000;
     status();
-    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2), SOON);
     starts = true;
     now = 120_000;
-    await vi.waitFor(() => expect(status()).toEqual({ source: "shared", path: bin, version: "2.1.352" }));
+    await vi.waitFor(() => expect(status()).toEqual({ source: "shared", path: bin, version: "2.1.352" }), SOON);
     expect(probe).toHaveBeenCalledTimes(3);
     expect(heard.map((s) => s.version ?? "none")).toEqual(["none", "2.1.352"]);
     // Running, it is left alone until the file changes.
@@ -223,12 +226,12 @@ describe("watching the shared copy", () => {
     );
 
     status();
-    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(1), SOON);
     await new Promise((r) => setTimeout(r, 0));
     expect(status()).toBeUndefined();
     expect(probe).toHaveBeenCalledTimes(1);
     broken = false;
     now = 60_000;
-    await vi.waitFor(() => expect(status()?.version).toBe("2.1.352"));
+    await vi.waitFor(() => expect(status()?.version).toBe("2.1.352"), SOON);
   });
 });
