@@ -757,7 +757,10 @@ local_rev() {
 BOOT=""
 check_boot() {
   local rc=0
+  # The container does not outlive this script, however it is stopped.
+  trap 'KOS_UPDATE_ROOT="$ROOT" bash "$SRC/scripts/vm/update.sh" boot-remove >/dev/null 2>&1 || true; exit 130' HUP INT TERM
   KOS_UPDATE_ROOT="$ROOT" bash "$SRC/scripts/vm/update.sh" boot-check kos:local || rc=$?
+  trap - HUP INT TERM
   case "$rc" in
     0) BOOT=starts ;;
     3) BOOT=fails ;;
@@ -799,7 +802,7 @@ else
     # Not recorded as built: the next run builds and checks again.
     note "kos:local DOES NOT START (its last lines are above); KOS is left on the image it runs"
   else
-    [[ "$BOOT" != unchecked ]] || note "whether kos:local starts could not be checked (an update is running, or the checkout's updater is older)"
+    [[ "$BOOT" != unchecked ]] || note "whether kos:local starts could not be checked (an update is running, a container named kos-boot-check is in the way, or the checkout's updater is older)"
     act "record the built commit in $KOS_DIR/.built-commit" record_built
   fi
 fi

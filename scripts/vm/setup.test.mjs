@@ -84,8 +84,12 @@ case "$sub" in
   # runs <state>/container-image. A build labels its image with the commit while <state>/labelled exists.
   " image inspect") [ -e "$state/image" ] || exit 1; case "$*" in *.Id*) echo sha256:built ;; *Labels*) cat "$state/image-rev" 2>/dev/null ;; esac ;;
   # The updater's throwaway container: up and answering unless <state>/boot-crashes.
-  " inspect") case "$*" in *State.Running*) [ -e "$state/boot-crashes" ] && echo false || echo true ;; *.Image*) cat "$state/container-image" 2>/dev/null || exit 1 ;; esac ;;
-  " rm"|" run") true ;;
+  # It carries the updater's label once made; <state>/boot-foreign is somebody else's of that name.
+  " inspect") case "$*" in *State.Running*) [ -e "$state/boot-crashes" ] && echo false || echo true ;;
+      *kos.boot-check*) if [ -e "$state/boot-foreign" ]; then true; elif [ -e "$state/boot-made" ]; then echo 1; else exit 1; fi ;;
+      *.Image*) cat "$state/container-image" 2>/dev/null || exit 1 ;; esac ;;
+  " rm") rm -f "$state/boot-made" ;;
+  " run") touch "$state/boot-made" ;;
   " exec") [ ! -e "$state/boot-crashes" ] ;;
   " logs") echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '/app/packages/harness/node_modules/@kos/browser/index.js'" ;;
   " tag") true ;;
@@ -337,7 +341,8 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(code, out).toBe(0);
     expect(planned(out).join("\n")).toMatch(/build kos:local[\s\S]*check that kos:local starts[\s\S]*record the built commit/);
     // The updater's own check: no network, no port, no volume, removed by name before and after.
-    expect(calls()).toMatch(/docker rm -f -v kos-boot-check\ndocker run -d --pull never --name kos-boot-check --network none [^\n]* kos:local\n[\s\S]*docker rm -f -v kos-boot-check\n/);
+    expect(calls()).toMatch(/docker run -d --pull never --name kos-boot-check --label kos\.boot-check=1 --network none [^\n]* kos:local\n[\s\S]*docker rm -f -v kos-boot-check\n/);
+    expect(existsSync(join(root, ".stub/boot-made"))).toBe(false);
     expect(out).toMatch(/The new image starts: kos:local answered in a throwaway container\.\nLeft for you:/);
     // Nothing built, nothing checked, nothing said of it.
     const again = setup(["--yes", "--host", "kos.example.net"]);
@@ -369,6 +374,15 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(fixed.out).toContain("The new image starts");
     expect(fixed.out).toContain("when no chat is mid-turn: kosc up -d");
     expect(readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim()).toBe(HEAD);
+  });
+
+  it("says the image was not checked when the container's name is somebody else's, and removes nothing", () => {
+    writeFileSync(join(root, ".stub/boot-foreign"), "");
+    const { code, out } = setup(["--yes", "--host", "kos.example.net"]);
+    expect(code, out).toBe(0);
+    expect(out).toContain("a container named kos-boot-check is not the updater's");
+    expect(out).toContain("Whether the new image starts was not checked");
+    expect(calls()).not.toMatch(/^docker (rm|run) /m);
   });
 
   it("says so when the checkout's updater cannot check the image", () => {
