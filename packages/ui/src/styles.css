@@ -3471,8 +3471,20 @@ li:hover .chats-more,
 .project-ov-grid:empty { display: none; }
 .project-ov-grid > :only-child { grid-column: 1 / -1; }
 .project-ov-col { display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
-/* Three across, the page's width: a fourth would leave the row a hole at most widths. */
-.project-ov-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* One row of the gallery's cards, as many as the window holds across and no more: the rest are All's. A phone keeps the gallery's rows, three of them. */
+.artifact-grid.project-ov-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1199px) {
+  .artifact-grid.project-ov-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .project-ov-cards > li:nth-child(n + 4) { display: none; }
+}
+@media (max-width: 860px) {
+  .artifact-grid.project-ov-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .project-ov-cards > li:nth-child(n + 3) { display: none; }
+}
+@media (max-width: 560px) {
+  .artifact-grid.project-ov-cards { grid-template-columns: minmax(0, 1fr); }
+  .project-ov-cards > li:nth-child(3) { display: flex; }
+}
 .project-ov-acts { display: inline-flex; gap: 14px; }
 .project-ov-size { color: var(--faint); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 @media (max-width: 860px) {

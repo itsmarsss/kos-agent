@@ -440,13 +440,13 @@ export function rootChatId(): Promise<string> {
 }
 
 /**
- * Where "Edit with KOS" takes the owner after asking: the project's page, the
- * blob's, or the root chat the request went to; the chat list when the root
+ * Where "Edit with KOS" takes the owner after asking: the project's
+ * orchestrator's chat, the blob's page, or the root chat the request went to; the chat list when the root
  * chat cannot be named (the settings did not load), rather than nowhere.
  */
 export async function chatOf(owner: ArtifactOwner): Promise<Route> {
   if (!owner) return rootChatId().then((id): Route => ({ name: "chats", id }), (): Route => ({ name: "chats" }));
-  return "project" in owner ? { name: "project", slug: owner.project } : { name: "blobs", blob: owner.blob };
+  return "project" in owner ? { name: "project", slug: owner.project, id: `project:${owner.project}` } : { name: "blobs", blob: owner.blob };
 }
 
 /** Whether the route shows the owner's chat, where a request sent to it says its own failure; the root chat unnamed is not shown. */

@@ -332,13 +332,15 @@ describe("one artifact, full size", () => {
     vi.spyOn(api, "settings").mockResolvedValue({ profile: { name: "K", timezone: "UTC", ownerId: "kenny" } } as never);
     expect(await chatOf(null)).toEqual({ name: "chats", id: "primary:kenny" });
     expect(hrefFor(await chatOf(null))).toBe(hrefFor({ name: "chats", id: "primary:kenny" }));
-    expect(await chatOf({ project: "budget" })).toEqual({ name: "project", slug: "budget" });
+    expect(await chatOf({ project: "budget" })).toEqual({ name: "project", slug: "budget", id: "project:budget" });
     expect(await chatOf({ blob: "noter" })).toEqual({ name: "blobs", blob: "noter" });
   });
 
   it("knows when the chat a request went to is open, which then says its failure itself", async () => {
     vi.spyOn(api, "settings").mockResolvedValue({ profile: { name: "K", timezone: "UTC", ownerId: "kenny" } } as never);
-    expect(await chatOpen({ project: "budget" }, { name: "project", slug: "budget" })).toBe(true);
+    // A project's request goes to its orchestrator, whose chat has an address of its own; the project's page shows no chat.
+    expect(await chatOpen({ project: "budget" }, { name: "project", slug: "budget", id: "project:budget" })).toBe(true);
+    expect(await chatOpen({ project: "budget" }, { name: "project", slug: "budget" })).toBe(false);
     expect(await chatOpen({ project: "budget" }, { name: "project", slug: "budget", id: "agent:other" })).toBe(false);
     expect(await chatOpen({ project: "budget" }, { name: "artifacts" })).toBe(false);
     expect(await chatOpen({ blob: "noter" }, { name: "blobs", blob: "noter" })).toBe(true);

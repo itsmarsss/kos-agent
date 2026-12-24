@@ -49,8 +49,8 @@ export interface ProjectOverviewProps {
 const POLL_MS = 5000;
 /** How many rows a group shows before All. */
 const SHOWN = 6;
-/** How many artifacts, as cards. */
-const CARDS = 3;
+/** How many artifacts are drawn as cards: one row of them at the widest; the sheet shows as many as its row holds. */
+const CARDS = 4;
 
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -334,11 +334,9 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
               title="Artifacts"
               count={artifacts.length}
               action={
-                artifacts.length > CARDS ? (
-                  <a className="link" href={hrefFor({ name: "artifacts" })}>
-                    All
-                  </a>
-                ) : undefined
+                <a className="link" href={hrefFor({ name: "artifacts" })}>
+                  All
+                </a>
               }
             />
             <ul className="artifact-grid project-ov-cards">

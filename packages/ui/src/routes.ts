@@ -239,7 +239,7 @@ export const NAV: Array<{ route: Route; label: string; section: NavSection }> = 
 /** The Runs entry covers three routes; this says which. */
 export const RUNS_ROUTES: ReadonlySet<Route["name"]> = new Set(["history", "crons", "builds"]);
 
-/** The chat a route shows, by its conversation's id: a chat's, a project's (its orchestrator unless another is open), a blob's (its own unless another is open). */
+/** The chat a route shows, by its conversation's id: a chat's, a project's chat when one is open (none on its own page), a blob's (its own unless another is open). */
 export function chatShown(route: Route): string | undefined {
   if (route.name === "chats") return route.id;
   if (route.name === "project") return route.id;

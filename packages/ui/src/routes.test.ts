@@ -16,13 +16,15 @@ describe("an approval's own address", () => {
 });
 
 describe("what a page transition is keyed on", () => {
-  it("tells the blobs index from a blob's page, and one project from another, and keeps a page across its own chats", () => {
+  it("tells the blobs index from a blob's page, one project from another and a project's page from its chats, and keeps a page across its own chats", () => {
     expect(pageKeyOf({ name: "blobs" })).toBe("blobs");
     expect(pageKeyOf({ name: "blobs", blob: "new" })).toBe("blobs");
     expect(pageKeyOf({ name: "blobs", blob: "recap" })).toBe("blobs:recap");
     expect(pageKeyOf({ name: "blobs", blob: "recap", id: "c1:owner" })).toBe("blobs:recap");
     expect(pageKeyOf({ name: "project", slug: "garden" })).toBe("project:garden");
-    expect(pageKeyOf({ name: "project", slug: "garden", id: "c1" })).toBe("project:garden");
+    // A project's page and its chats are two pages; one of its chats to another, its orchestrator's included, is the same one.
+    expect(pageKeyOf({ name: "project", slug: "garden", id: "c1" })).toBe("project:garden:chats");
+    expect(pageKeyOf({ name: "project", slug: "garden", id: "project:garden" })).toBe("project:garden:chats");
     expect(pageKeyOf({ name: "project", slug: "books" })).toBe("project:books");
     expect(pageKeyOf({ name: "chats", id: "c1" })).toBe("chats");
     expect(["history", "crons", "builds"].map((name) => pageKeyOf({ name } as Route))).toEqual(["runs", "runs", "runs"]);
@@ -102,13 +104,14 @@ describe("parseRoute", () => {
     expect(parseRoute("#/project/kitchen_redo")).toEqual({ name: "project", slug: "kitchen_redo" });
     expect(hrefFor({ name: "project", slug: "kitchen_redo" })).toBe("#/project/kitchen_redo");
     expect(parseRoute(hrefFor({ name: "project", slug: "a b/c" }))).toEqual({ name: "project", slug: "a b/c" });
-    // A thread inside the project: an agent's, or the orchestrator's by default.
+    // A chat inside the project: an agent's, or the orchestrator's by its own id.
     expect(parseRoute("#/project/kitchen_redo/c9%3Aowner")).toEqual({
       name: "project",
       slug: "kitchen_redo",
       id: "c9:owner",
     });
     expect(hrefFor({ name: "project", slug: "kitchen_redo", id: "c9:owner" })).toBe("#/project/kitchen_redo/c9%3Aowner");
+    expect(parseRoute(hrefFor({ name: "project", slug: "kitchen_redo", id: "project:kitchen_redo" }))).toEqual({ name: "project", slug: "kitchen_redo", id: "project:kitchen_redo" });
     // The list and a workspace are different routes; a bare /project is neither.
     expect(parseRoute("#/project")).toEqual({ name: "missing", path: "/project" });
   });
@@ -136,9 +139,11 @@ describe("parseRoute", () => {
 });
 
 describe("the chat a route shows", () => {
-  it("names a chat's, a project's and a blob's own page's conversation, and none elsewhere", () => {
+  it("names a chat's, a project's open chat's and a blob's own page's conversation, and none elsewhere", () => {
     expect(chatShown({ name: "chats", id: "primary:k" })).toBe("primary:k");
-    expect(chatShown({ name: "project", slug: "budget" })).toBe("project:budget");
+    // A project's own page shows no chat; its orchestrator's is at an address like any other of its chats.
+    expect(chatShown({ name: "project", slug: "budget" })).toBeUndefined();
+    expect(chatShown({ name: "project", slug: "budget", id: "project:budget" })).toBe("project:budget");
     expect(chatShown({ name: "project", slug: "budget", id: "agent:x" })).toBe("agent:x");
     expect(chatShown({ name: "blobs", blob: "noter" })).toBe("agent:noter");
     expect(chatShown({ name: "blobs", blob: "noter", id: "c1:owner" })).toBe("c1:owner");
@@ -150,10 +155,10 @@ describe("the chat a route shows", () => {
 describe("the frame a page sits in", () => {
   it("draws a workspace edge to edge, and a list, an artifact or settings in the gutter", async () => {
     const { frameOf } = await import("./routes.js");
-    for (const route of [{ name: "chats" }, { name: "chats", id: "c1" }, { name: "project", slug: "garden" }, { name: "files" }, { name: "blobs", blob: "recap" }] as const) {
+    for (const route of [{ name: "chats" }, { name: "chats", id: "c1" }, { name: "project", slug: "garden", id: "project:garden" }, { name: "project", slug: "garden", id: "c1" }, { name: "files" }, { name: "blobs", blob: "recap" }] as const) {
       expect(frameOf(route)).toBe("full");
     }
-    for (const route of [{ name: "home" }, { name: "inbox" }, { name: "projects" }, { name: "artifacts" }, { name: "blobs" }, { name: "blobs", blob: "new" }, { name: "memory" }, { name: "history" }, { name: "crons" }, { name: "builds", id: 3 }, { name: "artifacts", id: "a1" }, { name: "page", id: "p1" }] as const) {
+    for (const route of [{ name: "home" }, { name: "inbox" }, { name: "projects" }, { name: "project", slug: "garden" }, { name: "artifacts" }, { name: "blobs" }, { name: "blobs", blob: "new" }, { name: "memory" }, { name: "history" }, { name: "crons" }, { name: "builds", id: 3 }, { name: "artifacts", id: "a1" }, { name: "page", id: "p1" }] as const) {
       expect(frameOf(route)).toBe("list");
     }
     for (const route of [{ name: "settings" }, { name: "settings", section: "you" }] as const) {
