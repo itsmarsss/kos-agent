@@ -1134,7 +1134,7 @@ describe("a computer that indexes its screen", () => {
     expect(outcome({ content: "The screen, 10x10.", isError: false, images: [{ data: "AAAA" }] })).not.toBe(outcome({ content: "The screen, 10x10.", isError: false, images: [{ data: "AAAB" }] }));
   });
 
-  it("ends a wait once the screen it lists has changed once and held still, and waits its time on one that never changes or keeps changing", async () => {
+  it("ends a wait once the screen it lists has changed and held still, and waits its time on one that never changes or keeps changing", async () => {
     const slept: number[] = [];
     let onSleep = (): void => undefined;
     const t = setup({ sleep: async (ms) => { slept.push(ms); onSleep(); } });
@@ -1154,7 +1154,7 @@ describe("a computer that indexes its screen", () => {
     };
     const waited = textOf(await t.call("computer.act", { actions: [{ action: "wait", duration: 6 }, { action: "wait", duration: 57 }], then: "none" }));
     // What the first wait did not use is the second's: the call's one budget is not spent by time not waited.
-    expect(waited).toBe("Done: Waited 3s of 6s: the screen changed once and then held still; Waited 57s.");
+    expect(waited).toBe("Done: Waited 3s of 6s: the screen changed and then held still; Waited 57s.");
     // A count that ticks every 5 s, waited on for 30: it is still between ticks and never taken as done.
     slept.length = 0;
     let ticks = 0;
@@ -1169,7 +1169,7 @@ describe("a computer that indexes its screen", () => {
     await t.call("computer.act", { action: "screenshot" });
     fake.page!.push({ key: 31, tag: "#text", name: "Invoice 7", box: { x: 20, y: 600, width: 200, height: 18 } });
     const late = textOf(await t.call("computer.act", { action: "wait", duration: 3 }));
-    expect(late).toMatch(/^Done: Waited 1s of 3s: the screen changed once and then held still\./);
+    expect(late).toMatch(/^Done: Waited 1s of 3s: the screen changed and then held still\./);
     expect(late).toContain('text "Invoice 7"');
   });
 

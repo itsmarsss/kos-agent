@@ -11,7 +11,7 @@ describe("a screen waited on", () => {
     }
   });
 
-  it("is settled once it has changed once and held still for the least time", () => {
+  it("is settled once it has changed and held still for the least time, in however many quick steps it changed", () => {
     const still = new Stillness("working", 600);
     still.read("done", 500);
     expect(still.settled(500)).toBe(false);
@@ -19,16 +19,23 @@ describe("a screen waited on", () => {
     expect(still.settled(1000)).toBe(false);
     still.read("done", 1500);
     expect(still.settled(1500)).toBe(true);
+    // The keyboard leaves a button, then the result is drawn half a second on: two changes, and then stillness.
+    const steps = new Stillness("pressed", 1667);
+    steps.read("working", 0);
+    steps.read("result", 500);
+    for (const at of [1000, 1500, 2000]) expect(steps.settled(at), String(at)).toBe(false);
+    expect(steps.settled(2500)).toBe(true);
   });
 
-  it("is never settled once it has changed twice: a beat is not an end", () => {
-    // A count that ticks every five seconds, waited on for thirty: still between ticks, and not done.
+  it("is never settled while it keeps a beat: stillness between two ticks is not an end", () => {
+    // A count that ticks every five seconds, waited on for thirty (the least is a third of that).
     const still = new Stillness("0%", 10_000);
     for (let at = 500; at <= 30_000; at += 500) {
       still.read(`${Math.floor(at / 5000) * 10}%`, at);
       expect(still.settled(at), String(at)).toBe(false);
     }
-    // Nor when it stops: the last tick of a count looks like any other.
-    for (let at = 30_500; at <= 60_000; at += 500) expect(still.settled(at)).toBe(false);
+    // Once the beat stops it takes twice the beat, and no less than the least, to say so.
+    expect(still.settled(39_500)).toBe(false);
+    expect(still.settled(40_000)).toBe(true);
   });
 });

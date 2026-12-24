@@ -145,11 +145,13 @@ While KOS is in control:
   "wait 30 Report ready") and is then over as soon as the screen lists
   them, in a name or a value, whatever their case; it says whether they
   came. With no words named it is over early only when the screen changed
-  once and then held still for a third of the time asked for (never under
-  0.6 s): something that came all at once. A screen that changes a second
-  time has a beat (a count, a log, a clock), is still between two beats as
-  well, and is waited on for all of the time asked. It says which it was
-  ("Waited 3s of 6s: the screen changed once and then held still"), gives
+  and then held still: for a third of the time asked for (never under
+  0.6 s), and for twice the longest gap seen between two of its changes.
+  So a screen that keeps a beat (a count, a log, a clock) quicker than a
+  third of the wait is waited on while it beats, since it is still between
+  two beats as well; one with a slower beat can still end a wait early,
+  which is what naming the words is for. It says which it was ("Waited 3s
+  of 6s: the screen changed and then held still"), gives
   the time it did not use back to the call's one budget, and never runs
   past the time asked. A screen that had already moved on from the chat's
   last look when the wait began has changed already. One that never

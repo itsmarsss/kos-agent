@@ -255,8 +255,9 @@ const READS_MAX = 20_000;
 const TOUCH = { region: { x: 0, y: 0, width: 1, height: 1 } };
 /**
  * How often a wait reads the screen of a computer that lists it, and how
- * long a screen that has changed once holds still before the wait is over:
- * a third of the time asked for, and never less than STILL_MS. A longer
+ * long a screen that has changed holds still before the wait is over: a
+ * third of the time asked for, and never less than STILL_MS (and twice the
+ * longest gap between its changes, stillness.ts). A longer
  * wait is for a slower thing, which may also sit longer between two signs
  * of life. And the most of the words a wait may name that is read.
  */
@@ -1103,7 +1104,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "wait (duration in seconds, at most 60; text names words to wait for, as a line \"wait 30 Report ready\", and the wait is over as soon as " +
           "the screen lists them): for something slow, such as a build or a test run, wait once for about as long as it " +
           "should take, naming the words that will say it is done where you know them, not a few seconds at a time. With no words named a wait " +
-          "is over early only when the screen changed once and then held still; one that keeps changing is waited on for all of it. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
+          "is over early only when the screen changed and then held still for a third of the time asked; one that keeps changing is waited on for all of it. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
           "list says too little of it (a canvas, a game, a video) or the computer lists nothing, and says so in words when nothing changed; " +
           "\"picture\" sends the picture too, for when how it looks matters; \"none\" skips it. The look after an action is taken once the screen " +
           "settles, so do not add waits after clicks; wait only for something you know is slow. `actions` does several in one call, in " +
@@ -1516,7 +1517,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         waits.refund(granted - held.ms);
         const waited = `Waited ${secondsOf(held.ms)}s`;
         if (words) return held.early ? `${waited} of ${asked}s: the words waited for are on the screen.` : `${waited}${capped}: the words waited for are not on the screen.`;
-        return held.early ? `${waited} of ${asked}s: the screen changed once and then held still.` : `${waited}${capped}.`;
+        return held.early ? `${waited} of ${asked}s: the screen changed and then held still.` : `${waited}${capped}.`;
       }
       default:
         throw new Error(`action is one of: ${ACTIONS.join(", ")}`);
