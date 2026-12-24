@@ -296,6 +296,17 @@ export function goBack(fallback: string): void {
 }
 
 /**
+ * A back named for a place (a chat's "Back to <project>", up a level): to
+ * that place, whatever came before. A step back when the entry before is
+ * that address, so it comes back as it was left; else there, as a new entry.
+ */
+export function goUp(href: string): void {
+  const w = win ?? window;
+  if (previousHash() === href) w.history.back();
+  else w.location.hash = href;
+}
+
+/**
  * A sheet with an address of its own (`#/schedule/<job>`) shut: back to the
  * entry it was opened over when that is `href`, so Forward opens it again
  * and Back does not; else this entry becomes `href`.

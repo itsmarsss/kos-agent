@@ -109,6 +109,10 @@ function answersOf(base: Answers): Answers {
     "/api/projects/school/detail": empty(school),
     "/api/projects/home-reno/detail": empty(reno),
   };
+  // A chat that is in no list, as an old link names one: its thread reads empty.
+  out["/api/conversations/gone/messages?last=200"] = { ...thread, id: "gone", events: [], messages: [], pending: [] };
+  out["/api/context?conversationId=gone"] = base["/api/context?conversationId=project%3Abakery"];
+  out["/api/undo/turns?conversationId=gone"] = base["/api/undo/turns?conversationId=project%3Abakery"];
   for (const c of chats) {
     const id = encodeURIComponent(String(c["id"]));
     out[`/api/conversations/${id}/messages?last=200`] = { ...thread, id: c["id"] };
@@ -372,6 +376,22 @@ describe.skipIf(!CHROME)("Projects, a project's page and its panel, in a real Ch
     expect(await hash()).toBe("#/project/bakery/bakery%3Aweekend-menu");
     await value(`(document.querySelector('.chats-view .page-bar button[aria-label="Back to Bakery"]').click(), true)`);
     await until(`location.hash === "#/project/bakery" && ${OVERVIEW}`, "the project's page");
+    // Reached from the Inbox, the chat's back still goes where it says, the project's page, and that page's to Projects: never a ping-pong.
+    await value(`(location.hash = "#/inbox", true)`);
+    await until(`location.hash === "#/inbox" && !!document.querySelector(".page-bar")`, "the Inbox");
+    await value(`(location.hash = "#/project/bakery/bakery%3Aweekend-menu", true)`);
+    await until(`!!document.querySelector('.chats-view .page-bar button[aria-label="Back to Bakery"]')`, "the chat, from the Inbox");
+    await settled("the chat at rest");
+    await value(`(document.querySelector('.chats-view .page-bar button[aria-label="Back to Bakery"]').click(), true)`);
+    await until(`location.hash === "#/project/bakery" && ${OVERVIEW}`, "the project's page, not the Inbox");
+    await value(`(document.querySelector('.project-ov .page-bar button[aria-label="Back to Projects"]').click(), true)`);
+    await until(`location.hash === "#/projects" && ${CARDS}`, "Projects");
+    // A chat that is not there: the back to the project, no toggle for a list that is not drawn.
+    await value(`(location.hash = "#/project/bakery/gone", true)`);
+    await until(`location.hash === "#/project/bakery/gone" && !!document.querySelector(".chats-view .page-bar") && !document.querySelector(".project-ov")`, "the missing chat's page");
+    await pause(400);
+    expect(await value<number>(`document.querySelectorAll(".chats-toggle").length`)).toBe(0);
+    expect(await value<number>(`document.querySelectorAll('.chats-view .page-bar button[aria-label="Back to Bakery"]').length`)).toBe(1);
   }, 60_000);
 
   it("on a phone, a card's details are the page with Open at the thumb, Edit raises no keyboard, and a changed draft saves only what changed", async () => {

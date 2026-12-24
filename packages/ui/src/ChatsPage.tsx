@@ -97,7 +97,7 @@ import { ChatConfig } from "./ChatConfig.js";
 import { Modal } from "./Modal.js";
 import { HandoffForm } from "./HandoffForm.js";
 import { useFound } from "./found.js";
-import { goBack } from "./navhistory.js";
+import { goUp } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
 import { backInComposer, composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
@@ -608,7 +608,7 @@ export function ChatsPage({
   /** The keys go in with the drawer, onto the drawer itself: not its search, which would raise the keyboard over it. Stable, so a render does not take them back. */
   const drawerBox = useRef<HTMLDivElement | null>(null);
   // Open, the drawer holds the keys as a sheet does and gives them back as it shuts; Back shuts it rather than leaving the chat.
-  const drawerOpen = narrow && hasView && listOpen && !agent;
+  const drawerOpen = narrow && hasView && listOpen && !agent && !project;
   useFocusTrap(drawerBox, drawerOpen, { onEscape: () => setListOpen(false), fieldsWait: true });
   useBackCloses(drawerOpen, () => setListOpen(false));
   const viewRef = useRef<HTMLElement>(null);
@@ -2020,7 +2020,7 @@ export function ChatsPage({
   };
 
   /** On a phone a project's chat goes back to the project's own page, which lists its chats: no list over the chat there. */
-  const projectBack = project && narrow ? { label: `Back to ${projectName(project.slug)}`, onBack: () => goBack(hrefFor({ name: "project", slug: project.slug })) } : undefined;
+  const projectBack = project && narrow ? { label: `Back to ${projectName(project.slug)}`, onBack: () => goUp(hrefFor({ name: "project", slug: project.slug })) } : undefined;
   /** The list's show/hide, wherever the view is: a thread's head, or the landing. A blob's page has no list: its chats are in its panel. */
   const listToggle = agent ? undefined : (
     <IconButton
@@ -2033,6 +2033,8 @@ export function ChatsPage({
       <PanelIcon side="left" on={!(collapsed && !narrow)} />
     </IconButton>
   );
+  /** A bar's leading control: in a narrow project the back to its page, where there is no list to show; else the list's toggle. */
+  const headLead = (): { back: { label: string; onBack: () => void } } | { lead: ReactElement | undefined } => (projectBack ? { back: projectBack } : { lead: listToggle });
 
   return (
     <ArtifactOpen.Provider value={artifactOpeners}>
@@ -2149,22 +2151,21 @@ export function ChatsPage({
           </Modal>
           {!active && loading && (activeId || project || agent) ? (
             <>
-              <PageBar className="chats-view-head" lead={listToggle} title="Chats" />
+              <PageBar className="chats-view-head" {...headLead()} title="Chats" />
               <div className="chats-placeholder">
                 <EmptyState loading className="chats-loading" />
               </div>
             </>
           ) : !active && stray === "gone" ? (
             <>
-              <PageBar className="chats-view-head" lead={listToggle} title="Not found" crumbs={[{ label: "Chats", href: hrefFor({ name: "chats" }) }]} />
+              <PageBar className="chats-view-head" {...headLead()} title="Not found" crumbs={[{ label: "Chats", href: hrefFor({ name: "chats" }) }]} />
               <NotFound what="chat" name={activeId!} back={{ label: "Back to Chats", href: hrefFor({ name: "chats" }) }} />
             </>
           ) : !active && (project || agent) ? (
-            /* Inside a project there is no landing: the thread is the
-               orchestrator's by default, and it is being stood up if it is not
-               there yet. Inside an agent, likewise its own thread. */
+            /* Inside a project or a blob there is no landing: its address names a
+               thread, which is being read, being stood up, or not there. */
             <>
-              <PageBar className="chats-view-head" lead={listToggle} title={agent ? agent.name : (projectRecord?.name ?? project!.slug)} />
+              <PageBar className="chats-view-head" {...headLead()} title={agent ? agent.name : (projectRecord?.name ?? project!.slug)} />
               <div className="chats-placeholder">
                 <p className="ops-muted">
                   {agent
@@ -2181,7 +2182,7 @@ export function ChatsPage({
             <>
             {/* The toggle is here too: with the list folded and no chat open
                 there was no button to bring it back. */}
-            <PageBar className="chats-view-head" lead={listToggle} title="Chats" />
+            <PageBar className="chats-view-head" {...headLead()} title="Chats" />
             <div className="chats-placeholder">
               {/* Opening KOS lands here. It used to say "pick a chat"; a front
                   door should offer the way in. */}
@@ -2334,7 +2335,7 @@ export function ChatsPage({
                 return (
                   <PageBar
                     className="chats-view-head"
-                    {...(projectBack ? { back: projectBack } : { lead: listToggle })}
+                    {...headLead()}
                     crumbs={crumbs}
                     title={active.kind === "project" ? "Orchestrator" : active.title}
                     mark={
