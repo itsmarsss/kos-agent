@@ -319,6 +319,25 @@ describe("a project's own page", () => {
     expect(box.value).toBe("");
   });
 
+  it("puts what was asked back in the box when it did not reach the orchestrator, here and when the page is opened again", async () => {
+    vi.spyOn(api, "message").mockRejectedValue(new Error("KOS is halted."));
+    const h = show();
+    const box = screen.getByRole("textbox", { name: "Ask Garden" }) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "When do the peas go in?" } });
+    fireEvent.submit(box.form!);
+    await waitFor(() => expect(h.onError).toHaveBeenCalledWith("KOS is halted."));
+    await waitFor(() => expect(box.value).toBe("When do the peas go in?"));
+    cleanup();
+    show();
+    expect((screen.getByRole("textbox", { name: "Ask Garden" }) as HTMLInputElement).value).toBe("When do the peas go in?");
+    // Sent again, and this time taken: nothing is kept for the box.
+    vi.spyOn(api, "message").mockResolvedValue(undefined as never);
+    fireEvent.submit((screen.getByRole("textbox", { name: "Ask Garden" }) as HTMLInputElement).form!);
+    cleanup();
+    show();
+    expect((screen.getByRole("textbox", { name: "Ask Garden" }) as HTMLInputElement).value).toBe("");
+  });
+
   it("stands the orchestrator up once for a project that has none, and holds the Ask box until it is", async () => {
     const sent = vi.spyOn(api, "message").mockResolvedValue(undefined as never);
     const h = show({ conversations: CONVERSATIONS.filter((c) => c.id !== "project:garden") });
