@@ -1552,10 +1552,16 @@ computer that indexes its screen, live session or not:
   call's tool and arguments go together; a call made from inside an
   approved one runs on no yes of its own.
 - **A yes is for the screen its card showed.** KOS keeps that reading with
-  the call, by when the ask was raised. A call the owner refused, let
+  the call, by the order in which calls were read and asks raised (the
+  host's own count, not the clock). An ask made again from Runs takes its
+  first ask's place, so its yes is held to the first card or told the
+  screen has moved. A call the owner refused, let
   lapse, or that was answered with a look, and that is made again and
   approved, runs once on the card it was approved on; a call that was
-  asked about and never ran is not counted as a repeat. If the reading is
+  asked about with the owner there, and refused or left to lapse, is not
+  counted as a repeat. In a run nobody attends a queued call is a try like
+  any other, and the same call tried again while it waits is the same ask:
+  one row in the Inbox. If the reading is
   gone when the yes comes (the host restarted, the session ended, sixteen
   later calls were judged in the chat), the step is not run and says so:
   "the screen has moved since the owner approved this"; calling it again
