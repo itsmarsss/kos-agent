@@ -495,9 +495,11 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
     expect(path).toContain("PathChanged=/srv/kos/home/.kos/update/requests\n");
     expect(path).toContain("TriggerLimitBurst=10\n");
     const service = readFileSync(join(root, "etc/systemd/system/kos-update.service"), "utf8");
-    for (const line of ["StartLimitBurst=12", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "NoNewPrivileges=yes", "UMask=0077", "RuntimeDirectory=kos-update", "ReadWritePaths=/srv/kos -/run/docker.sock"]) {
+    for (const line of ["StartLimitBurst=12", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "NoNewPrivileges=yes", "UMask=0022", "RuntimeDirectory=kos-update", "ReadWritePaths=/srv/kos -/run/docker.sock"]) {
       expect(service).toContain(`${line}\n`);
     }
+    // The unit never forces a private umask onto the checkout: the script sets its own.
+    expect(service).not.toContain("UMask=0077");
     expect(existsSync(join(root, ".stub/unit-kos-update.timer"))).toBe(true);
     expect(existsSync(join(root, ".stub/unit-kos-update.path"))).toBe(true);
     expect(calls()).toContain("systemctl daemon-reload");

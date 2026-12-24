@@ -28,6 +28,8 @@
 # KOS_UPDATE_ROOT is for tests only: it prefixes every path, as
 # KOS_SETUP_ROOT does for setup.sh (scripts/vm/update.test.mjs).
 set -euo pipefail
+# What this writes is root's alone: its state, the seals, the built mark, its
+# temporary files. Git's writes to the checkout are the exception (git_src).
 umask 077
 
 ROOT="${KOS_UPDATE_ROOT:-}"
@@ -237,12 +239,18 @@ read_request() {
 
 # Git as root on the checkout, with nothing from outside the checkout's
 # sealed config: no system or global config, no fsmonitor, no hooks, no
-# filter, the checkout alone trusted.
+# filter, the checkout alone trusted. Under umask 022, whatever this script
+# and its unit run under: what a fetch or a merge writes is as a clone's
+# (0644, folders 0755), never root's alone. An image build copies the
+# checkout's modes, and KOS runs as another uid; /srv/kos/src itself is 0700.
 git_src() {
-  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
-    git -c core.fsmonitor= -c core.hooksPath=/dev/null -c "safe.directory=$SRC" \
-    -c filter.lfs.smudge= -c filter.lfs.clean= -c filter.lfs.process= -c filter.lfs.required=false \
-    -C "$SRC" "$@"
+  (
+    umask 022
+    GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+      git -c core.fsmonitor= -c core.hooksPath=/dev/null -c "safe.directory=$SRC" \
+      -c filter.lfs.smudge= -c filter.lfs.clean= -c filter.lfs.process= -c filter.lfs.required=false \
+      -C "$SRC" "$@"
+  )
 }
 
 # git_seal: a hash of the checkout's .git/config and its hooks, names and contents.

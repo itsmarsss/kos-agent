@@ -812,7 +812,8 @@ ExecStart=$UPDATER tick
 # A build takes minutes; a stuck one is ended, and its lock goes with it.
 TimeoutStartSec=2h
 Nice=10
-UMask=0077
+# The script sets its own: private for what it writes, a clone's for what git writes to the checkout.
+UMask=0022
 # Its state and its lock, made by systemd, root's alone.
 StateDirectory=kos-update
 StateDirectoryMode=0700

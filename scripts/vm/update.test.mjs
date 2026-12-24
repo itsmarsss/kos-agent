@@ -3,7 +3,7 @@
 // (curl), Docker, kosc and setpriv. The stubs keep their state under
 // <root>/.stub, so a second tick sees what the first one did.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,7 +61,7 @@ const STUBS = {
   // Held while <state>/locked exists, as flock -n is while another updater holds the file.
   flock: `[ ! -e "$state/locked" ]`,
   // Options before the command (-c, -C) are taken as given; the test checks them in the calls.
-  git: `while [ $# -gt 0 ]; do case "$1" in -c|-C) shift 2 ;; *) break ;; esac; done
+  git: `while [ $# -gt 0 ]; do case "$1" in -c) shift 2 ;; -C) src="$2"; shift 2 ;; *) break ;; esac; done
 case "$1" in
   status) [ -e "$state/dirty" ] && echo " M package.json"; true ;;
   symbolic-ref) [ -e "$state/detached" ] || echo main ;;
@@ -71,7 +71,8 @@ case "$1" in
     case "$r" in HEAD) cat "$state/head" ;; refs/remotes/origin/*) cat "$state/remote" ;; *) exit 1 ;; esac ;;
   merge-base) [ ! -e "$state/diverged" ] ;;
   rev-list) echo 3 ;;
-  merge) for a; do c="$a"; done; echo "$c" >"$state/head" ;;
+  # A merge writes the working tree, under whatever umask git was run with.
+  merge) for a; do c="$a"; done; echo "$c" >"$state/head"; mkdir -p "$src/merged-dir"; echo merged >"$src/merged-dir/file" ;;
   # --raw -z: <state>/raw as it is, else a plain change of each line of <state>/changed.
   diff) [ -e "$state/diff-fails" ] && exit 128
     if [ -e "$state/raw" ]; then cat "$state/raw"; else while IFS= read -r f; do printf ':100644 100644 0000000 0000000 M\\0%s\\0' "$f"; done <"$state/changed"; fi ;;
@@ -156,6 +157,7 @@ const head = () => readFileSync(stub("head"), "utf8").trim();
 /** The id kos:<name> names in the fake image store, or null. */
 const tagged = (name) => (existsSync(stub(`tags/${name}`)) ? readFileSync(stub(`tags/${name}`), "utf8").trim() : null);
 const hostState = () => readFileSync(join(root, "var/lib/kos-update/state"), "utf8");
+const modeOf = (p) => (statSync(join(root, p)).mode & 0o777).toString(8);
 const STORES = ["classic", "containerd"];
 /** The image store of the fake Docker: classic unless said. */
 const store = (kind) => kind === "containerd" && put("containerd", "");
@@ -186,8 +188,9 @@ function config(body) {
   writeFileSync(join(updateDir(), "config.json"), typeof body === "string" ? body : JSON.stringify(body));
 }
 
-function tick(cmd = "tick", env = {}) {
-  const res = spawnSync(bashPath, [SCRIPT, cmd], {
+/** One run of the updater; `umask` is the one it is started under, as a systemd unit's UMask= sets it. */
+function tick(cmd = "tick", env = {}, umask = "022") {
+  const res = spawnSync("sh", ["-c", `umask ${umask}; exec "$@"`, "sh", bashPath, SCRIPT, cmd], {
     encoding: "utf8",
     env: {
       PATH: `${stubDir}:/usr/bin:/bin:/usr/sbin:/sbin`,
@@ -196,6 +199,8 @@ function tick(cmd = "tick", env = {}) {
       KOS_STUB_STATE: join(root, ".stub"),
       KOS_STUB_STORE: join(stubDir, "store.sh"),
       KOS_UPDATE_HEALTH_WAIT: "0",
+      // The room an update needs is its own test's: the others pass on a machine with a full disk.
+      KOS_UPDATE_MIN_FREE_KB: "0",
       KOS_UPDATE_OWNER_UID: String(process.getuid()),
       ...env,
     },
@@ -454,6 +459,26 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     tick();
     expect(status().last).toMatchObject({ result: "failed", to: NEW });
     expect(status().last.error).toContain("Going back");
+  });
+
+  it("writes what git merges as a clone would, and keeps its own files private, under any umask", () => {
+    for (const [i, umask] of ["077", "022"].entries()) {
+      put("head", `${OLD}\n`);
+      rmSync(join(root, "srv/kos/src/merged-dir"), { recursive: true, force: true });
+      passed(NEW);
+      idle();
+      request({ v: 1, action: "update", at: Date.now() + i, by: "dashboard" });
+      const { code, out } = tick("tick", {}, umask);
+      expect(code, out).toBe(0);
+      expect(head()).toBe(NEW);
+      // The checkout: an image build copies these modes, and KOS runs as another uid.
+      expect(modeOf("srv/kos/src/merged-dir")).toBe("755");
+      expect(modeOf("srv/kos/src/merged-dir/file")).toBe("644");
+      // Root's own state and, below, its seals; and the status, KOS's own.
+      for (const file of ["var/lib/kos-update/state", "srv/kos/home/.kos/update/status.json"]) expect(modeOf(file), file).toBe("600");
+    }
+    expect(tick("seal", {}, "022").code).toBe(0);
+    for (const file of ["srv/kos/deploy/config.json", "srv/kos/deploy/git.seal"]) expect(modeOf(file), file).toBe("600");
   });
 
   it.each([
