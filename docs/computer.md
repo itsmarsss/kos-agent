@@ -111,16 +111,46 @@ While KOS is in control:
   flight, one wait budget of a minute a call for every wait in it (a pause,
   a wait for words on a page, the settle before the picture), none past the
   run's deadline, and "Done: ... Step 3 (click) failed: why." when it stops
-  part way. An action may be written as a line ("click 261,230", "type
-  hello", "key cmd+a", "scroll down 5 400,300", "drag 1,2 30,40", "wait
-  2"): the same action in a fifth of the tokens, made into its object at
-  the guard's door, before the call is judged, shown or run
-  (`ToolRisk.shape`). The run is read under `actions` alone, by the rules
+  part way. An action may be written as a line ("click @e12", "fill @e4
+  Ada", "focus @e4", "scroll_to @e30", "pick File > Save As…", "open
+  TextEdit", "click 261,230", "type hello", "key cmd+a", "scroll down 5
+  400,300", "drag 1,2 30,40", "wait 2", "read"): the same action in a
+  fifth of the tokens, made into its object at the guard's door, before
+  the call is judged, shown or run (`ToolRisk.shape`). `type` types
+  everything after the verb as written, a ref's spelling too: typing into
+  a ref is written as an object. The run is read under `actions` alone, by the rules
   and the runner alike: `steps`, a run beside a single `action`, or a line
   that spells no action is refused before anyone is asked. A zoom as the run's last action is its picture, closer (to read
   what the run brought up); anywhere else in a run it is refused before
   anything is done. Stop in a step a device cannot take back says no more than
   "step 3 may have finished on the device";
+- `read` as a step of a run lists the screen in words as it is at that
+  point, with no picture, and the result hands back every read in order
+  ("Read 1: ...", each in its own fence): scroll, read, scroll, read goes
+  through a long page or list in one call where it took a call a screen.
+  A read is a look: it acts on nothing and asks nobody, the steps after it
+  are held to what it listed (a ref it no longer lists fails as stale), a
+  run that ends on one has had its look, and one that stops part way keeps
+  what it read. Only on a Mac that indexes its screen;
+- a `wait` on a Mac that indexes its screen watches it, in words alone,
+  twice a second, and is over once the screen has changed and then held
+  still: for a tenth of the time asked for (never under 0.6 s), and for
+  twice the longest gap seen between two changes, so a count that ticks is
+  not taken as done between ticks. It says so ("Waited 3s of 20s: the
+  screen changed and then held still"), gives the time it did not use back
+  to the call's one budget, and never runs past the time asked. A screen
+  that had already moved on from the chat's last look when the wait began
+  has changed already. One that never changes is waited on in full, as on
+  a Mac that sends pictures alone;
+- the 120 ms pause between two steps of a run is not taken after an act
+  by ref the Mac answered with what the element read as afterwards: it has
+  landed. A pointer click, a key and a press the app had not answered keep
+  it. The first look of a session is asked to settle, so a Mac that
+  settles its own pictures says so before the first act and KOS never adds
+  its fixed 450 ms for it;
+- the same call made again in a turn (the same scroll, the same Next) is
+  refused as a loop only once it has come to the same screen twice
+  (`ToolRisk.outcome`); one that got somewhere new is not counted;
 - a Mac that indexes its screen is read in words, as a page is: each look
   lists the window in front (`button "Send" @e12`), and `computer.act`
   acts on a control by its ref, with coordinates kept for what has none.
