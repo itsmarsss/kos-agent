@@ -78,7 +78,7 @@ const ROUTES: Array<[string, string, string?]> = [
   // Scrolled to its foot, so its files are whole: a sheet at rest cuts the row at its edge, as any scroller does.
   ["a project's panel, a sheet", "/project/bakery/project%3Abakery", `(async () => { document.querySelector(".chats-panel-toggle")?.click(); await new Promise((r) => setTimeout(r, 900)); const p = document.querySelector(".project-panel"); p.scrollTop = p.scrollHeight; })()`],
   ["a project's menu", "/project/bakery", `document.querySelector('.page-bar [aria-label="More"]')?.click()`],
-  ["a project's details", "/projects", `document.querySelector('[aria-label="Details of Bakery"]')?.click()`],
+  ["a project's details", "/projects", `(async () => { document.querySelector('[aria-label="More for Bakery"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.trim() === "Details")?.click(); })()`],
   ["a project edited", "/project/bakery", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent === "Edit")?.click(); })()`],
   ["Files' workspace folder", "/files/."],
   ["a file's page", "/files/.", `(${FILES})("README.md", ({ tap, row }) => tap(row("README.md")))`],
@@ -261,6 +261,92 @@ const MEASURE = `(() => {
   return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose, boxed, flush, steal };
 })()`;
 
+/**
+ * A phone's two surfaces, read from the page: where its groups and tiles
+ * start (the one gutter), a fill as wide as the window with square corners
+ * (a slab), tiles and their gaps, rows that end in more than one thing, a ⋯
+ * or a verb drawn in a row, and words in a row under 13 px.
+ */
+const GEOMETRY = `(() => {
+  const seen = (e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 1 && r.height > 1 && cs.visibility !== "hidden" && cs.display !== "none" && !e.closest(".drawer, .modal, .list-pane, .kos-pop, .sr-only"); };
+  const all = (sel) => [...document.querySelectorAll(sel)].filter(seen);
+  const lefts = [...new Set(all(".ops-page :is(.tile, .group-head, .settings-card-title, .setting-row)").map((e) => Math.round(e.getBoundingClientRect().left)))];
+  const filled = (cs) => cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent";
+  const slabs = [];
+  for (const e of all(".list-row, .tile, .panel-row, .chats-item, .setting-row")) {
+    for (const pseudo of [null, "::before"]) {
+      const cs = getComputedStyle(e, pseudo);
+      if (pseudo && cs.content === "none") continue;
+      const w = pseudo ? parseFloat(cs.width) : e.getBoundingClientRect().width;
+      if (filled(cs) && w >= innerWidth - 1 && parseFloat(cs.borderTopLeftRadius) === 0) slabs.push(e.className.toString().split(" ")[0] + (pseudo ?? ""));
+    }
+  }
+  const gaps = [];
+  for (const list of all(".tiles")) {
+    const tiles = [...list.children].filter(seen).map((e) => e.getBoundingClientRect());
+    for (let i = 1; i < tiles.length; i++) gaps.push(Math.round(tiles[i].top - tiles[i - 1].bottom));
+  }
+  const tiles = all(".tile").map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), parseFloat(getComputedStyle(e).borderTopLeftRadius)].join("/"); });
+  const trailing = all(".list-rows > .list-row").filter((row) => [...row.querySelectorAll(":scope > .list-row-trail > *")].filter(seen).length > 1).map((row) => row.dataset.rowId);
+  const more = all(":is(.list-row, .tile, .chats-row) button").filter((b) => !b.matches("[data-row-main], .list-row-lead, .list-row-fold-btn, .tile-open") && !b.closest(".list-row-edit, .list-row-fold, .kos-ask")).map((b) => b.getAttribute("aria-label") || b.textContent);
+  const small = [];
+  for (const row of all(".list-row, .tile")) {
+    const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const el = node.parentElement;
+      if (!node.textContent.trim() || !seen(el)) continue;
+      const px = parseFloat(getComputedStyle(el).fontSize);
+      if (px < 13 && !el.closest(".project-mark, .face, .list-row-lead, .tile-lead")) small.push(node.textContent.trim().slice(0, 20) + " " + px);
+    }
+  }
+  // Two hairlines with nothing between them: a row's own under one its group draws.
+  const doubled = all(".list-rows > .list-row").filter((row) => parseFloat(getComputedStyle(row).borderBottomWidth) > 0 && getComputedStyle(row).backgroundImage !== "none").map((row) => row.dataset.rowId);
+  return { lefts, slabs, gaps: [...new Set(gaps)], tiles: [...new Set(tiles)], trailing, more: [...new Set(more)], small: [...new Set(small)], doubled, wide: document.documentElement.scrollWidth - innerWidth, rows: all(".list-row, .tile, .chats-row, .setting-row").length };
+})()`;
+
+interface Geometry {
+  lefts: number[];
+  slabs: string[];
+  gaps: number[];
+  tiles: string[];
+  trailing: string[];
+  more: string[];
+  small: string[];
+  doubled: string[];
+  wide: number;
+  rows: number;
+}
+
+/** The list pages, and whether each is of tiles. */
+const LISTS: Array<[string, string, boolean]> = [
+  ["Projects", "/projects", true],
+  ["a project", "/project/bakery", false],
+  ["Builds", "/builds", true],
+  ["Artifacts", "/artifacts", true],
+  ["Inbox", "/inbox", false],
+  ["Runs", "/runs", false],
+  ["Schedules", "/schedule", false],
+  ["Files' folder", "/files/.", false],
+  ["Memory", "/memory", false],
+  ["Blobs", "/blobs", false],
+  ["Secrets", "/secrets", false],
+  ["Settings, General", "/settings/general", false],
+];
+
+/** A row or tile a finger holds, what its menu starts with, and whether it offers Select. */
+const HELD: Array<[string, string, string, boolean]> = [
+  ["a project", "/projects", ".tile", false],
+  ["a build", "/builds", ".tile", false],
+  ["an artifact", "/artifacts", ".tile", false],
+  ["an ask", "/inbox", ".list-rows > .list-row", true],
+  ["a run", "/runs", '.list-rows > .list-row[data-row-hold]', false],
+  ["a schedule", "/schedule", ".list-rows > .list-row", false],
+  ["a file", "/files/.", ".finder .list-row", true],
+  ["a claim", "/memory", ".mem-rows .list-row", true],
+  ["a blob", "/blobs", ".list-rows > .list-row", true],
+  ["a chat", "/chats", ".chats-row[data-hold-id]", false],
+];
+
 interface Taps {
   wide: number;
   controls: number;
@@ -375,6 +461,75 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(m!.boxed).toEqual([]);
       expect(m!.flush).toEqual([]);
       expect(m!.steal).toEqual([]);
+    }, 60_000);
+  }
+  const show = async (route: string, width = 390): Promise<void> => {
+    await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
+    for (let last = -1, end = Date.now() + BOUND_MS; Date.now() < end; await pause(300)) {
+      const rows = await value<number>(`document.querySelectorAll(".list-row, .tile, .chats-row, .setting-row").length`).catch(() => -1);
+      if (rows > 0 && rows === last) break;
+      last = rows;
+    }
+    await pause(400);
+  };
+  const touch = async (type: string, x: number, y: number): Promise<void> => void (await raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] }));
+  const middle = (selector: string): Promise<{ x: number; y: number } | null> =>
+    value(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = (e.querySelector("[data-row-main]") ?? e).getBoundingClientRect(); return { x: Math.round(r.left + Math.min(r.width / 2, 120)), y: Math.round(r.top + r.height / 2) }; })()`);
+  const items = (): Promise<string[]> => value(`[...document.querySelectorAll(".kos-menu [role^=menuitem], .kos-menu .kos-menu-row")].map((e) => e.textContent.trim())`);
+
+  for (const [what, route, tiled] of LISTS) {
+    it(`${what}: one gutter, no square slab, one thing at a row's end, no ⋯ in a row, nothing under 13 px`, async () => {
+      await show(route);
+      const g = await value<Geometry>(GEOMETRY);
+      expect(g.rows).toBeGreaterThan(0);
+      expect(g.lefts.filter((left) => left !== 16)).toEqual([]);
+      expect(g.slabs).toEqual([]);
+      expect(g.trailing).toEqual([]);
+      expect(g.more).toEqual([]);
+      expect(g.small).toEqual([]);
+      expect(g.doubled).toEqual([]);
+      if (tiled) {
+        // A tile: the gutter each side, rounded, 12 from the next.
+        expect(g.tiles).toEqual(["16/16/14"]);
+        expect(g.gaps.every((gap) => gap === 12)).toBe(true);
+      }
+      await show(route, 360);
+      expect((await value<Geometry>(GEOMETRY)).wide).toBe(0);
+    }, 60_000);
+  }
+
+  for (const [what, route, selector, selects] of HELD) {
+    it(`${what}: a long press opens its menu, Open first, and a tap still opens it`, async () => {
+      await show(route);
+      const at = await middle(selector);
+      expect(at).not.toBeNull();
+      const before = await value<string>("location.hash");
+      await touch("touchStart", at!.x, at!.y);
+      await pause(700);
+      await touch("touchEnd", at!.x, at!.y);
+      await pause(400);
+      const menu = await items();
+      expect(menu[0]).toMatch(/^Open/);
+      expect(menu.length).toBeGreaterThan(1);
+      // The press that held it opened nothing and pressed no row of the menu.
+      expect(await value<string>("location.hash")).toBe(before);
+      expect(menu.includes("Select")).toBe(selects);
+      if (selects) {
+        await value(`([...document.querySelectorAll(".kos-menu [role^=menuitem]")].find((e) => e.textContent.trim() === "Select").click(), true)`);
+        await pause(400);
+        expect(await value<number>(`document.querySelectorAll(".list-row.is-chosen, .list-bulk").length`)).toBeGreaterThan(0);
+        return;
+      }
+      // The page afresh, its menu gone: a tap on the same row opens it.
+      await show(route);
+      expect(await items()).toEqual([]);
+      const again = (await middle(selector))!;
+      await touch("touchStart", again.x, again.y);
+      await pause(40);
+      await touch("touchEnd", again.x, again.y);
+      await pause(600);
+      expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).not.toBe(`${before}|0`);
     }, 60_000);
   }
 });

@@ -55,6 +55,7 @@ import { CalendarPage } from "./calendar/CalendarPage.js";
 import { noteCalendarOn, useCalendarOn } from "./calendar/enabled.js";
 import { WidgetPage } from "./WidgetPage.js";
 import { CommandPalette, type PaletteContext } from "./CommandPalette.js";
+import { PageCrash } from "./PageCrash.js";
 import { ErrorBoundary } from "./widgets/ErrorBoundary.js";
 import { Refreshes } from "./refreshes.js";
 import { HostBanner } from "./HostBanner.js";
@@ -900,7 +901,9 @@ export function App(): React.ReactElement {
           animate={pageArrive.animate}
           transition={ease}
         >
-          {body}
+          <PageCrash title={pageName(route, named)} onBack={() => (window.history.length > 1 ? window.history.back() : (window.location.hash = hrefFor({ name: "home" })))}>
+            {body}
+          </PageCrash>
         </m.div>
 
         {/* A drawer: a schedule has a name, a cron line, a type and a body

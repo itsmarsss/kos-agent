@@ -6891,7 +6891,7 @@ html.has-presenter { overflow: hidden; }
 .artifacts-trash svg { width: 15px; height: 15px; }
 .artifacts-bar-end .artifacts-trash { margin-left: 4px; position: relative; }
 .artifacts-bar-end .artifacts-trash::before { content: ""; position: absolute; left: -6px; top: 6px; bottom: 6px; border-left: 1px solid var(--line); }
-/* A phone's gallery: tiles (kit.css), each artifact's capture small in the lead's place; the filters one row that scrolls sideways, not two. */
+/* A phone's gallery: tiles (kit.css), each artifact's capture small in the lead's place; its filters over them with no rule under. */
 .artifact-tile .artifact-thumb { width: 56px; height: 42px; aspect-ratio: auto; padding: 0; border: 0; border-radius: var(--r-sm); overflow: hidden; }
 .artifact-tile .artifact-thumb:has(img) { padding: 0; }
 .artifact-tile .artifact-thumb img { border-radius: 0; }
@@ -6900,10 +6900,7 @@ html.has-presenter { overflow: hidden; }
 .artifact-tile .artifact-card-owner { display: inline-flex; vertical-align: bottom; }
 .artifact-tile .artifact-card-owner::before { content: none; }
 @media (max-width: 640px) {
-  .artifacts-bar { flex-wrap: nowrap; margin-inline: calc(-1 * var(--page-gutter)); padding: 0 var(--page-gutter) 12px; border-bottom: 0; overflow-x: auto; scrollbar-width: none; }
-  .artifacts-bar::-webkit-scrollbar { display: none; }
-  .artifacts-bar > .chips { flex: none; overflow: visible; }
-  .artifacts-bar-end { flex: none; margin-left: 0; }
+  .artifacts-bar { border-bottom: 0; padding-bottom: 4px; }
   .artifact-groups { gap: 24px; }
   .artifact-group { gap: 8px; }
 }
@@ -8408,3 +8405,12 @@ img.ov-shape { object-fit: fill; }
   .modal-wrap { place-items: end stretch; padding: 0; }
   .modal, .modal--sm { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 1.5rem); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
 }
+
+/* A phone's builds are tiles, the tiles' gap apart; a claim's key in its row is the meta line's size. */
+@media (max-width: 640px) {
+  .builds-list.tiles { gap: var(--tile-gap, 12px); }
+  .list-row .mem-row-key { font-size: var(--text-sm); }
+}
+
+/* A page that threw: its bar and way back kept, what went wrong in a line that wraps. */
+.page-crash-why { overflow-wrap: anywhere; }
