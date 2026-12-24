@@ -215,11 +215,12 @@ What it does, each time it runs:
 - **Started before KOS is moved to it.** The boot check, below: the new
   image must stay up and answer in a throwaway container. One that does
   not is never started as KOS: `kos:local` is put back on the image
-  before, the update ends "the new build does not start" with the
-  container's last lines in the journal, and it counts as a failure of
-  this machine's (three in a row and the night stops trying). An image the
-  updater did not build (a hand build nobody started) is checked the same
-  way before the restart, once.
+  before, and the update ends "the new build does not start" with the
+  container's last lines in the journal. That is the commit's fault, as a
+  failed build is: the nightly update does not build that commit again,
+  Update now does, and a later commit is built and checked as usual. An
+  image the updater did not build (a hand build nobody started) is checked
+  the same way before the restart.
 - **`kos:previous` is the image KOS last ran.** The image `kos:local`
   names is tagged `kos:before-build` before the build moves `kos:local`
   (Docker's containerd image store drops an image no tag names at once, so
@@ -253,6 +254,20 @@ What it does, each time it runs:
   on the new commit, which the nightly update does not try again; Update
   now does. The image that failed is kept as `kos:in-use` until KOS's
   container has left it, then goes.
+  **The new version ran on your real home first.** It was judged only
+  after it started there, so it may already have migrated KOS's stores (its
+  databases in your home and workspace). Older code
+  does not read a newer schema: some stores refuse one outright. After a
+  rollback KOS may therefore answer with parts of it failing (the calendar,
+  undo), or not answer at all. Nothing is deleted or rewritten by the
+  rollback, and the data is as the new version left it; the cure is the
+  fixed commit (Update now once it is on `main`), not an older image. If
+  KOS does not answer after the rollback, the updater starts it once more
+  with its container made anew, and if that fails too it ends "KOS is
+  down: rolled back and still not answering" and tries nothing else: read
+  `journalctl -u kos-update` and `kosc logs kos`, then Going back, below,
+  or Update now once a fix is on `main`. A KOS that is down cannot tell
+  you; it does, once, when it is back.
 - **A failure is said once, not retried every five minutes.** A step
   that fails, or a stop of the updater mid-update (a signal, the unit's
   timeout), ends that night's or that request's update, with the step in
@@ -260,10 +275,10 @@ What it does, each time it runs:
   tells you once on your phone, the dashboard and Discord. Failures of
   this machine's steps (not a commit's build, not a health check) are
   counted while the same step fails; at three in a row the nightly update
-  stops trying, builds nothing, and says so. Update now still tries. The
-  A build that does not start in the boot check and a restart that was
-  rolled back are counted too. The
-  count starts again when an update ends "updated", when a tick finds
+  stops trying, builds nothing, and says so. Update now still tries. A
+  restart that was rolled back is counted too, and so is a boot check that
+  could not be made; a build that does not start is not (it is remembered
+  by its commit instead). The count starts again when an update ends "updated", when a tick finds
   KOS's container on the image built and KOS answering, and when
   `kos-update seal` writes a seal (`setup.sh` runs it when the updater, its
   units or the Compose file changed, not on a run that changes nothing).
@@ -300,22 +315,34 @@ read the diff, it fast-forwards there too, so read again if a day passed.
 `setup.sh` start that image in a container of its own, `kos-boot-check`:
 no network, no published port, no volume (the workspace and `/tmp` are
 memory), none of KOS's env file (a random dashboard token, made for it
-and forgotten), all capabilities dropped, 2 CPUs and 2 GB. It must answer
-`/api/health` from inside (any HTTP answer, a 401 included) within three
-minutes and still be up five seconds later. The container is removed by
-that name before the check and after it, whatever happened; no other
-container, image, volume or network on the machine is touched. By hand,
-for any image:
+and forgotten), all capabilities dropped, 2 CPUs and 2 GB. Its file
+system is read-only but for `/tmp`, the workspace and an empty home, all
+in memory; its log is kept to 1 MB; and it is the first to go when the
+machine runs out of memory (`--oom-score-adj 800`, above KOS's 300 and the
+cloud browser's 500). It must answer `/api/health` from inside (any HTTP
+answer, a 401 included; each try cut off after seconds) within three
+minutes and still be up five seconds later. The container carries the
+label `kos.boot-check=1` and is removed by its name after the check,
+whatever happened, a stop of the updater or a Ctrl-C included; one left by
+a crash is removed before the next check. Only a container with that label
+is ever removed: one of that name without it is somebody else's, is left
+alone, and the check is not made (the update ends "could not be checked").
+No other container, image, volume or network on the machine is touched. By
+hand, for any image:
 
 ```bash
 sudo kos-update boot-check            # kos:local; or name another image
 # without the updater installed: sudo bash /srv/kos/src/scripts/vm/update.sh boot-check
-# exit 0: it starts. 3: it does not, with its last lines. 4: an update is running.
+# exit 0: it starts. 3: it does not, with its last lines. 4: not tried (an update is running, or the name is taken).
+sudo kos-update boot-remove           # removes a kos-boot-check left behind, when it is the updater's
 ```
 
-What it cannot show: a start that fails only with your env file, your
-workspace or the network (a key, the vault, Discord). That is what the
-rollback is for.
+What it proves: the image starts on an empty home and an empty workspace,
+with no network. Nothing of yours is read into it, so it runs no
+migration of your stores and cannot show a start that fails only with your
+home, your env file, your workspace or the network (a newer schema, a key,
+the vault, Discord). That is what the rollback is for, with the limit said
+under Rolled back, above.
 
 **The image and the checkout's modes.** The image never depends on the
 modes of the files it is built from. The Dockerfile makes the sources
@@ -345,9 +372,14 @@ sudo docker tag kos:previous kos:local && kosc up -d --no-build   # or kosc up -
 ```
 
 The detached checkout also pauses the updater: it refuses a checkout not
-on a branch. Once a fixed commit is on `main`,
+on a branch. Stay detached until a fixed commit is on `main`; then
 `sudo git -C /srv/kos/src checkout -q main` lets it go on (or turn the
 nightly update off in Settings first, or `setup.sh --no-auto-update`).
+Back on `main` before a fix is there, the nightly update does not build
+the commit you left again (it sees `kos:local` on another commit's image
+and says so), but Update now does, and so does the next commit on `main`.
+As after an automatic rollback, the older image meets whatever the newer
+one did to the stores (Rolled back, above).
 
 **Checks to run once on the VM.** The updater drops to uid 10001 with
 `setpriv --reset-env`; `setup.sh --auto-update` gives that uid a system
