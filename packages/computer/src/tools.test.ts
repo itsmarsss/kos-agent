@@ -787,6 +787,7 @@ describe("a turn from the KOS for Mac window", () => {
     const at: { mac?: { device: string; app?: string } } = {};
     const { call, pair, hub } = setup({ mac: () => at.mac, from: { surface: "mac", said: "export this deck" } });
     const fake = pair();
+    fake.apps.push("Keynote");
     at.mac = { device: fake.id, app: "Keynote" };
     const first = await call("computer.act", { action: "left_click", coordinate: [10, 20] });
     expect(fake.calls[0]).toMatchObject({ method: "session.begin", params: { task: '"export this deck"', target: { app: "Keynote" }, maxEdge: 1024 } });
@@ -980,7 +981,7 @@ describe("a computer that indexes its screen", () => {
     // The Send button is replaced under the run: its ref no longer holds.
     fake.page!.splice(4, 1, { key: 9, tag: "button", name: "Send later", box: { x: 340, y: 300, width: 80, height: 28 } });
     const failed = await t.call("computer.act", call as Record<string, unknown>).catch((e: Error) => e.message);
-    expect(failed).toMatch(/^Done: Clicked @e3\. It reads as before\. Step 2 \(left_click\) failed: @e4 is no longer on the screen\. Nothing was done: act on what is listed now\./);
+    expect(failed).toMatch(/^Done: Clicked @e3\. Step 2 \(left_click\) failed: @e4 is no longer on the screen\. Nothing was done: act on what is listed now\./);
     expect(failed).toContain('button "Send later" @e7');
     expect(String(failed).split("\n").slice(1).join("\n")).not.toContain("@e4");
     // A ref the last look never listed was never judged: refused before the device hears of it.
@@ -1244,11 +1245,22 @@ describe("a computer that indexes its screen", () => {
     const t = setup();
     const fake = t.pair("Studio MacBook", compose());
     await t.call("computer.start", { task: "t" });
-    // The control read the same after the press, and that is said, not judged.
-    expect(await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" })).toBe("Done: Clicked @e3. It reads as before.");
+    // A pressed control that reads the same says nothing: a press's effect is elsewhere.
+    expect(await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" })).toBe("Done: Clicked @e3.");
     // An element with no press of its own is pressed by the pointer, and the result says which it was.
     fake.page![3]!.noPress = true;
-    expect(await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" })).toBe("Done: Clicked @e3, by a click at its middle. It reads as before.");
+    expect(await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" })).toBe("Done: Clicked @e3, by a click at its middle.");
+    fake.page![3]!.noPress = false;
+    // What the computer saw change around it is said: a Cancel that closed its dialog, a button that went with it.
+    const answered = fake.answers.get("element.act")!;
+    fake.answers.set("element.act", () => ({ ok: true, result: { cursor: { x: 1, y: 2 }, by: "accessibility", effect: "same", around: ["dialog_closed", "focus_moved", "made_up"] } }));
+    expect(await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" })).toBe("Done: Clicked @e3. A dialog closed. The keyboard moved.");
+    fake.answers.set("element.act", () => ({ ok: true, result: { cursor: { x: 1, y: 2 }, by: "accessibility", effect: "gone", around: ["window_opened"] } }));
+    expect(await stampedCall(t, { action: "left_click", ref: "@e3", then: "none" })).toBe("Done: Clicked @e3. It is no longer on the screen. A window opened.");
+    // Text typed into a field that reads the same is the fact that matters there.
+    fake.answers.set("element.act", () => ({ ok: true, result: { cursor: { x: 1, y: 2 }, by: "accessibility", effect: "same" } }));
+    expect(await stampedCall(t, { action: "type", ref: "@e2", text: "Hi", then: "none" })).toBe("Done: Typed 2 characters into @e2. It reads as before.");
+    fake.answers.set("element.act", answered);
     expect(await stampedCall(t, { action: "fill", ref: "@e2", text: "Hello", then: "none" })).toBe("Done: Filled @e2 with 5 characters.");
     // A field that says yes and keeps what it held: the fill is not said done, the run stops, and nothing is typed in its place.
     fake.page![1]!.ignoresSet = true;
@@ -1384,6 +1396,37 @@ describe("a computer that indexes its screen", () => {
     await asked.call("computer.start", { task: "t" });
     expect(await asked.call("computer.act", { action: "open", text: "TextEdit", then: "none" })).toBe("Done: Started TextEdit.");
     expect(other.running.has("TextEdit")).toBe(true);
+  });
+
+  it("scopes a session asked for an app to that app, running or not, and says the screen when the screen is what it got", async () => {
+    // Running already: its window, and only it.
+    const open = setup();
+    open.pair("Studio MacBook", compose());
+    expect(textOf(await open.call("computer.start", { task: "t", app: "Preview" }))).toMatch(/^Using the Preview window "Untitled" on Studio MacBook, and only it /);
+    expect(open.hub.sessionOf("c1")?.target).toMatchObject({ kind: "window", app: "Preview" });
+    // Not running at the start: brought up, and the session is still that app's, never the whole Mac.
+    const closed = setup();
+    const mac = closed.pair("Studio MacBook", compose());
+    expect(mac.running.has("TextEdit")).toBe(false);
+    const started = textOf(await closed.call("computer.start", { task: "t", app: "textedit" }));
+    expect(started).toMatch(/^Using the TextEdit window "Untitled" on Studio MacBook, and only it /);
+    expect(started).not.toMatch(/^Using Studio MacBook/);
+    expect(mac.calls[0]).toMatchObject({ method: "session.begin", params: { target: { app: "textedit" } } });
+    expect(closed.hub.sessionOf("c1")?.target.kind).toBe("window");
+    // A name nothing on the computer answers to shares nothing: no session, not the screen in its place.
+    const unknown = setup();
+    unknown.pair("Studio MacBook", compose());
+    await expect(unknown.call("computer.start", { task: "t", app: "Nonesuch" })).rejects.toThrow(/No app on this Mac answers to that name/);
+    expect(unknown.hub.sessionOf("c1")).toBeUndefined();
+    // The owner picked the whole screen on the ask (or an older computer gave it): said as what it is.
+    const wide = setup();
+    const old = wide.pair("Studio MacBook", compose());
+    old.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: Date.now() + 15 * 60_000, space: { width: 1232, height: 800 }, target: { kind: "screen" } } }));
+    expect(textOf(await wide.call("computer.start", { task: "t", app: "TextEdit" }))).toMatch(/^Using the whole screen of Studio MacBook, not only TextEdit: the screen is what was shared there /);
+    // Asked for no app, the screen is the screen.
+    const whole = setup();
+    whole.pair("Studio MacBook", compose());
+    expect(textOf(await whole.call("computer.start", { task: "t" }))).toMatch(/^Using Studio MacBook /);
   });
 
   it("says a press the app had not answered, so it is not pressed twice", async () => {

@@ -96,6 +96,49 @@ public struct GrantTable: Codable, Equatable, Sendable {
   }
 }
 
+/// What a session is asked for. A session asked for an app is that app's, whether or not the app is open when it is
+/// asked for, and it never becomes the whole screen for want of a window: the screen is given only when the screen
+/// is what was asked for, or what the owner picked on the ask.
+public enum AskedScope: Equatable, Sendable {
+  /// No app named: the whole screen.
+  case screen
+  /// The app named has a window open: that window.
+  case window(AppCandidate)
+  /// The app named is on this Mac with no window open (not running, or running with none): it is brought up, and
+  /// the session is its first window.
+  case app(AppCandidate)
+  /// The name answers to no app here, or to several: nothing is asked of the owner, and nothing shared.
+  case refused(DeviceError)
+
+  /// `open`: the name against the apps that have a window open now. `known`: against every app on this Mac,
+  /// asked only when no window answers.
+  public static func of(asked: String?, open: AppNames.Pick, known: () -> AppNames.Pick) -> AskedScope {
+    guard let asked, !asked.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .screen }
+    switch open {
+    case .one(let app): return .window(app)
+    case .several: return .refused(several)
+    case .none:
+      switch known() {
+      case .one(let app): return .app(app)
+      case .several: return .refused(several)
+      case .none: return .refused(DeviceError(.badRequest, "No app on this Mac answers to that name. Give its name as the Mac shows it, or its bundle id; or ask for no app, for the whole screen."))
+      }
+    }
+  }
+
+  /// The ask's choice for an app with no window open yet.
+  public static let appChoice = "app"
+
+  /// What a session asked for an app is told when the app brought up no window: said, never widened.
+  public static var noWindow: DeviceError {
+    DeviceError(.target, "The app opened no window for KOS to work in, so no session started. Nothing else was shared.")
+  }
+
+  private static var several: DeviceError {
+    DeviceError(.badRequest, "More than one app on this Mac has that name. Give its bundle id.")
+  }
+}
+
 /// How a session that is asked for begins, decided in one place.
 public enum SessionGate {
   public enum Decision: Equatable, Sendable {
@@ -113,15 +156,18 @@ public enum SessionGate {
   /// `afterStop`: the owner pressed Stop on this KOS's work and has not typed to it on this Mac since (`Stops`):
   /// the start asks, whatever is granted. Decided again as the session is about to be given, since the owner may
   /// have paused KOS meanwhile: paused always wins.
+  /// `startsApp`: the target is an app that is not running, which the session would start: only its own grant
+  /// does that unasked, never the screen's (`mayStart`).
   public static func decide(
-    paused: Bool, askFirst: Bool, afterStop: Bool = false, target: GrantTarget, kos: String, grants: GrantTable, hidden: (String) -> Bool
+    paused: Bool, askFirst: Bool, afterStop: Bool = false, startsApp: Bool = false, target: GrantTarget, kos: String, grants: GrantTable,
+    hidden: (String) -> Bool
   ) -> Decision {
     if paused { return .refused }
     if !askFirst { return .byKOS }
     if afterStop { return .ask }
     if grants.covers(target, for: kos, hidden: hidden) { return .granted(by: target) }
     // An app on the hidden list is no part of the screen KOS was given: the screen's grant never starts a session on it.
-    if let bundle = target.bundle, !hidden(bundle), grants.covers(.screen, for: kos, hidden: hidden) { return .granted(by: .screen) }
+    if !startsApp, let bundle = target.bundle, !hidden(bundle), grants.covers(.screen, for: kos, hidden: hidden) { return .granted(by: .screen) }
     return .ask
   }
 

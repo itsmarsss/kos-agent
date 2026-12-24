@@ -147,6 +147,14 @@ const STOPPED_TEXT = "The owner pressed Stop. Do not start a session again unles
 const LOOKS = new Set(["screenshot", "zoom", "wait"]);
 /** The actions that go only by ref, on a computer that indexes its screen. */
 const REF_ONLY = new Set<Action>(["fill", "focus", "scroll_to"]);
+/** What an act by ref changed around its element, as the computer says it (`around`), in words. */
+const AROUND = {
+  window_opened: "A window opened.",
+  window_closed: "A window closed.",
+  dialog_opened: "A dialog opened.",
+  dialog_closed: "A dialog closed.",
+  focus_moved: "The keyboard moved.",
+} as const;
 /** What a chat is told in place of an index of a screen that has not changed since it was last listed. */
 const UNCHANGED_LOOK = "The screen has not changed since your last look; its refs still hold.";
 /** As much of the owner's words as a session's prompt shows for a task KOS did not write. */
@@ -718,9 +726,13 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       throw new Error(err instanceof DeviceError && err.code === "offline" ? `${refusalText(err)}. Paired:\n${pairedText()}` : refusalText(err));
     }
     const lasting = lasts(chat, session, input.keep);
+    // The scope the computer gave, said as it is: one app's window, or the whole screen. Asked for an app and given
+    // the screen (the owner picked it on the ask, or an older computer that scopes nothing), that is said, never assumed.
     const shared = session.target.kind === "window"
       ? `the ${session.target.app ?? "app"} window${session.target.title ? ` "${session.target.title}"` : ""} on ${device.name}, and only it`
-      : device.name;
+      : input.app
+        ? `the whole screen of ${device.name}, not only ${input.app.replace(/\s+/g, " ").trim().slice(0, 80)}: the screen is what was shared there`
+        : device.name;
     const until = untilText(session, lasting, "computer.end");
     const how = hub.indexVersion(device.id) > 0 ? "Act by @ref where one is listed; coordinates are pixels of this picture." : "Coordinates are pixels of this picture.";
     return look(chat, `Using ${shared} ${until}. ${how}`, undefined, 0, true);
@@ -1202,16 +1214,23 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
      * that did not do what it says, so the run stops there with the screen
      * as it is. What to do about any of it is the model's to choose.
      */
-    const said = (done: string, result: unknown): string => {
+    const said = (done: string, result: unknown, into = false): string => {
       const r = typeof result === "object" && result !== null ? (result as Record<string, unknown>) : {};
       const stem = done.replace(/\.$/, "");
       if (r.unconfirmed === true) return `${stem}: pressed, the app had not answered; look before repeating.`;
-      const reads = r.effect === "same" ? "it reads as before" : r.effect === "gone" ? "it is no longer on the screen" : "";
       if (r.holds === false) {
         staleIn.add(chat);
-        throw new Error(`@${ref ?? ""} took the value and does not read back what was set${reads ? `: ${reads}` : ""}.`);
+        throw new Error(`@${ref ?? ""} took the value and does not read back what was set${r.effect === "same" ? ": it reads as before" : ""}.`);
       }
-      return `${stem}${r.by === "pointer" ? ", by a click at its middle" : ""}.${reads ? ` ${reads[0]!.toUpperCase()}${reads.slice(1)}.` : ""}`;
+      // What changed, where the computer saw it: the element gone, and around it a sheet or window that came or went,
+      // the keyboard moved. An element that merely reads the same says nothing of a press, whose effect is elsewhere;
+      // of text typed into a field it is the fact that matters.
+      const seen = [
+        ...(r.effect === "gone" ? ["It is no longer on the screen."] : []),
+        ...(r.effect === "same" && into ? ["It reads as before."] : []),
+        ...(Array.isArray(r.around) ? r.around.flatMap((c) => (typeof c === "string" && c in AROUND ? [AROUND[c as keyof typeof AROUND]] : [])) : []),
+      ];
+      return [`${stem}${r.by === "pointer" ? ", by a click at its middle" : ""}.`, ...seen].join(" ");
     };
     const click = CLICKS[action];
     if (click) {
@@ -1288,7 +1307,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         if (!text) throw new Error("type needs text");
         if (text.length > 4000) throw new Error("type at most 4000 characters at a time");
         const typed = `Typed ${text.length} character${text.length === 1 ? "" : "s"}${ref ? ` into @${ref}` : ""}.`;
-        if (ref) return said(typed, await call("element.act", { ...named(), do: "type", text }));
+        if (ref) return said(typed, await call("element.act", { ...named(), do: "type", text }), true);
         await call("keys.type", { text, ...(expect.keys ? { expect: expect.keys } : {}) });
         return typed;
       }

@@ -74,8 +74,11 @@ final class ConsentPrompt: NSObject {
         let picture: NSImage?
         if let window = UInt32(choice.id) {
           picture = await WindowCatalog.thumbnail(of: window)
-        } else {
+        } else if choice.id == TargetChoice.screen {
           picture = await WindowCatalog.thumbnail(display: Displays.underCursor())
+        } else {
+          // An app with no window open has nothing to picture yet.
+          picture = nil
         }
         let web = await request.showsWeb(choice.id)
         guard let model, model.targets.indices.contains(index), model.targets[index].id == choice.id else { return }

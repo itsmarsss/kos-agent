@@ -983,7 +983,7 @@ needs a session ([browser-extension.md](browser-extension.md), and below).
 | `pointer.click` | `session`, `x`, `y` or `ref`, `expect? {role, name?}` (with `x`, `y`: what KOS judged to be at the point, role `none` for nothing listed), `button?` (left, right, middle), `count?` (1 to 3), `modifiers?` | `cursor` |
 | `pointer.drag` | `session`, `from {x,y}`, `to {x,y}`, `expect? {from?, to?}` (each `{role, name?}`, as a click's: what KOS judged to be at each end) | `cursor` |
 | `pointer.scroll` | `session`, `x`, `y` or `ref` with `expect?`, `dx`, `dy` (lines; positive is down and right) | `cursor` |
-| `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor`, `unconfirmed?` (true when the app was asked and had not answered in time), `by?` (`accessibility` or `pointer`), `effect?` (`changed`, `same`, `gone`), `holds?` (for `set`) |
+| `element.act` | `session`, `ref?`, `do` (`press`, `focus`, `set`, `type`, `show`, `pick`), `text?` (for `set` and `type`, at most 4000 characters), `item?` (for `pick`), `expect? {role, name?}` | `cursor`, `unconfirmed?` (true when the app was asked and had not answered in time), `by?` (`accessibility` or `pointer`), `effect?` (`changed`, `same`, `gone`), `holds?` (for `set`), `around?` (what changed around it: any of `window_opened`, `window_closed`, `dialog_opened`, `dialog_closed`, `focus_moved`) |
 | `app.open` | `session`, `app` (its name as the Mac shows it, or its bundle id; exact, case aside), `start?` (the owner approved starting it) | `app`, `launched`, `front` (whether it is in front now), `running` (false when it is not running and was not started) |
 | `element.at` | `session`, `x`, `y` | `element? {role, name?}`: the control the index would list at the point, named or not; none for another app, KOS for Mac's own windows, a hidden app, or nothing listed. Reads, and acts on nothing. |
 | `keys.type` | `session`, `text` (at most 4000 characters), `expect? {focused?, default?}` | `cursor` |
@@ -1317,9 +1317,25 @@ holds this KOS's standing grant, or the call says the owner approved the
 step (`start: true`); otherwise it answers `running: false` and starts
 nothing, and KOS holds the next `open` of that app for the owner ("starts
 an app that is not running"), in Auto and under a grant alike.
-`session.begin`'s `target.app` is matched the same exact way and follows
-the same rule for an app that is not running. Opening is audited as every
-step is.
+Opening is audited as every step is.
+
+**What a session is asked for.** `session.begin`'s `target.app` names an
+app the same exact way, and a session asked for an app is that app's,
+whether or not it is open: with a window open, that window; with none
+(not running, or running with no window), the ask offers the app itself
+("No window open yet"), and once the session is allowed the app is
+brought up and the session is its first window. It never becomes the
+whole screen for want of a window: an app that opens none within ten
+seconds is `target` and no session starts, and a name no app answers to
+(or two share) is `bad_request` with nothing asked of the owner. The
+whole screen is what is asked for only when no app is named, or what the
+owner picks on the ask; the ask and the grant name exactly what is given,
+and `target` in the answer says it. KOS tells the model the scope as the
+answer gives it, and says so when it asked for an app and got the screen.
+An app that is not running is started for a session on that app's own
+grant, by the owner's yes to an ask that names it, or by KOS's own
+approval where starts are left to KOS; never on the screen's grant. A
+session is still one window: when it closes, the session ends.
 
 **What is a takeover.** The owner's own input pauses the session, and the
 owner hands it back. One narrow thing a paired KOS can do about a pause is
@@ -1360,9 +1376,15 @@ the element read as afterwards against before (its role, name, value and
 states, by the index's rules, so a password field's value is never read):
 `changed`, `same`, or `gone`, read up to three times over a tenth of a
 second. `holds`, for `set`, is whether the field reads as the text set.
-KOS says each to the model in the step's line ("Clicked @e3, by a click
-at its middle. It reads as before."); a `set` that does not hold is a
-failed step, which stops the run and lists the screen. The device does
+`around` is what changed in the app around the element, read the same
+way: a window or a sheet that opened or closed, the keyboard moved. KOS
+says to the model what matters of them in the step's line: the means when
+it was the pointer, the element gone, and what changed around it
+("Clicked @e3. A dialog closed. The keyboard moved."). A pressed control
+that merely reads the same says nothing, since a press's effect is
+elsewhere; text typed into a field that reads the same is said ("It reads
+as before."). A `set` that does not hold is a failed step, which stops
+the run and lists the screen. The device does
 nothing a second way: what to try next is the model's choice.
 
 `pointer.click` and `pointer.scroll` take a `ref` in place of `x` and `y`
