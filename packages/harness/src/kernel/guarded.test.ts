@@ -1379,19 +1379,50 @@ describe("repeated calls", () => {
     expect(calls).toBe(2);
   });
 
-  it("does not call a repeat a loop while a tool that says what it came to comes to something new", async () => {
-    // A scroll with the same arguments brings up a new screen each time, until the list ends.
+  /** A tool whose answers are scripted and which says what each call came to. */
+  const moving = (answers: string[]): { tools: GuardedTools; ran: () => number } => {
     const registry = new ToolRegistry();
-    const screens = ["one", "two", "three", "end", "end", "end"];
     let at = 0;
-    registry.register({ name: "scroll", description: "scroll a list", inputSchema: { type: "object", properties: {} } }, () => screens[at++] ?? "end", { floor: "safe", outcome: (result) => result.content });
-    const moving = new GuardedTools({ registry, secrets: new SecretsRegistry(), audit: new AuditLog(ws.db), approvals: new ApprovalQueue(ws.db) });
-    for (const screen of ["one", "two", "three", "end", "end"]) expect(await moving.execute("scroll", { down: 5 })).toMatchObject({ content: screen, isError: false });
-    // It came to the same twice: the next is the loop, and is not run.
-    const stuck = await moving.execute("scroll", { down: 5 });
-    expect(stuck.isError).toBe(true);
-    expect(stuck.content).toMatch(/already called scroll/);
-    expect(at).toBe(5);
+    registry.register({ name: "scroll", description: "scroll a list", inputSchema: { type: "object", properties: {} } }, () => answers[at++] ?? "end", { floor: "safe", outcome: (result) => result.content });
+    return { tools: new GuardedTools({ registry, secrets: new SecretsRegistry(), audit: new AuditLog(ws.db), approvals: new ApprovalQueue(ws.db) }), ran: () => at };
+  };
+
+  it("lets a tool that says what it came to make a third identical call when the first two got somewhere new, and never a fourth", async () => {
+    // A scroll with the same arguments brings up a new screen each time.
+    const { tools: scrolling, ran } = moving(["one", "two", "three", "four"]);
+    for (const screen of ["one", "two", "three"]) expect(await scrolling.execute("scroll", { down: 5 })).toMatchObject({ content: screen, isError: false });
+    const fourth = await scrolling.execute("scroll", { down: 5 });
+    expect(fourth.isError).toBe(true);
+    expect(fourth.content).toMatch(/already called scroll with these exact arguments 3 times.*only so many times in one turn/);
+    expect(ran()).toBe(3);
+  });
+
+  it("still refuses the third call of one that came to the same twice, and one that goes round", async () => {
+    // Stuck: the second identical outcome, and the next call is not run.
+    const stuck = moving(["end", "end", "end"]);
+    await stuck.tools.execute("scroll", { down: 5 });
+    await stuck.tools.execute("scroll", { down: 5 });
+    const third = await stuck.tools.execute("scroll", { down: 5 });
+    expect(third.content).toMatch(/returns the same thing every time/);
+    expect(stuck.ran()).toBe(2);
+    // A, B, A: a toggle. The third ran (two different things came first) and came back to the first: nothing more.
+    const toggle = moving(["on", "off", "on", "off"]);
+    for (let i = 0; i < 3; i++) expect((await toggle.tools.execute("scroll", {})).isError).toBe(false);
+    expect((await toggle.tools.execute("scroll", {})).isError).toBe(true);
+    expect(toggle.ran()).toBe(3);
+  });
+
+  it("lets one tool make that third call a dozen times a turn and no more", async () => {
+    // A screen with a clock on it: every call comes to something new, whatever its arguments.
+    const { tools: clock, ran } = moving(Array.from({ length: 60 }, (_, i) => `tick ${i}`));
+    let thirds = 0;
+    for (let n = 0; n < 14; n++) {
+      await clock.execute("scroll", { n });
+      await clock.execute("scroll", { n });
+      if (!(await clock.execute("scroll", { n })).isError) thirds++;
+    }
+    expect(thirds).toBe(12);
+    expect(ran()).toBe(14 * 2 + 12);
   });
 
   it("counts arguments, not just the tool", async () => {

@@ -156,9 +156,12 @@ While KOS is in control:
   it. The first look of a session is asked to settle, so a Mac that
   settles its own pictures says so before the first act and KOS never adds
   its fixed 450 ms for it;
-- the same call made again in a turn (the same scroll, the same Next) is
-  refused as a loop only once it has come to the same screen twice
-  (`ToolRisk.outcome`); one that got somewhere new is not counted;
+- the same call made a third time in a turn (the same scroll, the same
+  Next) runs when its first two came to two different screens
+  (`ToolRisk.outcome`). It is refused as a loop, as any tool's third
+  identical call is, when they came to the same screen; a fourth identical
+  call always is; and `computer.act` is let make such a third call 12
+  times a turn;
 - a Mac that indexes its screen is read in words, as a page is: each look
   lists the window in front (`button "Send" @e12`), and `computer.act`
   acts on a control by its ref, with coordinates kept for what has none.

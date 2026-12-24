@@ -95,11 +95,12 @@ export interface ToolRisk {
   audited?: (input: Record<string, unknown>, result: { content: string; isError: boolean }) => { args: Record<string, unknown>; result: string };
   /**
    * For a tool that works something which moves under it (a screen): what
-   * of a result tells one outcome from another. The same call made again is
-   * then a loop only when it also came to the same; one that got somewhere
-   * new (a scroll that brought up the next screen) is not counted against
-   * it. Without this a call with the same arguments is taken to answer the
-   * same, and the third is refused.
+   * of a result tells one outcome from another. The third identical call
+   * in a turn then runs when the first two came to different things (a
+   * scroll that brought up the next screen); it is still refused when they
+   * came to the same, a fourth always is, and a tool is let make such a
+   * third call a dozen times a turn. Without this a call with the same
+   * arguments is taken to answer the same, and the third is refused.
    */
   outcome?: (result: { content: string; isError: boolean; images?: readonly { data: string }[] }) => string;
   /**
