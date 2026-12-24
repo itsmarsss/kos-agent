@@ -252,9 +252,9 @@ public struct ChatView: View {
     .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous).strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line))
     .opacity(model.usable ? 1 : 0.6)
-    // The mode's menu floats over the thread, its foot just above the box, as tall as the window leaves it.
-    .overlay(alignment: .top) {
-      if modeMenu { modeCard.offset(y: -(Self.modeMenuHeight + 6)) }
+    // The mode's menu floats over the thread, its foot just above the box, as tall as what it holds.
+    .overlay(alignment: .topLeading) {
+      if modeMenu { modeCard.frame(width: Self.modeMenuWidth).alignmentGuide(.top) { $0[.bottom] + 6 } }
     }
     .padding(.horizontal, 12)
     .padding(.bottom, 12)
@@ -263,24 +263,22 @@ public struct ChatView: View {
   /// The mode chip's menu on a card of its own, scrolling when the window is short.
   private var modeCard: some View {
     let shape = RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous)
-    return OverlayScroll {
-      ModeMenu(mode: model.mode) { mode in
-        // A mode or a span picked is done with; the sessions switch is not.
-        let onlySessions = mode.mode == model.mode.mode && mode.until == model.mode.until
-        model.choose(mode)
-        if !onlySessions { modeMenu = false }
-      }
-      .padding(14)
+    return ModeMenu(mode: model.mode) { mode in
+      // Going into Auto leaves the menu up, where how long it lasts now shows, and the sessions switch is not a
+      // choice to close on; Ask, or a span picked, is done with.
+      let stays = mode.mode == .auto && mode.until == model.mode.until
+      model.choose(mode)
+      if !stays { modeMenu = false }
     }
-    .frame(height: Self.modeMenuHeight)
+    .padding(14)
     .background(Theme.panel, in: shape)
     .clipShape(shape)
     .overlay(shape.strokeBorder(Theme.line))
     .shadow(color: .black.opacity(0.22), radius: 14, y: 4)
   }
 
-  /// How tall the mode's menu is: the mode and its spans and switch in view, what Auto never covers scrolled to.
-  static let modeMenuHeight: CGFloat = 360
+  /// How wide the mode's menu is: its four spans on one row.
+  static let modeMenuWidth: CGFloat = 300
 
   private var canSend: Bool {
     model.usable && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

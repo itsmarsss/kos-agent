@@ -120,21 +120,8 @@ export function modeTip(mode: ChatMode, now: number): string {
   return `${modeLabel(live, now)}: ${MODE_WORDS[live.mode].does} ${change}`;
 }
 
-/** What Auto never covers: it asks as Ask does, or refuses, whatever the chat is set to. Enforced in the harness. */
-export const AUTO_NEVER: readonly string[] = [
-  "Anything KOS refuses outright. Stop and Halt KOS always win, and Halt KOS turns Auto off",
-  "Secrets, and any step set to ask every time",
-  "Buying or paying for anything",
-  "Deleting for good, or deleting outside the workspace",
-  "Commands that do more than read, build or test, and any that could reach the internet",
-  "Changing another project's or a blob's files",
-  "Messages or posts other people see, sending data to a site you have not allowed, and sharing anything",
-  "Changing KOS itself or what runs on its own: skills, modules, apps, sites, schedules, builds",
-  "Running code inside a web page",
-  "Typing into a password field",
-  "Anything you did not ask for yourself in this chat, such as a schedule's or another chat's work",
-  "Starting a session on your Mac or Chrome when that device asks you itself",
-];
+/** Where what Auto never covers is written out (docs/browser-extension.md, The chat's mode): the menu links there and says none of it. Enforced in the harness. */
+export const AUTO_NEVER_DOC = "https://github.com/itsmarsss/kos-agent/blob/main/docs/browser-extension.md#the-chats-mode";
 
 /** The sessions setting, as the menu says it. */
 export const AUTO_SESSIONS = {
