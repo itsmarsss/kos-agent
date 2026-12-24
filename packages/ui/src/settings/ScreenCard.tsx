@@ -60,7 +60,7 @@ export function ScreenCard(): ReactElement {
       {byHand !== null && (
         <SettingRow
           label="Copy by hand"
-          below={<textarea className="kos-input" style={{ height: "auto" }} readOnly rows={8} aria-label="The screen's figures" value={byHand} ref={hand} onFocus={(e) => e.currentTarget.select()} />}
+          below={<textarea className="kos-input" readOnly rows={8} aria-label="The screen's figures" value={byHand} ref={hand} onFocus={(e) => e.currentTarget.select()} />}
         />
       )}
       {rows.map((row) => (
