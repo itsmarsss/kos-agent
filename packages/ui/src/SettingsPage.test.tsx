@@ -169,6 +169,38 @@ describe("while the settings are read", () => {
     expect(screen.queryByRole("status", { name: "Loading" })).toBeNull();
   });
 
+  it("says the pane is busy, offers nothing a host may leave out, and looks for a found setting only once it is read", async () => {
+    let answer: (p: SettingsPayload) => void = () => undefined;
+    vi.spyOn(api, "settings").mockImplementation(() => new Promise<SettingsPayload>((ok) => (answer = ok)));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // jsdom has neither: the look names the setting's row and brings it into view.
+    vi.stubGlobal("CSS", { escape: (s: string) => s, supports: () => false });
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    try {
+      location.hash = "#/settings/models?find=Engine";
+      page("models");
+      expect(document.querySelector(".set-pane")?.getAttribute("aria-busy")).toBe("true");
+      // Whether this host has a Mac's own settings is not known yet: they are not found until it is.
+      const search = screen.getAllByPlaceholderText("Search settings")[0]!;
+      fireEvent.change(search, { target: { value: "show the window" } });
+      expect(screen.queryByRole("option", { name: /Show the window on this machine/ })).toBeNull();
+      fireEvent.change(search, { target: { value: "" } });
+      // A read slower than the look's own patience (two seconds of tries) still ends at the setting.
+      await act(async () => void vi.advanceTimersByTime(5000));
+      await act(async () => answer(payload(MAC, "Ada")));
+      await act(async () => void vi.advanceTimersByTime(600));
+      const engine = await found("Engine");
+      expect(engine.classList.contains("is-found")).toBe(true);
+      expect(into).toHaveBeenCalled();
+      expect(document.querySelector(".set-pane")?.hasAttribute("aria-busy")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      vi.stubGlobal("CSS", undefined);
+      location.hash = "";
+    }
+  });
+
   it("names each tab on a phone's list before its state is known", () => {
     vi.spyOn(api, "settings").mockImplementation(() => new Promise<SettingsPayload>(() => undefined));
     page();

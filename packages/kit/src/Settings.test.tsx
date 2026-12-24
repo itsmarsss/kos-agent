@@ -71,5 +71,7 @@ describe("the settings pieces", () => {
     const { container } = render(<SettingsLoading strip={0} cards={[1]} />);
     expect(container.querySelector(".status-strip")).toBeNull();
     expect(screen.getByRole("status", { name: "Loading" }).className).toBe("settings-card");
+    // No empty heading is left in the tree for a reader to land on.
+    expect(screen.queryAllByRole("heading")).toHaveLength(0);
   });
 });

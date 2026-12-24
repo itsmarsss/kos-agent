@@ -93,7 +93,8 @@ function SettingsShell({ data, error, tab, sub, onPlace }: { data: SettingsData 
   });
 
   // What this host leaves out is not found either, until the owner asks to see it.
-  const hits = searchSettings(query, undefined, 12, (e) => data !== null && rowState(e.scope, data.host, e.onVm, data.showHidden) === "hidden");
+  // Unread, the host is not known yet: what a host may leave out is not offered until it is, so no hit lands on nothing.
+  const hits = searchSettings(query, undefined, 12, (e) => (data ? rowState(e.scope, data.host, e.onVm, data.showHidden) === "hidden" : e.scope === "mac-host" && e.onVm !== "explain"));
   const jump = (hit: SettingHit): void => {
     setQuery("");
     setFound({ ...(hit.label ? { label: hit.label } : {}), n: Date.now() });
@@ -108,8 +109,10 @@ function SettingsShell({ data, error, tab, sub, onPlace }: { data: SettingsData 
   useEffect(() => {
     if (!found && paneRef.current) paneRef.current.scrollTop = 0;
   }, [active, inner, found]);
+  const read = data !== null;
   useEffect(() => {
-    if (!found) return;
+    // The look begins once the settings are read: begun before, a slow read used up its tries on a pane of skeletons.
+    if (!found || !read) return;
     let tries = 0;
     let timer = 0;
     // The tab may still be reading what the setting sits in; look again for a moment.
@@ -136,7 +139,7 @@ function SettingsShell({ data, error, tab, sub, onPlace }: { data: SettingsData 
     };
     timer = window.setTimeout(look, 60);
     return () => window.clearTimeout(timer);
-  }, [found]);
+  }, [found, read]);
 
   const meta = (id: SettingsTab): TabMeta | null => (data ? tabMeta(id, data) : null);
   const searching = query.trim() !== "";
@@ -261,7 +264,7 @@ function SettingsShell({ data, error, tab, sub, onPlace }: { data: SettingsData 
 
       <div className="set-pane-scroll" ref={paneScroll}>
         {/* Keyed on the tab, so moving between them is a change you can follow. Not on the page's first frame. */}
-        <m.div className="set-pane" key={active} initial={paneShown.current ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
+        <m.div className="set-pane" key={active} aria-busy={data === null && !error ? true : undefined} initial={paneShown.current ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
           {data ? (
             <SettingsProvider data={data}>
               <View sub={inner} />

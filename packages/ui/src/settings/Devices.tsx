@@ -5,7 +5,7 @@ import { api, type BrowserSettings } from "../api.js";
 import { DevicesPanel } from "../DevicesPanel.js";
 import { useOpenTab } from "../opentab.js";
 import { PhoneApp } from "../PhoneApp.js";
-import { useScope } from "./data.js";
+import { useScope, useSettings } from "./data.js";
 import { Row, TextRow } from "./rows.js";
 import { onMacHost } from "./scope.js";
 
@@ -15,8 +15,10 @@ const draftOf = (b: BrowserSettings): Draft => ({ headed: b.headed, chrome: b.ch
 /** The Macs, Chrome and phones KOS can work: the devices panel, with KOS's own Chrome in its Browser card and this phone in Phones. */
 export function DevicesTab(): ReactElement {
   const { host, showHidden } = useScope();
+  // What Settings read for its rail is drawn at once: the tab waits only when the page has not read it yet.
+  const { devices } = useSettings();
   // KOS's own Chrome is a Mac host's: on a VM it has no rows, unless the owner asked to see what is left out.
-  return <DevicesPanel {...(onMacHost(host) || showHidden ? { browser: <KosBrowserRows /> } : {})} phone={<PhoneApp />} />;
+  return <DevicesPanel seed={devices} {...(onMacHost(host) || showHidden ? { browser: <KosBrowserRows /> } : {})} phone={<PhoneApp />} />;
 }
 
 /**

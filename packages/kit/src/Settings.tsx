@@ -222,13 +222,14 @@ export function SettingsLoading({ strip = 3, cards = [4, 3], label = "Loading" }
       )}
       {cards.map((rows, i) => (
         <section key={i} className="settings-card" {...(strip === 0 && i === 0 ? { role: "status", "aria-label": label } : { "aria-hidden": true })}>
-          <header className="settings-card-head">
+          {/* The head's box and type, but no heading: a card not read yet has none to say. */}
+          <div className="settings-card-head">
             <div className="settings-card-words">
-              <h2 className="settings-card-title">
+              <div className="settings-card-title">
                 <Unread width="9rem" />
-              </h2>
+              </div>
             </div>
-          </header>
+          </div>
           <SettingRowsLoading rows={rows} />
         </section>
       ))}
