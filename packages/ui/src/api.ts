@@ -3,6 +3,7 @@
 import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
+import { changed, dropAll } from "./resource.js";
 
 /** Whether a restart is wanted, and what it is waiting on. */
 export interface RestartState {
@@ -1828,6 +1829,7 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
     }
   };
   const given = init.headers as Record<string, string> | undefined;
+  if (change) flying.clear();
   let res = await send(given);
   // Refused for its key, or for having none (a page opened without KOS's meta, as a navigation by the extension loads it).
   if (change && (await refusedForKey(res))) {
@@ -1842,7 +1844,17 @@ export async function kosFetch(path: string, init: RequestInit = {}): Promise<Re
       throw new StalePage();
     }
   }
-  if (res.status === 401) for (const listener of lockouts) listener();
+  if (res.status === 401) {
+    // Locked out: nothing read before is shown or sent as held.
+    forgetReads();
+    dropAll();
+    for (const listener of lockouts) listener();
+  }
+  // A change is read back fresh, never from a read that left before it; and what is on screen is read again.
+  if (change) {
+    flying.clear();
+    if (res.ok) changed();
+  }
   return res;
 }
 
@@ -1910,10 +1922,63 @@ export class HttpError extends Error {
   }
 }
 
-async function get<T>(path: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
-  const res = await kosFetch(path, { ...(signal ? { signal } : {}), ...(headers ? { headers } : {}) });
+/**
+ * What each read last answered with, by its address: the mark KOS gave it
+ * and the answer as parsed. The next read of the address says what it
+ * holds, and KOS answers "the same" in a few bytes instead of sending it
+ * again: the dashboard polls, and most polls find nothing new. The same
+ * answer is then the same object, so a page given it draws nothing again.
+ * Read, never changed, by whoever asked. In memory, for the tab's life.
+ */
+const held = new Map<string, { etag: string; value: unknown }>();
+const HELD_MAX = 60;
+/** An answer past this is not held: a long chat with its pictures is megabytes. */
+const HELD_MAX_CHARS = 400_000;
+/** Reads on their way, by address: a second asker of the same thing waits on the first. */
+const flying = new Map<string, Promise<unknown>>();
+
+/** Drop what the reads hold: the tab was locked out, or a test is over. */
+export function forgetReads(): void {
+  held.clear();
+  flying.clear();
+}
+
+async function read<T>(path: string): Promise<T> {
+  const kept = held.get(path);
+  const res = await kosFetch(path, kept ? { headers: { "if-none-match": kept.etag } } : {});
+  if (res.status === 304 && kept) {
+    // Last used, last out.
+    held.delete(path);
+    held.set(path, kept);
+    return kept.value as T;
+  }
   if (!res.ok) throw new HttpError(res.status, await readError(res, path));
-  return (await res.json()) as T;
+  const etag = res.headers?.get("etag");
+  if (!etag) return (await res.json()) as T;
+  const text = await res.text();
+  const value = JSON.parse(text) as T;
+  held.delete(path);
+  if (text.length <= HELD_MAX_CHARS) {
+    held.set(path, { etag, value });
+    if (held.size > HELD_MAX) held.delete(held.keys().next().value!);
+  }
+  return value;
+}
+
+async function get<T>(path: string, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> {
+  // A request its caller may abort, or sends its own headers with, is its caller's alone.
+  if (signal || headers) {
+    const res = await kosFetch(path, { ...(signal ? { signal } : {}), ...(headers ? { headers } : {}) });
+    if (!res.ok) throw new HttpError(res.status, await readError(res, path));
+    return (await res.json()) as T;
+  }
+  const out = flying.get(path) as Promise<T> | undefined;
+  if (out) return out;
+  const mine = read<T>(path).finally(() => {
+    if (flying.get(path) === mine) flying.delete(path);
+  });
+  flying.set(path, mine);
+  return mine;
 }
 
 /**
