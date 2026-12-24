@@ -1467,7 +1467,9 @@ answers `{}` and then sends `screen.changed` events until the watch ends.
   says too little of the screen, as a look's `thin`), `changed` (the part
   that changed, with each event). A picture rides as `picture { image,
   mediaType, region {x,y,width,height} }`, the region in the session's
-  space. A device with no index is watched only with pictures.
+  space. A device with no index can only be watched with pictures, and is
+  watched only where the owner set `changed`: `thin` is not stretched to
+  mean every change.
 - **What is never sent** is what a look never sends, by the same code on
   the device: an app on the hidden list sends `index: { elements: [],
   hidden: true }` and no picture; a secure field is listed with `secure`
@@ -1481,45 +1483,98 @@ answers `{}` and then sends `screen.changed` events until the watch ends.
   `screen.watch` again with the id of the watch that is on means: send the
   whole screen next, and count every event as acknowledged.
 
-KOS holds a device to all of it and trusts none of it. An event for
-another watch or session, one sent while the owner has control, one that
-comes sooner than half the interval or weighs more than `maxBytes`, and a
-change it cannot place (a `seq` out of turn, a place the index before does
-not have) are not passed on; for the last three it asks for the whole
-screen again, and after five such events it gives the watch up and the
-turn goes on stepwise. Every index is read as a look's is (`readIndex`): a
-secure field's value is dropped if one came, and so is a picture beside a
-hidden app or a masked page. What the model is sent is the change in
-words, inside the screen's fence: `+` for what appeared, `~` for what
-reads differently, `-` for what went, each a line of the index. A change
-of more than forty lines is said as the whole screen. A change nothing in
+KOS holds a device to all of it and trusts none of it.
+
+- An event for another watch or session, or one sent while the owner has
+  control or while KOS has the stream stopped, is not passed on.
+- KOS passes nothing on faster than the interval it asked for. An event
+  that comes early is held until its time; one sooner than half the
+  interval, one heavier than `maxBytes`, and more than four held at once
+  count against the device.
+- A change KOS cannot place (a `seq` out of turn, a place the index before
+  does not have) is not passed on, and the whole screen is asked for again.
+  After five events that broke the rate or the size, KOS gives the watch up
+  and the turn's live session ends.
+- Every index is read as a look's is (`readIndex`), so on KOS's side too: a
+  secure field's value is dropped if one came; a hidden app has no element
+  and no picture; a masked page has no picture. An event that names KOS
+  for Mac itself as the app in front (`app.bundle`, as a look's `app`) is
+  read as a hidden app's: no element, no picture. For a look, KOS for
+  Mac's own windows are left out by the device alone.
+- One watch a chat and one a screen: a second `screen.watch` is not sent
+  while the first is on.
+- `screen.unwatch` is sent even while the owner has control.
+
+What the model is sent is the change in words, inside the screen's fence:
+`+` for what appeared, `~` for what reads differently, `-` for what went,
+each a line of the index. A change of more than forty lines is said as the
+whole screen. Whatever is sent, a whole screen included, fits the cap KOS
+gives it (12,000 characters): one that would say more is said whole with
+its elements cut from the end, and says it was cut. A change nothing in
 those words shows (a control moved a little) is acknowledged and not sent
 on.
 
-Each change is the chat's index from then, as a look's is: a step by ref
-is stamped and judged from it ([Held in Auto](#held-in-auto)), and a ref
-the stream showed gone is refused as stale. A change never counts as a
-fresh look for the judge, so a step whose effect depends on the screen
-still reads it again before it goes.
+Each change is the chat's index from then, as a look's is, with three
+rules that keep a stream from being a way round the judge
+([Held in Auto](#held-in-auto)):
+
+- **The gate's screen is frozen for the call.** A call is stamped, judged
+  and, if the owner is asked, shown on one reading of the screen. A change
+  that streams in between the gate and the run can make a step stale (it is
+  judged again on the screen as it is, and stops if it is now a step the
+  owner approves first); it can never make a step count as approved.
+- **Approved means the guard recorded the owner's yes for that call.**
+  Which steps the owner approved is never worked out from the screen. On a
+  recorded yes the first step is held to its card: unless the screen is
+  known to be the card's still, KOS reads it again, and a click at a point
+  that now holds something else, or keys that would now go somewhere else
+  or press another default button, are refused as not what was approved.
+- **A ref is held to the screen the model saw.** Each act of a live
+  session says the last stream event its model had read. A step by ref
+  whose control was not on that screen, or has another role or name since
+  ("Mute" now "Unmute"), is refused as stale.
+
+A change never counts as a fresh look for the judge, so a step whose
+effect depends on the screen still reads it again before it goes.
 
 **Live sessions.** A turn asked to be live (`live: true` on the message,
 or the chat set so with `POST /api/conversations/live`) is tried as one
-session on the `live` model route (docs/configuration.md). It can start
-only from the owner's own words in a chat, on a computer whose session the
-owner allowed on the device as ever; a chat with none asks with
-`computer.start` through the guard. The session is given `computer.act`
-alone, and each act it makes is one call of the turn's guard, one at a
-time: the tier, the target-based holds, the stamp and `expect`, the
-password and hidden rules, the repeat guard, taint and the audit row are
-the stepwise turn's own. A hold stops the stream and asks the owner as
-ever; Stop ends the act in flight and the stream; the owner taking over
-pauses it; words they say to the chat go in mid-stream. With no live route
-set, on a device that does not stream, or when the route fails, stalls or
-misbehaves, the turn goes on step by step and its answer opens with a line
-saying why. Not yet: KOS for Mac does not stream (it says no `watch`, so every
-turn on it is stepwise), KOS for Chrome's tabs are not watched, and no
-provider adapter ships: the scripted one (docs/configuration.md) is what
-the tests and the bench run on.
+session on the `live` model route (docs/configuration.md).
+
+- It can start only from the owner's own words in a chat, on a computer
+  whose session the owner allowed on the device as ever. With `live: true`
+  a chat with no session asks with `computer.start` through the guard: the
+  device asks the owner, or a standing grant they made there answers, in
+  which case the stream starts with no prompt on the device. A chat merely
+  set live never asks for a computer, and its setting speaks only for
+  words typed on the dashboard or in a device's own chat, never for words
+  that came by Discord, iMessage or another channel.
+- One live session a chat. Not in a chat set to Ask, where every step is
+  the owner's to approve.
+- The session is given `computer.act` alone, and each act it makes is one
+  call of the turn's guard, one at a time: the tier, the target-based
+  holds, the stamp and `expect`, the password and hidden rules, the repeat
+  guard, taint and the audit row are the stepwise turn's own.
+- A hold stops the stream and asks the owner as ever; Stop and the kill
+  switch end the act in flight and the stream; the owner taking over
+  pauses it; words they say to the chat go in mid-stream. No act is run
+  that the model decided before any of these, or before the whole screen
+  that follows a pause.
+- KOS counts what it sends: at most 12,000 characters of the screen an
+  event, 150,000 a minute and 1,000,000 a session, whatever the provider
+  reports. The session's start and its end are each an audit row
+  (`live.session`) with the route, the provider's endpoint, the pictures
+  setting and, at the end, the characters sent.
+- With no live route set, on a device that does not stream, or when the
+  route fails before the session has acted, the turn goes on step by step
+  and its answer opens with a line saying why. When it fails after it has
+  acted, the turn stops and says how many steps were taken: nothing carries
+  a half-done task on by itself.
+
+Not yet: KOS for Mac does not stream (it says no `watch`, so every turn on
+it is stepwise), KOS for Chrome's tabs are not watched, and no provider
+adapter ships: the scripted one (docs/configuration.md) is what the tests
+and the bench run on.
 
 ### Held in Auto
 
@@ -1685,7 +1740,7 @@ Device: `{ "t": "event", "name": "session.paused", "data": { "session": "...", "
 | `session.scrolled` | `session` (the owner scrolled without taking over; sent once until KOS takes a whole-screen picture, and until then KOS acts on nothing but a look) |
 | `session.extended` | `session`, `until` (the owner gave it more time on the device) |
 | `session.ended` | `session`, `reason` (`owner`, `expired`, `idle`, `quit`, `host`, `window`, `detached`: Chrome's debugging bar was closed, `restarted`: a Chrome's worker started again and lost it) |
-| `screen.changed` | `session`, `watch`, `seq`, `full`, `index?`, `picture?`, `masked?` (see [Watching the screen](#watching-the-screen)) |
+| `screen.changed` | `session`, `watch`, `seq`, `full`, `index?`, `picture?`, `masked?`, `app? {name?, bundle?}` (the app in front, as a look says it) (see [Watching the screen](#watching-the-screen)) |
 | `update.state` | `build` (the id KOS told of), `state` (`reloading`: a Chrome reloads into it now; `missing`: its folder never came to hold it, so it is loaded from another, and KOS settles it as still behind) |
 | `push.token` | A phone's only: `token` (APNs' device token, hex) and `env` (`sandbox`, `production`); with no `token`, notifications are off and KOS forgets the one it had (see [Push](#push)) |
 
