@@ -306,11 +306,22 @@ export function needsScreen(step: Record<string, unknown>): boolean {
   const action = String(step["action"] ?? "");
   const unread = (target: StepTarget | undefined): boolean => !target || (mute(target) && !TEXT_ROLES.has(target.role));
   if (action === DRAG) return unread(readTarget(step["origin"])) || unread(readTarget(step["target"]));
-  if (!action.endsWith("_click")) return false;
+  // A pick by ref presses its control open, and a focus by ref may click it: screen-dependent as a click on it is.
+  if (!(action.endsWith("_click") || (REF_PRESSES.has(action) && byRef(step)))) return false;
   const target = readTarget(step["target"]);
   if (unread(target)) return true;
   return target !== undefined && PRESSABLE.has(target.role) && SUBMITS.test(spoken(target.name));
 }
+
+/**
+ * The actions that are not clicks and yet, given a ref, press or may press
+ * the control it names: `pick` presses it open before it picks, `focus`
+ * clicks it where the app does not move the keyboard. Each is judged on the
+ * ref's target exactly as a click on it is. Every act that takes a ref is
+ * either a click, one of these, or presses nothing (fill sets a value, type
+ * goes only into a field, scroll and scroll_to move the view).
+ */
+const REF_PRESSES: ReadonlySet<string> = new Set(["pick", "focus"]);
 
 /** A drag: the button goes down at one point and up at another, which on one control is a click on it. */
 const DRAG = "left_click_drag";
@@ -342,9 +353,16 @@ export function stepGate(step: Record<string, unknown>, facts: ScreenFacts | und
   if (action.endsWith("_click") || action === "pick") {
     // A click said to pay is held whatever it lands on: the first rule this gate had, kept.
     if (INTENT_PAYS.test(intent ?? "")) return "a click that places an order or pays";
-    if (action === "pick") return pressGate({ role: "menuitem", name: menuItemOf(step["text"]) }, facts);
+    if (action === "pick") {
+      // The item picked is pressed, by its own name. By ref, so is the control the ref names, pressed open first:
+      // judged as a click on it is, whatever the item is called.
+      const item = pressGate({ role: "menuitem", name: menuItemOf(step["text"]) }, facts);
+      return byRef(step) ? clickGate(readTarget(step["target"]), undefined, facts, intent) || item : item;
+    }
     return clickGate(readTarget(step["target"]), spotIn(step, "coordinate"), facts, intent);
   }
+  // A focus by ref may be a click on the control: judged as one.
+  if (action === "focus" && byRef(step)) return clickGate(readTarget(step["target"]), undefined, facts, intent);
   if (action === DRAG) {
     // The button goes down and up: each end is judged as a click there is.
     if (INTENT_PAYS.test(intent ?? "")) return "a drag that places an order or pays";
