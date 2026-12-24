@@ -55,6 +55,8 @@ final class StatusMenu: NSObject {
   private var placed: [String: RowPlacement] = [:]
   /// The row under the pointer, by its place among `shown`, and the head drawn over the rows.
   private var hovered: Int?
+  /// The row the arrows are on, by what it is, so it is still theirs after a redraw.
+  private var picked: String?
   private var head: StatusPanelState?
   private var held: Timer?
   /// Open now: its keys are the panel's while it is, so nothing is typed for KOS then.
@@ -119,6 +121,7 @@ final class StatusMenu: NSObject {
     shown = []
     placed = [:]
     hovered = nil
+    picked = nil
     head = nil
     outside.forEach(NSEvent.removeMonitor)
     outside = []
@@ -182,7 +185,10 @@ final class StatusMenu: NSObject {
     actions.quit = { NSApp.terminate(nil) }
     actions.close = { [weak self] in self?.close() }
     actions.hover = { [weak self] index in self?.hovered = index }
-    return (StatusPanel(state: drawn, rows: shown, actions: actions, placed: placed), arranged.settled)
+    actions.pick = { [weak self] id in self?.picked = id }
+    let panel = StatusPanel(
+      state: drawn, rows: shown, ask: state.turn.ask?.id, actions: actions, placed: placed, picked: StatusPanelRule.picked(picked, in: shown))
+    return (panel, arranged.settled)
   }
 
   /// The panel's content in a view of its own shape: rounded, hairlined, as tall as its rows.

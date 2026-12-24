@@ -101,7 +101,7 @@ struct StatusPanelTests {
     #expect(!drawn.settled)
     let stop = drawn.rows[chat + 1]
     let placed = StatusPanelRule.placements(drawn.rows, before: [:], now: Date(timeIntervalSince1970: 0))
-    #expect(StatusPanelRule.mayPress(stop, placed: placed[stop.id], now: Date(timeIntervalSince1970: 0)))
+    #expect(StatusPanelRule.mayPress(stop, placed: placed[stop.id], ask: nil, now: Date(timeIntervalSince1970: 0)))
     // The pointer gone, the rows take their proper order, Stop KOS first.
     let after = StatusPanelRule.arrange(shown: drawn.rows, next: asking, hovered: nil)
     #expect(after.settled)
@@ -159,10 +159,10 @@ struct StatusPanelTests {
     let deny = try #require(asking.first { $0.title == "Deny" })
     let stop = try #require(asking.first { $0.title == "Stop KOS" })
     // Just arrived: a press on a deciding row is ignored; Stop, which arrived with them, is not.
-    #expect(!StatusPanelRule.mayPress(approve, placed: placed[approve.id], now: now.addingTimeInterval(0.2)))
-    #expect(!StatusPanelRule.mayPress(deny, placed: placed[deny.id], now: now.addingTimeInterval(0.49)))
-    #expect(StatusPanelRule.mayPress(stop, placed: placed[stop.id], now: now))
-    #expect(StatusPanelRule.mayPress(approve, placed: placed[approve.id], now: now.addingTimeInterval(0.5)))
+    #expect(!StatusPanelRule.mayPress(approve, placed: placed[approve.id], ask: "a1", now: now.addingTimeInterval(0.2)))
+    #expect(!StatusPanelRule.mayPress(deny, placed: placed[deny.id], ask: "a1", now: now.addingTimeInterval(0.49)))
+    #expect(StatusPanelRule.mayPress(stop, placed: placed[stop.id], ask: nil, now: now))
+    #expect(StatusPanelRule.mayPress(approve, placed: placed[approve.id], ask: "a1", now: now.addingTimeInterval(0.5)))
     // A row that kept its place keeps its time; one that moved starts again.
     let quit = try #require(asking.last)
     #expect(placed[quit.id]?.since == now)
@@ -173,10 +173,63 @@ struct StatusPanelTests {
     // Approve moved by a row arriving above it is held again.
     let above = StatusRow(kind: .takeOver, title: "Take over", symbol: "hand.raised")
     let moved = StatusPanelRule.placements([stop, above, approve], before: placed, now: now.addingTimeInterval(9))
-    #expect(!StatusPanelRule.mayPress(approve, placed: moved[approve.id], now: now.addingTimeInterval(9.1)))
+    #expect(!StatusPanelRule.mayPress(approve, placed: moved[approve.id], ask: "a1", now: now.addingTimeInterval(9.1)))
     // A deciding row nobody placed is never pressed; any other row always is.
-    #expect(!StatusPanelRule.mayPress(approve, placed: nil, now: now))
-    #expect(StatusPanelRule.mayPress(quit, placed: nil, now: now))
+    #expect(!StatusPanelRule.mayPress(approve, placed: nil, ask: "a1", now: now))
+    #expect(StatusPanelRule.mayPress(quit, placed: nil, ask: nil, now: now))
+  }
+
+  private func asking(_ id: String) -> [StatusRow] {
+    var state = StatusPanelState()
+    state.kos = [line]
+    state.canDisconnect = true
+    state.sessionLive = true
+    state.turn = MenuTurn(state: .waiting, ask: ChatModel.Ask(id: id, tool: "computer.act", summary: "Click Submit", chat: "mac:owner"), session: true)
+    return StatusRow.rows(for: state)
+  }
+
+  @Test("a new ask's Approve is a new row: it stands from now, and never takes the old ask's place under the pointer")
+  func oneAskAfterAnother() throws {
+    let now = Date(timeIntervalSince1970: 1_000)
+    let first = asking("a1")
+    let second = asking("a2")
+    let approveA = try #require(first.first { $0.kind == .approve("a1") })
+    let approveB = try #require(second.first { $0.kind == .approve("a2") })
+    #expect(approveA.id != approveB.id)
+    #expect(approveA.title == approveB.title)
+    // Ask A has stood a minute; it is settled and B arrives in one redraw. B's row has stood no time at all.
+    let old = StatusPanelRule.placements(first, before: [:], now: now.addingTimeInterval(-60))
+    let placed = StatusPanelRule.placements(second, before: old, now: now)
+    #expect(placed[approveB.id]?.since == now)
+    #expect(!StatusPanelRule.mayPress(approveB, placed: placed[approveB.id], ask: "a2", now: now.addingTimeInterval(0.1)))
+    #expect(StatusPanelRule.mayPress(approveB, placed: placed[approveB.id], ask: "a2", now: now.addingTimeInterval(0.6)))
+    // With the pointer on A's Approve, the row kept under it is still A's: B's rows are drawn after it, not in it.
+    let index = try #require(first.firstIndex { $0.id == approveA.id })
+    let drawn = StatusPanelRule.arrange(shown: first, next: second, hovered: index)
+    #expect(drawn.rows[index].kind == .approve("a1"))
+    #expect(drawn.rows.contains { $0.kind == .approve("a2") })
+    #expect(!drawn.settled)
+    // A press on A's row, whose ask is no longer the one waiting, does nothing, however long it has stood.
+    #expect(!StatusPanelRule.mayPress(approveA, placed: old[approveA.id], ask: "a2", now: now.addingTimeInterval(5)))
+    #expect(!StatusPanelRule.mayPress(approveA, placed: old[approveA.id], ask: nil, now: now.addingTimeInterval(5)))
+    let denyA = try #require(first.first { $0.kind == .deny("a1") })
+    #expect(!StatusPanelRule.mayPress(denyA, placed: old[denyA.id], ask: "a2", now: now.addingTimeInterval(5)))
+  }
+
+  @Test("the arrows stay on the row they are on across redraws, and never come to rest on Approve or Deny")
+  func arrowsFollowTheRow() {
+    let idle = rows(ask: false)
+    let live = asking("a1")
+    // On Calendar as a session starts and rows arrive above: still on Calendar, wherever it now stands.
+    #expect(StatusPanelRule.picked("Calendar", in: idle) == idle.firstIndex { $0.title == "Calendar" })
+    #expect(StatusPanelRule.picked("Calendar", in: live) == live.firstIndex { $0.title == "Calendar" })
+    #expect(StatusPanelRule.picked("Stop KOS", in: live) == 0)
+    // A row that has gone, and none, are none.
+    #expect(StatusPanelRule.picked("Stop KOS", in: idle) == nil)
+    #expect(StatusPanelRule.picked(nil, in: live) == nil)
+    // A deciding row is not kept across a redraw: Return on it needs the arrows to go there again, and the settle.
+    #expect(StatusPanelRule.picked("approve a1", in: live) == nil)
+    #expect(StatusPanelRule.picked("deny a1", in: live) == nil)
   }
 
   @Test("the arrows walk the rows round the ends")
