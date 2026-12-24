@@ -329,7 +329,8 @@ so it reads the root `.env`; after editing `.env`, run `kos restart`.
 The container is the jail: it sees only the workspace (`./workspace`, or
 `KOS_HOST_WORKSPACE`) and KOS's own home (`/home/kos`: the vault, device
 keys, connections and Claude Code's sign-in; the `kos-home` volume, or
-`KOS_HOST_HOME`), restarts unless stopped, and publishes the dashboard on
+`KOS_HOST_HOME`), with the host's Claude Code mounted read-only
+(`/opt/claude-code`, or `KOS_HOST_CLAUDE`), restarts unless stopped, and publishes the dashboard on
 `127.0.0.1:4317` and the sites on `127.0.0.1:4318`, nothing else. It runs
 as Compose project `kos` on a network of its own, as uid 10001 with no
 capabilities, capped at 2 CPUs, 8 GB, 1024 processes and a 1 GB `/tmp`,
@@ -373,8 +374,10 @@ stops the host and exits, and Docker starts it again. The vault in the
 container opens with its passphrase on the dashboard after every start,
 and only with `KOS_VAULT_ALLOW_SHARED_UID=1` in the env file (see
 [secrets.md](secrets.md), In the container). The image carries git,
-python3, uv and `claude`, Claude Code itself, for the SDK engine's sign-in
-(5d).
+python3 and uv, and no Claude Code: the SDK engine and builds run the
+host's copy, `/opt/claude-code/claude` (the glibc Linux build, root's),
+mounted read-only and updated on the host, never by KOS. Without one KOS
+starts and says Claude Code is unavailable ([vm.md](vm.md), Claude Code).
 
 An older compose file kept only `/home/kos/.kos`, in a volume named after
 the checkout's folder (`<folder>_kos-state`, since that file set no
@@ -561,7 +564,9 @@ kosc logs --tail 40 kos     # KOS host on http://0.0.0.0:4317 ... Discord on
 ```
 
 **The Claude sign-in.** Once, in the running container; it is kept in
-`/srv/kos/home` (`.claude`, `.claude.json`), so a rebuild keeps it:
+`/srv/kos/home` (`.claude`, `.claude.json`), so a rebuild keeps it. The
+program is the host's copy in `/opt/claude-code` ([vm.md](vm.md), Claude
+Code); `kosc exec kos claude --version` says which:
 
 ```bash
 kosc exec -it kos claude

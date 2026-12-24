@@ -11,6 +11,8 @@ by hand, is in [setup.md](setup.md), 5d.
 - A Tailscale account. The VM joins it; nothing of KOS is published on the
   VM's public address.
 - SSH to the VM through the cloud provider's firewall, for now.
+- For the Claude Agent SDK engine and builds: Claude Code on the VM, in
+  `/opt/claude-code` (Claude Code, below). KOS's image holds no copy.
 
 ## One command
 
@@ -98,12 +100,57 @@ The script ends with this list, minus what is done:
    the VM commands it prints ([setup.md](setup.md), 5d, Cutover).
 5. **Start.** `kosc up -d`, then `kosc ps` until healthy.
 6. **Claude sign-in, once.** `kosc exec -it kos claude`, type `/login`,
-   open the link, paste the code back, `/exit`.
+   open the link, paste the code back, `/exit`. It runs the host's copy
+   (Claude Code, below); the sign-in is kept in KOS's home.
 7. **Dashboard.** Open `https://<vm>.<tailnet>.ts.net` and give it the
    token: `sudo grep '^KOS_DASHBOARD_TOKEN=' /srv/kos/env | cut -d= -f2-`.
 8. **Vault.** Unlock it on the dashboard (Secrets), after every start.
 9. **Devices.** Settings, Devices, Add a device: pair KOS for Chrome and
    KOS for Mac again.
+
+## Claude Code
+
+The image holds no Claude Code. The machine keeps one copy, shared by
+whatever on it runs Claude Code, and KOS runs that one:
+
+- **Where.** `/opt/claude-code/claude` on the host: one self-contained
+  executable, the glibc Linux build for the machine's architecture, root's,
+  mode 0755. Another folder: `KOS_HOST_CLAUDE=/some/folder` in
+  `/srv/kos/compose.env`, then `kosc up -d`.
+- **How KOS sees it.** Compose mounts that folder read-only at
+  `/opt/claude-code` in the container, the program and nothing else. The
+  SDK engine and builds run `KOS_CLAUDE_BIN` (`/opt/claude-code/claude`),
+  and the folder is on `PATH`, so `kosc exec -it kos claude` is the same copy.
+  The image is Debian (glibc 2.36); the copy needs 2.17.
+- **How it is updated.** On the host, never by KOS. By hand:
+  `sudo /opt/claude-code/install.sh` (add `latest` or a version number to
+  override stable). On its own: the host's `claude-code-update.timer`,
+  weekly. The version installed is in `/opt/claude-code/VERSION`. The
+  container cannot write the folder, and Claude Code is told
+  not to update itself (`DISABLE_AUTOUPDATER=1`, `DISABLE_UPDATES=1`). A
+  new copy swapped in is the one the next turn runs; no restart.
+- **Its version.** Whatever the host's copy is, not what the image was
+  built with. KOS reads `claude --version` at start and whenever the file
+  changes: the log says `Claude Code: <version> at /opt/claude-code/claude`,
+  and `/api/status` has it as `claudeCode`. A copy older than the one this
+  KOS's Agent SDK was tested with still runs, with a warning in the log and
+  under Settings, General, Needs you: update the host's copy. The program's
+  own answer is the one KOS trusts; when `VERSION` beside it says another,
+  KOS warns the same way (the folder is mid-update, or was changed by hand).
+- **When it is missing.** KOS starts all the same. The log and Needs you
+  say `Claude Code is unavailable` with the reason (the folder is not
+  mounted or holds no copy), and a chat on the SDK engine or a build
+  fails with the same reason. KOS never falls back to another copy; the
+  rest of KOS, and chats on a model provider, go on. A `VERSION` file with
+  no program is still unavailable. `sudo /opt/claude-code/install.sh` on
+  the host puts the copy there; KOS sees it without a restart.
+- **The sign-in is KOS's own.** `/srv/kos/home/.claude` and
+  `/srv/kos/home/.claude.json`, uid 10001, as before: only the program is
+  shared, never a login, history or settings.
+
+Whoever can write `/opt/claude-code` on the host chooses what KOS runs as
+uid 10001, with KOS's sign-in in reach: keep the folder and the copy
+root's, not writable by anyone else.
 
 ## Updates
 
