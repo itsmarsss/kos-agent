@@ -741,7 +741,9 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         : device.name;
     const until = untilText(session, lasting, "computer.end");
     const how = hub.indexVersion(device.id) > 0 ? "Act by @ref where one is listed; coordinates are pixels of this picture." : "Coordinates are pixels of this picture.";
-    return look(chat, `Using ${shared} ${until}. ${how}`, undefined, 0, true);
+    // The first look is asked to settle: a computer that does waits for what the session just brought to the front to
+    // be drawn, and says it settles, so no later look waits on this side for it. One that does not answers at once, as ever.
+    return look(chat, `Using ${shared} ${until}. ${how}`, undefined, deps.settleMs ?? SETTLE_MS, true);
   };
 
   /**

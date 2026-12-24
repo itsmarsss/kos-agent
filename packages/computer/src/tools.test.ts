@@ -996,6 +996,21 @@ describe("a computer that indexes its screen", () => {
     expect(slept).toEqual([120]);
   });
 
+  it("asks the first look to settle, and waits no fixed time for a computer that says it did", async () => {
+    const slept: number[] = [];
+    const t = setup({ settleMs: 450, sleep: async (ms) => void slept.push(ms) });
+    const fake = t.pair("Studio MacBook", compose());
+    const index = fake.answers.get("screen.capture")!;
+    fake.answers.set("screen.capture", (params) => {
+      const answered = index(params);
+      return answered.ok && params.settle ? { ok: true, result: { ...answered.result, settled: true } } : answered;
+    });
+    await t.call("computer.start", { task: "t" });
+    expect(fake.calls.at(-1)).toMatchObject({ method: "screen.capture", params: { settle: 450, picture: "always" } });
+    await stampedCall(t, { action: "left_click", ref: "@e3" });
+    expect(slept).toEqual([]);
+  });
+
   it("fails a stale ref with why and the screen as it is now", async () => {
     const t = setup();
     const fake = t.pair("Studio MacBook", compose());
