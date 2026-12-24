@@ -264,7 +264,7 @@ describe("Kernel", () => {
         }
         if (requests.length === 2) {
           // Heard by the microphone while KOS worked the device, and one more typed straight after.
-          sent.push(kernel.handleMessage("and make it bigger", { sessionId: chat, owner: true, channel: "mac", spoken: true, tainted: [{ kind: "speech" }] }));
+          sent.push(kernel.handleMessage("and make it bigger", { sessionId: chat, owner: true, channel: "mac", spoken: true, duringSession: true }));
           sent.push(kernel.handleMessage("then save it", { sessionId: chat, owner: true, channel: "mac" }));
           await new Promise((done) => setTimeout(done, 30));
           return step("t2");

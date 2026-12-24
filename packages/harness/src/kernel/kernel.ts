@@ -499,7 +499,7 @@ export function notRunNote(said: string[]): string {
 
 /** Who a waiting message's turn is to the fences, kept with it so a restart runs it as that. */
 function flagsOf(opts: PendingFlags): PendingFlags {
-  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "spoken", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote"] as const;
+  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "spoken", "duringSession", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote"] as const;
   return Object.fromEntries(keys.filter((k) => opts[k] !== undefined).map((k) => [k, opts[k]])) as PendingFlags;
 }
 
@@ -1262,6 +1262,8 @@ export class Kernel {
       roomTalk?: string;
       /** The words were heard by a device's microphone, not typed: said so on the message kept. */
       spoken?: boolean;
+      /** Heard while KOS worked that device: the turn that takes them is tainted with them, as with text off the screen. */
+      duringSession?: boolean;
       /** How it arrived when no surface carried it (schedule, dispatch); the channel otherwise says. */
       via?: string;
       /** Who sent it when not the owner at the keyboard: the chat that dispatched it, the schedule that fired. */
@@ -1373,9 +1375,10 @@ export class Kernel {
     /** The waiting row this turn runs, so a page showing it waiting knows which went. */
     let ran: number | undefined;
     // Heard mid-turn only when they are the owner's own words: another chat's or a door's passed on run as a turn of their own, judged as theirs.
-    // What rides with them that they did not write (the title of the window beside a device's chat, words a
-    // microphone heard while KOS worked) holds nothing back: the turn that takes them is tainted with it (hear).
-    if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.replyNote && !opts.roomTalk && !opts.quote) {
+    // What a device sends with them that they did not write (the title of the window beside its chat, words its
+    // microphone heard while KOS worked it) holds nothing back: the turn that takes them is tainted with it (hear).
+    // An ask that starts tainted by what it is about still waits for a turn of its own.
+    if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.tainted?.length && !opts.replyNote && !opts.roomTalk && !opts.quote) {
       const waiting = this.pending.add(sessionId, text, [], originOf(opts), flagsOf(opts));
       const how = await new Promise<Heard>((taken) => this.steered.set(sessionId, [...(this.steered.get(sessionId) ?? []), { id: waiting, ...(opts.channel ? { channel: opts.channel } : {}), taken }]));
       if (how === "heard") return { reply: "", halted: false, sessionId, steered: true };
@@ -2707,7 +2710,8 @@ export class Kernel {
         continue;
       }
       this.pending.take(w.id);
-      for (const source of [...(row.flags?.contextTaint ? [row.flags.contextTaint] : []), ...(row.flags?.tainted ?? [])]) taint.mark(source);
+      if (row.flags?.contextTaint) taint.mark(row.flags.contextTaint);
+      if (row.flags?.spoken && row.flags.duringSession) taint.mark(SPOKEN_OVER_SESSION);
       // Where they said it rides with the words, when it says only that.
       const where = row.flags?.contextRides ? row.flags.context : undefined;
       // The surface rides too, so the chat says where they were said, live and once kept.
@@ -4758,11 +4762,13 @@ export class Kernel {
    * arrives with its words that the owner did not write: a guest's
    * message, room talk, a quoted page, a file.
    */
-  private turnTaint(sessionId: string, opts: { taint?: Taint; tainted?: readonly TaintSource[]; guest?: Guest; guested?: GuestOrigin; roomTalk?: string; quote?: Quote; attachments?: Attachment[]; contextTaint?: TaintSource; contextFrom?: string }): Taint {
+  private turnTaint(sessionId: string, opts: { taint?: Taint; tainted?: readonly TaintSource[]; guest?: Guest; guested?: GuestOrigin; roomTalk?: string; quote?: Quote; attachments?: Attachment[]; contextTaint?: TaintSource; contextFrom?: string; spoken?: boolean; duringSession?: boolean }): Taint {
     const taint = opts.taint ?? new Taint(opts.tainted ?? []);
     // What the chat's history holds, or the history an aside borrows.
     for (const source of this.chatTaints.of(opts.contextFrom ?? sessionId)) taint.mark(source);
     if (opts.contextTaint) taint.mark(opts.contextTaint);
+    // A microphone cannot tell the owner from the room, or from what the device plays while KOS works it.
+    if (opts.spoken && opts.duringSession) taint.mark(SPOKEN_OVER_SESSION);
     if (opts.guest) taint.mark({ kind: "guest", where: opts.guest.name });
     else if (opts.guested) taint.mark({ kind: "guest" });
     if (opts.roomTalk?.trim()) taint.mark({ kind: "guest", where: "people in the room" });
@@ -5067,7 +5073,7 @@ export class Kernel {
       ...(input.quote ? { quote: input.quote } : {}),
       ...(input.roomTalk ? { roomTalk: input.roomTalk } : {}),
       ...(input.spoken ? { spoken: true } : {}),
-      ...(input.spoken && input.duringSession ? { tainted: [SPOKEN_OVER_SESSION] } : {}),
+      ...(input.spoken && input.duringSession ? { duringSession: true } : {}),
       /*
        * The surface's own thread may hand work on, and keep blobs.
        *
