@@ -267,13 +267,13 @@ export function AgentTerminal({
           )}
           <button
             type="button"
-            className="btn"
+            className="btn term-fill"
             title={full ? "Back to a window" : "Fill the screen"}
             onClick={() => setFull((v) => !v)}
           >
             {full ? "Shrink" : "Full screen"}
           </button>
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn term-close" onClick={onClose}>
             Close
           </button>
         </header>
