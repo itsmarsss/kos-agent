@@ -12,6 +12,8 @@ public final class SessionBarModel: ObservableObject {
   @Published public var waiting = false
   /// The chat's microphone is open, the chat window in sight or not: the bar says so for as long as it is.
   @Published public var listening = false
+  /// Hands-free lost the recognizer and is trying it again.
+  @Published public var reconnecting = false
   /// When the session ends unless the owner gives it more.
   @Published public var until: Date
   /// The face of the KOS at work.
@@ -75,11 +77,11 @@ public struct SessionBar: View {
       }
       Spacer(minLength: 4)
       if model.listening {
-        Image(systemName: "mic.fill")
+        Image(systemName: model.reconnecting ? "mic.slash.fill" : "mic.fill")
           .font(.system(size: 12, weight: .semibold))
-          .foregroundStyle(Theme.accent)
-          .help("KOS is listening")
-          .accessibilityLabel("KOS is listening")
+          .foregroundStyle(model.reconnecting ? Theme.warn : Theme.accent)
+          .help(model.reconnecting ? "Microphone reconnecting" : "KOS is listening")
+          .accessibilityLabel(model.reconnecting ? "Microphone reconnecting" : "KOS is listening")
       }
       Button("+15 min", action: model.extend)
         .buttonStyle(KOSButtonStyle(.ghost, capsule: true))

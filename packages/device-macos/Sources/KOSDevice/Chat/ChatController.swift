@@ -10,10 +10,11 @@ import DeviceUI
 /// The owner's voice goes the same way as their typing (docs/computer.md,
 /// Voice): what they said is sent once they have finished, a session of this
 /// chat's is paused while they speak and handed back after, and Stop said
-/// whole is the Mac's own Stop. Nothing listens unseen: the window leaving
-/// the screen ends it, hands-free too, and while it is open during a session
-/// the session's bar carries a microphone (`onListening`). Hands-free during
-/// any session on this Mac takes only Stop, and is off once the session ends.
+/// whole is the Mac's own Stop. Hands-free is the owner's switch and stays on
+/// whatever this window does; what says the microphone is open is the menu
+/// bar, its panel and the session's bar (`onListening`), and the Mac locking
+/// or sleeping ends it (`ListeningGuard`). Hands-free during any session on
+/// this Mac takes only Stop.
 ///
 /// It talks to one KOS at a time, the one the window speaks of (the one at
 /// work, else the first connected, else the first paired), and a call from
@@ -30,10 +31,11 @@ final class ChatController {
   var stopSaid: () -> Void = {}
   /// "Pause KOS on this Mac" is on: nothing heard is sent.
   var pausedHere: () -> Bool = { false }
-  /// The microphone opened or closed, hands-free between words included: the session's bar says so.
-  var onListening: ((Bool) -> Void)?
+  /// The microphone opened or closed, hands-free between words included, or lost its recognizer and is trying it
+  /// again: the menu bar and the session's bar say so.
+  var onListening: ((_ open: Bool, _ reconnecting: Bool) -> Void)?
   private var listeningWatch: AnyCancellable?
-  /// Ends listening when the Mac stops showing it: the app hidden, the display asleep, the screen locked.
+  /// Ends listening when the Mac leaves the owner's eyes: the display asleep, the screen locked. Kept for the app's life.
   private let unseen: ListeningGuard
   private var hold = VoiceHold()
   /// A frame to a KOS, by this Mac's device id there.
@@ -61,7 +63,6 @@ final class ChatController {
     window.onKey = { [weak self] in self?.readSelection() }
     // Back from another app, the owner may have selected something else in the same field: read as on opening.
     window.onResign = { [weak self] in self?.openRead = true }
-    window.onHide = { [weak self] in self?.unseen.windowLeft() }
     return window
   }()
   /// Whether the window was ever made: stepping aside does not make one.
@@ -104,10 +105,10 @@ final class ChatController {
     unseen = ListeningGuard(voice: voice)
     voice.send = { [weak self] words in self?.heard(words) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
-    listeningWatch = voice.$state.combineLatest(voice.$handsFree)
-      .map { state, handsFree in handsFree || state == .asking || state == .listening || state == .finishing }
+    listeningWatch = voice.$state.combineLatest(voice.$handsFree, voice.$reconnecting)
+      .map { state, handsFree, reconnecting in [handsFree || state == .asking || state == .listening || state == .finishing, reconnecting] }
       .removeDuplicates()
-      .sink { [weak self] on in self?.onListening?(on) }
+      .sink { [weak self] now in self?.onListening?(now[0], now[1]) }
     model.send = { [weak self] text, quote, spoken in self?.say(text, quote: quote, spoken: spoken) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
@@ -128,10 +129,9 @@ final class ChatController {
     if isOpen { close() } else { open() }
   }
 
-  /// The window put away: a session its chat holds goes on, so KOS can work the screen behind it. Nothing listens
-  /// behind a window the owner closed.
+  /// The window put away: a session its chat holds goes on, so KOS can work the screen behind it. Hands-free goes
+  /// on too: the menu bar says the microphone is open.
   private func close() {
-    voice.cancel()
     window.orderOut(nil)
   }
 
@@ -267,10 +267,19 @@ final class ChatController {
   /// The microphone is open: listening, about to, or hands-free between two things said.
   var listening: Bool { voice.active || voice.handsFree }
 
-  /// The owner's Stop, or their pause of KOS on this Mac: the microphone closes with whatever else ends.
+  /// The owner's own off (the panel's Stop listening), or their pause of KOS on this Mac: the microphone closes,
+  /// hands-free with it.
   func stopListening() {
     voice.cancel()
   }
+
+  /// The owner's Stop: what was being heard is dropped with whatever else stops. Hands-free, theirs to turn off, stays on.
+  func dropHeard() {
+    voice.drop()
+  }
+
+  /// Hands-free lost the recognizer and is trying it again.
+  var reconnecting: Bool { voice.reconnecting }
 
   /// Speaking pauses this chat's session as the owner's hand would; their words gone, the Mac is handed back.
   private func speaking(_ on: Bool) {
@@ -339,8 +348,6 @@ final class ChatController {
     case .stay:
       return
     case .hide:
-      // Out of KOS's way, and out of sight: it stops listening first, hands-free too.
-      voice.cancel()
       window.orderOut(nil)
     case .show(let clear):
       if clear, let target = workingIn {

@@ -144,11 +144,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.voice.allow = { Self.openVoiceSettings() }
     controller.onOwnerHand = { [unowned self] in chat.ownerTookOver() }
     controller.talkKey = { [unowned self] in talkKey.binding }
-    chat.onListening = { [unowned self] on in
-      overlay.setListening(on)
+    chat.onListening = { [unowned self] open, reconnecting in
+      overlay.setListening(open, reconnecting: reconnecting)
       menu.refresh()
     }
     menu.listening = { [unowned self] in chat.listening }
+    menu.reconnecting = { [unowned self] in chat.reconnecting }
     menu.onStopListening = { [unowned self] in chat.stopListening() }
     controller.letThrough = { [unowned self] on in chat.letThrough(on) }
     controller.yieldKeys = { [unowned self] in await chat.yieldKeys() }
@@ -570,8 +571,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Whatever is live or asked for ends here, an idle session of the window's own chat too; its KOS is told by
     // the Stop itself. A turn of the window's chat that Stop did not reach is told as well (ShutOff.stop).
     let does = ShutOff.stop(sessionLive: session != nil, sessionIsChats: mine, chatBusy: chat.model.busy)
-    // Stop closes the microphone too, hands-free with it: nothing goes on hearing after the owner said stop.
-    chat.stopListening()
+    // Stop drops what the microphone was hearing too. Hands-free is the owner's switch, and stays as they left it.
+    chat.dropHeard()
     if does.endSession { controller.stop() }
     if does.tellChat { chat.tellStop() }
   }

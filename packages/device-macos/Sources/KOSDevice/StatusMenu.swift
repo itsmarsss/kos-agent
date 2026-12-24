@@ -38,6 +38,8 @@ final class StatusMenu: NSObject {
   var sessionLive: () -> Bool = { false }
   /// Whether the chat's microphone is open, and the owner's word to close it.
   var listening: () -> Bool = { false }
+  /// Hands-free lost the recognizer and is trying it again: the mark says so.
+  var reconnecting: () -> Bool = { false }
   var onStopListening: (() -> Void)?
   /// "Pause KOS on this Mac": where it stands, and the owner's change to it.
   var pausedHere: () -> Bool = { false }
@@ -235,20 +237,17 @@ final class StatusMenu: NSObject {
   /// Redraws the icon and the words beside it; the menu itself is built fresh each time it opens.
   func refresh() {
     let now = snapshot()
-    let image: NSImage?
+    let open = listening()
+    let connected = now.kos.contains { if case .connected = $0.link { return true } else { return false } }
+    // The mark is a microphone for as long as the chat's is open, whatever KOS for Mac's windows do (StatusIcon).
+    let mark = StatusIcon.symbol(now.turn.state, connected: connected, listening: open, reconnecting: reconnecting())
+    var image = NSImage(systemSymbolName: mark.name, accessibilityDescription: mark.says)
     var tint: NSColor?
     switch now.turn.state {
-    case .idle:
-      let connected = now.kos.contains { if case .connected = $0.link { return true } else { return false } }
-      image = NSImage(systemSymbolName: connected ? "cursorarrow" : "cursorarrow.slash", accessibilityDescription: "KOS for Mac")
-    case .working:
-      image = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "KOS for Mac, working")
-      tint = Palette.accent
-    case .paused:
-      image = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "KOS for Mac, paused: you have control")
-      tint = Palette.amber
-    case .waiting:
-      image = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "KOS for Mac, waiting on you").map { Self.badged($0, Palette.amber) }
+    case .idle: tint = open ? Palette.accent : nil
+    case .working: tint = Palette.accent
+    case .paused: tint = Palette.amber
+    case .waiting: image = image.map { Self.badged($0, Palette.amber) }
     }
     image?.isTemplate = tint == nil && now.turn.state == .idle
     item.button?.image = image

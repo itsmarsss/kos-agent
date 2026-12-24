@@ -21,6 +21,26 @@ public struct StatusLine: Equatable, Identifiable {
   }
 }
 
+/// KOS for Mac's own mark in the menu bar, which is there whatever its windows do: so it is what says the
+/// microphone is open. Open, the mark is a microphone, whatever else KOS is at (the tint and the words beside it
+/// still say that); closed, it is the pointer, as ever.
+public enum StatusIcon {
+  public static func symbol(_ turn: MenuTurn.State, connected: Bool, listening: Bool, reconnecting: Bool = false) -> (name: String, says: String) {
+    let at: String
+    switch turn {
+    case .idle: at = ""
+    case .working: at = ", working"
+    case .paused: at = ", paused: you have control"
+    case .waiting: at = ", waiting on you"
+    }
+    if listening {
+      return reconnecting ? ("mic.slash.fill", "KOS for Mac, microphone reconnecting\(at)") : ("mic.fill", "KOS for Mac, listening\(at)")
+    }
+    if turn == .idle { return (connected ? "cursorarrow" : "cursorarrow.slash", "KOS for Mac") }
+    return ("cursorarrow.rays", "KOS for Mac\(at)")
+  }
+}
+
 /// What the menu bar's panel shows: each KOS's line, what KOS is at, and what can be done now.
 public struct StatusPanelState: Equatable {
   public var kos: [StatusLine] = []

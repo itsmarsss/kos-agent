@@ -37,6 +37,20 @@ struct StatusPanelTests {
     #expect(!row.decides)
   }
 
+  @Test("the menu bar's own mark is a microphone for as long as the chat's is open, whatever KOS is at")
+  func mark() {
+    #expect(StatusIcon.symbol(.idle, connected: true, listening: false).name == "cursorarrow")
+    #expect(StatusIcon.symbol(.idle, connected: false, listening: false).name == "cursorarrow.slash")
+    #expect(StatusIcon.symbol(.working, connected: true, listening: false).name == "cursorarrow.rays")
+    for turn in [MenuTurn.State.idle, .working, .paused, .waiting] {
+      let open = StatusIcon.symbol(turn, connected: true, listening: true)
+      #expect(open.name == "mic.fill" && open.says.contains("listening"), "\(turn)")
+      let lost = StatusIcon.symbol(turn, connected: false, listening: true, reconnecting: true)
+      #expect(lost.name == "mic.slash.fill" && lost.says.contains("reconnecting"), "\(turn)")
+    }
+    #expect(StatusIcon.symbol(.paused, connected: true, listening: true).says == "KOS for Mac, listening, paused: you have control")
+  }
+
   @Test("several KOS act together, as the menu's rows did")
   func several() {
     let rows = titles {

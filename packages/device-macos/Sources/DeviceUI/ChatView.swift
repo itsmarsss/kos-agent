@@ -203,7 +203,8 @@ public struct ChatView: View {
           .textFieldStyle(.plain)
           .lineLimit(1...12)
           .focused($typing)
-          .disabled(!model.usable || voice.active)
+          // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
+          .disabled(!model.usable || hearing)
           .onSubmit(sendDraft)
           .onChange(of: model.menu?.token.raw) { picked = 0 }
           .onChange(of: typing) { if typing { model.readSelection() } }
@@ -211,18 +212,17 @@ public struct ChatView: View {
           .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape]) { press in menuKey(press) }
           // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
           .overlay(alignment: .topLeading) {
-            if model.draft.isEmpty && !voice.active {
-              Text(model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
+            if model.draft.isEmpty && !hearing {
+              Text(voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
                 .foregroundStyle(Theme.faint)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .allowsHitTesting(false)
             }
           }
-          .opacity(voice.active ? 0 : 1)
-        if voice.active {
-          // Hands-free while KOS works this Mac takes only Stop, and says so.
-          Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening, stopOnly: voice.stopOnly)
+          .opacity(hearing ? 0 : 1)
+        if hearing {
+          Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening)
         }
       }
       HStack(spacing: 6) {
@@ -306,6 +306,15 @@ public struct ChatView: View {
   /// How wide the mode's menu is: its four spans on one row.
   static let modeMenuWidth: CGFloat = 336
 
+  /// What is heard stands in the box's place: any listening but hands-free's with nothing heard yet, which leaves
+  /// the box to the owner.
+  private var hearing: Bool { voice.active && !voice.waitingOpen }
+
+  /// What the empty box says while hands-free waits for a word.
+  private var openHint: String {
+    voice.reconnecting ? "Reconnecting…" : voice.stopOnly ? "Say Stop, or hold to talk" : "Listening, or type"
+  }
+
   /// What the microphone has to say for itself: it could not listen, or heard nothing to send.
   private var voiceNote: String? {
     if case .unavailable(let why) = voice.state { return why }
@@ -352,12 +361,11 @@ private struct Heard: View {
   let words: String
   let asking: Bool
   let live: Bool
-  let stopOnly: Bool
 
   var body: some View {
     HStack(alignment: .top, spacing: 8) {
       ListeningBars(on: live, compact: true)
-      Text(words.isEmpty ? (asking ? "Asking…" : stopOnly ? "Say Stop, or hold to talk" : "Listening…") : words)
+      Text(words.isEmpty ? (asking ? "Asking…" : "Listening…") : words)
         .foregroundStyle(words.isEmpty ? Theme.muted : Theme.text)
         .lineLimit(4)
         .truncationMode(.head)

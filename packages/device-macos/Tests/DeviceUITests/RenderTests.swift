@@ -389,9 +389,15 @@ struct RenderTests {
     #expect(voice.stopOnly)
     _ = try draw("chat-voice-stop-only")
     model.session = nil
-    // The session over, hands-free is off: the owner turns it on again.
+    // The session over, hands-free is on still, the box the owner's to type in while it waits for a word.
     voice.setSession(false)
-    #expect(!voice.handsFree)
+    #expect(voice.handsFree)
+    // Between two things said, waiting for a word: as hands-free stands most of the time.
+    speech.heard?("", true)
+    for _ in 0..<40 { await Task.yield() }
+    voice.note = nil
+    #expect(voice.handsFree && voice.waitingOpen)
+    _ = try draw("chat-voice-hands-free-waiting")
     voice.cancel()
     model.show(conversation: "mac:owner", title: "Q3 review", lines: lines + [.kos("The chart matches the deck now.")])
     #expect(!model.busy)
