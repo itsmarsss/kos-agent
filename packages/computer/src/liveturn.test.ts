@@ -53,7 +53,7 @@ afterEach(() => {
   for (const r of rigs.splice(0)) r.close();
 });
 
-async function rig(steps: ScriptStep[], over: { route?: boolean; watch?: number; granted?: boolean; options?: ScriptedOptions; stepwise?: (request: GenerateRequest, n: number) => ModelResponse; secret?: string; asks?: true } = {}): Promise<Rig> {
+async function rig(steps: ScriptStep[], over: { route?: boolean; watch?: number; granted?: boolean; options?: ScriptedOptions; stepwise?: (request: GenerateRequest, n: number) => ModelResponse; secret?: string; asks?: true; /** Waits take their real time. */ timed?: true } = {}): Promise<Rig> {
   const root = mkdtempSync(join(tmpdir(), "kos-live-turn-"));
   const secrets = new SecretsRegistry();
   const hostKey = generateKeyPairSync("ed25519").privateKey;
@@ -89,7 +89,7 @@ async function rig(steps: ScriptStep[], over: { route?: boolean; watch?: number;
     openLive: (open) => provider.open(open),
   };
   const booted: { kernel?: Kernel } = {};
-  const module = computerModule({ hub, chrome: new OwnerChrome(hub), caller: () => booted.kernel?.callerConversationId, titleOf: (id) => id, settleMs: 0, sleep: async () => undefined, ...(over.asks ? { asksEachStep: () => true } : {}) });
+  const module = computerModule({ hub, chrome: new OwnerChrome(hub), caller: () => booted.kernel?.callerConversationId, titleOf: (id) => id, settleMs: 0, ...(over.timed ? {} : { sleep: async () => undefined }), ...(over.asks ? { asksEachStep: () => true } : {}) });
   const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference, extraModules: [module], profileOverrides: { name: "Kenny", timezone: "UTC" } });
   booted.kernel = kernel;
   kernel.setLiveScreens(module.live);
@@ -221,6 +221,29 @@ describe("a turn asked to be live", () => {
     expect(r.mac.watching.on).toBeUndefined();
     expect(r.asked).toHaveLength(0);
     r.kernel.killSwitch.resume();
+  });
+
+  it("keeps streaming while an act of it waits on the screen, and what the wait itself reads goes to nobody", async () => {
+    const r = await rig([{ until: "screen" }, { act: "computer.act", input: { action: "wait", duration: 5, text: "Saved", then: "none", intent: "wait for the save" } }, { done: "Saved." }], { timed: true });
+    const running = live(r);
+    for (let i = 0; i < 100 && !r.sent().length; i += 1) await sleep(20);
+    await sleep(700);
+    r.mac.page!.push({ key: 9, tag: "#text", name: "Saved", box: { x: 20, y: 400, width: 300, height: 20 } });
+    expect((await running).reply).toBe("Saved.");
+    // The wait read the screen itself, in words alone, and ended on the words; it took well under its five seconds.
+    const reads = r.mac.calls.filter((c) => c.method === "screen.capture" && c.params.picture === "never");
+    expect(reads.length).toBeGreaterThanOrEqual(2);
+    const result = r.sent().find((e) => e.kind === "result");
+    expect(result?.kind === "result" && result.content).toMatch(/the words waited for are on the screen/);
+    // The stream went on meanwhile: the change reached the model as a stream event, before the act's result.
+    const kinds = r.sent().map((e) => (e.kind === "screen" ? (e.text.includes("Saved") ? "screen:saved" : "screen") : e.kind));
+    expect(kinds.indexOf("screen:saved")).toBeGreaterThan(0);
+    expect(kinds.indexOf("screen:saved")).toBeLessThan(kinds.indexOf("result"));
+    // What was counted against the session's allowance is what the stream sent, and nothing of the wait's own readings.
+    const ended = r.kernel.audit.recent(1)[0]!;
+    const streamed = r.sent().reduce((sum, e) => sum + (e.kind === "screen" ? e.text.length : 0), 0);
+    expect(JSON.parse(String(ended.args))).toMatchObject({ screenChars: streamed });
+    expect(streamed).toBeLessThan(2_000);
   });
 
   it("hears the owner mid-stream", async () => {

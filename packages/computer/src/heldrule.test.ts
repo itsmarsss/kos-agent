@@ -108,6 +108,12 @@ const HELD: { name: string; input: Record<string, unknown>; method: string; why:
   { name: "a payment form's submit, by ref", input: { action: "left_click", ref: "@e6" }, method: "element.act", why: /payment fields/ },
   { name: "a press of Send, by ref", input: { action: "left_click", ref: "@e3" }, method: "element.act", why: /Send/ },
   { name: "a press of Delete Draft, by ref", input: { action: "left_click", ref: "@e4" }, method: "element.act", why: /Delete Draft/ },
+  // A pick and a focus by ref are judged on the ref's own control, as a press of it is.
+  { name: "a pick on Send, by ref", input: { action: "pick", ref: "@e3", text: "Now" }, method: "element.act", why: /Send/ },
+  { name: "a focus on Delete Draft, by ref", input: { action: "focus", ref: "@e4" }, method: "element.act", why: /Delete Draft/ },
+  // Written as a line, which is shaped to the same step before anything judges it.
+  { name: "a press of Send, written as a ref line", input: { actions: ["click @e3"] }, method: "element.act", why: /Send/ },
+  { name: "a press of Send as the last line of a run", input: { actions: ["read", "click @e3"] }, method: "element.act", why: /Send/ },
 ];
 
 for (const rule of [false, true]) {
