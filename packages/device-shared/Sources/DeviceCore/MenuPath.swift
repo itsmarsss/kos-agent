@@ -8,6 +8,18 @@ public enum MenuPath {
   static var depth: Int { 6 }
   static var items: Int { 200 }
 
+  /// Whether a control is one whose press shows a menu or a list of choices, by Accessibility's own role for it: a
+  /// pop-up button, a menu button, a combo box, an item of the menu bar or of a menu (which may hold a submenu).
+  /// Anything else does what it does when pressed, so `pick` never presses it.
+  public static func opens(role: String, subrole: String?) -> Bool {
+    ["AXPopUpButton", "AXMenuButton", "AXComboBox", "AXMenuBarItem", "AXMenuItem"].contains(role) || subrole == "AXMenuButton"
+  }
+
+  /// What a pick aimed at any other control is told: nothing was pressed, and what it is.
+  public static func notAMenu(_ said: String, role: IndexRole) -> DeviceError {
+    DeviceError(.badRequest, "\(said) is a \(role.rawValue), not a menu: nothing was pressed. Click it instead, if a click is what is meant.")
+  }
+
   /// A path's names, in order; none for one that names nothing.
   public static func names(_ path: String) -> [String] {
     let names = path.split(separator: ">", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }

@@ -4,7 +4,8 @@ import Testing
 
 @testable import DeviceUI
 
-/// Whatever takes the chat's microphone out of the owner's sight ends the listening, hands-free included.
+/// Hands-free is the owner's switch. What turns it off without them is the Mac leaving their eyes, and nothing
+/// KOS for Mac's own windows do.
 @MainActor
 @Suite("Nothing listens unseen")
 struct ListeningGuardTests {
@@ -15,25 +16,15 @@ struct ListeningGuardTests {
     return voice
   }
 
-  @Test func theWindowLeavingTheScreenEndsListening() async {
-    let voice = await handsFree()
-    #expect(voice.state == .listening && voice.handsFree)
-    let watch = ListeningGuard(voice: voice, centers: .init(app: .init(), workspace: .init(), distributed: .init()))
-    watch.windowLeft()
-    #expect(voice.state == .idle && !voice.handsFree)
-  }
-
   @Test func sleepLockAndAnotherUserEachEndListening() async {
-    let app = NotificationCenter()
     let workspace = NotificationCenter()
     let distributed = NotificationCenter()
-    let ends = ListeningGuard.appEnds.map { (app, $0) } + ListeningGuard.workspaceEnds.map { (workspace, $0) }
-      + ListeningGuard.distributedEnds.map { (distributed, $0) }
-    // KOS for Mac hidden, the display asleep, the Mac asleep, the session resigned, the lock and the saver.
-    #expect(ends.count == 6)
+    let ends = ListeningGuard.workspaceEnds.map { (workspace, $0) } + ListeningGuard.distributedEnds.map { (distributed, $0) }
+    // The display asleep, the Mac asleep, the session resigned, the lock and the saver.
+    #expect(ends.count == 5)
     var voices: [VoiceModel] = []
     for _ in ends { voices.append(await handsFree()) }
-    check(ends, voices, centers: .init(app: app, workspace: workspace, distributed: distributed))
+    check(ends, voices, centers: .init(workspace: workspace, distributed: distributed))
   }
 
   /// Each notice, posted where macOS posts it, ends its own voice's listening at once.
@@ -47,11 +38,18 @@ struct ListeningGuardTests {
     }
   }
 
-  @Test func aNoticeOnAnotherCenterEndsNothing() async {
+  @Test func theAppHiddenOrANoticeOnAnotherCenterEndsNothing() async {
     let voice = await handsFree()
-    let app = NotificationCenter()
-    let watch = ListeningGuard(voice: voice, centers: .init(app: app, workspace: NotificationCenter(), distributed: NotificationCenter()))
-    app.post(name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+    let workspace = NotificationCenter()
+    let distributed = NotificationCenter()
+    let watch = ListeningGuard(voice: voice, centers: .init(workspace: workspace, distributed: distributed))
+    // KOS for Mac hidden, or its windows gone: the menu bar still says the microphone is open, so it stays open.
+    for center in [workspace, distributed] {
+      center.post(name: Notification.Name("NSApplicationDidHideNotification"), object: nil)
+      center.post(name: Notification.Name("NSWindowDidMiniaturizeNotification"), object: nil)
+    }
+    // A lock notice that did not come from where macOS posts it is not one.
+    workspace.post(name: Notification.Name("com.apple.screenIsLocked"), object: nil)
     #expect(voice.state == .listening && voice.handsFree)
     withExtendedLifetime(watch) {}
   }

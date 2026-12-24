@@ -36,6 +36,11 @@ final class StatusMenu: NSObject {
   var onStop: (() -> Void)?
   /// Whether a session is live or being asked for: the panel then opens on Stop KOS.
   var sessionLive: () -> Bool = { false }
+  /// Whether the chat's microphone is open, and the owner's word to close it.
+  var listening: () -> Bool = { false }
+  /// Hands-free lost the recognizer and is trying it again: the mark says so.
+  var reconnecting: () -> Bool = { false }
+  var onStopListening: (() -> Void)?
   /// "Pause KOS on this Mac": where it stands, and the owner's change to it.
   var pausedHere: () -> Bool = { false }
   var onSetPaused: ((Bool) -> Void)?
@@ -53,6 +58,11 @@ final class StatusMenu: NSObject {
   /// for the pointer to leave (StatusPanelRule).
   private var shown: [StatusRow] = []
   private var placed: [String: RowPlacement] = [:]
+  /// The row under the pointer, by its place among `shown`, and the head drawn over the rows.
+  private var hovered: Int?
+  /// The row the arrows are on, by what it is, so it is still theirs after a redraw.
+  private var picked: String?
+  private var head: StatusPanelState?
   private var held: Timer?
   /// Open now: its keys are the panel's while it is, so nothing is typed for KOS then.
   var isOpen: Bool { panel != nil }
@@ -75,7 +85,7 @@ final class StatusMenu: NSObject {
   /// The panel under the menu bar item, with the keyboard, as it stands now.
   private func open() {
     guard let button = item.button, let anchor = button.window else { return }
-    let host = hosted(state())
+    let host = hosted(state()).view
     let size = host.frame.size
     let panel = KeyPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     panel.isFloatingPanel = true
@@ -115,6 +125,9 @@ final class StatusMenu: NSObject {
     held = nil
     shown = []
     placed = [:]
+    hovered = nil
+    picked = nil
+    head = nil
     outside.forEach(NSEvent.removeMonitor)
     outside = []
     panel?.orderOut(nil)
@@ -132,6 +145,7 @@ final class StatusMenu: NSObject {
     }
     state.turn = now.turn
     state.sessionLive = sessionLive()
+    state.listening = listening()
     state.pausedHere = pausedHere()
     let links = now.kos.map(\.link)
     state.canRetry = links.contains(where: Self.redialable)
@@ -141,12 +155,24 @@ final class StatusMenu: NSObject {
     return state
   }
 
-  /// The panel for a state, its rows placed: a row that is new or has moved stands where it is from now.
-  private func content(_ state: StatusPanelState) -> StatusPanel {
-    shown = StatusRow.rows(for: state)
+  /// The panel as things stand, drawn without moving the row under the pointer (StatusPanelRule.arrange): when it
+  /// would move, that row and the head over it stay as drawn and the rest follows, Stop KOS among it at once; false
+  /// then, and it is drawn in its proper order when the pointer leaves. A row that is new or has moved stands where
+  /// it is from now.
+  private func content(_ state: StatusPanelState) -> (panel: StatusPanel, settled: Bool) {
+    let headMoved = head.map { $0.kos != state.kos || $0.turn != state.turn } ?? false
+    let arranged = StatusPanelRule.arrange(shown: shown, next: StatusRow.rows(for: state), hovered: hovered, headMoved: headMoved)
+    var drawn = state
+    if !arranged.settled, let head {
+      drawn.kos = head.kos
+      drawn.turn = head.turn
+    }
+    head = drawn
+    shown = arranged.rows
     placed = StatusPanelRule.placements(shown, before: placed, now: Date())
     var actions = StatusPanelActions()
     actions.stop = { [weak self] in self?.onStop?() }
+    actions.stopListening = { [weak self] in self?.onStopListening?() }
     actions.approve = { [weak self] id in self?.onDecide?(id, true) }
     actions.deny = { [weak self] id in self?.onDecide?(id, false) }
     actions.takeOver = { [weak self] in self?.onPause?() }
@@ -165,58 +191,63 @@ final class StatusMenu: NSObject {
     }
     actions.quit = { NSApp.terminate(nil) }
     actions.close = { [weak self] in self?.close() }
-    return StatusPanel(state: state, actions: actions, placed: placed)
+    actions.hover = { [weak self] index in self?.hovered = index }
+    actions.pick = { [weak self] id in self?.picked = id }
+    let panel = StatusPanel(
+      state: drawn, rows: shown, ask: state.turn.ask?.id, actions: actions, placed: placed, picked: StatusPanelRule.picked(picked, in: shown))
+    return (panel, arranged.settled)
   }
 
   /// The panel's content in a view of its own shape: rounded, hairlined, as tall as its rows.
-  private func hosted(_ state: StatusPanelState) -> NSView {
-    let host = NSHostingView(rootView: content(state).kosWindowVisibility())
+  private func hosted(_ state: StatusPanelState) -> (view: NSView, settled: Bool) {
+    let (content, settled) = content(state)
+    let host = NSHostingView(rootView: content.kosWindowVisibility())
     host.frame = CGRect(origin: .zero, size: host.fittingSize)
     host.wantsLayer = true
     host.layer?.cornerRadius = 10
     host.layer?.masksToBounds = true
     host.layer?.borderWidth = 1
     host.layer?.borderColor = NSColor.separatorColor.cgColor
-    return host
+    return (host, settled)
   }
 
-  /// The open panel drawn again as things changed, at the size its rows now need, its top where it was.
-  /// Its rows are never rearranged under the pointer: with the pointer inside and the rows changed it waits, and
-  /// is drawn when the pointer has left.
+  /// The open panel drawn again as things changed, at once, at the size its rows now need, its top where it was.
+  /// Only the row under the pointer is never moved: while that keeps the rows out of their proper order, it is
+  /// looked at again until the pointer has left.
   private func redraw() {
     guard let panel else { return }
-    let next = state()
-    guard StatusPanelRule.mayRedraw(shown: shown, next: StatusRow.rows(for: next), pointerInside: panel.frame.contains(NSEvent.mouseLocation)) else {
-      if held == nil {
-        held = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.redraw() } }
-      }
-      return
-    }
-    held?.invalidate()
-    held = nil
-    let host = hosted(next)
+    if !panel.frame.contains(NSEvent.mouseLocation) { hovered = nil }
+    let (host, settled) = hosted(state())
     let top = panel.frame.maxY
     panel.contentView = host
     panel.setFrame(CGRect(x: panel.frame.minX, y: top - host.frame.height, width: host.frame.width, height: host.frame.height), display: true)
+    if settled {
+      held?.invalidate()
+      held = nil
+    } else if held == nil {
+      held = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self, let panel = self.panel, !panel.frame.contains(NSEvent.mouseLocation) else { return }
+          self.redraw()
+        }
+      }
+    }
   }
 
   /// Redraws the icon and the words beside it; the menu itself is built fresh each time it opens.
   func refresh() {
     let now = snapshot()
-    let image: NSImage?
+    let open = listening()
+    let connected = now.kos.contains { if case .connected = $0.link { return true } else { return false } }
+    // The mark is a microphone for as long as the chat's is open, whatever KOS for Mac's windows do (StatusIcon).
+    let mark = StatusIcon.symbol(now.turn.state, connected: connected, listening: open, reconnecting: reconnecting())
+    var image = NSImage(systemSymbolName: mark.name, accessibilityDescription: mark.says)
     var tint: NSColor?
     switch now.turn.state {
-    case .idle:
-      let connected = now.kos.contains { if case .connected = $0.link { return true } else { return false } }
-      image = NSImage(systemSymbolName: connected ? "cursorarrow" : "cursorarrow.slash", accessibilityDescription: "KOS for Mac")
-    case .working:
-      image = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "KOS for Mac, working")
-      tint = Palette.accent
-    case .paused:
-      image = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "KOS for Mac, paused: you have control")
-      tint = Palette.amber
-    case .waiting:
-      image = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "KOS for Mac, waiting on you").map { Self.badged($0, Palette.amber) }
+    case .idle: tint = open ? Palette.accent : nil
+    case .working: tint = Palette.accent
+    case .paused: tint = Palette.amber
+    case .waiting: image = image.map { Self.badged($0, Palette.amber) }
     }
     image?.isTemplate = tint == nil && now.turn.state == .idle
     item.button?.image = image

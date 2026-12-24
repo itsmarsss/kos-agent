@@ -103,6 +103,38 @@ struct VoiceRulesTests {
     }
   }
 
+  @Test func aKeyThatStopsKOSIsNeverTheKeyThatListens() throws {
+    // Each stop key the owner can set, set now or not: not recorded, not kept, and KOS presses neither.
+    for stop in StopKey.allCases {
+      guard let combo = stop.combo else { continue }
+      #expect(TalkKey.isCommon(combo), "\(stop.label)")
+      #expect(TalkKey.recorded(code: combo.code, modifiers: combo.modifiers) == .ignore, "\(stop.label)")
+      let kept = try #require(combo.text)
+      #expect(TalkKey.resolve(kept: kept, standardFree: true) == nil, "\(stop.label)")
+      #expect(OwnKeys.refusal(combo, talk: TalkKey.standard) != nil, "\(stop.label)")
+    }
+    // The same key with other modifiers is an ordinary choice.
+    #expect(!TalkKey.isCommon(KeyCombo(code: 47, modifiers: [.control, .option])))
+  }
+
+  @Test func heardWordsStopFirstThenMeetThePauseAndTheLine() {
+    // Stop, said whole, is Stop whenever something is going: paused or offline, it still only stops.
+    #expect(VoiceCommand.take("KOS, stop.", going: true, pausedHere: false, connected: true) == .stop)
+    #expect(VoiceCommand.take("stop", going: true, pausedHere: true, connected: false) == .stop)
+    // With nothing going the word is words, and goes as any do.
+    #expect(VoiceCommand.take("stop", going: false, pausedHere: false, connected: true) == .send)
+    #expect(VoiceCommand.take("open the report", going: true, pausedHere: false, connected: true) == .send)
+    // "Pause KOS on this Mac" refuses what is heard, as it refuses a session.
+    #expect(VoiceCommand.take("open the report", going: false, pausedHere: true, connected: true) == .refused(VoiceCommand.pausedWords))
+    #expect(VoiceCommand.take("stop", going: false, pausedHere: true, connected: true) == .refused(VoiceCommand.pausedWords))
+    #expect(VoiceCommand.take("open the report", going: false, pausedHere: false, connected: false) == .refused(VoiceCommand.offlineWords))
+  }
+
+  @Test func onlyTypedWordsLiftAStop() {
+    #expect(VoiceCommand.liftsStop(spoken: false))
+    #expect(!VoiceCommand.liftsStop(spoken: true))
+  }
+
   @Test func theTalkKeyIsKOSsOnlyWhileItHoldsIt() {
     let j = KeyCombo(code: 38, modifiers: [.option, .command])
     var asked: [KeyCombo] = []

@@ -1,6 +1,6 @@
 /** Typed client for the KOS dashboard API. */
 
-import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
+import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
 
@@ -98,6 +98,8 @@ export interface Status {
   imessage?: { state: "watching" | "skipped" | "failed"; detail?: string };
   /** The chat engine answering chats instead of the routes (Claude Code), by name; absent on the API loop. */
   engine?: string;
+  /** Which Claude Code the chat engine and builds run, its version, and why not when it cannot run; absent from an older host. */
+  claudeCode?: ClaudeCodeStatus;
   /** The commit KOS runs, and a newer one whose checks passed when the VM's updater saw one; absent when unknown. */
   version?: KosVersion & { available?: { sha: string; count: number | null; held: string[] } };
   /** Which model answers each task class, when the router can say. */

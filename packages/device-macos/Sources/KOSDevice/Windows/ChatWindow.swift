@@ -13,8 +13,6 @@ final class ChatWindow: NSPanel {
   var onKey: (() -> Void)?
   /// The window gave the keyboard up, to another app the owner may select in.
   var onResign: (() -> Void)?
-  /// The window left the screen, however it did: nothing listens behind a window that is not there.
-  var onHide: (() -> Void)?
 
   init(model: ChatModel, voice: VoiceModel) {
     super.init(
@@ -52,21 +50,6 @@ final class ChatWindow: NSPanel {
   override func resignKey() {
     super.resignKey()
     onResign?()
-  }
-
-  override func orderOut(_ sender: Any?) {
-    super.orderOut(sender)
-    onHide?()
-  }
-
-  override func close() {
-    super.close()
-    onHide?()
-  }
-
-  override func miniaturize(_ sender: Any?) {
-    super.miniaturize(sender)
-    onHide?()
   }
 
   func present() {

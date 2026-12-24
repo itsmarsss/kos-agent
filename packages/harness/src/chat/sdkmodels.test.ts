@@ -83,6 +83,23 @@ describe("the chat engine's models", () => {
     }
   });
 
+  it("lists from the Claude Code KOS_CLAUDE_BIN names, told not to update itself", async () => {
+    const started: Parameters<ListFn>[0]["options"][] = [];
+    const run: ListFn = ({ options }) => {
+      started.push(options);
+      return { initializationResult: async () => ({ models: rows, account: SIGNED_IN }), close: () => undefined };
+    };
+    // Any absolute executable stands in: nothing is started here.
+    const models = new SdkModels(run, { HOME: "/tmp", USER: "owner", KOS_CLAUDE_BIN: process.execPath });
+    try {
+      await models.list();
+      expect(started[0]?.pathToClaudeCodeExecutable).toBe(process.execPath);
+      expect(started[0]?.env).toMatchObject({ DISABLE_AUTOUPDATER: "1", DISABLE_UPDATES: "1" });
+    } finally {
+      models.close();
+    }
+  });
+
   it("says the engine is signed out when nobody is, rather than offering the list it gives then", async () => {
     // What the engine answers with an empty HOME: a generic list, and an account with no token.
     const { run } = engine(async () => rows, { tokenSource: "none", apiProvider: "firstParty" });

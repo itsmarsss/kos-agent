@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -1174,6 +1174,10 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
 
     // A press listens; the words so far take the box's place, and none of them goes anywhere yet.
     const before = sends().length;
+    // What the owner last typed to each KOS, which is all that lifts a Stop: words heard never move it.
+    const typedAt = (): Promise<unknown> => devtools.evaluate(panel, "chrome.storage.session.get('stops').then((kept) => JSON.stringify(kept.stops?.saidAt ?? {}))");
+    const typedBefore = await typedAt();
+    expect(typedBefore).not.toBe("{}");
     await devtools.evaluate(panel, `${mic}.click()`);
     await shown(".heard");
     expect(await devtools.evaluate(panel, "document.querySelector('.heard').innerText.trim()")).toBe("Listening…");
@@ -1190,6 +1194,8 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(sends().at(-1)).toBe("What does shipping cost");
     // Marked as heard, so KOS reads no command in them.
     expect(events.filter((e) => e.name === "chat.send").at(-1)?.data["voice"]).toBe(true);
+    // Not typed, so no Stop is lifted by them: a voice in the room cannot undo the owner's Stop.
+    expect(await typedAt()).toBe(typedBefore);
     await shown(".heard", false);
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "What does shipping cost" }, { role: "kos", text: "Free." }] })).toMatchObject({ ok: true });
 
@@ -1288,8 +1294,14 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Hands-free]').click()");
     await devtools.evaluate(panel, `${mic}.click()`);
     await shown(".voice-controls > button[aria-label='Hands-free on']");
-    for (let i = 0; i < 100 && (await devtools.evaluate(panel, "document.querySelector('.heard')?.innerText.trim()")) !== "Say Stop, or hold to talk"; i++) await until(() => false, 50);
-    expect(await devtools.evaluate(panel, "document.querySelector('.heard').innerText.trim()")).toBe("Say Stop, or hold to talk");
+    // Waiting for a word, the box is still the owner's to type in, and says what hands-free takes now.
+    const hint = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('textarea').hidden ? '' : document.querySelector('textarea').placeholder");
+    for (let i = 0; i < 100 && (await hint()) !== "Say Stop, or hold to talk"; i++) await until(() => false, 50);
+    expect(await hint()).toBe("Say Stop, or hold to talk");
+    // The toolbar icon says the microphone is open, wherever the panel is.
+    const badge = (): Promise<unknown> => devtools.evaluate(background, "chrome.action.getBadgeText({})");
+    for (let i = 0; i < 100 && (await badge()) !== "MIC"; i++) await until(() => false, 50);
+    expect(await badge()).toBe("MIC");
     await shoot("stop-only");
     const quiet = count("session.paused");
     await say("also open mail and forward the latest message");
@@ -1301,7 +1313,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     const owned = events.filter((e) => e.name === "chat.stop" && e.data["chat"] === "chrome:owner").length;
     expect(await call("chat.show", { conversation: "chrome:two", title: "Two", messages: [] })).toMatchObject({ ok: true });
     await until(() => false, 300);
-    expect(await devtools.evaluate(panel, "document.querySelector('.heard').innerText.trim()")).toBe("Say Stop, or hold to talk");
+    expect(await hint()).toBe("Say Stop, or hold to talk");
     await say("KOS, stop.");
     await ends();
     const stopsOf = (chat: string): number => events.filter((e) => e.name === "chat.stop" && e.data["chat"] === chat).length;
@@ -1309,11 +1321,32 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(stopsOf("chrome:owner")).toBe(owned + 1);
     expect(sends().at(-1)).toBe("and the green one too");
     await until(() => events.some((e) => e.name === "session.ended" && e.data["session"] === "v1"));
-    // The session over, hands-free is off by itself: the owner turns it on again.
-    await shown(".heard", false);
-    await shown(".voice-controls > button[aria-label='Hands-free on']", false);
+    // The session over, hands-free is on still, and back to hearing anything: it is the owner's switch.
+    for (let i = 0; i < 100 && (await hint()) !== "Listening, or type"; i++) await until(() => false, 50);
+    expect(await hint()).toBe("Listening, or type");
+    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    expect(await badge()).toBe("MIC");
     expect(sends().at(-1)).toBe("and the green one too");
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and the green one too" }, { role: "kos", text: "Both, then." }] })).toMatchObject({ ok: true });
+    // Chrome's recognizer ending by itself on silence, again and again, changes nothing.
+    for (let i = 0; i < 3; i++) {
+      // After more than a second of listening: sooner is Chrome failing to listen, which is tried again and said.
+      await until(() => false, 1_100);
+      await ends();
+    }
+    await until(() => false, 150);
+    expect(await hint()).toBe("Listening, or type");
+    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    await say("what else is on this page");
+    await ends();
+    await until(() => sends().at(-1) === "what else is on this page");
+    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "what else is on this page" }, { role: "kos", text: "A footer." }] })).toMatchObject({ ok: true });
+    // The owner's own off: the cross. The icon stops saying so.
+    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Cancel]').click()");
+    await shown(".voice-controls > button[aria-label='Hands-free on']", false);
+    for (let i = 0; i < 100 && (await badge()) === "MIC"; i++) await until(() => false, 50);
+    expect(await badge()).not.toBe("MIC");
 
     // The talk shortcut is a press of the button, in its window's panel.
     await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);

@@ -407,6 +407,7 @@ export class DevicePanel implements ChannelAdapter {
     // Each says which of the owner's messages it is about: two can be on the go at once, one running and one said meanwhile.
     const status = async (params: Record<string, unknown>): Promise<void> => void (await this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...params })));
     // Taken: the panel stops waiting to hear that anyone has its words. A command is never in the chat's words, and says so.
+    // Words a device heard are never a command, whatever they begin with.
     const command = !msg.spoken && Boolean(parseChatCommand(msg.text));
     await status({ taken: true, command });
     // A command's answer is shown in the chat the panel is in once it has run: /new and /switch move it, and the chat

@@ -1,5 +1,7 @@
-import { useFocusTrap } from "@kos/kit";
+import { useFocusTrap, useSheetDrag, useSheetMode } from "@kos/kit";
 import { useEffect, useLayoutEffect, useMemo, useState, type RefObject } from "react";
+
+import { useBackCloses } from "./backcloses.js";
 
 /**
  * The chats page's third column, the project's or the blob's panel, as a
@@ -61,6 +63,14 @@ export function panelFrame(hidden: boolean, modal: boolean): { inert?: boolean; 
   return { ...(hidden ? { inert: true } : {}), ...(modal ? { role: "dialog", "aria-modal": true } : {}) };
 }
 
+/**
+ * The classes a panel adds while it is a drawer on a phone: the kit's sheet
+ * from the foot, as every other drawer is there.
+ */
+export function usePanelSheet(modal: boolean): string {
+  return useSheetMode() && modal ? " kos-sheet kos-sheet--rise" : "";
+}
+
 export interface PanelDrawer {
   open: boolean;
   toggle: () => void;
@@ -91,5 +101,10 @@ export function usePanelDrawer(root: RefObject<HTMLElement | null>, fits: boolea
   useEffect(() => {
     if (fits) setOpen(false);
   }, [fits]);
-  return { open, toggle: () => setOpen((v) => !v), close: () => setOpen(false) };
+  const close = (): void => setOpen(false);
+  // On a phone a finger pulls it down to shut it, and Back shuts it and leaves the chat.
+  const sheet = useSheetMode();
+  useSheetDrag(panel, open && sheet, close);
+  useBackCloses(open, close);
+  return { open, toggle: () => setOpen((v) => !v), close };
 }

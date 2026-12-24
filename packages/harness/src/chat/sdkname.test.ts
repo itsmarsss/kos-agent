@@ -5,7 +5,7 @@ import { basename } from "node:path";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "vitest";
 
-import { SdkOneShot, sdkModelFor, sdkTurnModel, type QueryFn, type SdkSpent } from "./sdkname.js";
+import { SdkOneShot, oneShotOptions, sdkModelFor, sdkTurnModel, type QueryFn, type SdkSpent } from "./sdkname.js";
 
 /** A stand-in for the Claude Code process: what it was started with, and the messages it gives. */
 function fakeQuery(messages: (options: Options) => AsyncIterable<SDKMessage>): QueryFn & { started: { prompt: string; options: Options }[] } {
@@ -154,5 +154,18 @@ describe("one short answer from the Agent SDK engine", () => {
     );
     await expect(none.ask(ask())).rejects.toThrow(/no result/);
     none.close();
+  });
+});
+
+describe("a one-shot ask's program", () => {
+  it("is the Claude Code KOS_CLAUDE_BIN names, told not to update itself, and the SDK's own without one", () => {
+    const ask = { system: "s", model: "small" };
+    // Any absolute executable stands in: nothing is started here.
+    const options = oneShotOptions(ask, tmpdir(), new AbortController(), { HOME: tmpdir(), KOS_CLAUDE_BIN: process.execPath });
+    expect(options.pathToClaudeCodeExecutable).toBe(process.execPath);
+    expect(options.env).toMatchObject({ DISABLE_AUTOUPDATER: "1", DISABLE_UPDATES: "1" });
+    const own = oneShotOptions(ask, tmpdir(), new AbortController(), { HOME: tmpdir() });
+    expect(own).not.toHaveProperty("pathToClaudeCodeExecutable");
+    expect(own.env).not.toHaveProperty("DISABLE_UPDATES");
   });
 });

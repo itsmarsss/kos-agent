@@ -10,13 +10,23 @@
  * voice.test.ts holds the two to each other. Three ways in: a press starts
  * it and a press sends, and a pause in speaking sends by itself; a button
  * held listens for as long as it is held and sends on release; hands-free,
- * it listens again after each thing said, until it is turned off or nobody
- * has spoken for about a minute. While KOS works this Chrome, for any
- * chat, hands-free takes only Stop: any other words want the button or the
- * key, so nothing a page plays aloud steers the work. What it hears during
- * a session is dropped, never sent once the session is over; the button or
- * the key, taking such a listening over, starts it afresh; and when the
- * session ends hands-free is off, for the owner to turn on again.
+ * it listens again after each thing said.
+ *
+ * Hands-free is the owner's switch: on, it stays on until they turn it off
+ * (`cancel`, which closing the side panel also does: the panel is the page
+ * that holds the microphone) or the microphone is refused. Nothing else
+ * turns it off. Silence is waited through for as long as it lasts, a
+ * recognizer that ends by itself is started again quietly, one that fails
+ * is tried again, sooner then later (RETRY_MS), and says so meanwhile
+ * (`reconnecting`), and a Stop drops what was being heard (`drop`) and it
+ * listens on.
+ *
+ * While KOS works this Chrome, for any chat, hands-free takes only Stop:
+ * any other words want the button or the key, so nothing a page plays
+ * aloud steers the work. What it hears during a session is dropped, never
+ * sent once the session is over; the button or the key, taking such a
+ * listening over, starts it afresh; and when the session ends it listens
+ * afresh, for anything again.
  *
  * What listens is a Recognizer (recognizers.ts). One that hears words as
  * they are said is `live`. A recording sent to KOS to transcribe is not: no
@@ -36,8 +46,11 @@ export interface Recognizer {
   readonly settleMs: number;
   /** Whether it may listen, without asking: a side panel cannot show Chrome's prompt, so a page of the extension's asks. */
   access(): Promise<SpeechAccess>;
-  /** Start listening. `heard` has everything said so far, and `final` once no more is coming. Throws with why when it cannot start. */
-  start(heard: (words: string, final: boolean) => void, failed: (why: string) => void): Promise<void>;
+  /**
+   * Start listening. `heard` has everything said so far, and `final` once no more is coming. `failed` says why it
+   * stopped, and `refused` when the owner or Chrome will not let it listen at all. Throws with why when it cannot start.
+   */
+  start(heard: (words: string, final: boolean) => void, failed: (why: string, refused?: boolean) => void): Promise<void>;
   /** No more is to be said: the last words are worked out and come as final. */
   finish(): void;
   /** Stop, and drop what was heard. */
@@ -124,6 +137,10 @@ export interface VoiceView {
   live: boolean;
   /** Hands-free, with KOS working this Chrome: it takes only Stop. */
   stopOnly: boolean;
+  /** Hands-free lost the recognizer and is trying it again. */
+  reconnecting: boolean;
+  /** Hands-free with nothing heard yet: the box is still the owner's to type in. */
+  waitingOpen: boolean;
 }
 
 export interface Timers {
@@ -150,10 +167,12 @@ export interface VoiceOptions {
   timers?: Timers;
 }
 
-/** How many pauses with nothing heard it listens through before it stops by itself. */
+/** How many pauses with nothing heard a press listens through before it stops by itself. Hands-free never does. */
 export const PATIENCE = 5;
-/** The same, hands-free: about a minute of nobody speaking, and it is off. */
-export const OPEN_PATIENCE = 40;
+/** How long hands-free waits before listening again after the recognizer ended by itself with nothing heard. */
+export const AGAIN_MS = 400;
+/** How long it waits to try a recognizer that failed: the first tries, then the last of them for good. */
+export const RETRY_MS = [1_000, 2_000, 5_000, 10_000] as const;
 
 export class VoiceMachine {
   private state: VoiceState = { kind: "idle" };
@@ -169,8 +188,13 @@ export class VoiceMachine {
   private spoke = false;
   /** Pauses gone by with nothing heard yet. */
   private quiet = 0;
-  /** Hands-free listenings in a row that ended with nothing in them. */
-  private empties = 0;
+  /** Failures in a row since hands-free last heard anything: how long the next try waits. */
+  private failures = 0;
+  /** Whether hands-free has listened since it was turned on: before, what stops it starting ends it; after, it is tried again. */
+  private listened = false;
+  /** Hands-free is between two listenings, waiting to start the next. */
+  private pending = false;
+  private reconnecting = false;
   /** KOS is working this Chrome, for whichever chat. */
   private session = false;
   /** Hands-free heard words of this listening while KOS worked: they are never sent, the session over or not. */
@@ -190,7 +214,8 @@ export class VoiceMachine {
 
   view(): VoiceView {
     const { state, words, note, handsFree, denied } = this;
-    return { state, words, note, handsFree, denied, active: this.active, live: this.recognizer.live, stopOnly: this.session && handsFree };
+    const waitingOpen = this.way === "open" && this.active && !words;
+    return { state, words, note, handsFree, denied, active: this.active, live: this.recognizer.live, stopOnly: this.session && handsFree, reconnecting: this.reconnecting, waitingOpen };
   }
 
   private get listening(): boolean {
@@ -204,6 +229,8 @@ export class VoiceMachine {
   /** The button: start listening, or send what was heard. */
   press(): void {
     if (this.state.kind === "idle" || this.state.kind === "unavailable") return this.begin("pressed");
+    // Hands-free between two listenings: the press does not wait for it.
+    if (this.state.kind === "asking" && this.pending) return this.begin("pressed");
     if (this.state.kind !== "listening") return;
     // What hands-free heard while KOS worked is not the owner's to send with a press: the press listens afresh.
     if (this.onlyStop()) return this.takeOver("pressed");
@@ -230,6 +257,7 @@ export class VoiceMachine {
         if (!this.recognizer.live) this.wait(this.limitMs, this.round);
         return this.mark();
       case "asking":
+        if (this.pending) return this.begin("held");
         this.way = "held";
         return;
       case "finishing":
@@ -241,7 +269,8 @@ export class VoiceMachine {
   release(): void {
     if (this.way !== "held") return;
     if (this.state.kind === "listening") this.finish();
-    else if (this.state.kind === "asking") this.cancel();
+    // Let go before listening began: nothing was said. Hands-free on under the button listens on.
+    else if (this.state.kind === "asking") return this.handsFree ? this.takeOver("open") : this.cancel();
   }
 
   /** Hands-free on: it listens now and after each thing said. Off: it stops once what is being said has gone. */
@@ -249,7 +278,8 @@ export class VoiceMachine {
     if (on === this.handsFree || (on && !this.recognizer.live)) return;
     this.handsFree = on;
     if (on) {
-      this.empties = 0;
+      this.failures = 0;
+      this.listened = false;
       if (!this.active) return this.begin("open");
     } else if (this.way === "open" && (this.state.kind === "asking" || (this.state.kind === "listening" && !this.words))) {
       return this.cancel();
@@ -259,22 +289,28 @@ export class VoiceMachine {
 
   /**
    * KOS began to work this Chrome, or stopped. While it works, hands-free takes only Stop. Once it has
-   * stopped, hands-free is off and what it was hearing is dropped: the owner turns it on again.
+   * stopped, what hands-free was hearing is dropped and it listens afresh, for anything again: it stays on.
    */
   setSession(live: boolean): void {
     if (live === this.session) return;
     this.session = live;
     if (live && this.way === "open" && this.words) this.latched = true;
-    if (!live && this.handsFree) {
-      if (this.way === "open" && this.active) return this.cancel();
-      this.handsFree = false;
-    }
+    if (!live && this.way === "open" && this.active) return this.takeOver("open");
     this.hooks.changed();
   }
 
-  /** The cross: stop listening, hands-free too, and drop what was heard. */
+  /** A Stop: what was being heard is dropped, and nothing more. Hands-free stays on and listens afresh. */
+  drop(): void {
+    if (!this.active) return;
+    if (!this.handsFree) return this.cancel();
+    this.takeOver("open");
+  }
+
+  /** The owner's off: the cross, the hands-free control, the panel closing. Listening stops, hands-free too, and what was heard is dropped. */
   cancel(): void {
     this.handsFree = false;
+    this.reconnecting = false;
+    this.pending = false;
     if (this.active) {
       this.round += 1;
       this.timers.clear(this.timer);
@@ -293,9 +329,11 @@ export class VoiceMachine {
     this.hooks.changed();
   }
 
-  private begin(way: Way): void {
+  /** `quietly` is hands-free listening again by itself: the note under the box is the owner's to read, and stays. */
+  private begin(way: Way, quietly = false): void {
     // Asking from the press itself, not once access is known: a second press before then starts nothing more.
-    this.note = undefined;
+    if (!quietly) this.note = undefined;
+    this.pending = false;
     this.denied = false;
     this.state = { kind: "asking" };
     this.way = way;
@@ -309,7 +347,10 @@ export class VoiceMachine {
     const access = await this.recognizer.access().catch((): SpeechAccess => ({ unavailable: VOICE_WORDS.noStart }));
     if (mine !== this.round || this.state.kind !== "asking") return;
     if (access !== "allowed") {
+      // Not the owner's refusal, and hands-free has listened before: something to try again, not an end.
+      if (access !== "denied" && this.triesAgain()) return this.retry(mine);
       this.handsFree = false;
+      this.reconnecting = false;
       this.denied = access === "denied";
       this.state = { kind: "unavailable", why: access === "denied" ? VOICE_WORDS.denied : access.unavailable };
       return this.hooks.changed();
@@ -318,10 +359,11 @@ export class VoiceMachine {
     try {
       await this.recognizer.start(
         (words, final) => this.heard(words, final, mine),
-        (why) => this.failed(why, mine),
+        (why, refused) => this.failed(why, mine, refused === true),
       );
     } catch (err) {
       if (mine !== this.round) return;
+      if (this.triesAgain()) return this.retry(mine);
       this.handsFree = false;
       this.state = { kind: "idle" };
       this.note = err instanceof Error && err.message ? err.message : VOICE_WORDS.noStart;
@@ -330,35 +372,74 @@ export class VoiceMachine {
     // Let go, or crossed out, while it was starting: nothing was said.
     if (mine !== this.round || this.state.kind !== "asking") return this.recognizer.cancel();
     this.state = { kind: "listening" };
+    this.reconnecting = false;
     this.quiet = 0;
+    if (this.way === "open") this.listened = true;
     // A press or a hold is the owner speaking to KOS already; hands-free, their first word is.
     if (this.way !== "open") this.mark();
     if (!this.recognizer.live) this.wait(this.limitMs, mine);
-    else if (this.way !== "held") this.wait(this.pauseMs, mine);
+    // A press waits only so long for a first word; hands-free waits for as long as nobody speaks.
+    else if (this.way === "pressed") this.wait(this.pauseMs, mine);
     this.hooks.changed();
+  }
+
+  /** Hands-free that has listened before does not end on a recognizer that will not start: it is tried again. */
+  private triesAgain(): boolean {
+    return this.handsFree && this.listened;
+  }
+
+  /** The recognizer failed under hands-free: said, and tried again after a wait that grows to the last of RETRY_MS. */
+  private retry(mine: number): void {
+    const delay = RETRY_MS[Math.min(this.failures, RETRY_MS.length - 1)]!;
+    this.failures += 1;
+    this.reconnecting = true;
+    this.words = "";
+    this.state = { kind: "asking" };
+    this.way = "open";
+    this.listenAgain(delay, mine);
+    this.hooks.changed();
+  }
+
+  /** Listens again, hands-free, once `ms` have passed, unless something else began or ended meanwhile. */
+  private listenAgain(ms: number, mine: number): void {
+    this.timers.clear(this.timer);
+    this.pending = true;
+    this.timer = this.timers.set(() => {
+      if (mine !== this.round || !this.handsFree) return;
+      this.begin("open", true);
+    }, ms);
   }
 
   private heard(words: string, final: boolean, mine: number): void {
     if (mine !== this.round || !this.listening) return;
     this.words = words;
+    if (words) this.failures = 0;
     // Judged as it is heard, not as it is sent: a session that ends before the pause does not free these words.
     if (words && this.way === "open" && this.session) this.latched = true;
     if (words && !this.onlyStop()) this.mark();
     if (final) return this.deliver();
-    // Words still coming: the pause starts again from now.
-    if (this.state.kind === "listening" && this.way !== "held") this.wait(this.pauseMs, mine);
+    // Words still coming: the pause starts again from now. Hands-free with nothing heard times nothing.
+    if (this.state.kind === "listening" && this.way !== "held" && !(this.way === "open" && !words)) this.wait(this.pauseMs, mine);
     this.hooks.changed();
   }
 
-  private failed(why: string, mine: number): void {
+  private failed(why: string, mine: number, refused: boolean): void {
     if (mine !== this.round || !this.listening) return;
     this.round += 1;
     this.timers.clear(this.timer);
-    this.handsFree = false;
     this.words = "";
-    this.state = { kind: "idle" };
-    this.note = `${VOICE_WORDS.missed} ${why}`.trim();
     this.rest();
+    // Hands-free is not ended by a recognizer that failed: what was being said is lost, and it is tried again.
+    // Refused the microphone is the one failure that is the owner's off.
+    if (this.handsFree && !refused) {
+      if (this.way !== "open") this.note = `${VOICE_WORDS.missed} ${why}`.trim();
+      return this.retry(this.round);
+    }
+    this.handsFree = false;
+    this.reconnecting = false;
+    this.denied = refused;
+    this.state = refused ? { kind: "unavailable", why: why || VOICE_WORDS.denied } : { kind: "idle" };
+    if (!refused) this.note = `${VOICE_WORDS.missed} ${why}`.trim();
     this.hooks.changed();
   }
 
@@ -377,24 +458,25 @@ export class VoiceMachine {
     const said = plain(this.words);
     this.words = "";
     this.state = { kind: "idle" };
+    const wasOpen = this.way === "open";
     if (said) {
-      this.empties = 0;
       // Heard hands-free while KOS worked: Stop while it still works, and nothing otherwise.
       if (!this.onlyStop() || (this.session && isStop(said))) this.hooks.send(said);
-    } else if (this.way !== "open") {
+    } else if (!wasOpen) {
       this.note = VOICE_WORDS.empty;
-    } else {
-      // A recognizer that keeps ending on nothing is not one to listen with all day.
-      this.empties += 1;
-      if (this.empties >= PATIENCE) {
-        this.handsFree = false;
-        this.note = VOICE_WORDS.silence;
-      }
     }
     // After the words, so a session paused for them is handed back with them already on their way.
     this.rest();
-    if (this.handsFree) return this.begin("open");
-    this.hooks.changed();
+    if (!this.handsFree) return this.hooks.changed();
+    // A recognizer that ended by itself with nothing heard is the ordinary case of a quiet room: it listens
+    // again in a moment, saying nothing and counting nothing.
+    if (wasOpen && !said) {
+      this.state = { kind: "asking" };
+      this.way = "open";
+      this.listenAgain(AGAIN_MS, this.round);
+      return this.hooks.changed();
+    }
+    this.begin("open", true);
   }
 
   /** Hands-free while KOS works here, or with words heard while it did: Stop or nothing, and pauses nothing. */
@@ -409,6 +491,19 @@ export class VoiceMachine {
     this.recognizer.cancel();
     this.words = "";
     this.begin(way);
+  }
+
+  /** A press nobody spoke into: it stops, and says so. Hands-free on under it listens on. */
+  private giveUp(): void {
+    this.round += 1;
+    this.timers.clear(this.timer);
+    this.recognizer.cancel();
+    this.words = "";
+    this.state = { kind: "idle" };
+    this.rest();
+    this.note = VOICE_WORDS.silence;
+    if (this.handsFree) return this.begin("open", true);
+    this.hooks.changed();
   }
 
   private mark(): void {
@@ -436,13 +531,12 @@ export class VoiceMachine {
         this.note = LIMIT_NOTE;
         return this.hooks.changed();
       }
-      // A pause before any word is heard is not the end of a question: it listens on, for a while.
+      // A pause before any word is heard is not the end of a question: a press listens on, for a while.
       if (!this.words) {
+        if (this.way !== "pressed") return;
         this.quiet += 1;
-        if (this.quiet < (this.way === "open" ? OPEN_PATIENCE : PATIENCE)) return this.wait(ms, mine);
-        this.cancel();
-        this.note = VOICE_WORDS.silence;
-        return this.hooks.changed();
+        if (this.quiet < PATIENCE) return this.wait(ms, mine);
+        return this.giveUp();
       }
       this.finish();
     }, ms);

@@ -59,8 +59,7 @@ export function allowMicrophone(): void {
 
 /** What the box shows while listening: the words so far, or what it is waiting on. */
 export function Heard({ view }: { view: VoiceView }): ReactElement {
-  // Hands-free while KOS works here takes only Stop, and says so.
-  const waiting = view.state.kind === "asking" ? "Asking…" : view.state.kind === "finishing" && !view.live ? "Transcribing…" : view.stopOnly ? "Say Stop, or hold to talk" : "Listening…";
+  const waiting = view.state.kind === "asking" ? "Asking…" : view.state.kind === "finishing" && !view.live ? "Transcribing…" : "Listening…";
   return (
     <div className="heard" role="status">
       <ListeningBars on={view.state.kind === "listening"} />
@@ -117,7 +116,13 @@ export function VoiceControls({ voice, disabled }: { voice: Voice; disabled: boo
   return (
     <span className="voice-controls">
       {view.live && (view.active || view.handsFree) && (
-        <IconButton label={view.handsFree ? "Hands-free on" : "Hands-free"} lit={view.handsFree} onClick={() => machine.setHandsFree(!view.handsFree)}>
+        <IconButton
+          label={view.handsFree ? "Hands-free on" : "Hands-free"}
+          // The panel is the page that holds the microphone: closed, it is closed.
+          title={view.handsFree ? "Hands-free: on until you turn it off or close this panel" : "Hands-free: keep listening"}
+          lit={view.handsFree}
+          onClick={() => machine.setHandsFree(!view.handsFree)}
+        >
           <RepeatIcon size={14} />
         </IconButton>
       )}

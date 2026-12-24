@@ -1299,11 +1299,11 @@ since the look it was approved on.
 | `do` | |
 | --- | --- |
 | `press` | The element's own press action; where it has none, or the app refuses it, one click at the middle of its frame, and the result says which (`by`). An app that does not answer the press in time is neither clicked again nor taken as done: the result says `unconfirmed`, and KOS tells the model "pressed, the app had not answered; look before repeating". |
-| `focus` | The keyboard put in it, by Accessibility or a click (`by`). |
+| `focus` | The keyboard put in it by Accessibility (`by`); by a click at its middle where the app does not move it, and only into a field, where a click puts the caret. Any other control that does not take the keyboard is `bad_request` and is not clicked. |
 | `set` | A field's value replaced with `text` through Accessibility, and nothing else: an app that refuses the value is an error (`bad_request`), and nothing is typed in its place. Whether the field then reads as `text` is read back and said (`holds`). |
 | `type` | The field focused (`by`), then `text` typed at the caret. Before anything is typed the device confirms the keyboard is in that field, looking up to six times a twentieth of a second apart for an app that moves it late; an app that said yes to a focus it did not move gets `stale` and no keys. |
 | `show` | Scrolled into view. |
-| `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu. A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
+| `pick` | With no `ref`, `item` is a path from the app's menu bar, `File > Save As…` (case and a trailing ellipsis do not matter); refused (`target`) in a session given one window, which the menu bar is outside of. With a `ref`, the element is pressed open and `item` picked from its menu, and only an element whose press shows a menu or a list of choices is pressed (by Accessibility's role: a pop-up button, a menu button, a combo box, a menu or menu bar item); aimed at any other, nothing is pressed and the call is `bad_request` ("@e12 is a button, not a menu"). A pick the app refuses is an error; one it had not answered is `unconfirmed`. |
 
 **Getting to an app.** `app.open` brings an app to the front by its name
 or bundle id: the one way a session with the whole screen gets to an app,
@@ -1469,6 +1469,11 @@ screen they are applied is `stepjudge.ts`. Held:
   Auto;
 - a drag (`left_click_drag`), judged as a click at each end: the button
   goes down at one and up at the other, which on one button is a press;
+- a `pick` by ref, judged on the ref's control exactly as a click on it
+  is, and on the item's own name: the control is pressed open before the
+  item is picked, so a pick aimed at a Send button is a press of Send. A
+  `focus` by ref is judged on its control the same way, since it may be
+  a click. Both are looked at again as they run, as a click is;
 - a click or a drag whose call says it pays, whatever it lands on.
 
 **On what screen.** A call is judged when it arrives, on the chat's last
@@ -1594,18 +1599,49 @@ unavailable, with why. Three ways in:
   (⌘C, ⌘V, ⌘Q, ⌘Tab, the screenshot keys) cannot be chosen. KOS never
   presses the talk key itself: `keys.press` refuses it, as it does ⌥⌘K;
 - **hands-free** (the repeat button beside the microphone while it
-  listens) listens again after each thing said, until turned off, the
-  window leaves the screen, or nobody has spoken for about a minute.
-  There is no wake word.
+  listens) listens again after each thing said. There is no wake word.
 
-**Never unseen.** The microphone is open only while something on screen
-says so. Anything that takes the chat window off the screen, or the
-screen from the owner, ends the listening, hands-free included: the cross,
-the window stepping aside for a session, KOS for Mac hidden, the display
-or the Mac asleep, the screen locked or its saver up, another user
-switched to (`ListeningGuard`). While a session runs the window sits under
-what KOS works in, so the session's bar carries a microphone for as long
-as the chat's is open.
+**Hands-free is the owner's switch.** Once on, it stays on until the owner
+turns it off (the repeat button, the cross, **Stop listening** in the menu
+bar's panel), or one of exactly these happens: the display or the Mac
+sleeps, the screen locks or its saver starts, another user is switched to
+(`ListeningGuard`); **Pause KOS on this Mac** is turned on; or macOS
+refuses the microphone or speech recognition, at first or because the
+owner took it back. Nothing else turns it off:
+
+- silence never does, however long. Apple's recognizer ends by itself on
+  silence and at its own time limit; that is its ordinary end, and it is
+  started again a moment later with nothing said and nothing counted;
+- a recognizer that fails is tried again after 1 s, 2 s, 5 s, then every
+  10 s, and meanwhile the indicators say **reconnecting** (a struck
+  microphone in the menu bar and on the session's bar, "Reconnecting…" in
+  the box);
+- a session ending returns it from taking only Stop to hearing anything;
+- Stop, said, pressed on the bar or in the panel, or by the stop key, ends
+  what it ends and drops whatever was being heard; hands-free listens on;
+- the chat window closing, stepping aside for a session, or KOS for Mac
+  being hidden changes nothing.
+
+While hands-free waits for a word the box is still the owner's to type in
+("Listening, or type"); what is heard takes its place only while there
+are words.
+
+**Never unseen.** The microphone is open only while the Mac says so, in
+places no window of KOS for Mac's can take away: KOS for Mac's own mark in
+the menu bar is a microphone for as long as the chat's is open
+(`StatusIcon`), its panel has a **Stop listening** row at the top, the
+session's bar carries a microphone while a session runs, and macOS shows
+its own orange dot. The Mac leaving the owner's eyes ends it, as above.
+
+**The shut-offs.** Turning on **Pause KOS on this Mac** closes the
+microphone, hands-free with it, and while it is on nothing heard is sent
+("KOS is paused on this Mac, so that was not sent."): a microphone is no
+way round the pause. Stop, said whole, still stops. The kill switch is
+KOS's own: it is not told to a device, so hands-free stays on, and what
+is heard reaches a KOS that runs no turn while halted. Heard words never lift a Stop the owner pressed, on the Mac
+(`spoken`) or in Chrome (a send without `typed`): only what they type
+does. The talk key cannot be one of the stop keys, set or not, and KOS
+presses neither.
 
 The words are the owner's message and nothing else: nothing is sent, and
 nothing acted on, until they have finished. The cross drops what was heard.
@@ -1641,7 +1677,7 @@ a session is dropped as it is heard, so it is not sent when the session
 ends before the pause does. The talk key held, or the microphone button
 pressed, sends words as before, from a listening begun afresh: nothing
 hands-free had heard goes with them. When the session ends hands-free
-turns off, for the owner to turn on again. "Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
+listens afresh, for anything again. "Stop", said whole ("stop", "KOS, stop", "cancel that", "halt",
 "abort"), is the Stop button while something is going, and is not sent;
 "stop scrolling and open the other one" is steering, and is.
 

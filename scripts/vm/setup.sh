@@ -730,22 +730,81 @@ image_exists() {
   have docker && docker image inspect kos:local >/dev/null 2>&1
 }
 
+# Whether KOS's container runs kos:local: by image id, else by the commit
+# both were built from (their label), as the updater knows it.
+runs_local() {
+  local label='{{ index .Config.Labels "org.opencontainers.image.revision" }}' running image rev
+  have docker || return 1
+  running="$(docker inspect -f '{{.Image}}' kos 2>/dev/null || true)"
+  image="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
+  [[ -n "$image" ]] || return 1
+  [[ "$running" != "$image" ]] || return 0
+  rev="$(docker inspect -f "$label" kos 2>/dev/null || true)"
+  [[ "$rev" =~ ^[0-9a-f]{40}$ && "$rev" == "$(docker image inspect -f "$label" kos:local 2>/dev/null || true)" ]]
+}
+
+# The commit kos:local was built from, by its own label; nothing for an image without one.
+local_rev() {
+  local rev
+  rev="$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' kos:local 2>/dev/null || true)"
+  [[ "$rev" =~ ^[0-9a-f]{40}$ ]] && printf '%s' "$rev"
+  return 0
+}
+
+# check_boot: starts kos:local in the updater's throwaway container (no
+# network, no volume, nothing of the host's; kos-update boot-check) and
+# keeps what it found: starts, fails, or unchecked.
+BOOT=""
+check_boot() {
+  local rc=0
+  # The container does not outlive this script, however it is stopped.
+  trap 'KOS_UPDATE_ROOT="$ROOT" bash "$SRC/scripts/vm/update.sh" boot-remove >/dev/null 2>&1 || true; exit 130' HUP INT TERM
+  KOS_UPDATE_ROOT="$ROOT" bash "$SRC/scripts/vm/update.sh" boot-check kos:local || rc=$?
+  trap - HUP INT TERM
+  case "$rc" in
+    0) BOOT=starts ;;
+    3) BOOT=fails ;;
+    *) BOOT=unchecked ;;
+  esac
+}
+
+record_built() {
+  git -C "$SRC" rev-parse HEAD >"$BUILT_MARK"
+}
+
 want_rev="$(git_src rev-parse HEAD 2>/dev/null || echo new)"
 built_rev="$(cat "$BUILT_MARK" 2>/dev/null || true)"
+image_rev=""
+! image_exists || image_rev="$(local_rev)"
 REBUILT=0
 if [[ "$ENV_READY" -eq 0 ]]; then
   note "not built: $KOS_DIR/env is not written yet"
-elif image_exists && [[ "$built_rev" == "$want_rev" ]]; then
+elif image_exists && [[ "$built_rev" == "$want_rev" && ( -z "$image_rev" || "$image_rev" == "$want_rev" ) ]]; then
+  # The mark and the image's own label: a mark alone outlives a kos:local put back on another commit's image.
   ok "kos:local is built from ${want_rev:0:12}"
 else
-  # The image before stays as kos:previous, the way back (docs/setup.md, 5d, Updating).
-  if image_exists; then
-    act "keep the current image as kos:previous" docker tag kos:local kos:previous
+  if image_exists && [[ "$built_rev" == "$want_rev" ]]; then
+    note "$KOS_DIR/.built-commit says ${want_rev:0:12}, but kos:local is built from ${image_rev:0:12}: building"
+  fi
+  # The image KOS runs stays as kos:previous, the way back (docs/vm.md,
+  # Updates). One built and never started is not a way back: it never
+  # takes that name from an image that ran.
+  if runs_local; then
+    act "keep the image KOS runs as kos:previous" docker tag kos:local kos:previous
+  elif image_exists; then
+    note "kos:previous stays as it is: KOS's container does not run kos:local"
   fi
   export_version
   act "build kos:local (kosc build; a few minutes the first time)" compose build
-  act "record the built commit in $KOS_DIR/.built-commit" sh -c 'git -C "$1" rev-parse HEAD >"$2"' _ "$SRC" "$BUILT_MARK"
   REBUILT=1
+  act "check that kos:local starts (a throwaway container: no network, no volume, removed after)" check_boot
+  if [[ "$BOOT" == fails ]]; then
+    # Not recorded as built: the next run builds and checks again.
+    note "kos:local DOES NOT START (its last lines are above); KOS is left on the image it runs"
+  else
+    [[ "$BOOT" != unchecked ]] || note "whether kos:local starts could not be checked (an update is running, a container named kos-boot-check is in the way, or the checkout's updater is older)"
+    act "record the built commit in $KOS_DIR/.built-commit" record_built
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -758,7 +817,7 @@ running() {
 STARTED=0
 if running; then
   STARTED=1
-  if [[ "$REBUILT" -eq 1 ]]; then
+  if [[ "$REBUILT" -eq 1 && "$BOOT" != fails ]]; then
     todo "KOS runs the image before this build; when no chat is mid-turn: kosc up -d"
   fi
   ok "KOS is running"
@@ -766,6 +825,8 @@ elif [[ "$START" -eq 0 ]]; then
   note "not started (no --start)"
 elif [[ "$ENV_READY" -eq 0 ]]; then
   note "not started: $KOS_DIR/env is not written yet"
+elif [[ "$BOOT" == fails ]]; then
+  note "not started: kos:local does not start"
 else
   act "start KOS (kosc up -d)" compose up -d
   STARTED=1
@@ -795,7 +856,8 @@ ExecStart=$UPDATER tick
 # A build takes minutes; a stuck one is ended, and its lock goes with it.
 TimeoutStartSec=2h
 Nice=10
-UMask=0077
+# The script sets its own: private for what it writes, a clone's for what git writes to the checkout.
+UMask=0022
 # Its state and its lock, made by systemd, root's alone.
 StateDirectory=kos-update
 StateDirectoryMode=0700
@@ -965,7 +1027,9 @@ TODO+=(
   "Model keys and Discord go in $KOS_DIR/env (sudoedit $KOS_DIR/env), never ANTHROPIC_API_KEY or KOS_VAULT_KEY: $DOCS/setup.md#5d-a-vm-over-tailscale"
   "Moving from a Mac that runs KOS: stop KOS there, then from its checkout run scripts/vm/sync-state.sh <this machine> (a dry run), then with --apply, and the VM commands it prints: $DOCS/setup.md#5d-a-vm-over-tailscale (Cutover)"
 )
-if [[ "$STARTED" -eq 0 ]]; then
+if [[ "$BOOT" == fails ]]; then
+  TODO=("kos:local DOES NOT START: do not run kosc up -d. Read its last lines above (the Build step), fix what they name, then run this script again; it builds and checks again." "${TODO[@]}")
+elif [[ "$STARTED" -eq 0 ]]; then
   TODO+=("Start KOS: kosc up -d. Not started by this script without --start: on a move, two hosts at once would both answer Discord and run every schedule, so start it only after the old host is stopped and its state copied.")
 fi
 TODO+=(
@@ -998,6 +1062,12 @@ if [[ ${#alias_files[@]} -gt 0 ]]; then
   echo
 fi
 
+# Said plainly, last: whether the image this run built starts.
+case "$BOOT" in
+  starts) echo "The new image starts: kos:local answered in a throwaway container." ;;
+  fails) echo "THE NEW IMAGE DOES NOT START: kos:local stopped or did not answer in a throwaway container. Do not run kosc up -d." ;;
+  unchecked) echo "Whether the new image starts was not checked; before kosc up -d: sudo bash $KOS_DIR/src/scripts/vm/update.sh boot-check" ;;
+esac
 echo "Left for you:"
 i=0
 for item in "${TODO[@]}"; do

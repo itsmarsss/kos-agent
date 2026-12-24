@@ -252,7 +252,19 @@ goes with your words. Stop, heard while the panel shows another chat than
 the one KOS works for, still ends that session, and is never posted to
 the chat shown. What it hears during a session is dropped, even if
 the session ends before you pause, and when the session ends hands-free
-turns off for you to turn on again.
+listens afresh, for anything again.
+
+Hands-free is your switch: on, it stays on until you turn it off (the
+repeat button or the cross), Chrome refuses the microphone, or you close
+the side panel, which is the page that holds the microphone (the button's
+tooltip says so). Silence never turns it off, nor Chrome's recognizer
+ending by itself, nor a session ending, nor Stop, which only drops what
+was being heard, nor KOS's line going down ("KOS is not connected, so
+that was not sent."). A recognizer that fails is tried again after 1 s,
+2 s, 5 s, then every 10 s, and the box says "Reconnecting…". While it
+waits for a word the box is yours to type in ("Listening, or type"). The
+KOS icon in the toolbar is badged **MIC** for as long as a panel's
+microphone is open.
 What was heard goes to KOS marked as heard (`chat.send` with
 `"voice": true`), and KOS reads no chat command in it.
 
@@ -293,8 +305,8 @@ computer, so there are two, and with neither there is no microphone at all:
 - **Chrome's speech recognition**, only if you turn it on in Settings,
   Voice, where the row says, off and on, that it sends your voice to
   Google. It shows the words as you say them and offers hands-free (the
-  repeat button: it listens again after each thing said, and turns itself
-  off once nobody has spoken for about a minute).
+  repeat button: it listens again after each thing said, until you turn
+  it off or close the panel).
 
 The microphone needs Chrome's leave, and a side panel cannot show Chrome's
 prompt: the first press says "Microphone access is off" with **Allow**,

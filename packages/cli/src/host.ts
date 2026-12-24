@@ -58,12 +58,14 @@ import {
   type PendingAction,
   Verifiers,
   availableUpdate,
+  failedNotice,
   heldNotice,
   readUpdateStatus,
   readVersion,
   updateDir,
   updateNotice,
   updateRoutes,
+  watchClaudeCode,
 } from "@kos/harness";
 import type { SpeechAudio } from "@kos/harness";
 import { createComputerUse, enginePanelModels, readApnsEnv, type Glance, type PanelArtifact, type PanelArtifacts, type PanelDeps, type PanelModels, type PanelPlaceOf } from "@kos/computer";
@@ -1007,6 +1009,13 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
    */
   const kosVersion = readVersion(process.env, contained ? undefined : fileURLToPath(new URL("../../../", import.meta.url)));
   const updates = updateDir();
+  // Which Claude Code runs: read now, then checked on each status and every five minutes, so a copy swapped in or put
+  // right on the host is seen with no dashboard open. Said here only for a copy that is not the SDK's own.
+  const claudeCode = watchClaudeCode((s) => {
+    if (s.source === "shared") console.log(`Claude Code: ${s.unavailable ? `unavailable. ${s.unavailable}` : `${s.version} at ${s.path}${s.warning ? `. ${s.warning}` : ""}`}`);
+  });
+  claudeCode();
+  setInterval(claudeCode, 5 * 60_000).unref();
 
   /** The dashboard as the server answers it, but for the token, which a phone's asks of it go without. */
   const dashboard: DashboardServerOptions = {
@@ -1023,6 +1032,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       const available = kosVersion ? availableUpdate(kosVersion, readUpdateStatus(updates)) : null;
       return kosVersion ? { ...kosVersion, ...(available ? { available } : {}) } : null;
     },
+    claudeCode,
     extensions: [
       computer.routes,
       webPush.routes,
@@ -1657,13 +1667,16 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   // The first start on a commit the VM's updater moved KOS to: the owner hears it, and that the restart locked the vault.
   const updated = updateNotice(kosVersion, readUpdateStatus(updates), updates, vault.status().state === "locked");
   if (updated) kernel.caretaker.tell(updated);
-  // An update that waits for the owner's hand (it changes what the host runs as root) is told once, when the updater sees it.
-  const tellHeld = (): void => {
-    const held = heldNotice(readUpdateStatus(updates), updates);
-    if (held) kernel.caretaker.tell(held);
+  // An update that waits for the owner's hand (it changes what the host runs as root), and one that failed or
+  // that the updater stopped trying, are each told once, when the updater says so.
+  const tellUpdates = (): void => {
+    const status = readUpdateStatus(updates);
+    for (const notice of [heldNotice(status, updates), failedNotice(status, updates)]) {
+      if (notice) kernel.caretaker.tell(notice);
+    }
   };
-  tellHeld();
-  setInterval(tellHeld, 5 * 60_000).unref();
+  tellUpdates();
+  setInterval(tellUpdates, 5 * 60_000).unref();
 
   // What was waiting behind a turn when the last process stopped runs now,
   // or is named in its chat to send again.

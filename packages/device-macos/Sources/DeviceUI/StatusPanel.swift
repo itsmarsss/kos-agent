@@ -21,12 +21,34 @@ public struct StatusLine: Equatable, Identifiable {
   }
 }
 
+/// KOS for Mac's own mark in the menu bar, which is there whatever its windows do: so it is what says the
+/// microphone is open. Open, the mark is a microphone, whatever else KOS is at (the tint and the words beside it
+/// still say that); closed, it is the pointer, as ever.
+public enum StatusIcon {
+  public static func symbol(_ turn: MenuTurn.State, connected: Bool, listening: Bool, reconnecting: Bool = false) -> (name: String, says: String) {
+    let at: String
+    switch turn {
+    case .idle: at = ""
+    case .working: at = ", working"
+    case .paused: at = ", paused: you have control"
+    case .waiting: at = ", waiting on you"
+    }
+    if listening {
+      return reconnecting ? ("mic.slash.fill", "KOS for Mac, microphone reconnecting\(at)") : ("mic.fill", "KOS for Mac, listening\(at)")
+    }
+    if turn == .idle { return (connected ? "cursorarrow" : "cursorarrow.slash", "KOS for Mac") }
+    return ("cursorarrow.rays", "KOS for Mac\(at)")
+  }
+}
+
 /// What the menu bar's panel shows: each KOS's line, what KOS is at, and what can be done now.
 public struct StatusPanelState: Equatable {
   public var kos: [StatusLine] = []
   public var turn: MenuTurn = .idle
   /// A session is live or being asked for: Stop KOS leads the panel.
   public var sessionLive = false
+  /// The chat's microphone is open, hands-free between words included: the panel says so, with the way to close it.
+  public var listening = false
   /// "Pause KOS on this Mac" is on.
   public var pausedHere = false
   /// A line dropped or was taken, which Try now dials again; some line is off; some line is on.
@@ -42,6 +64,7 @@ public struct StatusPanelState: Equatable {
 /// What the panel's rows do. Each closes the panel after it, but the pause switch.
 public struct StatusPanelActions {
   public var stop: () -> Void = {}
+  public var stopListening: () -> Void = {}
   public var approve: (String) -> Void = { _ in }
   public var deny: (String) -> Void = { _ in }
   public var takeOver: () -> Void = {}
@@ -56,6 +79,10 @@ public struct StatusPanelActions {
   public var open: () -> Void = {}
   public var setPaused: (Bool) -> Void = { _ in }
   public var quit: () -> Void = {}
+  /// The row the pointer is over, by its place, or none: what an open panel never moves (StatusPanelRule.arrange).
+  public var hover: (Int?) -> Void = { _ in }
+  /// The row the arrows are on, by what it is, or none.
+  public var pick: (String?) -> Void = { _ in }
   /// Escape, or a row that is done with: the panel goes.
   public var close: () -> Void = {}
 
@@ -65,7 +92,7 @@ public struct StatusPanelActions {
 /// One row of the panel: what it says, its symbol, its key when it has one, and what it is.
 public struct StatusRow: Equatable, Identifiable {
   public enum Kind: Equatable {
-    case stop, approve(String), deny(String), takeOver, handBack, extend, retry, connect, disconnect, chat, sendClipboard, calendar, open, quit
+    case stop, stopListening, approve(String), deny(String), takeOver, handBack, extend, retry, connect, disconnect, chat, sendClipboard, calendar, open, quit
     /// The pause switch, with where it stands.
     case pause(Bool)
   }
@@ -80,7 +107,15 @@ public struct StatusRow: Equatable, Identifiable {
   /// A hairline above it: where one group of rows ends and the next begins.
   public var leads = false
 
-  public var id: String { title }
+  /// What makes a row the same row from one drawing to the next: its title, and for Approve and Deny the ask they
+  /// decide. A new ask's rows are new rows: they stand from when they are drawn, and never take an old ask's place.
+  public var id: String {
+    switch kind {
+    case .approve(let ask): return "approve \(ask)"
+    case .deny(let ask): return "deny \(ask)"
+    default: return title
+    }
+  }
 
   /// A row that decides something for the owner: an approval given or refused. Stop is not one: a mistaken Stop is
   /// safe, so it is pressable the moment it is drawn.
@@ -102,6 +137,8 @@ public struct StatusRow: Equatable, Identifiable {
     } else if turn.state != .idle {
       out.append(StatusRow(kind: .stop, title: "Stop", symbol: "stop.fill", tone: .danger))
     }
+    // The microphone open is said here whatever else is: a row that names it, and closes it. Stop closes it too.
+    if state.listening { out.append(StatusRow(kind: .stopListening, title: "Stop listening", symbol: "mic.fill", tone: .accent)) }
     switch turn.state {
     case .waiting:
       if let ask = turn.ask {
@@ -147,17 +184,32 @@ public struct RowPlacement: Equatable {
 }
 
 /// The panel is open while things change under it. Two rules keep a row that decides something (Approve, Deny) from
-/// arriving under a pointer that did not move onto it: the rows are not rearranged while the pointer is inside the
-/// panel, and a press on such a row counts only once the row has stood where it is for a moment.
+/// arriving under a pointer that did not move onto it, and neither ever keeps Stop back: the row under the pointer
+/// is never moved, everything else is drawn at once; and a press on a deciding row counts only once the row has
+/// stood where it is for a moment.
 public enum StatusPanelRule {
   /// How long a deciding row must have stood in its place before a press on it counts.
   public static let settle: TimeInterval = 0.5
 
-  /// Whether the open panel may be drawn again now. Always when its rows are the same rows in the same order (a
-  /// switch flipped, a word changed); with the rows changed, only while the pointer is outside it. Held, it is
-  /// drawn when the pointer leaves.
-  public static func mayRedraw(shown: [StatusRow], next: [StatusRow], pointerInside: Bool) -> Bool {
-    !pointerInside || shown.map(\.id) == next.map(\.id)
+  /// The rows to draw now, and whether they are in their proper order. With no row under the pointer, or when the
+  /// rows as they should be leave that row and all above it where they are, they are drawn as they should be. When
+  /// they would move the row under the pointer (`hovered`, its place among `shown`), or the head over the rows has
+  /// changed height (`headMoved`), that row and those above it stay exactly as drawn, and everything else follows it
+  /// in its proper order: so a row that belongs at the top, Stop KOS above all, is in the panel at once, just under
+  /// the pointer's row, and goes to its own place when the pointer leaves.
+  public static func arrange(shown: [StatusRow], next: [StatusRow], hovered: Int?, headMoved: Bool = false) -> (rows: [StatusRow], settled: Bool) {
+    guard let hovered, shown.indices.contains(hovered) else { return (next, true) }
+    let kept = Array(shown.prefix(hovered + 1))
+    if !headMoved, next.prefix(hovered + 1).map(\.id) == kept.map(\.id), zip(next, kept).allSatisfy({ $0.leads == $1.leads }) { return (next, true) }
+    // The rows kept in place say what they say now where they still exist (a switch's side), else what they said.
+    let now = Dictionary(next.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let held = kept.map { row -> StatusRow in
+      guard var fresh = now[row.id] else { return row }
+      fresh.leads = row.leads
+      return fresh
+    }
+    let ids = Set(kept.map(\.id))
+    return (held + next.filter { !ids.contains($0.id) }, false)
   }
 
   /// Where each row stands now and since when: a row that is new, or that moved, stands there from `now`.
@@ -169,12 +221,24 @@ public enum StatusPanelRule {
     return out
   }
 
-  /// Whether a press on a row counts. Any row that decides nothing, Stop above all, at once; Approve and Deny only
-  /// after standing in place for `settle`.
-  public static func mayPress(_ row: StatusRow, placed: RowPlacement?, now: Date) -> Bool {
-    guard row.decides else { return true }
-    guard let placed else { return false }
-    return now.timeIntervalSince(placed.since) >= settle
+  /// Whether a press on a row counts, by the pointer or by Return. Any row that decides nothing, Stop above all,
+  /// at once. Approve and Deny only for the ask that is waiting now (`ask`: a row kept under the pointer may be an
+  /// ask's that was settled since), and only after standing in place for `settle`.
+  public static func mayPress(_ row: StatusRow, placed: RowPlacement?, ask: String?, now: Date) -> Bool {
+    switch row.kind {
+    case .approve(let id), .deny(let id):
+      guard id == ask, let placed else { return false }
+      return now.timeIntervalSince(placed.since) >= settle
+    default:
+      return true
+    }
+  }
+
+  /// The row the arrows are on after a redraw: the same row, by what it is, wherever it now stands; none when it
+  /// has gone, or when it decides something, so the arrows never rest on an Approve that was drawn under them.
+  public static func picked(_ id: String?, in rows: [StatusRow]) -> Int? {
+    guard let id, let index = rows.firstIndex(where: { $0.id == id }), !rows[index].decides else { return nil }
+    return index
   }
 }
 
@@ -183,6 +247,8 @@ public enum StatusPanelRule {
 /// switch, Quit last.
 public struct StatusPanel: View {
   let state: StatusPanelState
+  let rows: [StatusRow]
+  let ask: String?
   let actions: StatusPanelActions
   let placed: [String: RowPlacement]
   @State private var picked: Int?
@@ -192,25 +258,29 @@ public struct StatusPanel: View {
   /// How wide the rows' symbols stand, and the head's dots with them.
   static let symbolColumn: CGFloat = 16
 
-  /// `placed`: where each row has stood and since when, as whoever shows the panel keeps it across redraws.
-  public init(state: StatusPanelState, actions: StatusPanelActions, placed: [String: RowPlacement] = [:], picked: Int? = nil) {
+  /// `rows`: the rows as whoever shows the panel arranged them (StatusPanelRule.arrange); the state's own when none
+  /// are given. `placed`: where each row has stood and since when, kept across redraws.
+  /// `ask`: the ask waiting now, which the rows drawn may no longer be about.
+  public init(
+    state: StatusPanelState, rows: [StatusRow]? = nil, ask: String? = nil, actions: StatusPanelActions, placed: [String: RowPlacement] = [:],
+    picked: Int? = nil
+  ) {
     self.state = state
+    self.ask = ask ?? state.turn.ask?.id
+    self.rows = rows ?? StatusRow.rows(for: state)
     self.actions = actions
     self.placed = placed
     _picked = State(initialValue: picked)
   }
 
-  private var rows: [StatusRow] { StatusRow.rows(for: state) }
-
   public var body: some View {
-    let rows = rows
     VStack(alignment: .leading, spacing: 2) {
       head
       Hairline().padding(.horizontal, 8).padding(.bottom, 3)
       if state.turn.state != .idle { turnHead }
       ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
         if row.leads { Hairline().padding(.vertical, 3).padding(.horizontal, 8) }
-        line(row, lit: picked == index)
+        line(row, lit: picked == index).onHover { over in actions.hover(over ? index : nil) }
         if case .pause = row.kind, let problem = state.pauseProblem {
           Text(problem).font(.kos(.detail)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8).padding(.leading, Self.symbolColumn + 8).padding(.bottom, 4)
@@ -301,10 +371,11 @@ public struct StatusPanel: View {
   /// A row pressed, by the pointer or Return. The pause is a switch and leaves the panel up; any other is done with.
   private func press(_ row: StatusRow) {
     // A row that decides, pressed before it has stood where it is: the press was aimed at what was there before.
-    guard StatusPanelRule.mayPress(row, placed: placed[row.id], now: Date()) else { return }
+    guard StatusPanelRule.mayPress(row, placed: placed[row.id], ask: ask, now: Date()) else { return }
     switch row.kind {
     case .pause(let on): return actions.setPaused(!on)
     case .stop: actions.stop()
+    case .stopListening: actions.stopListening()
     case .approve(let id): actions.approve(id)
     case .deny(let id): actions.deny(id)
     case .takeOver: actions.takeOver()
@@ -333,6 +404,8 @@ public struct StatusPanel: View {
     case .escape: actions.close()
     default: return .ignored
     }
+    // Told, so the row the arrows are on is still the one they are on when the panel is drawn again.
+    actions.pick(picked.flatMap { rows.indices.contains($0) ? rows[$0].id : nil })
     return .handled
   }
 

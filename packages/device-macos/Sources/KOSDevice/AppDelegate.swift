@@ -138,11 +138,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.model.handBack = { [unowned self] in controller.resume() }
     chat.model.stop = { [unowned self] in stopChat() }
     chat.pause = { [unowned self] in controller.pause() }
-    chat.stopSaid = { [unowned self] in stopBySaying() }
+    chat.going = { [unowned self] in controller.live != nil || controller.asking != nil || chat.model.busy }
+    chat.stopSaid = { [unowned self] in stopFromMenu() }
+    chat.pausedHere = { [unowned self] in settings.pausedHere }
     chat.voice.allow = { Self.openVoiceSettings() }
     controller.onOwnerHand = { [unowned self] in chat.ownerTookOver() }
     controller.talkKey = { [unowned self] in talkKey.binding }
-    chat.onListening = { [unowned self] on in overlay.setListening(on) }
+    chat.onListening = { [unowned self] open, reconnecting in
+      overlay.setListening(open, reconnecting: reconnecting)
+      menu.refresh()
+    }
+    menu.listening = { [unowned self] in chat.listening }
+    menu.reconnecting = { [unowned self] in chat.reconnecting }
+    menu.onStopListening = { [unowned self] in chat.stopListening() }
     controller.letThrough = { [unowned self] on in chat.letThrough(on) }
     controller.yieldKeys = { [unowned self] in await chat.yieldKeys() }
     controller.ownMenuOpen = { [unowned self] in menu.isOpen }
@@ -210,7 +218,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if pairings.isEmpty || SystemPermissions.missing(SystemPermissions.current()) != nil { home.show() }
   }
 
-  /// Opened again while it runs (Finder, Spotlight, `open`): the window, as Open in the menu gives it.
   /// A macOS shortcut turned on, or another app's given up, since the talk key was bound shows the next time
   /// KOS for Mac comes to the front: the key is asked for again.
   func applicationDidBecomeActive(_ notification: Notification) {
@@ -219,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     bindTalkKey()
   }
 
+  /// Opened again while it runs (Finder, Spotlight, `open`): the window, as Open in the menu gives it.
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
     home.show()
     return true
@@ -515,13 +523,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  /// Stop, said aloud, is the menu's Stop. With nothing going there is nothing to stop, and the word goes to KOS.
-  private func stopBySaying() -> Bool {
-    guard controller.live != nil || controller.asking != nil || chat.model.busy else { return false }
-    stopFromMenu()
-    return true
-  }
-
   /// The key held to talk follows the owner's setting: registered when it changes, given back when they clear it.
   /// One they chose that macOS or another app has is said in Settings, and is not KOS's (TalkKey.bind); the
   /// standard, taken, is quietly none.
@@ -550,6 +551,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// "Pause KOS on this Mac", from Settings or the menu bar's panel. A Keychain that will not keep the change leaves
   /// the switch where it was: said in Settings, so the owner knows why.
   private func setPausedHere(_ on: Bool) {
+    // Paused, nothing listens either: a microphone left open would be a way round the pause.
+    if ShutOff.ends(pausing: on) { chat.stopListening() }
     home.model.pauseProblem = controller.setPausedHere(on) ? nil : "The Keychain would not keep this. Allow KOS for Mac its Keychain item, then try again."
   }
 
@@ -568,6 +571,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Whatever is live or asked for ends here, an idle session of the window's own chat too; its KOS is told by
     // the Stop itself. A turn of the window's chat that Stop did not reach is told as well (ShutOff.stop).
     let does = ShutOff.stop(sessionLive: session != nil, sessionIsChats: mine, chatBusy: chat.model.busy)
+    // Stop drops what the microphone was hearing too. Hands-free is the owner's switch, and stays as they left it.
+    chat.dropHeard()
     if does.endSession { controller.stop() }
     if does.tellChat { chat.tellStop() }
   }

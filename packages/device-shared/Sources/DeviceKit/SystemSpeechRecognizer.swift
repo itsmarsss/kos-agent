@@ -23,6 +23,20 @@ public struct SpeechWords: Equatable, Sendable {
     offDevice: "No on-device speech. Allow Apple's servers in Settings.")
 }
 
+/// How Apple's recognizer says it ended. With nobody speaking it ends by itself, as an error: "No speech detected"
+/// after its own wait, or a retry or a cancel as it winds down. Those are the ordinary end of a quiet listening,
+/// which hands-free starts again without a word; anything else is a failure, to try again and say so.
+public enum SpeechEnd {
+  /// The speech service's own error domain, and its codes for an end that is not a failure: 203 retry, 216 and
+  /// 301 cancelled, 1110 no speech detected.
+  static let service = "kAFAssistantErrorDomain"
+  static let quiet: Set<Int> = [203, 216, 301, 1110]
+
+  public static func isQuiet(domain: String, code: Int) -> Bool {
+    domain == service && quiet.contains(code)
+  }
+}
+
 /// Apple's own speech recognition over the microphone, on the device: the
 /// audio goes to the recognizer and no further, and only the words leave, to
 /// KOS. Where the device cannot recognise its language itself, Apple's
@@ -83,8 +97,15 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     engine.prepare()
     try engine.start()
 
+    // What was heard last, for an end that brings no words of its own: the recognizer giving up on silence.
+    var last = ""
     task = Self.recognize(recognizer, request) { [weak self] words, final, failure in
-      if let words { heard(words, final || failure != nil) }
+      if let words {
+        last = words
+        heard(words, final || failure != nil)
+      } else if final, failure == nil {
+        heard(last, true)
+      }
       if final || failure != nil { self?.release() }
       if words == nil, let failure { failed(failure) }
     }
@@ -139,8 +160,10 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     recognizer.recognitionTask(with: request) { result, error in
       let words = result?.bestTranscription.formattedString
       let final = result?.isFinal ?? false
-      let failure = error?.localizedDescription
-      Task { @MainActor in told(words, final, failure) }
+      // Ending on silence, or because it was asked to, is how a recognizer ends, not a failure: nothing heard, finally.
+      let quiet = result == nil && (error as NSError?).map { SpeechEnd.isQuiet(domain: $0.domain, code: $0.code) } == true
+      let failure = quiet ? nil : error?.localizedDescription
+      Task { @MainActor in told(words, final || quiet, failure) }
     }
   }
 }

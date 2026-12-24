@@ -1,8 +1,7 @@
-import { timeWords } from "@kos/shared";
-import { Card, Collapse, DrawerRow, EmptyState, NavIcon } from "@kos/kit";
+import { Card, Collapse, DrawerRow, EmptyState, NavIcon, Row, RowGroup, When } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
-import { api, type PageSummary } from "./api.js";
+import { api, type ArtifactSummary, type PageSummary } from "./api.js";
 import { KIND_WORD } from "./artifactowner.js";
 import { onTurnEnd } from "./progress.js";
 
@@ -49,8 +48,8 @@ export function useArtifactTitles(): ReadonlyMap<string, string> {
  * `again` does (what is open in place was closed or changed), and when a turn
  * ends, since a turn is what makes one.
  */
-export function useOwnedArtifacts(owner: RailOwner | undefined, again?: unknown): PageSummary[] {
-  const [items, setItems] = useState<PageSummary[]>([]);
+export function useOwnedArtifacts(owner: RailOwner | undefined, again?: unknown): ArtifactSummary[] {
+  const [items, setItems] = useState<ArtifactSummary[]>([]);
   // The owner as plain values, so an equal owner made anew by a parent's render reads nothing.
   const blob = owner && "blob" in owner ? owner.blob : undefined;
   const project = owner && "project" in owner ? owner.project : undefined;
@@ -83,28 +82,13 @@ export interface ArtifactRailProps {
 }
 
 function Rows({ items, open, onOpen }: ArtifactRailProps): ReactElement {
-  if (items.length === 0) return <EmptyState variant="inline">No artifacts yet. Ask KOS for a doc, a deck, a sheet or a page.</EmptyState>;
+  if (items.length === 0) return <EmptyState variant="inline">None yet</EmptyState>;
   return (
-    <ul className="artifact-rail" aria-label="Artifacts">
-      {items.map((a) => {
-        const kind = a.kind === "html" ? KIND_WORD[a.artifactKind] : "Widget page";
-        return (
-          <li key={a.id}>
-            <button type="button" className={`artifact-rail-row${a.id === open ? " is-on" : ""}`} aria-current={a.id === open ? "true" : undefined} onClick={() => onOpen(a)}>
-              <span className="icon-tile" data-tone="muted" aria-hidden="true">
-                <NavIcon name={a.artifactKind} />
-              </span>
-              <span className="line-text">
-                <strong>{a.title}</strong>
-                <span>
-                  {kind}, {timeWords(a.updatedAt)}
-                </span>
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <RowGroup bare label="Artifacts">
+      {items.map((a) => (
+        <Row key={a.id} id={a.id} size="compact" lead={<NavIcon name={a.artifactKind} />} tone="muted" title={a.title} label={`${a.title}, ${a.kind === "html" ? KIND_WORD[a.artifactKind] : "Widget page"}`} open={a.id === open} time={<When at={a.updatedAt} />} onOpen={() => onOpen(a)} />
+      ))}
+    </RowGroup>
   );
 }
 

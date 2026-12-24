@@ -131,10 +131,10 @@ hoc.
 - Talk to it instead of typing: the microphone in the chat window, or hold
   the talk shortcut (⌃Space unless something else has it; Settings, Voice)
   in any app and let go to send. Speaking pauses KOS and your words hand
-  the Mac back; "stop" stops it, and so does Escape twice. Hands-free takes
-  only "stop" while KOS works the Mac and turns off when the session ends;
-  listening ends when the chat window leaves the screen, the display
-  sleeps or the Mac locks.
+  the Mac back; "stop" stops it, and so does Escape twice. Hands-free
+  stays on until you turn it off, the Mac locks or sleeps, or you pause
+  KOS on this Mac; it takes only "stop" while KOS works the Mac. The menu
+  bar icon is a microphone for as long as it is open.
 - Password fields are never typed into and never read. Apps under Hidden from
   KOS are left out of what KOS sees, in pictures and in words, and cannot be
   clicked or typed in; password managers are there from the start.
