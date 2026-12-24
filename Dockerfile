@@ -24,6 +24,15 @@ RUN chmod -R a+rX /src
 RUN pnpm install --frozen-lockfile
 RUN pnpm build
 RUN pnpm -C packages/ui build
+# The image holds no Claude Code. The Agent SDK's install brings a copy for
+# this platform; it is removed here, in the build stage, so no layer of the
+# image has it. The engine runs the host's shared copy (KOS_CLAUDE_BIN,
+# below; docs/vm.md, Claude Code). A copy this does not find fails the build:
+# the SDK moved it, and it would ship unseen.
+RUN set -eu; \
+  found="$(find node_modules/.pnpm -type f -name claude -path '*/@anthropic-ai/claude-agent-sdk-*')"; \
+  if [ -z "$found" ]; then echo "no Claude Code binary in the install to remove" >&2; exit 1; fi; \
+  printf '%s\n' "$found" | xargs rm -f
 
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
@@ -35,8 +44,12 @@ ENV KOS_PORT=4317
 ENV USER=kos
 ENV LOGNAME=kos
 ENV HOME=/home/kos
-# The claude binary is the SDK's pinned one; an update comes with the image.
+# Claude Code is the host's shared copy, mounted read-only at /opt/claude-code
+# (docker-compose.yml): the engine runs KOS_CLAUDE_BIN. It is updated on the
+# host, never from in here. glibc, which this base image is (the copy needs 2.17).
+ENV KOS_CLAUDE_BIN=/opt/claude-code/claude
 ENV DISABLE_AUTOUPDATER=1
+ENV DISABLE_UPDATES=1
 # Keys come from the host's env file, through the container's environment.
 # What Settings, Providers writes goes to a file on /tmp that the next start
 # forgets, never to ~/.kos/env, which would outlast the host's file and its
@@ -60,16 +73,11 @@ RUN corepack enable \
   && chmod 0700 /home/kos /home/kos/.kos
 
 COPY --from=uv /uv /uvx /usr/local/bin/
+# `claude` for `docker compose exec -it kos claude` and /login: a link to the
+# host's copy, which dangles until that folder is mounted. The one program,
+# not the folder on PATH: nothing else the host keeps there is a command here.
+RUN ln -s /opt/claude-code/claude /usr/local/bin/claude
 COPY --from=build /src /app
-
-# Claude Code itself, the binary the Agent SDK runs, on PATH, so the owner
-# signs in once with `docker compose exec -it kos claude` and /login. The
-# glibc build for this platform, never the musl one.
-RUN set -eu; \
-  arch="$(node -p process.arch)"; \
-  set -- /app/node_modules/.pnpm/@anthropic-ai+claude-agent-sdk-linux-"$arch"@*/node_modules/@anthropic-ai/claude-agent-sdk-linux-"$arch"/claude; \
-  if [ "$#" -ne 1 ] || [ ! -x "$1" ]; then echo "no Claude Code binary for linux-$arch in the install" >&2; exit 1; fi; \
-  ln -s "$1" /usr/local/bin/claude
 
 # The commit this image is built from, passed by kosc and scripts/vm/setup.sh
 # (docs/configuration.md, Version): KOS's version in Settings, and how the

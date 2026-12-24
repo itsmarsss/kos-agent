@@ -752,4 +752,37 @@ describe.skipIf(!COMPOSE)("kosc's Compose line", { timeout: 60_000 }, () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  /** The repository's Compose file as Compose resolves it, with these lines in its env file. */
+  const resolved = (lines) => {
+    const dir = mkdtempSync(join(tmpdir(), "kos-vmcompose-"));
+    try {
+      writeFileSync(join(dir, "env"), "KOS_CLAUDE_BIN=/elsewhere/claude\nDISABLE_AUTOUPDATER=0\n");
+      writeFileSync(join(dir, "compose.env"), `KOS_ENV_FILE=${join(dir, "env")}\nKOS_HOST_WORKSPACE=${join(dir, "workspace")}\nKOS_HOST_HOME=${join(dir, "home")}\n${lines}`);
+      const [cmd, ...pre] = COMPOSE;
+      const res = spawnSync(cmd, [...pre, "-f", join(dirname(SCRIPT), "../../docker-compose.yml"), "--project-directory", dir, "--env-file", join(dir, "compose.env"), "config", "--format", "json"], { encoding: "utf8" });
+      expect(res.status, res.stderr).toBe(0);
+      return { kos: JSON.parse(res.stdout).services.kos, dir };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("mounts the host's Claude Code read-only, the program alone, and runs that copy", () => {
+    const { kos, dir } = resolved("");
+    const at = (target) => kos.volumes.filter((v) => v.target === target);
+    expect(at("/opt/claude-code")).toEqual([expect.objectContaining({ type: "bind", source: "/opt/claude-code", read_only: true })]);
+    // The sign-in stays in KOS's own home, writable, and nothing of the host's home is mounted.
+    expect(at("/home/kos")).toEqual([expect.objectContaining({ type: "bind", source: join(dir, "home") })]);
+    expect(at("/home/kos")[0].read_only).toBeFalsy();
+    expect(kos.volumes.map((v) => v.target).sort()).toEqual(["/home/kos", "/opt/claude-code", "/workspace"]);
+    // Over whatever the env file says: the shared copy, which never updates itself.
+    expect(kos.environment).toMatchObject({ KOS_CLAUDE_BIN: "/opt/claude-code/claude", DISABLE_AUTOUPDATER: "1", DISABLE_UPDATES: "1" });
+  });
+
+  it("takes the host's folder from compose.env", () => {
+    const { kos } = resolved("KOS_HOST_CLAUDE=/srv/tools/claude-code\n");
+    expect(kos.volumes.find((v) => v.target === "/opt/claude-code")).toMatchObject({ source: "/srv/tools/claude-code", read_only: true });
+    expect(kos.environment.KOS_CLAUDE_BIN).toBe("/opt/claude-code/claude");
+  });
 });

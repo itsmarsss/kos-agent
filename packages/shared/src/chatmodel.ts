@@ -48,6 +48,20 @@ export interface EngineChoice {
 /** What the chat engine says when no one is signed in to it. */
 export const ENGINE_SIGNED_OUT = "Claude Code is signed out: run claude and log in";
 
+/** The Claude Code program the chat engine and builds run, and whether it can be run. */
+export interface ClaudeCodeStatus {
+  /** The Agent SDK's own copy, or the one KOS_CLAUDE_BIN names (the host's shared copy, in the container). */
+  source: "bundled" | "shared";
+  /** Where the shared copy is. */
+  path?: string;
+  /** Its version, as `claude --version` says it; the SDK's own for the bundled copy. */
+  version?: string;
+  /** Why it cannot be run; nothing falls back to another copy. */
+  unavailable?: string;
+  /** Runs, but is older than the Agent SDK was tested with, or is not the version the host's folder says it holds. */
+  warning?: string;
+}
+
 /** Whether a string can be a model's id as an engine names it: short, and only the marks ids use (`claude-x-5[1m]`, `model:tag`). */
 export function isModelId(value: string): boolean {
   return value.length > 0 && value.length <= 100 && /^[\w.\-:[\]]+$/.test(value);

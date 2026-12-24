@@ -20,6 +20,7 @@ import { toolUse } from "../kernel/caller.js";
 import { STOPPED_RESULT } from "../kernel/guarded.js";
 import { beforeReply } from "../kernel/voice.js";
 import { replyFrom, type SaidCall, type TurnEnd } from "../agent/reply.js";
+import { claudeProgram } from "../builds/claudecode.js";
 import { NO_CLAUDE_AI_MCP, ONLY_OWN_MCP, credentials } from "../builds/runner.js";
 import { toZodShape } from "./schema.js";
 import { StepClock, type StepTime } from "./steptimes.js";
@@ -601,6 +602,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
   }, (name, id) => words.call(name, id), clock);
   const allowed = split.main;
   const { env, home } = credentials(options.cwd, options.env ?? process.env);
+  const program = claudeProgram(options.env ?? process.env);
 
   /** What the reply in progress has said so far: kept if the turn is stopped before it is whole. */
   let streamed = "";
@@ -656,6 +658,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
     const stream = query({
       prompt,
       options: {
+        ...program.options,
         abortController: ac,
         cwd: options.cwd,
         additionalDirectories: [],
@@ -711,7 +714,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
         // Every tool is loaded up front: with tool search on, each turn spent a
         // model call finding KOS's own tools before it could use one. No forks:
         // a full-context copy of the turn is never a helper KOS asked for.
-        env: { ...env, ...NO_CLAUDE_AI_MCP, HOME: home, ENABLE_TOOL_SEARCH: "false", CLAUDE_CODE_FORK_SUBAGENT: "0" },
+        env: { ...env, ...program.env, ...NO_CLAUDE_AI_MCP, HOME: home, ENABLE_TOOL_SEARCH: "false", CLAUDE_CODE_FORK_SUBAGENT: "0" },
         // The hand-on goes in front of the closing reply rule, which stays the last thing said.
         systemPrompt: { type: "preset", preset: "claude_code", append: split.agent ? beforeReply(options.system, SCREEN_HANDOFF) : options.system },
       },
