@@ -44,8 +44,11 @@ const runnable = process.platform !== "win32" && bashPath !== "" && spawnSync("j
 // kos:<name> names. An image whose last tag moves away stays, untagged, on
 // the classic store (<state>/untagged) and is gone at once on the containerd
 // image store (<state>/containerd), as on a VM whose Docker uses it. An
-// image's commit label is read off its id: sha256:image-of-<commit>.
-const STORE = `named() { cat "$state"/tags/* 2>/dev/null | grep -qx "$1"; }
+// image's commit label is read off its id: sha256:image-of-<commit>. An image
+// is in use while KOS's container (<state>/running-image) or the boot check's
+// throwaway one (<state>/boot-image) is on it.
+const STORE = `in_use() { [ "$(cat "$state/running-image" 2>/dev/null)" = "$1" ] || [ "$(cat "$state/boot-image" 2>/dev/null)" = "$1" ]; }
+named() { cat "$state"/tags/* 2>/dev/null | grep -qx "$1"; }
 exists() { named "$1" || grep -qx "$1" "$state/untagged" 2>/dev/null; }
 forget() { grep -vx "$1" "$state/untagged" >"$state/untagged.new" 2>/dev/null; mv -f "$state/untagged.new" "$state/untagged"; }
 image_id() { case "$1" in sha256:*) exists "$1" && echo "$1" ;; *) cat "$state/tags/\${1#kos:}" 2>/dev/null ;; esac; }
@@ -99,7 +102,17 @@ esac`,
   docker: `. "$(dirname "$0")/store.sh"
 case "$1 $2" in
   # <state>/other-ids: a store that names an image one way in a container and another under its tag.
-  "inspect -f") case "$3" in *Labels*) cat "$state/running-rev" 2>/dev/null ;;
+  # The boot check's throwaway container: it runs the image until removed, unless <state>/boot-crashes;
+  # it answers unless <state>/boot-silent. Its token comes in docker's environment, never in argv.
+  "rm -f") rm -f "$state/boot-image" "$state/boot-up" ;;
+  "run -d") for a; do t="$a"; done
+    id=$(image_id "$t") || no_image "$t"
+    echo "$id" >"$state/boot-image"; printenv KOS_DASHBOARD_TOKEN >"$state/boot-token"
+    [ -e "$state/boot-crashes" ] || touch "$state/boot-up"; echo c0ffee ;;
+  "exec kos-boot-check") [ -e "$state/boot-up" ] && [ ! -e "$state/boot-silent" ] ;;
+  "logs --tail") if [ "$4" = kos ]; then echo "KOS: the vault could not be read"; else echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '/app/packages/harness/node_modules/@kos/browser/index.js'"; fi ;;
+  "inspect -f") case "$3" in *State.Running*) [ -e "$state/boot-up" ] && echo true || echo false ;;
+      *Labels*) cat "$state/running-rev" 2>/dev/null ;;
       *) [ -e "$state/running-image" ] || exit 1
         if [ -e "$state/other-ids" ]; then sed 's/image-of/manifest-of/' "$state/running-image"; else cat "$state/running-image"; fi ;;
     esac ;;
@@ -108,15 +121,15 @@ case "$1 $2" in
     case "$*" in *Labels*) echo "\${id#sha256:image-of-}"; exit 0 ;; esac
     case "$*" in *RepoTags*) cat "$state"/tags/* | grep -cx "$id"; exit 0 ;; esac
     echo "$id" ;;
-  # By id: an untagged image, or one a single tag names, unless KOS's container uses it. By name: the tag, and the image with its last one.
+  # By id: an untagged image, or one a single tag names, unless a container uses it. By name: the tag, and the image with its last one.
   "image rm") case "$3" in
       sha256:*) exists "$3" || no_image "$3"
-        [ "$(cat "$state/running-image" 2>/dev/null)" != "$3" ] || exit 1
+        ! in_use "$3" || exit 1
         for f in "$state"/tags/*; do [ "$(cat "$f")" != "$3" ] || rm "$f"; done
         forget "$3"; echo "$3" >>"$state/removed" ;;
       *) was=$(image_id "$3") || no_image "$3"
         # The last name of an image a container uses (running or stopped) is refused without force, on both stores; else the image goes with it.
-        if [ "$(cat "$state"/tags/* | grep -cx "$was")" = 1 ] && [ "$(cat "$state/running-image" 2>/dev/null)" = "$was" ]; then
+        if [ "$(cat "$state"/tags/* | grep -cx "$was")" = 1 ] && in_use "$was"; then
           echo "Error response from daemon: conflict: unable to remove repository reference \"$3\" (must force) - container c0ffee is using its referenced image" >&2; exit 1
         fi
         rm "$state/tags/\${3#kos:}" ;;
@@ -138,9 +151,13 @@ case "$1" in
     set_tag local "sha256:image-of-$(cat "$state/head")"
     # A build that names its image and then fails, as one of two services' can.
     [ -e "$state/build-fails-late" ] && { echo "ERR: the second image did not build"; exit 1; }; true ;;
-  up) cp "$state/tags/local" "$state/running-image"; cat "$state/head" >"$state/running-rev"
+  up) id=$(cat "$state/tags/local"); echo "$id" >"$state/running-image"; rev=\${id#sha256:image-of-}; [ "$rev" != old ] || rev=${OLD}; echo "$rev" >"$state/running-rev"
+    # What KOS's home said as the container was made: the KOS that starts reads it.
+    cp "$KOS_UPDATE_ROOT/srv/kos/home/.kos/update/status.json" "$state/status-at-up" 2>/dev/null
+    [ -e "$state/up-fails-once" ] && { rm "$state/up-fails-once"; echo "ERR: the container was made and did not start"; exit 1; }
     [ -e "$state/up-fails" ] && { echo "ERR: the container was made and did not start"; exit 1; }
-    touch "$state/kos-healthy" ;;
+    # KOS answers on every image but those <state>/unhealthy lists.
+    if grep -qx "$id" "$state/unhealthy" 2>/dev/null; then rm -f "$state/kos-healthy"; else touch "$state/kos-healthy"; fi ;;
 esac
 `;
 
@@ -158,6 +175,11 @@ const head = () => readFileSync(stub("head"), "utf8").trim();
 const tagged = (name) => (existsSync(stub(`tags/${name}`)) ? readFileSync(stub(`tags/${name}`), "utf8").trim() : null);
 const hostState = () => readFileSync(join(root, "var/lib/kos-update/state"), "utf8");
 const modeOf = (p) => (statSync(join(root, p)).mode & 0o777).toString(8);
+const untagged = () => (existsSync(stub("untagged")) ? readFileSync(stub("untagged"), "utf8") : "");
+const builtMark = () => (existsSync(join(root, "srv/kos/.built-commit")) ? readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim() : null);
+let asked = 0;
+/** Another Update now: a request the updater has not taken before. */
+const requestAgain = () => request({ v: 1, action: "update", at: Date.now() + ++asked, by: "dashboard" });
 const STORES = ["classic", "containerd"];
 /** The image store of the fake Docker: classic unless said. */
 const store = (kind) => kind === "containerd" && put("containerd", "");
@@ -201,6 +223,8 @@ function tick(cmd = "tick", env = {}, umask = "022") {
       KOS_UPDATE_HEALTH_WAIT: "0",
       // The room an update needs is its own test's: the others pass on a machine with a full disk.
       KOS_UPDATE_MIN_FREE_KB: "0",
+      KOS_UPDATE_BOOT_WAIT: "0",
+      KOS_UPDATE_BOOT_SETTLE: "0",
       KOS_UPDATE_OWNER_UID: String(process.getuid()),
       ...env,
     },
@@ -278,6 +302,21 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(readFileSync(stub("running-image"), "utf8").trim()).toBe(`sha256:image-of-${NEW}`);
     expect(readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim()).toBe(NEW);
     expect(existsSync(requestFile())).toBe(false);
+    // Between the build and the restart the image is started in a throwaway container, removed by name before and after.
+    expect(calls()).toMatch(/kosc build\n[\s\S]*docker rm -f -v kos-boot-check\ndocker run -d --pull never --name kos-boot-check --network none --restart no [^\n]* -e KOS_DASHBOARD_TOKEN kos:local\n[\s\S]*docker exec kos-boot-check node -e [^\n]*\/api\/health[\s\S]*docker rm -f -v kos-boot-check\n[\s\S]*kosc up -d --no-build/);
+    // No port, no volume, nothing of the host's; a token of its own, in no command line.
+    const run = calls().split("\n").find((l) => l.startsWith("docker run "));
+    expect(run).not.toMatch(/ (-p|--publish|-P|-v|--volume|--mount|--env-file|--privileged|--network host)\b/);
+    expect(run).toContain("--cap-drop ALL --security-opt no-new-privileges:true");
+    const bootToken = readFileSync(stub("boot-token"), "utf8").trim();
+    expect(bootToken).toMatch(/^[0-9a-f]{64}$/);
+    expect(bootToken).not.toBe(TOKEN);
+    expect(calls()).not.toContain(bootToken);
+    expect(existsSync(stub("boot-image"))).toBe(false);
+    // Only that container is ever removed, and no image by anything but KOS's own names.
+    expect(calls().split("\n").filter((l) => /^docker (rm|stop|kill|container|system|volume|network) /.test(l)).every((l) => l === "docker rm -f -v kos-boot-check")).toBe(true);
+    // Said before the restart, so the KOS that starts reads that it was updated.
+    expect(JSON.parse(readFileSync(stub("status-at-up"), "utf8")).last).toMatchObject({ result: "updated", to: NEW });
     const s = status();
     expect(s).toMatchObject({ v: 1, state: "idle", enabled: false, hour: 4, tz: "UTC", branch: "main", available: null, requested: null });
     expect(s.last).toMatchObject({ result: "updated", from: OLD, to: NEW, error: null });
@@ -420,7 +459,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     config({ v: 1, enabled: true, hour: thisHour() });
     tick();
     expect(calls().match(/kosc build/g)).toHaveLength(1);
-    expect(status().last.error).toContain("failed to build before");
+    expect(status().last.error).toContain("failed to build or to start before");
     // Update now tries it again.
     rmSync(stub("build-fails"));
     request();
@@ -449,16 +488,194 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(hostState()).not.toContain("fail_");
   });
 
-  it("says the update before the restart, for the KOS that starts to read", () => {
+  it.each([
+    ["stops at once", "boot-crashes"],
+    ["stays up and never answers", "boot-silent"],
+  ])("keeps KOS on the image it runs when the new build %s in the throwaway container", (_what, flag) => {
+    put("tags/previous", "sha256:image-older\n");
+    put(flag, "");
     passed(NEW);
     idle();
-    // KOS never comes back healthy: the restart was still said first, then the failure.
-    writeFileSync(join(root, "usr/local/bin/kosc"), KOSC.replace('touch "$state/kos-healthy"', "true"));
-    rmSync(stub("kos-healthy"), { force: true });
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(calls()).toMatch(/kosc build\n[\s\S]*docker run -d [^\n]* kos:local\n/);
+    expect(calls()).not.toContain("kosc up");
+    // kos:local is the image before again, kos:previous as it was, and the build that does not start is gone.
+    expect(tagged("local")).toBe("sha256:image-of-old");
+    expect(tagged("previous")).toBe("sha256:image-older");
+    expect(tagged("before-build")).toBeNull();
+    expect(untagged()).toBe("");
+    expect(readFileSync(stub("running-image"), "utf8").trim()).toBe("sha256:image-of-old");
+    expect(builtMark()).toBe(OLD);
+    // The throwaway container is removed whatever happened, before its image goes.
+    expect(existsSync(stub("boot-image"))).toBe(false);
+    expect(calls()).toMatch(/docker logs --tail 40 kos-boot-check\ndocker rm -f -v kos-boot-check\n/);
+    expect(status().last).toMatchObject({ result: "failed", to: NEW });
+    expect(status().last.error).toBe("the new build does not start: 2222222 stopped or did not answer in a throwaway container; KOS runs as it was (journalctl -u kos-update)");
+    // journald gets the container's last lines; the status, KOS's to read, only the updater's own words.
+    expect(out).toContain("kos:local does not start in a throwaway container; its last lines:\n  | Error [ERR_MODULE_NOT_FOUND]: Cannot find package");
+    expect(JSON.stringify(status())).not.toContain("ERR_MODULE");
+    expect(hostState()).toMatch(/^fail_count=1$/m);
+  });
+
+  it("stops trying at night after three builds that do not start, and tries again when asked", () => {
+    put("boot-crashes", "");
+    passed(NEW);
+    idle();
+    for (let i = 0; i < 3; i++) {
+      requestAgain();
+      expect(tick().code).toBe(0);
+    }
+    expect(hostState()).toMatch(/^fail_count=3$/m);
+    expect(calls().match(/kosc build/g)).toHaveLength(3);
+    config({ v: 1, enabled: true, hour: thisHour() });
+    tick();
+    expect(calls().match(/kosc build/g)).toHaveLength(3);
+    expect(status().last.error).toBe("not tried: 3 updates in a row failed while checking that the new build starts; Update now tries again (journalctl -u kos-update)");
+    expect(calls()).not.toContain("kosc up");
+
+    rmSync(stub("boot-crashes"));
+    requestAgain();
+    tick();
+    expect(status().last).toMatchObject({ result: "updated", to: NEW });
+    expect(hostState()).not.toContain("fail_");
+  });
+
+  it("checks an image it did not build before it moves KOS to it", () => {
+    // A hand build: the checkout, the mark and kos:local are on the new commit, KOS on the image before.
+    put("head", `${NEW}\n`);
+    writeFileSync(join(root, "srv/kos/.built-commit"), `${NEW}\n`);
+    put("tags/local", `sha256:image-of-${NEW}\n`);
+    put("boot-crashes", "");
+    passed(NEW);
+    idle();
     request();
     tick();
+    expect(calls()).not.toMatch(/kosc (build|up)/);
+    expect(status().last.error).toBe("the new build does not start: kos:local (2222222) stopped or did not answer in a throwaway container; KOS runs as it was (journalctl -u kos-update)");
+    expect(readFileSync(stub("running-image"), "utf8").trim()).toBe("sha256:image-of-old");
+
+    rmSync(stub("boot-crashes"));
+    requestAgain();
+    tick();
+    expect(calls()).toMatch(/docker run -d [^\n]* kos:local\n[\s\S]*kosc up -d --no-build/);
+    expect(calls()).not.toContain("kosc build");
+    expect(status().last).toMatchObject({ result: "updated", to: NEW });
+  });
+
+  it("builds again when kos:local is another commit's image, whatever the built mark says", () => {
+    // The mark names the checkout's commit; kos:local was put back on the image before by hand.
+    put("head", `${NEW}\n`);
+    writeFileSync(join(root, "srv/kos/.built-commit"), `${NEW}\n`);
+    put("tags/local", `sha256:image-of-${OLD}\n`);
+    put("running-image", `sha256:image-of-${OLD}\n`);
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(out).not.toContain("up to date");
+    expect(calls()).toMatch(/kosc build[\s\S]*kosc up -d --no-build/);
+    expect(status().last).toMatchObject({ result: "updated", to: NEW });
+    expect(tagged("local")).toBe(`sha256:image-of-${NEW}`);
+  });
+
+  it.each(STORES)("rolls back to kos:previous when KOS does not answer on the image built, and says so (%s image store)", (kind) => {
+    store(kind);
+    put("tags/local", `sha256:image-of-${OLD}\n`);
+    put("running-image", `sha256:image-of-${OLD}\n`);
+    put("tags/previous", "sha256:image-older\n");
+    put("unhealthy", `sha256:image-of-${NEW}\n`);
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    // No build for the way back: kos:local is put on kos:previous, and the image that failed keeps a name until KOS has left it.
+    expect(calls().match(/kosc build/g)).toHaveLength(1);
+    expect(calls()).toMatch(/kosc up -d --no-build\n[\s\S]*docker tag kos:local kos:in-use\ndocker tag kos:previous kos:local\n[\s\S]*kosc up -d --no-build\n/);
+    expect(calls().match(/kosc up -d --no-build/g)).toHaveLength(2);
+    expect(tagged("local")).toBe(`sha256:image-of-${OLD}`);
+    expect(tagged("previous")).toBe(`sha256:image-of-${OLD}`);
+    expect(tagged("in-use")).toBeNull();
+    expect(readFileSync(stub("running-image"), "utf8").trim()).toBe(`sha256:image-of-${OLD}`);
+    expect(existsSync(stub("kos-healthy"))).toBe(true);
+    expect(builtMark()).toBe(OLD);
+    const said = "rolled back to 1111111, the image KOS ran before: KOS did not answer within 0s of starting on 2222222";
+    expect(status()).toMatchObject({ state: "idle", available: { sha: NEW, ci: "success" } });
+    expect(status().last).toMatchObject({ result: "failed", from: OLD, to: NEW, error: said });
+    // Said before the restart onto the image before, in the same words: that KOS reads it and tells the owner once.
+    expect(JSON.parse(readFileSync(stub("status-at-up"), "utf8")).last).toMatchObject({ result: "failed", to: NEW, error: said });
+    // What KOS said as it failed is in the journal, never in the status.
+    expect(out).toContain("rolling back to kos:previous\n  | KOS: the vault could not be read");
+    expect(JSON.stringify(status())).not.toContain("vault");
+    expect(hostState()).toMatch(/^fail_count=1$/m);
+    expect(hostState()).toMatch(/^fail_step=restarting KOS$/m);
+
+    // Not tried again at night; Update now does, and the fixed image is taken.
+    config({ v: 1, enabled: true, hour: thisHour() });
+    tick();
+    expect(calls().match(/kosc build/g)).toHaveLength(1);
+    expect(status().last.error).toContain("failed to build or to start before");
+    rmSync(stub("unhealthy"));
+    requestAgain();
+    tick();
+    expect(status().last).toMatchObject({ result: "updated", to: NEW });
+    expect(tagged("previous")).toBe(`sha256:image-of-${OLD}`);
+    expect(hostState()).not.toContain("fail_");
+  });
+
+  it("rolls back when kosc up -d fails on the image built", () => {
+    put("up-fails-once", "");
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(status().last).toMatchObject({ result: "failed", to: NEW, error: "rolled back to the image KOS ran before: kosc up -d failed on 2222222" });
+    expect(readFileSync(stub("running-image"), "utf8").trim()).toBe("sha256:image-of-old");
+    expect(tagged("local")).toBe("sha256:image-of-old");
+    // The image before carries no commit: the mark goes, so the commit is built again when asked.
+    expect(builtMark()).toBeNull();
+  });
+
+  it("says KOS may be down when it does not answer on kos:previous either", () => {
+    put("up-fails", "");
+    passed(NEW);
+    idle();
+    request();
+    const { code, out } = tick();
+    expect(code, out).toBe(0);
+    expect(calls().match(/kosc up -d --no-build/g)).toHaveLength(2);
+    expect(status().last).toMatchObject({ result: "failed", to: NEW, error: "kosc up -d failed on 2222222, and KOS does not answer on kos:previous either; KOS may be down (journalctl -u kos-update)" });
+    expect(tagged("local")).toBe("sha256:image-of-old");
+    expect(hostState()).toMatch(/^fail_count=1$/m);
+  });
+
+  it("never rolls back to an image KOS was not running, and keeps counting until KOS answers on the image built", () => {
+    // KOS answers its status and not its health check: the image it runs is no way back, and kos:previous is an older one.
+    put("tags/previous", "sha256:image-older\n");
+    put("kos-status", JSON.stringify({ restart: { supported: true, pending: false, busy: [] } }));
+    put("unhealthy", `sha256:image-of-${NEW}\n`);
+    passed(NEW);
+    request();
+    tick();
+    expect(calls().match(/kosc up -d --no-build/g)).toHaveLength(1);
+    expect(calls()).not.toContain("docker tag kos:previous kos:local");
+    expect(tagged("previous")).toBe("sha256:image-older");
+    expect(tagged("local")).toBe(`sha256:image-of-${NEW}`);
     expect(status().last).toMatchObject({ result: "failed", to: NEW });
-    expect(status().last.error).toContain("Going back");
+    expect(status().last.error).toBe("KOS did not answer within 0s of starting on 2222222; not rolled back: kos:previous is not the image KOS ran before. KOS may be down; to go back, see docs/vm.md, Updates, Going back");
+    expect(hostState()).toMatch(/^fail_count=1$/m);
+    // The container is on the image built and KOS does not answer: up to date, and still counted.
+    requestAgain();
+    expect(tick().out).toContain("up to date");
+    expect(hostState()).toMatch(/^fail_count=1$/m);
+    put("kos-healthy", "");
+    requestAgain();
+    tick();
+    expect(hostState()).not.toContain("fail_");
   });
 
   it("writes what git merges as a clone would, and keeps its own files private, under any umask", () => {
@@ -479,6 +696,23 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     }
     expect(tick("seal", {}, "022").code).toBe(0);
     for (const file of ["srv/kos/deploy/config.json", "srv/kos/deploy/git.seal"]) expect(modeOf(file), file).toBe("600");
+  });
+
+  it("boot-check says whether an image starts, by its exit code, and leaves no container", () => {
+    const good = tick("boot-check");
+    expect(good.code, good.out).toBe(0);
+    expect(good.out).toContain("kos:local starts");
+    expect(calls()).toMatch(/^flock -w 120 9$/m);
+    put("boot-crashes", "");
+    const bad = tick("boot-check");
+    expect(bad.code, bad.out).toBe(3);
+    expect(bad.out).toContain("kos:local does not start in a throwaway container");
+    expect(existsSync(stub("boot-image"))).toBe(false);
+    put("locked", "");
+    expect(tick("boot-check").code).toBe(4);
+    expect(tick("boot-check", {}, "022").out).toContain("an update is running");
+    rmSync(stub("locked"));
+    expect(tick("boot-check; id").code).toBe(1);
   });
 
   it.each([
@@ -765,26 +999,6 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(next.code, next.out).toBe(0);
     expect(status().last).toMatchObject({ result: "updated", to: NEW });
     expect(tagged("previous")).toBe("sha256:image-of-old");
-  });
-
-  it("keeps counting a restart that failed until KOS answers on the image built", () => {
-    put("up-fails", "");
-    passed(NEW);
-    idle();
-    request();
-    tick();
-    expect(status().last).toMatchObject({ result: "failed", to: NEW });
-    expect(status().last.error).toContain("kosc up -d failed after the build");
-    expect(hostState()).toMatch(/^fail_count=1$/m);
-    // The container is on the image built and KOS does not answer: up to date, and still counted.
-    rmSync(stub("kos-healthy"));
-    request({ v: 1, action: "update", at: Date.now() + 1, by: "dashboard" });
-    expect(tick().out).toContain("up to date");
-    expect(hostState()).toMatch(/^fail_count=1$/m);
-    put("kos-healthy", "");
-    request({ v: 1, action: "update", at: Date.now() + 2, by: "dashboard" });
-    tick();
-    expect(hostState()).not.toContain("fail_");
   });
 
   it("seals one at a time with a tick", () => {

@@ -15,11 +15,18 @@
 # changes what builds or what runs as root (a Dockerfile, a Compose file,
 # the updater, a workflow, a symlink) is never taken: it waits for a hand
 # update. Compose never reads the checkout: kosc runs the root-owned copy
-# setup.sh deployed to /srv/kos/deploy. It writes what it did to a status
-# file KOS shows in Settings, System, and to journald.
+# setup.sh deployed to /srv/kos/deploy. Before KOS is moved to an image,
+# the image is started in a throwaway container and must answer; when KOS
+# does not come back on it all the same, it is put back on kos:previous.
+# It writes what it did to a status file KOS shows in Settings, System, and
+# to journald.
 #
 #   kos-update seal    what setup.sh runs: records the deployed Compose
 #                      project and the checkout's git config and hooks
+#   kos-update boot-check [image]
+#                      starts an image (kos:local) in the throwaway
+#                      container: exit 0 when it answers, 3 when it does
+#                      not, 4 when an update is running
 #
 # KOS's home belongs to the container (uid 10001), so everything this
 # script reads or writes there it does as that uid (setpriv): a link or a
@@ -65,6 +72,12 @@ CONFIG_MAX=1024
 STATUS_MAX=65536
 # How long KOS gets to answer its health check once started on the new image.
 HEALTH_WAIT="${KOS_UPDATE_HEALTH_WAIT:-180}"
+# The throwaway container an image is started in before KOS is moved to it: a name of
+# its own, removed by that name before and after; how long the image gets to answer
+# there, and how long it must then stay up.
+BOOT_NAME=kos-boot-check
+BOOT_WAIT="${KOS_UPDATE_BOOT_WAIT:-180}"
+BOOT_SETTLE="${KOS_UPDATE_BOOT_SETTLE:-5}"
 # The image before, held under a tag of its own while a build moves kos:local.
 HOLD_TAG=kos:before-build
 # The image KOS's container sits on, not answering, once a build took kos:local from it:
@@ -546,6 +559,63 @@ wait_healthy() {
   kos_get /api/health >/dev/null
 }
 
+# ---------------------------------------------------------------------------
+# The boot check: an image is started before KOS is moved to it.
+
+BOOT_STARTED=0
+
+# By its own name alone, with what Docker made for it: no other container is touched.
+boot_remove() {
+  docker rm -f -v "$BOOT_NAME" >/dev/null 2>&1 || true
+}
+
+boot_running() {
+  [[ "$(docker inspect -f '{{.State.Running}}' "$BOOT_NAME" 2>/dev/null || true)" == true ]]
+}
+
+# Any HTTP answer of KOS's, a 401 included; asked from inside, since the container has no network.
+boot_answers() {
+  docker exec "$BOOT_NAME" node -e 'fetch("http://127.0.0.1:4317/api/health").then(() => process.exit(0), () => process.exit(1))' >/dev/null 2>&1
+}
+
+# boot_check image: whether the image starts. A throwaway container with
+# no network, no published port, no volume and nothing of the host's (not
+# its env file: a token made here and forgotten), under limits like KOS's
+# own. It must answer /api/health within BOOT_WAIT and still be up and
+# answering BOOT_SETTLE later. Its last lines go to the journal when it
+# does not. Removed whatever happened.
+boot_check() {
+  local image="$1" token waited=0 rc=1 err
+  token="$(openssl rand -hex 32)"
+  err="$(mktemp)"
+  boot_remove
+  BOOT_STARTED=1
+  # The token's name alone on the command line; its value in docker's own environment.
+  if KOS_DASHBOARD_TOKEN="$token" docker run -d --pull never --name "$BOOT_NAME" --network none --restart no \
+    --cap-drop ALL --security-opt no-new-privileges:true --cpus 2 --memory 2g --memory-swap 2g --pids-limit 1024 \
+    --tmpfs /tmp:size=256m,mode=1777,exec --tmpfs "/workspace:size=256m,mode=0700,uid=$KOS_UID,gid=$KOS_UID" \
+    -e KOS_DASHBOARD_TOKEN "$image" >/dev/null 2>"$err"; then
+    while boot_running; do
+      if boot_answers; then
+        sleep "$BOOT_SETTLE"
+        ! boot_running || ! boot_answers || rc=0
+        break
+      fi
+      [[ "$waited" -lt "$BOOT_WAIT" ]] || break
+      sleep 2
+      waited=$((waited + 2))
+    done
+  fi
+  if [[ "$rc" -ne 0 ]]; then
+    log "$image does not start in a throwaway container; its last lines:"
+    { cat "$err"; docker logs --tail 40 "$BOOT_NAME" 2>&1 || true; } | tail -n 40 | sed 's/^/  | /'
+  fi
+  rm -f "$err"
+  boot_remove
+  BOOT_STARTED=0
+  return "$rc"
+}
+
 # Free space an update needs, in KB, under /srv/kos and under Docker's root: a fetch and a build.
 MIN_FREE_KB="${KOS_UPDATE_MIN_FREE_KB:-5242880}"
 
@@ -661,6 +731,7 @@ on_exit() {
   trap - EXIT
   # A second signal does not cut the status short.
   trap '' HUP INT TERM
+  [[ "$BOOT_STARTED" -eq 0 ]] || boot_remove
   fail "the updater stopped while $STEP (exit $rc); see journalctl -u kos-update"
   write_status
 }
@@ -731,8 +802,100 @@ put_local_back() {
   remove_untagged "$left" || true
 }
 
+# local_starts: kos:local starts (boot_check), tried once an image and kept
+# by its id. CHECKED says a check ran, which takes a while.
+CHECKED=0
+local_starts() {
+  local id
+  id="$(docker image inspect -f '{{.Id}}' kos:local 2>/dev/null || true)"
+  [[ -z "$id" || "$(state_get boot_ok)" != "$id" ]] || return 0
+  STEP="checking that the new build starts"
+  CHECKED=1
+  if boot_check kos:local; then
+    state_set boot_ok "$id"
+    return 0
+  fi
+  state_set boot_ok ""
+  return 1
+}
+
+# previous_is image revision: whether kos:previous names the image KOS's
+# container was on (its id, else the commit both were built from).
+previous_is() {
+  local prev
+  prev="$(docker image inspect -f '{{.Id}}' kos:previous 2>/dev/null || true)"
+  [[ -n "$prev" && -n "$1" ]] || return 1
+  [[ "$prev" != "$1" ]] || return 0
+  [[ -n "$2" && "$2" == "$(image_revision kos:previous)" ]]
+}
+
+# roll_back why image revision target: KOS did not come back on the image
+# built. It is put back on kos:previous with no build, only when that is
+# the image it ran until this restart (the two given); the commit is not
+# tried again at night. Said as a failure whose words begin "rolled back",
+# which the KOS that starts reads and tells the owner.
+roll_back() {
+  local why="$1" back said
+  if ! previous_is "$2" "$3"; then
+    fail "$why; not rolled back: kos:previous is not the image KOS ran before. KOS may be down; to go back, see docs/vm.md, Updates, Going back"
+    return
+  fi
+  back="$(image_revision kos:previous)"
+  said="rolled back to ${back:+$(short "$back"), }the image KOS ran before: $why"
+  log "$why; rolling back to kos:previous"
+  # What KOS said as it failed on the image built, for the journal alone: its container is
+  # made again below, and its log goes with it. Never the lines of a KOS still on the image before.
+  ! container_runs kos:local || docker logs --tail 40 kos 2>&1 | sed 's/^/  | /' || true
+  STEP="rolling back"
+  # Said before the restart, as an update is: the KOS that starts reads it.
+  state_set last_result failed
+  state_set last_error "$said"
+  state_set last_finished "$(date +%s)"
+  DETAIL="rolling back${back:+ to $(short "$back")}"
+  write_status
+  # The image that failed keeps a name while KOS's container is on it.
+  docker tag kos:local "$IN_USE_TAG"
+  docker tag kos:previous kos:local
+  if [[ -n "$back" ]]; then
+    printf '%s\n' "$back" >"$BUILT_MARK"
+  else
+    rm -f "$BUILT_MARK"
+  fi
+  state_set failed_sha "$TO"
+  state_set boot_ok ""
+  if ! run_logged "kosc up -d" "$KOSC" up -d --no-build || ! wait_healthy; then
+    fail "$why, and KOS does not answer on kos:previous either; KOS may be down (journalctl -u kos-update)"
+    return
+  fi
+  docker image rm "$IN_USE_TAG" >/dev/null 2>&1 || true
+  set_available "$4" "$FROM"
+  # Counted with the restart it undid: three in a row and a night stops trying.
+  STEP="restarting KOS"
+  fail "$said"
+}
+
+# kos_ready head: KOS answers and nothing is mid-turn; else why not is said, and the restart waits.
+kos_ready() {
+  kos_idle
+  case "$KOS_NOW" in
+    down)
+      # Nothing new and KOS stopped by hand: left as it is, with nothing to say.
+      if [[ "$1" == "$FROM" ]]; then
+        end_window
+      else
+        finish built "$1" "KOS is not running, so it was not started; start it with kosc up -d"
+      fi
+      return 1
+      ;;
+    busy)
+      wait_for "$BUSY_COUNT chat$([[ "$BUSY_COUNT" -eq 1 ]] || echo s) or build$([[ "$BUSY_COUNT" -eq 1 ]] || echo s) mid-turn"
+      return 1
+      ;;
+  esac
+}
+
 update() {
-  local target head built running ci before old_previous used ran
+  local target head built running ci before old_previous used ran local_rev was_image was_rev why
   STARTED_AT="$NOW"
   inspect_checkout
   if [[ -n "$PROBLEM" ]]; then
@@ -786,10 +949,13 @@ update() {
     TO="$head"
   fi
 
-  if [[ "$built" != "$head" ]]; then
-    # A commit that failed to build is tried again only when asked, not every night.
+  # Built is what the image says, not the mark alone: kos:local put back on another
+  # commit's image (a rollback, a rebuild by hand) is built again.
+  local_rev="$(image_revision kos:local)"
+  if [[ "$built" != "$head" || ( -n "$local_rev" && "$local_rev" != "$head" ) ]]; then
+    # A commit that failed to build, or that KOS was rolled back from, is tried again only when asked, not every night.
     if [[ "$WANT" == nightly && "$(state_get failed_sha)" == "$head" ]]; then
-      finish refused "$head" "$(short "$head") failed to build before; Update now tries it again"
+      finish refused "$head" "$(short "$head") failed to build or to start before; Update now tries it again"
       return
     fi
     if stuck || ! compose_ok "$head"; then
@@ -831,6 +997,14 @@ update() {
       finish failed "$head" "the build of $(short "$head") failed; KOS runs as it was (journalctl -u kos-update)"
       return
     fi
+    # Before it takes any name but kos:local: an image that does not start goes, and kos:local is the image before again.
+    if ! local_starts; then
+      STEP="keeping the image before"
+      [[ -z "$before" ]] || put_local_back
+      STEP="checking that the new build starts"
+      fail "the new build does not start: $(short "$head") stopped or did not answer in a throwaway container; KOS runs as it was (journalctl -u kos-update)"
+      return
+    fi
     STEP="keeping the image before"
     if [[ "$ran" -eq 1 ]]; then
       # The image KOS runs stays as kos:previous, the way back (docs/vm.md, Updates).
@@ -860,24 +1034,20 @@ update() {
     log "up to date ($(short "$head"))"
     return
   fi
-  kos_idle
-  case "$KOS_NOW" in
-    down)
-      # Nothing new and KOS stopped by hand: left as it is, with nothing to say.
-      if [[ "$head" == "$FROM" ]]; then
-        end_window
-        return
-      fi
-      finish built "$head" "KOS is not running, so it was not started; start it with kosc up -d"
-      return
-      ;;
-    busy)
-      wait_for "$BUSY_COUNT chat$([[ "$BUSY_COUNT" -eq 1 ]] || echo s) or build$([[ "$BUSY_COUNT" -eq 1 ]] || echo s) mid-turn"
-      return
-      ;;
-  esac
+  kos_ready "$head" || return 0
   if stuck || ! compose_ok "$head"; then
     return
+  fi
+  # An image this updater has not seen start (one built by hand) is checked too, once.
+  CHECKED=0
+  if ! local_starts; then
+    fail "the new build does not start: kos:local ($(short "$head")) stopped or did not answer in a throwaway container; KOS runs as it was (journalctl -u kos-update)"
+    return
+  fi
+  STEP="restarting KOS"
+  # The check took a while: a chat may have begun.
+  if [[ "$CHECKED" -eq 1 ]]; then
+    kos_ready "$head" || return 0
   fi
   # Said before the restart, so the KOS that starts reads that it was updated and tells the owner.
   state_set last_result updated
@@ -891,12 +1061,17 @@ update() {
   DETAIL="restarting KOS on $(short "$head")"
   write_status
   log "restarting KOS on $(short "$head")"
+  # The image KOS answers on now: the only one it is ever put back on.
+  was_image="$(docker inspect -f '{{.Image}}' kos 2>/dev/null || true)"
+  was_rev="$(running_revision)"
+  why=""
   if ! run_logged "kosc up -d" "$KOSC" up -d --no-build; then
-    fail "kosc up -d failed after the build; KOS may be down (journalctl -u kos-update)"
-    return
+    why="kosc up -d failed on $(short "$head")"
+  elif ! wait_healthy; then
+    why="KOS did not answer within ${HEALTH_WAIT}s of starting on $(short "$head")"
   fi
-  if ! wait_healthy; then
-    finish failed "$head" "KOS did not answer within ${HEALTH_WAIT}s of starting on $(short "$head"); to go back, see docs/vm.md, Updates, Going back"
+  if [[ -n "$why" ]]; then
+    roll_back "$why" "$was_image" "$was_rev" "$target"
     return
   fi
   # Updated only once KOS's container is the one built.
@@ -951,8 +1126,19 @@ main() {
       seal "${2:-}"
       exit
       ;;
+    boot-check)
+      [[ "$(id -u)" -eq 0 ]] || die "run as root"
+      [[ "${2:-kos:local}" =~ ^[A-Za-z0-9][A-Za-z0-9._/:-]*$ ]] || die "not an image name: ${2:-}"
+      # The container has one name: never while an update may be using it.
+      take_lock "$SEAL_WAIT" || { echo "kos-update: an update is running; check again once it ended" >&2; exit 4; }
+      if boot_check "${2:-kos:local}"; then
+        log "${2:-kos:local} starts"
+        exit 0
+      fi
+      exit 3
+      ;;
     -h | --help) awk 'NR > 1 && /^set -euo/ { exit } NR > 1' "$0"; exit 0 ;;
-    *) die "unknown command: $cmd (tick, now or seal)" ;;
+    *) die "unknown command: $cmd (tick, now, seal or boot-check)" ;;
   esac
   [[ "$(id -u)" -eq 0 ]] || die "run as root"
   have jq || die "jq is not installed"
