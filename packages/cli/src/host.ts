@@ -65,6 +65,7 @@ import {
   updateDir,
   updateNotice,
   updateRoutes,
+  watchClaudeCode,
 } from "@kos/harness";
 import { createComputerUse, enginePanelModels, readApnsEnv, type Glance, type PanelArtifact, type PanelArtifacts, type PanelDeps, type PanelModels, type PanelPlaceOf } from "@kos/computer";
 import { KOS_SEED, drawingOf, lookOf } from "@kos/shared";
@@ -996,6 +997,13 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
    */
   const kosVersion = readVersion(process.env, contained ? undefined : fileURLToPath(new URL("../../../", import.meta.url)));
   const updates = updateDir();
+  // Which Claude Code runs: read now, then checked on each status and every five minutes, so a copy swapped in or put
+  // right on the host is seen with no dashboard open. Said here only for a copy that is not the SDK's own.
+  const claudeCode = watchClaudeCode((s) => {
+    if (s.source === "shared") console.log(`Claude Code: ${s.unavailable ? `unavailable. ${s.unavailable}` : `${s.version} at ${s.path}${s.warning ? `. ${s.warning}` : ""}`}`);
+  });
+  claudeCode();
+  setInterval(claudeCode, 5 * 60_000).unref();
 
   /** The dashboard as the server answers it, but for the token, which a phone's asks of it go without. */
   const dashboard: DashboardServerOptions = {
@@ -1012,6 +1020,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       const available = kosVersion ? availableUpdate(kosVersion, readUpdateStatus(updates)) : null;
       return kosVersion ? { ...kosVersion, ...(available ? { available } : {}) } : null;
     },
+    claudeCode,
     extensions: [
       computer.routes,
       webPush.routes,

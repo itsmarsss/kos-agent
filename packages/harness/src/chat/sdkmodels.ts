@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { query, type AccountInfo, type ModelInfo, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { ENGINE_SIGNED_OUT, MODEL_EFFORTS, type EngineModel, type ModelEffort } from "@kos/shared";
 
+import { claudeProgram } from "../builds/claudecode.js";
 import { NO_CLAUDE_AI_MCP, ONLY_OWN_MCP, credentials } from "../builds/runner.js";
 
 /**
@@ -117,12 +118,14 @@ export class SdkModels {
       // Inside the try: a folder or a login that cannot be had backs off like any other failed read.
       const cwd = this.folder();
       const { env, home } = credentials(cwd, this.source);
+      const program = claudeProgram(this.source);
       const idle = (async function* (): AsyncGenerator<SDKUserMessage> {
         await new Promise<void>((resolve) => ac.signal.addEventListener("abort", () => resolve(), { once: true }));
       })();
       session = this.run({
         prompt: idle,
         options: {
+          ...program.options,
           abortController: ac,
           cwd,
           additionalDirectories: [],
@@ -132,7 +135,7 @@ export class SdkModels {
           ...ONLY_OWN_MCP,
           settingSources: [],
           persistSession: false,
-          env: { ...env, ...NO_CLAUDE_AI_MCP, HOME: home, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
+          env: { ...env, ...program.env, ...NO_CLAUDE_AI_MCP, HOME: home, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" },
         },
       });
       const started = session;
