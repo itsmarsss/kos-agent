@@ -212,7 +212,10 @@ What it does, each time it runs:
   becomes `kos:previous` only when KOS's container runs it and KOS answers
   on it. An image that was built and never started (a chat was mid-turn all
   hour, KOS was stopped), or one KOS does not answer on, never becomes
-  `kos:previous`: it goes, and `kos:previous` stays. `setup.sh` follows the
+  `kos:previous`: `kos:previous` stays, and that image goes, at once when
+  nothing uses it, or kept as `kos:in-use` while KOS's container is still on
+  it (Docker refuses to take the last name of an image a container uses)
+  and dropped once the container has left it. `setup.sh` follows the
   same rule, without the health check. A `kos:before-build` left by an
   update that died is put back on `kos:local` by the next one. Once KOS
   runs well on the new image, the image that was `kos:previous` before
