@@ -104,6 +104,7 @@ const ACTIONS = [
   "scroll_to",
   "pick",
   "open",
+  "read",
 ] as const;
 type Action = (typeof ACTIONS)[number];
 
@@ -117,6 +118,18 @@ const CLICKS: Partial<Record<Action, { button: string; count: number; said: stri
 
 /** The words one picture of the screen goes with. */
 type Look = string | { text: string; images: { mediaType: string; data: string }[] };
+
+/**
+ * What a run's `read` steps listed, in order. A run of scrolls or presses
+ * with a read after each sees every screen it passed in one call, where it
+ * took a call a screen.
+ */
+interface Reads {
+  /** The screen as it is now, in words, kept; what the step's line says of it. */
+  take(waits: WaitBudget): Promise<string>;
+  /** Every read so far, under the run's own line, whether the run ended or stopped part way. */
+  said(): string;
+}
 
 /** One action of a run on a computer, checked. */
 interface DeviceAction {
@@ -146,7 +159,7 @@ const SETTLE_MS = 450;
 /** What the rest of a turn the owner stopped on a device is told when it would ask for a session again. */
 const STOPPED_TEXT = "The owner pressed Stop. Do not start a session again unless they say so; tell them where you stopped.";
 /** The actions that only look or wait, which ask nobody even in a chat set to Ask. */
-const LOOKS = new Set(["screenshot", "zoom", "wait"]);
+const LOOKS = new Set(["screenshot", "zoom", "wait", "read"]);
 /** The actions that go only by ref, on a computer that indexes its screen. */
 const REF_ONLY = new Set<Action>(["fill", "focus", "scroll_to"]);
 /** What an act by ref changed around its element, as the computer says it (`around`), in words. */
@@ -831,7 +844,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   };
 
   /** A computer's actions as the shared runner does them, over the device protocol. */
-  const deviceActions = (chat: string, session: Session, judged: StepRun): RunAdapter<DeviceAction> => ({
+  const deviceActions = (chat: string, session: Session, judged: StepRun, reads: Reads): RunAdapter<DeviceAction> => ({
     parse: (raw, i) => {
       const input = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
       const action = input.action as Action;
@@ -843,11 +856,14 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       if (input.ref !== undefined && NO_REF.has(action)) throw new Error(`step ${i + 1}: ${action} takes no ref`);
       if ((input.ref !== undefined || REF_ONLY.has(action)) && !indexed(chat)) throw new Error(`step ${i + 1}: this computer lists no refs; act by coordinate on its picture`);
       if (input.ref !== undefined && !refOf(input.ref)) throw new Error(`step ${i + 1}: ref is a @ref from your last look, like @e12`);
+      if (action === "read" && !indexed(chat)) throw new Error(`step ${i + 1}: this computer lists nothing in words; a screenshot shows its screen`);
       if (REF_ONLY.has(action) && input.ref === undefined) throw new Error(`step ${i + 1}: ${action} needs a ref from your last look`);
       return { action, input };
     },
     name: (a) => a.action,
     perform: async (a, ctx) => {
+      // A read does nothing to the screen: it is a look, and what follows is judged by it.
+      if (a.action === "read") return reads.take(ctx.waits);
       // Whatever the step does, the screen is no longer known to be as the last look left it.
       judge.acted(chat);
       const done = await perform(chat, session, a.action, a.input, ctx.waits, { ...judged.expectOf(a.input), approved: judged.wasApproved(a.input) }, ctx.signal, () => (a.observed = true));
@@ -860,8 +876,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       if (err instanceof DeviceError && err.code === "stale") staleIn.add(chat);
       return err instanceof DeviceError ? refusalText(err, hub.takeEnding(chat)) : err instanceof Error ? err.message : String(err);
     },
-    // A ref that no longer holds: what the screen lists now, so the next call can be the right one.
-    afterFailure: async () => (staleIn.delete(chat) ? listedNow(chat) : ""),
+    // What the run read before it stopped; and for a ref that no longer holds, what the screen lists now, so the next call can be the right one.
+    afterFailure: async () => `${reads.said()}${staleIn.delete(chat) ? await listedNow(chat) : ""}`,
     betweenMs: (a) => (a.observed ? 0 : BETWEEN_MS),
     // A wait ends at Stop; a device call, once sent, cannot be taken back.
     cancels: (a) => a.action === "wait",
@@ -877,6 +893,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    */
   const run = async (chat: string, session: Session, raw: unknown[], then: "look" | "picture" | "none", intent?: string): Promise<Look> => {
     const isLook = (item: unknown): boolean => typeof item === "object" && item !== null && (item as Record<string, unknown>).action === "screenshot";
+    const isRead = (item: unknown): boolean => typeof item === "object" && item !== null && (item as Record<string, unknown>).action === "read";
     const last = raw.at(-1);
     const zoom = typeof last === "object" && last !== null && (last as Record<string, unknown>).action === "zoom" ? regionOf(session, last as Record<string, unknown>) : undefined;
     const steps = zoom ? raw.slice(0, -1) : raw;
@@ -888,18 +905,32 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // On a computer that indexes its screen each step is judged again, or held to what was approved, as it comes up (stepjudge.ts).
     const stepRun = judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true || session.auto !== undefined);
     const judged = indexed(chat) ? stepRun : undefined;
+    const listed: string[] = [];
+    const reads: Reads = {
+      take: async (budget) => {
+        // Settled as the look after a run is, and in words alone: a read is for what the screen says.
+        const seen = await afterAction(chat, "", budget, false);
+        // A picture that came with it (a screen the words say little of) was not shown: the next look sends it.
+        if (typeof seen !== "string") shown.forget(chat);
+        listed.push(typeof seen === "string" ? seen : seen.text);
+        return `Read the screen (read ${listed.length})`;
+      },
+      said: () => listed.map((text, i) => `\nRead ${i + 1}: ${text}`).join(""),
+    };
     const before = async (i: number): Promise<string | undefined> => {
       const held = await judged?.before(i);
-      return held ? `${held}${await listedNow(chat).catch(() => "")}` : undefined;
+      return held ? `${held}${reads.said()}${await listedNow(chat).catch(() => "")}` : undefined;
     };
-    const done = actions.length ? await runActions(deviceActions(chat, session, stepRun), actions, { sleep, waits, ...(judged ? { before } : {}), ...(signal ? { signal } : {}) }) : [];
-    const said = doneText(done);
+    const done = actions.length ? await runActions(deviceActions(chat, session, stepRun, reads), actions, { sleep, waits, ...(judged ? { before } : {}), ...(signal ? { signal } : {}) }) : [];
+    const said = `${doneText(done)}${reads.said()}`;
+    // A run that ends on a read has had its look.
+    const read = isRead(actions.at(-1)) && then !== "picture" && !looks;
     if (zoom) {
       const settle = waits.take(deps.settleMs ?? SETTLE_MS);
       if (settle > 0) await sleep(settle);
       return look(chat, said, zoom);
     }
-    if (then === "none" && !looks) return said;
+    if (read || (then === "none" && !looks)) return said;
     return afterAction(chat, said, waits, then === "picture" || looks);
   };
 
@@ -977,6 +1008,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "where the keyboard is); key (one combination in text, like \"cmd+s\" or \"Return\"); pick (a menu item by its path in text, like " +
           "\"File > Save As…\" from the menu bar, or an item of the pop-up at ref); open (an app by its name or bundle id in text: " +
           "brings it to the front, starting it if it is not running); " +
+          "read (the screen in words as it is at that point of a run, with no picture: \"scroll down 10\", \"read\", \"scroll down 10\", \"read\" " +
+          "reads a long page or list in one call, each read listed in the result in order, in place of a call a screen); " +
           "wait (duration in seconds, at most 60): for something slow, such as a build or a test run, wait once for about as long as it " +
           "should take, not a few seconds at a time. `then` \"look\" (the default) lists the screen again, with its picture only where the " +
           "list says too little of it (a canvas, a game, a video) or the computer lists nothing, and says so in words when nothing changed; " +
@@ -986,7 +1019,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           "a zoom as the last of them is that look, closer. Write each as a line, which is the quickest to write: " +
           "\"click @e12\" or \"click 261,230\" (also double_click, triple_click, right_click, middle_click; keys to hold after it, \"click @e12 cmd\"), " +
           "\"fill @e4 the text as it is\", \"focus @e4\", \"scroll_to @e30\", \"pick File > Save As…\", \"pick @e9 the item\", \"open TextEdit\", " +
-          "\"type the text as it is\", \"key cmd+a\", \"scroll down 5 @e7\" or \"scroll down 5 400,300\", \"drag 100,200 300,200\", \"move 50,60\", \"wait 3\", " +
+          "\"type the text as it is\", \"key cmd+a\", \"scroll down 5 @e7\" or \"scroll down 5 400,300\", \"drag 100,200 300,200\", \"move 50,60\", \"wait 3\", \"read\", " +
           "\"zoom 0,0,512,320\"; or as {action, ref, coordinate, text, ...} when a line cannot say it (typing into a ref, text that begins or ends with a line break). " +
           "Their refs and coordinates are from the look you last had, so chain only what you can already see. " +
           "Say what the call is for in `intent`, a few words the owner reads as the step, like \"open the Quizzes tab\" or " +

@@ -1011,6 +1011,49 @@ describe("a computer that indexes its screen", () => {
     expect(slept).toEqual([]);
   });
 
+  it("reads the screen between the steps of a run, each read in order and in words alone", async () => {
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    // Each scroll brings something new up, as a long list does.
+    const scroll = fake.answers.get("pointer.scroll")!;
+    let n = 0;
+    fake.answers.set("pointer.scroll", (params) => {
+      fake.page!.push({ key: 20 + n, tag: "#text", name: `Guest ${++n}`, box: { x: 20, y: 400 + 20 * n, width: 200, height: 18 } });
+      return scroll(params);
+    });
+    const before = fake.calls.length;
+    const ran = await stampedCall(t, { actions: [{ action: "read" }, { action: "scroll", scroll_direction: "down", scroll_amount: 5 }, { action: "read" }, { action: "scroll", scroll_direction: "down", scroll_amount: 5 }, { action: "read" }] });
+    // The last read is the run's look: nothing is listed twice, and no picture is sent.
+    expect(typeof ran).toBe("string");
+    expect(fake.calls.slice(before).map((c) => c.method)).toEqual(["screen.capture", "pointer.scroll", "screen.capture", "pointer.scroll", "screen.capture"]);
+    expect(fake.calls.at(-1)!.params).toMatchObject({ index: 1, picture: "thin" });
+    const text = textOf(ran);
+    expect(text).toMatch(/^Done: Read the screen \(read 1\); Scrolled down 5; Read the screen \(read 2\); Scrolled down 5; Read the screen \(read 3\)\./);
+    expect(text).toMatch(/\nRead 1: The screen has not changed since your last look; its refs still hold\./);
+    const [, second, third] = text.split(/\nRead \d: /).slice(1);
+    expect(second).toContain('text "Guest 1"');
+    expect(second).not.toContain("Guest 2");
+    expect(third).toContain('text "Guest 2"');
+    // What the screen wrote is inside a fence each time.
+    expect(text.match(/\[screen content [0-9a-f]{8}:/g)).toHaveLength(2);
+    // A run that reads and then acts still ends on a look.
+    const looked = fake.calls.length;
+    await stampedCall(t, { actions: [{ action: "read" }, { action: "key", text: "Tab" }] });
+    expect(fake.calls.slice(looked).map((c) => c.method)).toEqual(["screen.capture", "keys.press", "screen.capture"]);
+  });
+
+  it("keeps what a run read when it stops part way, asks nobody for a read, and gives it no ref", async () => {
+    const t = setup({ asksEachStep: () => true });
+    t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    const risk = t.tools.get("computer.act")!.risk!;
+    expect(risk.escalate!({ actions: [{ action: "read" }, { action: "wait", duration: 1 }] })).toBe(false);
+    expect(risk.escalate!({ actions: [{ action: "read" }, { action: "key", text: "Tab" }] })).toMatch(/set to Ask/);
+    await expect(stampedCall(t, { actions: [{ action: "read" }, { action: "left_click" }] })).rejects.toThrow(/^Done: Read the screen \(read 1\)\. Step 2 \(left_click\) failed: left_click needs a ref or a coordinate\.\nRead 1: /);
+    await expect(stampedCall(t, { actions: [{ action: "read", ref: "@e1" }] })).rejects.toThrow(/step 1: read takes no ref/);
+  });
+
   it("fails a stale ref with why and the screen as it is now", async () => {
     const t = setup();
     const fake = t.pair("Studio MacBook", compose());
@@ -1519,6 +1562,7 @@ describe("a computer that indexes its screen", () => {
     await expect(t.call("computer.act", { action: "pick", text: "File > Save" })).rejects.toThrow(/picks no menu items by name/);
     // What needs a ref is told why there is none, not to bring one.
     for (const action of ["fill", "focus", "scroll_to"]) await expect(t.call("computer.act", { action, text: "x" })).rejects.toThrow(/this computer lists no refs; act by coordinate/);
+    await expect(t.call("computer.act", { actions: [{ action: "key", text: "Tab" }, { action: "read" }] })).rejects.toThrow(/step 2: this computer lists nothing in words; a screenshot shows its screen/);
     expect(await t.tools.get("computer.act")!.risk!.stamp!({ action: "left_click", coordinate: [5, 5], target: { role: "button", name: "x" } })).toEqual({ action: "left_click", coordinate: [5, 5] });
   });
 

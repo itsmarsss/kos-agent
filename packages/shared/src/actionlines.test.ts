@@ -30,6 +30,7 @@ describe("a computer action as a line", () => {
     expect(computerLine("scroll down 5 400,300")).toEqual({ action: "scroll", scroll_direction: "down", scroll_amount: 5, coordinate: [400, 300] });
     expect(computerLine("scroll down 400,300")).toEqual({ action: "scroll", scroll_direction: "down", coordinate: [400, 300] });
     expect(computerLine("screenshot")).toEqual({ action: "screenshot" });
+    expect(computerLine("read")).toEqual({ action: "read" });
     expect(computerLine("zoom 0,0,200,100")).toEqual({ action: "zoom", region: [0, 0, 200, 100] });
     expect(computerLine("zoom 0,0 200,100")).toEqual({ action: "zoom", region: [0, 0, 200, 100] });
   });
@@ -55,7 +56,7 @@ describe("a computer action as a line", () => {
   });
 
   it("reads no action in a line that spells none", () => {
-    for (const line of ["click @e0", "click @x1", "click e12", "fill Ada", "fill", "fill 10,20 Ada", "focus", "focus 10,20", "focus @e1 @e2", "scroll_to", "move @e3", "drag @e1 @e2", "pick", "pick @e9", "open", "", "press Return", "click", "click here", "click 5", "click 5,6,7", "drag 1,2", "drag 1,2 3,4 5,6", "scroll sideways", "scroll down lots", "scroll down 0", "wait", "wait soon", "wait -1", "move 3,4 cmd", "screenshot now", "zoom 1,2,3", "key"]) {
+    for (const line of ["click @e0", "click @x1", "click e12", "fill Ada", "fill", "fill 10,20 Ada", "focus", "focus 10,20", "focus @e1 @e2", "scroll_to", "move @e3", "drag @e1 @e2", "pick", "pick @e9", "open", "", "press Return", "click", "click here", "click 5", "click 5,6,7", "drag 1,2", "drag 1,2 3,4 5,6", "scroll sideways", "scroll down lots", "scroll down 0", "wait", "wait soon", "wait -1", "move 3,4 cmd", "screenshot now", "read on", "zoom 1,2,3", "key"]) {
       expect(computerLine(line), line).toBeUndefined();
     }
   });

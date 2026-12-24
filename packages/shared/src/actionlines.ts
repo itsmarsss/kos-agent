@@ -36,6 +36,7 @@ const VERBS: ReadonlyMap<string, string> = new Map([
   ["key", "key"],
   ["wait", "wait"],
   ["screenshot", "screenshot"],
+  ["read", "read"],
   ["zoom", "zoom"],
   ["fill", "fill"],
   ["focus", "focus"],
@@ -77,6 +78,7 @@ export function computerLine(line: string): Record<string, unknown> | undefined 
   const words = space < 0 ? [] : line.slice(space + 1).trim().split(/\s+/).filter(Boolean);
   switch (action) {
     case "screenshot":
+    case "read":
       return words.length ? undefined : { action };
     case "key":
       return words.length ? { action, text: words.join(" ") } : undefined;

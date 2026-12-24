@@ -286,6 +286,8 @@ function computerAction(a: Record<string, unknown>, platform: KeyPlatform): Part
       return words("Look at the screen");
     case "zoom":
       return words("Look closer at part of the screen");
+    case "read":
+      return words("Read the screen");
     case "mouse_move":
       return words(`Move the pointer${at(a.coordinate).replace(" at", " to")}`);
     case "left_click_drag": {
