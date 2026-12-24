@@ -56,6 +56,8 @@ public struct StatusPanelActions {
   public var open: () -> Void = {}
   public var setPaused: (Bool) -> Void = { _ in }
   public var quit: () -> Void = {}
+  /// The row the pointer is over, by its place, or none: what an open panel never moves (StatusPanelRule.arrange).
+  public var hover: (Int?) -> Void = { _ in }
   /// Escape, or a row that is done with: the panel goes.
   public var close: () -> Void = {}
 
@@ -147,17 +149,32 @@ public struct RowPlacement: Equatable {
 }
 
 /// The panel is open while things change under it. Two rules keep a row that decides something (Approve, Deny) from
-/// arriving under a pointer that did not move onto it: the rows are not rearranged while the pointer is inside the
-/// panel, and a press on such a row counts only once the row has stood where it is for a moment.
+/// arriving under a pointer that did not move onto it, and neither ever keeps Stop back: the row under the pointer
+/// is never moved, everything else is drawn at once; and a press on a deciding row counts only once the row has
+/// stood where it is for a moment.
 public enum StatusPanelRule {
   /// How long a deciding row must have stood in its place before a press on it counts.
   public static let settle: TimeInterval = 0.5
 
-  /// Whether the open panel may be drawn again now. Always when its rows are the same rows in the same order (a
-  /// switch flipped, a word changed); with the rows changed, only while the pointer is outside it. Held, it is
-  /// drawn when the pointer leaves.
-  public static func mayRedraw(shown: [StatusRow], next: [StatusRow], pointerInside: Bool) -> Bool {
-    !pointerInside || shown.map(\.id) == next.map(\.id)
+  /// The rows to draw now, and whether they are in their proper order. With no row under the pointer, or when the
+  /// rows as they should be leave that row and all above it where they are, they are drawn as they should be. When
+  /// they would move the row under the pointer (`hovered`, its place among `shown`), or the head over the rows has
+  /// changed height (`headMoved`), that row and those above it stay exactly as drawn, and everything else follows it
+  /// in its proper order: so a row that belongs at the top, Stop KOS above all, is in the panel at once, just under
+  /// the pointer's row, and goes to its own place when the pointer leaves.
+  public static func arrange(shown: [StatusRow], next: [StatusRow], hovered: Int?, headMoved: Bool = false) -> (rows: [StatusRow], settled: Bool) {
+    guard let hovered, shown.indices.contains(hovered) else { return (next, true) }
+    let kept = Array(shown.prefix(hovered + 1))
+    if !headMoved, next.prefix(hovered + 1).map(\.id) == kept.map(\.id), zip(next, kept).allSatisfy({ $0.leads == $1.leads }) { return (next, true) }
+    // The rows kept in place say what they say now where they still exist (a switch's side), else what they said.
+    let now = Dictionary(next.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let held = kept.map { row -> StatusRow in
+      guard var fresh = now[row.id] else { return row }
+      fresh.leads = row.leads
+      return fresh
+    }
+    let ids = Set(kept.map(\.id))
+    return (held + next.filter { !ids.contains($0.id) }, false)
   }
 
   /// Where each row stands now and since when: a row that is new, or that moved, stands there from `now`.
@@ -183,6 +200,7 @@ public enum StatusPanelRule {
 /// switch, Quit last.
 public struct StatusPanel: View {
   let state: StatusPanelState
+  let rows: [StatusRow]
   let actions: StatusPanelActions
   let placed: [String: RowPlacement]
   @State private var picked: Int?
@@ -192,25 +210,24 @@ public struct StatusPanel: View {
   /// How wide the rows' symbols stand, and the head's dots with them.
   static let symbolColumn: CGFloat = 16
 
-  /// `placed`: where each row has stood and since when, as whoever shows the panel keeps it across redraws.
-  public init(state: StatusPanelState, actions: StatusPanelActions, placed: [String: RowPlacement] = [:], picked: Int? = nil) {
+  /// `rows`: the rows as whoever shows the panel arranged them (StatusPanelRule.arrange); the state's own when none
+  /// are given. `placed`: where each row has stood and since when, kept across redraws.
+  public init(state: StatusPanelState, rows: [StatusRow]? = nil, actions: StatusPanelActions, placed: [String: RowPlacement] = [:], picked: Int? = nil) {
     self.state = state
+    self.rows = rows ?? StatusRow.rows(for: state)
     self.actions = actions
     self.placed = placed
     _picked = State(initialValue: picked)
   }
 
-  private var rows: [StatusRow] { StatusRow.rows(for: state) }
-
   public var body: some View {
-    let rows = rows
     VStack(alignment: .leading, spacing: 2) {
       head
       Hairline().padding(.horizontal, 8).padding(.bottom, 3)
       if state.turn.state != .idle { turnHead }
       ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
         if row.leads { Hairline().padding(.vertical, 3).padding(.horizontal, 8) }
-        line(row, lit: picked == index)
+        line(row, lit: picked == index).onHover { over in actions.hover(over ? index : nil) }
         if case .pause = row.kind, let problem = state.pauseProblem {
           Text(problem).font(.kos(.detail)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8).padding(.leading, Self.symbolColumn + 8).padding(.bottom, 4)

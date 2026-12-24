@@ -85,20 +85,68 @@ struct StatusPanelTests {
     return StatusRow.rows(for: state)
   }
 
-  @Test("the open panel's rows are never rearranged under the pointer")
-  func heldUnderThePointer() {
+  @Test("a session starting with the pointer over a row: Stop is in the panel at once, and that row has not moved")
+  func stopAtOnce() throws {
     let idle = rows(ask: false)
     let asking = rows(ask: true)
-    // An ask arrives with the pointer inside: Approve would land where another row was. Held until the pointer leaves.
-    #expect(!StatusPanelRule.mayRedraw(shown: idle, next: asking, pointerInside: true))
-    #expect(StatusPanelRule.mayRedraw(shown: idle, next: asking, pointerInside: false))
-    #expect(!StatusPanelRule.mayRedraw(shown: asking, next: idle, pointerInside: true))
-    // The same rows in the same order are drawn at once: the pause switch flipping, a line's words changing.
+    let chat = try #require(idle.firstIndex { $0.title == "Chat with KOS" })
+    let drawn = StatusPanelRule.arrange(shown: idle, next: asking, hovered: chat)
+    // The row under the pointer, and every row above it, is exactly where it was.
+    #expect(drawn.rows[chat].title == "Chat with KOS")
+    #expect(Array(drawn.rows.prefix(chat + 1)).map(\.id) == Array(idle.prefix(chat + 1)).map(\.id))
+    // Stop KOS is drawn now, straight after it, pressable at once; Approve and Deny follow, and nothing is lost.
+    #expect(drawn.rows[chat + 1].title == "Stop KOS")
+    #expect(drawn.rows[chat + 1].kind == .stop)
+    #expect(Set(drawn.rows.map(\.id)) == Set(asking.map(\.id)))
+    #expect(!drawn.settled)
+    let stop = drawn.rows[chat + 1]
+    let placed = StatusPanelRule.placements(drawn.rows, before: [:], now: Date(timeIntervalSince1970: 0))
+    #expect(StatusPanelRule.mayPress(stop, placed: placed[stop.id], now: Date(timeIntervalSince1970: 0)))
+    // The pointer gone, the rows take their proper order, Stop KOS first.
+    let after = StatusPanelRule.arrange(shown: drawn.rows, next: asking, hovered: nil)
+    #expect(after.settled)
+    #expect(after.rows == asking)
+    #expect(after.rows.first?.title == "Stop KOS")
+  }
+
+  @Test("with the pointer over the top row the reflow waits, and Stop is still drawn")
+  func topRowWaits() {
+    let idle = rows(ask: false)
+    let asking = rows(ask: true)
+    let drawn = StatusPanelRule.arrange(shown: idle, next: asking, hovered: 0)
+    #expect(!drawn.settled)
+    #expect(drawn.rows[0].id == idle[0].id)
+    #expect(drawn.rows[1].title == "Stop KOS")
+    // A session ending under the pointer: the row it is on stays, though it is no longer one of the panel's.
+    let ended = StatusPanelRule.arrange(shown: asking, next: idle, hovered: 1)
+    #expect(!ended.settled)
+    #expect(Array(ended.rows.prefix(2)).map(\.title) == ["Stop KOS", "Approve"])
+  }
+
+  @Test("what does not move the pointer's row is drawn at once, in its proper order")
+  func drawnAtOnce() throws {
+    let idle = rows(ask: false)
+    // No row under the pointer: as it should be.
+    #expect(StatusPanelRule.arrange(shown: idle, next: rows(ask: true), hovered: nil).settled)
+    // The same rows, a switch flipped: at once, with the switch's new side.
     var paused = StatusPanelState()
     paused.kos = [line]
     paused.canDisconnect = true
     paused.pausedHere = true
-    #expect(StatusPanelRule.mayRedraw(shown: idle, next: StatusRow.rows(for: paused), pointerInside: true))
+    let pause = try #require(idle.firstIndex { $0.title == "Pause KOS on this Mac" })
+    let flipped = StatusPanelRule.arrange(shown: idle, next: StatusRow.rows(for: paused), hovered: pause)
+    #expect(flipped.settled)
+    #expect(flipped.rows[pause].kind == .pause(true))
+    // Rows changing below the pointer's row move nothing above it.
+    var connecting = StatusPanelState()
+    connecting.kos = [line]
+    connecting.canDisconnect = true
+    connecting.canRetry = true
+    let before = StatusRow.rows(for: connecting)
+    #expect(StatusPanelRule.arrange(shown: before, next: before.dropLast() + [before.last!], hovered: 0).settled)
+    // The head over the rows changing height moves every row: held, the rows kept as drawn.
+    #expect(!StatusPanelRule.arrange(shown: idle, next: idle, hovered: 2, headMoved: true).settled)
+    #expect(StatusPanelRule.arrange(shown: idle, next: idle, hovered: nil, headMoved: true).settled)
   }
 
   @Test("a press on Approve or Deny counts only once the row has stood in place; Stop counts at once")
