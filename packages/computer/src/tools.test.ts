@@ -973,6 +973,249 @@ describe("a computer that indexes its screen", () => {
     expect(sent[5]).not.toHaveProperty("x");
   });
 
+  it("holds no step back after one the computer saw change something, and still pauses after any other", async () => {
+    const slept: number[] = [];
+    const t = setup({ sleep: async (ms) => void slept.push(ms) });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    // Each fill is answered with the field reading differently: nothing is waited after it.
+    await stampedCall(t, { actions: [{ action: "fill", ref: "@e1", text: "a@b.c" }, { action: "fill", ref: "@e2", text: "Hi" }, { action: "focus", ref: "@e1" }], then: "none" });
+    expect(slept).toEqual([]);
+    // A press whose button reads the same says nothing of what it did: the next step waits for it. So do a right click and a key.
+    await stampedCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "right_click", ref: "@e3" }, { action: "key", text: "Escape" }, { action: "focus", ref: "@e1" }], then: "none" });
+    expect(slept).toEqual([120, 120, 120]);
+    // One that reads the same but opened a sheet has landed.
+    slept.length = 0;
+    const act = fake.answers.get("element.act")!;
+    fake.answers.set("element.act", (params) => {
+      const answered = act(params);
+      return answered.ok ? { ok: true, result: { ...answered.result, around: ["dialog_opened"] } } : answered;
+    });
+    await stampedCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "focus", ref: "@e1" }], then: "none" });
+    expect(slept).toEqual([]);
+  });
+
+  it("does not take a press the app had not answered as landed", async () => {
+    const slept: number[] = [];
+    const t = setup({ sleep: async (ms) => void slept.push(ms) });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    fake.slow = true;
+    await stampedCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "focus", ref: "@e1" }], then: "none" });
+    expect(slept).toEqual([120]);
+  });
+
+  it("asks the first look to settle, and waits no fixed time for a computer that says it did", async () => {
+    const slept: number[] = [];
+    const t = setup({ settleMs: 450, sleep: async (ms) => void slept.push(ms) });
+    const fake = t.pair("Studio MacBook", compose());
+    const index = fake.answers.get("screen.capture")!;
+    fake.answers.set("screen.capture", (params) => {
+      const answered = index(params);
+      return answered.ok && params.settle ? { ok: true, result: { ...answered.result, settled: true } } : answered;
+    });
+    await t.call("computer.start", { task: "t" });
+    expect(fake.calls.at(-1)).toMatchObject({ method: "screen.capture", params: { settle: 450, picture: "always" } });
+    await stampedCall(t, { action: "left_click", ref: "@e3" });
+    expect(slept).toEqual([]);
+  });
+
+  it("reads the screen between the steps of a run, each read in order and in words alone", async () => {
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    // Each scroll brings something new up, as a long list does.
+    const scroll = fake.answers.get("pointer.scroll")!;
+    let n = 0;
+    fake.answers.set("pointer.scroll", (params) => {
+      fake.page!.push({ key: 20 + n, tag: "#text", name: `Guest ${++n}`, box: { x: 20, y: 400 + 20 * n, width: 200, height: 18 } });
+      return scroll(params);
+    });
+    const before = fake.calls.length;
+    const ran = await stampedCall(t, { actions: [{ action: "read" }, { action: "scroll", scroll_direction: "down", scroll_amount: 5 }, { action: "read" }, { action: "scroll", scroll_direction: "down", scroll_amount: 5 }, { action: "read" }] });
+    // The last read is the run's look: nothing is listed twice, and no picture is sent.
+    expect(typeof ran).toBe("string");
+    expect(fake.calls.slice(before).map((c) => c.method)).toEqual(["screen.capture", "pointer.scroll", "screen.capture", "pointer.scroll", "screen.capture"]);
+    expect(fake.calls.at(-1)!.params).toMatchObject({ index: 1, picture: "thin" });
+    const text = textOf(ran);
+    expect(text).toMatch(/^Done: Read the screen \(read 1\); Scrolled down 5; Read the screen \(read 2\); Scrolled down 5; Read the screen \(read 3\)\./);
+    expect(text).toMatch(/\nRead 1: The screen has not changed since your last look; its refs still hold\./);
+    const [, second, third] = text.split(/\nRead \d: /).slice(1);
+    expect(second).toContain('text "Guest 1"');
+    expect(second).not.toContain("Guest 2");
+    expect(third).toContain('text "Guest 2"');
+    // What the screen wrote is inside a fence each time.
+    expect(text.match(/\[screen content [0-9a-f]{8}:/g)).toHaveLength(2);
+    // A run that reads and then acts still ends on a look.
+    const looked = fake.calls.length;
+    await stampedCall(t, { actions: [{ action: "read" }, { action: "key", text: "Tab" }] });
+    expect(fake.calls.slice(looked).map((c) => c.method)).toEqual(["screen.capture", "keys.press", "screen.capture"]);
+  });
+
+  it("does not let a read part way answer the owner's scroll: the next step is refused, and a read after a scroll stops the run", async () => {
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    const session = fake.calls.find((c) => c.method === "session.begin")!.params.session as string;
+    // The owner scrolls while the first click is under way: the read after it is a look, but not the one that answers them.
+    const click = fake.answers.get("pointer.click")!;
+    let clicks = 0;
+    fake.answers.set("pointer.click", (params) => {
+      if (clicks++ === 0) fake.event("session.scrolled", { session });
+      return click(params);
+    });
+    const before = fake.calls.length;
+    await expect(stampedCall(t, { actions: [{ action: "left_click", coordinate: [300, 500] }, { action: "read" }, { action: "left_click", coordinate: [300, 520] }] })).rejects.toThrow(/^Done: Clicked at \(300, 500\)\. Step 2 \(read\) failed: The owner scrolled the screen partway/);
+    expect(fake.calls.slice(before).filter((c) => c.method === "pointer.click")).toHaveLength(1);
+    expect(t.hub.sessionOf("c1")?.scrolled).toBe(true);
+    // A scroll that lands while the read itself is being taken is not answered by it either: the click after is refused.
+    await t.call("computer.act", { action: "screenshot" });
+    const capture = fake.answers.get("screen.capture")!;
+    let reads = 0;
+    fake.answers.set("screen.capture", (params) => {
+      if (params.picture === "thin" && reads++ === 0) fake.event("session.scrolled", { session });
+      return capture(params);
+    });
+    const again = fake.calls.length;
+    await expect(stampedCall(t, { actions: [{ action: "read" }, { action: "left_click", coordinate: [300, 520] }] })).rejects.toThrow(/The owner scrolled the screen partway/);
+    expect(fake.calls.slice(again).some((c) => c.method === "pointer.click")).toBe(false);
+    // The next call is answered with the screen as it is, which is the look that answers the scroll.
+    expect(textOf(await t.call("computer.act", { action: "left_click", coordinate: [300, 520] }))).toMatch(/^The owner scrolled; look again before acting/);
+    expect(t.hub.sessionOf("c1")?.scrolled).toBeFalsy();
+  });
+
+  it("hands back whole reads only: one call's reads are capped, the run stops at the read that would pass the cap, and every fence is closed", async () => {
+    const t = setup();
+    // A screen of long lines: each read is about 6,000 characters, the most a computer lists.
+    const lines = (from: number): DomNode[] => Array.from({ length: 30 }, (_, i) => ({ key: 0, tag: "#text", name: `${from + i} ${"word ".repeat(36)}`, box: { x: 20, y: 10 + 20 * i, width: 600, height: 18 } }));
+    const fake = t.pair("Studio MacBook", lines(0));
+    await t.call("computer.start", { task: "t" });
+    const scroll = fake.answers.get("pointer.scroll")!;
+    let page = 0;
+    fake.answers.set("pointer.scroll", (params) => {
+      fake.show(lines(++page * 100));
+      return scroll(params);
+    });
+    const down = { action: "scroll", scroll_direction: "down", scroll_amount: 5 };
+    const before = fake.calls.length;
+    const failed = await stampedCall(t, { actions: [down, { action: "read" }, down, { action: "read" }, down, { action: "read" }, down, { action: "read" }, down, { action: "read" }] }).then(() => "", (err: Error) => err.message);
+    expect(failed).toMatch(/Step \d+ \(read\) failed: one call's reads hand back 20,000 characters at most, and this read would pass that, so it was not kept; read on in another call\./);
+    // Nothing after the read that did not fit was done, and what was read before it is all there.
+    const kept = failed.match(/\nRead \d+: /g)!.length;
+    expect(fake.calls.slice(before).filter((c) => c.method === "pointer.scroll")).toHaveLength(kept + 1);
+    expect(failed.match(/\[screen content [0-9a-f]{8}:/g)).toHaveLength(kept);
+    expect(failed.match(/\[end of screen content [0-9a-f]{8}\]/g)).toHaveLength(kept);
+    expect(failed.length).toBeLessThan(24_000);
+  });
+
+  it("keeps what a run read when it stops part way, asks nobody for a read, and gives it no ref", async () => {
+    const t = setup({ asksEachStep: () => true });
+    t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    const risk = t.tools.get("computer.act")!.risk!;
+    expect(risk.escalate!({ actions: [{ action: "read" }, { action: "wait", duration: 1 }] })).toBe(false);
+    expect(risk.escalate!({ actions: [{ action: "read" }, { action: "key", text: "Tab" }] })).toMatch(/set to Ask/);
+    await expect(stampedCall(t, { actions: [{ action: "read" }, { action: "left_click" }] })).rejects.toThrow(/^Done: Read the screen \(read 1\)\. Step 2 \(left_click\) failed: left_click needs a ref or a coordinate\.\nRead 1: /);
+    await expect(stampedCall(t, { actions: [{ action: "read", ref: "@e1" }] })).rejects.toThrow(/step 1: read takes no ref/);
+  });
+
+  it("tells one outcome of a call from another by the screen it came to, whatever the fence's id", async () => {
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    const outcome = t.tools.get("computer.act")!.risk!.outcome!;
+    const look = async (): Promise<string> => outcome({ content: textOf(await t.call("computer.act", { action: "screenshot" })), isError: false });
+    const first = await look();
+    // The same screen listed again reads the same; a screen that moved does not.
+    expect(await look()).toBe(first);
+    fake.page!.push({ key: 9, tag: "button", name: "Next", box: { x: 20, y: 380, width: 80, height: 28 } });
+    expect(await look()).not.toBe(first);
+    // Where only the picture says it, the picture tells them apart.
+    expect(outcome({ content: "The screen, 10x10.", isError: false, images: [{ data: "AAAA" }] })).not.toBe(outcome({ content: "The screen, 10x10.", isError: false, images: [{ data: "AAAB" }] }));
+  });
+
+  it("ends a wait once the screen it lists has changed and held still, and waits its time on one that never changes or keeps changing", async () => {
+    const slept: number[] = [];
+    let onSleep = (): void => undefined;
+    const t = setup({ sleep: async (ms) => { slept.push(ms); onSleep(); } });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    // Nothing changes: the whole wait, read in words every half second, which is also what keeps the session alive.
+    const before = fake.calls.length;
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 3 }))).toMatch(/^Done: Waited 3s\. The screen has not changed/);
+    expect(slept).toEqual([500, 500, 500, 500, 500, 500]);
+    const watched = fake.calls.slice(before, -1);
+    expect(watched.every((c) => c.method === "screen.capture" && c.params.picture === "never" && c.params.index === 1)).toBe(true);
+    expect(watched.length).toBeGreaterThan(4);
+    // The result comes a second in, all at once: the wait is over once it has held still for a third of the 6 s asked.
+    slept.length = 0;
+    onSleep = () => {
+      if (slept.length === 2) fake.page!.push({ key: 30, tag: "#text", name: "Report ready", box: { x: 20, y: 380, width: 200, height: 18 } });
+    };
+    const waited = textOf(await t.call("computer.act", { actions: [{ action: "wait", duration: 6 }, { action: "wait", duration: 57 }], then: "none" }));
+    // What the first wait did not use is the second's: the call's one budget is not spent by time not waited.
+    expect(waited).toBe("Done: Waited 3s of 6s: the screen changed and then held still; Waited 57s.");
+    // A count that ticks every 5 s, waited on for 30: it is still between ticks and never taken as done.
+    slept.length = 0;
+    let ticks = 0;
+    onSleep = () => {
+      if (slept.length % 10 === 0) fake.page!.push({ key: 40 + ticks, tag: "#text", name: `Building ${++ticks}0%`, box: { x: 20, y: 400 + 20 * ticks, width: 200, height: 18 } });
+    };
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 30, then: "none" }))).toBe("Done: Waited 30s.");
+    expect(ticks).toBe(6);
+    // A screen that moved on before the wait began has already changed: it only has to hold still.
+    slept.length = 0;
+    onSleep = () => undefined;
+    await t.call("computer.act", { action: "screenshot" });
+    fake.page!.push({ key: 31, tag: "#text", name: "Invoice 7", box: { x: 20, y: 600, width: 200, height: 18 } });
+    const late = textOf(await t.call("computer.act", { action: "wait", duration: 3 }));
+    expect(late).toMatch(/^Done: Waited 1s of 3s: the screen changed and then held still\./);
+    expect(late).toContain('text "Invoice 7"');
+  });
+
+  it("ends a wait for words as soon as the screen lists them, whatever else changes, and says when they never came", async () => {
+    const slept: number[] = [];
+    let onSleep = (): void => undefined;
+    const t = setup({ sleep: async (ms) => { slept.push(ms); onSleep(); } });
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    // A count ticks every second; the words come at four seconds.
+    let ticks = 0;
+    onSleep = () => {
+      if (slept.length % 2 === 0) fake.page!.push({ key: 40 + ticks, tag: "#text", name: ++ticks === 4 ? "Report ready: 12 rows" : `Building ${ticks}0%`, box: { x: 20, y: 400 + 20 * ticks, width: 200, height: 18 } });
+    };
+    const risk = t.tools.get("computer.act")!.risk!;
+    const call = risk.shape!({ actions: ["wait 30 report  READY"], then: "none" });
+    expect(call).toEqual({ actions: [{ action: "wait", duration: 30, text: "report READY" }], then: "none" });
+    expect(textOf(await t.call("computer.act", call))).toBe("Done: Waited 4s of 30s: the words waited for are on the screen.");
+    // They came before the wait began, since the chat last looked: no wait at all. Never there: the whole time, and said.
+    onSleep = () => undefined;
+    await t.call("computer.act", { action: "screenshot" });
+    fake.page!.push({ key: 60, tag: "#text", name: "Export finished", box: { x: 20, y: 700, width: 200, height: 18 } });
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 30, text: "export finished", then: "none" }))).toBe("Done: Waited 0s of 30s: the words waited for are on the screen.");
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 2, text: "Shipped", then: "none" }))).toBe("Done: Waited 2s: the words waited for are not on the screen.");
+    // Words the screen said already (a button's own name) are waited for as something new: once more, or not at all.
+    await t.call("computer.act", { action: "screenshot" });
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 2, text: "send", then: "none" }))).toBe("Done: Waited 2s: the screen said the words waited for already, and nothing more has said them.");
+    slept.length = 0;
+    onSleep = () => {
+      if (slept.length === 3) fake.page!.push({ key: 61, tag: "#text", name: "Sending failed", box: { x: 20, y: 720, width: 200, height: 18 } });
+    };
+    await t.call("computer.act", { action: "screenshot" });
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 20, text: "send", then: "none" }))).toBe("Done: Waited 1.5s of 20s: the words waited for are on the screen.");
+    onSleep = () => undefined;
+    // A wrong guess at the words costs no more than naming none: the screen changed and held still, and the wait says the words did not come.
+    slept.length = 0;
+    onSleep = () => {
+      if (slept.length === 2) fake.page!.push({ key: 62, tag: "#text", name: "Error 503", box: { x: 20, y: 740, width: 200, height: 18 } });
+    };
+    await t.call("computer.act", { action: "screenshot" });
+    expect(textOf(await t.call("computer.act", { action: "wait", duration: 6, text: "Invoice number", then: "none" }))).toBe("Done: Waited 3s of 6s: the screen changed and then held still; the words waited for are not on the screen.");
+    onSleep = () => undefined;
+    // A wait for words asks nobody, as any wait.
+    expect(risk.escalate!(call)).toBe(false);
+  });
+
   it("fails a stale ref with why and the screen as it is now", async () => {
     const t = setup();
     const fake = t.pair("Studio MacBook", compose());
@@ -1032,6 +1275,37 @@ describe("a computer that indexes its screen", () => {
     expect(await judged({ action: "left_click", ref: "@e8" })).toMatch(/presses “Continue” on a form with payment fields/);
     expect(await judged({ action: "key", text: "Return" })).toMatch(/Return on a form with payment fields/);
     expect(await judged({ action: "left_click", ref: "@e3" })).toBe(false);
+  });
+
+  it("holds a step written as a line by ref exactly as its object, through the guard's own order: shaped, stamped, judged", async () => {
+    const t = setup({ inAuto: () => true });
+    const fake = t.pair("Studio MacBook", [...compose().slice(0, 4), { key: 4, tag: "button", name: "Send", submits: true, box: { x: 340, y: 300, width: 80, height: 28 } }]);
+    await t.call("computer.start", { task: "t" });
+    const risk = t.tools.get("computer.act")!.risk!;
+    // What GuardedTools does with a call before anyone is asked: its one form, the device's word for each target, then the hold.
+    const judged = async (input: Record<string, unknown>): Promise<string | boolean> => risk.beyondAuto!((await risk.stamp!(risk.shape!(input))) as Record<string, unknown>);
+    const same = async (line: string, object: Record<string, unknown>): Promise<string | boolean> => {
+      const held = await judged({ actions: [line] });
+      expect(held, line).toBe(await judged({ actions: [object] }));
+      expect((await risk.stamp!(risk.shape!({ actions: [line] }))) as unknown, line).toEqual(await risk.stamp!({ actions: [object] }));
+      return held;
+    };
+    // A press of Send asks, by the control its ref names.
+    expect(await same("click @e4", { action: "left_click", ref: "@e4" })).toMatch(/presses “Send”, which sends or posts/);
+    expect(await same("double_click @e4 cmd", { action: "double_click", ref: "@e4", text: "cmd" })).toMatch(/presses “Send”/);
+    expect(await same("click @e3", { action: "left_click", ref: "@e3" })).toBe(false);
+    // A fill whose text ends a line presses the default button, which is Send: held, break and all.
+    expect(await same("fill @e2 Hello\nthere", { action: "fill", ref: "@e2", text: "Hello\nthere" })).toMatch(/presses “Send”/);
+    expect(await same("fill @e2 Hello there", { action: "fill", ref: "@e2", text: "Hello there" })).toBe(false);
+    // A fill with a tab in it is held as typed control characters are.
+    expect(await same("fill @e2 a\tb", { action: "fill", ref: "@e2", text: "a\tb" })).toMatch(/types a tab or a control character/);
+    // Opening an app the computer said is not running starts it: the owner's to approve, by line as by object.
+    expect(await same("open TextEdit", { action: "open", text: "TextEdit" })).toBe(false);
+    await expect(t.call("computer.act", (await risk.stamp!(risk.shape!({ actions: ["open TextEdit"] }))) as Record<string, unknown>)).rejects.toThrow(/TextEdit is not running/);
+    expect(await same("open TextEdit", { action: "open", text: "TextEdit" })).toBe("starts an app that is not running");
+    expect(fake.running.has("TextEdit")).toBe(false);
+    // And it is a step that acts, so Auto's yes to it is kept as any step's is.
+    expect(risk.escalate!(risk.shape!({ actions: ["click @e3"] }))).toBe("a step on the screen, under Auto");
   });
 
   it("does not press a Return whose screen changed under the run into one Auto holds", async () => {
@@ -1213,6 +1487,28 @@ describe("a computer that indexes its screen", () => {
     const again = (await stamp({ action: "left_click", coordinate: [510, 510] })) as Record<string, unknown>;
     await t.call("computer.act", again);
     expect(fake.calls.find((c) => c.method === "pointer.click")!.params).toMatchObject({ expect: { role: "button", name: "Attach" } });
+  });
+
+  it("holds the first step that acts to its card, however many reads and waits come before it", async () => {
+    for (const idle of [{ action: "read" }, { action: "wait", duration: 0 }, { action: "mouse_move", coordinate: [5, 5] }]) {
+      const t = setup();
+      const fake = t.pair("Studio MacBook", [...compose().slice(0, 3), { key: 4, tag: "button", name: "Send", submits: true, box: { x: 340, y: 300, width: 80, height: 28 } }]);
+      await t.call("computer.start", { task: "t" });
+      // The owner is asked about a Return that would press Send. While they decide, the sheet becomes one whose Return pays.
+      const call = (await t.tools.get("computer.act")!.risk!.stamp!({ actions: [idle, { action: "key", text: "Return" }], then: "none" })) as Record<string, unknown>;
+      fake.page![3] = { key: 9, tag: "button", name: "Pay", submits: true, box: { x: 340, y: 300, width: 80, height: 28 } };
+      const refused = await t.call("computer.act", call).catch((e: Error) => e.message);
+      // The Return goes with what its card was written from, not with what a read or a wait found since: the computer refuses it.
+      const sent = fake.calls.find((c) => c.method === "keys.press")!;
+      expect(sent.params, String(idle.action)).toMatchObject({ expect: { default: { role: "button", name: "Send" } } });
+      expect(refused, String(idle.action)).toMatch(/Step 2 \(key\) failed: .*Return now presses something else/);
+    }
+    // After a step that acted, the owner approved the run as it was written: the next is not held to the first look.
+    const t = setup();
+    const fake = t.pair("Studio MacBook", compose());
+    await t.call("computer.start", { task: "t" });
+    await stampedCall(t, { actions: [{ action: "left_click", ref: "@e3" }, { action: "read" }, { action: "key", text: "Tab" }], then: "none" });
+    expect(fake.calls.find((c) => c.method === "keys.press")!.params).not.toHaveProperty("expect");
   });
 
   it("writes a start made unasked to the audit without the screen it listed", async () => {
@@ -1534,6 +1830,8 @@ describe("a computer that indexes its screen", () => {
     await expect(t.call("computer.act", { action: "pick", text: "File > Save" })).rejects.toThrow(/picks no menu items by name/);
     // What needs a ref is told why there is none, not to bring one.
     for (const action of ["fill", "focus", "scroll_to"]) await expect(t.call("computer.act", { action, text: "x" })).rejects.toThrow(/this computer lists no refs; act by coordinate/);
+    await expect(t.call("computer.act", { actions: [{ action: "key", text: "Tab" }, { action: "read" }] })).rejects.toThrow(/step 2: this computer lists nothing in words; a screenshot shows its screen/);
+    await expect(t.call("computer.act", { action: "wait", duration: 5, text: "Done" })).rejects.toThrow(/lists nothing in words, so a wait cannot be for words; wait by time/);
     expect(await t.tools.get("computer.act")!.risk!.stamp!({ action: "left_click", coordinate: [5, 5], target: { role: "button", name: "x" } })).toEqual({ action: "left_click", coordinate: [5, 5] });
   });
 

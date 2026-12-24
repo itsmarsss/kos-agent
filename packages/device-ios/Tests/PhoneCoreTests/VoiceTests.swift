@@ -12,7 +12,7 @@ struct VoiceTests {
     let sleeps = Sleeps()
     let model = VoiceModel(recognizer: speech, words: .phone, pause: .seconds(1.6), settle: .seconds(1.5), sleep: sleeps.sleep)
     let said = Said()
-    model.send = { said.words.append($0) }
+    model.send = { words, _ in said.words.append(words) }
     return (model, speech, sleeps, said)
   }
 
@@ -63,11 +63,10 @@ struct VoiceTests {
   @Test func silenceBeforeAnyWordListensOnThenGivesUp() async throws {
     let (model, speech, sleeps, said) = voice()
     model.press()
-    for pause in 1...VoiceModel.patience {
-      try await until("pause \(pause)") { sleeps.pending == [.seconds(1.6)] }
-      #expect(model.state == .listening)
-      sleeps.fire()
-    }
+    // One long wait for a first word, and nothing shorter that could end it sooner.
+    try await until("the first wait") { sleeps.pending == [VoiceModel.firstWord] }
+    #expect(model.state == .listening)
+    sleeps.fire()
     try await until("giving up") { model.state == .idle }
     #expect(speech.cancelled == 1)
     #expect(model.note?.hasPrefix("Heard nothing") == true)

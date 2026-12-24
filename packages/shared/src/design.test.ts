@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { GAITS } from "./blobmotion.js";
-import { CHART_COLOURS, COLOURS, FILL_COLOURS, FLOAT_SHADOW, HOVER, INLINE_EM, isDrawnTheme, isThemeMode, LIGHT_COLOURS, PRESS, RADII, readDashboardTheme, resolveThemeMode, SPRING, TOUCH, TYPE, WEIGHTS, type ColourToken } from "./design.js";
+import { CHART_COLOURS, COLOURS, FILL_COLOURS, FLOAT_SHADOW, HOVER, INLINE_EM, isDrawnTheme, isThemeMode, LIGHT_COLOURS, PRESS, RADII, readDashboardTheme, resolveThemeMode, SERIES_OTHER_TOKEN, SERIES_TOKENS, SPRING, TOUCH, TYPE, WEIGHTS, type ColourToken } from "./design.js";
 import { KOS_SEED, drawingOf, lookOf } from "./face.js";
 
 /**
@@ -111,6 +111,14 @@ describe("the design tokens", () => {
       expect(declared(blocks, "chart-9"), `${theme} has no ninth slot`).toBeUndefined();
       for (const [state, hex] of Object.entries(FILL_COLOURS[theme])) expect(declared(blocks, `${state}-fill`)?.toLowerCase(), `${theme} --${state}-fill`).toBe(hex);
     }
+  });
+
+  it("are the dashboard's report series: the palette's own tokens in order, Other's neutral last, named once", () => {
+    const blocks = roots(STYLESHEETS.dashboard).join("\n");
+    SERIES_TOKENS.forEach((token, i) => expect(declared(blocks, `series-${i + 1}`), `--series-${i + 1}`).toBe(`var(--${token})`));
+    expect(declared(blocks, `series-${SERIES_TOKENS.length + 1}`), "no series past the last").toBeUndefined();
+    expect(declared(blocks, "series-other")).toBe(`var(--${SERIES_OTHER_TOKEN})`);
+    expect(SERIES_TOKENS[0]).toBe("accent");
   });
 
   it("say which palette a mode lands on", () => {

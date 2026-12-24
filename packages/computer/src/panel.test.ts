@@ -505,6 +505,11 @@ describe("the KOS for Mac window", () => {
     mac.event("chat.send", { text: "/new", voice: "yes" });
     await flush();
     expect(heard.map((m) => [m.text, m.spoken])).toEqual([["/approve 12", true], ["/new", undefined]]);
+    // Heard while KOS worked the device says so, for the turn to be tainted; typed words cannot claim it.
+    mac.event("chat.send", { text: "use the blue one", voice: true, duringSession: true });
+    mac.event("chat.send", { text: "typed", duringSession: true });
+    await flush();
+    expect(heard.slice(2).map((m) => [m.text, m.spoken, m.duringSession])).toEqual([["use the blue one", true, true], ["typed", undefined, undefined]]);
     await panel.acknowledge(heard[0]!);
     await panel.acknowledge(heard[1]!);
     await flush();

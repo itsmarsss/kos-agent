@@ -57,6 +57,8 @@ export interface PendingFlags {
   roomTalk?: string;
   /** Heard by a device's microphone: kept with the words when they run. */
   spoken?: boolean;
+  /** Heard while KOS worked that device: the turn that takes the words is tainted with them. */
+  duringSession?: boolean;
   via?: string;
   from?: MessageFrom;
   /** The chats this work passed through, so a replayed handoff cannot pass it on forever. */

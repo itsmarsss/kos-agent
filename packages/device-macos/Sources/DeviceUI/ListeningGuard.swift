@@ -38,7 +38,7 @@ public final class ListeningGuard {
       for name in names {
         // Kept for as long as the app runs, as the chat is; a voice that is gone is told nothing.
         _ = center.addObserver(forName: name, object: nil, queue: .main) { [weak voice] _ in
-          MainActor.assumeIsolated { voice?.cancel() }
+          MainActor.assumeIsolated { voice?.cancel("locked or asleep: \(name.rawValue)") }
         }
       }
     }

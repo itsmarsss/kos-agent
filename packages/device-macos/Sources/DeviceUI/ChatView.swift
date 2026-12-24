@@ -241,13 +241,21 @@ public struct ChatView: View {
         }
         ModeChip(mode: model.mode, open: modeMenu, cycle: { model.cycleMode() }, menu: { modeMenu.toggle() })
         Spacer(minLength: 4)
+        // Always there beside the microphone, so the way to leave it on is not found only after a first press.
+        IconButton(
+          symbol: "repeat", label: voice.handsFree ? "Hands-free is on: listening until you turn it off" : "Hands-free: keep listening until you turn it off",
+          lit: voice.handsFree
+        ) {
+          voice.setHandsFree(!voice.handsFree)
+        }
+        .disabled(!model.usable)
         if voice.active || voice.handsFree {
-          IconButton(symbol: "repeat", label: voice.handsFree ? "Hands-free is on" : "Hands-free: keep listening", lit: voice.handsFree) {
-            voice.setHandsFree(!voice.handsFree)
-          }
           IconButton(symbol: "xmark", label: "Stop listening") { voice.cancel() }
         }
-        IconButton(symbol: voice.active ? "mic.fill" : "mic", label: voice.listening ? "Send what I said" : "Talk to KOS", lit: voice.active) { voice.press() }
+        IconButton(
+          symbol: voice.active ? "mic.fill" : "mic", label: voice.listening ? "Send what I said" : "Talk once: listens until you stop talking, then sends",
+          lit: voice.active
+        ) { voice.press() }
           .disabled(!model.usable)
         // While this chat has something going, the button stops it; words typed meanwhile still go with Return.
         if model.busy {

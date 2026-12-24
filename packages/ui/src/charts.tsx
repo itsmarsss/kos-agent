@@ -87,10 +87,13 @@ export function Ticks({ items }: { items: Tick[] }): ReactElement {
   );
 }
 
+/** A share's part: which of the report series it is (styles.css --series-*). */
+export type SeriesSlot = 1 | 2 | 3 | "other";
+
 export interface Slice {
   label: string;
   value: number;
-  tone: Tone;
+  series: SeriesSlot;
 }
 
 /** One bar split by share, with a legend that carries the figures. */
@@ -104,7 +107,7 @@ export function Share({ parts }: { parts: Slice[] }): ReactElement | null {
         {shown.map((p) => (
           <span
             key={p.label}
-            className={`chart-part--${p.tone}`}
+            className={`chart-series--${p.series}`}
             style={{ flex: p.value }}
             title={`${p.label}: ${Math.round((p.value / total) * 100)}%`}
           />
@@ -113,7 +116,7 @@ export function Share({ parts }: { parts: Slice[] }): ReactElement | null {
       <ul className="chart-legend">
         {shown.map((p) => (
           <li key={p.label}>
-            <span className={`chart-dot chart-part--${p.tone}`} />
+            <span className={`chart-dot chart-series--${p.series}`} />
             <span className="chart-legend-label">{p.label}</span>
             <span className="chart-legend-value">{Math.round((p.value / total) * 100)}%</span>
           </li>

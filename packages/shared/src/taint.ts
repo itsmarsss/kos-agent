@@ -10,7 +10,7 @@ import { BIDI, showInvisible } from "./invisible.js";
  */
 
 /** The kind of outside text a turn read. */
-export type TaintKind = "page" | "mail" | "doc" | "file" | "artifact" | "guest" | "rows" | "stored" | "server" | "chat" | "log" | "program";
+export type TaintKind = "page" | "mail" | "doc" | "file" | "artifact" | "guest" | "rows" | "stored" | "server" | "chat" | "log" | "program" | "speech";
 
 /** One thing a turn read that the owner did not write: what kind, and where it came from (a host, a sender, a file, a table). */
 export interface TaintSource {
@@ -40,6 +40,8 @@ const WORDS: Readonly<Record<TaintKind, (where: string | undefined) => string>> 
   chat: (w) => (w ? `what ${w} said` : "another chat's words"),
   log: () => "KOS's log",
   program: (w) => (w ? `the output of ${w}` : "a program's output"),
+  // Words a device's microphone heard while KOS worked that device: the owner's, or the room's, or a video's.
+  speech: () => "words a microphone heard while KOS worked",
 };
 
 /** A source's place as a card shows it: one line, no fence or quote characters, short. */
@@ -93,6 +95,7 @@ const READ: Readonly<Record<TaintKind, (where: string | undefined) => string>> =
   chat: () => "another chat's words",
   log: () => "KOS's log",
   program: () => "a program's output",
+  speech: () => "words a microphone heard while KOS worked",
 };
 
 /**

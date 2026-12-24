@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import DeviceUI
 import SwiftUI
 
@@ -6,19 +7,21 @@ import SwiftUI
 ///
 /// A non-activating panel, so pressing its buttons never takes focus from
 /// the app KOS is working in. It keeps out of KOS's way: before KOS points
-/// anywhere under it, the bar moves to the other edge of the screen.
+/// anywhere under it, the bar moves to the other edge of the screen. It is
+/// as wide as what the bar says now, never wider than the screen's free part:
+/// whenever what it says changes, it is fitted again (`SessionBar.frame`).
 @MainActor
 final class HUDPanel: NSPanel {
   private let bar: SessionBarModel
-  private let screenFrame: CGRect
   private let visibleFrame: CGRect
+  private let host: NSView
+  private var fitting: AnyCancellable?
   private(set) var atBottom = false
 
   init(
     screen: NSScreen, task text: String, until: Date, face: FaceLook,
     pause: @escaping () -> Void, resume: @escaping () -> Void, stop: @escaping () -> Void, extend: @escaping () -> Void
   ) {
-    screenFrame = screen.frame
     visibleFrame = screen.visibleFrame
     bar = SessionBarModel(task: text, until: until, face: face)
     bar.pause = pause
@@ -26,6 +29,7 @@ final class HUDPanel: NSPanel {
     bar.stop = stop
     bar.extend = extend
     let host = FirstClickHost(rootView: SessionBar(model: bar).kosWindowVisibility())
+    self.host = host
     super.init(contentRect: CGRect(origin: .zero, size: host.fittingSize), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
     isFloatingPanel = true
     becomesKeyOnlyIfNeeded = true
@@ -38,6 +42,12 @@ final class HUDPanel: NSPanel {
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
     contentView = host
     place(bottom: false, animated: false)
+    // Paused, waiting, a step named, the microphone: each changes what the bar says, and so how wide it is. Fitted
+    // once the change has been drawn.
+    fitting = bar.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in
+      guard let self else { return }
+      self.place(bottom: self.atBottom, animated: false)
+    }
   }
 
   override var canBecomeKey: Bool { false }
@@ -73,9 +83,7 @@ final class HUDPanel: NSPanel {
   private func place(bottom: Bool, animated: Bool) {
     atBottom = bottom
     // The bar's own padding keeps it, and its glow, off the screen's edge.
-    let size = frame.size
-    let y = bottom ? visibleFrame.minY : visibleFrame.maxY - size.height
-    setFrame(CGRect(x: screenFrame.midX - size.width / 2, y: y, width: size.width, height: size.height), display: true, animate: animated)
+    setFrame(SessionBar.frame(ideal: host.fittingSize, visible: visibleFrame, bottom: bottom), display: true, animate: animated)
   }
 }
 

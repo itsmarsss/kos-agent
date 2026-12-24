@@ -1987,7 +1987,8 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
         await saveStops();
       }
       // Heard by the microphone, not typed: KOS reads no command in it, and it lifts no Stop above.
-      const spoken = message["voice"] === true ? { voice: true } : {};
+      // Heard while KOS worked this Chrome says so too: the turn that takes it is tainted, as by a page's text.
+      const spoken = message["voice"] === true ? { voice: true, ...(message["duringSession"] === true ? { duringSession: true } : {}) } : {};
       link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
       return;
     }

@@ -1,4 +1,4 @@
-import { providerWord, RATE_PRICE_MAX, RATE_WINDOW_MAX, withoutUnseen } from "@kos/shared";
+import { providerWord, RATE_PRICE_MAX, RATE_WINDOW_MAX, SERIES_TOKENS, withoutUnseen } from "@kos/shared";
 
 import type { JobWindowSpend, ModelRate, ModelSpend, SpendRead } from "./api.js";
 import { clip } from "./chartdata.js";
@@ -18,8 +18,8 @@ export type Range = (typeof RANGES)[number];
 /** The most days the chart draws on a phone: the rest is in the tables. */
 export const PHONE_DAYS = 14;
 
-/** The chart's categorical slots; past this many models the rest share the last, as Other. */
-const SLOTS = 8;
+/** The report series (design.ts SERIES_TOKENS) and Other's neutral, as the Overview's spend card has them; past this many models the rest share the last, as Other. */
+const SLOTS = SERIES_TOKENS.length + 1;
 
 /** How long a name from outside (a model's, a schedule's) may run before it is cut. */
 const NAME_MAX = 48;

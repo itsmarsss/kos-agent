@@ -93,6 +93,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.pace = settings.pace
     model.sounds = settings.sounds
     model.speechServers = settings.speechServers
+    model.onlyStopInSession = settings.onlyStopInSession
     model.timeInMenuBar = settings.timeInMenuBar
     model.pausedHere = settings.pausedHere
     model.stopKey = settings.stopKey

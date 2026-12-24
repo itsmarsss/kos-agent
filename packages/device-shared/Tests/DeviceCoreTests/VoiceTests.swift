@@ -5,6 +5,34 @@ import Testing
 
 @Suite("Voice rules")
 struct VoiceRulesTests {
+  @Test func whatWasHeardIsNeverLessThanWasHeard() {
+    var said = Utterance()
+    said.hear("open the", final: false)
+    said.hear("open the report", final: false)
+    #expect(said.text == "open the report")
+    // Empty, or only white space: nothing changes.
+    said.hear("", final: false)
+    said.hear("  ", final: true)
+    #expect(said.text == "open the report")
+    // A last result with only the tail is a truncation.
+    said.hear("report", final: true)
+    #expect(said.text == "open the report")
+    // A partial that starts over is a new segment, revised as it grows.
+    said.hear("and", final: false)
+    said.hear("and close it", final: false)
+    #expect(said.text == "open the report and close it")
+    said.hear("and close it.", final: true)
+    #expect(said.text == "open the report and close it.")
+    #expect(Utterance().text.isEmpty)
+  }
+
+  @Test func heardWordsSayHowTheyCame() {
+    #expect(!Said.typed.spoken && !Said.typed.duringSession)
+    #expect(Said.heard(duringSession: false).spoken && !Said.heard(duringSession: false).duringSession)
+    #expect(Said.heard(duringSession: true).spoken && Said.heard(duringSession: true).duringSession)
+    for drop in [VoiceDrop.working, .stopped, .tookOver] { #expect(VoiceWords.desk.reason(drop).isEmpty == false) }
+  }
+
   @Test func stopSaidWholeIsTheDevicesStop() {
     for said in ["Stop", "stop.", "Stop it!", "KOS, stop", "hey KOS stop that", "Okay, cancel that please", "halt", "Abort"] {
       #expect(VoiceCommand.isStop(said), "\(said)")

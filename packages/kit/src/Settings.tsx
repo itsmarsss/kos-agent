@@ -1,5 +1,7 @@
 import { useId, useState, type ReactElement, type ReactNode } from "react";
 
+import { Skeleton } from "./kit.js";
+
 /**
  * The pieces a page of settings is drawn with, the same on every surface
  * that has one: a row per setting, the card that holds a group of rows, the
@@ -158,5 +160,79 @@ export function StatusStrip({ facts, label = "At a glance" }: { facts: readonly 
         </div>
       ))}
     </dl>
+  );
+}
+
+/** A line of words not read yet: a skeleton in the line, a space in the line's type holding its height. */
+function Unread({ width }: { width: string }): ReactElement {
+  return (
+    <span className="setting-skel">
+      <Skeleton className="setting-skel-line" width={width} />
+      {"\u00a0"}
+    </span>
+  );
+}
+
+/** A card's rows while they are read: each a row's own box, its label and description as skeletons. */
+export function SettingRowsLoading({ rows = 3 }: { rows?: number }): ReactElement {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="setting-row" aria-hidden="true">
+          <div className="setting-text">
+            <div className="setting-label">
+              <Unread width={`${28 - (i % 3) * 5}%`} />
+            </div>
+            <p className="setting-desc">
+              <Unread width={`${62 - (i % 3) * 9}%`} />
+            </p>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Where a tab's settings will be while they are read: the strip's tiles
+ * and each card's frame in their own boxes, a card's rows at a row's
+ * height, so the tab opens in place. `strip` is how many facts the tab's
+ * strip holds (0 for a part of a tab under its own strip), `cards` how
+ * many rows each card holds.
+ */
+export function SettingsLoading({ strip = 3, cards = [4, 3], label = "Loading" }: { strip?: number; cards?: readonly number[]; label?: string }): ReactElement {
+  return (
+    <>
+      {strip > 0 && (
+        <dl className="status-strip" role="status" aria-label={label}>
+          {Array.from({ length: strip }, (_, i) => (
+            <div className="status-tile" key={i} aria-hidden="true">
+              <dt className="label status-tile-label">
+                <Unread width="45%" />
+              </dt>
+              <dd className="status-tile-value">
+                <Unread width="60%" />
+              </dd>
+              <dd className="status-tile-detail">
+                <Unread width="75%" />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {cards.map((rows, i) => (
+        <section key={i} className="settings-card" {...(strip === 0 && i === 0 ? { role: "status", "aria-label": label } : { "aria-hidden": true })}>
+          {/* The head's box and type, but no heading: a card not read yet has none to say. */}
+          <div className="settings-card-head">
+            <div className="settings-card-words">
+              <div className="settings-card-title">
+                <Unread width="9rem" />
+              </div>
+            </div>
+          </div>
+          <SettingRowsLoading rows={rows} />
+        </section>
+      ))}
+    </>
   );
 }

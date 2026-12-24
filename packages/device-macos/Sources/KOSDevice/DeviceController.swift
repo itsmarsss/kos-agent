@@ -643,6 +643,12 @@ final class DeviceController {
     emit(.sessionScrolled, SessionScrolledEvent(session: id), to: sessions.origin)
   }
 
+  /// The owner's hands are on the Mac this moment: a button of the pointer is down, or, asked of words they spoke
+  /// (typed ones end with their own Return), a key of theirs fell within the typing wait.
+  func ownerBusy(spoken: Bool) -> Bool {
+    NSEvent.pressedMouseButtons != 0 || (spoken && OwnerTyping.wait(lastKey: lastOwnerKey, now: Date()) > 0)
+  }
+
   func resume() {
     guard let id = sessions.resume(now: Date()) else { return }
     Log.session.notice("resumed")

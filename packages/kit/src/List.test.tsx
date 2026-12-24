@@ -113,6 +113,44 @@ describe("Row", () => {
   });
 });
 
+describe("a row held by a finger", () => {
+  it("tells the list where, for its menu, when it does not choose; a mouse or a finger that moved off does not", () => {
+    vi.useFakeTimers();
+    try {
+      const onHold = vi.fn();
+      const onOpen = vi.fn();
+      const { container } = render(<ul><Row id="a" title="A" onOpen={onOpen} onHold={onHold} /></ul>);
+      const main = container.querySelector("[data-row-main]")!;
+      fireEvent.pointerDown(main, { pointerType: "mouse", clientX: 30, clientY: 40 });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onHold).not.toHaveBeenCalled();
+      fireEvent.pointerDown(main, { pointerType: "touch", clientX: 30, clientY: 40 });
+      fireEvent.pointerMove(main, { pointerType: "touch", clientX: 30, clientY: 80 });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onHold).not.toHaveBeenCalled();
+      fireEvent.pointerDown(main, { pointerType: "touch", clientX: 30, clientY: 40 });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onHold).toHaveBeenCalledWith("a", { x: 30, y: 40 });
+      // The press that held it opens nothing.
+      fireEvent.pointerUp(main, { pointerType: "touch" });
+      fireEvent.click(main);
+      expect(onOpen).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("Row's standing action", () => {
+  it("is the trail's last, after the time, and there without a pointer over the row", () => {
+    const { container } = render(<ul><Row id="a" title="A" meta={["why"]} time="2d" action={<button type="button">Fix</button>} /></ul>);
+    const trail = container.querySelector(".list-row-trail")!;
+    expect([...trail.children].map((e) => e.className)).toEqual(["list-row-end", "list-row-action"]);
+    expect(trail.querySelector(".list-row-action button")?.textContent).toBe("Fix");
+    expect(trail.querySelector(".list-row-acts")).toBeNull();
+  });
+});
+
 describe("RowGroup", () => {
   it("is a named list under its group head, or a bare list in a pane", () => {
     const { container, rerender } = render(

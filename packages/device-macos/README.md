@@ -133,8 +133,12 @@ hoc.
   in any app and let go to send. Speaking pauses KOS and your words hand
   the Mac back; "stop" stops it, and so does Escape twice. Hands-free
   stays on until you turn it off, the Mac locks or sleeps, or you pause
-  KOS on this Mac; it takes only "stop" while KOS works the Mac. The menu
-  bar icon is a microphone for as long as it is open.
+  KOS on this Mac. What it hears while KOS works the Mac steers the work,
+  and KOS asks before anything those words lead to that it would hold;
+  Settings, Voice, During a session, hear only Stop narrows it to "stop".
+  The menu bar icon is a microphone for as long as it is open.
+- A message sent while KOS works, typed or spoken, steers it at its next
+  step. Sent while you have control, it also hands the Mac back.
 - Password fields are never typed into and never read. Apps under Hidden from
   KOS are left out of what KOS sees, in pictures and in words, and cannot be
   clicked or typed in; password managers are there from the start.
@@ -158,6 +162,9 @@ Behind the gear, kept on this Mac, and nothing KOS sends can change them:
   idle limit.
 - While KOS works: what pauses it, and whether its pointer glides so you can
   follow it or gets there quickly.
+- Voice: the talk shortcut, whether Apple's servers may turn your voice to
+  words where this Mac cannot, and whether hands-free hears only Stop
+  during a session (off: what you say steers the work).
 - App: the theme (as the dashboard is, the default, or light, dark or
   macOS's own), open at login, connect when it opens, sounds when KOS asks
   and when a session starts or ends, and the time left beside the menu bar
@@ -174,3 +181,31 @@ zsh a bare `log` is a builtin of the shell's own:
 ```sh
 /usr/bin/log show --predicate 'subsystem == "com.itsmarsss.kos-device"' --last 1h
 ```
+
+### Reading the voice log
+
+The microphone writes its own lines under the category `voice`: one at each
+change of state, with reasons and counts and never a word that was heard.
+When the microphone "hears nothing", turns off, or does not send, this says
+which of them happened and why:
+
+```sh
+/usr/bin/log show --predicate 'subsystem == "com.itsmarsss.kos-device" AND category == "voice"' --last 10m
+/usr/bin/log stream --predicate 'subsystem == "com.itsmarsss.kos-device" AND category == "voice"'
+```
+
+| Line | It means |
+| --- | --- |
+| `handsFree on reason=owner`, `handsFree off reason=…` | Hands-free turned on, or off and why: `owner`, `locked or asleep: …`, `paused on this Mac`, `owner, the menu bar panel`, `denied`, `unavailable`, `noStart`. |
+| `began way=pressed|held|open` | A listening began: a press, the key held, or hands-free. |
+| `recognizer locale=… onDevice=… available=…` | The recognizer made at the first listen, and whether it can work on this Mac. |
+| `audio rate=… channels=… onDevice=…` | The microphone as it was tapped. A rate or channel count of 0 is no input (another app has it). |
+| `listening` | The recognizer started. Without it after `began`, access was refused or it could not start (`ended route=denied|unavailable|noStart`). |
+| `heard chars=N kept=N final=…` | The first words of a thing said, and its last result: what that result held, and what is kept. `chars=0 kept=12 final=true` is an empty last result that lost nothing. |
+| `recognizer error domain=… code=… quiet=… hadResult=…` | Apple's error as it came. `quiet=true` is its own ordinary end (silence, its time limit). |
+| `ended route=…  chars=N` | How the thing said ended: `final`, `error`, `timeout` (no last result came), `cancel reason=…`, `silence` (a press nobody spoke into for twenty seconds). |
+| `sent chars=N duringSession=…` | The words went to KOS. |
+| `dropped reason=working|stopped|tookOver chars=N`, `kept chars=N inBox=…` | Not sent on purpose, and whether the words were put in the box. |
+| `restart afterMs=N [failures=N] [way=…]` | It listens again after that wait: the recognizer ended by itself, or failed and is being tried again. |
+| `session live`, `session over` | KOS began or stopped working this Mac. |
+

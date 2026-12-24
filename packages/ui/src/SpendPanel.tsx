@@ -73,6 +73,7 @@ export function SpendPanel({ read, phone, onRates }: { read: SpendRead; phone: b
       <div className="usage-figures" style={{ "--figures": figures } as CSSProperties}>
         {measure === "cost" && (
           <Figure
+            lead
             label="Spent"
             value={money(read.spent)}
             detail={

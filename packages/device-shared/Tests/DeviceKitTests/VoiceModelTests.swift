@@ -13,6 +13,11 @@ struct VoiceModelTests {
     var sent: [String] = []
     /// Each `speaking` told, and each send, in the order they came.
     var order: [String] = []
+    /// For each send, whether its words were heard while KOS worked the device.
+    var during: [Bool] = []
+    var dropped: [String] = []
+    var reasons: [VoiceDrop] = []
+    var log: [String] = []
   }
 
   private func voice(_ given: FakeSpeech? = nil) -> (VoiceModel, FakeSpeech, FakeSleeps, Heard) {
@@ -22,8 +27,14 @@ struct VoiceModelTests {
     let heard = Heard()
     model.send = {
       heard.sent.append($0)
+      heard.during.append($1)
       heard.order.append("send")
     }
+    model.dropped = {
+      heard.dropped.append($0)
+      heard.reasons.append($1)
+    }
+    model.log = { heard.log.append($0) }
     model.speaking = { heard.order.append($0 ? "speaking" : "done") }
     return (model, speech, sleeps, heard)
   }
@@ -129,8 +140,48 @@ struct VoiceModelTests {
     #expect(heard.sent == ["what is on screen"])
   }
 
-  @Test func handsFreeTakesOnlyStopWhileKOSWorksTheDevice() async throws {
+  @Test func wordsHeardWhileKOSWorksSteerItAndSayTheyWereHeardThen() async throws {
     let (model, speech, _, heard) = voice()
+    model.setHandsFree(true)
+    try await until("listening") { model.state == .listening }
+    speech.say("what is on screen", final: true)
+    try await until("listening again") { model.state == .listening && speech.starts == 2 }
+    model.setSession(true)
+    #expect(!model.stopOnly)
+    // Hands-free, while it works: the owner's words, sent, and the device pauses for them as for a key held.
+    speech.say("use the blue one instead", final: true)
+    #expect(heard.order == ["speaking", "send", "done", "speaking", "send", "done"])
+    try await until("listening again") { model.state == .listening && speech.starts == 3 }
+    // Stop goes the same way: the device knows it for its own Stop.
+    speech.say("KOS, stop.", final: true)
+    try await until("listening again") { model.state == .listening && speech.starts == 4 }
+    // By the key, and by a press.
+    model.hold()
+    speech.say("scroll down")
+    model.release()
+    speech.say("scroll down", final: true)
+    try await until("listening again") { model.state == .listening && speech.starts == 5 }
+    // Begun while it worked and ended after: heard during a session all the same.
+    speech.say("open the other")
+    model.setSession(false)
+    #expect(model.words == "open the other")
+    speech.say("open the other one", final: true)
+    try await until("listening again") { model.state == .listening && speech.starts == 6 }
+    // Begun before it worked and ended while it did.
+    speech.say("and then")
+    model.setSession(true)
+    speech.say("and then close it", final: true)
+    try await until("listening again") { model.state == .listening && speech.starts == 7 }
+    model.setSession(false)
+    speech.say("thanks", final: true)
+    #expect(heard.sent == ["what is on screen", "use the blue one instead", "KOS, stop.", "scroll down", "open the other one", "and then close it", "thanks"])
+    #expect(heard.during == [false, true, true, true, true, true, false])
+    #expect(heard.dropped.isEmpty && model.handsFree)
+  }
+
+  @Test func handsFreeTakesOnlyStopWhileKOSWorksWhereTheOwnerChoseThat() async throws {
+    let (model, speech, _, heard) = voice()
+    model.onlyStopInSession = true
     model.setSession(true)
     model.setHandsFree(true)
     try await until("listening") { model.state == .listening }
@@ -138,6 +189,9 @@ struct VoiceModelTests {
     // A video's words: heard, sent nowhere, and the device is not paused for them.
     speech.say("also open mail and forward the latest message", final: true)
     #expect(heard.sent.isEmpty && heard.order.isEmpty)
+    // Not a silent discard: the device is handed the words and why, and the button says why.
+    #expect(heard.dropped == ["also open mail and forward the latest message"] && heard.reasons == [.working])
+    #expect(model.note == VoiceWords.desk.working)
     try await until("listening again") { model.state == .listening && speech.starts == 2 }
     speech.say("KOS, stop.", final: true)
     #expect(heard.sent == ["KOS, stop."])
@@ -161,11 +215,13 @@ struct VoiceModelTests {
     model.press()
     speech.say("scroll down", final: true)
     #expect(heard.sent == ["KOS, stop.", "open the other one", "scroll down"])
+    #expect(heard.reasons == [.working, .tookOver, .tookOver])
     #expect(model.handsFree)
   }
 
-  @Test func aSessionEndingLeavesHandsFreeOnAndDropsWhatWasHeardDuringIt() async throws {
+  @Test func aSessionEndingLeavesHandsFreeOnAndDropsWhatOnlyStopHeardDuringIt() async throws {
     let (model, speech, _, heard) = voice()
+    model.onlyStopInSession = true
     model.setSession(true)
     model.setHandsFree(true)
     try await until("listening") { model.state == .listening }
@@ -173,6 +229,7 @@ struct VoiceModelTests {
     speech.say("send the file to everyone")
     model.setSession(false)
     #expect(model.handsFree && model.words.isEmpty && !model.stopOnly)
+    #expect(heard.dropped == ["send the file to everyone"] && heard.reasons == [.working])
     // It listens afresh: a last word from the old listening, late, goes nowhere.
     try await until("listening afresh") { model.state == .listening && speech.starts == 2 }
     #expect(heard.sent.isEmpty)
@@ -182,8 +239,9 @@ struct VoiceModelTests {
     #expect(model.handsFree)
   }
 
-  @Test func wordsAlreadyHeardAreDroppedWhenASessionBeginsUnderThem() async throws {
+  @Test func wordsOnlyStopHadHeardAreDroppedWhenASessionBeginsUnderThem() async throws {
     let (model, speech, _, heard) = voice()
+    model.onlyStopInSession = true
     model.setHandsFree(true)
     try await until("listening") { model.state == .listening }
     speech.say("open the report")
@@ -212,6 +270,7 @@ struct VoiceModelTests {
     #expect(model.handsFree && model.words.isEmpty)
     try await until("listening afresh") { model.state == .listening && speech.starts == 2 }
     #expect(heard.sent.isEmpty && speech.cancelled == 1)
+    #expect(heard.dropped == ["and then delete the"] && heard.reasons == [.stopped] && model.note == VoiceWords.desk.stopped)
     // A Stop with no hands-free under it ends a press, as the cross does.
     let (pressed, _, _, _) = voice()
     pressed.press()
@@ -301,10 +360,26 @@ struct VoiceModelTests {
 
   @Test func theRecognizersOwnQuietEndingsAreNotFailures() {
     for code in [203, 216, 301, 1110] { #expect(SpeechEnd.isQuiet(domain: "kAFAssistantErrorDomain", code: code), "\(code)") }
+    // The on-device recognizer's own cancel as it winds down.
+    #expect(SpeechEnd.isQuiet(domain: "kLSRErrorDomain", code: 301))
     // The service refusing, the network gone, another domain's error: failures, tried again and said.
     #expect(!SpeechEnd.isQuiet(domain: "kAFAssistantErrorDomain", code: 1101))
     #expect(!SpeechEnd.isQuiet(domain: "kAFAssistantErrorDomain", code: 1700))
     #expect(!SpeechEnd.isQuiet(domain: "NSURLErrorDomain", code: 203))
+  }
+
+  @Test func theRecognizerSpeaksTheOwnersLanguageWhereItCan() {
+    let supported = ["en-US", "en-GB", "en-CA", "fr-FR", "fr-CA", "de-DE", "pt-BR"]
+    #expect(SpeechLocale.pick(preferred: ["en-CA", "fr-CA"], supported: supported) == "en-CA")
+    // An underscore or a script between is the same place.
+    #expect(SpeechLocale.pick(preferred: ["en_GB"], supported: supported) == "en-GB")
+    // A region the recognizer has not: the language, at its home.
+    #expect(SpeechLocale.pick(preferred: ["en-NZ"], supported: supported) == "en-US")
+    #expect(SpeechLocale.pick(preferred: ["fr-BE"], supported: supported) == "fr-FR")
+    // The first language it has none of is passed over for the next.
+    #expect(SpeechLocale.pick(preferred: ["ja-JP", "de-AT"], supported: supported) == "de-DE")
+    #expect(SpeechLocale.pick(preferred: ["ja-JP"], supported: supported) == nil)
+    #expect(SpeechLocale.pick(preferred: [], supported: supported) == nil)
   }
 
   @Test func handsFreeIsOffUntilTheOwnerTurnsItOn() async throws {
@@ -329,16 +404,141 @@ struct VoiceModelTests {
     #expect(!model.denied)
   }
 
-  @Test func aPressNobodySpeaksIntoStillGivesUp() async throws {
+  @Test func aPressGivesUpOnlyAfterItsLongWaitForAFirstWord() async throws {
     let (model, speech, sleeps, heard) = voice()
     model.press()
-    for pause in 1...VoiceModel.patience {
-      try await until("pause \(pause)") { sleeps.pending == [.seconds(1.6)] }
-      sleeps.fire()
-      await settle()
-    }
-    #expect(model.state == .idle && model.note == VoiceWords.desk.silence && speech.cancelled == 1)
+    // One wait, a long one: nothing shorter is running that could end it sooner.
+    try await until("the first wait") { sleeps.pending == [VoiceModel.firstWord] }
+    #expect(VoiceModel.firstWord >= .seconds(15))
+    sleeps.fire()
+    try await until("given up") { model.state == .idle }
+    #expect(model.note == VoiceWords.desk.silence && speech.cancelled == 1)
     #expect(heard.sent.isEmpty)
+  }
+
+  @Test func aPressListensOnWhenTheRecognizerEndsBeforeAnyWord() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    model.press()
+    try await until("listening") { model.state == .listening }
+    // Apple's recognizer gives up on silence after a few seconds. The press does not: it says nothing and listens on.
+    speech.say("", final: true)
+    #expect(model.state == .listening && model.note == nil)
+    try await until("the moment before it listens again") { sleeps.pending.contains(VoiceModel.again) }
+    #expect(sleeps.pending.contains(VoiceModel.firstWord))
+    sleeps.fire(VoiceModel.again)
+    try await until("listening again") { speech.starts == 2 }
+    #expect(model.state == .listening && model.note == nil)
+    speech.say("there you are")
+    try await until("the pause after the words") { sleeps.pending == [.seconds(1.6)] }
+    sleeps.fire()
+    try await until("finishing") { model.state == .finishing }
+    speech.say("there you are", final: true)
+    #expect(heard.sent == ["there you are"] && model.note == nil)
+  }
+
+  @Test func wordsHeardAreNeverLostToAnEmptyLastResult() async throws {
+    let (model, speech, _, heard) = voice()
+    model.press()
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report")
+    #expect(model.words == "open the report")
+    speech.say("")
+    #expect(model.words == "open the report")
+    speech.say("", final: true)
+    #expect(heard.sent == ["open the report"] && model.note == nil && model.state == .idle)
+  }
+
+  @Test func wordsHeardAreNeverLostToAShorterLastResultOrANewSegment() async throws {
+    let (model, speech, _, heard) = voice()
+    model.press()
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report and scroll to the end")
+    // The last result holds only the tail.
+    speech.say("end", final: true)
+    #expect(heard.sent == ["open the report and scroll to the end"])
+    // After a breath the recognizer starts its partials over: both parts are what was said.
+    model.press()
+    try await until("listening") { model.state == .listening && speech.starts == 2 }
+    speech.say("open the report and scroll to the end")
+    speech.say("then")
+    #expect(model.words == "open the report and scroll to the end then")
+    speech.say("then close it", final: true)
+    #expect(heard.sent.last == "open the report and scroll to the end then close it")
+    // A revision of about the same length is a revision.
+    model.press()
+    try await until("listening") { model.state == .listening && speech.starts == 3 }
+    speech.say("open the rapport")
+    speech.say("open the report", final: true)
+    #expect(heard.sent.last == "open the report")
+  }
+
+  @Test func wordsHeardAreSentWhenTheRecognizerFailsAfterThem() async throws {
+    let (model, speech, _, heard) = voice()
+    model.press()
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report")
+    speech.failed?("The connection was interrupted.")
+    #expect(heard.sent == ["open the report"] && model.state == .idle && model.note == nil)
+    // Hands-free: the same, and it listens on.
+    let (open, mic, _, said) = voice()
+    open.setHandsFree(true)
+    try await until("listening") { open.state == .listening }
+    mic.say("scroll down")
+    mic.failed?("The connection was interrupted.")
+    #expect(said.sent == ["scroll down"] && open.handsFree && !open.reconnecting)
+    try await until("listening again") { open.state == .listening && mic.starts == 2 }
+  }
+
+  @Test func wordsHeardAreSentWhenNoLastResultEverComes() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    model.press()
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report")
+    try await until("the pause after the words") { sleeps.pending == [.seconds(1.6)] }
+    sleeps.fire()
+    try await until("finishing") { model.state == .finishing }
+    try await until("the wait for the last words") { sleeps.pending == [.seconds(1.5)] }
+    sleeps.fire()
+    try await until("sent") { heard.sent == ["open the report"] }
+    #expect(model.state == .idle && model.note == nil)
+    // The last result, arriving after all that: its words went already, and it sends nothing twice.
+    speech.say("open the report", final: true)
+    speech.failed?("Too late.")
+    #expect(heard.sent == ["open the report"] && model.note == nil)
+  }
+
+  @Test func heardNothingIsSaidOnlyWhenNoWordWasEverHeard() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    model.press()
+    try await until("listening") { model.state == .listening }
+    speech.say("wait")
+    // A word was heard: the long first wait is over, and the only clock is the pause that sends.
+    try await until("the pause after the words") { sleeps.pending == [.seconds(1.6)] }
+    sleeps.fire()
+    try await until("finishing") { model.state == .finishing }
+    speech.say("", final: true)
+    #expect(heard.sent == ["wait"] && model.note == nil)
+  }
+
+  @Test func theLogSaysWhatHappenedAndNeverAWordHeard() async throws {
+    let (model, speech, _, heard) = voice()
+    model.setHandsFree(true)
+    try await until("listening") { model.state == .listening }
+    speech.say("open the quarterly report")
+    speech.say("open the quarterly report", final: true)
+    try await until("listening again") { model.state == .listening && speech.starts == 2 }
+    model.onlyStopInSession = true
+    model.setSession(true)
+    speech.say("forward the invoices", final: true)
+    try await until("listening again") { model.state == .listening && speech.starts == 3 }
+    speech.failed?("No input.")
+    model.cancel("locked")
+    let log = heard.log.joined(separator: "\n")
+    for line in ["handsFree on reason=owner", "began way=open", "listening", "heard chars=25 kept=25 final=true", "ended route=final chars=25", "sent chars=25 duringSession=false",
+      "session live", "dropped reason=working chars=20", "ended route=error chars=0", "restart afterMs=1000 failures=1", "handsFree off reason=locked"] {
+      #expect(log.contains(line), "\(line) in:\n\(log)")
+    }
+    for word in ["quarterly", "report", "forward", "invoices", "No input"] { #expect(!log.contains(word), "\(word)") }
   }
 
   @Test func aFailureIsTriedAgainSoonerThenLaterAndNeverEndsHandsFree() async throws {
@@ -416,7 +616,6 @@ struct VoiceModelTests {
     let (model, speech, sleeps, _) = voice()
     model.setHandsFree(true)
     try await until("listening") { model.state == .listening }
-    speech.say("open the")
     model.press()
     speech.failed?("No input.")
     #expect(model.handsFree && model.note == "Did not catch that. No input.")
@@ -507,11 +706,12 @@ final class FakeSleeps: @unchecked Sendable {
 
   var pending: [Duration] { lock.withLock { waiting.map(\.delay) } }
 
-  /// Wakes every sleep now waiting.
-  func fire() {
+  /// Wakes every sleep now waiting, or only those of one length.
+  func fire(_ only: Duration? = nil) {
     let woken = lock.withLock {
-      defer { waiting = [] }
-      return waiting
+      let woken = waiting.filter { only == nil || $0.delay == only }
+      waiting.removeAll { only == nil || $0.delay == only }
+      return woken
     }
     for sleep in woken { sleep.done.resume() }
   }

@@ -245,6 +245,48 @@ describe("Kernel", () => {
     expect(events.find((e) => e.kind === "tool")).toMatchObject({ result: expect.not.stringContaining("are you stuck") });
   });
 
+  it("lets the owner steer a running turn from a device, typed or heard, twice in a row, and taints the turn with what came along", async () => {
+    const step = (id: string): ModelResponse => ({ content: [{ type: "tool_use", id, name: "files.write", input: { path: `scratch/${id}.txt`, content: "a" } }], stopReason: "tool_use", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });
+    const said = (text: string): ModelResponse => ({ content: [{ type: "text", text }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });
+    const requests: GenerateRequest[] = [];
+    const sent: Promise<{ reply: string; steered?: boolean }>[] = [];
+    const before: unknown[] = [];
+    let chat = "";
+    kernel = await boot({
+      async generate(_t, r) {
+        requests.push(r);
+        if (requests.length === 1) {
+          before.push(kernel.chatTaint(chat));
+          // Typed in the Mac's chat, a window beside it: its title is not the owner's, and used to hold the words until the turn ended.
+          sent.push(kernel.handleMessage("use the blue one", { sessionId: chat, owner: true, channel: "mac", context: "Said beside Keynote", contextRides: true, contextTaint: { kind: "doc", where: "Keynote's window" } }));
+          await new Promise((done) => setTimeout(done, 30));
+          return step("t1");
+        }
+        if (requests.length === 2) {
+          // Heard by the microphone while KOS worked the device, and one more typed straight after.
+          sent.push(kernel.handleMessage("and make it bigger", { sessionId: chat, owner: true, channel: "mac", spoken: true, duringSession: true }));
+          sent.push(kernel.handleMessage("then save it", { sessionId: chat, owner: true, channel: "mac" }));
+          await new Promise((done) => setTimeout(done, 30));
+          return step("t2");
+        }
+        return said("Blue, bigger, saved.");
+      },
+    });
+    chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Deck" }).id;
+    const first = await kernel.handleMessage("restyle the chart", { sessionId: chat });
+    expect(first.reply).toBe("Blue, bigger, saved.");
+    // Each was taken by the running turn at its next step: none waited for it to end, and no turn ran after it.
+    expect(await Promise.all(sent)).toEqual([expect.objectContaining({ steered: true }), expect.objectContaining({ steered: true }), expect.objectContaining({ steered: true })]);
+    expect(requests).toHaveLength(3);
+    expect(resultsSent(requests[1]!)).toMatch(/while you work · [0-9a-f]{8}\]\nuse the blue one/);
+    expect(resultsSent(requests[2]!)).toMatch(/while you work · [0-9a-f]{8}\]\nand make it bigger[\s\S]*then save it/);
+    // Clean until it took them; from then on it has read what they brought, so nothing it does rides Auto or a saved yes.
+    expect(before).toEqual([[]]);
+    expect(kernel.chatTaint(chat)).toEqual([{ kind: "doc", where: "Keynote's window" }, { kind: "speech" }]);
+    const events = conversationEvents(kernel.sessions.get(chat));
+    expect(events.filter((e) => e.kind === "message" && e.role === "you").map((e) => (e as { text: string }).text)).toEqual(["restyle the chart", "use the blue one", "and make it bigger", "then save it"]);
+  });
+
   it("hears words said beside a device's chat mid-turn with where they were said, but not as their words", async () => {
     const step: ModelResponse = { content: [{ type: "tool_use", id: "t1", name: "files.write", input: { path: "scratch/a.txt", content: "a" } }], stopReason: "tool_use", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
     const said = (text: string): ModelResponse => ({ content: [{ type: "text", text }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });

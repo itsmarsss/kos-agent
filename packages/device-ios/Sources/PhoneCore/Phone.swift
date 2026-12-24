@@ -356,7 +356,7 @@ public final class Phone: ObservableObject {
       guard let self, self.chat.online else { return }
       self.tell(.push(token))
     }
-    chat.send = { [weak self] text, _, spoken in self?.say(text, spoken: spoken) }
+    chat.send = { [weak self] text, _, said in self?.say(text, said: said) }
     // Decided in the chat, the glance or the Inbox, by its id each way; the others drop it too.
     chat.decide = { [weak self] id, approved, remember, code in
       self?.glance.settled(id)
@@ -389,7 +389,7 @@ public final class Phone: ObservableObject {
     glance.askKOS = { [weak self] in self?.tell(.glance) }
     artifacts.tell = { [weak self] event in self?.tell(event) }
     // Spoken words go alone: a question asked hands-free (Ask KOS) takes no file the owner did not see go with it.
-    voice.send = { [weak self] words in self?.chat.sayHeard(words) }
+    voice.send = { [weak self] words, _ in self?.chat.sayHeard(words) }
     // The owner's voice wins: a reply being read stops for it.
     voice.willListen = { [weak self] in self?.reader.stop() }
     // A turn ending changes what is running: the glance is asked again.
@@ -489,7 +489,7 @@ public final class Phone: ObservableObject {
 
   /// The owner's words, with the files the box showed going with them sent ahead in parts. Words that named none
   /// (spoken ones, a command) go alone, and the files wait in the box.
-  private func say(_ text: String, spoken: Bool) {
+  private func say(_ text: String, said: Said) {
     let files = (chat.sendingFiles[text] ?? []).isEmpty ? [] : tray.take()
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: file.name, mediaType: file.mediaType, bytes: file.bytes) { tell(.attach(part)) }
@@ -497,7 +497,7 @@ public final class Phone: ObservableObject {
     taking?.cancel()
     // KOS says it has the words at once, once they are all sent: the wait starts when the last of them has gone, so
     // a slow upload is not taken for a KOS that cannot talk here.
-    tell(.send(text: text, beside: .none, files: files.map(\.id), voice: spoken)) { [weak self] in self?.waitToBeTaken() }
+    tell(.send(text: text, beside: .none, files: files.map(\.id), said: said)) { [weak self] in self?.waitToBeTaken() }
   }
 
   private func waitToBeTaken() {
