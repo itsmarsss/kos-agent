@@ -583,6 +583,40 @@ struct RenderTests {
     #expect(tight.minX == visible.minX && tight.width == visible.width)
   }
 
+  /// Stop is the button a hand goes to in a hurry: whatever the bar comes to say, it is where it was. The bar is
+  /// centred as it appears and fitted at its leading end from then on, so its trailing edge, and Stop in it, stay.
+  @Test func stopStaysWhereItIsAsWhatTheBarSaysChanges() throws {
+    let visible = CGRect(x: 0, y: 0, width: 1000, height: 600)
+    let model = SessionBarModel(task: "Look", until: Date().addingTimeInterval(12 * 60))
+    let says: [(SessionBarModel) -> Void] = [
+      { _ in },
+      { $0.step = "Open Chrome (open Google Chrome)" },
+      { $0.step = "Click" },
+      { $0.step = "Find the quarterly report in the shared drive and export every page"; $0.listening = true },
+      { $0.paused = true },
+    ]
+    var frames: [CGRect] = []
+    var trailing: CGFloat?
+    for (index, say) in says.enumerated() {
+      say(model)
+      let ideal = NSHostingView(rootView: SessionBar(model: model)).fittingSize
+      let frame = SessionBar.frame(ideal: ideal, visible: visible, bottom: false, trailing: trailing)
+      trailing = trailing ?? frame.maxX
+      frames.append(frame)
+      // Each as it sits on a screen this wide, for the eye: Stop in one column down the page.
+      let strip = SessionBar(model: model).frame(width: frame.width).padding(.leading, frame.minX).frame(width: visible.width, alignment: .leading)
+      _ = try render("bar-steady-\(index)", strip, height: ideal.height, width: visible.width)
+    }
+    #expect(frames[0].midX == visible.midX)
+    #expect(Set(frames.map(\.maxX)).count == 1)
+    #expect(Set(frames.map(\.width)).count >= 4)
+    // A screen with no room on that side: the bar stays whole on it, and only then does its end move.
+    let narrow = SessionBar.frame(ideal: CGSize(width: 640, height: 76), visible: CGRect(x: 0, y: 0, width: 700, height: 600), bottom: false, trailing: 500)
+    #expect(narrow.minX == 0 && narrow.width == 640)
+    let past = SessionBar.frame(ideal: CGSize(width: 300, height: 76), visible: CGRect(x: 0, y: 0, width: 700, height: 600), bottom: true, trailing: 900)
+    #expect(past.maxX == 700)
+  }
+
   /// Every state at a narrow width, a middling one and its own: one line high, and no wider than it was given, so
   /// nothing of it (the face at one end, Stop at the other) is ever cut off. The words give way; the buttons never.
   @Test func theBarNeverClips() throws {

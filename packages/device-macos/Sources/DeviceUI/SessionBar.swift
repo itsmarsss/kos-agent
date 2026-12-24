@@ -7,7 +7,8 @@ import SwiftUI
 /// Short of room, the words give way and the buttons never do: the line
 /// under the headline is cut first, being the longer, then the headline;
 /// the microphone and the buttons keep their size, on one line, and Stop is
-/// whole at any width a Mac's screen has.
+/// whole at any width a Mac's screen has. Stop is also where it was: the
+/// bar grows and shrinks at its leading end, its trailing edge kept.
 @MainActor
 public final class SessionBarModel: ObservableObject {
   @Published public var task: String
@@ -44,11 +45,15 @@ public struct SessionBar: View {
   static let margin: CGFloat = 14
 
   /// Where the bar's window goes: as wide as the bar wants (`ideal`) and no wider than the screen's free part
-  /// (`visible`: under the menu bar and the notch, beside the Dock), centred in it, at its top or its bottom.
-  public static func frame(ideal: CGSize, visible: CGRect, bottom: Bool) -> CGRect {
+  /// (`visible`: under the menu bar and the notch, beside the Dock), at its top or its bottom. Centred when it
+  /// first appears; from then on its trailing edge stays where that put it (`trailing`), so Stop, the last thing
+  /// in it, is never a moving target as the step under way is named and renamed. Only a screen too narrow for
+  /// that moves it.
+  public static func frame(ideal: CGSize, visible: CGRect, bottom: Bool, trailing: CGFloat? = nil) -> CGRect {
     let width = min(ideal.width.rounded(.up), visible.width)
     let y = bottom ? visible.minY : visible.maxY - ideal.height
-    return CGRect(x: (visible.midX - width / 2).rounded(), y: y, width: width, height: ideal.height)
+    let x = trailing.map { min(max($0 - width, visible.minX), visible.maxX - width) } ?? (visible.midX - width / 2).rounded()
+    return CGRect(x: x, y: y, width: width, height: ideal.height)
   }
 
   public init(model: SessionBarModel) {
