@@ -108,7 +108,7 @@ The script ends with this list, minus what is done:
 ## Updates
 
 By hand: run the script again with the new `--ref` (it moves the checkout
-and rebuilds, keeping the image before as `kos:previous`), then
+and rebuilds, keeping the image KOS runs as `kos:previous`), then
 `kosc up -d` when no chat is mid-turn.
 
 Or let KOS update itself. On the VM, from a checkout on `main`:
@@ -203,30 +203,45 @@ What it does, each time it runs:
   `/srv/kos` and under Docker's root; else it says how much is free.
 - **Build while KOS runs.** `kosc build`. A build that fails leaves the
   checkout on the new commit, the running KOS as it was, and says so; the
-  nightly update does not try that commit again, Update now does. The
-  image before is kept as `kos:previous`: tagged `kos:before-build` before
-  the build moves `kos:local`, then `kos:previous` once it built (Docker's
-  containerd image store drops an image no tag names at once, so it is
-  never looked for by id afterwards). Once KOS runs well on the new one,
-  the image that was `kos:previous` before goes, so images do not pile up
-  (on the containerd store it went with its tag).
+  nightly update does not try that commit again, Update now does, and
+  `kos:local` is put back on the image before.
+- **`kos:previous` is the image KOS last ran.** The image `kos:local`
+  names is tagged `kos:before-build` before the build moves `kos:local`
+  (Docker's containerd image store drops an image no tag names at once, so
+  it is never looked for by id afterwards). Once the build is good it
+  becomes `kos:previous` only when KOS's container runs it and KOS answers
+  on it. An image that was built and never started (a chat was mid-turn all
+  hour, KOS was stopped), or one KOS does not answer on, never becomes
+  `kos:previous`: it goes, and `kos:previous` stays. `setup.sh` follows the
+  same rule, without the health check. A `kos:before-build` left by an
+  update that died is put back on `kos:local` by the next one. Once KOS
+  runs well on the new image, the image that was `kos:previous` before
+  goes, so images do not pile up (on the containerd store it went with its
+  tag).
 - **Restart only when idle.** It reads `/api/status` on loopback with the
   dashboard token and restarts (`kosc up -d --no-build`) only when no chat
   is mid-turn and no build runs; otherwise it waits. KOS stopped by hand
   is never started: the image is built and left. After a restart it waits
   for `/api/health`, and says "updated" only once KOS's container is on
   the image it built.
-- **A failure is said once, not retried every five minutes.** Any step
-  that fails ends that night's or that request's update, with the step in
-  Settings, System ("Failed: ...") and the detail in the journal. After
-  three failures in a row at the same step of this machine's (keeping the
-  image, the restart) the nightly update stops trying and says so; Update
-  now tries again, and so does the night after `setup.sh` seals again.
+- **A failure is said once, not retried every five minutes.** A step
+  that fails, or a stop of the updater mid-update (a signal, the unit's
+  timeout), ends that night's or that request's update, with the step in
+  Settings, System ("Failed: ...") and the detail in the journal. KOS
+  tells you once on your phone, the dashboard and Discord. Failures of
+  this machine's steps (not a commit's build, not a health check) are
+  counted while the same step fails; at three in a row the nightly update
+  stops trying, builds nothing, and says so. Update now still tries. The
+  count starts again when an update ends "updated", when a tick finds
+  KOS's container on the image built and KOS answering, and when
+  `kos-update seal` writes a seal (`setup.sh` runs it when the updater, its
+  units or the Compose file changed, not on a run that changes nothing).
 - **Tells you.** The KOS that starts tells you on your phone, the
   dashboard and Discord, as your notification settings say: "KOS updated to
   `<commit>`. Unlock the vault." Every restart locks a passphrase vault, so
   the dashboard's Needs you lists it too.
-- **One at a time** (`flock` on `/run/kos-update/lock`), logged to
+- **One at a time** (`flock` on `/run/kos-update/lock`; `kos-update seal`
+  waits up to two minutes for it), logged to
   journald: `journalctl -u kos-update`. A failed build's last lines are
   there; the status KOS reads has only the updater's own words.
 
@@ -250,11 +265,13 @@ kosc up -d
 symlink. Run without `--yes`, it asks first; if origin moved since you
 read the diff, it fast-forwards there too, so read again if a day passed.
 
-**Going back.** Retagging alone is not enough: the build reads the
-checkout, which an update left on the new commit (the deployed Compose
-file changes only by hand). The
-commit before is the last result's "from" in Settings, or the old image's
-label:
+**Going back.** `kos:previous` is the image KOS last ran and answered on
+before the one it runs now, never one that was only built. Retagging alone
+is not enough: the build reads the checkout, which an update left on the
+new commit (the deployed Compose file changes only by hand). The commit
+before is the last result's "from" in Settings, or the old image's label
+(when `kos:previous` is missing or older than you want, check out the
+commit you want instead and use `kosc up -d --build`):
 
 ```bash
 prev=$(sudo docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' kos:previous)
