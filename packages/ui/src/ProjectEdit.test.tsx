@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { FieldError, type Project } from "./api.js";
-import { changeOf, ProjectEdit, type ProjectChange } from "./ProjectEdit.js";
+import { changeOf, elsewhereOf, ProjectEdit, touchedOf, type ProjectChange } from "./ProjectEdit.js";
 
 /**
  * A project's own words and look as one form. Nothing is written until
@@ -24,33 +24,49 @@ const PAINTED: Project = { ...GARDEN, colour: "#aa3366" };
 const TAKEN = ["Garden", "Bakery"];
 
 describe("what Save would write", () => {
-  const as = { name: "Garden", description: "What grows where.", type: "tracker", colour: null };
-
-  it("is nothing while the form says what the project already does", () => {
-    expect(changeOf(GARDEN, as)).toEqual({});
+  it("is nothing while nothing was set, or what was set is what the project says", () => {
+    expect(changeOf(GARDEN, GARDEN, {})).toEqual({});
     // Spaces at the ends are not a change.
-    expect(changeOf(GARDEN, { ...as, name: "  Garden ", description: " What grows where.  ", type: " tracker " })).toEqual({});
+    expect(changeOf(GARDEN, GARDEN, { name: "  Garden ", description: " What grows where.  ", type: " tracker " })).toEqual({});
     // No description and an empty one are the same.
-    expect(changeOf({ ...GARDEN, description: null }, { ...as, description: "   " })).toEqual({});
-    expect(changeOf({ slug: "garden", name: "Garden", type: "tracker", status: "active", lastTouchedAt: 0 }, { ...as, description: "" })).toEqual({});
+    expect(changeOf({ ...GARDEN, description: null }, { ...GARDEN, description: null }, { description: "   " })).toEqual({});
   });
 
   it("is only the fields that differ, trimmed", () => {
-    expect(changeOf(GARDEN, { ...as, name: "  Kitchen garden " })).toEqual({ name: "Kitchen garden" });
-    expect(changeOf(GARDEN, { ...as, description: " Beds and when to water them. " })).toEqual({ description: "Beds and when to water them." });
-    expect(changeOf(GARDEN, { ...as, type: " log " })).toEqual({ type: "log" });
-    expect(changeOf(GARDEN, { name: "Plot", description: "Rows.", type: "log", colour: "#3366aa" })).toEqual({ name: "Plot", description: "Rows.", type: "log", colour: "#3366aa" });
+    expect(changeOf(GARDEN, GARDEN, { name: "  Kitchen garden " })).toEqual({ name: "Kitchen garden" });
+    expect(changeOf(GARDEN, GARDEN, { description: " Beds and when to water them. " })).toEqual({ description: "Beds and when to water them." });
+    expect(changeOf(GARDEN, GARDEN, { type: " log " })).toEqual({ type: "log" });
+    expect(changeOf(GARDEN, GARDEN, { name: "Plot", description: "Rows.", type: "log", colour: "#3366aa" })).toEqual({ name: "Plot", description: "Rows.", type: "log", colour: "#3366aa" });
   });
 
   it("writes an emptied description as none, and never an emptied kind", () => {
-    expect(changeOf(GARDEN, { ...as, description: "  " })).toEqual({ description: null });
-    expect(changeOf(GARDEN, { ...as, type: "  " })).toEqual({});
+    expect(changeOf(GARDEN, GARDEN, { description: "  " })).toEqual({ description: null });
+    expect(changeOf(GARDEN, GARDEN, { type: "  " })).toEqual({});
   });
 
   it("writes a colour picked, and null to let the name decide again", () => {
-    expect(changeOf(GARDEN, { ...as, colour: "#aa3366" })).toEqual({ colour: "#aa3366" });
-    expect(changeOf(PAINTED, { ...as, colour: "#aa3366" })).toEqual({});
-    expect(changeOf(PAINTED, { ...as, colour: null })).toEqual({ colour: null });
+    expect(changeOf(GARDEN, GARDEN, { colour: "#aa3366" })).toEqual({ colour: "#aa3366" });
+    expect(changeOf(PAINTED, PAINTED, { colour: "#aa3366" })).toEqual({});
+    expect(changeOf(PAINTED, PAINTED, { colour: null })).toEqual({ colour: null });
+  });
+
+  it("never writes back a field the owner did not touch, whatever the project became under the sheet", () => {
+    // A colour picked while the description and the name were changed elsewhere: the colour alone.
+    const now: Project = { ...GARDEN, name: "Kitchen garden", description: "Beds, by KOS." };
+    expect(changeOf(GARDEN, now, { colour: "#aa3366" })).toEqual({ colour: "#aa3366" });
+    expect(touchedOf(GARDEN, { colour: "#aa3366" })).toEqual(["colour"]);
+    expect(elsewhereOf(GARDEN, now, { colour: "#aa3366" })).toEqual([]);
+    // A field set back to what it was when the sheet opened is not the owner's change.
+    expect(touchedOf(GARDEN, { name: "Garden", colour: null })).toEqual([]);
+    expect(changeOf(GARDEN, now, { name: "Garden" })).toEqual({});
+  });
+
+  it("says a field the owner changed that was changed elsewhere too, and writes theirs", () => {
+    const now: Project = { ...GARDEN, description: "Beds, by KOS." };
+    expect(elsewhereOf(GARDEN, now, { description: "Mine." })).toEqual(["description"]);
+    expect(changeOf(GARDEN, now, { description: "Mine." })).toEqual({ description: "Mine." });
+    // Changed elsewhere to the very thing the owner typed: nothing left to write.
+    expect(changeOf(GARDEN, { ...GARDEN, description: "Mine." }, { description: "Mine." })).toEqual({});
   });
 });
 
@@ -197,5 +213,65 @@ describe("editing a project", () => {
     rerender(<ProjectEdit project={{ slug: "bakery", name: "Bakery", type: "orders", status: "active", lastTouchedAt: 0 }} taken={TAKEN} onSave={() => Promise.resolve()} onClose={() => undefined} />);
     expect((screen.getByRole("textbox", { name: /^Name/ }) as HTMLInputElement).value).toBe("Bakery");
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("keeps Save off and the pull free while nothing was typed, though the project changed elsewhere, and shows what it became", () => {
+    const onSave = vi.fn<Save>().mockResolvedValue(undefined);
+    const onClose = vi.fn<() => void>();
+    const { rerender } = render(<ProjectEdit project={GARDEN} taken={TAKEN} onSave={onSave} onClose={onClose} />);
+    rerender(<ProjectEdit project={{ ...GARDEN, description: "Beds, by KOS." }} taken={TAKEN} onSave={onSave} onClose={onClose} />);
+    expect((screen.getByRole("textbox", { name: /^What it is for/ }) as HTMLInputElement).value).toBe("Beds, by KOS.");
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector("#project-edit-form")!.hasAttribute("data-changed")).toBe(false);
+    expect(screen.queryByText(/Changed elsewhere/)).toBeNull();
+    // Nothing to discard: the way out is not asked about.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a colour picked while the description changed elsewhere as the colour alone", async () => {
+    const onSave = vi.fn<Save>().mockResolvedValue(undefined);
+    const { rerender } = render(<ProjectEdit project={PAINTED} taken={TAKEN} onSave={onSave} onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "From the name" }));
+    rerender(<ProjectEdit project={{ ...PAINTED, description: "Beds, by KOS.", name: "Kitchen garden" }} taken={TAKEN} onSave={onSave} onClose={() => undefined} />);
+    expect(screen.queryByText(/Changed elsewhere/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith("garden", { colour: null }));
+  });
+
+  it("says before Save when a field the owner changed was changed elsewhere too", async () => {
+    const onSave = vi.fn<Save>().mockResolvedValue(undefined);
+    const { rerender } = render(<ProjectEdit project={GARDEN} taken={TAKEN} onSave={onSave} onClose={() => undefined} />);
+    type(screen.getByRole("textbox", { name: /^What it is for/ }) as HTMLInputElement, "Mine.");
+    rerender(<ProjectEdit project={{ ...GARDEN, description: "Beds, by KOS." }} taken={TAKEN} onSave={onSave} onClose={() => undefined} />);
+    expect(screen.getByRole("status").textContent).toBe("Changed elsewhere: What it is for. Save keeps yours.");
+    expect((screen.getByRole("textbox", { name: /^What it is for/ }) as HTMLInputElement).value).toBe("Mine.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith("garden", { description: "Mine." }));
+  });
+
+  it("asks before a changed draft is left, by Cancel, the close and Escape, and leaves only on Discard", () => {
+    const { onClose, about } = show();
+    type(about, "Beds.");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+    expect(about.value).toBe("Beds.");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Edit Garden" })).getByRole("button", { name: "Close" }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a colour be saved for a project whose old name no longer passes the rules", async () => {
+    const long: Project = { ...GARDEN, name: "G".repeat(200) };
+    const { onSave, save } = show(long);
+    fireEvent.click(screen.getAllByRole("button").find((b) => /red|orange|green|blue|pink/i.test(b.getAttribute("aria-label") ?? b.title ?? ""))!);
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(Object.keys(onSave.mock.calls[0]![1])).toEqual(["colour"]);
   });
 });

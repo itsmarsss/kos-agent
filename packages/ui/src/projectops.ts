@@ -25,9 +25,13 @@ export function useProjectOps(onChanged: () => void | Promise<void>): ProjectOps
     const { colour, ...words } = change;
     setBusy(true);
     try {
-      if (Object.keys(words).length > 0) await api.updateProject(slug, words);
-      if (colour !== undefined) await api.setProjectColour(slug, colour);
-      await changed.current();
+      try {
+        if (Object.keys(words).length > 0) await api.updateProject(slug, words);
+        if (colour !== undefined) await api.setProjectColour(slug, colour);
+      } finally {
+        // Read again whatever happened: a save that half failed has still written its first half.
+        await changed.current();
+      }
       toast.success("Saved");
     } finally {
       setBusy(false);

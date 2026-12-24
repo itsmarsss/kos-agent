@@ -59,13 +59,14 @@ describe("saving a project's edit", () => {
     expect(colour).toHaveBeenCalledWith("garden", "#3366aa");
   });
 
-  it("hands a refusal back to the form that asked, reading nothing again, and is no longer busy", async () => {
+  it("hands a refusal back to the form that asked, reads the lists again all the same, and is no longer busy", async () => {
     const { result, update, onChanged } = ops();
     update.mockRejectedValue(new Error("That name is taken."));
     await act(async () => {
       await expect(result.current.save("garden", { name: "Bakery" })).rejects.toThrow("That name is taken.");
     });
-    expect(onChanged).not.toHaveBeenCalled();
+    // A save that half failed has still written its first half: the page is never left showing it unsaved.
+    expect(onChanged).toHaveBeenCalledTimes(1);
     expect(result.current.busy).toBe(false);
   });
 });
