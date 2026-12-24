@@ -76,15 +76,20 @@ owner=$(cat "$state/owner/$(echo "$p" | tr / _)" 2>/dev/null || echo 0:0)
 mode=$(/usr/bin/stat -c %a "$p" 2>/dev/null || /usr/bin/stat -f %Lp "$p")
 echo "$owner $mode"`,
   docker: `[ -e "$state/pkg/docker-ce-cli" ] || { echo "docker: not found" >&2; exit 127; }
-sub=""; for a; do case "$a" in --version|version|image|inspect|tag|build|ps|up|config) sub="$sub $a" ;; esac; done
+sub=""; for a; do case "$a" in --version|version|image|inspect|tag|build|ps|up|config|rm|run|exec|logs) sub="$sub $a" ;; esac; done
 case "$sub" in
   " --version") echo "Docker version 99.0.0" ;;
   " version") [ -e "$state/pkg/docker-compose-plugin" ] ;;
-  # kos:local is <state>/image; KOS's container runs <state>/container-image, with no commit label on either.
-  " image inspect") [ -e "$state/image" ] || exit 1; case "$*" in *.Id*) echo sha256:built ;; esac ;;
-  " inspect") case "$*" in *.Image*) cat "$state/container-image" 2>/dev/null || exit 1 ;; esac ;;
+  # kos:local is <state>/image, its commit label <state>/image-rev (none unless a test says); KOS's container
+  # runs <state>/container-image. A build labels its image with the commit while <state>/labelled exists.
+  " image inspect") [ -e "$state/image" ] || exit 1; case "$*" in *.Id*) echo sha256:built ;; *Labels*) cat "$state/image-rev" 2>/dev/null ;; esac ;;
+  # The updater's throwaway container: up and answering unless <state>/boot-crashes.
+  " inspect") case "$*" in *State.Running*) [ -e "$state/boot-crashes" ] && echo false || echo true ;; *.Image*) cat "$state/container-image" 2>/dev/null || exit 1 ;; esac ;;
+  " rm"|" run") true ;;
+  " exec") [ ! -e "$state/boot-crashes" ] ;;
+  " logs") echo "Error [ERR_MODULE_NOT_FOUND]: Cannot find package '/app/packages/harness/node_modules/@kos/browser/index.js'" ;;
   " tag") true ;;
-  " build") touch "$state/image" ;;
+  " build") touch "$state/image"; [ ! -e "$state/labelled" ] || echo "$KOS_VERSION_SHA" >"$state/image-rev" ;;
   " ps") [ -e "$state/running" ] && echo c0ffee || true ;;
   " up") touch "$state/running" ;;
   " config") echo '{"services":{"kos":{"build":{"context":"/srv/kos/src"}}}}' ;;
@@ -109,7 +114,7 @@ esac`,
   // Tags: <state>/git-remote-tags/<tag> holds the commit; fetch --tags makes them local.
   git: `[ "$1" = -C ] && { dir="$2"; shift 2; }
 case "$1" in
-  clone) for a; do d="$a"; done; mkdir -p "$d/.git" "$d/scripts/vm"; cp "$KOS_UPDATER_SRC" "$d/scripts/vm/update.sh"; printf 'services:\\n  kos: {}\\n' >"$d/docker-compose.yml" ;;
+  clone) for a; do d="$a"; done; mkdir -p "$d/.git" "$d/scripts/vm"; if [ -e "$state/old-updater" ]; then printf '#!/bin/sh\necho "unknown command" >&2; exit 1\n' >"$d/scripts/vm/update.sh"; else cp "$KOS_UPDATER_SRC" "$d/scripts/vm/update.sh"; fi; printf 'services:\\n  kos: {}\\n' >"$d/docker-compose.yml" ;;
   remote) cat "$state/git-origin" 2>/dev/null || echo ${REPO} ;;
   status) [ -n "\${FAKE_GIT_DIRTY:-}" ] && echo " M package.json" || true ;;
   symbolic-ref) [ -z "\${FAKE_GIT_DETACHED:-}" ] && [ ! -e "$state/git-detached" ] && echo main ;;
@@ -309,6 +314,70 @@ describe.skipIf(!runnable)("scripts/vm/setup.sh", { timeout: 120_000 }, () => {
       expect(planned(out).join("\n")).not.toContain("kos:previous");
     }
     expect(calls()).not.toMatch(/^docker tag /m);
+  });
+
+  it("builds when kos:local is another commit's image, whatever .built-commit says", () => {
+    writeFileSync(join(root, ".stub/labelled"), "");
+    expect(setup(["--yes", "--host", "kos.example.net"]).code).toBe(0);
+    expect(readFileSync(join(root, ".stub/image-rev"), "utf8").trim()).toBe(HEAD);
+    expect(planned(setup(["--dry-run", "--host", "kos.example.net"]).out)).toEqual([]);
+    // kos:local put back on the image of another commit (a rollback rebuild): the mark still names this one.
+    writeFileSync(join(root, ".stub/image-rev"), `${"2".repeat(40)}\n`);
+    expect(readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim()).toBe(HEAD);
+    const { code, out } = setup(["--yes", "--host", "kos.example.net"]);
+    expect(code, out).toBe(0);
+    expect(out).toContain("/srv/kos/.built-commit says 111111111111, but kos:local is built from 222222222222: building");
+    expect(planned(out).join("\n")).toContain("build kos:local");
+    expect(readFileSync(join(root, ".stub/image-rev"), "utf8").trim()).toBe(HEAD);
+    expect(planned(setup(["--dry-run", "--host", "kos.example.net"]).out)).toEqual([]);
+  });
+
+  it("starts the image it built in a throwaway container, and says last that it starts", () => {
+    const { code, out } = setup(["--yes", "--host", "kos.example.net"]);
+    expect(code, out).toBe(0);
+    expect(planned(out).join("\n")).toMatch(/build kos:local[\s\S]*check that kos:local starts[\s\S]*record the built commit/);
+    // The updater's own check: no network, no port, no volume, removed by name before and after.
+    expect(calls()).toMatch(/docker rm -f -v kos-boot-check\ndocker run -d --pull never --name kos-boot-check --network none [^\n]* kos:local\n[\s\S]*docker rm -f -v kos-boot-check\n/);
+    expect(out).toMatch(/The new image starts: kos:local answered in a throwaway container\.\nLeft for you:/);
+    // Nothing built, nothing checked, nothing said of it.
+    const again = setup(["--yes", "--host", "kos.example.net"]);
+    expect(again.out).not.toContain("The new image");
+    expect(calls().match(/^docker run /gm)).toHaveLength(1);
+  });
+
+  it("says plainly that the new image does not start, and neither starts nor records it", () => {
+    writeFileSync(join(root, ".stub/boot-crashes"), "");
+    const { code, out } = setup(["--yes", "--host", "kos.example.net", "--start"]);
+    expect(code, out).toBe(0);
+    expect(out).toContain("kos:local does not start in a throwaway container; its last lines:\n  | Error [ERR_MODULE_NOT_FOUND]");
+    expect(out).toContain("not started: kos:local does not start");
+    expect(existsSync(join(root, ".stub/running"))).toBe(false);
+    expect(existsSync(join(root, "srv/kos/.built-commit"))).toBe(false);
+    expect(out).toMatch(/THE NEW IMAGE DOES NOT START: [^\n]* Do not run kosc up -d\.\nLeft for you:\n {3}1\. kos:local DOES NOT START: do not run kosc up -d\./);
+    expect(out).not.toContain("Start KOS: kosc up -d");
+
+    // KOS running on the image before: it is not told to move to this one.
+    writeFileSync(join(root, ".stub/running"), "");
+    const running = setup(["--yes", "--host", "kos.example.net"]);
+    expect(running.out).toContain("THE NEW IMAGE DOES NOT START");
+    expect(running.out).not.toContain("when no chat is mid-turn: kosc up -d");
+
+    // Fixed: the next run builds and checks again, and only then records it.
+    rmSync(join(root, ".stub/boot-crashes"));
+    const fixed = setup(["--yes", "--host", "kos.example.net"]);
+    expect(planned(fixed.out).join("\n")).toMatch(/build kos:local[\s\S]*check that kos:local starts/);
+    expect(fixed.out).toContain("The new image starts");
+    expect(fixed.out).toContain("when no chat is mid-turn: kosc up -d");
+    expect(readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim()).toBe(HEAD);
+  });
+
+  it("says so when the checkout's updater cannot check the image", () => {
+    writeFileSync(join(root, ".stub/old-updater"), "");
+    const { code, out } = setup(["--yes", "--host", "kos.example.net"]);
+    expect(code, out).toBe(0);
+    expect(out).toContain("whether kos:local starts could not be checked");
+    expect(out).toContain("Whether the new image starts was not checked; before kosc up -d: sudo bash /srv/kos/src/scripts/vm/update.sh boot-check");
+    expect(readFileSync(join(root, "srv/kos/.built-commit"), "utf8").trim()).toBe(HEAD);
   });
 
   it("does not start KOS without --start, and says why", () => {
