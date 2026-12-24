@@ -323,6 +323,14 @@ fingertip does not scale with the density setting.
   tile's corner, its 44 box over a corner of the picture, not half of it.
   A tap flashes nothing of the engine's own (`--tap-highlight`); the press
   is the answer.
+- **Answered at once.** A press shows on the thing pressed in the frame it
+  lands: a control shrinks, and what opens something (every link inside the
+  app, a row's main button) takes a wash, in the sheet and so before any
+  script runs. What it opens draws its frame at once (the head, the choice
+  in the list) and a placeholder in the content's shape where the content
+  is still being read (docs/components.md, `Waiting`); a page read before
+  draws what it last read. `loadfeel.chrome.test.ts` holds these on a slow
+  link.
 - **A finger's box, not a finger's pill.** One rule in `touch.css`, not a
   list of classes: every button, link, `[role=button]`, summary and
   checkbox's label under a coarse pointer has a 44 box centred on it that
