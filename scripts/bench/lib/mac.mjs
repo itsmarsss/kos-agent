@@ -3,8 +3,10 @@
 // It pairs with the real handshake and answers the device protocol, so the model works through
 // the real computer.* tools, session and runner: the screen in words with a @ref on each control
 // (scripts/lib/domscreen.mjs, as KOS for Mac indexes the window in front) and pictures in,
-// actions by ref, clicks, keys, drags and scrolls out. `pictures` makes it a Mac that sends
-// pictures alone, as one from before the element index. The page is in a browser window with no address bar, so a task moves between pages by
+// actions by ref, clicks, keys, drags and scrolls out. It settles the picture after an action as
+// the app does (scripts/lib/settle.mjs). `pictures` makes it a Mac that sends pictures alone, as
+// one from before the element index, and `settles: false` one that takes each picture at once
+// and leaves the waiting to KOS, as one from before it settled. The page is in a browser window with no address bar, so a task moves between pages by
 // their links, over a terminal's worth of coloured text, so a picture weighs nearer what a real
 // screen's does. (scripts/evals/lib/desktop.mjs is the same device with a desktop of apps.)
 
@@ -12,6 +14,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { join } from "node:path";
 
 import { domScreen } from "../../lib/domscreen.mjs";
+import { settledPicture } from "../../lib/settle.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -25,9 +28,9 @@ const COMMANDS = { a: "selectAll", c: "copy", v: "paste", x: "cut", z: "undo" };
 const HELD = /^(cmd|command|meta|ctrl|control|shift|alt|option)$/;
 
 /**
- * @param {{ root: string, kos: import("../../evals/lib/kos.mjs").Kos, chrome: Awaited<ReturnType<typeof import("../../evals/lib/chrome.mjs").launchChrome>>, name?: string, pictures?: boolean }} o
+ * @param {{ root: string, kos: import("../../evals/lib/kos.mjs").Kos, chrome: Awaited<ReturnType<typeof import("../../evals/lib/chrome.mjs").launchChrome>>, name?: string, pictures?: boolean, settles?: boolean }} o
  */
-export async function benchMac({ root, kos, chrome, name = "Bench Mac", pictures = false }) {
+export async function benchMac({ root, kos, chrome, name = "Bench Mac", pictures = false, settles = true }) {
   const { nonce, rawPublicKey, signText } = await import(join(root, "packages/computer/dist/keys.js"));
   const { PROTOCOL_VERSION, SOCKET_PATH, deviceProof } = await import(join(root, "packages/computer/dist/protocol.js"));
   const key = generateKeyPairSync("ed25519").privateKey;
@@ -68,12 +71,15 @@ export async function benchMac({ root, kos, chrome, name = "Bench Mac", pictures
         return { granted: true, until: Date.now() + 30 * 60_000, space: { width: size.w, height: size.h }, target: { kind: "screen" } };
       case "screen.capture": {
         const clip = p.region ? { x: p.region.x, y: p.region.y, width: p.region.width, height: p.region.height, scale: 1 } : undefined;
-        const shot = async () => (await chrome.send("Page.captureScreenshot", { format: "jpeg", quality: 80, ...(clip ? { clip } : {}) }, screen.session)).data;
+        const take = async () => (await chrome.send("Page.captureScreenshot", { format: "jpeg", quality: 80, ...(clip ? { clip } : {}) }, screen.session)).data;
+        // Asked to settle after an action, the picture is the one the screen came to rest on, and the answer says it waited.
+        const settling = settles && !clip && typeof p.settle === "number" && p.settle > 0 && p.picture !== "never";
+        const shot = settling ? () => settledPicture(p.settle, take) : take;
         const seen = p.index && !clip ? await words.look(p, { width: size.w, height: size.h }, shot) : { image: await shot() };
-        return { ...seen, mediaType: "image/jpeg", width: clip ? clip.width : size.w, height: clip ? clip.height : size.h, cursor: { x: 0, y: 0 }, app: { name: "Bench Browser", bundle: "dev.kos.bench.browser" } };
+        return { ...seen, ...(settling ? { settled: true } : {}), mediaType: "image/jpeg", width: clip ? clip.width : size.w, height: clip ? clip.height : size.h, cursor: { x: 0, y: 0 }, app: { name: "Bench Browser", bundle: "dev.kos.bench.browser" } };
       }
       case "element.act":
-        return { cursor: await words.act(p) };
+        return words.act(p);
       case "element.at":
         return words.at(p);
       case "pointer.click": {

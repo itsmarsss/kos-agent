@@ -147,6 +147,9 @@ function domDo(key, what, text) {
 }
 
 const refused = (code, message) => Object.assign(new Error(message), { code });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** What a control reads as at one moment: what an act's effect is told from. A password field's value never left the page. */
+const readingOf = (node) => (node ? JSON.stringify([node.tag, node.type, node.role, node.name, node.value, node.disabled, node.focused, node.checked, node.selected, node.expanded]) : undefined);
 
 /**
  * A page's screen for one fake Mac. `evaluate(expression)` runs in the page and answers by value; `click(x, y)`
@@ -207,8 +210,28 @@ export async function domScreen({ root, evaluate, click, insert, front }) {
       const same = sameControl(now.focused, p.expect.focused ?? { role: "none" }) && sameControl(now.default, p.expect.default ?? { role: "none" });
       if (!same) throw refused("stale", "The keyboard is not where it was when you looked, or Return now presses something else.");
     },
-    /** element.act, done on the page. */
+    /**
+     * element.act, done on the page, and answered as KOS for Mac answers it (docs/computer.md, What an act came
+     * to): the means, what the element read as afterwards against before (read up to three times over a tenth of
+     * a second while it reads the same), and for a `set` whether the field holds the text. A press here is a click
+     * at the element's middle standing in for its own press action, so it is said as that.
+     */
     async act(p) {
+      const key = typeof p.ref === "string" ? screen.nodeOf(p.ref)?.key : undefined;
+      const now = async () => (key === undefined ? undefined : (await read()).find((n) => n.key === key));
+      const before = readingOf(await now());
+      const cursor = await this.perform(p);
+      if (before === undefined) return { cursor };
+      let after = await now();
+      for (let i = 0; i < 2 && readingOf(after) === before; i++) {
+        await sleep(50);
+        after = await now();
+      }
+      const effect = after === undefined ? "gone" : readingOf(after) === before ? "same" : "changed";
+      return { cursor, by: "accessibility", effect, ...(p.do === "set" && after ? { holds: after.value === p.text } : {}) };
+    },
+    /** What element.act does, on the page; where the element is afterwards. */
+    async perform(p) {
       const text = typeof p.text === "string" ? p.text : "";
       switch (p.do) {
         case "press": {

@@ -66,7 +66,7 @@ close a gap.
 ```sh
 pnpm build
 node scripts/bench/agents.mjs --label main --dir <a new scratch folder> --port 4441 --claude-home ~ \
-  [--runners chrome,mac] [--tasks read,form,...] [--runs 3] [--out bench-out] [--resume] [--unread-reports] [--pictures]
+  [--runners chrome,mac] [--tasks read,form,...] [--runs 3] [--out bench-out] [--resume] [--unread-reports] [--pictures] [--no-settle]
 node scripts/bench/agents.mjs --serve --site-port 4460 --label claude-in-chrome
 node scripts/bench/agents.mjs --report bench-out/main.json bench-out/claude-in-chrome.json
 node scripts/bench/agents.mjs --trace bench-out/main.json [--tasks scroll] [--runners mac]
@@ -132,7 +132,11 @@ the run fails.
   control (`scripts/lib/domscreen.mjs`: the window in front and the frames of
   its page, as KOS for Mac indexes a window) and pictures in, actions by ref,
   clicks, keys, drags and scrolls out. `--pictures` makes it a Mac that sends
-  pictures alone, as one from before the element index. Its screen is the same
+  pictures alone, as one from before the element index. It settles the picture
+  after an action as the app does (two pictures 50 ms apart that agree, once
+  the screen has changed or 120 ms have passed) and answers an act by ref with
+  what the element read as afterwards; `--no-settle` makes it take each
+  picture at once and leave a fixed wait to KOS. Its screen is the same
   page in a browser window over a busy terminal. It is not the Mac app:
   capture, the Accessibility walk, input and settling on a real Mac are not
   measured.
