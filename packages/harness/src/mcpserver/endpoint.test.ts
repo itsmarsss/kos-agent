@@ -862,6 +862,19 @@ describe("KOS served over MCP", () => {
       return { chat: chat.id, turn: JSON.stringify(model.turns.at(-1)) };
     };
 
+    it("reminds a caller's turn of what its key may recall, and of nothing else the owner told KOS", async () => {
+      kernel.facts.upsert(kernel.profile.ownerId, { key: "garden_plan", value: "the garden gets roses", kind: "fact", tags: ["garden"] }, "dashboard");
+      kernel.facts.upsert(kernel.profile.ownerId, { key: "garden_budget", value: "the garden budget is private", kind: "preference", tags: ["money"] }, "dashboard");
+      await own("the garden gate code word is zephyr");
+      expect((await own("what about the garden")).turn).toMatch(/garden budget is private/);
+      const client = await connect(keyFor("helper", { mode: "act" }, { readTags: ["garden"] }).token);
+      const job = (await call(client, "job_start", { request_id: "x1", task: "what about the garden" })).job as string;
+      await jobDone(client, job);
+      const turn = JSON.stringify(model.turns.at(-1));
+      expect(turn).toContain("roses");
+      expect(turn).not.toMatch(/garden budget is private|zephyr/);
+    });
+
     it("quotes a caller's file and artifact, named in the owner's own chat, as outside text", async () => {
       const made = keyFor("helper", { mode: "act" });
       mkdirSync(join(root, "scratch", "apps", `helper-${made.id}`), { recursive: true });

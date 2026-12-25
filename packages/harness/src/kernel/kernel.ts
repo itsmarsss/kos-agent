@@ -106,6 +106,7 @@ import { MemoryExtractor, STUCK_TRIES, type ExtractionReport } from "../memory/e
 import { estimateBackfill, planBackfill, runBackfill, type BackfillEstimate, type BackfillReport, type BackfillWindow, type ChatPlan, type PlanOptions } from "../memory/backfill.js";
 import { MEMORY_JOB } from "../memory/job.js";
 import type { ReviewQueue } from "../memory/review.js";
+import { callerRecall } from "../memory/callermemory.js";
 import { GRANT_DEFAULTS, type CallerStore } from "../memory/callers.js";
 import { askOrigin, asksFull, budgetOf, OUTSIDE_WITHHELD, performOutsideAction, schedulesFull } from "../mcpserver/actions.js";
 import { scheduleOf, type CallerLedger } from "../mcpserver/ledger.js";
@@ -1713,7 +1714,8 @@ export class Kernel {
         // project's: none of the owner's own claims, and nothing of the log.
         const guestScopes = guest ? (guest.project ? [projectScope(guest.project)] : []) : undefined;
         // What the turn gathers before the model is asked is let go on Stop, not waited for: the engine then starts nothing.
-        const recall = (await untilAborted(this.memoryRetriever.recall(userId, text, {
+        // Another program's turn is given what its key recalls and nothing of the log: a claim or an exchange beyond that could hold what it was not granted.
+        const recall = outside ? this.callersRecall(outside.caller, text) : (await untilAborted(this.memoryRetriever.recall(userId, text, {
           factLimit: MATCHED_LIMIT,
           eventLimit: 4,
           projectSlug: conversation?.projectSlug ?? null,
@@ -1729,7 +1731,7 @@ export class Kernel {
         // Pinned entries and the owner's standing preferences are what every
         // conversation should know without having to match them, so they
         // bypass retrieval.
-        const standing = guestScopes
+        const standing = outside ? [] : guestScopes
           ? this.facts.standing(userId, guestScopes, STANDING_LIMIT)
           : this.facts.standing(userId, [GLOBAL_SCOPE, ...(conversation?.projectSlug ? [projectScope(conversation.projectSlug)] : []), ...(own ? [own] : [])], STANDING_LIMIT);
         recall.facts = withStanding(standing, recall.facts);
@@ -4511,6 +4513,12 @@ export class Kernel {
     const job = schedule === undefined ? undefined : this.crons.get(schedule);
     const row = schedule === undefined ? this.callerLedger.originOf(conversationId) : job && this.callerLedger.scheduleMaker(job);
     return row ? { id: row.callerId, name: row.caller } : undefined;
+  }
+
+  /** What a caller's turn is reminded of: the claims its key may see, matched to its words. */
+  private callersRecall(from: OutsideCaller, text: string): Recall {
+    const live = this.callers.get(from.id);
+    return { facts: live ? callerRecall({ facts: this.facts, ownerId: this.profile.ownerId }, live, text, MATCHED_LIMIT) : [], events: [] };
   }
 
   /** The schedules a caller made that are still there. */

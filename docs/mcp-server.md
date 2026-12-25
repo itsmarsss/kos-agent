@@ -170,6 +170,8 @@ A job is the app's request, not the owner's:
   and the job carries on when the owner decides.
 - It is not offered `chats.handoff`, the computer and Chrome tools, the
   secrets tools, or the app's own MCP server.
+- It is reminded of the claims its key may recall, and of no other
+  memory and no other chat.
 - A name written as a mention (`@schedule:[...]`) looks nothing up.
 
 ### What a job does without asking

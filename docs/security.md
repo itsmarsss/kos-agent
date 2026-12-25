@@ -568,6 +568,7 @@ could have triggered.
 | Dec 25 | MCP server, audit | M | M7. `inbox_read` showed every pending ask's summary, which carries arguments (a mail's recipient and subject). | `inbox_read` gives a count, and in words only the caller's own asks. A chat in which a `connections.*` tool ran, a send included, is title only to a key without the accounts, and a run's steps there are named without their arguments. Tested. |
 | Dec 25 | MCP server, audit | M | M8. A wrong key, a call the schema refused and an unknown tool left no audit row. | Every refusal at the door is logged (`caller.refused`), and a schema-refused call under its tool; 20 a minute per key and 20 for all unknown keys, and at most 300 a day each, then one row saying so. Tested, the flood too. |
 | Dec 25 | MCP server, audit | M | M9. `memory_remember` with the global grant overwrote the owner's own claim. | A caller never replaces a claim it did not write (`callerRemember`), on `/api/caller/memory` too; what it adds stays `external`. Tested. |
+| Dec 25 | MCP server, fixing | M | A job's turn was given the owner's automatic recall: standing preferences, matched claims and exchanges from any chat, whatever memory tags the app was granted. An exchange quoting something the grant keeps back could be read out of a job's reply. Found in the scratch-host run, where one app's job was shown another app's words. | A caller's turn recalls what its key may recall (`callerRecall`) and nothing of the log (`Kernel.callersRecall`). `memory.recall` itself asks. Tested. |
 | Dec 25 | MCP server, audit | L | A `request_id` reused with other input returned the first answer; a claim left by a crash blocked its id for a day; a job's approved call ran outside the caller's context, so the account hold did not apply there; `connections.accounts` listed every account once one was granted; a safe-floored MCP server was read unasked by a job. | The id is bound to a hash of its input and a mismatch is refused; an unanswered claim frees after two minutes; an approved call runs as its caller's (`decisions.ts`); the account list needs every account granted; MCP tools are not on the unasked list. |
 
 ## Connected accounts
@@ -1217,9 +1218,9 @@ Residual, accepted:
    account that reached a file, an artifact or a chat by another road
    (the day's calendar note in a prompt) is not kept back.
 3. **What a job does unasked** is the list in `unasked.ts`: it reads
-   what its key reads and writes in its own folder. Its automatic memory
-   recall is not filtered by the memory tag grant, so an act grant can
-   read past the tags by asking a job to report.
+   what its key reads and writes in its own folder. It also sees the
+   owner's name and time zone, the projects and KOS's own calendar and
+   tasks for the day, which its key reads too.
 4. **Other MCP servers.** A job's call of another server's tool asks,
    whatever the owner floored it. In the owner's own chats a safe-floored
    server is read unasked, as before.
