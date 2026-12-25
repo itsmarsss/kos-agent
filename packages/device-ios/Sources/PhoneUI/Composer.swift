@@ -162,8 +162,12 @@ struct Composer: View {
   /// One takes the other's place: what leaves goes at once, never over what comes.
   private static let swap = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
 
-  /// How many lines show before the words scroll: fewer where the screen is short, or the words large.
-  private var limit: Int { height == .compact ? 2 : KOSType.body.scaled > 22 ? 4 : 6 }
+  /// How many lines show before the words scroll: fewer where the screen is short, or the words large, and fewest with
+  /// the largest over the keyboard, where more would push the chat's head off the screen.
+  private var limit: Int {
+    if height == .compact || (typing && KOSType.body.scaled > 30) { return 2 }
+    return KOSType.body.scaled > 22 ? 4 : 6
+  }
 
   // MARK: The controls
 
