@@ -226,7 +226,8 @@ public struct ChatView: View {
             Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening)
           }
         }
-        if model.draftHeard && !hearing { HeardIcon() }
+        // On the first line, over the round buttons' column.
+        if model.draftHeard && !hearing { HeardIcon().frame(width: 30, height: 19) }
       }
       HStack(spacing: 6) {
         if let models = model.models, models.offered {
