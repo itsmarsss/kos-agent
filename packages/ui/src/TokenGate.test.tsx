@@ -45,13 +45,15 @@ describe("the page's loading bars", () => {
     // Asked, not answered: the bars are what shows.
     expect(document.getElementById("boot")).not.toBeNull();
     await screen.findByText("KOS asks for its token");
-    expect(document.getElementById("boot")).toBeNull();
+    // Taken away once the answer is drawn, in the effect that follows it.
+    await waitFor(() => expect(document.getElementById("boot")).toBeNull());
     cleanup();
     bars();
     kos.mockImplementation(async () => new Response("{}", { status: 200 }));
     render(<TokenGate><p>the app</p></TokenGate>);
     await screen.findByText("the app");
-    expect(document.getElementById("boot")).toBeNull();
+    // Taken away once the answer is drawn, in the effect that follows it.
+    await waitFor(() => expect(document.getElementById("boot")).toBeNull());
   });
 
   it("go when the page refuses to draw inside another, with no gate to take them", () => {
