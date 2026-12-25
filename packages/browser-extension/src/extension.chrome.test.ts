@@ -43,6 +43,10 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await devtools.loaded(page);
     for (let i = 0; i < 100 && !(await devtools.evaluate(page, "!!document.querySelector('kos-overlay')")); i++) await until(() => false, 50);
     expect(await devtools.evaluate(page, "!!document.querySelector('kos-overlay')")).toBe(true);
+    // Told of the session: KOS's face has its eyes and the bar its words, which widen it and move the face.
+    const eyes = drawingOf(lookOf(KOS_SEED)).eyes;
+    for (let i = 0; i < 100 && !(await boxOf(page, "data-eyes", eyes)); i++) await until(() => false, 50);
+    expect(await boxOf(page, "data-eyes", eyes)).toBeDefined();
     await devtools.send("Target.detachFromTarget", { sessionId: page });
     return tab;
   };
