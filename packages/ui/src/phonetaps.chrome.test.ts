@@ -541,6 +541,33 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     });
   }
 
+  // State, and what to type or expect once a thing is pressed: a row's fact, a sheet's hint, a field's line after its button.
+  const byWords = (words: string): string => (/^[.[]/.test(words) ? `document.querySelector(${JSON.stringify(words)})` : `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(words)} && b.getBoundingClientRect().width > 0)`);
+  const SAID_AFTER: readonly (readonly [string, string, readonly string[], readonly string[]])[] = [
+    ["the last update", "/settings/system", [], ["Last update", "Updated to 2e6884f,"]],
+    ["what opens the vault", "/settings/security", [], ["Opens", "By passphrase"]],
+    ["what wiping the vault asks to be typed", "/settings/security", ["Wipe vault"], ["Type wipe and the passphrase."]],
+    ["what clearing a schedule's saved yeses did", "/schedule/Weekend%20menu%20post", ["Clear saved permissions", ".confirm-pop .btn--danger"], ["There was nothing saved."]],
+    ["that a blob's name is for good", "/blobs/new", [], ["It can't change later."]],
+  ];
+  for (const [what, route, presses, lines] of SAID_AFTER) {
+    it(`${route}: a phone says ${what}`, async () => {
+      await show(route);
+      for (const words of presses) {
+        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${byWords(words)})`)) && Date.now() < end; await pause(100));
+        // Brought into view first, and pressed once that scroll is over: a scroll shuts what a press opens.
+        await value(`((${byWords(words)}).scrollIntoView({ block: "center" }), true)`);
+        await pause(300);
+        await value(`((${byWords(words)}).click(), true)`);
+        await pause(400);
+      }
+      for (const line of lines) {
+        for (const end = Date.now() + 3000; !(await seenText(line)) && Date.now() < end; await pause(100));
+        expect(await seenText(line), line).toBe(true);
+      }
+    }, 30_000);
+  }
+
   it("/settings/general: what only explains is a desk's, and comes back at a desk's width", async () => {
     await show("/settings/general");
     expect(await seenText("What KOS calls you.")).toBe(false);
