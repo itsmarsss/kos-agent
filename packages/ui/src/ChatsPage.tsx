@@ -14,7 +14,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, heldItems, Menu, type MenuItem, ModeChip, NavIcon, NotFound, PageBar, rise, toast, useAutoGrow, useHeldMenu } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, heldItems, Menu, type MenuItem, ModeChip, NavIcon, NotFound, PageBar, rise, toast, useAutoGrow, useHeldMenu, HoldMore, useSheetMode } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -416,6 +416,8 @@ export function ChatsPage({
    * is a drawer from the toggle, shut again when a chat is picked.
    */
   const narrow = useNarrow();
+  /** A phone's rows: no ⋯ of their own (styles.css), so each carries its menu's other door. */
+  const phoneRows = useSheetMode();
   /** A chat, or the landing, is open: on a phone, the layer over the list. */
   const hasView = Boolean(activeId) || composing;
   const [listOpen, setListOpen] = useState(false);
@@ -1664,6 +1666,8 @@ export function ChatsPage({
           {/* Title and state only. The brief and the tool list made every
               row a paragraph; a chat's details are one click away. */}
           </a>
+          {/* A phone's row draws no ⋯: its menu's door for a keyboard and a screen reader. */}
+          {phoneRows && <HoldMore id={c.id} name={c.title} menu={heldChat} />}
         </div>
       </li>
   );
@@ -1867,7 +1871,7 @@ export function ChatsPage({
                   }
                 >
                   {ownProjects === 0 ? (
-                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">No projects yet</EmptyState>
+                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet. Make one with +, or ask KOS and it stands one up when the work needs its own space.</EmptyState>
                   ) : (
                     /* A row is the project. It opens as its own page, with
                        its orchestrator and agents; nothing unfolds here. */

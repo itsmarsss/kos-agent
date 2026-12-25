@@ -148,8 +148,13 @@ export interface ConfirmButtonProps {
  * A destructive verb as the last row of a menu (a ⋯, a held row's): in
  * danger after a rule, asking once before it acts, as every delete does.
  */
-export function ConfirmRow({ label, text, confirmLabel, onConfirm }: Pick<ConfirmButtonProps, "label" | "text" | "confirmLabel" | "onConfirm">): ReactElement {
-  return <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={label} text={text} {...(confirmLabel !== undefined ? { confirmLabel } : {})} onConfirm={onConfirm} />;
+export function ConfirmRow({ label, text, confirmLabel, onConfirm, disabled, onDone }: Pick<ConfirmButtonProps, "label" | "text" | "confirmLabel" | "onConfirm" | "disabled"> & { onDone: () => void }): ReactElement {
+  // Confirmed, the menu shuts with it (`onDone`, its page's close): a row still listed while its delete is on its way must not take a second one.
+  const confirmed = (): void => {
+    onDone();
+    onConfirm();
+  };
+  return <ConfirmButton role="menuitem" className="kos-menu-row is-danger is-divided" label={label} text={text} {...(confirmLabel !== undefined ? { confirmLabel } : {})} {...(disabled ? { disabled } : {})} onConfirm={confirmed} />;
 }
 
 /**

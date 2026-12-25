@@ -1160,11 +1160,12 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
         if (!(e.target as Element).closest("[data-row-id], button, input, [role='separator']")) clearChoice();
       }}
       onContextMenu={(e: MouseEvent) => {
-        if ((e.target as Element).closest("input")) return;
+        // At a phone's width the row opened its own menu (Select in it) and said so: this one would only replace it.
+        if (e.defaultPrevented || (e.target as Element).closest("input")) return;
         const entry = byPath.get(rowAt(e.target) ?? "");
         if (entry) {
           e.preventDefault();
-          // A long press chose the row already; its menu is the bulk bar's.
+          // A long press opened the row's own menu already.
           if (finger.current) return;
           const keep = heldPaths.includes(entry.path);
           const entries = keep ? held : [entry];
