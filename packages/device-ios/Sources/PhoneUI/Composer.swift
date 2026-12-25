@@ -143,7 +143,13 @@ struct Composer: View {
           .onSubmit(sendDraft)
           .overlay(alignment: .leading) {
             if chat.draft.isEmpty {
-              Text(voice.muted ? "Muted" : "Message KOS").foregroundStyle(Theme.faint).lineLimit(1).allowsHitTesting(false)
+              Text(voice.muted ? "Muted" : "Message KOS")
+                .foregroundStyle(Theme.faint)
+                .lineLimit(1)
+                .allowsHitTesting(false)
+                // Shown where the box comes to rest, not on its way there past the chip.
+                .id(open)
+                .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.1)), removal: .identity))
             }
           }
           .accessibilityLabel("Message KOS")

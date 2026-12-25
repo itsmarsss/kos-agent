@@ -42,12 +42,11 @@ public struct ChatScreen: View {
           phone.artifacts.open(id, dark: scheme == .dark)
           return .handled
         })
+      // Under the thread, not over its foot: as the box grows the thread's window shrinks, and its end stays in sight.
+      Composer(chat: chat, voice: phone.voice, tray: phone.tray)
     }
     // The chat's words at the dashboard's size, as the Mac's window sets them.
     .font(.kos(.body))
-    .safeAreaInset(edge: .bottom, spacing: 0) {
-      Composer(chat: chat, voice: phone.voice, tray: phone.tray)
-    }
     // The stack it is pushed in has the system's own ground, black or white, not the app's.
     .background(Theme.bg.ignoresSafeArea())
     .sheet(item: $sheet, onDismiss: openPicked) { which in
