@@ -39,6 +39,7 @@ import { ArtifactOpen, type ArtifactOpeners } from "./ArtifactStep.js";
 import { RailGroup, useRailFolds } from "./RailGroup.js";
 import {
   api,
+  UnreadError,
   type CronJob,
   type Attachment,
   type ChatEvent,
@@ -1255,7 +1256,8 @@ export function ChatsPage({
       // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
       if (looksLikeCommand || aside) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
       if (composed && home === "composer") {
-        setDraft((d) => backInComposer(d, text));
+        // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
+        setDraft((d) => backInComposer(d, err instanceof UnreadError ? err.words : text));
         attachments.restore(files);
       }
     } finally {
@@ -1358,7 +1360,8 @@ export function ChatsPage({
   );
 
   // Said here the moment it is pressed, before KOS answers, and until the turn's end arrives (useStopping).
-  const stopFlag = useStopping(running, activeId);
+  // Keyed on the turn: one that begins as the stopped one ends is not the one that was stopped.
+  const stopFlag = useStopping(running, `${activeId ?? ""}:${workingSince ?? ""}`);
   const stopping = stopFlag.stopping;
 
   /** Ask the running turn in this conversation to stop. A request the server refused because nothing was running says so. */

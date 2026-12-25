@@ -5,7 +5,7 @@ import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/rea
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 
-import { asked, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown, PANEL_COMMANDS, sent, shown, statused, STEP, storyStep, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
+import { asked, backInBox, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown, PANEL_COMMANDS, sent, shown, statused, STEP, storyStep, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
@@ -107,6 +107,8 @@ function useChat(windowId: number | undefined, online: boolean): {
   send: (text: string, selection?: Quote, heard?: HeardHow) => void;
   answer: (message: Record<string, unknown>) => void;
   answerRead: (id: string, granted: boolean) => void;
+  /** The box has the words given back: they are not given again. */
+  boxed: () => void;
 } {
   const [chat, setChat] = useState<Chat>(EMPTY);
   const [kos, setKos] = useState<string | null>(null);
@@ -309,9 +311,12 @@ function useChat(windowId: number | undefined, online: boolean): {
     });
   }, []);
 
+  /** The box has the words given back: they are not given again. */
+  const boxed = useCallback(() => setChat(unsentTaken), []);
   const say = useCallback((message: Record<string, unknown>) => {
     setError("");
-    if (message["type"] === "stop") for (const told of stopPresses) told();
+    // Stop is said in the panel as it goes; one already said and not yet late is not sent twice, from the button or the keys.
+    if (message["type"] === "stop" && [...stopPresses].map((told) => told()).includes(false)) return;
     post(message);
   }, []);
   const send = useCallback(
@@ -358,7 +363,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     },
     [say],
   );
-  return { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn: setError, say, send, answer, answerRead };
+  return { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn: setError, say, send, answer, answerRead, boxed };
 
   /** To the worker, or kept for it while it is away: a port it dropped throws, and a message to none is lost. */
   function post(message: Record<string, unknown>): void {
@@ -428,7 +433,7 @@ function Panel(): ReactElement {
   const reading = useReading();
   const [kosId, setKosId] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
-  const { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn, say, send, answer, answerRead } = useChat(windowId, online);
+  const { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn, say, send, answer, answerRead, boxed } = useChat(windowId, online);
   const state = useWorkerState(worker);
   const k = state?.kos.find((x) => x.id === kosId);
   useEffect(() => setOnline(!!k && k.link === "online" && !k.held), [k]);
@@ -438,7 +443,8 @@ function Panel(): ReactElement {
   // Something to stop: a turn running, a session at work, or an ask up for one.
   const busy = chat.working || chat.consent !== undefined || session !== undefined;
   // Stop, said here at once and until what was running ends (useStopping), whichever button said it; the sheet dims the box's by this mark.
-  const stopFlag = useStopping(busy, chat.conversation);
+  // Keyed on the turn, not the chat: the next turn, begun as this one ends, is not the one that was stopped.
+  const stopFlag = useStopping(busy, chat.taken ? String(chat.taken.at) : null);
   useEffect(() => void (stopFlag.stopping ? (document.body.dataset.stopping = stopFlag.stopping) : delete document.body.dataset.stopping), [stopFlag.stopping]);
   useEffect(() => (stopPresses.add(stopFlag.press), () => void stopPresses.delete(stopFlag.press)), [stopFlag.press]);
   // When it was pressed goes with it: a Stop that waited for the worker is not for a turn begun since.
@@ -544,6 +550,8 @@ function Panel(): ReactElement {
             stop={stop}
             stopSaid={stopSaid}
             unsent={chat.unsent}
+            unsentTaken={boxed}
+            stopping={stopFlag.stopping}
             models={models}
             chooseModel={(model) => say({ type: "model", model })}
             mode={chat.mode}
@@ -924,8 +932,8 @@ function workingWhat(stories: Extra[]): string {
 
 /** Stop was pressed in this panel and what was running has not ended: the foot says so, with no dots and no clock. */
 const Stopped = createContext<Stopping | undefined>(undefined);
-/** Told when any of the panel's Stops is said, as it is said and before the worker has it: the panel that draws the press. */
-const stopPresses = new Set<() => void>();
+/** Told when any of the panel's Stops is said, as it is said and before the worker has it: the panel that draws the press, and answers false to one it has already drawn. */
+const stopPresses = new Set<() => boolean>();
 
 /**
  * The running turn's foot, the dashboard's: the dots, what it is at, and for how long.
@@ -1094,6 +1102,8 @@ function Composer({
   stop,
   stopSaid,
   unsent,
+  unsentTaken,
+  stopping,
   models,
   chooseModel,
   mode,
@@ -1125,6 +1135,10 @@ function Composer({
   /** Stop, heard by the microphone: this chat's turn, and a session at work in this Chrome whichever chat it is for. */
   stopSaid: () => void;
   unsent: string | undefined;
+  /** The box has what was given back. */
+  unsentTaken: () => void;
+  /** Stop was pressed and what was going has not ended yet. */
+  stopping: Stopping | undefined;
   models: Models | undefined;
   chooseModel: (model: string) => void;
   /** The chat's mode: Ask, or Auto within its bounds. */
@@ -1164,7 +1178,9 @@ function Composer({
   }, [token?.kind, token?.q]);
   useEffect(() => setPicked(0), [token?.raw]);
   useEffect(() => {
-    if (unsent) setText((t) => t || unsent);
+    if (!unsent) return;
+    setText((t) => backInBox(t, unsent));
+    unsentTaken();
   }, [unsent]);
   // Grows with what is typed, as the dashboard's composer does, then scrolls.
   useAutoGrow(box, text, COMPOSER_ROWS);
@@ -1314,7 +1330,7 @@ function Composer({
         {online && <ModeChip mode={mode} onChange={setMode} running={busy} />}
         {voice && <VoiceControls voice={voice} disabled={!online} />}
         {busy && online ? (
-          <m.button type="button" className="send send--stop" aria-label="Stop" title="Stop (Cmd+Enter)" onClick={stopAll} whileTap={{ scale: 0.97 }} transition={spring}>
+          <m.button type="button" className="send send--stop" aria-label={stopping === "pressed" ? "Stopping" : "Stop"} aria-disabled={stopping === "pressed"} title="Stop (Cmd+Enter)" onClick={stopAll} whileTap={{ scale: 0.97 }} transition={spring}>
             <StopIcon />
           </m.button>
         ) : (

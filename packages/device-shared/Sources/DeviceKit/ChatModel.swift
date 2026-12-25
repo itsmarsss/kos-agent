@@ -269,8 +269,7 @@ public final class ChatModel: ObservableObject {
       guard working != oldValue else { return }
       workingSince = working ? Date() : nil
       // A turn over, or a new one begun: the last press of Stop is answered, or was for another turn.
-      stopPressed = nil
-      stopLate = false
+      stopOver()
     }
   }
   /// When Stop was pressed on what is going here, until its turn ends: the foot says so at once, before KOS answers.
@@ -327,9 +326,13 @@ public final class ChatModel: ObservableObject {
   /// The app in front is one the owner hid from KOS.
   @Published public var besideHidden = false
   /// This chat's session on this Mac, working or paused for the owner: what the app card says of the app in front.
-  @Published public var session: Session?
+  @Published public var session: Session? {
+    didSet { if !busy { stopOver() } }
+  }
   /// This chat's ask for a session, up on the owner's screen.
-  @Published public var consent: Consent?
+  @Published public var consent: Consent? {
+    didSet { if !busy { stopOver() } }
+  }
   /// What KOS says the running turn waits on the owner for.
   @Published public private(set) var waiting: Wait?
   /// KOS says the owner has the Mac, and the turn waits for it back.
@@ -505,12 +508,21 @@ public final class ChatModel: ObservableObject {
 
   /// A turn as it goes, for the owner's words `said` in `conversation`. `story` is `.some(nil)` when KOS said the turn is done.
   /// Another chat's turn is not this one's: nothing of it is drawn. `command` says KOS took the words as a command; a KOS
-  /// from before it said so (nil) took any words starting with "/" as one.
+  /// from before it said so (nil) took any words starting with "/" as one. `unread`, with `error`: a Stop took the
+  /// words `said` before KOS read them, and these are the words as they stood.
   public func status(
     taken: Bool, story: String??, error: String?, said: String? = nil, conversation: String? = nil, waiting: Wait? = nil, held: Bool = false,
-    command: Bool? = nil
+    command: Bool? = nil, unread: String? = nil
   ) {
     guard isAbout(conversation, said: said, taken: taken) else { return }
+    if let error, let unread {
+      // One message given back. The turn that was stopped is still ending, and ends by its own status: its words are
+      // not given back (sent again, they would run the stopped task again), and Stop stays down until it has ended.
+      self.error = error
+      noLongerSending(said)
+      backInBox([unread])
+      return
+    }
     self.waiting = error == nil && story != .some(nil) ? waiting : nil
     self.held = error == nil && story != .some(nil) && held
     if let error {
@@ -518,9 +530,13 @@ public final class ChatModel: ObservableObject {
       working = false
       stories = []
       live = []
-      // What was waiting was never taken: it goes back to the owner.
-      if !sending.isEmpty {
-        draft = sending.filter { !$0.isEmpty }.joined(separator: "\n")
+      // The words the failed turn was on go back to the owner; what waits behind it is still KOS's to run. A KOS
+      // that names none gives back all that was on its way.
+      if let said, sending.contains(said) {
+        noLongerSending(said)
+        backInBox([said])
+      } else {
+        backInBox(sending)
         sending = []
       }
       return
@@ -731,10 +747,28 @@ public final class ChatModel: ObservableObject {
     working = false
     stories = []
     live = []
-    if !sending.isEmpty {
-      draft = sending.filter { !$0.isEmpty }.joined(separator: "\n")
-      sending = []
-    }
+    backInBox(sending)
+    sending = []
+  }
+
+  /// Words KOS did not run, back in the box: ahead of what the owner has typed since, never in place of it.
+  private func backInBox(_ words: [String]) {
+    let back = words.filter { !$0.isEmpty }
+    guard !back.isEmpty else { return }
+    let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [draft]
+    draft = (back + typed).joined(separator: "\n")
+  }
+
+  /// One message is no longer on its way: the latest of those words, where they were said twice.
+  private func noLongerSending(_ said: String?) {
+    guard let said, let at = sending.lastIndex(of: said) else { return }
+    sending.remove(at: at)
+  }
+
+  /// The last press of Stop is answered, or what it was for is gone.
+  private func stopOver() {
+    stopPressed = nil
+    stopLate = false
   }
 
   // MARK: As drawn

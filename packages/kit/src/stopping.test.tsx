@@ -49,6 +49,16 @@ describe("Stop, said where it was pressed", () => {
     expect(foot()).toBe("Working");
   });
 
+  it("is not carried into the turn that begins as the stopped one ends, with no render between them idle", () => {
+    const told = vi.fn();
+    const { rerender } = render(<Chat running chat="a:turn-1" told={told} />);
+    fireEvent.click(screen.getByText("Stop"));
+    expect(foot()).toBe("Stopping");
+    rerender(<Chat running chat="a:turn-2" told={told} />);
+    expect(foot()).toBe("Working");
+    expect(screen.getByText<HTMLButtonElement>("Stop").disabled).toBe(false);
+  });
+
   it("says so when nothing has ended in two seconds, and can be pressed again", () => {
     vi.useFakeTimers();
     const told = vi.fn();

@@ -1096,6 +1096,11 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(await devtools.evaluate(panel, `${foot}?.innerText ?? ''`)).toBe("Stopping");
     expect(await devtools.evaluate(panel, `!!${foot}?.querySelector('.live-dots')`)).toBe(false);
     expect(await devtools.evaluate(panel, "getComputedStyle(document.querySelector('.send--stop')).pointerEvents")).toBe("none");
+    // Said to a screen reader too, and the keys do not send a second Stop while the first is unanswered.
+    expect(await devtools.evaluate(panel, "[document.querySelector('.send--stop').getAttribute('aria-label'), document.querySelector('.send--stop').getAttribute('aria-disabled')]")).toEqual(["Stopping", "true"]);
+    await devtools.evaluate(panel, "document.querySelector('.composer textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }))");
+    await until(() => false, 300);
+    expect(events.filter((e) => e.name === "chat.stop")).toHaveLength(1);
     // The turn's end, as KOS pushes it, takes the word away; the next turn's foot is its own.
     expect(await call("chat.status", { conversation: "chrome:owner", said: "Summarize this page", story: null })).toMatchObject({ ok: true });
     for (let i = 0; i < 50 && (await devtools.evaluate(panel, `!!${foot}`)); i++) await until(() => false, 20);

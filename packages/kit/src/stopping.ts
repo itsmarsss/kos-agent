@@ -23,9 +23,11 @@ export function stoppingWords(stopping: Stopping): string {
 }
 
 /**
- * The press, kept for as long as `running` holds in the chat `key` names.
- * `press` answers whether it counts: one already pressed and not yet late is
- * not sent twice.
+ * The press, kept for as long as `running` holds for the turn `key` names:
+ * the turn, not only its chat, so a turn that begins as the stopped one ends
+ * (a schedule queued behind it, words sent after the press) is not drawn as
+ * stopping. `press` answers whether it counts: one already pressed and not
+ * yet late is not sent twice.
  */
 export function useStopping(running: boolean, key: string | null = null): { stopping: Stopping | undefined; press: () => boolean; clear: () => void } {
   const [pressed, setPressed] = useState<{ key: string | null; late: boolean } | null>(null);
