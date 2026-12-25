@@ -1951,8 +1951,8 @@ while KOS worked that device, and that stays with the message: wherever
 the chat's history is read again (a later turn, after a restart, in a
 summary) those words are marked heard, not typed. The session's ordinary steps on the Mac,
 under the grant the owner gave it, still run. The mark stays on the chat
-until the owner next types there, which lifts it (and nothing a page or a
-file left). They are never a command, never an approval, and never lift a
+until the owner trusts it again (/trust), as with a page's text; typing
+does not lift it. They are never a command, never an approval, and never lift a
 Stop. That is judged as the words are heard, not as they are sent: a thing
 said that began or ended while the session was live is marked. The host
 marks them too, whichever device heard them, while any session on one of

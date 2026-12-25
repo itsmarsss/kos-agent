@@ -249,7 +249,7 @@ What is heard while KOS works this Chrome, for any chat, steers the work:
 it is sent as your words and says it was heard during a session
 (`voice` and `duringSession`), and KOS taints the turn that takes it as it
 does with a page's text, so nothing it leads to that reaches outside rides
-Auto or a saved yes, until you next type in that chat.
+Auto or a saved yes, until you trust the chat again (/trust).
 Words you type while you hold the chat's session ("You have it") hand it
 back with them, and so do words said under a press or a hold of the
 button. What hands-free hears then is sent and shown, and hands nothing

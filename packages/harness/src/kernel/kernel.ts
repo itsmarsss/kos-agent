@@ -1513,8 +1513,6 @@ export class Kernel {
       // Nor words a microphone heard while KOS worked the device: a video naming a site is not the owner naming it.
       const overheard = opts.spoken === true && opts.duringSession === true;
       const ownWords = owner && !overheard && !opts.from && !opts.trail?.length && !opts.contextFrom && !opts.via && opts.channel !== "dispatch" && opts.channel !== "sms" && (text.trim() !== "" || (opts.attachments?.length ?? 0) > 0);
-      // The owner's hand in the chat again, typing: what a microphone heard before stands no longer (chattaint.ts).
-      if (ownWords && !opts.spoken && text.trim() !== "" && !opts.noSession) this.chatTaints.confirmSpeech(sessionId);
       // Marked once Auto lets a call of this turn run, for a surface to say so with the answer.
       this.underAuto.set(sessionId, false);
       // A guest's words reach no further than their room's project, here and wherever the work is passed.
