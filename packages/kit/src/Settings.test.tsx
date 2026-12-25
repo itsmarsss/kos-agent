@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DangerZone, Explain, ScopePill, SettingRow, SettingsCard, SettingsLoading, StatusStrip } from "./Settings.js";
+import { DangerZone, ScopePill, SettingRow, SettingsCard, SettingsLoading, StatusStrip } from "./Settings.js";
 
 afterEach(cleanup);
 
@@ -23,63 +23,39 @@ describe("the settings pieces", () => {
     expect(row.querySelector(".setting-ctl button")?.textContent).toBe("Standard");
   });
 
-  it("keeps a long hint behind More", () => {
-    render(<SettingRow label="Catch up" description="Runs a missed schedule late." more="Weekly ones always run when KOS is back." />);
+  it("draws explanation nowhere until its info mark is pressed, at any width", () => {
+    const { container } = render(<SettingRow label="Catch up" description="0 never runs a missed one." about="Weekly ones always run when KOS is back." />);
+    // The fact to act by shows; how it works does not.
+    expect(screen.getByText("0 never runs a missed one.")).toBeTruthy();
     expect(screen.queryByText(/Weekly ones/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByText(/Weekly ones/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Less" }).getAttribute("aria-expanded")).toBe("true");
+    const about = screen.getByRole("button", { name: "About Catch up" });
+    expect(about.closest(".setting-name")).not.toBeNull();
+    expect(about.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(about);
+    const told = container.querySelector(".setting-desc--about")!;
+    expect(told.textContent).toBe("Weekly ones always run when KOS is back.");
+    expect(about.getAttribute("aria-expanded")).toBe("true");
+    expect(about.getAttribute("aria-controls")).toBe(told.id);
+    fireEvent.click(about);
+    expect(container.querySelector(".setting-desc--about")).toBeNull();
+    expect(screen.getByText("0 never runs a missed one.")).toBeTruthy();
   });
 
-  it("marks what only explains, and keeps More outside the mark so a phone still reaches it", () => {
-    const { container } = render(
-      <>
-        <SettingRow label="Name" description={<Explain>What KOS calls you.</Explain>} />
-        <SettingRow label="Catch up" description={<Explain>Runs a missed schedule late.</Explain>} more="0 never runs a missed one." />
-        <SettingRow label="Check in" description="0 is off." />
-        <SettingsCard title="Sites" sub="Sending anything to a site always asks." />
-      </>,
-    );
-    const descs = [...container.querySelectorAll(".setting-desc")];
-    // The phone's rule (kit.css) hides a line whose only child is the mark: the first is one, the second also holds More.
-    expect(descs[0]!.children).toHaveLength(1);
-    expect(descs[0]!.firstElementChild!.className).toBe("kos-explain");
-    expect(descs[1]!.querySelector(".kos-explain")!.textContent).toBe("Runs a missed schedule late.");
-    expect(descs[1]!.querySelector(".kos-explain .setting-more")).toBeNull();
-    expect(descs[1]!.querySelector(".setting-more")).not.toBeNull();
-    expect(descs[2]!.querySelector(".kos-explain")).toBeNull();
-    expect(container.querySelector(".settings-card-sub .kos-explain")).toBeNull();
+  it("draws no info mark and no line for a row that has neither", () => {
+    const { container } = render(<SettingRow label="Name" />);
+    expect(container.querySelector(".setting-about")).toBeNull();
+    expect(container.querySelector(".setting-desc")).toBeNull();
   });
 
-  it("on a phone, moves More up beside the name when the line it hung from only explains", () => {
-    const was = window.matchMedia;
-    window.matchMedia = ((q: string) => ({ matches: /max-width: 640px/.test(q), media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
-    try {
-      const { container } = render(
-        <>
-          <SettingRow label="Catch up" description={<Explain>Runs a missed schedule late.</Explain>} more="Usually 12." />
-          <SettingRow label="Check in" description="0 is off." more="Usually 30." />
-          <SettingRow label="Name" description={<Explain>What KOS calls you.</Explain>} />
-        </>,
-      );
-      // No line is left holding a lone More; the one whose line says a thing keeps it there.
-      expect(screen.getAllByRole("button", { name: "More" })).toHaveLength(1);
-      expect(container.querySelector('[data-field="Catch up"] .setting-desc')).toBeNull();
-      expect(container.querySelector('[data-field="Name"] .setting-about')).toBeNull();
-      const about = screen.getByRole("button", { name: "About Catch up" });
-      expect(about.closest(".setting-name")).not.toBeNull();
-      expect(about.getAttribute("aria-expanded")).toBe("false");
-      fireEvent.click(about);
-      // Opened, it says both, and the explanation is not hidden by its mark.
-      const told = container.querySelector('[data-field="Catch up"] .setting-desc')!;
-      expect(told.textContent).toBe("Runs a missed schedule late. Usually 12.");
-      expect(told.querySelector(".kos-explain")).toBeNull();
-      expect(about.getAttribute("aria-controls")).toBe(told.id);
-      fireEvent.click(about);
-      expect(container.querySelector('[data-field="Catch up"] .setting-desc')).toBeNull();
-    } finally {
-      window.matchMedia = was;
-    }
+  it("keeps a card's fact under its title and its explanation behind the mark beside it", () => {
+    const { container } = render(<SettingsCard title="Sites" sub="Sending anything to a site always asks." about="Always on a site's ask adds it here." />);
+    expect([...container.querySelectorAll(".settings-card-sub")].map((p) => p.textContent)).toEqual(["Sending anything to a site always asks."]);
+    const about = screen.getByRole("button", { name: "About Sites" });
+    // The mark sits beside the heading, not in it: the card is still named "Sites".
+    expect(screen.getByRole("region", { name: "Sites" })).toBeTruthy();
+    fireEvent.click(about);
+    expect(document.getElementById(about.getAttribute("aria-controls")!)!.textContent).toBe("Always on a site's ask adds it here.");
+    expect(container.querySelectorAll(".settings-card-sub")).toHaveLength(2);
   });
 
   it("marks the facts that wait on the owner, which a phone keeps, but not one a card under it lists", () => {

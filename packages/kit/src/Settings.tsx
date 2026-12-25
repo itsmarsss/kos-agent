@@ -1,32 +1,41 @@
-import { isValidElement, useId, useState, type ReactElement, type ReactNode } from "react";
+import { useId, useState, type ReactElement, type ReactNode } from "react";
 
 import { InfoIcon } from "./icons.js";
 import { Skeleton } from "./kit.js";
-import { useSheetMode } from "./sheetDrag.js";
 
 /**
  * The pieces a page of settings is drawn with, the same on every surface
  * that has one: a row per setting, the card that holds a group of rows, the
  * strip of facts at the top of a tab, and the danger zone at its foot.
  *
- * A row is its words at the left (the label, any status pills, one line of
- * description) and its control at the right, every control one height. A
+ * A row is its words at the left (the label, any status pills, at most one
+ * short line of fact) and its control at the right, every control one height. A
  * wide row (a select, a field, a set of chips) drops its control under the
  * words on a narrow window; a switch stays at the right. An item row (an
  * account, a device, a browser) leads with its mark on the same grid.
  */
 
 /**
- * Words that only explain how a thing works: a phone leaves them out, and
- * the paragraph with them when they are all it says. Anything an owner
- * decides or acts by (a state, a value, a warning, what a switch lets KOS do
- * unasked, what 0 means, what to type) is never wrapped in it, so it shows
- * at every width. It wraps the whole line or none of it: a line of state
- * with a clause of explanation stays whole. For a setting's description, a card's sub, a sheet's
- * subtitle and a field's hint alike.
+ * The door to how a thing works. Explanation is never drawn inline, at any
+ * width: it waits behind an info mark beside the thing's name (a button, a
+ * finger's box, `aria-expanded` over the words it opens), and most things
+ * have none. What an owner decides or acts by (a state, a warning, what a
+ * press does, what KOS does unasked, what 0 means, what to type) is not
+ * explanation: that is the one short line a row or a card may show.
  */
-export function Explain({ children }: { children: ReactNode }): ReactElement {
-  return <span className="kos-explain">{children}</span>;
+function useAbout(name: ReactNode, about: ReactNode): { mark: ReactNode; open: boolean; id: string } {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const mark = about ? (
+    <>
+      {/* A no-break space: the door never wraps away from the name's last word. */}
+      {"\u00a0"}
+      <button type="button" className="setting-about" aria-label={typeof name === "string" ? `About ${name}` : "About this"} aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+        <InfoIcon size={15} />
+      </button>
+    </>
+  ) : null;
+  return { mark, open: open && Boolean(about), id };
 }
 
 export interface SettingRowProps {
@@ -35,10 +44,10 @@ export interface SettingRowProps {
   field?: string;
   /** Status pills after the label: Connected, Changed, Applies after restart, a scope. */
   pills?: ReactNode;
-  /** One line under the label. */
+  /** One short line under the label, and only a fact to decide or act by: a state, a warning, what a press does, what to type. */
   description?: ReactNode;
-  /** A longer hint, behind More. */
-  more?: ReactNode;
+  /** How it works, behind the info mark beside the label. */
+  about?: ReactNode;
   /** An item's mark (a provider's letter, a device's kind), leading the row. */
   mark?: ReactNode;
   /** A control that wants room (a select, a field, chips): under the words on a narrow window. */
@@ -54,13 +63,8 @@ export interface SettingRowProps {
   children?: ReactNode;
 }
 
-export function SettingRow({ label, field, pills, description, more, mark, wide = false, off = false, below, className, face, children }: SettingRowProps): ReactElement {
-  const [open, setOpen] = useState(false);
-  const moreId = useId();
-  const phone = useSheetMode();
-  // A phone leaves out a description that only explains, so a More after it would hang
-  // from nothing: the door moves up beside the name, and opens both.
-  const about = phone && Boolean(more) && isValidElement<{ children?: ReactNode }>(description) && description.type === Explain ? description.props.children : undefined;
+export function SettingRow({ label, field, pills, description, about, mark, wide = false, off = false, below, className, face, children }: SettingRowProps): ReactElement {
+  const door = useAbout(label, about);
   const classes = ["setting-row", wide && "setting-row--wide", mark !== undefined && "setting-row--item", off && "setting-row--off", className].filter(Boolean).join(" ");
   return (
     <div className={classes} data-field={field ?? (typeof label === "string" ? label : undefined)}>
@@ -70,36 +74,15 @@ export function SettingRow({ label, field, pills, description, more, mark, wide 
         <div className="setting-label">
           <span className="setting-name">
             {label}
-            {about !== undefined && (
-              <>
-                {/* A no-break space: the door never wraps away from the name's last word. */}
-                {"\u00a0"}
-                <button type="button" className="setting-about" aria-label={typeof label === "string" ? `About ${label}` : "About this setting"} aria-expanded={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)}>
-                  <InfoIcon size={15} />
-                </button>
-              </>
-            )}
+            {door.mark}
           </span>
           {/* One group: past the name's line they wrap together, never one by one. */}
           {pills && <span className="setting-pills">{pills}</span>}
         </div>
-        {description && about === undefined && (
-          <p className="setting-desc">
-            {description}
-            {more && (
-              <>
-                {" "}
-                <button type="button" className="setting-more" aria-expanded={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)}>
-                  {open ? "Less" : "More"}
-                </button>
-              </>
-            )}
-          </p>
-        )}
-        {more && open && (
-          <p className={`setting-desc${about === undefined ? " setting-desc--more" : ""}`} id={moreId}>
-            {about !== undefined && <>{about} </>}
-            {more}
+        {description && <p className="setting-desc">{description}</p>}
+        {door.open && (
+          <p className="setting-desc setting-desc--about" id={door.id}>
+            {about}
           </p>
         )}
       </div>
@@ -125,8 +108,10 @@ export function ScopePill({ kind }: { kind: ScopeKind }): ReactElement {
 
 export interface SettingsCardProps {
   title: ReactNode;
-  /** A line under the title. */
+  /** One short line under the title, and only a fact to decide or act by: what KOS does unasked, a state, a warning. */
   sub?: ReactNode;
+  /** How the group works, behind the info mark beside the title. */
+  about?: ReactNode;
   /** At the head's right: Add, a state. */
   action?: ReactNode;
   /** A note under the rows: why a row is greyed, what is hidden here. */
@@ -142,16 +127,25 @@ export interface SettingsCardProps {
 }
 
 /** A group of rows under its head, divided by hairlines. */
-export function SettingsCard({ title, sub, action, note, foot, danger = false, field, className, children }: SettingsCardProps): ReactElement {
+export function SettingsCard({ title, sub, about, action, note, foot, danger = false, field, className, children }: SettingsCardProps): ReactElement {
   const titleId = useId();
+  const door = useAbout(title, about);
   return (
     <section className={`settings-card${danger ? " settings-card--danger" : ""}${className ? ` ${className}` : ""}`} aria-labelledby={titleId} data-field={field ?? (typeof title === "string" ? title : undefined)}>
       <header className="settings-card-head">
         <div className="settings-card-words">
-          <h2 className="settings-card-title" id={titleId}>
-            {title}
-          </h2>
+          <div className="settings-card-name">
+            <h2 className="settings-card-title" id={titleId}>
+              {title}
+            </h2>
+            {door.mark}
+          </div>
           {sub && <p className="settings-card-sub">{sub}</p>}
+          {door.open && (
+            <p className="settings-card-sub" id={door.id}>
+              {about}
+            </p>
+          )}
         </div>
         {action && <div className="settings-card-action">{action}</div>}
       </header>
@@ -213,7 +207,7 @@ function Unread({ width }: { width: string }): ReactElement {
   );
 }
 
-/** A card's rows while they are read: each a row's own box, its label and description as skeletons. */
+/** A card's rows while they are read: each a row's own box, its label a skeleton. */
 export function SettingRowsLoading({ rows = 3 }: { rows?: number }): ReactElement {
   return (
     <>
@@ -223,9 +217,6 @@ export function SettingRowsLoading({ rows = 3 }: { rows?: number }): ReactElemen
             <div className="setting-label">
               <Unread width={`${28 - (i % 3) * 5}%`} />
             </div>
-            <p className="setting-desc">
-              <Unread width={`${62 - (i % 3) * 9}%`} />
-            </p>
           </div>
         </div>
       ))}

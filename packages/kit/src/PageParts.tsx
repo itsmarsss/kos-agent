@@ -99,7 +99,6 @@ export function NotFound({ what, name, back }: { what: string; name: string; bac
   return (
     <div className="not-found" role="status">
       <strong className="empty-title">No {what} called “{name}”</strong>
-      <p className="empty-text">It may have been renamed, moved or deleted.</p>
       {back &&
         (back.href ? (
           <a className="btn btn--sm" href={back.href}>
