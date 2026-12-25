@@ -37,12 +37,16 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   /** That session with KOS on a page of the site in a tab it opened, its overlay in: the tab, as KOS names it. */
   const shopping = async (): Promise<string> => {
     await allowed();
+    const chromes = Number(await devtools.evaluate(popup, "outerHeight - innerHeight"));
     const tab = ((await call("tabs.open", { session: "s1", url: `${site}/shop` }))["result"] as { tab: string }).tab;
     expect(await call("cdp.send", { session: "s1", tab, method: "Page.enable", params: {} })).toMatchObject({ ok: true });
     const page = await devtools.attach((u) => u.endsWith("/shop"));
     await devtools.loaded(page);
     for (let i = 0; i < 100 && !(await devtools.evaluate(page, "!!document.querySelector('kos-overlay')")); i++) await until(() => false, 50);
     expect(await devtools.evaluate(page, "!!document.querySelector('kos-overlay')")).toBe(true);
+    // Chrome's own bar saying the browser is being debugged is in: it takes its height off the page, and KOS's bar at the foot moves up.
+    for (let i = 0; i < 100 && Number(await devtools.evaluate(page, "outerHeight - innerHeight")) <= chromes; i++) await until(() => false, 50);
+    expect(await devtools.evaluate(page, "outerHeight - innerHeight")).toBeGreaterThan(chromes);
     // Told of the session: KOS's face has its eyes and the bar its words, which widen it and move the face.
     const eyes = drawingOf(lookOf(KOS_SEED)).eyes;
     for (let i = 0; i < 100 && !(await boxOf(page, "data-eyes", eyes)); i++) await until(() => false, 50);
