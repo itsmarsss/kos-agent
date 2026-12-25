@@ -1636,7 +1636,11 @@ session on the `live` model route (docs/configuration.md).
   which case the stream starts with no prompt on the device. A chat merely
   set live never asks for a computer, and its setting speaks only for
   words typed on the dashboard or in a device's own chat, never for words
-  that came by Discord, iMessage or another channel.
+  that came by Discord, iMessage or another channel. A voice message in
+  a chat set live runs stepwise whenever a session exists: words a
+  microphone hears while a session is up, or within a minute of one, are
+  heard words, not the owner's own (Voice, below), so they start no live
+  session, under a press of the button as much as hands-free.
 - One live session a chat. Not in a chat set to Ask, where every step is
   the owner's to approve.
 - The session is given `computer.act` alone, and each act it makes is one
