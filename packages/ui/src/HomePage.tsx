@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { HomeLayout, HomePanel, PanelKind } from "@kos/shared";
 
 import { AnimatePresence, m } from "motion/react";
-import { ChartLoading, ease, EmptyState, PageBar, RowsLoading, Skeleton, Waiting } from "@kos/kit";
+import { Unconfirmed, ChartLoading, ease, EmptyState, PageBar, RowsLoading, Skeleton, Waiting } from "@kos/kit";
 
 import { api, type FailingJob, type HomeData } from "./api.js";
 import { HomeStrip } from "./calendar/HomeStrip.js";
@@ -117,7 +117,8 @@ export function HomePage({
     setLayout((current) => (hold && current ? current : data.layout));
   }, [data]);
   const readError = home.error === undefined ? null : home.error instanceof Error ? home.error.message : String(home.error);
-  const error = saveError ?? readError;
+  // A read that failed behind kept panels is said by the panels' own line with Retry (Unconfirmed), not twice.
+  const error = saveError ?? (home.stale ? null : readError);
 
   const save = (next: HomeLayout): void => {
     setLayout(next);
@@ -213,27 +214,30 @@ export function HomePage({
         </EmptyState>
       )}
 
-      <HomeGrid
-        panels={layout.panels}
-        editing={editing}
-        onChange={arrange}
-        onRemove={remove}
-        render={(panel) => (
-          <Panel
-            panel={panel}
-            data={data}
-            editing={editing}
-            onChange={(change) => update(panel.id, change)}
-            onOpenChat={onOpenChat}
-            onGo={onGo}
-            onDecide={onDecide}
-            deciding={deciding}
-            onDismissFailure={onDismissFailure}
-            onOpenFailure={onOpenFailure}
-            onFixFailure={onFixFailure}
-          />
-        )}
-      />
+      {/* Drawn from what was kept, the panels wait for KOS's answer before anything on them decides. */}
+      <Unconfirmed when={home.stale} failed={home.error !== undefined} onRetry={home.reload}>
+        <HomeGrid
+          panels={layout.panels}
+          editing={editing}
+          onChange={arrange}
+          onRemove={remove}
+          render={(panel) => (
+            <Panel
+              panel={panel}
+              data={data}
+              editing={editing}
+              onChange={(change) => update(panel.id, change)}
+              onOpenChat={onOpenChat}
+              onGo={onGo}
+              onDecide={onDecide}
+              deciding={deciding}
+              onDismissFailure={onDismissFailure}
+              onOpenFailure={onOpenFailure}
+              onFixFailure={onFixFailure}
+            />
+          )}
+        />
+      </Unconfirmed>
 
       <AnimatePresence>
       {editing && (

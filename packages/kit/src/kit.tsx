@@ -7,6 +7,7 @@ import { ChevronDown, CloseIcon, QuoteIcon } from "./icons.js";
 import { hover, inPlace, listItem, spring } from "./motion.js";
 import { markChanged } from "./sheetDrag.js";
 import { Tooltip } from "./Tooltip.js";
+import { useUnconfirmed } from "./unconfirmed.js";
 
 /**
  * The small pieces the dashboard and KOS for Chrome are both made of, in
@@ -145,8 +146,10 @@ export function Skeleton({ width, height, radius, className }: { width?: number 
 
 /** On or off, said by its label and drawn as a knob that slides. */
 export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }): ReactElement {
+  // Drawn from a read not confirmed yet (Unconfirmed), it waits: what it would switch may have changed.
+  const unconfirmed = useUnconfirmed();
   return (
-    <button type="button" className="switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={(e) => {
+    <button type="button" className="switch" role="switch" aria-checked={on} aria-label={label} disabled={disabled || unconfirmed} aria-busy={unconfirmed || undefined} onClick={(e) => {
           onChange(!on);
           markChanged(e.currentTarget);
         }}>

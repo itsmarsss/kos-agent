@@ -2,7 +2,9 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PLACEHOLDER_DELAY_MS, PLACEHOLDER_MIN_MS, showAt, SLOW_MS, TranscriptLoading, useHeld, Waiting } from "./wait.js";
+import { Switch } from "./kit.js";
+import { useUnconfirmed } from "./unconfirmed.js";
+import { PLACEHOLDER_DELAY_MS, PLACEHOLDER_MIN_MS, showAt, SLOW_MS, TranscriptLoading, Unconfirmed, useHeld, Waiting } from "./wait.js";
 
 describe("when what arrived takes its placeholder's place", () => {
   it("at once when it came before the placeholder showed", () => {
@@ -97,5 +99,82 @@ describe("Waiting", () => {
       </Waiting>,
     );
     expect(screen.getByText("Couldn't load")).toBeTruthy();
+  });
+});
+
+function Decide(): React.ReactElement {
+  const unconfirmed = useUnconfirmed();
+  return (
+    <button type="button" disabled={unconfirmed}>
+      Approve
+    </button>
+  );
+}
+
+describe("what is drawn from a read not confirmed yet", () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] }));
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("holds whatever decides something, busy, until it is confirmed", () => {
+    const view = render(
+      <Unconfirmed when>
+        <Switch on label="Morning brief" onChange={() => undefined} />
+        <Decide />
+        <a href="#/runs">All</a>
+      </Unconfirmed>,
+    );
+    const flip = screen.getByRole("switch", { name: "Morning brief" }) as HTMLButtonElement;
+    expect(flip.disabled).toBe(true);
+    expect(flip.getAttribute("aria-busy")).toBe("true");
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(view.container.querySelector(".unconfirmed")!.getAttribute("aria-busy")).toBe("true");
+    // Going somewhere decides nothing: a link stays a link.
+    expect(screen.getByRole("link", { name: "All" })).toBeTruthy();
+    view.rerender(
+      <Unconfirmed when={false}>
+        <Switch on label="Morning brief" onChange={() => undefined} />
+        <Decide />
+        <a href="#/runs">All</a>
+      </Unconfirmed>,
+    );
+    // The same controls, now live: nothing was drawn anew.
+    expect(screen.getByRole("switch", { name: "Morning brief" })).toBe(flip);
+    expect(flip.disabled).toBe(false);
+    expect(flip.hasAttribute("aria-busy")).toBe(false);
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(view.container.querySelector(".unconfirmed")!.hasAttribute("aria-busy")).toBe(false);
+  });
+
+  it("says a read that hangs is slow, with Retry, and keeps holding", () => {
+    const retry = vi.fn();
+    render(
+      <Unconfirmed when onRetry={retry}>
+        <Decide />
+      </Unconfirmed>,
+    );
+    expect(screen.queryByText("Still loading")).toBeNull();
+    act(() => void vi.advanceTimersByTime(SLOW_MS + 1));
+    expect(screen.getByText("Still loading")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Approve" }) as HTMLButtonElement).disabled).toBe(true);
+    screen.getByRole("button", { name: "Retry" }).click();
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a read that failed, with Retry, at once, and says nothing once confirmed", () => {
+    const view = render(
+      <Unconfirmed when failed onRetry={() => undefined}>
+        <Decide />
+      </Unconfirmed>,
+    );
+    expect(screen.getByText("Couldn't load")).toBeTruthy();
+    view.rerender(
+      <Unconfirmed when={false} failed onRetry={() => undefined}>
+        <Decide />
+      </Unconfirmed>,
+    );
+    expect(screen.queryByText("Couldn't load")).toBeNull();
   });
 });

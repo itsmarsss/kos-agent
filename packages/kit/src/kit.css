@@ -755,6 +755,9 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 .transcript-loading-turn { display: grid; gap: 0.6rem; }
 .transcript-loading-said { height: 2.25rem; margin: 0 0 0.4rem auto; border-radius: var(--r-lg); }
 .transcript-loading-line { height: 0.8em; }
+/* What waits to be confirmed (Unconfirmed): its box lays nothing out, and what decides something inside it is quiet until it is. */
+.unconfirmed { display: contents; }
+.unconfirmed[aria-busy="true"] :is(button, [role="switch"]):disabled[aria-busy="true"] { opacity: 0.55; cursor: progress; }
 /* The end of a long list's rows drawn so far (GrowMore): no room of its own. */
 .grow-more { display: block; height: 0; margin: 0; padding: 0; list-style: none; overflow: hidden; }
 /* A chart being read: bars on a floor. */

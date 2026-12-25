@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { changed, dropAll, keep, peek, reload, tick, useKept, useResource } from "./resource.js";
+import { changed, dropAll, keep, KEPT_MAX_CHARS, KEPT_ONE_MAX_CHARS, peek, reload, SHARE_MS, tick, useKept, useResource } from "./resource.js";
 
 afterEach(() => {
   cleanup();
@@ -138,5 +138,73 @@ describe("the dashboard's kept reads", () => {
     keep("runs:failed", ["only failed"]);
     again.rerender(<Runs list="failed" />);
     expect(screen.getByText("only failed")).toBeTruthy();
+  });
+
+  it("says what it drew from an earlier visit is stale until a read answers, and never before anything was read", async () => {
+    function Asks({ read }: { read: () => Promise<string> }): React.ReactElement {
+      const { data, stale } = useResource("asks", read);
+      return <p>{data === undefined ? "placeholder" : `${data}${stale ? " (stale)" : ""}`}</p>;
+    }
+    let done: (v: string) => void = () => undefined;
+    const read = vi.fn(() => new Promise<string>((ok) => (done = ok)));
+    const first = render(<Asks read={read} />);
+    expect(screen.getByText("placeholder")).toBeTruthy();
+    await act(async () => done("one ask"));
+    // Its own first read: nothing kept was drawn, so nothing is stale.
+    await waitFor(() => expect(screen.getByText("one ask")).toBeTruthy());
+    first.unmount();
+    render(<Asks read={read} />);
+    expect(screen.getByText("one ask (stale)")).toBeTruthy();
+    await act(async () => done("no asks"));
+    await waitFor(() => expect(screen.getByText("no asks")).toBeTruthy());
+  });
+
+  it("stays stale when the read fails, and Again gives up on a read that hangs", async () => {
+    function Asks({ read }: { read: () => Promise<string> }): React.ReactElement {
+      const { data, stale, error, reload: again } = useResource("asks", read);
+      return (
+        <button type="button" onClick={again}>
+          {`${data ?? "placeholder"}${stale ? " (stale)" : ""}${error ? " (failed)" : ""}`}
+        </button>
+      );
+    }
+    keep("asks", "one ask");
+    const read = vi.fn<() => Promise<string>>(() => Promise.reject(new Error("no route")));
+    render(<Asks read={read} />);
+    await waitFor(() => expect(screen.getByText("one ask (stale) (failed)")).toBeTruthy());
+    // A read that never answers: pressed again, a new one is sent rather than waited on.
+    read.mockImplementation(() => new Promise<string>(() => undefined));
+    act(() => screen.getByRole("button").click());
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockImplementation(() => Promise.resolve("no asks"));
+    act(() => screen.getByRole("button").click());
+    expect(read).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(screen.getByText("no asks")).toBeTruthy());
+  });
+
+  it("stops waiting on a read that has been out too long", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const hung = vi.fn(() => new Promise<string>(() => undefined));
+      void reload("slow", hung);
+      void reload("slow", hung);
+      expect(hung).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(Date.now() + SHARE_MS + 1);
+      await expect(reload("slow", () => Promise.resolve("here"))).resolves.toBe("here");
+      expect(peek("slow")).toBe("here");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps no more than its size allows: the oldest go first, and one too large is not kept at all", () => {
+    const big = (n: number): string => "x".repeat(n);
+    keep("huge", big(KEPT_ONE_MAX_CHARS + 1));
+    expect(peek("huge")).toBeUndefined();
+    const each = Math.floor(KEPT_ONE_MAX_CHARS / 2);
+    const count = Math.ceil(KEPT_MAX_CHARS / each) + 2;
+    for (let i = 0; i < count; i++) keep(`chat:${i}`, big(each));
+    expect(peek("chat:0")).toBeUndefined();
+    expect(peek(`chat:${count - 1}`)).toBeDefined();
   });
 });

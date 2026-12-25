@@ -1,6 +1,7 @@
 import { startTransition, useEffect, useReducer, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { Skeleton } from "./kit.js";
+import { UnconfirmedContext } from "./unconfirmed.js";
 
 /**
  * Waiting, the same on every page.
@@ -84,6 +85,34 @@ export function Waiting({ children, onRetry, failed = false, className }: { chil
         </p>
       )}
       {children}
+    </div>
+  );
+}
+
+/**
+ * What is drawn inside is from an earlier read that KOS has not confirmed
+ * yet (a page opened again on what it kept). It reads as it did, but what
+ * decides something waits: every control of the kit that decides (an ask's
+ * Approve and Deny, a `Switch`) is disabled and busy until `when` is false,
+ * and a page's own such button asks `useUnconfirmed`. A read that is slow or
+ * failed says so in one line with Retry, as `Waiting` does. Its box lays
+ * nothing out (`display: contents`).
+ */
+export function Unconfirmed({ when, onRetry, failed = false, children }: { when: boolean; onRetry?: () => void; failed?: boolean; children: ReactNode }): ReactElement {
+  const slow = useSlow(when && !failed);
+  return (
+    <div className="unconfirmed" aria-busy={when || undefined}>
+      {when && (slow || failed) && (
+        <p className="waiting-note" role="status">
+          <span>{failed ? "Couldn't load" : "Still loading"}</span>
+          {onRetry && (
+            <button type="button" className="btn btn--sm" onClick={onRetry}>
+              Retry
+            </button>
+          )}
+        </p>
+      )}
+      <UnconfirmedContext.Provider value={when}>{children}</UnconfirmedContext.Provider>
     </div>
   );
 }

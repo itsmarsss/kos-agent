@@ -3,7 +3,7 @@
 import type { AskBar, AskSecret, AskTargets, BrowsingGrant, CallOutcome, ChatMode, ClaudeCodeStatus, ChatSetBy, ChatSettings, ChatSettingsChange, ChatSettingsRefusal, DrawnTheme, EngineChoice, ModelPick, ExportFormat, HtmlPage, NameProblem, OfficeView, PartAnchor, SearchKind, SearchResults, ThemeMode as Theme, UndoChoice, UndoOutcome, UndoSheet, UndoTurn } from "@kos/shared";
 
 import { missed, reached, StalePage, Unreached, wentStale } from "./reach.js";
-import { changed, dropAll } from "./resource.js";
+import { changed, dropAll, SHARE_MS } from "./resource.js";
 
 /** Whether a restart is wanted, and what it is waiting on. */
 export interface RestartState {
@@ -1934,8 +1934,8 @@ const held = new Map<string, { etag: string; value: unknown }>();
 const HELD_MAX = 60;
 /** An answer past this is not held: a long chat with its pictures is megabytes. */
 const HELD_MAX_CHARS = 400_000;
-/** Reads on their way, by address: a second asker of the same thing waits on the first. */
-const flying = new Map<string, Promise<unknown>>();
+/** Reads on their way, by address: a second asker of the same thing waits on the first, unless it has been out too long (SHARE_MS). */
+const flying = new Map<string, { read: Promise<unknown>; since: number }>();
 
 /** Drop what the reads hold: the tab was locked out, or a test is over. */
 export function forgetReads(): void {
@@ -1972,12 +1972,12 @@ async function get<T>(path: string, signal?: AbortSignal, headers?: Record<strin
     if (!res.ok) throw new HttpError(res.status, await readError(res, path));
     return (await res.json()) as T;
   }
-  const out = flying.get(path) as Promise<T> | undefined;
-  if (out) return out;
+  const out = flying.get(path);
+  if (out && Date.now() - out.since < SHARE_MS) return out.read as Promise<T>;
   const mine = read<T>(path).finally(() => {
-    if (flying.get(path) === mine) flying.delete(path);
+    if (flying.get(path)?.read === mine) flying.delete(path);
   });
-  flying.set(path, mine);
+  flying.set(path, { read: mine, since: Date.now() });
   return mine;
 }
 

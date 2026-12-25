@@ -23,6 +23,12 @@ interface Entry {
   error: unknown;
   /** The read on its way; a second asker waits on it. */
   flying: Promise<unknown> | undefined;
+  /** When that read left: one out too long is no longer waited on (SHARE_MS). */
+  flyingSince: number;
+  /** How many reads have answered: a page tells what it drew from before it opened from what was read since. */
+  answered: number;
+  /** About how many characters the value is, for the cap on what is kept. */
+  size: number;
   /** How to read it again, from the page that last showed it. */
   fetcher: (() => Promise<unknown>) | undefined;
   live: boolean;
@@ -33,14 +39,41 @@ interface Entry {
 
 /** Keys with nobody watching kept at most: the oldest read goes first. */
 const KEPT_MAX = 120;
+/** And about this many characters of them in all: a chat's newest messages carry its pictures, a megabyte each. */
+export const KEPT_MAX_CHARS = 8_000_000;
+/** One value past this is not kept for a later visit at all. */
+export const KEPT_ONE_MAX_CHARS = 2_000_000;
+/** A read out longer than this is given up on by the next asker, who reads again: a request that hangs must not hold every later one. */
+export const SHARE_MS = 8000;
 const entries = new Map<string, Entry>();
+
+/** About how many characters a value is, as it would be sent. */
+function sizeOf(value: unknown): number {
+  try {
+    return JSON.stringify(value)?.length ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Let go of the oldest unwatched reads until the count and the size are within their caps. */
+function trim(except: string): void {
+  let size = 0;
+  for (const e of entries.values()) size += e.size;
+  for (const [k, e] of entries) {
+    if (entries.size <= KEPT_MAX && size <= KEPT_MAX_CHARS) return;
+    if (e.watchers.size > 0 || e.flying || k === except) continue;
+    size -= e.size;
+    entries.delete(k);
+  }
+}
 
 function entryOf(key: string): Entry {
   let entry = entries.get(key);
   if (!entry) {
-    entry = { value: undefined, read: false, error: undefined, flying: undefined, fetcher: undefined, live: false, watchers: new Set(), version: 0 };
+    entry = { value: undefined, read: false, error: undefined, flying: undefined, flyingSince: 0, answered: 0, size: 0, fetcher: undefined, live: false, watchers: new Set(), version: 0 };
     entries.set(key, entry);
-    if (entries.size > KEPT_MAX) for (const [k, e] of entries) if (e.watchers.size === 0 && !e.flying && k !== key && entries.size > KEPT_MAX) entries.delete(k);
+    trim(key);
   }
   return entry;
 }
@@ -55,29 +88,41 @@ export function peek<T>(key: string): T | undefined {
   return entries.get(key)?.value as T | undefined;
 }
 
-/** Keep a value read some other way (a page's own request) under a key. */
+/**
+ * Keep a value read some other way (a page's own request) under a key. One
+ * too large to keep (KEPT_ONE_MAX_CHARS) is held only while a page shows it,
+ * and what is kept in all stays under KEPT_MAX_CHARS.
+ */
 export function keep<T>(key: string, value: T): void {
   const entry = entryOf(key);
   // Last set, last out.
   entries.delete(key);
   entries.set(key, entry);
   if (entry.read && Object.is(entry.value, value) && entry.error === undefined) return;
+  const size = sizeOf(value);
+  if (size > KEPT_ONE_MAX_CHARS && entry.watchers.size === 0) {
+    entries.delete(key);
+    return;
+  }
   entry.value = value;
+  entry.size = size;
   entry.read = true;
   entry.error = undefined;
   tell(entry);
+  trim(key);
 }
 
 /** Read a key again with its fetcher; askers of the same key while it is out share the one read. */
 export function reload<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   const entry = entryOf(key);
   entry.fetcher = fetcher;
-  if (entry.flying) return entry.flying as Promise<T>;
+  if (entry.flying && Date.now() - entry.flyingSince < SHARE_MS) return entry.flying as Promise<T>;
   const read = fetcher().then(
     (value) => {
-      // A drop while it was out (a lockout) wins: what comes back is not kept.
+      // A drop while it was out (a lockout), or a newer read sent since, wins: what comes back is not kept.
       if (entry.flying !== read) return value;
       entry.flying = undefined;
+      entry.answered += 1;
       keep(key, value);
       return value;
     },
@@ -90,6 +135,7 @@ export function reload<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
     },
   );
   entry.flying = read;
+  entry.flyingSince = Date.now();
   return read;
 }
 
@@ -122,6 +168,7 @@ export function dropAll(): void {
       continue;
     }
     entry.value = undefined;
+    entry.size = 0;
     entry.read = false;
     entry.error = undefined;
     tell(entry);
@@ -134,7 +181,13 @@ export interface Resource<T> {
   data: T | undefined;
   /** Why the last read failed, when it did. */
   error: unknown;
-  /** Read again now. */
+  /**
+   * What is drawn was read before this page opened, and no read has answered
+   * since: it may be out of date. Whatever on the page decides something
+   * waits for the answer (the kit's `Unconfirmed`).
+   */
+  stale: boolean;
+  /** Read again now, giving up on a read still out. */
   reload: () => void;
 }
 
@@ -164,8 +217,15 @@ export function useResource<T>(key: string | null, fetcher: () => Promise<T>, { 
   }, [key, live]);
   useEffect(read, [read]);
   const entry = key === null ? undefined : entries.get(key);
+  // How many reads had answered when this page took the key: the same count later means nothing has answered since.
+  const opened = useRef<{ key: string | null; answered: number } | null>(null);
+  if (opened.current?.key !== key) opened.current = { key, answered: entry?.answered ?? 0 };
   const data = useHeld(entry?.read ? (entry.value as T) : undefined);
-  return { data, error: entry?.error, reload: read };
+  const retry = useCallback(() => {
+    if (key !== null) entryOf(key).flying = undefined;
+    read();
+  }, [key, read]);
+  return { data, error: entry?.error, stale: Boolean(entry?.read) && entry!.answered === opened.current.answered, reload: retry };
 }
 
 /**
