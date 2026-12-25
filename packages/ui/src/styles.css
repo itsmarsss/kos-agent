@@ -3918,6 +3918,8 @@ li:hover .chats-more,
   border-radius: var(--r-sm);
   background: var(--panel-2);
 }
+.device-pair > .set-inline { flex-wrap: wrap; }
+.device-pair > .set-inline > .btn { flex: 0 0 auto; }
 .device-code {
   margin: 0;
   font-family: var(--mono);
@@ -5146,6 +5148,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 @media (prefers-reduced-motion: reduce) { .page-tab { transition: none; } }
 /* A decision: the question, memory's reasoning, then each claim as a row
    with what it says, and the keep button on the row it keeps. */
+.list-pane-section > .mem-decision:first-child { padding-top: 0; border-top: 0; }
 .mem-decision { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.8rem 0; border-top: 1px solid var(--line); }
 .mem-decision-head { display: flex; align-items: center; gap: 0.4rem; font-size: var(--text-md); }
 .mem-decision-note { margin: 0; max-width: 72ch; color: var(--muted); font-size: var(--text-base); line-height: 1.5; }
@@ -5561,7 +5564,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .inbox-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: -10px 0 0 -0.5rem; }
 /* In the pane: the card's own words, then what the keys do, then when it lapses. */
 .list-pane-section > .kos-ask--bare { padding: 0; }
-.inbox-pane-text .countdown { color: inherit; }
+.inbox-pane-text .countdown:not([data-soon]) { color: inherit; }
 .inbox-pane-text { margin: 0; font-size: var(--text-base); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .inbox-pane-quote { color: var(--muted); }
 .inbox-pane-faint { color: var(--faint); font-size: var(--text-sm); }
@@ -6547,7 +6550,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   .toolpick-row { padding-inline: 0 2px; }
 }
 /* One column that never grows past the drawer: a long tool line (cut with an ellipsis) panned the whole form sideways with 1fr. */
-@media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: minmax(0, 1fr); } .agent-editor-head { flex-direction: column; } .face-editor-fields { grid-template-columns: minmax(0, 1fr); } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
+@media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: minmax(0, 1fr); } .agent-editor-head { flex-direction: column; align-items: stretch; } .agent-editor-head > :first-child { align-self: flex-start; } .face-editor-fields { grid-template-columns: minmax(0, 1fr); } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
 
 /* A blob's row on the Overview: its face leads, centred on the line. */
 .panel-row--agent { align-items: center; }
@@ -8043,6 +8046,7 @@ img.ov-shape { object-fit: fill; }
 
 /* Sheets. */
 .cal-sheet { display: flex; flex-direction: column; gap: 0.9rem; }
+.cal-sheet > .insp-facts:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .cal-sheet-state { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin: 0; }
 .cal-sheet-error { color: var(--danger); font-size: var(--text-base); overflow-wrap: anywhere; }
 .cal-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-md); }

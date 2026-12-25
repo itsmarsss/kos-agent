@@ -547,12 +547,7 @@ function ReturnAddress({ busy, onReturned }: { busy: boolean; onReturned: (url: 
     </div>
   );
   if (!servedLocally()) return form;
-  return (
-    <details className="settings-more">
-      <summary>The page after signing in did not load?</summary>
-      {form}
-    </details>
-  );
+  return <HowTo label="The page after signing in did not load?">{form}</HowTo>;
 }
 
 /** Microsoft's code, large enough to read across the room, and Copy beside it. */
