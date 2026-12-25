@@ -1896,28 +1896,35 @@ heard while KOS worked may be the room's, so on the Mac it never joins the
 owner's own words: like all that could not be sent, it takes only an empty
 box, and where the box has text the chat adds "Not kept: the box has
 text." The talk key held, or the microphone pressed, over words already being
-heard makes them the owner's by hand, so a Stop then does add them. Stop said as Stop is pressed is not kept. Only a press or the key
-taking a listening over drops what came before it, and says "Earlier words
-dropped."
+heard makes them the owner's by hand, so a Stop then does add them. Stop
+said as Stop is pressed is not kept. Only a press or the key taking a
+listening over drops what came before it, and says "Earlier words dropped."
 
 **A box with heard words in it is marked.** On the Mac and the iPhone, from
 the moment heard words enter the box, kept there or given back by KOS, until
 it is empty, whatever is sent from it goes as heard: `"voice": true`,
 `"duringSession": true` where any of it was, and `heardAgo` (below). What the
 owner adds, corrects or types over does not lift the mark, and a small
-waveform in the box shows it (`HeardIcon`, "Heard"). Emptying the box lifts it:
-deleted, cleared or sent. An undo or a paste that then brings the heard words
-back whole marks it again; the same words typed do not. A switch of chat or of
-KOS leaves the box as it is, mark and all. Neither is kept across a relaunch.
+waveform in the box shows it (`HeardIcon`, "Heard, not typed"). Emptying the
+box lifts it: deleted, cleared or sent. After that, two or more heard words
+coming back whole in one step, as by an undo or a paste, mark it again. Not
+caught, and so typed: the same words typed again, a phrase corrected before
+it was cut or cleared, part of one, and one word alone (a phrase in a
+language written without spaces counts as one). A switch of chat or of KOS
+leaves the box as it is, mark and all. Neither is kept across a relaunch.
 A message from a marked box hands a held session back, being sent by hand,
 lifts no Stop and is no command, so the / menu stays shut. What is not sent
 from the box (the clipboard, a suggestion, New chat) is not judged by it
 (`ChatModel.sendDraft`, `HeardInBox`).
 
-A device gives back only words sent from it; another device's, shown here on
-their way, are that device's to give back. Words KOS returns by name that the
-app no longer knows it sent, as after a relaunch, go in marked. In Chrome
-words kept in the box lose the mark when they are sent by hand.
+The Mac and the iPhone give back only words sent from them; another device's,
+shown there on their way, are that device's to give back. Words KOS returns by
+name that the app no longer has on their way go in marked as heard over a
+session, typed or not: after a relaunch, after a switch to another chat and
+back, or when the chat already shows the same words from before. KOS for
+Chrome does neither yet: it gives back what it shows on its way, another
+Chrome's too, and words kept or given back in its box go as typed
+([security.md](security.md), Findings log, mic mute).
 
 **Hands-free is the owner's switch.** Once on, it stays on until the owner
 turns it off (the repeat button, the cross, **Stop listening** in the menu
@@ -1932,8 +1939,8 @@ owner took it back. Nothing else turns it off:
   started again a moment later with nothing said and nothing counted;
 - a recognizer that fails is tried again after 1 s, 2 s, 5 s, then every
   10 s, and meanwhile the indicators say **reconnecting** (a
-  microphone with a small cross in the menu bar and on the session's bar, "Reconnecting…" in
-  the box);
+  microphone with a small cross in the menu bar and on the session's bar,
+  "Reconnecting…" in the box);
 - a session beginning or ending changes nothing (where the owner chose
   "During a session, hear only Stop", its end returns it to hearing
   anything);
@@ -1988,9 +1995,10 @@ are words.
 **Never unseen.** The microphone is open only while the Mac says so, in
 places no window of KOS for Mac's can take away: KOS for Mac's own mark in
 the menu bar is a microphone for as long as the chat's is on, struck
-through while it is muted (`StatusIcon`), its panel has **Mute** and **Stop listening** rows at the top, the
-session's bar carries a microphone while a session runs, and macOS shows
-its own orange dot. The Mac leaving the owner's eyes ends it, as above.
+through while it is muted (`StatusIcon`), its panel has **Mute** and **Stop
+listening** rows at the top, the session's bar carries a microphone while a
+session runs, and macOS shows its own orange dot. The Mac leaving the
+owner's eyes ends it, as above.
 
 **The shut-offs.** Turning on **Pause KOS on this Mac** closes the
 microphone, hands-free with it, and while it is on nothing heard is sent
@@ -2056,12 +2064,13 @@ the owner's own devices is live and for a minute after one ends (the cloud
 browser's do not count). Words sent since from a box say how long ago each
 thing in it was heard (`heardAgo`, a list of milliseconds beside `voice`), and
 the host judges each by that moment (`DeviceHub.workedLately`). It keeps a
-day of sessions and none across a restart: of a moment it cannot answer for,
-it takes the words as heard over the work. A device that sends no `heardAgo` is judged as its
-words arrive, and a host from before it reads none and does the same.
-After a Stop, heard words that were still waiting
-for the turn are not run: the chat lists them as heard and not run, for
-the owner to read; the line is no part of what the model reads.
+day of sessions and none across a restart: of a moment it cannot answer for
+(the first minute after a restart too), it takes the words as heard over the
+work. A device that sends no `heardAgo` is judged as its words arrive, and a
+host from before it reads none and does the same. After a Stop, heard words
+that were still waiting for the turn are not run: the chat lists them as
+heard and not run, for the owner to read; the line is no part of what the
+model reads.
 
 The owner may have hands-free hear only Stop meanwhile instead: Settings,
 Voice, **During a session, hear only Stop**, off by default. On, hands-free
