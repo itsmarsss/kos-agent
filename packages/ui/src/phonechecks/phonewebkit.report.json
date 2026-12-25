@@ -1,0 +1,331 @@
+{
+  "totals": {
+    "pages": 35,
+    "visibility": 6,
+    "scrollers": 0,
+    "boxesDiffering": 42,
+    "boxesCompared": 1042
+  },
+  "pages": {
+    "/home": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 50,
+      "onlyInOne": []
+    },
+    "/chats": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 18,
+      "onlyInOne": []
+    },
+    "/inbox": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 30,
+      "onlyInOne": []
+    },
+    "/calendar": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 85,
+      "onlyInOne": []
+    },
+    "/projects": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 14,
+      "onlyInOne": []
+    },
+    "/artifacts": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 24,
+      "onlyInOne": []
+    },
+    "/files": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 19,
+      "onlyInOne": []
+    },
+    "/memory": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 22,
+      "onlyInOne": []
+    },
+    "/blobs": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 23,
+      "onlyInOne": []
+    },
+    "/history": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 26,
+      "onlyInOne": []
+    },
+    "/secrets": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 21,
+      "onlyInOne": []
+    },
+    "/usage": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 17,
+      "onlyInOne": []
+    },
+    "/schedule": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 32,
+      "onlyInOne": []
+    },
+    "/builds": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 8,
+      "onlyInOne": []
+    },
+    "/settings": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 21,
+      "onlyInOne": []
+    },
+    "/chats/primary%3Aowner": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 31,
+      "onlyInOne": []
+    },
+    "/chats/new": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 11,
+      "onlyInOne": []
+    },
+    "/project/bakery": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 28,
+      "onlyInOne": []
+    },
+    "/project/bakery/project%3Abakery": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 27,
+      "onlyInOne": []
+    },
+    "/files/.": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 21,
+      "onlyInOne": []
+    },
+    "/blobs/recap": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 11,
+      "onlyInOne": []
+    },
+    "/blobs/new": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [
+        "row div.group-head \"Who it is\": chrome x 10 w 370 h 21.8, webkit x 10 w 364 h 21.8",
+        "row span#_r_7_-label.kos-field-label \"Name*\": chrome x 10 w 370 h 17.4, webkit x 10 w 364 h 17.4",
+        "row span#_r_7_-note.hint \"Letters, digits and dashes, su\": chrome x 10 w 370 h 36.4, webkit x 10 w 364 h 36.4",
+        "row label.kos-field \"What it is for*One line, as a \": chrome x 10 w 370 h 86, webkit x 10 w 364 h 86",
+        "row button.link.sched-toggle \"Change its looks (optional)\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.group-head \"Brief\": chrome x 10 w 370 h 21.8, webkit x 10 w 364 h 21.8",
+        "row span.hint \"Its standing instructions, wri\": chrome x 10 w 370 h 56.5, webkit x 10 w 364 h 56.5",
+        "row div.group-head \"Reach\": chrome x 10 w 370 h 21.8, webkit x 10 w 364 h 21.8",
+        "row span#_r_9_-label.kos-field-label \"Tools\": chrome x 10 w 370 h 17.4, webkit x 10 w 364 h 17.4",
+        "row div.chips \"Tools it may use\": chrome x 10 w 370 h 32, webkit x 10 w 364 h 32",
+        "row div.toolpick-row \"Files and folders\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.toolpick-row \"The web\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.toolpick-row \"Memory\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.toolpick-row \"Schedules\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.toolpick-row \"Projects and tables\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.toolpick-row \"Messages and chats\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.toolpick-row \"Run code\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.toolpick-row \"Secrets\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.toolpick-row \"Your computer\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.toolpick-row \"Everything else\": chrome x 10 w 370 h 44, webkit x 10 w 364 h 44",
+        "row div.kos-field \"MemoryIts ownSharedWhat it lea\": chrome x 10 w 370 h 92.1, webkit x 10 w 364 h 92.1",
+        "row div.kos-field \"ModelThinkingCheapThe model fo\": chrome x 10 w 370 h 74, webkit x 10 w 364 h 74",
+        "row div.group-head \"Schedule\": chrome x 10 w 370 h 21.8, webkit x 10 w 364 h 21.8",
+        "row span#_r_a_-label.kos-field-label \"When\": chrome x 10 w 370 h 17.4, webkit x 10 w 364 h 17.4",
+        "row div.chips \"How often\": chrome x 10 w 370 h 76, webkit x 10 w 364 h 76"
+      ],
+      "boxesDiffering": 42,
+      "boxesCompared": 81,
+      "onlyInOne": []
+    },
+    "/schedule/kos.backup": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 43,
+      "onlyInOne": []
+    },
+    "/inbox/decided": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 19,
+      "onlyInOne": []
+    },
+    "/usage/rates": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 18,
+      "onlyInOne": []
+    },
+    "/artifacts?view=trash": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 4,
+      "onlyInOne": []
+    },
+    "/settings/general": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 29,
+      "onlyInOne": []
+    },
+    "/settings/models": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 33,
+      "onlyInOne": []
+    },
+    "/settings/connections": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 16,
+      "onlyInOne": []
+    },
+    "/settings/devices": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 47,
+      "onlyInOne": []
+    },
+    "/settings/behaviour": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 43,
+      "onlyInOne": []
+    },
+    "/settings/memory": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 54,
+      "onlyInOne": []
+    },
+    "/settings/security": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 38,
+      "onlyInOne": []
+    },
+    "/settings/extensions": {
+      "visibility": [],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 30,
+      "onlyInOne": []
+    },
+    "/settings/system": {
+      "visibility": [
+        "\"390 × 844 @1x\": chrome seen, webkit absent",
+        "\"390 × 844 @3x\": chrome absent, webkit seen",
+        "\"Mozilla/5.0 (Macintosh; Int…\": chrome seen, webkit absent",
+        "\"Mozilla/5.0 (iPhone; CPU iP…\": chrome absent, webkit seen",
+        "\"bottom 2186.7 of 844\": chrome absent, webkit seen",
+        "\"bottom 2188.61 of 844\": chrome seen, webkit absent"
+      ],
+      "scrollers": [],
+      "boxes": [],
+      "boxesDiffering": 0,
+      "boxesCompared": 48,
+      "onlyInOne": [
+        "chrome only: row div.setting-row \"Device screen390 × 844 @1x\"",
+        "chrome only: row div.setting-row \"Shell .ops-pagebottom 2188.61 \"",
+        "chrome only: row div.setting-row \"User agentMozilla/5.0 (Macinto\"",
+        "webkit only: row div.setting-row \"Device screen390 × 844 @3x\"",
+        "webkit only: row div.setting-row \"Shell .ops-pagebottom 2186.7 o\"",
+        "webkit only: row div.setting-row \"User agentMozilla/5.0 (iPhone;\""
+      ]
+    }
+  }
+}
