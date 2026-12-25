@@ -1355,6 +1355,7 @@ final class DeviceController {
       throw DeviceError(.noSession, "The session is over.")
     }
     let session = try sessions.authorize(id, from: origin, now: Date())
+    if let away = OwnerAway.system.stepRefusal { throw away }
     guard SystemPermissions.isGranted(permission) else {
       throw DeviceError(.permission, "\(permission.title) is not granted on this Mac.")
     }
@@ -1365,7 +1366,8 @@ final class DeviceController {
 
   private func interruption(for id: String) -> DeviceError? {
     guard let session = sessions.live, session.id == id else { return DeviceError(.noSession, "The session ended.") }
-    return session.paused ? DeviceError(.paused, "The owner took over. Wait for them to hand it back on this Mac.") : nil
+    if session.paused { return DeviceError(.paused, "The owner took over. Wait for them to hand it back on this Mac.") }
+    return OwnerAway.system.stepRefusal
   }
 
   private func globalPoint(_ x: Double, _ y: Double, in session: LiveSession) throws -> CGPoint {

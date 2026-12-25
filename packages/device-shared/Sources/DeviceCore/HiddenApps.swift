@@ -91,10 +91,17 @@ public struct RulesKeeper {
     if loaded.stored { take(loaded) }
   }
 
-  /// What the owner is told while their rules are not theirs to change, wherever they change them.
+  /// What the owner is told while the store will not give their rules up: true beside the pause as beside the rules.
+  public static let refusal = "The Keychain would not give up your rules. KOS is paused, and changes to your hidden apps, grants, pause and stop key are not kept. Allow KOS for Mac its Keychain item, then turn the pause off."
+
+  /// The same, or that their last change was not kept: said where the rules are changed.
   public var problem: String? {
-    if refused { return "The Keychain would not give up your rules, so KOS is paused and nothing you change here is kept. Allow KOS for Mac its Keychain item, then turn the pause off." }
-    return unkept ? "The Keychain would not keep that. Allow KOS for Mac its Keychain item, then try again." : nil
+    refused ? Self.refusal : unkept ? "The Keychain would not keep your last change. Allow KOS for Mac its Keychain item, then try again." : nil
+  }
+
+  /// The owner has read it: a change that was not kept is not said again.
+  public mutating func read() {
+    unkept = false
   }
 
   /// The owner's change, kept or not made: true when the rules in hand are others now, by the change or by the store

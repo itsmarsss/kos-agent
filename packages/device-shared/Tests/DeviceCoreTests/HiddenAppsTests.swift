@@ -140,10 +140,16 @@ struct HiddenAppsTests {
     var keeper = kept.keeper()
     kept.refuses = true
     let changed = keeper.change { $0.hide("com.apple.mail") }
-    #expect(!changed && keeper.problem != nil && !keeper.hiddenApps.contains("com.apple.mail"))
+    // Not the refusal: KOS is not paused by it, and the pause switch says nothing of it.
+    #expect(!changed && keeper.problem != nil && keeper.problem != RulesKeeper.refusal && !keeper.refused && !keeper.hiddenApps.contains("com.apple.mail"))
     kept.refuses = false
     let again = keeper.change { $0.hide("com.apple.mail") }
     #expect(again && keeper.problem == nil)
+    kept.refuses = true
+    _ = keeper.change { $0.hide("com.apple.Notes") }
+    #expect(keeper.problem != nil)
+    keeper.read()
+    #expect(keeper.problem == nil)
   }
 
   @Test("a store that refuses to be read is never written, though it would take a write")
