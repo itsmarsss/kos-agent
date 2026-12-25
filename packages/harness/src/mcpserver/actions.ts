@@ -1,3 +1,4 @@
+import { titleFromText } from "../kernel/conversations.js";
 import { trashEntry } from "../kernel/filetrash.js";
 import type { Kernel } from "../kernel/kernel.js";
 import type { Caller } from "../memory/callers.js";
@@ -58,7 +59,7 @@ function sayInJob(kernel: Kernel, caller: CallerRef, job: string, text: string):
 export function startJob(kernel: Kernel, caller: CallerRef, input: { task: string; project?: string }): { job: string } {
   if (kernel.killSwitch.halted) throw new Refused("KOS is halted, so no job starts until the owner resumes it");
   if (input.project !== undefined && !kernel.manifest.get(input.project)) throw new Refused(`no project called ${input.project}`);
-  const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, channel: JOB_CHANNEL, ...(input.project !== undefined ? { projectSlug: input.project } : {}) });
+  const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, channel: JOB_CHANNEL, title: titleFromText(input.task), ...(input.project !== undefined ? { projectSlug: input.project } : {}) });
   kernel.callerLedger.addJob(chat.id, caller);
   if (input.project !== undefined) kernel.manifest.touchProject(input.project);
   sayInJob(kernel, caller, chat.id, input.task);
