@@ -6,8 +6,12 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { kdf } from "./scrypttest.js";
 import { commitOf, entryAad, indexKey, indexMac, passphraseKek, seal, sealDek, slotAad, unseal, Vault, VaultError, type DeviceUnwrapper, type VaultFile } from "./vault.js";
 import { deviceInfo, keyFrom, openFromDevice, p256Pair, passphraseScalar, sealToHost, type P256Pair } from "./vaultkeys.js";
+
+vi.mock("node:crypto", async (real) => (await import("./scrypttest.js")).cheapScrypt(real));
+afterEach(() => void (kdf.real = false));
 
 const range = (start: number, n: number): Buffer => Buffer.from(Array.from({ length: n }, (_, i) => (start + i) & 255));
 
@@ -34,6 +38,8 @@ const KAT = {
 };
 
 describe("vault format vectors, version 1", () => {
+  beforeEach(() => void (kdf.real = true));
+
   it("seals an entry under its AAD", () => {
     const sealed = seal(KAT.dek, KAT.nonce, Buffer.from(KAT.record), entryAad(KAT.vault, KAT.entry, "k1", 1));
     expect(sealed.toString("base64")).toBe(KAT.entryCt);
@@ -253,6 +259,8 @@ describe("Vault", () => {
   });
 
   it("a passphrase locks it after every start until given", async () => {
+    // The whole of it at the format's own cost.
+    kdf.real = true;
     const vault = vaultAt();
     await vault.init({ passphrase: "a long passphrase" });
     expect(vault.status()).toEqual({ state: "ready", slots: ["passphrase"] });
