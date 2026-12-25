@@ -62,6 +62,19 @@ describe("a phone's layout", () => {
     expect(nested).toEqual([]);
   });
 
+  it("leaves a swipe across to the root's rule in every scroller that contains its ends: one that kept it went Back in Chrome", () => {
+    const rule = /html:root :is\(([^)]*)\) \{\s*overscroll-behavior-x: auto;/.exec(rules(sheets["touch.css"]));
+    const named = rule![1]!.split(",").map((n) => n.trim());
+    const kept = Object.values(sheets).flatMap((css) =>
+      [...rules(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter((m) => /overscroll-behavior(-x)?: contain/.test(m[2]!))
+        .flatMap((m) => m[1]!.replace(/:(?:where|is)\(([^)]*)\)/g, "$1").split(",").map((one) => one.trim())),
+    );
+    expect(kept.length).toBeGreaterThan(20);
+    // Named by the scroller itself: the last of the selector, or a class of it.
+    expect(kept.filter((one) => !named.some((n) => one.endsWith(n) || one.split(/[\s>]+/).at(-1)!.split(/(?=\.)/).includes(n)))).toEqual([]);
+  });
+
   it("keeps one gutter and the two surfaces' measures as tokens", () => {
     const phone = /@media \(max-width: 640px\) \{\s*:root \{([^}]*)\}/.exec(rules(sheets["styles.css"]))?.[1] ?? "";
     for (const token of ["--page-gutter: 1rem", "--sheet-x: 1rem", "--row-h: 64px", "--row-h-one: 52px", "--tile-pad: 14px", "--tile-gap: 12px", "--fill-inset: 8px"]) expect(phone).toContain(token);

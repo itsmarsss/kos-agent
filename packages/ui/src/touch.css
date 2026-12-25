@@ -712,11 +712,21 @@ body::before {
   /* A phone's page never pans or rubber-bands sideways: nothing of it is wider than the window, and what moves across it (the menu, a pushed page) is moved by its own gesture and stops at its ends. clip, not hidden: no scroller is made, so what sticks still sticks to the window. Only here: at a desk a trackpad's swipe across is the browser's Back and Forward, which the root's overscroll would take away. */
   html, body { overflow-x: clip; overscroll-behavior-x: none; }
   /* Nor is a swipe across it the browser's Back. Chrome on a touch screen heeds the root's overscroll-behavior-x for that, and a scroller
-     that contains its own (above) keeps the swipe from the root: across the chats' list or a thread, and from the edge as the menu came
-     out, it went Back. So a finger pans the page and those scrollers up and down alone; what scrolls sideways itself (chips, code) still
-     does, a scroller having its own pans. Zoomed in (watchZoom), it pans every way again, to reach what is past the window's side. */
+     that contains its own keeps the swipe from the root: across the chats' list or a thread, and from the edge as the menu came out, it
+     went Back. So here every scroller contains its ends up and down alone, and leaves across to the root's rule (phonelayout.test.ts
+     holds this list to every one that contains). */
+  html:root :is(
+    .drawer-body, .modal-body, .recall-body, .pal-list, .side-nav, .preview-body, .artifact-notes-panel, .artifact-notes, .presenter-notes-body,
+    .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .list-over, .details-card,
+    .set-rail, .set-pane-scroll, .finder-main, .finder-peek-contents, .ov-sheet-scroll, .cal-grid-scroll, .ask-details-scroll, .mode-menu, .chips, .chips--scroll
+  ) {
+    overscroll-behavior-x: auto;
+  }
+  /* And a finger pans the page and what scrolls only up and down in it up and down alone, so a swipe on a slant is not half a scroll and
+     half a Back; what scrolls sideways itself (chips, code) still does, a scroller having its own pans. Zoomed in (watchZoom), it pans
+     every way again, to reach what is past the window's side. */
   html:not([data-zoomed]),
-  html:not([data-zoomed]) :is(.drawer-body, .modal-body, .recall-body, .pal-list, .artifact-notes-panel, .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .finder-main) {
+  html:not([data-zoomed]) :is(.drawer-body, .modal-body, .recall-body, .pal-list, .artifact-notes-panel, .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .finder-main, .details-card, .cal-grid-scroll) {
     touch-action: pan-y pinch-zoom;
   }
   /* One scroller to a screen. A page the window's height scrolls inside itself (a chat's thread, the chats' list), so the document

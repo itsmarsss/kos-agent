@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { ChatIcon, ClockIcon, EmptyState, Face, faceLookOf, GroupHead, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, SendIcon, StatusChip, useCrumbsFolded, useKosLook, useListKeys, When, useSheetMode } from "@kos/kit";
 import { bytesWords, kindWord, momentWords, STATE_WORDS } from "@kos/shared";
 
@@ -59,11 +59,17 @@ const words = (err: unknown): string => (err instanceof Error ? err.message : St
 /** What was asked of a project and did not reach it, kept for its box. */
 const unsent = new Map<string, string>();
 
-/** Whether the browser keeps a scrolled page on what it shows as the page grows over it. */
-const anchorsScroll = (): boolean => typeof CSS !== "undefined" && CSS.supports?.("overflow-anchor", "auto") === true;
-
 /** What a project's page last read of it, so coming back does not pass through an empty page. */
 const remembered = new Map<string, ProjectDetail>();
+
+/** What a project's orchestrator last said. */
+interface LastWords {
+  text: string;
+  at?: number;
+}
+
+/** The last words each project's page showed: over all the rest, so on Back they are there at once, and the page it is scrolled down is as tall as it was left. */
+const lastWords = new Map<string, LastWords | null>();
 
 export function ProjectOverview({ project, projects, conversations, loading = false, crons, onOpenChat, onOpenFile, onOpenArtifact, onEditCron, onDelete, onBack, onChanged, onError }: ProjectOverviewProps): ReactElement {
   const { slug, name } = project;
@@ -71,7 +77,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
   const orchestratorId = `project:${slug}`;
   const orchestrator = conversations.find((c) => c.id === orchestratorId);
   const [detail, setDetail] = useState<ProjectDetail | undefined>(remembered.get(slug));
-  const [last, setLast] = useState<{ text: string; at?: number } | null>(null);
+  const [last, setLast] = useState<LastWords | null>(lastWords.get(slug) ?? null);
   const [ask, setAsk] = useState(() => unsent.get(slug) ?? "");
   const shown = useRef(true);
   useEffect(() => {
@@ -133,27 +139,15 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
       .then((r) => {
         if (stale) return;
         const said = [...r.events].reverse().find((e) => e.kind === "message" && e.role === "kos" && e.text.trim() !== "");
-        setLast(said && said.kind === "message" ? { text: said.text, ...(said.at === undefined ? {} : { at: said.at }) } : null);
+        const spoken = said && said.kind === "message" ? { text: said.text, ...(said.at === undefined ? {} : { at: said.at }) } : null;
+        lastWords.set(slug, spoken);
+        setLast(spoken);
       })
       .catch(() => undefined);
     return () => {
       stale = true;
     };
   }, [orchestratorId, standing, moved]);
-
-  // Those words come over all the rest, and may come late: a page already scrolled past them stays on the row it was on. Chrome holds
-  // it so by itself (scroll anchoring); Safari does not.
-  const top = useRef<HTMLElement>(null);
-  const tall = useRef(0);
-  useLayoutEffect(() => {
-    const box = top.current?.getBoundingClientRect();
-    if (!box) return;
-    const grew = box.height - tall.current;
-    const page = document.scrollingElement;
-    // Scrolled past where they end, as they were: over 0 only once drawn before.
-    if (tall.current > 0 && page && page.scrollTop > 0 && box.top + tall.current <= 0 && !anchorsScroll()) page.scrollTop += grew;
-    tall.current = box.height;
-  }, [last]);
 
   const chats = useMemo(() => chatsOf(conversations, slug), [conversations, slug]);
   const blobs = useMemo(() => blobsFor(conversations, slug), [conversations, slug]);
@@ -271,7 +265,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
       />
 
       <div className="project-ov-body">
-        <section className="project-ov-top" ref={top} aria-label="Orchestrator">
+        <section className="project-ov-top" aria-label="Orchestrator">
           {last && (
             <div className="project-ov-last">
               <Face seed={KOS_SEED} look={faceLookOf(kos)} size={28} mood={moodOf(orchestrator?.activity)} label="" />

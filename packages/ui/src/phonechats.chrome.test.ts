@@ -35,6 +35,7 @@ import { PageBarShell } from "@kos/kit";
 import { App } from "./App.js";
 import { ArtifactHead } from "./ArtifactHead.js";
 import { startHistory } from "./navhistory.js";
+import { keepScroll } from "./scrollmemory.js";
 import kitCss from "@kos/kit/kit.css";
 import barsCss from "@kos/kit/scrollbars.css";
 import appCss from "./styles.css";
@@ -60,8 +61,9 @@ window.fetch = async (input, init) => {
 };
 window.EventSource = class { close() {} addEventListener() {} };
 window.WebSocket = class { close() {} addEventListener() {} send() {} };
-// As main.tsx does: Back steps through what the dashboard stamps.
+// As main.tsx does: Back steps through what the dashboard stamps, to where each page was.
 startHistory();
+keepScroll();
 const root = document.getElementById("root");
 if (location.hash === "#/deck-head") {
   // A deck's head alone, as the artifact's page draws it on a phone: the shell's menu at its start.
@@ -212,22 +214,32 @@ for (const width of [375, 390]) {
       expect(seen.wide).toBeLessThanOrEqual(seen.window);
     }, 60_000);
 
-    it("a project's last words, landing late over a page already scrolled, leave it on the row it was on, with scroll anchoring or without", async () => {
+    it("Back to a project puts it on the row it was on, however often, its last words read late, with scroll anchoring or without", async () => {
       for (const anchors of [true, false]) {
-        await open("/chats");
+        await open("/project/bakery");
         // Safari's page: it keeps no anchor, and says so.
         if (!anchors) await value(`(() => { const s = document.createElement("style"); s.textContent = "* { overflow-anchor: none !important; }"; document.head.append(s); const real = CSS.supports.bind(CSS); CSS.supports = (...a) => a[0] !== "overflow-anchor" && real(...a); return true; })()`);
-        await value(`(window.HOLD = "/api/conversations/project%3Abakery/messages", location.hash = "#/project/bakery", true)`);
-        await until(`document.querySelectorAll('.project-ov [data-row-id^="job:"]').length > 0 && document.querySelectorAll(".project-ov .list-rows-section").length >= 4`);
+        const drawn = `document.querySelectorAll('.project-ov [data-row-id^="job:"]').length > 0 && document.querySelectorAll(".project-ov .list-rows-section").length >= 4`;
+        await until(`${drawn} && !!document.querySelector(".project-ov-last")`);
         await pause(300);
-        const row = `document.querySelector('.project-ov [data-row-id^="job:"]').getBoundingClientRect().top`;
-        const was = await value<{ top: number; past: boolean; words: boolean }>(`(async () => { document.querySelector('.project-ov [data-row-id^="job:"]').scrollIntoView({ block: "center" }); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return { top: ${row}, past: document.querySelector(".project-ov-top").getBoundingClientRect().bottom < 0, words: !!document.querySelector(".project-ov-last") }; })()`);
-        expect({ past: was.past, words: was.words }).toEqual({ past: true, words: false });
-        await value(`(window.HOLD = null, true)`);
-        await until(`!!document.querySelector(".project-ov-last")`);
+        const at = (): Promise<{ row: number; y: number; past: boolean }> => value(`({ row: document.querySelector('.project-ov [data-row-id^="job:"]').getBoundingClientRect().top, y: scrollY, past: document.querySelector(".project-ov-top").getBoundingClientRect().bottom < 0 })`);
+        await value(`(document.querySelector('.project-ov [data-row-id^="job:"]').scrollIntoView({ block: "center" }), true)`);
         await pause(200);
-        // To the pixel a scroll can stop on.
-        expect(Math.abs((await value<number>(row)) - was.top), anchors ? "anchored" : "not anchored").toBeLessThan(1);
+        const was = await at();
+        expect(was.past).toBe(true);
+        for (const time of ["once", "twice"]) {
+          await value(`(window.HOLD = "/api/conversations/project%3Abakery/messages", location.hash = "#/chats/primary%3Aowner", true)`);
+          await until(`!!document.querySelector(".chats-thread .turn") && !document.querySelector(".project-ov")`);
+          await pause(300);
+          await value(`(history.back(), true)`);
+          await until(`location.hash === "#/project/bakery" && ${drawn} && scrollY > 0`);
+          await pause(400);
+          await value(`(window.HOLD = null, true)`);
+          await until(`!!document.querySelector(".project-ov-last")`);
+          await pause(400);
+          const now = await at();
+          expect({ row: Math.round(now.row), y: Math.round(now.y) }, `back ${time}, ${anchors ? "anchored" : "not anchored"}`).toEqual({ row: Math.round(was.row), y: Math.round(was.y) });
+        }
       }
     }, 60_000);
 

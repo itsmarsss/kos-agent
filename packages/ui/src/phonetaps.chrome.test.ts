@@ -566,6 +566,22 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       }, 60_000);
     }
   }
+  it("a six-line draft typed upright still scrolls to its last line once the phone is turned", async () => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/chats/primary%3Aowner` });
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".chats-composer textarea")`)) && Date.now() < end; await pause(100));
+    await value(`(() => { const t = document.querySelector(".chats-composer textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "one\\ntwo\\nthree\\nfour\\nfive\\nsix"); t.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await pause(300);
+    const box = (): Promise<{ over: number; scrolls: string }> => value(`(() => { const t = document.querySelector(".chats-composer textarea"); return { over: t.scrollHeight - t.clientHeight, scrolls: getComputedStyle(t).overflowY }; })()`);
+    expect(await box()).toEqual({ over: 0, scrolls: "hidden" });
+    await raw("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
+    await pause(400);
+    const turned = await box();
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    expect(turned.over).toBeGreaterThan(20);
+    expect(turned.scrolls).toBe("auto");
+  }, 60_000);
+
   const show = async (route: string, width = 390): Promise<void> => {
     await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
@@ -662,7 +678,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   }
 
   // Placement on a settings page: where a row's door, its control's edge and a card's state sit.
-  interface RowPlace { name: string; lines: number; needs: number; room: number; share: number; split: string[]; under: boolean; end: number | null; box: boolean; open: boolean; about: boolean }
+  interface RowPlace { name: string; lines: number; needs: number; room: number; share: number; split: string[]; under: boolean; wide: boolean; loose: number; end: number | null; box: boolean; open: boolean; about: boolean }
   const places = (): Promise<RowPlace[]> =>
     value(`[...document.querySelectorAll(".setting-row")].filter((r) => r.querySelector(":scope > .setting-ctl")).map((r) => {
       const name = r.querySelector(".setting-name");
@@ -682,7 +698,19 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       const text = [...name.childNodes].find((k) => k.nodeType === 3);
       const split = !text ? [] : [...text.data.matchAll(/\\S+/g)].filter((w) => { const one = document.createRange(); one.setStart(text, w.index); one.setEnd(text, w.index + w[0].length); return new Set([...one.getClientRects()].map((q) => Math.round(q.top))).size > 1; }).map((w) => w[0]);
       const drawn = words.getBoundingClientRect();
-      return { name: name.textContent.trim(), lines: Math.round(at.height / parseFloat(getComputedStyle(name).lineHeight)), needs, room, share: label.width / row.width, split, under: drawn.right > ctl.left + 0.5 && drawn.bottom > ctl.top && drawn.top < ctl.bottom, end: ink, box: !!r.querySelector(".setting-numbox"), open: !!r.querySelector(".setting-desc--about"), about: !!r.querySelector(".setting-about") };
+      // How far the control is wider than what it is made of: its parts and their gaps, a number box its field (4.75rem), its unit's
+      // word and 0.65rem past it, the door its 1.1rem. By rem and by the word itself, so no font moves it.
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const kids = [...r.querySelectorAll(":scope > .setting-ctl > *")].map((k) => k.getBoundingClientRect().width).filter((w) => w > 0);
+      const box = r.querySelector(".setting-numbox");
+      const word = document.createRange();
+      if (box) word.selectNodeContents(box.querySelector(".setting-unit"));
+      const loose = Math.max(
+        ctl.width - kids.reduce((a, b) => a + b, 0) - (kids.length - 1) * 0.45 * rem,
+        box ? box.getBoundingClientRect().width - 5.4 * rem - 2 - word.getBoundingClientRect().width : 0,
+        door ? door.getBoundingClientRect().width - 1.1 * rem : 0,
+      );
+      return { name: name.textContent.trim(), lines: Math.round(at.height / parseFloat(getComputedStyle(name).lineHeight)), needs, room, share: label.width / row.width, split, under: drawn.right > ctl.left + 0.5 && drawn.bottom > ctl.top && drawn.top < ctl.bottom, wide: r.matches(".setting-row--wide, .setting-row--item"), loose, end: ink, box: !!r.querySelector(".setting-numbox"), open: !!r.querySelector(".setting-desc--about"), about: !!r.querySelector(".setting-about") };
     })`);
   // Whatever the phone's own font is, and however large the owner has its words: a name takes one line wherever it fits beside its
   // control, and wraps between words, whole and clear of the control, only where it does not. How wide one font draws a name is no
@@ -707,8 +735,10 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
         expect([...new Set(boxes.map((r) => r.end))]).toEqual([390 - gutter]);
         expect(rows.filter((r) => r.lines > 1 && r.needs <= r.room - 1), "wrapped with room to spare").toEqual([]);
         expect(rows.filter((r) => r.split.length > 0 || r.under), "split in a word, or under its control").toEqual([]);
-        // The control leaves the name near half the row at the least, so what wraps is two lines, never a column.
-        expect(boxes.filter((r) => r.share < 0.45 || r.lines > 2)).toEqual([]);
+        // Nor is the room short for a control grown past what it is made of, and what wraps is two lines, never a column.
+        expect(rows.filter((r) => !r.wide && r.loose > 1).map((r) => [r.name, r.loose]), "a control wider than its parts").toEqual([]);
+        expect(rows.filter((r) => !r.wide && r.lines > 2)).toEqual([]);
+        expect(boxes.filter((r) => r.share < 0.45)).toEqual([]);
       });
     }
   }

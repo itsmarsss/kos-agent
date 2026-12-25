@@ -236,8 +236,9 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
         // down: the opening finger's own lift, and a second finger's tap while the first holds, are swallowed here and go no further,
         // never through to the row under the menu.
         if (e.detail === 0) return;
-        // So does one that no pointer made (assistive tech that clicks with a detail): nothing has been pressed or lifted since it opened.
-        if (heard === heardAtOpen.current) return;
+        // So does one that no pointer made (assistive tech that clicks with a detail): nothing has been pressed or lifted since it opened,
+        // and the click names no pointer. One that does is a lift that came between the press opening the menu and its being drawn.
+        if (heard === heardAtOpen.current && !(e.nativeEvent as PointerEvent).pointerType) return;
         const mine = armed.current;
         armed.current = false;
         if (mine) return;
