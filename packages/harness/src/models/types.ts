@@ -1,4 +1,4 @@
-import type { GuestOrigin } from "../kernel/caller.js";
+import type { GuestOrigin, OutsideCaller } from "../kernel/caller.js";
 import type { HeardWords } from "./heard.js";
 
 /**
@@ -190,6 +190,8 @@ export interface MessageOrigin {
   from?: MessageFrom;
   /** The guest's room behind work a guest's turn passed on: a retry runs under it again. */
   guested?: GuestOrigin;
+  /** The outside app whose work set this message's turn going: sent again, it is that app's still. */
+  app?: OutsideCaller;
 }
 
 /**

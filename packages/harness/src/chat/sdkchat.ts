@@ -169,6 +169,8 @@ export interface SdkChatOptions {
   effort?: Effort;
   /** Each query's model round trips. */
   maxTurns?: number;
+  /** The most the turn may cost, across every query it carries on in, by the engine's own estimate: checked after each of its steps, so the last one can pass it. Unset, no limit. */
+  maxBudgetUsd?: number;
   /** The turn's round trips across every query it carries on in; `maxTurns` unless given. */
   turnSteps?: number;
   /** Streamed reasoning and text, for the live view. */
@@ -698,6 +700,8 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
         canUseTool: toolGate(split.agent?.tools),
         mcpServers: { [SERVER]: server },
         maxTurns: Math.min(budget, ceiling - used),
+        // Each query counts only its own spend, so it is given what is left of the turn's.
+        ...(options.maxBudgetUsd === undefined ? {} : { maxBudgetUsd: options.maxBudgetUsd - costUSD }),
         includePartialMessages: true,
         ...(options.model ? { model: options.model } : {}),
         ...(options.effort ? { effort: options.effort } : {}),
@@ -872,7 +876,7 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
       break;
     }
     if (!full || stopped) break;
-    if (used >= ceiling) {
+    if (used >= ceiling || (options.maxBudgetUsd !== undefined && costUSD >= options.maxBudgetUsd)) {
       stopped = true;
       break;
     }

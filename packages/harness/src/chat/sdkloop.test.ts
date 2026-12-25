@@ -59,7 +59,7 @@ const box = (names: string[], answer: (name: string) => { content: string; image
   defs: () => names.map((name) => ({ name, description: name, inputSchema: { type: "object", properties: {} } })),
   execute: async (name) => ({ ...answer(name), isError: false }),
 });
-const result = (turns: number, subtype = "success") => ({ type: "result", subtype, num_turns: turns, modelUsage: {}, total_cost_usd: 0, ...(subtype === "success" ? { result: "done" } : {}) });
+const result = (turns: number, subtype = "success", cost = 0) => ({ type: "result", subtype, num_turns: turns, modelUsage: {}, total_cost_usd: cost, ...(subtype === "success" ? { result: "done" } : {}) });
 
 /** Steps until `total` have been taken across queries, an interrupt ending the query it lands in. */
 const steps = (total: number, name = "computer_act", done = { taken: 0 }): Script =>
@@ -207,6 +207,30 @@ describe("a turn on the SDK", () => {
     expect(long.calls).toHaveLength(20);
     expect(long.stopped).toBe(true);
     expect(run.queries.map((q) => q.options["maxTurns"])).toEqual([5, 5, 5, 5, 5, 5, 2]);
+  });
+
+  it("holds the turn to what it may cost across every fresh query, and starts none once that is spent", async () => {
+    run.queries = [];
+    // Each query: two pictures, then its result, at 40 cents.
+    run.script = async function* (q, tools) {
+      for (let i = 0; i < 2 && !q.interrupted; i += 1) {
+        await tools.get("computer_act")!({});
+        yield { type: "user", parent_tool_use_id: null };
+      }
+      yield result(2, "error_during_execution", 0.4);
+    };
+    const held = await runSdkChat({ prompt: "go", system: "s", tools: box(["computer.act"], () => ({ content: "Clicked.", images: [picture] })), cwd: process.cwd(), picturesPerQuery: 2, maxTurns: 50, maxBudgetUsd: 1 });
+    expect(run.queries.map((q) => Number((q.options["maxBudgetUsd"] as number).toFixed(2)))).toEqual([1, 0.6, 0.2]);
+    expect(held.stopped).toBe(true);
+    // The engine's own word that it is spent ends the turn, said as cut short.
+    run.queries = [];
+    run.script = async function* () {
+      yield result(1, "error_max_budget_usd", 1.1);
+    };
+    expect((await runSdkChat({ prompt: "go", system: "s", tools: box(["notify"], () => ({ content: "ok" })), cwd: process.cwd(), maxBudgetUsd: 1 })).stopped).toBe(true);
+    run.queries = [];
+    await runSdkChat({ prompt: "go", system: "s", tools: box(["notify"], () => ({ content: "ok" })), cwd: process.cwd() });
+    expect(run.queries[0]!.options).not.toHaveProperty("maxBudgetUsd");
   });
 
   it("tells each call as it lands, and none once the turn has returned", async () => {
