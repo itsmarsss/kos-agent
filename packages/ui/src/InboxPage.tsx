@@ -366,7 +366,8 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     ],
     onGo: replaceHash,
   };
-  const bar = <PageBar title="Inbox" {...(items.length > 0 ? { count: items.length } : {})} search={{
+  // The count is what waits: beside what was decided it would count rows that are not listed.
+  const bar = <PageBar title="Inbox" {...(items.length > 0 && sub === "waiting" ? { count: items.length } : {})} search={{
         value: query,
         onChange: setQuery,
         noun: sub === "waiting" ? "what waits" : "what was decided",

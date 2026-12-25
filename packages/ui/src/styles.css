@@ -3491,7 +3491,7 @@ li:hover .chats-more,
 .project-ov-who a { color: var(--muted); text-decoration: none; }
 .project-ov-who a:hover { color: var(--accent); text-decoration: underline; }
 /* Its first lines, under a fade: the whole of it is in its chat. */
-.project-ov-words { max-height: 4.5em; overflow: hidden; overflow-wrap: anywhere; }
+.project-ov-words { max-height: 4.5em; max-height: 3lh; overflow: hidden; overflow-wrap: anywhere; }
 .project-ov-words.is-cut { mask-image: linear-gradient(to bottom, #000 60%, transparent); }
 .project-ov-ask { position: relative; display: flex; align-items: center; }
 .project-ov-ask .kos-input { flex: 1; min-width: 0; height: 44px; padding-right: 46px; border-radius: var(--r-lg); background: var(--panel); }
@@ -8031,7 +8031,6 @@ img.ov-shape { object-fit: fill; }
 /* A phone's week over its list: seven days a column each, the list's day raised and today in the accent. */
 .cal-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
 /* Out to the window's edges, so each day keeps a finger's width down to a 320 px phone. */
-@media (max-width: 640px) { .cal-week-strip { margin-inline: calc(-1 * var(--page-gutter, 10px)); } }
 .cal-week-day { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tap, 44px); border-radius: var(--r-md); color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .cal-week-day-name { font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; }
 .cal-week-day-num { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; color: var(--text); font-size: var(--text-md); font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -8425,6 +8424,7 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 640px) {
   * { scrollbar-width: none; }
   *::-webkit-scrollbar { display: none; }
+}
 
 /* A phone's card head puts its buttons on one row: two of them are two of one shape, not a button and a link. */
 @media (max-width: 640px) {
@@ -8443,5 +8443,4 @@ img.ov-shape { object-fit: fill; }
   .conn-setup { gap: 0; padding-block: 0; }
   .conn-app > summary { min-height: var(--row-h, 64px); padding: 0; box-sizing: border-box; }
   .conn-app + .conn-app { border-top: 1px solid var(--line); }
-}
 }
