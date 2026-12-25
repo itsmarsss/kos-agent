@@ -429,7 +429,7 @@ export function CronEditor({
         )}
 
         {!system && (
-          <Field label="Project">
+          <Field label="Project" hint={projectSlug ? "Its runs can use the project's files and tables." : undefined}>
             <Select
               className="settings-select"
               label="Project"
