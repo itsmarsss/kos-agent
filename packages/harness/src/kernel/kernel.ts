@@ -199,7 +199,7 @@ import { ENGINE_MODEL_KEY, ModelPicks } from "./modelpicks.js";
 import { Caretaker, MAINTENANCE, MAINTENANCE_BRIEF, reachesAll, type FixRequest } from "./caretaker.js";
 import { askAgainRefusal, CONTROL_SURFACES, controlElsewhere, Decisions, orphanFate, type DecisionOptions, type DecisionPlace, type DecisionResult } from "./decisions.js";
 import { assembleSystemPrompt, withoutTurnContext, channelGuidance } from "./context.js";
-import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop } from "./guarded.js";
+import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop, untilAborted } from "./guarded.js";
 import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
@@ -291,8 +291,11 @@ export type TurnEnd = { reply: string } | { stopped: string };
 /** Where words are the owner's own typing: the dashboard and each device's own chat. A chat's live setting speaks for these alone. */
 const TYPED_SURFACES: ReadonlySet<string> = new Set(["dashboard", "chrome", "mac", "phone"]);
 
-/** What became of words said while a turn ran: heard by it, left for a turn of their own, or dropped while they waited. */
-type Heard = "heard" | "left" | "dropped";
+/** What became of words said while a turn ran: heard by it, left for a turn of their own, dropped while they waited, or still waiting when the owner pressed Stop. */
+type Heard = "heard" | "left" | "dropped" | "stopped";
+
+/** Said to whoever sent words that were still waiting when the owner pressed Stop: they are not run, and each surface gives them back. */
+export const STOPPED_UNREAD = "Not sent: Stop was pressed before KOS read this.";
 
 /** How long a button KOS sent stays pressable. */
 /** Owner settings for build sub-agents. */
@@ -766,6 +769,8 @@ export class Kernel {
    * stopped at all.
    */
   private readonly stops = new Map<string, Map<string, AbortController>>();
+  /** How many times Stop has landed on a live turn in each chat: words that waited across one are not run. */
+  private readonly pressed = new Map<string, number>();
 
   /** Turn progress, for readers watching a conversation as it runs. */
   readonly progress = new ProgressBus({ scrub: (text) => this.secrets.scrub(text), holdBack: () => this.secrets.holdBack() });
@@ -1385,6 +1390,10 @@ export class Kernel {
       const how = await new Promise<Heard>((taken) => this.steered.set(sessionId, [...(this.steered.get(sessionId) ?? []), { id: waiting, ...(opts.channel ? { channel: opts.channel } : {}), taken }]));
       if (how === "heard") return { reply: "", halted: false, sessionId, steered: true };
       if (how === "dropped") return dropped;
+      if (how === "stopped") {
+        this.pending.remove(waiting);
+        throw new Error(STOPPED_UNREAD);
+      }
       // The turn ended before hearing it: it runs as a turn of its own, and
       // waits as it is when another is queued ahead of it.
       if (this.queue.depthOf(sessionId) > 0) parked = waiting;
@@ -1398,11 +1407,17 @@ export class Kernel {
     } else if (useSession && this.queue.depthOf(sessionId) > 0) {
       parked = this.pending.add(sessionId, text, opts.attachments ?? [], originOf(opts), flagsOf(opts));
     }
+    // The owner's own words, waiting behind a turn: a Stop pressed before their turn comes takes them too.
+    const pressedBefore = opts.owner === true && opts.origin !== "system" && !opts.from ? this.pressed.get(sessionId) : undefined;
 
     return this.queue.enqueue(async () => {
       if (parked !== undefined) {
         const row = this.pending.get(parked);
         if (!row) return dropped;
+        if (pressedBefore !== undefined && this.pressed.get(sessionId) !== pressedBefore) {
+          this.pending.remove(parked);
+          throw new Error(STOPPED_UNREAD);
+        }
         this.pending.take(parked);
         ran = parked;
         // A guest's words stay named as theirs, however they were edited.
@@ -1604,7 +1619,8 @@ export class Kernel {
         // A guest's work, on any hop, remembers only what is its room's
         // project's: none of the owner's own claims, and nothing of the log.
         const guestScopes = guest ? (guest.project ? [projectScope(guest.project)] : []) : undefined;
-        const recall = await this.memoryRetriever.recall(userId, text, {
+        // What the turn gathers before the model is asked is let go on Stop, not waited for: the engine then starts nothing.
+        const recall = (await untilAborted(this.memoryRetriever.recall(userId, text, {
           factLimit: MATCHED_LIMIT,
           eventLimit: 4,
           projectSlug: conversation?.projectSlug ?? null,
@@ -1616,7 +1632,7 @@ export class Kernel {
           // A single matching word is retrieval, not relevance: one key hit,
           // a phrase, or two words in the value before a claim is injected.
           minScore: RECALL_MIN_SCORE,
-        });
+        }), stop.signal)) ?? { facts: [], events: [] };
         // Pinned entries and the owner's standing preferences are what every
         // conversation should know without having to match them, so they
         // bypass retrieval.
@@ -1678,7 +1694,7 @@ export class Kernel {
         // The owner's day, from the cache, where the calendar may be read: account events only where the accounts may be.
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
-        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }) : undefined;
+        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await untilAborted(scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }), stop.signal) : undefined;
         const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
@@ -1778,7 +1794,7 @@ export class Kernel {
           const prior = this.sessions.historyForPrompt(sessionId);
           before = prior.length;
           // Sent with big old results set aside; kept as it was.
-          input = [...(await this.shelved(prior)), { role: "user", content: sentContent, ...(origin ? { origin } : {}) }];
+          input = [...((await untilAborted(this.shelved(prior), stop.signal)) ?? prior), { role: "user", content: sentContent, ...(origin ? { origin } : {}) }];
           // Written before the model is asked anything.
           //
           // Recorded only at the end, what the owner said existed nowhere but
@@ -1899,10 +1915,10 @@ export class Kernel {
             // them. Sent as the bare text, this engine never saw any of
             // it: no memory, no date, no file.
             prompt: priorForSdk(
-              await this.shelved([
+              (await untilAborted(this.shelved([
                 ...this.sessions.historyForPrompt(opts.contextFrom ?? sessionId),
                 ...(opts.priorTurns ?? []),
-              ]),
+              ]), stop.signal)) ?? [],
               [
                 ...(turnContext ? [turnContext] : []),
                 ...(liveNote ? [liveNote] : []),
@@ -6610,6 +6626,10 @@ export class Kernel {
     const stops = this.stops.get(sessionId);
     if (!stops?.size) return false;
     for (const stop of stops.values()) stop.abort(why);
+    // Words said before the press and not yet heard are not a turn the owner asked for after it: given back, not run.
+    this.pressed.set(sessionId, (this.pressed.get(sessionId) ?? 0) + 1);
+    for (const w of this.steered.get(sessionId) ?? []) w.taken("stopped");
+    this.steered.delete(sessionId);
     // A tool mid-call (a long wait on a computer) hears it too, and ends now.
     this.bus.emit({ kind: "turn:stop", conversationId: sessionId });
     return true;

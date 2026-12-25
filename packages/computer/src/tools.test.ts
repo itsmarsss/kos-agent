@@ -488,6 +488,32 @@ describe("the computer tools", () => {
     expect(hub.sessionOf("c1")).toBeUndefined();
   });
 
+  it("end the chat's session on its device the moment Stop is pressed on any surface, mid-act or mid-wait, without the device answering", async () => {
+    const { call, pair, stop, hub } = setup({ sleep: () => new Promise<void>(() => undefined) });
+    const fake = pair();
+    await call("computer.start", { task: "t" });
+    // A click the device never answers, and a wait that never ends: only Stop ends either.
+    fake.answers.delete("pointer.click");
+    for (const [name, input] of [["mid device act", { action: "left_click", coordinate: [10, 20] }], ["mid wait", { action: "wait", duration: 60 }]] as const) {
+      if (!hub.sessionOf("c1")) await call("computer.start", { task: "again" });
+      const signal = new AbortController();
+      const ran = turnStop.run(signal.signal, () => call("computer.act", input)).catch((err: unknown) => err);
+      await new Promise((r) => setTimeout(r, 5));
+      const pressed = performance.now();
+      // As the kernel's stop does: the turn's signal, then the word to every module.
+      signal.abort();
+      stop("c1");
+      // Told in the press itself: the device hears session.end before the call has even answered.
+      const told = fake.calls.at(-1)!.method;
+      await ran;
+      const answered = performance.now() - pressed;
+      if (process.env.STOP_TIMES) console.log(`[stop] ${name}: device told ${told} in the press, call answered ${answered.toFixed(1)} ms after it`);
+      expect(told).toBe("session.end");
+      expect(hub.sessionOf("c1")).toBeUndefined();
+      expect(answered).toBeLessThan(100);
+    }
+  });
+
   it("refuse what is off the screen, and say what to do when there is no session or the owner took over", async () => {
     const { call, pair } = setup();
     const fake = pair();

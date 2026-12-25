@@ -526,10 +526,12 @@ export async function* untilStopped<T>(source: AsyncIterable<T>, signal?: AbortS
 
 /**
  * How long a stopped query is given to report what it spent. Interrupted, the
- * SDK answers with a result carrying the query's usage and cost; past this,
- * the turn ends on what it has seen, since Stop has to feel instant.
+ * SDK answers with a result carrying the query's usage and cost, within 5 ms
+ * mid-answer or under a call and within 170 ms while its process is still
+ * starting; past this, the turn ends on what it has seen, since Stop has to
+ * feel instant. A second here was a second the owner watched after pressing.
  */
-const STOP_ACCOUNT_MS = 1_000;
+export const STOP_ACCOUNT_MS = 400;
 
 /** A model message's usage as the stream reports it: the start's counts, then the end's output. */
 interface SeenUsage {
