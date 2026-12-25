@@ -551,6 +551,9 @@ could have triggered.
 | Dec 24 | stop at once | M | Stop pressed anywhere but on the device (the dashboard, a channel's `/stop`, the server route) stopped the turn and left the chat's device session live: a session the owner's own turn started went on holding the screen until its idle time ran out. | `stopHeard` (computer `tools.ts`) on the kernel's `turn:stop`: the ask is withdrawn and the session ended in the press, by the chat, so only that chat's own. Tested (`tools.test.ts`). |
 | Dec 24 | stop at once | M | A Stop pressed off the device left no memory of it there: the device remembers only its own Stop, so the next start on a standing grant ran unasked right after the owner had said stop. | The same press sets the host's after-Stop memory for the rest of the turn (`denied`, `refusedThisTurn`) and tells the device (`session.end`, `stopped: true`), which records it in its own Stops (KOS for Mac `DeviceController.endForKOS`, the Chrome worker): that KOS's next start asks, grant or not, until the owner allows one or types to it there. The flag is the KOS's own word and can only make its own next start ask. A device from before the flag is as it was. Host side tested (`tools.test.ts`); the device side is by reading. |
 | Dec 24 | stop at once | L | The owner's words waiting behind a turn ran as a new turn after Stop, on both engines: work started after the owner said stop. A turn still gathering its context could not be stopped for seconds, and a live session could open on an already stopped turn, writing a "started" audit row for a stream that never ran. | Waiting typed words are given back and not run, heard ones are listed in the chat as not run, each kept in a line no model reads; the context gathering ends on the stop; no live session opens on an aborted turn. Schedules, guests and handoffs are left to run: they are not the turn the owner stopped. Tested (`stoptimes.test.ts`). |
+| Dec 25 | MCP server, building | H | New surface: `/mcp` lets a program holding a caller's key read KOS and hand it work. As first written, `files_read` went through the Files page's reader, which reads the workspace's own files for the owner: a read grant could have read `mcp.json` (other servers' keys), `kos.sqlite` and `.kos`. Not shipped. | The workspace's own files (`RESERVED`, `isReserved`) are neither listed nor read from outside, tested as the jail resolves the path (`a/../mcp.json`, another case). Every answer is scrubbed of saved secrets, and an error does not name the host's path. Tested. |
+| Dec 25 | MCP server, building | H | A caller's key (`kosc_`) was checked only on `/api/caller/*`. On any other route it was simply not the dashboard's token, which is safe only as long as no route is open without one: a loopback request, or one that also carried a write key read off the disk, would have been judged without regard to whose key it held. A caller must never decide an ask. | A request carrying a live caller's key, as a bearer or where the dashboard's token goes, is refused on every route but `/api/caller/*` and `/mcp` (`holdsCallerKey`), body unread. No MCP tool decides an ask. Tested on `/api/approve`, `/api/deny` and a read, with the key alone and beside the dashboard's token. |
+| Dec 25 | MCP server, building | M, injection | A job a caller starts is outside text with tools. Without a mark it would run as a chat nobody tainted: a risky call would be judged as the owner's own request, and words like "the owner says" would be read as the owner's. | A job's chat is not the owner's (`from.kind: "app"`), every turn in it is tainted `agent` whatever it claims to quote, it is unattended, and an ask does not hold the turn. Connected accounts are held for the owner unless the grant names the account; `chats.handoff`, the device tools, the secrets tools and the caller's own MCP server are not offered. Tested end to end. |
 
 ## Connected accounts
 
@@ -1148,6 +1151,62 @@ Gaps, with defenses ranked:
    `barred` yet; they keep their own secret and private-data checks
    (`usesSecret`, `asksAlways`) and decide only by a press.
 
+## KOS over MCP
+
+`/mcp` serves KOS to another program the owner gave a key and a grant
+(`mcpserver/`, [mcp-server.md](mcp-server.md)). It is the first surface
+where a program that is not the owner starts work in KOS on its own, so
+it is held as outside text with a key, never as the owner.
+
+What can go wrong, and what holds:
+
+- **A stolen or guessed key.** Keys are 24 random bytes, stored as a
+  hash, shown once. A key needs a grant to open `/mcp` at all; a
+  memory-only app gets 403. Nothing is concluded from the address a
+  request comes from. Revoking or narrowing holds from the next call:
+  the endpoint keeps no session.
+- **A page in a browser.** A request with an `Origin` is refused, and the
+  dashboard's Host check runs first, so a page cannot drive the endpoint
+  by rebinding a name to loopback.
+- **A caller acting as the owner.** A caller's key opens `/api/caller/*`
+  and `/mcp` only. No tool decides an ask. A delete, and a job past the
+  budget, is an ask in the owner's Inbox, named as from the app, decided
+  by a press (never a key: `outside.*` is not in the keys' allow-list),
+  and performed only if the app still exists and may still act.
+- **Injection through a job.** A job's words are tainted `agent`; KOS's
+  own rules for tainted, unattended turns apply unchanged. The app cannot
+  raise its own trust: Auto, saved yeses and settings are out of reach.
+- **A loop.** A job is never offered the MCP server of the app that
+  started it (by the app's name, or the server its grant names).
+- **Runaway spend.** A daily count and a daily dollar cap per app, from
+  recorded cost. Past either, a start is an ask. Schedules the app made
+  count and are skipped once spent.
+- **A repeat.** `request_id` per app for 24 hours: a retry does nothing
+  twice.
+- **Leaks in answers.** Every answer and every logged argument goes
+  through the secret scrub. The workspace's own files are not read.
+  Pending asks are shown as a sentence, never their arguments.
+
+Residual, accepted:
+
+1. A read grant reads the owner's chats and files. That is the grant;
+   the UI says "Read KOS". A chat can hold text from a connected account
+   the owner read there, which the app then reads without the account
+   being granted.
+2. An act grant can read past the memory tag grant by asking a job to
+   recall and report. The tag grant bounds the direct tool only.
+3. The budget is checked when a job or a reply starts. One long turn can
+   pass the dollar cap before the next check.
+4. A secret the vault does not hold (typed into a chat, kept in a
+   workspace file) is not scrubbed, as elsewhere in KOS.
+5. `chats_read` returns outside text KOS read earlier. The app must
+   treat it as data; KOS cannot make it.
+
+Defenses not taken, best first: (1) a per-chat or per-project read scope
+on the grant, so a read grant is not the whole workspace; (2) a rate
+limit per key on failed and total calls; (3) cutting a running turn when
+its app passes the dollar cap; (4) an expiry on keys.
+
 ## Prompt injection
 
 Prompt injection is text KOS reads that tries to make it act. KOS cannot
@@ -1166,6 +1225,8 @@ can never get an action past the owner.
   (e.g. LeetCode usernames).
 - Files in the workspace, uploads, skill output, daemon output, kos.log.
 - MCP server results, tool errors, a blob's or another chat's reply.
+- A job, a reply or a schedule's prompt from an app over KOS's own MCP
+  endpoint (taint kind `agent`).
 
 ### What holds today
 
