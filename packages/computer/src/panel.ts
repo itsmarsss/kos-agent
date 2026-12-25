@@ -399,6 +399,17 @@ export class DevicePanel implements ChannelAdapter {
   }
 
   /**
+   * Whether a device's heard words were heard while KOS worked one of the
+   * owner's, or just after. Words sent from its box say how long ago each
+   * was heard (`heardAgo`, ms) and are judged then; any others, now. An age
+   * that cannot be read counts as heard over the work.
+   */
+  private heardOverWork(ago: unknown): boolean {
+    const ages: unknown[] = ago === undefined ? [0] : Array.isArray(ago) && ago.length ? ago : [undefined];
+    return ages.some((ms) => typeof ms !== "number" || !(ms >= 0) || this.hub?.workedLately(HEARD_AFTER_MS, ms) === true);
+  }
+
+  /**
    * The turn's story in the panel as it goes. Each says which chat it is
    * about: the one the turn runs in, learned once it has one (a chat's first
    * turn makes it), never the one the panel moved to meanwhile.
@@ -711,7 +722,7 @@ export class DevicePanel implements ChannelAdapter {
           ...(data["voice"] === true ? { spoken: true as const } : {}),
           // Heard while KOS worked a device: they steer, and taint what they steer (a microphone hears the room too).
           // The device says so, and so does the hub, which knows of a session on another device or one just over.
-          ...(data["voice"] === true && (data["duringSession"] === true || this.hub?.workedLately(HEARD_AFTER_MS) === true) ? { duringSession: true as const } : {}),
+          ...(data["voice"] === true && (data["duringSession"] === true || this.heardOverWork(data["heardAgo"])) ? { duringSession: true as const } : {}),
         });
         return;
       }

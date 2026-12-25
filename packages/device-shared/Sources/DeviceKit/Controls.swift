@@ -295,7 +295,8 @@ public struct Hairline: View {
 
 /// A round button holding one symbol: the gear, the way back, close and minimise, a new chat.
 /// `bare` is the small one inside a tag or a row (the kit's .icon-btn--bare): no ring, its tint's wash under the pointer.
-/// `lit` is one whose thing is on (the microphone, listening): the accent on its tint, pointer or no.
+/// `lit` is one whose thing is on (the microphone, listening): the accent on its tint, or `tint` on its own, pointer or no.
+/// `help` is what the pointer is told when it is more than the label, as a shortcut's keys.
 public struct IconButton: View {
   private let symbol: String
   private let label: String
@@ -303,13 +304,17 @@ public struct IconButton: View {
   private let tint: Color?
   private let bare: Bool
   private let lit: Bool
+  private let help: String
   private let action: () -> Void
   @State private var hovering = false
 
-  public init(symbol: String, label: String, tint: Color? = nil, bare: Bool = false, lit: Bool = false, action: @escaping () -> Void) {
+  public init(
+    symbol: String, label: String, help: String? = nil, tint: Color? = nil, bare: Bool = false, lit: Bool = false, action: @escaping () -> Void
+  ) {
     self.symbol = symbol
     self.label = label
-    self.tint = lit ? Theme.accent : tint
+    self.help = help ?? label
+    self.tint = tint ?? (lit ? Theme.accent : nil)
     self.bare = bare
     self.lit = lit
     self.action = action
@@ -330,7 +335,7 @@ public struct IconButton: View {
     .pointingHand()
     .animation(Theme.hover, value: hovering)
     .accessibilityLabel(label)
-    .help(label)
+    .help(help)
   }
 }
 
@@ -359,6 +364,19 @@ private struct ChipLook: ViewModifier {
       .onHover { hovering = $0 }
       .pointingHand(pressable)
       .animation(Theme.hover, value: lifted)
+  }
+}
+
+/// The box holds words the microphone heard: what is sent from it goes as heard.
+public struct HeardIcon: View {
+  public init() {}
+
+  public var body: some View {
+    Image(systemName: "waveform")
+      .font(.kos(.small, .medium))
+      .foregroundStyle(Theme.accent)
+      .help("Heard, not typed")
+      .accessibilityLabel("Heard, not typed")
   }
 }
 
