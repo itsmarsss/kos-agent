@@ -113,6 +113,8 @@ interface Panel {
   window: number;
   kos?: string;
   conversation?: string;
+  /** The owner's last words here, until they are with their KOS or could not go: a session is handed back after them. */
+  sending?: Promise<unknown>;
 }
 
 interface Asked {
@@ -1967,6 +1969,8 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const link = panel.kos ? links.get(panel.kos) : undefined;
       if (!text) return;
       if (!link?.online) throw new Error("KOS is not connected. Connect it from the KOS icon.");
+      // The session is paused for these very words, so they were heard during it, whether or not the panel knew of it yet.
+      const during = message["duringSession"] === true || (worksFor(panel) && voiceHold.holding);
       // Said beside a tab while the panel's chat works in this Chrome: that tab is where KOS works now.
       if (session && owner === panel.kos && session.info.conversation === panel.conversation) {
         const there = await besideTab(panel);
@@ -1995,7 +1999,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       }
       // Heard by the microphone, not typed: KOS reads no command in it, and it lifts no Stop above.
       // Heard while KOS worked this Chrome says so too: the turn that takes it is tainted, as by a page's text.
-      const spoken = message["voice"] === true ? { voice: true, ...(message["duringSession"] === true ? { duringSession: true } : {}) } : {};
+      const spoken = message["voice"] === true ? { voice: true, ...(during ? { duringSession: true } : {}) } : {};
       link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });
@@ -2057,6 +2061,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       return pause();
     case "handback":
       ownHand();
+      await panel.sending;
       return resume();
     case "speaking":
       return message["on"] === true ? voiceBegan(panel) : voiceEnded(panel, message["hand"] === true);
@@ -2085,6 +2090,8 @@ function worksFor(panel: Panel): boolean {
 /** The owner began to speak in a panel: the session at work for its chat pauses, as it does for their hand. */
 async function voiceBegan(panel: Panel): Promise<void> {
   speakingIn = panel;
+  // Still paused for what they said just before, whose words are on their way: it stays paused for this too.
+  if (worksFor(panel) && session!.paused && voiceHold.holding) return;
   if (voiceHold.began(worksFor(panel) && !session!.paused)) await pause();
 }
 
@@ -2092,6 +2099,9 @@ async function voiceBegan(panel: Panel): Promise<void> {
 async function voiceEnded(panel: Panel, byHand: boolean): Promise<void> {
   if (speakingIn !== panel) return;
   speakingIn = undefined;
+  // KOS has their words before it goes on, and is not set going while they speak again.
+  await panel.sending;
+  if (speakingIn) return;
   // Under a press or a hold their hand is leaving a button, as after Hand back; hands-free, no hand was anywhere.
   if (voiceHold.ended() && worksFor(panel)) await resume(!byHand);
 }
@@ -2208,9 +2218,9 @@ chrome.runtime.onConnect.addListener((port) => {
   const panel: Panel = { port, window: chrome.windows.WINDOW_ID_NONE };
   panels.add(panel);
   port.onMessage.addListener((message: Record<string, unknown>) => {
-    void ready
-      .then(() => fromPanel(panel, message))
-      .catch((err: unknown) => port.postMessage({ type: "error", message: err instanceof Error ? err.message : String(err) }));
+    const done = ready.then(() => fromPanel(panel, message));
+    if (message["type"] === "send") panel.sending = done.catch(() => undefined);
+    void done.catch((err: unknown) => port.postMessage({ type: "error", message: err instanceof Error ? err.message : String(err) }));
   });
   port.onDisconnect.addListener(() => {
     panels.delete(panel);
