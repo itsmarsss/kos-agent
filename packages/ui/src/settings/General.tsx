@@ -102,7 +102,7 @@ export function GeneralTab(): ReactElement {
         facts={[
           { label: "KOS", value: payload.halted ? "Halted" : "Running", detail: host.contained ? "On a VM, in a container" : onMacHost(host) ? "On this Mac" : "On this computer", tone: payload.halted ? "warn" : "ok" },
           { label: "Chats", value: engine ?? "Model provider", detail: engine ? "Its own models, picked under Models" : main ? main.model : "Your API key" },
-          needs.length ? { label: "Needs you", value: `${needs.length} thing${needs.length === 1 ? "" : "s"}`, detail: needs.map((n) => n.title).join(", "), tone: "warn" } : { label: "Needs you", value: "Nothing", detail: "All is in order", tone: "ok" },
+          needs.length ? { label: "Needs you", value: `${needs.length} thing${needs.length === 1 ? "" : "s"}`, detail: needs.map((n) => n.title).join(", "), tone: "warn", listed: true } : { label: "Needs you", value: "Nothing", detail: "All is in order", tone: "ok" },
         ]}
       />
       {needs.length > 0 && (
