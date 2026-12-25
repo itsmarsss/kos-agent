@@ -380,9 +380,9 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
       // Rename from a long press's menu: the field takes the focus and keeps it, and its words, once the menu has gone. The
       // lift of the tap that chose it used to pull the focus back into the closing menu, and the blur shut the field.
       await press(words("README.md"), 700);
-      await until(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].some((e) => e.textContent.trim() === "Rename")`, "the file's menu, Rename in it");
+      await until(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].some((e) => e.textContent.trim().startsWith("Rename"))`, "the file's menu, Rename in it");
       await pause(200);
-      await press(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((e) => e.textContent.trim() === "Rename")`);
+      await press(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].find((e) => e.textContent.trim().startsWith("Rename"))`);
       await until(`document.activeElement?.classList.contains("finder-rename")`, "the rename field");
       await pause(400);
       expect(await value<{ menu: boolean; focused: boolean; words: string }>(`({ menu: !!document.querySelector(".kos-menu"), focused: document.activeElement?.classList.contains("finder-rename") === true, words: document.querySelector(".finder-rename")?.value ?? "" })`)).toEqual({ menu: false, focused: true, words: "README.md" });
