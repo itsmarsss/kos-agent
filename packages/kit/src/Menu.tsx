@@ -54,13 +54,24 @@ export interface MenuProps {
  * row lay under it, and a second finger's lift is not the first's.
  */
 const down = new Set<number>();
+/** How many presses have begun: a menu opened under one knows a later click for its own by a press begun since. */
+let presses = 0;
 if (typeof window !== "undefined") {
-  window.addEventListener("pointerdown", (e) => void down.add(e.pointerId), true);
+  window.addEventListener(
+    "pointerdown",
+    (e) => {
+      down.add(e.pointerId);
+      presses += 1;
+    },
+    true,
+  );
   for (const lift of ["pointerup", "pointercancel"]) window.addEventListener(lift, (e) => void down.delete((e as PointerEvent).pointerId), true);
   // A lift the window never heard (the page left mid-press) is not waited for.
   window.addEventListener("blur", () => down.clear());
 }
 
+/** How long after the last finger lifts a menu opened under it takes a press: past the lift's own click. */
+const LIFT_MS = 150;
 const GAP = 6;
 const MARGIN = 8;
 const ROWS = "[role^='menuitem']:not(:disabled)";
@@ -118,15 +129,23 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number; origin: string } | null>(null);
   const [waiting, setWaiting] = useState(() => at !== undefined && down.size > 0);
+  /** The presses begun by the time a menu opened under one: that press's own click, whenever it comes, is not a choice. */
+  const under = useRef(at !== undefined && down.size > 0 ? presses : -1);
   useEffect(() => {
     if (!waiting) return;
-    // After the lift's own click has gone where it was going, and only once no press is left.
-    const lift = (): void => void window.setTimeout(() => down.size === 0 && setWaiting(false), 0);
+    // After the lift's own click has gone where it was going, and only once no press is left. The click comes a task or more after
+    // the lift, in no fixed order with a timer of 0: LIFT_MS is longer than that and shorter than any finger's next tap.
+    let timer: number | undefined;
+    const lift = (): void => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => down.size === 0 && setWaiting(false), LIFT_MS);
+    };
     // A finger that lifted between the menu's first draw and this listener is not waited for.
     lift();
     window.addEventListener("pointerup", lift, true);
     window.addEventListener("pointercancel", lift, true);
     return () => {
+      window.clearTimeout(timer);
       window.removeEventListener("pointerup", lift, true);
       window.removeEventListener("pointercancel", lift, true);
     };
@@ -181,6 +200,12 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
       exit="hidden"
       transition={ease}
       onKeyDown={keys}
+      onClickCapture={(e) => {
+        // A pointer's click with no press of its own since the menu opened is the lift of the press that opened it (a key's click has no detail).
+        if (e.detail === 0 || under.current !== presses) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onContextMenu={(e) => e.preventDefault()}
     >
       {items.map((item, i) => (

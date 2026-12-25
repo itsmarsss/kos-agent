@@ -140,6 +140,20 @@ describe("the one menu", () => {
     vi.useRealTimers();
   });
 
+  it("takes the opening press's own click for no choice, however late it comes, and the next press's for one", () => {
+    const picked = vi.fn();
+    press("pointerdown", 3);
+    render(<Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: picked }]} />);
+    press("pointerup", 3);
+    const row = screen.getByRole("menuitem", { name: "Open" });
+    fireEvent.click(row, { detail: 1 });
+    expect(picked).not.toHaveBeenCalled();
+    press("pointerdown", 4);
+    press("pointerup", 4);
+    fireEvent.click(row, { detail: 1 });
+    expect(picked).toHaveBeenCalledTimes(1);
+  });
+
   it("does not wait for a lift that came before it could listen", () => {
     vi.useFakeTimers();
     /** Lifts the finger after the menu's first draw and before its listener is on. */
