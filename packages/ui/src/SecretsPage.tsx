@@ -215,7 +215,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const bar = (
     <PageBar
       title="Secrets"
-      // On a phone the group's head counts them: the title and the vault's state keep the bar's room.
+      // On a phone the chips count them, and a group that is only some of them: the title and the vault's state keep the bar's room.
       {...(ready && secrets && mode !== "page" ? { count: all.length } : {})}
       {...barState(status, unlocked, mode === "page")}
       detailsOpen={cardOpen}
@@ -263,7 +263,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       <ListLayout
         bar={bar}
         mode={mode}
-        {...(state === "rows" || state === "no-match" ? { filter: <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} {...(mode === "beside" ? { tail: "KOS never sees a value" } : {})} /> } : {})}
+        {...(state === "rows" || state === "no-match" ? { filter: <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} /> } : {})}
         pane={
           open &&
           status && (
@@ -318,9 +318,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
                   New secret
                 </button>
               }
-            >
-              Logins, cards and keys KOS fills without seeing.
-            </EmptyState>
+            />
           )}
           {state === "no-match" && (
             <EmptyState
@@ -335,12 +333,12 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
             />
           )}
           {vault.length > 0 && (
-            <RowGroup title="In the vault" count={vault.length}>
+            <RowGroup title="In the vault" count={vault.length} said={vault.length === counts[filter]}>
               {vault.map(row)}
             </RowGroup>
           )}
           {env.length > 0 && (
-            <RowGroup title="From the env file" count={env.length}>
+            <RowGroup title="From the env file" count={env.length} said={env.length === counts[filter]}>
               {env.map(row)}
             </RowGroup>
           )}

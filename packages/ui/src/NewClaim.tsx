@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { Explain, Field, SheetFoot, toast } from "@kos/kit";
+import { Field, SheetFoot, toast } from "@kos/kit";
 
 import { api, type FactRow } from "./api.js";
 import { lineOf, splitTags } from "./claims.js";
@@ -54,14 +54,14 @@ export function NewClaim({ open, onClose, onMade }: { open: boolean; onClose: ()
           void save();
         }}
       >
-        <Field label="Name" required hint="A short name KOS finds it by, such as home city. Saying it again under the same name updates it.">
+        <Field label="Name" required hint="The same name again updates it.">
           <input className="kos-input" placeholder="Home city" value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })} />
         </Field>
-        <Field label="What to remember" required hint={<><Explain>A fact, or a standing rule such as “never message me after 10pm”.</Explain> <span>Pin it afterwards to have every chat read it.</span></>}>
-          <input className="kos-input" value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} />
+        <Field label="What to remember" required>
+          <input className="kos-input" placeholder="A fact, or a rule such as “never message me after 10pm”" value={draft.value} onChange={(e) => setDraft({ ...draft, value: e.target.value })} />
         </Field>
-        <Field label="Tags" hint="Comma separated; the first is its subject. An app outside KOS reads the claims tagged as it was granted, so a tag can widen who reads this.">
-          <input className="kos-input" value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
+        <Field label="Tags" hint="An app outside KOS reads the claims tagged as it was granted, so a tag can widen who reads this.">
+          <input className="kos-input" placeholder="subject, tag, tag" value={draft.tags} onChange={(e) => setDraft({ ...draft, tags: e.target.value })} />
         </Field>
       </form>
     </Modal>

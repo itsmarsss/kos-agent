@@ -394,7 +394,6 @@ export function ArtifactsPage({
         search={{ value: query, onChange: setQuery, noun: inTrash ? "the trash" : "artifacts" }}
         actions={actions}
       />
-      {inTrash && trash && trash.length > 0 && <p className="page-note">Nothing here is deleted until you empty the trash or delete it forever.</p>}
       {trashed && !inTrash && (
         <div className="ops-alert artifact-preview" role="status">
           <span>“{trashed.title}” is in the trash.</span>
@@ -446,14 +445,9 @@ export function ArtifactsPage({
       )}
       {source && source.length === 0 &&
         (inTrash ? (
-          <div className="artifacts-empty">
-            <EmptyState title="The trash is empty">What you move to the trash waits here until you restore it or delete it for good.</EmptyState>
-          </div>
+          <EmptyState title="The trash is empty" />
         ) : (
-          <div className="artifacts-empty">
-            <EmptyState title="Nothing made yet">Ask KOS for a doc, a deck, a sheet or a page, and it shows up here.</EmptyState>
-            {newArtifact}
-          </div>
+          <EmptyState title="No artifacts yet" action={newArtifact} />
         ))}
       {source && source.length > 0 && shown.length === 0 && <EmptyState query={{ noun: inTrash ? "items in the trash" : "artifacts", onClear: clearFilters }} />}
       {shown.length > 0 && inTrash && phone && (
@@ -475,7 +469,7 @@ export function ArtifactsPage({
             <section key={ownerValue(items[0]!)} className="artifact-group" role="listitem">
               <h2 className="label">
                 {ownerName(items[0]!, projects)}
-                <Count n={items.length} />
+                <Count n={items.length} said={items.length === shown.length} />
               </h2>
               <CardGrid items={items} label={ownerName(items[0]!, projects)} tiles={phone ? held.area : undefined}>
                 {card}

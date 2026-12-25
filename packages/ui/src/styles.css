@@ -3918,6 +3918,8 @@ li:hover .chats-more,
   border-radius: var(--r-sm);
   background: var(--panel-2);
 }
+.device-pair > .set-inline { flex-wrap: wrap; }
+.device-pair > .set-inline > .btn { flex: 0 0 auto; }
 .device-code {
   margin: 0;
   font-family: var(--mono);
@@ -4098,7 +4100,6 @@ li:hover .chats-more,
 .home-add-item:hover:not(:disabled) { border-color: var(--accent); }
 .home-add-item:disabled { opacity: 0.4; cursor: default; }
 .home-add-name { font-size: var(--text-md); }
-.home-add-blurb { color: var(--faint); font-size: var(--text-sm); }
 .panel-stat--lead { color: var(--series-1); }
 
 /* A head's actions: small, quiet, each with a glyph, the same height as the
@@ -4291,6 +4292,8 @@ body.is-arranging { user-select: none; }
 .home-ghost > .panel { background: var(--panel-2); border-color: var(--line-strong); }
 /* The kit's IconButton (danger), floating over a panel's corner while the home is arranged. */
 .home-remove { position: absolute; top: -0.45rem; right: -0.45rem; width: 1.45rem; height: 1.45rem; background: var(--panel-2); border-color: var(--line-strong); }
+/* On a phone a panel has no border to float over: its remove takes the corner its link had. */
+@media (max-width: 720px) { .home-grid.is-editing .home-cell:has(> .home-remove) .panel-more { visibility: hidden; } }
 /* The edge you pull: a pill on the right border, lit when it can be taken. */
 .home-grip {
   position: absolute;
@@ -5146,6 +5149,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 @media (prefers-reduced-motion: reduce) { .page-tab { transition: none; } }
 /* A decision: the question, memory's reasoning, then each claim as a row
    with what it says, and the keep button on the row it keeps. */
+.list-pane-section > .mem-decision:first-child { padding-top: 0; border-top: 0; }
 .mem-decision { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.8rem 0; border-top: 1px solid var(--line); }
 .mem-decision-head { display: flex; align-items: center; gap: 0.4rem; font-size: var(--text-md); }
 .mem-decision-note { margin: 0; max-width: 72ch; color: var(--muted); font-size: var(--text-base); line-height: 1.5; }
@@ -5561,6 +5565,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .inbox-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: -10px 0 0 -0.5rem; }
 /* In the pane: the card's own words, then what the keys do, then when it lapses. */
 .list-pane-section > .kos-ask--bare { padding: 0; }
+.inbox-pane-text .countdown:not([data-soon]) { color: inherit; }
 .inbox-pane-text { margin: 0; font-size: var(--text-base); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .inbox-pane-quote { color: var(--muted); }
 .inbox-pane-faint { color: var(--faint); font-size: var(--text-sm); }
@@ -5631,12 +5636,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   gap: 0.3rem;
 }
 .chats-welcome-title { margin: 0; color: var(--text); font-size: var(--text-2xl); font-weight: var(--title-weight); letter-spacing: -0.02em; }
-.chats-welcome-sub {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-md);
-  line-height: 1.5;
-}
 .chats-welcome-recent {
   width: 100%;
   display: flex;
@@ -6484,8 +6483,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .hero-desc { margin: 0; color: var(--muted); font-size: var(--text-base); max-width: 30ch; }
 .agent-when { margin: 0; font-size: var(--text-md); font-weight: 600; }
 .agent-acts { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.2rem; }
-.agent-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding-top: 0.1rem; }
-.agent-foot .hint { margin: 0; }
+.agent-foot { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; padding-top: 0.1rem; }
 /* A blob's folder is a few files: its box as tall as they are, not a project's 13rem. */
 .agent-panel .project-files .finder { min-height: 0; }
 .unread-dot { display: inline-block; width: 0.45em; height: 0.45em; margin-left: 0.4em; border-radius: 50%; background: var(--accent); vertical-align: middle; }
@@ -6544,7 +6542,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 /* The Files page shows the preview window's body in place: the page's width, the page's height. */
 
 .toolpick-wrap { display: flex; flex-direction: column; gap: 0.5rem; }
-.toolpick-wrap > .sched-toggle { align-self: flex-start; }
+:is(.toolpick-wrap, .agent-editor-ident) > .sched-toggle { align-self: flex-start; }
 .toolpick-failed { margin: 0; }
 /* On a phone the rows run flush in their sheet: no box, hairlines from the words. */
 @media (max-width: 640px) {
@@ -6553,7 +6551,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   .toolpick-row { padding-inline: 0 2px; }
 }
 /* One column that never grows past the drawer: a long tool line (cut with an ellipsis) panned the whole form sideways with 1fr. */
-@media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: minmax(0, 1fr); } .agent-editor-head { flex-direction: column; } .face-editor-fields { grid-template-columns: minmax(0, 1fr); } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
+@media (max-width: 720px) { .agents-fields, .agents-fields--reach { grid-template-columns: minmax(0, 1fr); } .agent-editor-head { flex-direction: column; align-items: stretch; } .agent-editor-head > :first-child { align-self: flex-start; } .face-editor-fields { grid-template-columns: minmax(0, 1fr); } .face-editor { flex-direction: column; align-items: stretch; } .face-editor > :first-child { align-self: center; } }
 
 /* A blob's row on the Overview: its face leads, centred on the line. */
 .panel-row--agent { align-items: center; }
@@ -6914,7 +6912,6 @@ html.has-presenter { overflow: hidden; }
   .artifact-groups { gap: 24px; }
   .artifact-group { gap: 8px; }
 }
-.artifacts-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; }
 .artifact-groups { display: flex; flex-direction: column; gap: 24px; }
 .artifact-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .artifact-group > .label { display: flex; align-items: center; gap: 0.4rem; }
@@ -8050,6 +8047,7 @@ img.ov-shape { object-fit: fill; }
 
 /* Sheets. */
 .cal-sheet { display: flex; flex-direction: column; gap: 0.9rem; }
+.cal-sheet > .insp-facts:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .cal-sheet-state { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin: 0; }
 .cal-sheet-error { color: var(--danger); font-size: var(--text-base); overflow-wrap: anywhere; }
 .cal-notes { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-md); }
@@ -8193,7 +8191,6 @@ img.ov-shape { object-fit: fill; }
 .conn-client.kos-input { width: 24rem; max-width: 100%; font-family: var(--mono); }
 .conn-return { display: flex; flex-direction: column; gap: 0.4rem; width: 100%; }
 .conn-return .conn-client.kos-input { width: 32rem; }
-.conn-steps { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.3rem; line-height: 1.45; max-width: 46rem; }
 @media (max-width: 640px) {
   /* The state and the switch on one line under the name. */
   .conn-colours { padding-left: 0; }
@@ -8250,8 +8247,6 @@ img.ov-shape { object-fit: fill; }
 /* The phone's list of chats under its own bar, the bar at the page's gutter as on every page. */
 .chats-rail-bar { margin-left: -8px; }
 
-/* A quiet line in a page's body where a promise matters, beside what it is about: not a subtitle. */
-.page-note { margin: 0; color: var(--faint); font-size: var(--text-sm); }
 
 /* —— the chats under a finger (docs/design.md, Touch and Chat) ——
    Marks drawn small in the chats, each made a finger's box by its own

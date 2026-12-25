@@ -171,7 +171,7 @@ export function trustWords(item: CalendarItem): { short: string; long: string } 
 export function fixedWords(item: CalendarItem): string | undefined {
   if (item.source === "google") return "Read only here: change it in Google Calendar.";
   if (item.source === "microsoft") return "Read only here: change it in Outlook.";
-  if (item.source === "cron") return "Change the schedule to move this.";
+  if (item.source === "cron") return "Moves with its schedule.";
   return undefined;
 }
 

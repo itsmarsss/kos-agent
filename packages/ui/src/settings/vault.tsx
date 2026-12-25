@@ -55,10 +55,7 @@ export function VaultCard({ vault, onChanged }: { vault: VaultStatus | null; onC
         <OpenVault vault={vault} onChanged={onChanged} />
       ) : (
         <>
-        <SettingRow
-          label={vault?.state === "locked" ? "Locked" : "No vault yet"}
-          description={vault?.state === "locked" ? "Unlock on the Secrets page to change it." : "Set up on the Secrets page."}
-        >
+        <SettingRow label={vault?.state === "locked" ? "Locked" : "No vault yet"}>
           <a className={`btn btn--sm${vault?.state === "locked" ? " btn--primary" : ""}`} href={SECRETS}>
             {vault?.state === "locked" ? "Unlock" : "Set up"}
           </a>

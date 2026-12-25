@@ -211,7 +211,7 @@ describe.skipIf(!CHROME)("the calendar page, in a real Chrome", () => {
     expect((await sent())[0]![1]).toMatchObject({ scope: "all", recurrence: "FREQ=WEEKLY;BYDAY=TH" });
     await until(`!document.querySelector(".modal-backdrop")`, "the last dialog gone");
     await drag(await block("Board"), width, 0);
-    expect(await dialog()).toMatch(/only the one on/);
+    expect(await dialog()).toMatch(/only the one on/i);
     expect(await value(`[...document.querySelectorAll('[role="dialog"].modal button')].map((b) => b.textContent).join("|")`)).not.toMatch(/All of them/);
     await key("Escape");
     await until(`!document.querySelector(".modal-backdrop")`, "the dialog gone");

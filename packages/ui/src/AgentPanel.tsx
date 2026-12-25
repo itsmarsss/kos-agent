@@ -228,10 +228,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
             </div>
           </>
         ) : (
-          <>
-            <p className="agent-when">On request</p>
-            <p className="hint">It works when you speak to it or KOS dispatches it. Edit to give it a schedule.</p>
-          </>
+          <p className="agent-when">On request</p>
         )}
         {/* Its history is its memory, so its taint stays with it until you trust it again. */}
         <ChatFlags key={agent.conversationId} tainted={agent.thread?.tainted} onTrust={() => run(() => api.trustChat(agent.conversationId).then(() => undefined), `${title} is trusted again`)} />
@@ -247,7 +244,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
               <Row key={chat.id} id={chat.id} title={project} status={chats.mark?.(chat)} meta={["Asked by the project"]} open={chats.activeId === chat.id} time={<When at={chat.updatedAt} />} onOpen={chats.onOpen} />
             ))}
           </RowGroup>
-          {chats.asked.length === 0 && <p className="hint">No project has asked it for help yet. A project's orchestrator can ask it, and its work shows here.</p>}
+          {chats.asked.length === 0 && <p className="hint">No project has asked it yet.</p>}
         </Card>
       )}
 
@@ -276,11 +273,10 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
 
       {/* Delete is also in the bar's ⋯, so it is never only past the fold. */}
       <footer className="agent-foot">
-        <span className="hint">Delete takes it away for good; its thread stays as a chat.</span>
         <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={remove} />
       </footer>
 
-      <Drawer open={editing} title={`Edit ${title}`} subtitle="What you save, it follows from its next run" wide onClose={() => setEditing(false)}>
+      <Drawer open={editing} title={`Edit ${title}`} wide onClose={() => setEditing(false)}>
         {editing && (
           <AgentEditor
             initial={agent}

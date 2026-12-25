@@ -1,8 +1,8 @@
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
-import { isValidElement, useId, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
+import { useId, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
 
 import { InfoIcon } from "./icons.js";
-import { Skeleton } from "./kit.js";
+import { Collapse, Skeleton } from "./kit.js";
 import { inPlace, spring } from "./motion.js";
 import { useSheetMode } from "./sheetDrag.js";
 
@@ -11,24 +11,53 @@ import { useSheetMode } from "./sheetDrag.js";
  * that has one: a row per setting, the card that holds a group of rows, the
  * strip of facts at the top of a tab, and the danger zone at its foot.
  *
- * A row is its words at the left (the label, any status pills, one line of
- * description) and its control at the right, every control one height. A
+ * A row is its words at the left (the label, any status pills, at most one
+ * short line of fact) and its control at the right, every control one height. A
  * wide row (a select, a field, a set of chips) drops its control under the
  * words on a narrow window; a switch stays at the right. An item row (an
  * account, a device, a browser) leads with its mark on the same grid.
  */
 
 /**
- * Words that only explain how a thing works: a phone leaves them out, and
- * the paragraph with them when they are all it says. Anything an owner
- * decides or acts by (a state, a value, a warning, what a switch lets KOS do
- * unasked, what 0 means, what to type) is never wrapped in it, so it shows
- * at every width. It wraps the whole line or none of it: a line of state
- * with a clause of explanation stays whole. For a setting's description, a card's sub, a sheet's
- * subtitle and a field's hint alike.
+ * The door to how a thing works. Explanation is never drawn inline, at any
+ * width: it waits behind an info mark beside the thing's name (a button, a
+ * finger's box, `aria-expanded` over the words it opens), and most things
+ * have none. What an owner decides or acts by (a state, a warning, what a
+ * press does, what KOS does unasked, what 0 means, what to type) is not
+ * explanation: that is the one short line a row or a card may show.
  */
-export function Explain({ children }: { children: ReactNode; /** It says a default or what to do, not only how a thing works: as a setting's description, a phone keeps a door to it beside the name. */ door?: boolean }): ReactElement {
-  return <span className="kos-explain">{children}</span>;
+function useAbout(name: ReactNode, about: ReactNode): { mark: ReactNode; open: boolean; id: string } {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const mark = about ? (
+    <button type="button" className="setting-about" aria-label={typeof name === "string" ? `About ${name}` : "About this"} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((v) => !v)}>
+      <InfoIcon size={15} />
+    </button>
+  ) : null;
+  return { mark, open: open && Boolean(about), id };
+}
+
+/**
+ * Steps a person follows somewhere else (a provider's console, an app's
+ * install, a phone's Home Screen): one disclosure, shut until it is asked
+ * for, never paragraphs in the row. What is typed or pasted here (a code, a
+ * command, a field) stays outside it.
+ */
+export function HowTo({ label = "How to", children }: { label?: string; children: ReactNode }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="howto">
+      <button type="button" className="howto-head" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((v) => !v)}>
+        {label}
+      </button>
+      <Collapse open={open}>
+        <div className="howto-body" id={id}>
+          {children}
+        </div>
+      </Collapse>
+    </div>
+  );
 }
 
 export interface SettingRowProps {
@@ -37,10 +66,10 @@ export interface SettingRowProps {
   field?: string;
   /** Status pills after the label: Connected, Changed, Applies after restart, a scope. */
   pills?: ReactNode;
-  /** One line under the label. */
+  /** One short line under the label, and only a fact to decide or act by: a state, a warning, what a press does, what to type. */
   description?: ReactNode;
-  /** A longer hint, behind More. */
-  more?: ReactNode;
+  /** How it works, behind the info mark beside the label. */
+  about?: ReactNode;
   /** An item's mark (a provider's letter, a device's kind), leading the row. */
   mark?: ReactNode;
   /** A control that wants room (a select, a field, chips): under the words on a narrow window. */
@@ -56,14 +85,8 @@ export interface SettingRowProps {
   children?: ReactNode;
 }
 
-export function SettingRow({ label, field, pills, description, more, mark, wide = false, off = false, below, className, face, children }: SettingRowProps): ReactElement {
-  const [open, setOpen] = useState(false);
-  const moreId = useId();
-  const phone = useSheetMode();
-  // A phone leaves out a description that only explains, so a More after it would hang
-  // from nothing: the door moves up beside the name, and opens both. A line marked as a door has one with no More.
-  const explained = isValidElement<{ children?: ReactNode; door?: boolean }>(description) && description.type === Explain ? description.props : undefined;
-  const about = phone && explained && (Boolean(more) || explained.door) ? explained.children : undefined;
+export function SettingRow({ label, field, pills, description, about, mark, wide = false, off = false, below, className, face, children }: SettingRowProps): ReactElement {
+  const door = useAbout(label, about);
   const classes = ["setting-row", wide && "setting-row--wide", mark !== undefined && "setting-row--item", off && "setting-row--off", className].filter(Boolean).join(" ");
   return (
     <div className={classes} data-field={field ?? (typeof label === "string" ? label : undefined)}>
@@ -72,34 +95,16 @@ export function SettingRow({ label, field, pills, description, more, mark, wide 
       <div className="setting-text">
         <div className="setting-label">
           <span className="setting-name">{label}</span>
-          {about !== undefined && (
-            <button type="button" className="setting-about" aria-label={typeof label === "string" ? `About ${label}` : "About this setting"} aria-expanded={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)}>
-              <InfoIcon size={15} />
-            </button>
-          )}
+          {door.mark}
           {/* One group: past the name's line they wrap together, never one by one. */}
           {pills && <span className="setting-pills">{pills}</span>}
         </div>
-        {description && about === undefined && (
-          <p className="setting-desc">
-            {description}
-            {more && (
-              <>
-                {" "}
-                <button type="button" className="setting-more" aria-expanded={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)}>
-                  {open ? "Less" : "More"}
-                </button>
-              </>
-            )}
-          </p>
-        )}
-        {(more || about !== undefined) && open && (
-          <p className={`setting-desc${about === undefined ? " setting-desc--more" : ""}`} id={moreId}>
+        {description && <p className="setting-desc">{description}</p>}
+        <Collapse open={door.open}>
+          <p className="setting-desc setting-desc--about" id={door.id}>
             {about}
-            {about !== undefined && more ? " " : null}
-            {more}
           </p>
-        )}
+        </Collapse>
       </div>
       {children !== undefined && children !== null && children !== false && <div className="setting-ctl">{children}</div>}
       {below && <div className="setting-below">{below}</div>}
@@ -123,8 +128,10 @@ export function ScopePill({ kind }: { kind: ScopeKind }): ReactElement {
 
 export interface SettingsCardProps {
   title: ReactNode;
-  /** A line under the title. */
+  /** One short line under the title, and only a fact to decide or act by: what KOS does unasked, a state, a warning. */
   sub?: ReactNode;
+  /** How the group works, behind the info mark beside the title. */
+  about?: ReactNode;
   /** At the head's right: Add, a state. */
   action?: ReactNode;
   /** A note under the rows: why a row is greyed, what is hidden here. */
@@ -140,16 +147,25 @@ export interface SettingsCardProps {
 }
 
 /** A group of rows under its head, divided by hairlines. */
-export function SettingsCard({ title, sub, action, note, foot, danger = false, field, className, children }: SettingsCardProps): ReactElement {
+export function SettingsCard({ title, sub, about, action, note, foot, danger = false, field, className, children }: SettingsCardProps): ReactElement {
   const titleId = useId();
+  const door = useAbout(title, about);
   return (
     <section className={`settings-card${danger ? " settings-card--danger" : ""}${className ? ` ${className}` : ""}`} aria-labelledby={titleId} data-field={field ?? (typeof title === "string" ? title : undefined)}>
       <header className="settings-card-head">
         <div className="settings-card-words">
-          <h2 className="settings-card-title" id={titleId}>
-            {title}
-          </h2>
+          <div className="settings-card-name">
+            <h2 className="settings-card-title" id={titleId}>
+              {title}
+            </h2>
+            {door.mark}
+          </div>
           {sub && <p className="settings-card-sub">{sub}</p>}
+          <Collapse open={door.open}>
+            <p className="settings-card-sub" id={door.id}>
+              {about}
+            </p>
+          </Collapse>
         </div>
         {action && <div className="settings-card-action">{action}</div>}
       </header>
@@ -240,8 +256,8 @@ function Unread({ width }: { width: string }): ReactElement {
   );
 }
 
-/** A card's rows while they are read: each a row's own box, its label and description as skeletons. */
-export function SettingRowsLoading({ rows = 3 }: { rows?: number }): ReactElement {
+/** A card's rows while they are read: each a row's own box, its label a skeleton, and its line of fact too where the rows read will have one (`fact`). */
+export function SettingRowsLoading({ rows = 3, fact = false }: { rows?: number; fact?: boolean }): ReactElement {
   return (
     <>
       {Array.from({ length: rows }, (_, i) => (
@@ -250,9 +266,11 @@ export function SettingRowsLoading({ rows = 3 }: { rows?: number }): ReactElemen
             <div className="setting-label">
               <Unread width={`${28 - (i % 3) * 5}%`} />
             </div>
-            <p className="setting-desc">
-              <Unread width={`${62 - (i % 3) * 9}%`} />
-            </p>
+            {fact && (
+              <p className="setting-desc">
+                <Unread width={`${62 - (i % 3) * 9}%`} />
+              </p>
+            )}
           </div>
         </div>
       ))}
@@ -265,9 +283,10 @@ export function SettingRowsLoading({ rows = 3 }: { rows?: number }): ReactElemen
  * and each card's frame in their own boxes, a card's rows at a row's
  * height, so the tab opens in place. `strip` is how many facts the tab's
  * strip holds (0 for a part of a tab under its own strip), `cards` how
- * many rows each card holds.
+ * many rows each card holds, `detail` whether the strip's tiles will have
+ * a line under their value.
  */
-export function SettingsLoading({ strip = 3, cards = [4, 3], label = "Loading" }: { strip?: number; cards?: readonly number[]; label?: string }): ReactElement {
+export function SettingsLoading({ strip = 3, cards = [4, 3], label = "Loading", detail = true }: { strip?: number; cards?: readonly number[]; label?: string; detail?: boolean }): ReactElement {
   useLayoutEffect(() => {
     if (strip === 0) return;
     stripsWaiting += 1;
@@ -287,9 +306,11 @@ export function SettingsLoading({ strip = 3, cards = [4, 3], label = "Loading" }
               <dd className="status-tile-value">
                 <Unread width="60%" />
               </dd>
-              <dd className="status-tile-detail">
-                <Unread width="75%" />
-              </dd>
+              {detail && (
+                <dd className="status-tile-detail">
+                  <Unread width="75%" />
+                </dd>
+              )}
             </div>
           ))}
         </dl>

@@ -235,6 +235,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
     );
   };
 
+  const barCount = phone ? shownCount : owned.length;
   const editingProject = editing === null ? null : (projects.find((p) => p.slug === editing) ?? null);
   return (
     <div className="projects-page" ref={list}>
@@ -243,7 +244,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         bar={
           <PageBar
             title="Projects"
-            {...(loading ? {} : { count: phone ? shownCount : owned.length })}
+            {...(loading ? {} : { count: barCount })}
             search={{ value: query, onChange: setQuery, noun: "projects", onEscape: () => focusCard(keyAt) }}
             primary={
               onCreate && (
@@ -273,15 +274,13 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         }
       >
         {(phone && !loading ? shownCount === 0 && !query.trim() : owned.length === 0) && (
-          <EmptyState loading={loading} shape="cards" title="No projects yet">
-            Ask KOS to build something, or make one with New project.
-          </EmptyState>
+          <EmptyState loading={loading} shape="cards" title="No projects yet" />
         )}
         {query.trim() && groups.length === 0 && <EmptyState query={{ noun: "projects", onClear: () => setQuery("") }} />}
 
         {groups.map(([group, items]) => (
           <section key={group} className="projects-group" aria-label={group === "system" || several ? groupWords(group) : "Projects"}>
-            {(several || group === "system") && <GroupHead title={groupWords(group)} count={items.length} />}
+            {(several || group === "system") && <GroupHead title={groupWords(group)} count={items.length} said={items.length === barCount} />}
             <ul className={`project-grid arrive${phone ? " tiles" : ""}`} {...(phone ? held.area : {})}>
               {items.map(cardOf)}
             </ul>

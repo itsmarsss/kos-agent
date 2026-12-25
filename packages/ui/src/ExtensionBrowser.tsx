@@ -323,7 +323,6 @@ export function SkillsAdd({ onInstalled }: { onInstalled: () => void }): ReactEl
               ))}
             </ul>
           )}
-          {!hits && <p className="hint">Repositories that look like skill collections, by stars. Browse one to see its skills.</p>}
         </>
       )}
 
@@ -585,7 +584,7 @@ export function McpAdd({ onAdded }: { onAdded: () => void }): ReactElement {
 
       {tab === "picks" && (
         <>
-          <p className="hint">The reference servers, added as their projects document them. A stdio server needs its runtime here: node for npx, uv for uvx.</p>
+          <p className="hint">A stdio server needs its runtime here: node for npx, uv for uvx.</p>
           {data && (
             <ul className="ext-picks">
               {data.picks.map((p) => (
@@ -635,9 +634,6 @@ export function McpAdd({ onAdded }: { onAdded: () => void }): ReactElement {
                 <Listing key={r.name} listing={r} onAdded={onAdded} />
               ))}
             </ul>
-          )}
-          {(!data || data.results.length === 0) && !q.trim() && (
-            <p className="hint">The official MCP registry. A result says how it runs and what it needs before anything is written.</p>
           )}
         </>
       )}

@@ -25,7 +25,8 @@ export function Row({ scope, onVm, explain, fixed, pills, description, children,
   if (state === "hidden") return null;
   const pill = scope === "this-browser" ? <ScopePill kind="this-browser" /> : state === "explained" ? <ScopePill kind="mac-host" /> : state === "read-only" ? <ScopePill kind="vm-config" /> : null;
   const allPills = pill || pills ? <>{pills}{pill}</> : undefined;
-  if (state === "explained") return <SettingRow {...rest} off pills={allPills} description={explain ?? description} />;
+  // How it works is no use where it cannot: no info mark on a greyed row.
+  if (state === "explained") return <SettingRow {...rest} about={undefined} off pills={allPills} description={explain ?? description} />;
   if (state === "read-only") return <SettingRow {...rest} pills={allPills} description={description}>{fixed}</SettingRow>;
   return (
     <SettingRow {...rest} pills={allPills} description={description}>
@@ -129,7 +130,7 @@ export function KeyPill({ masked }: { masked: string | null | undefined }): Reac
  * of it is ever held in the page, so there is no Undo. Clear sits beside it
  * when one is set, behind a confirm where losing it would lock the owner out.
  */
-export function SecretRow({ label, masked, description, save, clear, placeholder, field }: { label: string; masked: string | null | undefined; description?: ReactNode; save: (value: string) => Promise<unknown>; clear?: ReactNode; placeholder?: string; field?: string }): ReactElement {
+export function SecretRow({ label, masked, description, about, save, clear, placeholder, field }: { label: string; masked: string | null | undefined; description?: ReactNode; about?: ReactNode; save: (value: string) => Promise<unknown>; clear?: ReactNode; placeholder?: string; field?: string }): ReactElement {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -139,6 +140,7 @@ export function SecretRow({ label, masked, description, save, clear, placeholder
       {...(field ? { field } : {})}
       pills={<KeyPill masked={masked} />}
       description={description}
+      {...(about ? { about } : {})}
       wide={open}
       below={
         open ? (

@@ -239,7 +239,7 @@ export function AskPane({ w, mode, chip, onClose, onOpenChat, deciding, onDecide
       {a.expiresAt !== undefined && (
         <PaneSection label="Expires">
           <p className="inbox-pane-text">
-            <Countdown until={a.expiresAt} lead="In" />. If nobody decides by then, it lapses and does not run.
+            <Countdown until={a.expiresAt} lead="In" />, then it lapses and does not run.
           </p>
         </PaneSection>
       )}
@@ -406,7 +406,7 @@ export function IdeaPane({ w, mode, chip, onClose, onOpenChat, onSettled }: Idea
         </PaneSection>
       )}
       <PaneSection>
-        <p className="inbox-pane-text inbox-pane-faint">Nothing happens until you say so; Do it opens a chat that carries it out, with the usual approvals.</p>
+        <p className="inbox-pane-text inbox-pane-faint">Do it opens a chat that carries it out, with the usual approvals.</p>
       </PaneSection>
     </DetailPane>
   );

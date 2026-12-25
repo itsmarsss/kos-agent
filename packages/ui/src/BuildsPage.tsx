@@ -173,8 +173,8 @@ function Build({
           produce nothing. Silence for minutes is worth naming. */}
       {build.quietFor ? (
         <p className="agent-quiet">
-          No output for {Math.round(build.quietFor / 60000)}m. It may be working
-          on something long, or it may be stuck — open it to see, or stop it.
+          No output for {Math.round(build.quietFor / 60000)}m:
+          a long step, or stuck.
         </p>
       ) : null}
 
@@ -289,7 +289,7 @@ export function BuildsPage({
       <Drawer
         open={starting}
         title="Start a build"
-        subtitle="It works inside one folder, and asks before anything outside it"
+        subtitle="Works in one folder; asks before anything outside it"
         onClose={() => setStarting(false)}
       >
         <form
@@ -314,7 +314,7 @@ export function BuildsPage({
           }}
         >
           <label className="kos-field">
-            <span className="kos-field-label">Folder</span>
+            <span className="kos-field-label">Folder in the workspace</span>
             {/* A list of what is already there, and still typeable: the
                 folder may not exist yet. A free-text box gave no idea what
                 the paths in this workspace even look like. */}
@@ -336,24 +336,16 @@ export function BuildsPage({
                 <Chips options={folders.slice(0, 8).map((f) => [f, f] as const)} selected={draft.dir} onChoose={(dir) => setDraft({ ...draft, dir })} />
               </div>
             )}
-            <span className="hint">
-              Workspace-relative, created if missing. The build works only in
-              here; anything outside it comes back to you for approval.
-            </span>
           </label>
           <label className="kos-field">
             <span className="kos-field-label">Task</span>
             <textarea
               className="ops-textarea"
               rows={5}
-              placeholder="What to build, in full."
+              placeholder="What to build, in full: it sees no chat"
               value={draft.task}
               onChange={(e) => setDraft({ ...draft, task: e.target.value })}
             />
-            <span className="hint">
-              It cannot see this page or any chat, so say everything it needs
-              to know.
-            </span>
           </label>
           <SheetFoot
             inline
@@ -376,15 +368,11 @@ export function BuildsPage({
       {/* Where the builds will be while they are read, never a blank page. */}
       {builds === null && !error && <EmptyState loading />}
       {builds && builds.length === 0 && (
-        <EmptyState title="Nothing running">
-          KOS starts one when a piece of work is bigger than editing a file, and it
-          appears here while it works. A build works in a folder of its own; any
-          command outside that folder asks you first.
-        </EmptyState>
+        <EmptyState title="Nothing running" />
       )}
 
       {active && active.length === 0 && builds && builds.length > 0 && (
-        <EmptyState variant="inline">Nothing running now. Recent builds below.</EmptyState>
+        <EmptyState variant="inline">Nothing running now.</EmptyState>
       )}
 
       {phone ? (
