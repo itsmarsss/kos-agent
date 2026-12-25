@@ -657,6 +657,15 @@ export interface InvalidAgent {
   reason: string;
 }
 
+/** What another program may do with KOS over MCP, past sharing memory. */
+export interface CallerGrant {
+  mode: "read" | "act";
+  /** Connected accounts its jobs may read unasked, by id. */
+  accounts: string[];
+  dailyJobs: number;
+  dailyUsd: number;
+}
+
 /** Another program that shares memory, within a grant. */
 export interface CallerInfo {
   id: number;
@@ -665,6 +674,8 @@ export interface CallerInfo {
   writeGlobal: boolean;
   createdAt: number;
   lastSeenAt: number | null;
+  /** Its grant to use KOS over MCP; null for one that shares memory only. */
+  grant: CallerGrant | null;
   /** Tags its grant names that no claim can carry now (a grant made before the tag rules): it still reads by them. */
   oddTags?: string[];
 }
@@ -2765,8 +2776,8 @@ export const api = {
       ...(keyed ? { keyed: true } : {}),
     }),
   callers: () => get<{ callers: CallerInfo[] }>("/api/callers"),
-  createCaller: (name: string, readTags: string[], writeGlobal: boolean) =>
-    post<{ caller: CallerInfo; token: string }>("/api/callers", { name, readTags, writeGlobal }),
+  createCaller: (name: string, readTags: string[], writeGlobal: boolean, grant: CallerGrant | null = null) =>
+    post<{ caller: CallerInfo; token: string }>("/api/callers", { name, readTags, writeGlobal, grant }),
   revokeCaller: (id: number) => post<{ id: number; revoked: boolean }>("/api/callers/revoke", { id }),
   devices: () => get<{ devices: PairedDevice[]; settings: ComputerSettings; lan?: LanStatus; push?: PushStatus }>("/api/devices"),
   setPush: (patch: Partial<PushSettings>) => post<PushStatus>("/api/devices/push", patch),

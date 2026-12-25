@@ -1,8 +1,8 @@
-import { SettingRow, SettingsCard, Switch, toast } from "@kos/kit";
+import { Chips, SettingRow, SettingsCard, Switch, toast } from "@kos/kit";
 import { momentWords, SYSTEM_SCHEDULE_ABOUT } from "@kos/shared";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
-import { api, type CallerInfo, type CronJob } from "../api.js";
+import { api, type AccountView, type CallerGrant, type CallerInfo, type CronJob } from "../api.js";
 import { capWords } from "../blobstate.js";
 import { ConfirmButton } from "../kit.js";
 import { scheduleWords } from "../schedule.js";
@@ -88,15 +88,28 @@ export function UpkeepCard(): ReactElement {
   );
 }
 
+type Reach = "memory" | CallerGrant["mode"];
+const REACH = [["memory", "Memory only"], ["read", "Read KOS"], ["act", "Read and act"]] as const;
+const NEW_APP = { name: "", tags: "", writeGlobal: false, reach: "memory" as Reach, dailyJobs: "20", dailyUsd: "5", accounts: [] as string[] };
+
+/** A grant in a few words, for its app's row. */
+function grantWords(grant: CallerGrant, accounts: AccountView[]): string {
+  if (grant.mode === "read") return "reads KOS";
+  const named = grant.accounts.map((id) => accounts.find((a) => a.id === id)?.label ?? id);
+  return `reads and acts · ${grant.dailyJobs} jobs or $${grant.dailyUsd} a day${named.length ? ` · ${named.join(", ")}` : ""}`;
+}
+
 /**
  * Another program with its own key and a corner of memory of its own. It
  * sees what KOS knows about the owner only under the tags allowed, adds to
- * it only if allowed, and never sees a project or another app. Its key is
- * shown once.
+ * it only if allowed, and never sees a project or another app. Given a
+ * grant, it may also use KOS over MCP: read it, or read and act within a
+ * daily budget. Its key is shown once.
  */
 export function OtherAppsCard(): ReactElement {
   const [callers, setCallers] = useState<CallerInfo[]>([]);
-  const [draft, setDraft] = useState({ name: "", tags: "", writeGlobal: false });
+  const [accounts, setAccounts] = useState<AccountView[]>([]);
+  const [draft, setDraft] = useState(NEW_APP);
   const [issued, setIssued] = useState<{ name: string; token: string } | null>(null);
   const load = useCallback(() => {
     void api.callers().then(
@@ -105,12 +118,19 @@ export function OtherAppsCard(): ReactElement {
     );
   }, []);
   useEffect(load, [load]);
+  useEffect(() => {
+    void api.connections().then(
+      (r) => setAccounts(r.accounts),
+      () => setAccounts([]),
+    );
+  }, []);
   const create = (): void => {
     const tags = draft.tags.split(",").map((t) => t.trim()).filter(Boolean);
-    void api.createCaller(draft.name.trim(), tags, draft.writeGlobal).then(
+    const grant: CallerGrant | null = draft.reach === "memory" ? null : { mode: draft.reach, accounts: draft.reach === "act" ? draft.accounts : [], dailyJobs: Number(draft.dailyJobs), dailyUsd: Number(draft.dailyUsd) };
+    void api.createCaller(draft.name.trim(), tags, draft.writeGlobal, grant).then(
       (r) => {
         setIssued({ name: r.caller.name, token: r.token });
-        setDraft({ name: "", tags: "", writeGlobal: false });
+        setDraft(NEW_APP);
         load();
       },
       (err: unknown) => toast.error(err),
@@ -136,7 +156,7 @@ export function OtherAppsCard(): ReactElement {
         <SettingRow
           key={c.id}
           label={c.name}
-          description={`Sees ${c.readTags.length ? c.readTags.join(", ") : "nothing of yours"}${c.writeGlobal ? " · may add to what KOS knows" : ""}${c.lastSeenAt ? ` · last seen ${momentWords(c.lastSeenAt)}` : " · never used"}`}
+          description={`Sees ${c.readTags.length ? c.readTags.join(", ") : "nothing of yours"}${c.writeGlobal ? " · may add to what KOS knows" : ""}${c.grant ? ` · ${grantWords(c.grant, accounts)}` : ""}${c.lastSeenAt ? ` · last seen ${momentWords(c.lastSeenAt)}` : " · never used"}`}
           {...(c.oddTags?.length ? { below: <p className="setting-warn">Its grant names {c.oddTags.join(", ")}, which no claim can carry now. It still reads by {c.oddTags.length === 1 ? "it" : "them"}; make it again to grant tags a claim can carry.</p> } : {})}
         >
           <ConfirmButton label="Revoke" confirmLabel="Revoke its key" text={`Revoke ${c.name}'s key? It can no longer read or add to memory; a new key means making it again.`} onConfirm={() => revoke(c)} />
@@ -157,6 +177,27 @@ export function OtherAppsCard(): ReactElement {
             <button type="button" className="btn btn--primary" disabled={!draft.name.trim()} onClick={create}>
               Create
             </button>
+            <div className="setting-new-app-grant">
+              <Chips label="What it may use" small options={REACH} selected={draft.reach} onChoose={(reach) => setDraft({ ...draft, reach })} />
+              {draft.reach === "act" && (
+                <>
+                  <label>
+                    <input className="kos-input" type="number" min={1} aria-label="Jobs a day" value={draft.dailyJobs} onChange={(e) => setDraft({ ...draft, dailyJobs: e.target.value })} />
+                    <span>jobs a day</span>
+                  </label>
+                  <label>
+                    <input className="kos-input" type="number" min={0} step="0.5" aria-label="Dollars a day" value={draft.dailyUsd} onChange={(e) => setDraft({ ...draft, dailyUsd: e.target.value })} />
+                    <span>dollars a day</span>
+                  </label>
+                  {accounts.map((a) => (
+                    <label key={a.id} className="set-toggle">
+                      <Switch label={`Its jobs may read ${a.label}`} on={draft.accounts.includes(a.id)} onChange={(on) => setDraft({ ...draft, accounts: on ? [...draft.accounts, a.id] : draft.accounts.filter((id) => id !== a.id) })} />
+                      <span>{a.label}</span>
+                    </label>
+                  ))}
+                </>
+              )}
+            </div>
           </div>
         }
       />
