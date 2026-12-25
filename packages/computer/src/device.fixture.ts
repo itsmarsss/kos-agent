@@ -6,6 +6,8 @@ import { nonce, rawPublicKey, signText, verifyText } from "./keys.js";
 import type { Socket } from "./link.js";
 import { DomScreen, controlAt, sameControl, standing, stillIs, type DomNode } from "./dom.fixture.js";
 import { INDEX_VERSION, PROTOCOL_VERSION, deviceProof, hostProof, type DeviceState } from "./protocol.js";
+import type { WatchParams } from "./screenwatch.js";
+import { WatchSource, type Seen } from "./watch.fixture.js";
 
 /**
  * A device for tests: a real key, the real handshake, and a script of
@@ -46,6 +48,14 @@ export class FakeDevice {
   indexVersion: number = INDEX_VERSION;
   /** The version of standing grants this device says it keeps; 0 for one that asks every session. */
   grants = 0;
+  /** The version of `screen.watch` this device says it streams by; 0 for one that is only looked at, as KOS for Mac is today. */
+  watchVersion = 0;
+  /** The app in front is on the owner's hidden list: nothing of it is indexed or pictured. */
+  hiddenApp = false;
+  /** Its stream of the screen, while KOS watches: `tick` is the device looking at its own screen. */
+  readonly watching = new WatchSource((data) => this.event("screen.changed", data));
+  /** Each acknowledgement KOS sent for the stream, oldest first. */
+  readonly acks: number[] = [];
   /** The apps on this device, by name. */
   apps: string[] = ["TextEdit", "Preview"];
   /** Those of them that are running. */
@@ -88,9 +98,11 @@ export class FakeDevice {
       return { ok: true, result: { ...(sent ? { image } : {}), ...words, index, ...(params.picture === "never" ? {} : { digest: digestOf(JSON.stringify(this.page)) }) } };
     });
     for (const m of ["element.act", "pointer.click", "pointer.scroll"]) this.answers.set(m, (params) => this.byRef(m, params));
-    for (const m of ["session.end", "pointer.move"]) {
-      this.answers.set(m, () => ({ ok: true, result: { cursor: { x: 1, y: 2 } } }));
-    }
+    this.answers.set("pointer.move", () => ({ ok: true, result: { cursor: { x: 1, y: 2 } } }));
+    this.answers.set("session.end", () => {
+      this.watching.unwatch();
+      return { ok: true, result: { cursor: { x: 1, y: 2 } } };
+    });
     // A drag KOS judged is made only while both its ends still hold what was judged, as a click is.
     this.answers.set("pointer.drag", (params) => {
       const expect = params.expect as { from?: unknown; to?: unknown } | undefined;
@@ -128,6 +140,20 @@ export class FakeDevice {
   /** Give the screen a page: from now this device says it indexes its screen (in its next hello) and answers looks with it. */
   show(page: DomNode[]): void {
     this.page = page;
+  }
+
+  /** The device looks at its own screen, as it does on a timer: a change goes to KOS if one is being watched for and may be sent now. */
+  tick(): boolean {
+    return this.watching.due() && this.watching.offer(this.seen());
+  }
+
+  /** The screen as a watch sends it: indexed by the rules of a look, pictured only where the watch's policy says. */
+  private seen(): Seen {
+    const policy = this.watching.on?.pictures;
+    const picture = { image: "SU1H", mediaType: "image/jpeg", region: { x: 0, y: 0, ...FakeDevice.SPACE } };
+    if (!this.page || !this.watching.on?.index) return { picture };
+    const index = this.hiddenApp ? { elements: [], total: 0, thin: true, hidden: true } : this.screen.index(this.page, FakeDevice.SPACE);
+    return { index, ...(policy === "changed" || (policy === "thin" && index.thin) ? { picture } : {}) };
   }
 
   /** An action that may name its target by ref: done on the page's node, or refused as the Mac refuses it. */
@@ -191,6 +217,7 @@ export class FakeDevice {
       app: { version: "0.1.0", platform: "macos", os: "26.4.1" },
       ...(this.page ? { index: this.indexVersion } : {}),
       ...(this.grants ? { grants: this.grants } : {}),
+      ...(this.watchVersion ? { watch: this.watchVersion } : {}),
       ...this.state,
       ...over,
     });
@@ -202,6 +229,10 @@ export class FakeDevice {
   }
 
   event(name: string, data: Record<string, unknown>): void {
+    // The owner taking over stops the stream at once, and the session ending ends it, before KOS is told.
+    if (name === "session.paused") this.watching.pause();
+    if (name === "session.resumed") this.watching.resume();
+    if (name === "session.ended") this.watching.unwatch();
     this.send({ t: "event", name, data });
   }
 
@@ -225,6 +256,18 @@ export class FakeDevice {
     else if (msg.t === "theme") {
       this.themes.push(msg.mode as string);
       this.themeFrames.push(msg);
+    }
+    else if (msg.t === "ack") {
+      this.acks.push(msg.seq as number);
+      this.watching.ack(msg.watch as string, msg.seq as number);
+    } else if (msg.t === "call" && (msg.method === "screen.watch" || msg.method === "screen.unwatch")) {
+      const params = msg.params as Record<string, unknown>;
+      this.calls.push({ method: msg.method, params });
+      if (msg.method === "screen.watch") this.watching.watch(params as unknown as WatchParams & { session: string });
+      else this.watching.unwatch(params.watch as string);
+      this.send({ t: "reply", id: msg.id, ok: true, result: {} });
+      // The whole screen follows the answer.
+      this.tick();
     }
     else if (msg.t === "call" && msg.method === "session.status") {
       this.statuses.push(msg.params as Record<string, unknown>);

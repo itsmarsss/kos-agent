@@ -236,6 +236,7 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "system", label: "Update every night", words: "nightly auto update automatic" },
   { tab: "system", label: "Nightly hour", words: "nightly update hour time when" },
   { tab: "system", label: "Last update", words: "update result failed" },
+  { tab: "system", label: "Screen", words: "viewport window height safe area scroll display diagnostics about" },
   { tab: "system", label: "Restart KOS", words: "restart host" },
   { tab: "system", label: "Halt KOS", words: "kill stop halt resume danger" },
 ];

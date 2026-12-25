@@ -18,6 +18,13 @@ export const PROTOCOL_VERSION = 1;
  */
 export const INDEX_VERSION = 1;
 
+/**
+ * The version of `screen.watch` this side speaks (docs/computer.md, Watching
+ * the screen). A device says in its hello which it speaks; one that says
+ * none is never asked to stream, and is looked at step by step as before.
+ */
+export const WATCH_VERSION = 1;
+
 /** The path a device's WebSocket opens. */
 export const SOCKET_PATH = "/api/devices/socket";
 
@@ -107,6 +114,8 @@ export interface Hello extends DeviceState {
   index?: number;
   /** The version of standing grants the device keeps; absent for one that asks every session and says nothing of what it allowed. */
   grants?: number;
+  /** The version of `screen.watch` the device streams its screen by; absent from one that is only looked at. */
+  watch?: number;
 }
 
 /** A session a device says in its hello it held: `ended` when it lost it while away (its worker restarted, its wait for the line ran out). */
@@ -178,6 +187,8 @@ export type Method =
   | "session.end"
   | "session.status"
   | "screen.capture"
+  | "screen.watch"
+  | "screen.unwatch"
   | "pointer.move"
   | "pointer.click"
   | "pointer.drag"
@@ -557,6 +568,7 @@ export function readFrame(text: string): FromDevice | undefined {
         ...(held ? { session: held } : {}),
         ...(typeof raw.index === "number" && Number.isInteger(raw.index) && raw.index > 0 ? { index: raw.index } : {}),
         ...(typeof raw.grants === "number" && Number.isInteger(raw.grants) && raw.grants > 0 ? { grants: raw.grants } : {}),
+        ...(typeof raw.watch === "number" && Number.isInteger(raw.watch) && raw.watch > 0 ? { watch: raw.watch } : {}),
         consent,
         permissions,
         displays,

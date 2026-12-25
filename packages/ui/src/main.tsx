@@ -11,6 +11,7 @@ import { startHistory, watchStepKeys } from "./navhistory.js";
 import { keepScroll } from "./scrollmemory.js";
 import { watchKeyboard } from "./touch.js";
 import { startServiceWorker, watchInstallPrompt } from "./pwa.js";
+import { startScreenRecorderQuietly } from "./settings/screenrecorder.js";
 // The kit's pieces first, so the dashboard's own sheet says where a piece differs in its place; KaTeX's for typeset maths.
 import "@kos/kit/kit.css";
 import "@kos/kit/scrollbars.css";
@@ -24,6 +25,8 @@ applyDensity(readDensity());
 followOtherTabs();
 // A field typed into on a phone stays above the keyboard on screen.
 watchKeyboard();
+// What the screen measures, and what last changed of it on which page, for Settings, System, Screen: a hidden probe and a few listeners, no scroll heard, and never in the way of the app starting.
+startScreenRecorderQuietly();
 // Each entry stamped with its place, so Back and Forward are told from a link; then the keys and buttons that step.
 startHistory();
 watchStepKeys();
