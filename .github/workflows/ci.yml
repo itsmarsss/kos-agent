@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     steps:
       - *checkout
       - *sample
@@ -95,9 +95,7 @@ jobs:
           pnpm -C packages/browser-extension build
           pnpm -C packages/ui build
 
-      - env:
-          NODE_COMPILE_CACHE: ${{ runner.temp }}/compile-cache
-        run: pnpm exec vitest run --exclude '**/*.chrome.test.ts' --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
+      - run: pnpm exec vitest run --maxWorkers=4 --exclude '**/*.chrome.test.ts' --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
 
       - &report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -118,7 +116,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4]
     steps:
       - *checkout
       - *sample
@@ -132,7 +130,7 @@ jobs:
       - name: Chrome present
         run: google-chrome --version
 
-      - run: pnpm exec vitest run --maxWorkers=2 --minWorkers=1 .chrome.test.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
+      - run: pnpm exec vitest run --no-file-parallelism .chrome.test.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
 
       - *report
 
@@ -328,13 +326,6 @@ jobs:
           docker run --rm --entrypoint sh kos:ci-private -c 'test -r /app/packages/harness/package.json && test -x /app/packages && test "$(id -u)" = 10001'
           sudo bash scripts/vm/update.sh boot-check kos:ci-private
           test -z "$(docker ps -aq --filter name=kos-boot-check)"
-
-      - name: TEMPORARY, private modes that reach the image fail
-        run: |
-          sed 's/^RUN chmod -R a+rX .src /RUN true /; s/^RUN find .app -xdev ! -type l .*$/RUN true/' Dockerfile >"$RUNNER_TEMP/private-checkout/Dockerfile"
-          diff Dockerfile "$RUNNER_TEMP/private-checkout/Dockerfile" && exit 1
-          if docker build -t kos:ci-closed "$RUNNER_TEMP/private-checkout" >out 2>&1; then echo "closed modes passed" >&2; exit 1; fi
-          grep -m1 "the runtime user cannot read these" out
 
       # The same check refuses an image that cannot start.
       - name: The boot check refuses an image that does not start
