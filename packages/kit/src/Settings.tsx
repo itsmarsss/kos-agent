@@ -218,9 +218,10 @@ export function StatusStrip({ facts, label = "At a glance" }: { facts: readonly 
       {facts.some(waits) && (
         <m.div
           className="status-kept"
-          initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1, transition: still ? { duration: 0 } : { height: spring, opacity: inPlace.enter } }}
-          exit={{ height: 0, opacity: 0, transition: still ? { duration: 0 } : { height: spring, opacity: inPlace.exit } }}
+          // Cut to its height only while it travels: at rest nothing of it (a link's finger box) is clipped.
+          initial={{ height: 0, opacity: 0, overflow: "hidden" }}
+          animate={{ height: "auto", opacity: 1, transition: still ? { duration: 0 } : { height: spring, opacity: inPlace.enter }, transitionEnd: { overflow: "visible" } }}
+          exit={{ height: 0, opacity: 0, overflow: "hidden", transition: still ? { duration: 0 } : { height: spring, opacity: inPlace.exit } }}
         >
           {strip}
         </m.div>
