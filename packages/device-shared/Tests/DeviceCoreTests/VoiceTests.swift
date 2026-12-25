@@ -216,23 +216,53 @@ struct VoiceRulesTests {
     #expect(box(.working, during: true, byHand: false) == .ifEmpty && box(.tookOver, during: true, byHand: false) == .leave)
   }
 
-  /// Heard words sent from the box are heard words, corrected or added to; written over, what is sent is typed.
-  @Test func wordsLeftInTheBoxKeepTheirMarkUntilTheyAreWrittenOver() {
-    var box = HeardInBox()
-    #expect(box.said("anything") == .typed)
-    box.add("Forward the invoice to Alex", duringSession: true)
-    for text in ["Forward the invoice to Alex", "please forward THE invoice, to Sam", "Hi.\nForward an invoice to Alex now"] {
-      #expect(box.said(text) == .kept(duringSession: true), "\(text)")
+  private let during = HeardMark(duringSession: true, at: [Date(timeIntervalSince1970: 100)])
+
+  /// Marked from the moment heard words enter it until it is empty, whatever is done to them meanwhile.
+  @Test func aBoxWithHeardWordsIsMarkedUntilItIsEmpty() {
+    for (heard, edited) in [("invoice Alex", "invoice to Alex"), ("it's ready", "tidy the slide"), ("把发票转给他", "请把发票寄给他")] {
+      var box = HeardInBox()
+      box.changed(from: "", to: heard)
+      #expect(box.mark == nil)
+      box.add(heard, during)
+      box.changed(from: heard, to: edited)
+      #expect(box.mark == during, "\(edited)")
+      for blank in ["", " \n"] {
+        var emptied = box
+        emptied.changed(from: edited, to: blank)
+        #expect(emptied.mark == nil)
+      }
     }
-    for text in ["", "/new", "Tidy the title slide", "invoice Alex"] { #expect(box.said(text) == .typed, "\(text)") }
-    #expect(box.said("the invoice") == .kept(duringSession: true))
-    // One word alone is itself; and any of several heard during a session marks the message so.
-    var one = HeardInBox()
-    one.add("Continue", duringSession: false)
-    #expect(one.said("continue please") == .kept(duringSession: false) && one.said("go on") == .typed)
-    one.add("open it", duringSession: true)
-    #expect(one.said("Continue. Open it") == .kept(duringSession: true))
-    let kept = Said.kept(duringSession: true)
+  }
+
+  /// Emptied, the same words typed are the owner's own, and so are others that share some of them. An undo or a
+  /// paste brings the heard ones back whole, and the mark with them.
+  @Test func anEmptiedBoxIsMarkedAgainOnlyByTheHeardWordsComingBackWhole() {
+    var box = HeardInBox()
+    box.add("we will send it in the morning, it's late", during)
+    box.changed(from: "we will send it in the morning, it's late", to: "")
+    for pasted in ["Put the chart in the second slide", "it's fine"] {
+      box.changed(from: "", to: pasted)
+      #expect(box.mark == nil, "\(pasted)")
+    }
+    let words = "we will send it in the morning, it's late"
+    for end in words.indices { box.changed(from: String(words[..<end]), to: String(words[...end])) }
+    #expect(box.mark == nil)
+    box.changed(from: "", to: words)
+    #expect(box.mark == during)
+    box.changed(from: words, to: "")
+    box.changed(from: "say: ", to: "say: \(words)")
+    #expect(box.mark == during)
+  }
+
+  @Test func severalHeardThingsInTheBoxShareOneMark() {
+    var box = HeardInBox()
+    let alone = HeardMark(duringSession: false, at: [Date(timeIntervalSince1970: 50)])
+    box.add("Continue", alone)
+    #expect(box.mark == alone)
+    box.add("open it", during)
+    #expect(box.mark?.duringSession == true && Set(box.mark?.at ?? []) == Set(alone.at + during.at))
+    let kept = Said.kept(during)
     #expect(kept.spoken && kept.duringSession && kept.handsBack && !kept.byVoice && !kept.aloud && !VoiceCommand.liftsStop(spoken: kept.spoken))
     #expect(!Said.typed.aloud && Said.heard(duringSession: false, byHand: true).aloud)
   }

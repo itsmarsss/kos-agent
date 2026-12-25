@@ -105,35 +105,50 @@ public struct Unsent: Equatable, Sendable {
   }
 }
 
-/// Heard words put in the box, remembered until a message is sent from it: one that still holds them goes marked as
-/// heard, whoever pressed Send. They are still there while two words of theirs stand together in it (or the one,
-/// where one was all there was), so correcting them does not make them typed, and writing over them does.
-public struct HeardInBox: Equatable, Sendable {
-  private struct Kept: Equatable {
-    let words: [String]
-    let duringSession: Bool
+/// What a message sent from the box carries of the heard words that were put there.
+public struct HeardMark: Equatable, Sendable {
+  /// Any of them heard while KOS worked the device.
+  public var duringSession: Bool
+  /// When each thing was heard: KOS judges a session of another device's by it, not by when they are sent.
+  public var at: [Date]
+
+  public init(duringSession: Bool, at: [Date] = [Date()]) {
+    self.duringSession = duringSession
+    self.at = at
   }
 
-  private var kept: [Kept] = []
+  func joined(_ other: HeardMark?) -> HeardMark {
+    guard let other else { return self }
+    return HeardMark(duringSession: duringSession || other.duringSession, at: at + other.at.filter { !at.contains($0) })
+  }
+}
+
+/// Whether the box holds heard words: from the moment they enter it until it is empty, whatever is typed, corrected
+/// or taken out meanwhile. The words themselves are read for one thing, an undo or a paste that brings them back
+/// whole after the box was emptied.
+public struct HeardInBox: Equatable, Sendable {
+  private struct Phrase: Equatable {
+    let words: String
+    let mark: HeardMark
+  }
+
+  /// What a message sent from the box now is marked with; nil for the owner's own typing.
+  public private(set) var mark: HeardMark?
+  private var phrases: [Phrase] = []
 
   public init() {}
 
-  public mutating func add(_ words: String, duringSession: Bool) {
-    kept.append(Kept(words: Self.split(words), duringSession: duringSession))
+  /// Heard words now stand in the box.
+  public mutating func add(_ words: String, _ mark: HeardMark) {
+    phrases.append(Phrase(words: words, mark: mark))
+    self.mark = mark.joined(self.mark)
   }
 
-  /// How a message sent from the box by hand is marked.
-  public func said(_ text: String) -> Said {
-    let words = Self.split(text)
-    let pairs = Set(zip(words, words.dropFirst()).map { [$0, $1] })
-    let there = kept.filter { heard in
-      heard.words.count == 1 ? words.contains(heard.words[0]) : zip(heard.words, heard.words.dropFirst()).contains { pairs.contains([$0, $1]) }
-    }
-    return there.isEmpty ? .typed : .kept(duringSession: there.contains(where: \.duringSession))
-  }
-
-  private static func split(_ text: String) -> [String] {
-    text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+  /// The box changed, by any hand. Typed a letter at a time the same words are the owner's own.
+  public mutating func changed(from old: String, to new: String) {
+    if new.allSatisfy(\.isWhitespace) { return mark = nil }
+    guard new.count > old.count + 1 else { return }
+    for phrase in phrases where new.contains(phrase.words) && !old.contains(phrase.words) { mark = phrase.mark.joined(mark) }
   }
 }
 
@@ -206,15 +221,22 @@ public struct Utterance: Equatable, Sendable {
 public enum Said: Equatable, Sendable {
   case typed
   case heard(duringSession: Bool, byHand: Bool, ownPause: Bool = false)
-  /// Heard, not sent then, and sent since from the box by the owner's hand: marked as heard words are.
-  case kept(duringSession: Bool)
+  /// Sent by the owner's hand from a box that heard words were put in: marked as heard words are.
+  case kept(HeardMark)
 
   public var spoken: Bool { self != .typed }
+
+  /// How long before `now` each thing in a message sent from the box was heard, in milliseconds.
+  func heardAgo(_ now: Date) -> [Int]? {
+    guard case .kept(let mark) = self else { return nil }
+    return mark.at.map { max(0, Int(now.timeIntervalSince($0) * 1000)) }
+  }
 
   public var duringSession: Bool {
     switch self {
     case .typed: return false
-    case .heard(let duringSession, _, _), .kept(let duringSession): return duringSession
+    case .heard(let duringSession, _, _): return duringSession
+    case .kept(let mark): return mark.duringSession
     }
   }
 
@@ -224,8 +246,8 @@ public enum Said: Equatable, Sendable {
     return false
   }
 
-  /// Whether these words may hand back a paused device: typed, sent from the box, heard with the owner's hand on the button or the
-  /// key (`byHand`), or heard over a pause that is only the voice's own (`ownPause`).
+  /// Whether these words may hand back a paused device: typed, sent from the box, heard with the owner's hand on the
+  /// button or the key (`byHand`), or heard over a pause that is only the voice's own (`ownPause`).
   public var handsBack: Bool {
     if case .heard(_, false, false) = self { return false }
     return true

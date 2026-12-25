@@ -367,6 +367,19 @@ private struct ChipLook: ViewModifier {
   }
 }
 
+/// The box holds words the microphone heard: what is sent from it goes as heard.
+public struct HeardIcon: View {
+  public init() {}
+
+  public var body: some View {
+    Image(systemName: "waveform")
+      .font(.kos(.small, .medium))
+      .foregroundStyle(Theme.accent)
+      .help("Heard")
+      .accessibilityLabel("Heard")
+  }
+}
+
 /// A chip of a symbol and a word or two, cut at its end when there is no room.
 /// `opens` adds the chevron of one that opens something: nil for none, true turned while it is open.
 public struct Chip: View {

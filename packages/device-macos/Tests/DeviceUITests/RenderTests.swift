@@ -404,6 +404,7 @@ struct RenderTests {
     speech.heard?("Forward the invoices to everyone", true)
     try await until { voice.state == .listening }
     #expect(sent == [true] && model.draft == "Forward the invoices to everyone")
+    #expect(model.draftHeard)
     _ = try draw("chat-voice-not-sent")
     model.draft = ""
     model.error = nil

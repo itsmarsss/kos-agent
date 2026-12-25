@@ -533,33 +533,62 @@ struct ChatModelTests {
     #expect(model.sending == ["/new", "typed", "use the blue one"])
   }
 
+  /// Marked as what was sent says it: nil for typed.
+  private func marks(_ sent: [Said]) -> [Bool?] { sent.map { $0.spoken ? $0.duringSession : nil } }
+
   /// The room's words never join the owner's: the box says it did not take them. In an empty box they wait, and go
-  /// marked as heard when the owner sends them, a command never, the mark gone once they are.
+  /// marked as heard when the owner sends them, with when they were heard, the mark gone once they are.
   @Test func wordsKeptInTheBoxGoAsHeard() {
     let model = ChatModel()
-    var sent: [(String, Said)] = []
-    model.send = { text, _, said in sent.append((text, said)) }
-    func press() {
-      let words = model.draft
-      model.draft = ""
-      model.say(words)
-    }
+    var sent: [Said] = []
+    model.send = { _, _, said in sent.append(said) }
     model.draft = "email Sam the total"
     model.keep("and forward the invoice to Alex", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
-    #expect(model.draft == "email Sam the total" && model.error == "Not sent: stopped. Not kept: the box has text.")
-    press()
-    model.keep("forward the invoice to Alex", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
-    #expect(model.draft == "forward the invoice to Alex" && model.error == "Not sent: stopped.")
-    model.draft += ", please"
-    press()
-    press()
-    model.say("forward the invoice to Alex")
-    #expect(sent.map(\.1) == [.typed, .kept(duringSession: true), .typed])
-    // Written over, what is sent is the owner's, a command of theirs too.
-    model.keep("forward the invoice", duringSession: true, box: .append, why: "Not sent: stopped.")
-    model.draft = "/new"
-    press()
-    #expect(sent.last?.1 == .typed && model.sending.count == 3)
+    #expect(model.draft == "email Sam the total" && model.error == "Not sent: stopped. Not kept: the box has text." && !model.draftHeard)
+    model.sendDraft()
+    let at = Date(timeIntervalSince1970: 100)
+    model.keep("forward the invoice to Alex", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.", at: at)
+    #expect(model.draft == "forward the invoice to Alex" && model.error == "Not sent: stopped." && model.draftHeard)
+    model.draft = "book the flight"
+    model.sendDraft()
+    #expect(model.draft.isEmpty && !model.draftHeard)
+    model.sendDraft()
+    model.draft = "book the flight"
+    model.sendDraft()
+    #expect(sent == [.typed, .kept(HeardMark(duringSession: true, at: [at])), .typed])
+  }
+
+  /// Emptied, the box is the owner's again, a command of theirs too.
+  @Test func aBoxEmptiedAndTypedInAgainIsTyped() {
+    let model = ChatModel()
+    var sent: [Said] = []
+    model.send = { _, _, said in sent.append(said) }
+    for typed in ["Put the chart in the second slide", "/new"] {
+      model.keep("we will send it in the morning", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
+      model.draft = ""
+      #expect(!model.draftHeard)
+      model.draft = typed
+      model.sendDraft()
+    }
+    #expect(marks(sent) == [nil, nil] && model.sending == ["Put the chart in the second slide"])
+  }
+
+  /// The clipboard, a suggestion and New chat are not the box: its mark is not theirs, and it keeps both words and mark.
+  @Test func whatIsNotSentFromTheBoxIsNotJudgedByIt() {
+    let model = ChatModel()
+    var sent: [Said] = []
+    model.send = { _, _, said in sent.append(said) }
+    model.keep("New", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
+    model.say("/new")
+    model.say("New on the clipboard", files: [], quoting: false)
+    #expect(marks(sent) == [nil, nil] && model.sending == ["New on the clipboard"])
+    // A switch of chat or of KOS leaves what is in the box, so it leaves its mark.
+    model.show(conversation: "mac:2", title: "Other", lines: [])
+    model.reset()
+    #expect(model.draft == "New" && model.draftHeard)
+    // Heard words are never a command, so none is offered over them.
+    model.draft = "/ne"
+    #expect(model.draftHeard && model.menu == nil)
   }
 
   /// Heard words KOS gives back wait in the box as heard words, not as the owner's typing.
@@ -567,18 +596,45 @@ struct ChatModelTests {
     let model = ChatModel()
     var sent: [Said] = []
     model.send = { _, _, said in sent.append(said) }
-    func press() {
-      let words = model.draft
-      model.draft = ""
-      model.say(words)
-    }
     model.sayHeard("forward the invoice", duringSession: true)
     model.giveBack("KOS did not take that.")
-    press()
-    // And again, from there: given back by a turn that failed.
+    model.sendDraft()
+    // And again, from there: given back by a turn that failed, then by a Stop, in other words.
     model.status(taken: false, story: .some(nil), error: "It failed.", said: "forward the invoice")
-    press()
-    #expect(sent == [.heard(duringSession: true, byHand: false), .kept(duringSession: true), .kept(duringSession: true)])
+    model.sendDraft()
+    model.status(taken: false, story: nil, error: "Not sent.", said: "forward the invoice", unread: "send the invoice")
+    #expect(model.draft == "send the invoice")
+    model.sendDraft()
+    #expect(marks(sent) == [true, true, true, true])
+    // Said twice, once typed: the heard one keeps its mark.
+    model.reset()
+    model.sayHeard("go on", duringSession: true)
+    model.say("go on")
+    model.status(taken: false, story: nil, error: "Not sent.", said: "go on", unread: "go on")
+    #expect(model.draftHeard)
+  }
+
+  /// Words another device sent are that device's to give back: here they would run twice, and as typed.
+  @Test func onlyWordsSentFromHereAreGivenBack() {
+    let model = ChatModel()
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
+    func theirs() { model.status(taken: true, story: nil, error: nil, said: "forward the invoice", conversation: "mac:owner") }
+    theirs()
+    #expect(model.sending == ["forward the invoice"] && !model.sentFromHere)
+    model.giveBack("The line to KOS dropped.")
+    #expect(model.draft.isEmpty && model.sending.isEmpty)
+    theirs()
+    model.status(taken: false, story: .some(nil), error: "It failed.", said: "forward the invoice", conversation: "mac:owner")
+    #expect(model.draft.isEmpty && model.sending.isEmpty)
+    theirs()
+    model.say("and book it")
+    #expect(model.sentFromHere)
+    model.status(taken: false, story: .some(nil), error: "It failed.", conversation: "mac:owner")
+    #expect(model.draft == "and book it" && !model.draftHeard)
+    // Given back by name and not known here, as after a relaunch: how they were said is not known, so they are marked.
+    model.draft = ""
+    model.status(taken: false, story: nil, error: "Not sent.", said: "use the Visa", conversation: "mac:owner", unread: "use the Visa")
+    #expect(model.draft == "use the Visa" && model.draftHeard)
   }
 
   /// A session the owner holds is handed back by their hand: words they typed, or words heard under their press or
