@@ -215,7 +215,18 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   the kit's `Explain` and are a desk's; everything else shows, because a
   description, a card's sub, a sheet's subtitle and a hint also carry
   state, consent (what is posted or read without asking), what a number
-  means and what to type. No rule hides one of those slots. A
+  means and what to type. No rule hides one of those slots. A setting
+  row places its parts by rule: the name has the first line and the
+  control is as wide as itself; every control ends on the gutter (a
+  number field is one box with its unit inside it, so fields with a unit
+  and without share that edge; a borderless button ends its word there);
+  a More never hangs from nothing: when the line it followed only
+  explains, the door is an info mark beside the name that opens both. A
+  card's state (a pill) ends its heading's line; its buttons take a row
+  under the title. Of a tab's strip of facts a phone keeps the ones that
+  wait on the owner (warn, danger) as a line at the top, value and
+  consequence, unless a card under it lists the same. A button on a
+  field's line is the field's height. A
   dialog is a bottom sheet. A chat's state is one dot in one slot (the
   row's end, before its time) and an unread chat's name is heavier; read
   is no dot.
