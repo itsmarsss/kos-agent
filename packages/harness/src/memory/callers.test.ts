@@ -62,12 +62,34 @@ describe("callers", () => {
     expect((ws.db.prepare(`PRAGMA table_info(memory_callers)`).all() as { name: string }[]).filter((c) => c.name === "grants")).toHaveLength(1);
   });
 
+  it("never gives an id twice: a table made before ids were kept is made again with its rows, and a revoked caller's row stays", () => {
+    ws.db.exec(`CREATE TABLE memory_callers (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, token_hash TEXT NOT NULL, read_tags TEXT NOT NULL, write_global INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, last_seen_at INTEGER, grants TEXT)`);
+    ws.db.prepare(`INSERT INTO memory_callers (name, token_hash, read_tags, created_at) VALUES ('first', 'abc', '[]', 7)`).run();
+    ws.db.prepare(`INSERT INTO memory_callers (name, token_hash, read_tags, created_at, grants) VALUES ('second', 'def', '[]', 8, '{"mode":"act","accounts":[],"dailyJobs":3,"dailyUsd":1}')`).run();
+    const store = new CallerStore(ws.db, () => 50);
+    // Same ids, names and grants; a grant kept before the caps reads with their defaults.
+    expect(store.list().map((c) => [c.id, c.name, c.grant?.dailyJobs ?? null, c.grant?.maxSchedules ?? null])).toEqual([[1, "first", null, null], [2, "second", 3, 5]]);
+    // The highest id revoked: the next caller does not get it, though it may take the name.
+    expect(store.revoke(2)).toBe(true);
+    expect(store.get(2)).toBeUndefined();
+    expect(store.byName("second")).toBeUndefined();
+    const again = store.create("second", { grant: grantOf({ mode: "act" }) });
+    expect(again.caller.id).toBe(3);
+    expect(store.list().map((c) => c.id)).toEqual([1, 3]);
+    expect(ws.db.prepare(`SELECT id, revoked_at, grants FROM memory_callers WHERE id = 2`).get()).toEqual({ id: 2, revoked_at: 50, grants: null });
+    // Two live callers of one name are still refused.
+    expect(() => store.create("second")).toThrow(/already exists/);
+  });
+
   it("keeps a grant, changes it, and takes it away; a caller made without one has none", () => {
     const store = new CallerStore(ws.db);
     expect(store.create("memory-only").caller.grant).toBeNull();
     const { caller } = store.create("helper", { grant: grantOf({ mode: "read" }) });
-    expect(caller.grant).toEqual({ mode: "read", accounts: [], dailyJobs: 20, dailyUsd: 5 });
-    expect(store.update(caller.id, { grant: grantOf({ mode: "act", accounts: ["g1"], dailyJobs: 3, dailyUsd: 0.5, self: "helper-mcp" }) })?.grant).toEqual({ mode: "act", accounts: ["g1"], dailyJobs: 3, dailyUsd: 0.5, self: "helper-mcp" });
+    const caps = { maxSchedules: 5, maxAsks: 5, perMinute: 120 };
+    expect(caller.grant).toEqual({ mode: "read", accounts: [], dailyJobs: 20, dailyUsd: 5, ...caps });
+    expect(store.update(caller.id, { grant: grantOf({ mode: "act", accounts: ["g1"], dailyJobs: 3, dailyUsd: 0.5, self: "helper-mcp" }) })?.grant).toEqual({ mode: "act", accounts: ["g1"], dailyJobs: 3, dailyUsd: 0.5, ...caps, self: "helper-mcp" });
+    expect(grantOf({ mode: "act", maxSchedules: 1, maxAsks: 2, perMinute: 30 })).toMatchObject({ maxSchedules: 1, maxAsks: 2, perMinute: 30 });
+    expect(() => grantOf({ mode: "act", perMinute: 1.5 })).toThrow(/whole number/);
     // A change to its tags leaves the grant alone.
     expect(store.update(caller.id, { readTags: ["*"] })?.grant?.mode).toBe("act");
     expect(store.update(caller.id, { grant: null })?.grant).toBeNull();

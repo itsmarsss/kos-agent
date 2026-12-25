@@ -28,11 +28,17 @@ export interface Grant {
   dailyJobs: number;
   /** Dollars a day its jobs may spend without the owner being asked. */
   dailyUsd: number;
+  /** Schedules of its own it may have at once. */
+  maxSchedules: number;
+  /** Asks of its own that may wait on the owner at once; past it, nothing more is asked until some are decided. */
+  maxAsks: number;
+  /** Calls a minute its key may make. */
+  perMinute: number;
   /** The name KOS knows this caller's own MCP server by, when not the caller's name: never called while one of its jobs runs. */
   self?: string;
 }
 
-export const GRANT_DEFAULTS = { dailyJobs: 20, dailyUsd: 5 } as const;
+export const GRANT_DEFAULTS = { dailyJobs: 20, dailyUsd: 5, maxSchedules: 5, maxAsks: 5, perMinute: 120 } as const;
 const GRANT_ACCOUNTS_MAX = 32;
 const GRANT_DAILY_MAX = 1000;
 
@@ -58,6 +64,9 @@ export function grantOf(raw: unknown): Grant {
     accounts: [...new Set((accounts as string[]).map((a) => a.trim()))],
     dailyJobs: daily(g.dailyJobs, GRANT_DEFAULTS.dailyJobs, true, "daily jobs"),
     dailyUsd: daily(g.dailyUsd, GRANT_DEFAULTS.dailyUsd, false, "daily dollars"),
+    maxSchedules: daily(g.maxSchedules, GRANT_DEFAULTS.maxSchedules, true, "schedules at once"),
+    maxAsks: daily(g.maxAsks, GRANT_DEFAULTS.maxAsks, true, "asks waiting at once"),
+    perMinute: daily(g.perMinute, GRANT_DEFAULTS.perMinute, true, "calls a minute"),
     ...(typeof g.self === "string" ? { self: g.self } : {}),
   };
 }
@@ -84,17 +93,26 @@ export interface Caller {
   lastSeenAt: number | null;
 }
 
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS memory_callers (
-  id INTEGER PRIMARY KEY,
-  name TEXT NOT NULL UNIQUE,
+/**
+ * An id is a caller's for good: AUTOINCREMENT never hands one out twice,
+ * and a revoked caller's row stays (revoked_at), so nothing keyed to an id
+ * (its jobs, its asks, its schedules) is ever a later caller's. A name is
+ * free again once its caller is revoked.
+ */
+const TABLE = (name: string): string => `
+CREATE TABLE IF NOT EXISTS ${name} (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
   token_hash TEXT NOT NULL,
   read_tags TEXT NOT NULL,
   write_global INTEGER NOT NULL DEFAULT 0,
+  grants TEXT,
   created_at INTEGER NOT NULL,
-  last_seen_at INTEGER
+  last_seen_at INTEGER,
+  revoked_at INTEGER
 );
 `;
+const LIVE_NAMES = `CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_callers_live_name ON memory_callers (name) WHERE revoked_at IS NULL;`;
 
 export const CALLER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** How every caller's key begins, so one is known for what it is wherever it is sent. */
@@ -130,14 +148,32 @@ function toCaller(r: Row): Caller {
 
 export class CallerStore {
   constructor(private readonly db: Db, private readonly now: () => number = Date.now) {
-    this.db.exec(SCHEMA);
+    this.db.exec(TABLE("memory_callers"));
     this.migrate();
+    this.db.exec(LIVE_NAMES);
   }
 
-  /** Grants came after the table: added to one made before them, whose rows keep none (memory-only, as they were). */
+  /**
+   * A table made before grants, or before ids were kept for good, is made
+   * again as it is now with every row as it was: same id, name, token and
+   * tags, no grant (memory-only, as they were), none revoked.
+   */
   private migrate(): void {
-    const columns = this.db.prepare(`PRAGMA table_info(memory_callers)`).all() as { name: string }[];
-    if (!columns.some((c) => c.name === "grants")) this.db.exec(`ALTER TABLE memory_callers ADD COLUMN grants TEXT`);
+    const made = (this.db.prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'memory_callers'`).get() as { sql: string }).sql;
+    if (/AUTOINCREMENT/i.test(made)) return;
+    const had = (this.db.prepare(`PRAGMA table_info(memory_callers)`).all() as { name: string }[]).some((c) => c.name === "grants");
+    this.db.exec("BEGIN");
+    try {
+      this.db.exec(TABLE("memory_callers_kept"));
+      this.db.exec(`INSERT INTO memory_callers_kept (id, name, token_hash, read_tags, write_global, grants, created_at, last_seen_at)
+        SELECT id, name, token_hash, read_tags, write_global, ${had ? "grants" : "NULL"}, created_at, last_seen_at FROM memory_callers`);
+      this.db.exec(`DROP TABLE memory_callers`);
+      this.db.exec(`ALTER TABLE memory_callers_kept RENAME TO memory_callers`);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
   }
 
   /** Make a caller. The token comes back once; only its hash is kept. A grant names tags a claim can carry, or "*". */
@@ -153,23 +189,23 @@ export class CallerStore {
   }
 
   get(id: number): Caller | undefined {
-    const r = this.db.prepare(`SELECT * FROM memory_callers WHERE id = ?`).get(id) as Row | undefined;
+    const r = this.db.prepare(`SELECT * FROM memory_callers WHERE id = ? AND revoked_at IS NULL`).get(id) as Row | undefined;
     return r ? toCaller(r) : undefined;
   }
 
   byName(name: string): Caller | undefined {
-    const r = this.db.prepare(`SELECT * FROM memory_callers WHERE name = ?`).get(name) as Row | undefined;
+    const r = this.db.prepare(`SELECT * FROM memory_callers WHERE name = ? AND revoked_at IS NULL`).get(name) as Row | undefined;
     return r ? toCaller(r) : undefined;
   }
 
   list(): Caller[] {
-    return (this.db.prepare(`SELECT * FROM memory_callers ORDER BY name`).all() as Row[]).map(toCaller);
+    return (this.db.prepare(`SELECT * FROM memory_callers WHERE revoked_at IS NULL ORDER BY name`).all() as Row[]).map(toCaller);
   }
 
   /** The caller a token belongs to, noting the visit; undefined for a token nobody holds. */
   authenticate(token: string): Caller | undefined {
     if (!token) return undefined;
-    const r = this.db.prepare(`SELECT * FROM memory_callers WHERE token_hash = ?`).get(hash(token)) as Row | undefined;
+    const r = this.db.prepare(`SELECT * FROM memory_callers WHERE token_hash = ? AND revoked_at IS NULL`).get(hash(token)) as Row | undefined;
     if (!r) return undefined;
     this.db.prepare(`UPDATE memory_callers SET last_seen_at = ? WHERE id = ?`).run(this.now(), r.id);
     return toCaller(r);
@@ -185,9 +221,13 @@ export class CallerStore {
     return this.get(id);
   }
 
-  /** Take the caller away. Its scope's claims stay in history; nothing can read them through it again. */
+  /**
+   * Take the caller away: its key and its grant are gone, and its row stays
+   * as a mark that the id was its own. Its scope's claims stay in history;
+   * nothing can read them through it again.
+   */
   revoke(id: number): boolean {
-    return this.db.prepare(`DELETE FROM memory_callers WHERE id = ?`).run(id).changes > 0;
+    return this.db.prepare(`UPDATE memory_callers SET revoked_at = ?, token_hash = ?, grants = NULL WHERE id = ? AND revoked_at IS NULL`).run(this.now(), `revoked:${id}`, id).changes > 0;
   }
 }
 
