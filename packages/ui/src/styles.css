@@ -2802,6 +2802,12 @@ li:hover .chats-more,
   .sheet-composer-bar > .composer-model .sel-value { min-width: 0; }
   .sheet-composer-bar > .composer-model .sel-caret { display: none; }
 }
+/* A phone's box: what was remembered is its glyph alone (the total is in its name and its sheet), so the model keeps enough of its name to be told by. */
+@container (max-width: 22.5rem) {
+  .sheet-composer-bar .recall-chip { justify-content: center; min-width: var(--composer-row-h); padding-inline: 0.5rem; }
+  .sheet-composer-bar .recall-chip .recall-count { display: none; }
+  .sheet-composer-bar .recall-chip .recall-glyph { margin-right: 0; }
+}
 @container (max-width: 17rem) {
   .composer-box .sheet-composer-bar { flex-wrap: wrap; row-gap: 0.35rem; }
   .sheet-composer-bar > .send { order: 1; }
