@@ -657,7 +657,8 @@ final class DeviceController {
   /// This Mac saw the owner answer an ask it was showing: a pause that was only their hand going to it ends, and KOS
   /// is told it was an answer and not a takeover. Any other pause is theirs to hand back (Sessions.answered).
   func ownerAnswered(_ ask: String) {
-    guard let id = sessions.answered(ask: ask, now: Date()) else { return }
+    // Whole screen came on over that pause: only Hand back ends it now.
+    guard whole.phase != .paused, let id = sessions.answered(ask: ask, now: Date()) else { return }
     Log.session.notice("resumed: the pause was the owner answering")
     overlay.setPaused(false)
     owner.ignorePointer(for: Self.handOverGrace)
