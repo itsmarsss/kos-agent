@@ -1380,10 +1380,10 @@ and no switch turns it on.
   the date does not move, read at each step; on Stop, with a session or
   none, on the Mac or in a chat with a turn or a session of KOS's going
   (`session.end` with no session and `stopped`, to every Mac that knows
-  the mode); on lock, sleep, screen saver or user
-  switch (a notice, or two looks in a row), on Pause KOS on this Mac, KOS's kill switch, a permission lost,
-  the line dropping, unpairing or quitting. Its session ends with it, and
-  nothing brings it back but the switch.
+  the mode); on lock, sleep, screen saver or user switch (a notice, or two
+  looks in a row); on Pause KOS on this Mac, KOS's kill switch, a
+  permission lost, the line dropping, unpairing or quitting. Its session
+  ends with it, and nothing brings it back but the switch.
 - **The log.** Each step's entry has `approvedBy` "whole screen",
   `decidedVia` `whole-screen` and `skipped`, the steps of it that would
   have asked and why, or that they were not judged, on a screen with no
