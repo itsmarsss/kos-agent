@@ -1636,6 +1636,8 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) .empty:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
   /* A count is state and shows: a group's, a tab's, a chip's. Only one its page says is the very figure beside the page's title (Count's `said`) is left out, by what the page knows, never by where the count sits. */
   :where([data-phone]) .count[data-said]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  /* A group's head is as tall with its count as without, so one coming back moves nothing under it. */
+  :where([data-phone]) .group-head .group-title > .count:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-block: -0.25rem; }
   /* While rows are chosen the bulk bar has the chips' place, and with them the figure: a group says its own again. */
   :where([data-phone]) .list-under:has(> .list-bulk, > * > .list-bulk) .group-title > .count[data-said]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: inline-block; }
   /* Compact: a chip's and a tab's count is a bare figure after the word, not a pill in a pill. */
