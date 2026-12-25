@@ -281,8 +281,8 @@ final class Settings {
   func hide(_ bundle: String) { change { $0.hide(bundle) } }
   func unhide(_ bundle: String) { change { $0.unhide(bundle) } }
 
-  /// The Keychain would not give the owner's rules up, so KOS is paused here and nothing they change is kept until it does.
-  var rulesRefused: Bool { keeper.refused }
+  /// Why what the owner changes here is not kept, when it is not.
+  var rulesProblem: String? { keeper.problem }
 
   func isHidden(_ bundleId: String?) -> Bool {
     HiddenApps.contains(bundleId, in: hiddenApps)

@@ -1,5 +1,17 @@
 import AppKit
 
+/// A center that holds a notice back while the app that watches is not in front, unless it is asked not to.
+/// KOS for Mac is almost never in front.
+protocol HoldingCenter {
+  func watch(_ observer: Any, _ selector: Selector, _ name: Notification.Name, _ behavior: DistributedNotificationCenter.SuspensionBehavior)
+}
+
+extension DistributedNotificationCenter: HoldingCenter {
+  func watch(_ observer: Any, _ selector: Selector, _ name: Notification.Name, _ behavior: DistributedNotificationCenter.SuspensionBehavior) {
+    addObserver(observer, selector: selector, name: name, object: nil, suspensionBehavior: behavior)
+  }
+}
+
 /// The Mac leaving the owner's eyes: the display or the Mac asleep, the screen locked or its saver up, another user
 /// switched to. One watch for all that may not go on unseen: the microphone (`ListeningGuard`) and a computer
 /// session. It says when the owner left and never when they came back: nothing it ended starts again by itself.
@@ -32,10 +44,12 @@ public final class OwnerAway: NSObject {
     Notification.Name("com.apple.screenIsLocked"), saverUpNotice,
   ]
 
-  /// The saver gone, by its own notice or by what cannot happen under it: a missed one never refuses starts for good.
-  static let saverGone: [Notification.Name] = [
-    Notification.Name("com.apple.screensaver.didstop"), Notification.Name("com.apple.screenIsUnlocked"),
-  ]
+  /// The saver gone, by its own notice or by what tells of the owner back at the Mac: the notices are undocumented,
+  /// and one lost must not refuse every start after it.
+  static let saverGone = (
+    workspace: [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification],
+    distributed: [Notification.Name("com.apple.screensaver.didstop"), Notification.Name("com.apple.screenIsUnlocked")]
+  )
   private static let saverUpNotice = Notification.Name("com.apple.screensaver.didstart")
 
   private var told: [(String) -> Void] = []
@@ -66,18 +80,18 @@ public final class OwnerAway: NSObject {
   init(centers: Centers, reading: @escaping () -> Reading) {
     self.reading = reading
     super.init()
-    for name in Self.saverGone {
-      centers.distributed.addObserver(self, selector: #selector(saverStopped(_:)), name: name, object: nil)
-    }
-    for name in Self.workspaceNotices {
-      centers.workspace.addObserver(self, selector: #selector(left(_:)), name: name, object: nil)
-    }
-    for name in Self.distributedNotices {
-      // KOS for Mac is rarely the app in front, and macOS may hold these back from one that is not.
-      if let distributed = centers.distributed as? DistributedNotificationCenter {
-        distributed.addObserver(self, selector: #selector(left(_:)), name: name, object: nil, suspensionBehavior: .deliverImmediately)
+    watch(centers, workspace: Self.workspaceNotices, distributed: Self.distributedNotices, #selector(left(_:)))
+    watch(centers, workspace: Self.saverGone.workspace, distributed: Self.saverGone.distributed, #selector(saverStopped(_:)))
+  }
+
+  /// The one way any notice is watched: at once, in front or not.
+  private func watch(_ centers: Centers, workspace: [Notification.Name], distributed: [Notification.Name], _ selector: Selector) {
+    for name in workspace { centers.workspace.addObserver(self, selector: selector, name: name, object: nil) }
+    for name in distributed {
+      if let holding = centers.distributed as? HoldingCenter {
+        holding.watch(self, selector, name, .deliverImmediately)
       } else {
-        centers.distributed.addObserver(self, selector: #selector(left(_:)), name: name, object: nil)
+        centers.distributed.addObserver(self, selector: selector, name: name, object: nil)
       }
     }
   }
@@ -105,5 +119,19 @@ public final class OwnerAway: NSObject {
 
   @objc private func saverStopped(_: Notification) {
     saverUp = false
+  }
+}
+
+/// The once-a-second look for an end no notice told of. One reading alone ends nothing: a monitor unplugged or
+/// switched leaves the Mac with no display for a moment.
+public struct AwayLooks {
+  private var before = false
+
+  public init() {}
+
+  /// Whether this look and the one before it both found the owner away.
+  public mutating func saw(away: Bool) -> Bool {
+    defer { before = away }
+    return away && before
   }
 }

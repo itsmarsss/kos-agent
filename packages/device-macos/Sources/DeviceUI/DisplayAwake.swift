@@ -2,9 +2,9 @@ import DeviceCore
 import Foundation
 
 /// Keeps the display on while KOS works, and only then: a display that idles off, or a saver that comes up, ends the
-/// session (`OwnerAway`), and KOS's own work is no input macOS counts. Follows the session itself, so whatever ends,
-/// pauses or holds it up lets the display go; macOS lets go of it with the process, however that ends. The Mac so
-/// does not lock by itself while KOS works, which the session's time limit and idle limit bound.
+/// session (`OwnerAway`), and much of KOS's work posts no input. Follows the session itself, so whatever ends or
+/// pauses it lets the display go; macOS lets go of it with the process, however that ends. The Mac so does not lock by
+/// itself while a session is live, which its time limit and idle limit bound.
 @MainActor
 public final class DisplayAwake {
   private let hold: () -> NSObjectProtocol
@@ -22,9 +22,10 @@ public final class DisplayAwake {
     self.release = release
   }
 
-  /// Live, not the owner's to hand back, and not waiting on them: then nobody is working, and the display may sleep.
+  /// Live, and not the owner's to hand back. A wait for their yes keeps it: they may give it from their phone, and the
+  /// idle limit runs meanwhile.
   public func follow(_ session: LiveSession?) {
-    let working = session.map { !$0.paused && !$0.waiting } ?? false
+    let working = session.map { !$0.paused } ?? false
     if working, held == nil {
       held = hold()
     } else if !working, let token = held {
