@@ -210,18 +210,15 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   meta line, 15 body, 16 a row's or a tile's title; 13 is the floor in a
   row). A count is said once, in the page bar; a filter chip with nothing
   in it is not drawn; an empty list is one short line and one action at
-  most. Settings are labels and controls, and what is hidden is marked,
-  never guessed: words that only explain how a thing works are wrapped in
-  the kit's `Explain` and are a desk's; everything else shows, because a
-  description, a card's sub, a sheet's subtitle and a hint also carry
-  state, consent (what is posted or read without asking), what a number
-  means and what to type. No rule hides one of those slots. A setting
+  most. Settings are labels and controls (see Copy): no rule hides a
+  description, a card's sub, a sheet's subtitle or a hint at any width,
+  because what is drawn there is state, consent, what a number means or
+  what to type. A setting
   row places its parts by rule: the name has the first line and the
   control is as wide as itself; every control ends on the gutter (a
   number field is one box with its unit inside it, so fields with a unit
   and without share that edge; a borderless button ends its word there);
-  a More never hangs from nothing: when the line it followed only
-  explains, the door is an info mark beside the name that opens both. A
+  how a setting works is behind the info mark beside its name. A
   card's state (a pill) ends its heading's line; its buttons take a row
   under the title. Of a tab's strip of facts a phone keeps the ones that
   wait on the owner (warn, danger) as a line at the top, value and
@@ -320,8 +317,8 @@ and the dashboard's `styles.css` draw the same things.
   sits apart at the far left. A confirm is Cancel, then what it confirms,
   last, in danger.
 - **Empty.** A list with nothing in it says so (the kit's `EmptyState`): a
-  dashed box with a title on a page, one quiet line in a card or a rail, a
-  row across a table. A search or filter that finds nothing says "No <things>
+  dashed box with a title and at most its one action on a page, no sentence
+  under the title; one quiet line in a card or a rail, a row across a table. A search or filter that finds nothing says "No <things>
   match these words and filters." and offers one Clear filters, on every
   page. Something asked for that is not there says "No <kind> called
   “<name>”" with the way back (`NotFound`), never the server's words.
@@ -594,6 +591,43 @@ ago", "3h ago", "2d ago", "in 25m"; a clock time is `momentWords`'s ("Tomorrow
 ago or "Never run".
 An approval says who asks by that name, on the dashboard, in #needs-you, in
 the channel it was asked in and in a DM.
+
+## Copy
+
+The interface is labels and values. A control explains itself through its
+label, its grouping, its value, its placeholder, its unit and its state;
+a sentence under it is a failure of the control, so fix the control first
+(a better label, the default as the placeholder, the unit in the field, a
+state pill).
+
+- **No explainer prose, at any width.** No sentence that says what a
+  setting is, how a thing works, where else it is set or what the page is
+  for: not under a setting, a card's or a section's title, a page's or a
+  sheet's title, a field, or an empty list. No footnotes, no "saves as you
+  go" notes, no narrated headlines.
+- **What may stay, as one short line.** A state (Last update, what opens
+  the vault, "On, MacBook"); a warning; what a press does that the label
+  cannot say ("Sign-ins stay", "A new one signs out every remembered
+  browser"); consent, whole and at every width (what KOS reads, posts or
+  runs without asking, and what always asks); a limit that bites ("0 is
+  off", "Never fewer than the steps in a turn"); what to type when the
+  placeholder cannot show it. Steps the owner follows elsewhere (a
+  provider's console, pairing a device) are instructions, not explanation,
+  and stay where they are done.
+- **How it works goes behind the info mark, or goes.** The few things worth
+  knowing that are none of the above sit behind the info mark beside the
+  name: `about` on the kit's `SettingRow` and `SettingsCard`, a button in a
+  44 px box, `aria-expanded` over the words it opens, in the Tab order. Most
+  rows have none. It is never the only place a warning or consent is said.
+- **An empty list** is a title and at most its one action. A tab's strip of
+  facts is label and value; a line under a value only when it is a state or
+  a consequence.
+- **The ratchet.** `copy.test.ts` counts each source file's description
+  words (`copyscan.ts`: `description`, `sub`, `subtitle`, `hint`, `note`,
+  `detail`, an `EmptyState`'s body, `.hint` and its kin) and its words
+  behind info marks against `copy.ceiling.json`. A ceiling only goes down.
+  New copy that needs a line says which of the kinds above it is, in the
+  PR, and raises its file's ceiling by hand.
 
 ## The face
 
