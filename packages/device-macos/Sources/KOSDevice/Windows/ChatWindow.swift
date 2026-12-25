@@ -14,7 +14,7 @@ final class ChatWindow: NSPanel {
   /// The window gave the keyboard up, to another app the owner may select in.
   var onResign: (() -> Void)?
 
-  init(model: ChatModel) {
+  init(model: ChatModel, voice: VoiceModel) {
     super.init(
       contentRect: NSRect(origin: .zero, size: ChatView.size),
       styleMask: [.nonactivatingPanel, .titled, .closable, .resizable, .fullSizeContentView],
@@ -30,7 +30,7 @@ final class ChatWindow: NSPanel {
     becomesKeyOnlyIfNeeded = false
     isReleasedWhenClosed = false
     backgroundColor = NSColor(Theme.bg)
-    contentView = NSHostingView(rootView: ChatView(model: model).kosWindowVisibility())
+    contentView = NSHostingView(rootView: ChatView(model: model, voice: voice).kosWindowVisibility())
     minSize = ChatView.smallest
     setFrameAutosaveName(Self.place)
     if !setFrameUsingName(Self.place), let screen = NSScreen.main {

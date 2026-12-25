@@ -28,6 +28,20 @@
       "32": "icon32.png"
     }
   },
+  "commands": {
+    "open-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+K"
+      },
+      "description": "Open the side panel"
+    },
+    "talk": {
+      "suggested_key": {
+        "default": "Alt+Shift+Space"
+      },
+      "description": "Talk to KOS: press to start, press to send"
+    }
+  },
   "side_panel": {
     "default_path": "panel.html"
   },

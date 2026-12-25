@@ -210,7 +210,7 @@ export function conversationEvents(messages: ModelMessage[], where?: ActionHome)
 
       if (block.type === "text") {
         // Room talk kept beside a guest-room message is the model's context, not a line anyone typed here.
-        if (block.guestContext) continue;
+        if (block.guestContext || block.overheard) continue;
         // A quote goes with the owner's words it came with.
         if (block.quote) {
           const last = events.at(-1);

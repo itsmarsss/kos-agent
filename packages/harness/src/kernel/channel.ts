@@ -107,6 +107,8 @@ export function connectChannel(
         ...(ctx.contextTaint ? { contextTaint: ctx.contextTaint } : {}),
         ...(ctx.quote ? { quote: surfaceQuote(ctx.quote) } : {}),
         ...(ctx.roomTalk ? { roomTalk: ctx.roomTalk } : {}),
+        ...(ctx.spoken ? { spoken: true } : {}),
+        ...(ctx.spoken && ctx.duringSession ? { duringSession: true } : {}),
         ...(ctx.late ? { late: true } : {}),
         ...(ctx.sentAt !== undefined ? { sentAt: ctx.sentAt } : {}),
         ...(ctx.missed?.length ? { missed: ctx.missed } : {}),

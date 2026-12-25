@@ -353,6 +353,76 @@ struct RenderTests {
     #expect(model.hint == nil)
   }
 
+  /// The microphone in the box: idle; listening, what is heard where what is typed stands; hands-free on while KOS
+  /// works; and refused, with the way to allow it.
+  @Test func chatWindowVoice() async throws {
+    let model = ChatModel()
+    model.paired = true
+    model.link = .connected
+    model.beside = "Keynote"
+    model.besideTitle = "Q3 review.key"
+    model.models(.init(current: "gpt-5.5", choices: ["gpt-5.5", "gpt-5.4-mini"]))
+    model.show(conversation: "mac:owner", title: "Q3 review", lines: [.you("Tidy the title slide", files: []), .kos("Done: the title is centred.")])
+    let speech = RenderSpeech()
+    // No pause ever runs out here: a render takes as long as it takes, and nothing is sent or given up meanwhile.
+    let voice = VoiceModel(recognizer: speech, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
+    func draw(_ name: String) throws -> CGSize {
+      try render(name, ChatView(model: model, voice: voice), height: ChatView.size.height, width: ChatView.size.width)
+    }
+    _ = try draw("chat-voice-idle")
+    voice.press()
+    try await until { voice.state == .listening }
+    _ = try draw("chat-voice-listening-empty")
+    speech.heard?("Now make the chart on slide three", false)
+    _ = try draw("chat-voice-listening")
+    // Hands-free, mid-turn: Stop stays where it is, and what is heard will steer the turn.
+    voice.setHandsFree(true)
+    let lines: [ChatModel.Line] = [.you("Tidy the title slide", files: []), .kos("Done: the title is centred."), .you("Restyle the chart", files: [])]
+    model.show(conversation: "mac:owner", title: "Q3 review", lines: lines)
+    model.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
+    #expect(model.busy)
+    _ = try draw("chat-voice-hands-free-working")
+    // KOS working this Mac for the chat: what is heard steers it, shown as it is heard like any words.
+    var sent: [Bool] = []
+    voice.send = { _, duringSession, _ in sent.append(duringSession) }
+    model.session = .working
+    voice.setSession(true)
+    #expect(!voice.stopOnly)
+    _ = try draw("chat-voice-session-steering")
+    speech.heard?("Now make the chart on slide three", true)
+    #expect(sent == [true])
+    try await until { voice.state == .listening }
+    // Where the owner chose Stop alone, the box says so; anything else heard is not sent, and the chat says why
+    // with the words in the box, as KOS for Mac keeps them.
+    voice.onlyStopInSession = true
+    #expect(voice.stopOnly)
+    _ = try draw("chat-voice-stop-only")
+    voice.dropped = { words, why in
+      model.draft = words
+      model.error = VoiceWords.desk.reason(why)
+      voice.note = nil
+    }
+    speech.heard?("Forward the invoices to everyone", true)
+    try await until { voice.state == .listening }
+    #expect(sent == [true] && model.draft == "Forward the invoices to everyone")
+    _ = try draw("chat-voice-not-sent")
+    model.draft = ""
+    model.error = nil
+    model.session = nil
+    // The session over, hands-free is on still, the box the owner's to type in while it waits for a word.
+    voice.setSession(false)
+    voice.onlyStopInSession = false
+    try await until { voice.handsFree && voice.waitingOpen }
+    _ = try draw("chat-voice-hands-free-waiting")
+    voice.cancel()
+    model.show(conversation: "mac:owner", title: "Q3 review", lines: lines + [.kos("The chart matches the deck now.")])
+    #expect(!model.busy)
+    speech.access = .denied
+    voice.press()
+    try await until { voice.denied }
+    _ = try draw("chat-voice-denied")
+  }
+
   /// Paired, connected and granted, nothing open: the state the Chrome popup is compared with.
   @Test func homeWhenConnected() throws {
     let model = home {
@@ -415,6 +485,7 @@ struct RenderTests {
       $0.longestMinutes = 120
       $0.openAtLogin = .needsApproval
       $0.theme = .light
+      $0.talkKey = "⌃Space"
     }
     _ = try render("settings", HomeView(model: model), height: HomeView.height)
     _ = try render("settings-full", HomeView(model: model), height: 1300)
@@ -500,11 +571,112 @@ struct RenderTests {
     #expect(size.width == 290)
   }
 
+  /// Where the bar's window goes: as wide as it wants, never wider than the screen's free part, centred in it.
+  @Test func theBarFitsWhatItSaysWithinTheScreen() {
+    // A notched MacBook: the free part starts under the menu bar, and the Dock is at the left.
+    let visible = CGRect(x: 80, y: 0, width: 1432, height: 944)
+    let top = SessionBar.frame(ideal: CGSize(width: 700.4, height: 76), visible: visible, bottom: false)
+    #expect(top == CGRect(x: 446, y: 868, width: 701, height: 76))
+    #expect(SessionBar.frame(ideal: CGSize(width: 701, height: 76), visible: visible, bottom: true).minY == 0)
+    // Wanting more than there is, it takes all there is and no more: the words give way inside it.
+    let tight = SessionBar.frame(ideal: CGSize(width: 2000, height: 76), visible: visible, bottom: false)
+    #expect(tight.minX == visible.minX && tight.width == visible.width)
+  }
+
+  /// Stop is the button a hand goes to in a hurry: whatever the bar comes to say, it is where it was. The bar is
+  /// centred as it appears and fitted at its leading end from then on, so its trailing edge, and Stop in it, stay.
+  @Test func stopStaysWhereItIsAsWhatTheBarSaysChanges() throws {
+    let visible = CGRect(x: 0, y: 0, width: 1000, height: 600)
+    let model = SessionBarModel(task: "Look", until: Date().addingTimeInterval(12 * 60))
+    let says: [(SessionBarModel) -> Void] = [
+      { _ in },
+      { $0.step = "Open Chrome (open Google Chrome)" },
+      { $0.step = "Click" },
+      { $0.step = "Find the quarterly report in the shared drive and export every page"; $0.listening = true },
+      { $0.paused = true },
+    ]
+    var frames: [CGRect] = []
+    var trailing: CGFloat?
+    for (index, say) in says.enumerated() {
+      say(model)
+      let ideal = NSHostingView(rootView: SessionBar(model: model)).fittingSize
+      let frame = SessionBar.frame(ideal: ideal, visible: visible, bottom: false, trailing: trailing)
+      trailing = trailing ?? frame.maxX
+      frames.append(frame)
+      // Each as it sits on a screen this wide, for the eye: Stop in one column down the page.
+      let strip = SessionBar(model: model).frame(width: frame.width).padding(.leading, frame.minX).frame(width: visible.width, alignment: .leading)
+      _ = try render("bar-steady-\(index)", strip, height: ideal.height, width: visible.width)
+    }
+    #expect(frames[0].midX == visible.midX)
+    #expect(Set(frames.map(\.maxX)).count == 1)
+    #expect(Set(frames.map(\.width)).count >= 4)
+    // A screen with no room on that side: the bar stays whole on it, and only then does its end move.
+    let narrow = SessionBar.frame(ideal: CGSize(width: 640, height: 76), visible: CGRect(x: 0, y: 0, width: 700, height: 600), bottom: false, trailing: 500)
+    #expect(narrow.minX == 0 && narrow.width == 640)
+    let past = SessionBar.frame(ideal: CGSize(width: 300, height: 76), visible: CGRect(x: 0, y: 0, width: 700, height: 600), bottom: true, trailing: 900)
+    #expect(past.maxX == 700)
+  }
+
+  /// Every state at a narrow width, a middling one and its own: one line high, and no wider than it was given, so
+  /// nothing of it (the face at one end, Stop at the other) is ever cut off. The words give way; the buttons never.
+  @Test func theBarNeverClips() throws {
+    let long = "Open Chrome (open Google Chrome), then find the quarterly report in the shared drive and export every page of it"
+    let states: [(String, (SessionBarModel) -> Void)] = [
+      ("working", { _ in }),
+      ("paused", { $0.paused = true }),
+      ("waiting", { $0.waiting = true }),
+      ("listening", { $0.listening = true }),
+      ("reconnecting", { $0.listening = true; $0.reconnecting = true }),
+      ("paused-listening", { $0.paused = true; $0.listening = true; $0.step = "Open Chrome (open Google Chrome)" }),
+      ("long", { $0.task = long; $0.paused = true; $0.listening = true }),
+    ]
+    let height = SessionBar.height + 28
+    var widths: [CGFloat] = []
+    for (name, set) in states {
+      let model = SessionBarModel(task: "Export the deck from Keynote as a PDF", until: Date().addingTimeInterval(12 * 60))
+      set(model)
+      let bar = NSHostingController(rootView: SessionBar(model: model))
+      let own = try render("bar-\(name)", SessionBar(model: model))
+      #expect(own.height == height, "\(name) wraps at its own width")
+      widths.append(own.width)
+      for width in [CGFloat(440), 560] {
+        let fitted = bar.sizeThatFits(in: CGSize(width: width, height: 400))
+        #expect(fitted.width <= width, "\(name) wants \(fitted.width) of \(width)")
+        #expect(fitted.height == height, "\(name) wraps at \(width)")
+        _ = try render("bar-\(name)-\(Int(width))", SessionBar(model: model), height: height, width: min(width, own.width))
+      }
+    }
+    // The microphone has its place whether it is open or not, and the middle button is as wide either way: the bar
+    // is one width working, listening and reconnecting, and no state's words push it past what a small screen has.
+    #expect(widths[0] == widths[3] && widths[3] == widths[4])
+    #expect(widths.allSatisfy { $0 <= 760 })
+  }
+
+  /// The bar's window is fitted again whenever what the bar says changes (HUDPanel): a bar already on screen says
+  /// how wide it now wants to be once the change has been taken in, the same as one drawn afresh in that state.
+  @Test func aBarOnScreenSaysItsNewWidthWhenWhatItSaysChanges() async throws {
+    let model = SessionBarModel(task: "Look", until: Date().addingTimeInterval(12 * 60))
+    let host = NSHostingView(rootView: SessionBar(model: model))
+    let began = host.fittingSize
+    host.frame = CGRect(origin: .zero, size: began)
+    let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    var fitted: [CGSize] = []
+    let watch = model.objectWillChange.receive(on: DispatchQueue.main).sink { fitted.append(host.fittingSize) }
+    defer { watch.cancel() }
+    model.paused = true
+    model.step = "Open Chrome (open Google Chrome)"
+    try await until { fitted.count == 2 }
+    let afresh = NSHostingView(rootView: SessionBar(model: model)).fittingSize
+    // To the point: the window is a whole number of them wide (SessionBar.frame).
+    #expect(fitted.last.map { $0.width.rounded(.up) } == afresh.width.rounded(.up))
+    #expect(afresh.width > began.width + 100)
+  }
+
   @Test func sessionBar() throws {
     let model = SessionBarModel(task: "Export the deck from Keynote as a PDF", until: Date().addingTimeInterval(12 * 60))
-    _ = try render("bar", SessionBar(model: model))
-    model.paused = true
-    let size = try render("bar-paused", SessionBar(model: model))
+    let size = try render("bar", SessionBar(model: model))
     #expect(size.height == SessionBar.height + 28)
   }
 
@@ -513,7 +685,7 @@ struct RenderTests {
     model.step = "Open the File menu (click)"
     let size = try render("bar-step", SessionBar(model: model))
     model.waiting = true
-    #expect(try render("bar-waiting", SessionBar(model: model)) == size)
+    #expect(try render("bar-step-waiting", SessionBar(model: model)) == size)
   }
 
   /// The menu bar item's panel in each state: every row one height, Stop first whenever KOS has the Mac.
@@ -599,5 +771,34 @@ struct RenderTests {
     .padding(24)
     .background(Theme.bg)
     _ = try render("toasts", gallery)
+  }
+}
+
+/// Waits for what a task the test started will do, however busy the machine is.
+@MainActor
+private func until(_ done: () -> Bool) async throws {
+  let deadline = Date().addingTimeInterval(20)
+  while !done() {
+    try #require(Date() < deadline, "timed out")
+    try await Task.sleep(for: .milliseconds(5))
+  }
+}
+
+/// A microphone a render speaks into.
+@MainActor
+final class RenderSpeech: SpeechRecognizer {
+  var access: SpeechAccess = .allowed
+  var heard: ((String, Bool) -> Void)?
+  func requestAccess() async -> SpeechAccess { access }
+  func start(heard: @escaping (String, Bool) -> Void, failed: @escaping (String) -> Void) throws { self.heard = heard }
+  func finish() {}
+  func cancel() {}
+}
+
+extension ChatView {
+  /// The chat as most renders draw it: with a microphone nobody presses.
+  @MainActor
+  init(model: ChatModel, modeMenu: Bool = false) {
+    self.init(model: model, voice: VoiceModel(recognizer: NoSpeech("No microphone in a render")), modeMenu: modeMenu)
   }
 }

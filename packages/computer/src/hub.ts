@@ -6,6 +6,7 @@ import type { Build } from "./builds.js";
 import { publicKeyFromRaw, type HostKey } from "./keys.js";
 import { DeviceError, DeviceLink, type Refusal, type Socket } from "./link.js";
 import { PairingCodes, type CodeKind, type PairingCode } from "./pairing.js";
+import type { VoiceMethod } from "./voice.js";
 import { BROWSER_PLATFORM, CLOSE, INDEX_VERSION, PHONE_PLATFORM, PROTOCOL_VERSION, WATCH_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type SessionAuto, type Size, type Target, readSessionAuto } from "./protocol.js";
 import { MAX_ASK_MINUTES, type ComputerSettings, type Device, type DeviceStore } from "./store.js";
 
@@ -139,6 +140,8 @@ export class DeviceHub {
   readonly codes: PairingCodes;
   private readonly links = new Map<string, DeviceLink>();
   private readonly sessions = new Map<string, Session>();
+  /** When a session on one of the owner's own devices last ended. */
+  private lastOver: number | undefined;
   /** Why a conversation's last session ended, so its next call can say so. */
   private readonly endings = new Map<string, EndReason | "offline" | "removed">();
   private readonly listeners = new Set<() => void>();
@@ -319,6 +322,21 @@ export class DeviceHub {
     this.links.get(deviceId)?.tell(frame);
   }
 
+  /**
+   * Whether KOS is working one of the owner's own devices, or stopped within
+   * `withinMs`: what any of their microphones hears then may be the room, or
+   * what a screen plays. Never the cloud browser's session, which no room hears.
+   */
+  workedLately(withinMs: number): boolean {
+    if (this.lastOver !== undefined && this.now() - this.lastOver < withinMs) return true;
+    return [...this.sessions.values()].some((s) => !this.cloudId(s.device));
+  }
+
+  private cloudId(id: string): boolean {
+    const device = this.deps.store.get(id);
+    return device !== undefined && this.isCloud(device);
+  }
+
   /** Whether a device has a session live, or is asking the owner for one. */
   inUse(deviceId: string): boolean {
     return [...this.sessions.values()].some((s) => s.device === deviceId) || [...this.asks.values()].some((a) => a.device === deviceId);
@@ -434,6 +452,7 @@ export class DeviceHub {
   /** A session over on this side, why, and who ended it, said in the host's log. */
   private drop(session: Session, why: EndReason | "offline" | "removed", by: string): void {
     if (!this.sessions.delete(session.id)) return;
+    if (!this.cloudId(session.device)) this.lastOver = this.now();
     this.log(`devices: session ${session.id} on ${this.named(session.device)} for chat ${session.conversation} ended: ${why}, by ${by}`);
     this.endings.set(session.conversation, why);
     for (const l of [...this.endListeners]) l(session, why);
@@ -811,7 +830,7 @@ export class DeviceHub {
    * a Chrome's, a Mac's clipboard. The device's answer, or its refusal;
    * offline when it is not on.
    */
-  async request(deviceId: string, method: PanelMethod | "clipboard.read", params: Record<string, unknown>, timeoutMs = PANEL_TIMEOUT_MS): Promise<Record<string, unknown>> {
+  async request(deviceId: string, method: PanelMethod | VoiceMethod | "clipboard.read", params: Record<string, unknown>, timeoutMs = PANEL_TIMEOUT_MS): Promise<Record<string, unknown>> {
     // Showing the chat goes on under the kill switch; reading a page or a clipboard does not.
     if ((method === "page.read" || method === "clipboard.read") && this.deps.halted()) throw new DeviceError("halted", "KOS is halted by the kill switch");
     const link = this.links.get(deviceId);

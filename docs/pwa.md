@@ -41,8 +41,17 @@ All built by `pnpm build` (`packages/ui/scripts/pwa.mjs`, after Vite):
 the translucent status bar, and a `theme-color` the page keeps to the
 palette it draws (`theme.ts`). The page is drawn under the status bar, the
 Dynamic Island and the home indicator; `touch.css` keeps the phone bar, the
-drawer, the composer and every page clear of them by the safe-area insets,
-and fills the status bar's strip with the page's background.
+drawer, the composer and every page clear of the top and sides by the
+safe-area insets (the foot keeps none: `--safe-bottom` is 0, the home
+indicator drawn over what ends there), and fills the status bar's strip
+with the page's background.
+
+An app on an iPhone's Home Screen takes its left edge from the system
+(`takeEdges`, `touch.ts`): iOS reads a finger that starts there as Back and
+slides the page away, and only a prevented `touchstart` stops it. The cost,
+in a strip 24 px wide at the left: a tap is clicked by the page, and a drag
+down scrolls by the finger's travel with no glide after it lifts.
+A touch that starts inside an artifact's frame is not covered: it never reaches the page.
 
 **The service worker** (`packages/ui/sw/worker.ts`, its routing in
 `src/swroute.ts`) keeps one thing: the dashboard's own built files of one

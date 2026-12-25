@@ -1,3 +1,4 @@
+import type { SpeechAudio, Transcript } from "./transcribe.js";
 import type { GenerateRequest, ModelResponse } from "./types.js";
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -36,4 +37,6 @@ export interface Provider {
     spec: ModelSpec,
     apiKey: string,
   ): Promise<ModelResponse>;
+  /** Speech to words, on a provider that has such a model; absent, it cannot be a transcribe route. */
+  transcribe?(audio: SpeechAudio, model: string, apiKey: string, signal?: AbortSignal): Promise<Transcript>;
 }

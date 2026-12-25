@@ -47,7 +47,7 @@ function opens(m: ModelMessage): boolean {
 function ownWords(content: readonly ContentBlock[]): string {
   return content
     .flatMap((b) => {
-      if (b.type !== "text" || b.guestContext) return [];
+      if (b.type !== "text" || b.guestContext || b.overheard || b.ownerOnly) return [];
       if (!b.quote) return [b.text];
       return b.text.startsWith(QUOTE_HEAD) || b.text.startsWith(LOG_QUOTE_HEAD) ? [] : [b.text.replace(b.quote.text, "")];
     })
@@ -75,6 +75,7 @@ function carried(m: ModelMessage, speaker: Speaker): TaintSource[] {
     if (b.type === "file" || b.type === "image") out.push({ kind: "file", ...(b.name ? { where: b.name } : {}) });
     if (b.type !== "text") continue;
     if (b.guestContext) out.push({ kind: "guest", where: "people in the room" });
+    if (b.overheard) out.push({ kind: "speech" });
     if (b.quote) out.push({ kind: "page", where: hostOf(b.quote.from) ?? b.quote.from });
   }
   return out;

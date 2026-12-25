@@ -55,6 +55,7 @@ import {
   MODEL_SETTINGS_KEY,
   parseModelSettings,
 } from "../models/settings.js";
+import { transcribeRouteOf } from "../models/transcribe.js";
 import { LIVE_SETTINGS_KEY, parseLiveSettings } from "./liveturn.js";
 import { historyEvents, type ChatEvent } from "./transcript.js";
 import { kernelSources, SEARCH_LIMIT, searchAll } from "./search.js";
@@ -1176,6 +1177,12 @@ export async function handleApiRequest(
       providers: kernel.providerNames(),
       custom: kernel.customEndpoint() ?? null,
       classifier: kernel.classifierEndpoint() ?? null,
+      transcribe: kernel.transcribeRoute() ?? null,
+      // Named by the host's environment, not by the owner: the page says so, and blank still turns it off.
+      transcribeFromEnvironment: kernel.transcribeSetting()?.from === "environment",
+      // What the environment names, so the page can offer to go back to it after the owner set or cleared a route.
+      transcribeEnvironment: kernel.environmentTranscribeRoute() ?? null,
+      transcribeReady: kernel.canTranscribe(),
       engine: kernel.engineModelDefault(),
     });
   }
@@ -1192,6 +1199,14 @@ export async function handleApiRequest(
     const url = typeof body.url === "string" ? body.url.trim() : "";
     if (url && !/^https?:\/\//.test(url)) return { status: 400, body: { error: "url must start with http:// or https://" } };
     return ok({ classifier: kernel.setClassifierEndpoint(url) ?? null });
+  }
+
+  /** Speech to text: `provider:model` on a provider that transcribes; empty turns it off; `environment` true forgets both for the environment's route. */
+  if (method === "POST" && path === "/api/settings/models/transcribe") {
+    if (body.environment === true) return ok({ transcribe: kernel.followEnvironmentTranscribeRoute() ?? null });
+    const route = typeof body.route === "string" ? body.route.trim() : "";
+    if (route && !transcribeRouteOf(route)) return { status: 400, body: { error: "write it as provider:model" } };
+    return ok({ transcribe: kernel.setTranscribeRoute(route) ?? null });
   }
 
   /** The owner's own endpoint: an OpenAI-compatible URL, a key under KOS_SECRET_CUSTOM if it wants one. */

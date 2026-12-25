@@ -19,6 +19,19 @@ export interface TextBlock {
    */
   guestContext?: true;
   /**
+   * How the words beside it came, on a message a microphone heard while KOS
+   * worked a device: kept with the message for as long as the chat keeps
+   * it, so every reading of the history by a model (either engine, a
+   * summary, another chat) says they were heard and not typed. Never read
+   * as what the owner said, and not a line of the chat.
+   */
+  overheard?: true;
+  /**
+   * KOS's own line for the owner to read in the chat, holding words KOS did
+   * not run: kept and shown, and left out of everything a model reads.
+   */
+  ownerOnly?: true;
+  /**
    * What the owner quoted with the message (text they selected on a page,
    * and where): kept with it and shown with it, sent to the model as the
    * page's words, and never read as what the owner said.
@@ -171,6 +184,8 @@ export interface MessageFrom {
  */
 export interface MessageOrigin {
   via: string;
+  /** The words were heard by a device's microphone, not typed: kept with the message, and never read as a command. */
+  spoken?: true;
   room?: MessageRoom;
   from?: MessageFrom;
   /** The guest's room behind work a guest's turn passed on: a retry runs under it again. */
@@ -255,10 +270,21 @@ export function isGuestContext(block: ContentBlock): boolean {
   return block.type === "text" && block.guestContext === true;
 }
 
+/** Whether a message's words were heard by a microphone while KOS worked a device: never the owner's typed instruction. */
+export function isOverheard(message: { content: ContentBlock[] }): boolean {
+  return message.content.some((b) => b.type === "text" && b.overheard === true);
+}
+
+/** A history as a model may read it: without the lines kept for the owner alone, and the messages that were nothing else. */
+export function forModel<M extends { content: ContentBlock[] }>(history: M[]): M[] {
+  if (!history.some((m) => m.content.some((b) => b.type === "text" && b.ownerOnly))) return history;
+  return history.map((m) => ({ ...m, content: m.content.filter((b) => !(b.type === "text" && b.ownerOnly)) })).filter((m) => m.content.length > 0);
+}
+
 /** A message's own words: its text, without any room talk riding beside it. */
 export function saidText(content: ContentBlock[], separator = ""): string {
   return content
-    .filter((b): b is TextBlock => b.type === "text" && !b.guestContext && !b.quote)
+    .filter((b): b is TextBlock => b.type === "text" && !b.guestContext && !b.quote && !b.overheard && !b.ownerOnly)
     .map((b) => b.text)
     .join(separator);
 }

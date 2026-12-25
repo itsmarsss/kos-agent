@@ -116,6 +116,7 @@ import { deadline, shelveHistory, type ResultShelf } from "../context/shelf.js";
 import type { Effort, Provider } from "../models/provider.js";
 import { CUSTOM_PROVIDER, namedModels, OpenAICompatibleProvider, type ListedModel, type ModelEntry } from "../models/providers/compat.js";
 import { CLASSIFIER_KEY, CUSTOM_ENDPOINT_KEY, parseClassifierEndpoint, parseCustomEndpoint, type CustomEndpoint } from "../models/settings.js";
+import { environmentTranscribeRoute, readTranscribeRoute, transcribeRouteOf, TRANSCRIBE_KEY, TRANSCRIBE_OFF, type SpeechAudio, type TranscribeRoute, type TranscribeSource } from "../models/transcribe.js";
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
 import { carried, checkJobPost, columnsRead, fillJobPost, judgeRow, marksRead, type JobPostDeps } from "./jobposts.js";
@@ -133,7 +134,7 @@ import {
 } from "../memory/index.js";
 import type { ContentBlock, ModelMessage, ToolUseBlock } from "../models/types.js";
 import type { MessageFrom, MessageOrigin, MessageRoom, Quote } from "../models/types.js";
-import { saidText, textOf } from "../models/types.js";
+import { forModel, isOverheard, saidText, textOf } from "../models/types.js";
 import { type RouteSummary } from "../models/router.js";
 import { parseRates, RATES_KEY, SpendStore } from "../ops/spend.js";
 import { BuildRegistry } from "../builds/registry.js";
@@ -204,7 +205,7 @@ import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
 import { GO_AHEAD, OWNER_IN_ROOM, originOf, quoteText, SCHEDULE_FIRED } from "./origin.js";
-import type { HeardWords, OwnerWords } from "../models/heard.js";
+import { OVERHEARD_BLOCK, OVERHEARD_SHORT, type HeardWords, type OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
@@ -302,6 +303,8 @@ export const BUILD_SETTINGS_KEY = "builds";
 
 /** Who may see each Discord server channel, by binding; absent means the owner alone. */
 export const CHANNEL_AUDIENCE_KEY = "discord.audience";
+/** What a turn has read once it takes words a device's microphone heard while KOS worked that device. */
+const SPOKEN_OVER_SESSION: TaintSource = { kind: "speech" };
 /** Where the tables tainted turns wrote are kept (risk/taint.ts). */
 export const TAINTED_TABLES_KEY = "taint.tables";
 /** The cells tainted turns wrote, row by row (kernel/rowmarks.ts). */
@@ -500,9 +503,16 @@ export function notRunNote(said: string[]): string {
   return `${said.length === 1 ? "This was" : "These were"} sent while KOS was offline and not run:\n${shown.join("\n")}${more}\nReply to run ${said.length === 1 ? "it" : "them"}.`;
 }
 
+/** Words a microphone heard that were waiting when the owner stopped the turn: said in the chat, never run by themselves. */
+export function heardNotRunNote(said: string[]): string {
+  const shown = said.slice(0, 5).map((t) => `> ${t.replace(/\s+/g, " ").trim().slice(0, 120)}`);
+  const more = said.length > shown.length ? `\n> and ${said.length - shown.length} more` : "";
+  return `Heard before you stopped KOS, and not run:\n${shown.join("\n")}${more}`;
+}
+
 /** Who a waiting message's turn is to the fences, kept with it so a restart runs it as that. */
 function flagsOf(opts: PendingFlags): PendingFlags {
-  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote"] as const;
+  const keys = ["owner", "attended", "origin", "channel", "grant", "allow", "guest", "guested", "room", "members", "context", "contextRides", "contextTaint", "quote", "roomTalk", "spoken", "duringSession", "via", "from", "trail", "maxIterations", "guestFiles", "sentAt", "tainted", "replyNote"] as const;
   return Object.fromEntries(keys.filter((k) => opts[k] !== undefined).map((k) => [k, opts[k]])) as PendingFlags;
 }
 
@@ -584,6 +594,8 @@ function ownerWordsOf(message: ModelMessage): string[] {
   const from = message.origin?.from;
   if (from && from.owner !== true) return [];
   if (message.origin?.room) return [];
+  // Nor what a microphone heard while KOS worked: a site a video named is not one the owner wrote.
+  if (typeof message.content !== "string" && isOverheard(message)) return [];
   const words = (typeof message.content === "string" ? [message.content] : message.content.flatMap((b) => (b.type === "text" ? [b.text] : []))).filter((t) => !t.startsWith(COMPACTED_PREFIX));
   return words;
 }
@@ -1267,6 +1279,10 @@ export class Kernel {
       quote?: Quote;
       /** What guests said in the room in between: kept beside the words as untrusted room talk, never read as them. */
       roomTalk?: string;
+      /** The words were heard by a device's microphone, not typed: said so on the message kept. */
+      spoken?: boolean;
+      /** Heard while KOS worked that device: the turn that takes them is tainted with them, as with text off the screen. */
+      duringSession?: boolean;
       /** How it arrived when no surface carried it (schedule, dispatch); the channel otherwise says. */
       via?: string;
       /** Who sent it when not the owner at the keyboard: the chat that dispatched it, the schedule that fired. */
@@ -1380,7 +1396,10 @@ export class Kernel {
     /** The waiting row this turn runs, so a page showing it waiting knows which went. */
     let ran: number | undefined;
     // Heard mid-turn only when they are the owner's own words: another chat's or a door's passed on run as a turn of their own, judged as theirs.
-    if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.contextTaint && !opts.tainted?.length && !opts.replyNote && !opts.roomTalk && !opts.quote) {
+    // What a device sends with them that they did not write (the title of the window beside its chat, words its
+    // microphone heard while KOS worked it) holds nothing back: the turn that takes them is tainted with it (hear).
+    // An ask that starts tainted by what it is about still waits for a turn of its own.
+    if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.tainted?.length && !opts.replyNote && !opts.roomTalk && !opts.quote) {
       const waiting = this.pending.add(sessionId, text, [], originOf(opts), flagsOf(opts));
       const how = await new Promise<Heard>((taken) => this.steered.set(sessionId, [...(this.steered.get(sessionId) ?? []), { id: waiting, ...(opts.channel ? { channel: opts.channel } : {}), taken }]));
       if (how === "heard") return { reply: "", halted: false, sessionId, steered: true };
@@ -1439,6 +1458,9 @@ export class Kernel {
       context?: string;
       quote?: Quote;
       roomTalk?: string;
+      /** A microphone heard these words; with `duringSession`, while KOS worked the device. */
+      spoken?: boolean;
+      duringSession?: boolean;
       via?: string;
       from?: MessageFrom;
       trail?: string[];
@@ -1488,7 +1510,9 @@ export class Kernel {
       const owner = attended && opts.owner === true && opts.origin !== "system" && !opts.guest && !opts.guested && !sessionId.startsWith("cron:");
       // Narrower still: the owner's own words, said in this chat. Not work another chat or a door passed on, a handoff's trail or an aside.
       // SMS is never Auto's: a text's sender is the easiest of all to pass for the owner.
-      const ownWords = owner && !opts.from && !opts.trail?.length && !opts.contextFrom && !opts.via && opts.channel !== "dispatch" && opts.channel !== "sms" && (text.trim() !== "" || (opts.attachments?.length ?? 0) > 0);
+      // Nor words a microphone heard while KOS worked the device: a video naming a site is not the owner naming it.
+      const overheard = opts.spoken === true && opts.duringSession === true;
+      const ownWords = owner && !overheard && !opts.from && !opts.trail?.length && !opts.contextFrom && !opts.via && opts.channel !== "dispatch" && opts.channel !== "sms" && (text.trim() !== "" || (opts.attachments?.length ?? 0) > 0);
       // Marked once Auto lets a call of this turn run, for a surface to say so with the answer.
       this.underAuto.set(sessionId, false);
       // A guest's words reach no further than their room's project, here and wherever the work is passed.
@@ -1592,8 +1616,8 @@ export class Kernel {
           // A repair KOS began on its own has nobody watching: what it asks waits in the Inbox for the owner rather than lapsing in half an hour.
           ...(opts.via === "fix" && !owner ? { waitForApproval: false } : {}),
           // Where the words were said, for a start on that device that needs no ask from a tool.
-          ...(opts.channel && text.trim() ? { origin: { surface: opts.channel, said: text } } : {}),
-          heard: () => this.hear(sessionId, mark),
+          ...(opts.channel && text.trim() ? { origin: { surface: opts.channel, ...(overheard ? {} : { said: text }) } } : {}),
+          heard: () => this.hear(sessionId, mark, taint),
           onQueued: (action) => suspend?.(action),
           ...(allow !== undefined ? { allow } : {}),
           ...(opts.grant?.length && !guest ? { grant: opts.grant } : {}),
@@ -1752,6 +1776,8 @@ export class Kernel {
         const quoted = opts.quote ? quoteText(opts.quote) : null;
         const userContent: ContentBlock[] = [
           { type: "text", text },
+          // How heard words came stays with them: said at every later reading of the chat, not only to this turn.
+          ...(overheard ? [{ type: "text" as const, text: OVERHEARD_BLOCK, overheard: true as const }] : []),
           ...(quoted ? [{ type: "text" as const, text: quoted, quote: opts.quote! }] : []),
           ...(roomTalk ? [{ type: "text" as const, text: roomTalk, guestContext: true as const }] : []),
           ...attachmentBlocks(opts.attachments ?? []),
@@ -1801,7 +1827,7 @@ export class Kernel {
           // earlier asides, but nothing is recorded anywhere. The main thread
           // never learns the question was asked.
           input = [
-            ...quoteAnswers(this.sessions.historyForPrompt(opts.contextFrom)),
+            ...quoteAnswers(forModel(this.sessions.historyForPrompt(opts.contextFrom))),
             ...(opts.priorTurns ?? []),
             { role: "user", content: sentContent },
           ];
@@ -1907,6 +1933,7 @@ export class Kernel {
                 ...(turnContext ? [turnContext] : []),
                 ...(liveNote ? [liveNote] : []),
                 text,
+                ...(overheard ? [OVERHEARD_BLOCK] : []),
                 ...(quoted ? [quoted] : []),
                 ...(roomTalk ? [roomTalk] : []),
                 ...userContent.filter((b): b is Extract<ContentBlock, { type: "file" }> => b.type === "file").map((f) => `[${f.name}]\n${f.text}`),
@@ -2608,7 +2635,7 @@ export class Kernel {
   /** The history as it is sent: big results older than the last turn set aside, when that is on. */
   /** History as a prompt carries it, on either engine: big old results set aside, other chats' answers quoted. */
   private async shelved(history: ModelMessage[]): Promise<ModelMessage[]> {
-    const quoted = quoteAnswers(history);
+    const quoted = quoteAnswers(forModel(history));
     return this.shelf && this.behaviour().smartContext ? shelveHistory(quoted, this.shelf) : quoted;
   }
 
@@ -2737,9 +2764,11 @@ export class Kernel {
   /**
    * What the owner said to a chat since its turn's last step, under this
    * turn's mark; each told it was heard. Read from its waiting row, so an
-   * edit counts and one dropped meanwhile is not heard at all.
+   * edit counts and one dropped meanwhile is not heard at all. What came
+   * with the words that the owner did not write taints the turn from here
+   * on, as it would have tainted a turn of their own.
    */
-  private hear(sessionId: string, mark: string): HeardWords | undefined {
+  private hear(sessionId: string, mark: string, taint: Taint): HeardWords | undefined {
     const waiting = this.steered.get(sessionId);
     if (!waiting?.length) return undefined;
     this.steered.delete(sessionId);
@@ -2751,11 +2780,14 @@ export class Kernel {
         continue;
       }
       this.pending.take(w.id);
+      const overheard = row.flags?.spoken === true && row.flags.duringSession === true;
+      if (row.flags?.contextTaint) taint.mark(row.flags.contextTaint);
+      if (overheard) taint.mark(SPOKEN_OVER_SESSION);
       // Where they said it rides with the words, when it says only that.
       const where = row.flags?.contextRides ? row.flags.context : undefined;
       // The surface rides too, so the chat says where they were said, live and once kept.
       const via = w.channel && w.channel !== "dashboard" ? w.channel : undefined;
-      words.push({ text: row.text, ...(where ? { where } : {}), ...(via ? { via } : {}) });
+      words.push({ text: row.text, ...(where ? { where } : {}), ...(via ? { via } : {}), ...(overheard ? { overheard: true } : {}) });
       w.taken("heard");
       // Shown where the chat is mirrored, as the owner's, where the turn heard them.
       this.progress.emit({ kind: "heard", conversationId: sessionId, said: row.text, pendingId: w.id, ...(w.channel ? { from: w.channel } : {}) });
@@ -2785,8 +2817,21 @@ export class Kernel {
     }
     this.working.delete(sessionId);
     this.openTurn(sessionId, false);
-    // Words the turn never reached a step to hear run as a turn of their own.
-    for (const w of this.steered.get(sessionId) ?? []) w.taken("left");
+    // Words the turn never reached a step to hear run as a turn of their own. Not after a Stop when a microphone
+    // heard them: a Stop is not followed by a turn on what the room said, and the chat says they were not run.
+    const stopped = turnId !== undefined && this.stops.get(sessionId)?.get(turnId)?.signal.aborted === true;
+    const unrun: string[] = [];
+    for (const w of this.steered.get(sessionId) ?? []) {
+      const row = stopped ? this.pending.get(w.id) : undefined;
+      if (!row?.flags?.spoken) {
+        w.taken("left");
+        continue;
+      }
+      this.pending.take(w.id);
+      unrun.push(row.text);
+      w.taken("dropped");
+    }
+    if (unrun.length) this.noteForOwner(sessionId, heardNotRunNote(unrun));
     this.steered.delete(sessionId);
     if (turnId) {
       const stops = this.stops.get(sessionId);
@@ -3036,6 +3081,12 @@ export class Kernel {
   }
 
   /** Messages for a chat's transcript, held while a turn there is writing it. */
+  /** A line for the owner alone: shown in the chat and kept, and never part of what a model reads of it (`forModel`). */
+  private noteForOwner(conversationId: string, text: string): void {
+    this.progress.emit({ kind: "note", conversationId, text });
+    this.keepIn(conversationId, [{ role: "assistant", content: [{ type: "text", text, ownerOnly: true }] }]);
+  }
+
   private keepIn(conversationId: string, messages: ModelMessage[]): void {
     // A turn held on an approval is not working, but it is still writing its steps: a line between them would cut
     // its steps in two, the first half drawn again under the live ones.
@@ -3242,7 +3293,7 @@ export class Kernel {
     if (!conversation) throw new Error(`no such conversation: ${id}`);
     const turns = this.sessions
       .get(id)
-      .map((m) => ({ who: m.role === "user" ? "Owner" : "KOS", text: saidText(m.content).trim() }))
+      .map((m) => ({ who: m.role !== "user" ? "KOS" : isOverheard(m) ? `Owner (${OVERHEARD_SHORT})` : "Owner", text: saidText(m.content).trim() }))
       .filter((t) => t.text)
       .slice(-60);
     if (turns.length === 0) throw new Error("nothing in this chat to hand on yet");
@@ -4090,7 +4141,7 @@ export class Kernel {
 
       case "compact": {
         if (history.length === 0) return { reply: "Nothing to compact; this chat is empty." };
-        const result = await compactHistory(this.inference, history);
+        const result = await compactHistory(this.inference, forModel(history));
         if (!result) return { reply: "Not enough here to be worth compacting yet." };
         this.sessions.replace(conversationId, result.messages, "compacted");
         return {
@@ -4803,11 +4854,13 @@ export class Kernel {
    * arrives with its words that the owner did not write: a guest's
    * message, room talk, a quoted page, a file.
    */
-  private turnTaint(sessionId: string, opts: { taint?: Taint; tainted?: readonly TaintSource[]; guest?: Guest; guested?: GuestOrigin; roomTalk?: string; quote?: Quote; attachments?: Attachment[]; contextTaint?: TaintSource; contextFrom?: string }): Taint {
+  private turnTaint(sessionId: string, opts: { taint?: Taint; tainted?: readonly TaintSource[]; guest?: Guest; guested?: GuestOrigin; roomTalk?: string; quote?: Quote; attachments?: Attachment[]; contextTaint?: TaintSource; contextFrom?: string; spoken?: boolean; duringSession?: boolean }): Taint {
     const taint = opts.taint ?? new Taint(opts.tainted ?? []);
     // What the chat's history holds, or the history an aside borrows.
     for (const source of this.chatTaints.of(opts.contextFrom ?? sessionId)) taint.mark(source);
     if (opts.contextTaint) taint.mark(opts.contextTaint);
+    // A microphone cannot tell the owner from the room, or from what the device plays while KOS works it.
+    if (opts.spoken && opts.duringSession) taint.mark(SPOKEN_OVER_SESSION);
     if (opts.guest) taint.mark({ kind: "guest", where: opts.guest.name });
     else if (opts.guested) taint.mark({ kind: "guest" });
     if (opts.roomTalk?.trim()) taint.mark({ kind: "guest", where: "people in the room" });
@@ -4973,7 +5026,7 @@ export class Kernel {
   /** A turn in a bound conversation, through the door that gives it its reach. */
   private boundTurn(
     conversation: Conversation,
-    input: { text: string; userId: string; channel: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; sentAt?: number },
+    input: { text: string; userId: string; channel: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; sentAt?: number },
   ): Promise<HandleResult> {
     const opts = {
       channel: input.channel,
@@ -4984,6 +5037,8 @@ export class Kernel {
       // Where it was said, and what the room said in between, ride beside the words, never parsed as them.
       ...(input.context ? { context: input.context } : {}),
       ...(input.roomTalk ? { roomTalk: input.roomTalk } : {}),
+      ...(input.spoken ? { spoken: true } : {}),
+      ...(input.spoken && input.duringSession ? { duringSession: true, tainted: [SPOKEN_OVER_SESSION] } : {}),
       // A surface hands on the owner's own words, and names a guest's as theirs.
       ...(input.guest ? {} : { owner: true }),
       ...(input.sentAt !== undefined ? { sentAt: input.sentAt } : {}),
@@ -5012,6 +5067,10 @@ export class Kernel {
     contextTaint?: TaintSource;
     /** What the owner quoted with the words, and where from. */
     quote?: Quote;
+    /** The words were heard by a device's microphone. They are words for KOS and never a command, whatever they begin with. */
+    spoken?: boolean;
+    /** Heard while KOS worked that device: the turn that takes them is tainted with them, as with text off the screen. */
+    duringSession?: boolean;
     /** The surface keeps to its own chats: its commands list and move among those alone. */
     contained?: boolean;
     /** Sent while KOS was away, and when, in ms. */
@@ -5035,7 +5094,8 @@ export class Kernel {
 
     // The commands act on the owner's chat and what it runs, so a guest has
     // none of them but help: anything else a guest types is ordinary words.
-    const parsed = parseChatCommand(input.text);
+    // Nor has a microphone any: what a room or a video said is never "/approve" or "/mode auto", only words.
+    const parsed = input.spoken ? null : parseChatCommand(input.text);
     const command = parsed && (!input.guest || parsed.kind === "help") ? parsed : null;
     if (command) {
       // Commands are bookkeeping: no model call, no queue, no transcript entry.
@@ -5104,6 +5164,8 @@ export class Kernel {
       ...(input.contextTaint ? { contextTaint: input.contextTaint } : {}),
       ...(input.quote ? { quote: input.quote } : {}),
       ...(input.roomTalk ? { roomTalk: input.roomTalk } : {}),
+      ...(input.spoken ? { spoken: true } : {}),
+      ...(input.spoken && input.duringSession ? { duringSession: true } : {}),
       /*
        * The surface's own thread may hand work on, and keep blobs.
        *
@@ -5688,7 +5750,7 @@ export class Kernel {
         toolbox: turn.tools,
         settings,
         signal: turn.signal,
-        heard: () => this.hear(sessionId, turn.mark),
+        heard: () => this.hear(sessionId, turn.mark, turn.taint),
         // An ask about one of this chat's acts stops the stream until it is settled, however it is.
         onHold: (listener) => {
           const asked = new Set<number>();
@@ -6557,6 +6619,56 @@ export class Kernel {
       ? new HttpClassifier({ url: parsed.url, apiKey: () => this.secrets.get("classifier") })
       : new LlmClassifier(this.inference);
     return parsed;
+  }
+
+  /** Point speech to text at a provider's model (`provider:model`), now; empty, KOS transcribes nothing. */
+  setTranscribeRoute(text: string): TranscribeRoute | undefined {
+    const parsed = transcribeRouteOf(text);
+    // Empty is the owner turning it off, which holds over a route the environment names.
+    this.settings.set(TRANSCRIBE_KEY, parsed ?? TRANSCRIBE_OFF);
+    return parsed;
+  }
+
+  /** Forget what the owner set, a route or an off: the environment's route, when there is one, is in force again. */
+  followEnvironmentTranscribeRoute(): TranscribeRoute | undefined {
+    this.settings.delete(TRANSCRIBE_KEY);
+    return this.transcribeRoute();
+  }
+
+  /** The route the host's environment names, in force or not. */
+  environmentTranscribeRoute(): TranscribeRoute | undefined {
+    return environmentTranscribeRoute();
+  }
+
+  transcribeRoute(): TranscribeRoute | undefined {
+    return this.transcribeSetting()?.route;
+  }
+
+  /** The route in force, and whether the owner set it or the environment did. */
+  transcribeSetting(): { route: TranscribeRoute; from: TranscribeSource } | undefined {
+    return readTranscribeRoute(this.settings.get(TRANSCRIBE_KEY));
+  }
+
+  /** Whether speech sent here can be turned to words: the owner set a route, and its provider can be asked. */
+  canTranscribe(): boolean {
+    const route = this.transcribeRoute();
+    return route !== undefined && this.inference.canTranscribe?.(route) === true;
+  }
+
+  /**
+   * The owner's speech as words, on their transcribe route. The audio is kept nowhere. `conversationId` is the
+   * chat the recording was made for: what it used is counted there, not under whatever turn runs meanwhile.
+   */
+  async transcribe(audio: SpeechAudio, signal?: AbortSignal, conversationId?: string): Promise<string> {
+    const route = this.transcribeRoute();
+    const hear = this.inference.transcribe?.bind(this.inference);
+    if (!route || !hear) throw new Error("No speech to text is set up. Set one in Settings, Models.");
+    try {
+      return await (conversationId ? caller.run(conversationId, () => hear(route, audio, signal)) : hear(route, audio, signal));
+    } catch (err) {
+      // A provider's failure may quote the key it was asked with: said without it, for the log.
+      throw new Error(this.secrets.scrub(err instanceof Error ? err.message : String(err)));
+    }
   }
 
   classifierEndpoint(): { url: string } | undefined {

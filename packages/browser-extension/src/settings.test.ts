@@ -17,6 +17,18 @@ describe("settings defaults and what is stored", () => {
     expect(readSettings(readChosen({ theme: "light" }))).toMatchObject({ longestMinutes: 60, idleMinutes: 3, theme: "light" });
   });
 
+  it("keeps Chrome's speech recognition off unless the owner turned it on", () => {
+    expect(DEFAULTS.chromeSpeech).toBe(false);
+    for (const stored of [undefined, {}, { chromeSpeech: "true" }, { chromeSpeech: 1 }]) expect(readSettings(stored).chromeSpeech).toBe(false);
+    expect(readSettings({ chromeSpeech: true }).chromeSpeech).toBe(true);
+  });
+
+  it("lets what is heard during a session steer it unless the owner chose Stop alone", () => {
+    expect(DEFAULTS.onlyStopInSession).toBe(false);
+    for (const stored of [undefined, {}, { onlyStopInSession: "true" }]) expect(readSettings(stored).onlyStopInSession).toBe(false);
+    expect(readSettings({ onlyStopInSession: true }).onlyStopInSession).toBe(true);
+  });
+
   it("stores only what was chosen", () => {
     expect(readChosen(storedOf({ theme: "light" }))).toEqual({ theme: "light" });
     expect(Object.keys(storedOf(readChosen(storedOf({ timeOnIcon: false }))))).toEqual(["timeOnIcon"]);

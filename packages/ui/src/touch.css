@@ -632,10 +632,12 @@
  * an app opened from the Home Screen runs edge to edge in KOS's own
  * background; the shell keeps its controls clear of them. In a browser's
  * tab, and on a computer, every inset is 0 and nothing here moves.
+ *
+ * At the foot nothing is kept clear of the home indicator: --safe-bottom is
+ * the kit's (kit.css), 0, and no sheet reads the system's inset itself.
  */
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 }
@@ -703,7 +705,7 @@ body::before {
   html, body { overflow-x: clip; overscroll-behavior-x: none; }
   .phonebar { top: var(--safe-top); }
   .ops { min-height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top)); }
-  .ops-page { padding-bottom: calc(2rem + var(--safe-bottom)); }
+  .ops-page { padding-bottom: calc(var(--page-end) + var(--safe-bottom)); }
   /* A chat's composer sits above the home indicator, the page no taller than what is left. */
   .ops-page--full {
     height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top));
