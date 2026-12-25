@@ -397,8 +397,10 @@ public struct Quote: Codable, Equatable, Sendable {
 /// What the window tells KOS: it opened, the owner's words, a decision, and what to show next.
 public enum ChatEvent: Sendable {
   case open
-  /// The owner's words, with the ids of the files sent ahead of them (`attach`).
-  case send(text: String, beside: Beside, quote: Quote? = nil, files: [String] = [])
+  /// The owner's words, with the ids of the files sent ahead of them (`attach`). `said` marks words the microphone
+  /// heard (`voice`): KOS reads no command in them, and keeps the mark with the message. Heard while KOS worked the
+  /// device (`duringSession`), the turn that takes them is tainted as by text off the screen.
+  case send(text: String, beside: Beside, quote: Quote? = nil, files: [String] = [], said: Said = .typed)
   /// One part of a file, ahead of the words it goes with.
   case attach(AttachmentPart)
   /// Stop the chat's turn, its sessions on this Mac and any ask for one.
@@ -429,8 +431,10 @@ public enum ChatEvent: Sendable {
   public func frame() throws -> Data {
     switch self {
     case .open: return try Outbound.chatEvent("chat.open", data: Empty())
-    case .send(let text, let beside, let quote, let files):
-      return try Outbound.chatEvent("chat.send", data: Send(text: text, beside: beside, quote: quote, files: files.isEmpty ? nil : files))
+    case .send(let text, let beside, let quote, let files, let said):
+      return try Outbound.chatEvent(
+        "chat.send",
+        data: Send(text: text, beside: beside, quote: quote, files: files.isEmpty ? nil : files, voice: said.spoken ? true : nil, duringSession: said.duringSession ? true : nil))
     case .attach(let part): return try Outbound.chatEvent("chat.attach", data: part)
     case .stop: return try Outbound.chatEvent("chat.stop", data: Empty())
     case .mentions(let q): return try Outbound.chatEvent("chat.mentions", data: Mentions(q: q))
@@ -457,6 +461,8 @@ public enum ChatEvent: Sendable {
     let beside: Beside
     let quote: Quote?
     let files: [String]?
+    let voice: Bool?
+    let duringSession: Bool?
   }
   private struct Open: Encodable {
     let id: String

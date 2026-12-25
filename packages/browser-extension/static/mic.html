@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Microphone for KOS</title>
+    <link rel="stylesheet" href="kit.css" />
+    <link rel="stylesheet" href="kos.css" />
+    <script src="theme.js"></script>
+    <style>
+      body.mic { width: auto; max-width: 360px; margin: 18vh auto 0; padding: 22px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+      body.mic strong { font-size: 17px; }
+      body.mic p { margin: 0; color: var(--muted); }
+    </style>
+  </head>
+  <body class="mic">
+    <strong>Microphone for KOS</strong>
+    <p id="words">Chrome is asking. Choose Allow.</p>
+    <button id="again" type="button" class="btn" hidden>Ask again</button>
+    <script src="mic.js"></script>
+  </body>
+</html>

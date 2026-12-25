@@ -74,11 +74,14 @@ export class Session {
     this.held = true;
   }
 
-  /** The owner hands it back: the idle clock starts again from now, and their hand is not a takeover for a moment. */
-  resume(now: number): void {
+  /**
+   * The owner hands it back: the idle clock starts again from now, and their hand is not a takeover for a moment.
+   * Handed back by their voice there was no press for a hand to be leaving: it takes over again at once.
+   */
+  resume(now: number, byVoice = false): void {
     this.held = false;
     this.lastCall = now;
-    this.graceUntil = now + GRACE_MS;
+    this.graceUntil = byVoice ? now : now + GRACE_MS;
   }
 
   touch(now: number): void {

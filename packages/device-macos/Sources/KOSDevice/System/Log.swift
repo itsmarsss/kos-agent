@@ -16,6 +16,8 @@ enum Log {
   static let line = Logger(subsystem: subsystem, category: "line")
   static let pairing = Logger(subsystem: subsystem, category: "pairing")
   static let session = Logger(subsystem: subsystem, category: "session")
+  /// The microphone: each change of state with its reason and counts, never a word that was heard (README, Voice).
+  static let voice = Logger(subsystem: subsystem, category: "voice")
 
   /// This run's entries, oldest first, for the owner to copy and send.
   static func recent(limit: Int = 500) -> String {

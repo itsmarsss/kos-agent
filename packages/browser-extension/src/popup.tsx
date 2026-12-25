@@ -617,6 +617,14 @@ function SettingsPage({ state, act, back }: { state: PopupState; act: Act; back:
           </Setting>
         </div>
       </Section>
+      <Section label="Voice">
+        <div className="card">
+          <Toggle title="Chrome's speech recognition" detail={s.chromeSpeech ? "Sends your voice to Google." : "Off. On, it sends your voice to Google."} on={s.chromeSpeech} set={(on) => set({ chromeSpeech: on })} />
+          <Toggle title="During a session, hear only Stop" detail={s.onlyStopInSession ? "Other words want the button." : "Off. What you say steers the work."} on={s.onlyStopInSession} set={(on) => set({ onlyStopInSession: on })} />
+          <hr className="rule" />
+          <ShortcutsRow />
+        </div>
+      </Section>
       <Section label="Appearance">
         <div className="card">
           <Setting title="Theme" detail={themeWords(s.theme, state.dashboardTheme)}>
@@ -671,6 +679,19 @@ function Toggle({ title, detail, on, set }: { title: string; detail: string; on:
   return (
     <SettingRow label={title} description={detail}>
       <Switch on={on} label={title} onChange={set} />
+    </SettingRow>
+  );
+}
+
+/** The owner's shortcuts as Chrome keeps them, changed on Chrome's own page. */
+function ShortcutsRow(): ReactElement {
+  const [keys, setKeys] = useState<Record<string, string>>({});
+  useEffect(() => void chrome.commands.getAll().then((all) => setKeys(Object.fromEntries(all.map((c) => [c.name ?? "", c.shortcut ?? ""])))), []);
+  return (
+    <SettingRow label="Shortcuts" description={`Talk: ${keys["talk"] || "none"}. Side panel: ${keys["open-panel"] || "none"}.`}>
+      <button type="button" className="btn" onClick={() => void chrome.tabs.create({ url: "chrome://extensions/shortcuts" })}>
+        Change
+      </button>
     </SettingRow>
   );
 }

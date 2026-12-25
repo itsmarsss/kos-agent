@@ -604,6 +604,18 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 .icon-btn--bare:hover:not(:disabled) { color: var(--text); background-color: transparent; border-color: transparent; }
 @media (hover: hover) { .icon-btn--danger:hover:not(:disabled) { color: var(--danger); background-color: var(--danger-dim); border-color: color-mix(in srgb, var(--danger) 45%, transparent); } }
 .icon-btn svg { display: block; }
+/* Lit: its thing is on (the microphone, listening). */
+.icon-btn--lit, .icon-btn--lit:hover:not(:disabled) { color: var(--accent); background: var(--accent-dim); border-color: transparent; }
+
+/* —— listening (ListeningBars): three bars of the accent, rising and falling while on —— */
+.listening-bars { display: inline-flex; align-items: center; justify-content: center; gap: 2px; flex: none; width: 14px; height: 16px; }
+.listening-bars i { width: 3px; height: 7px; border-radius: 999px; background: var(--accent); transform-origin: center; }
+.listening-bars i:nth-child(2) { height: 11px; }
+.listening-bars[data-on] i { animation: listening 0.9s ease-in-out infinite alternate; }
+.listening-bars[data-on] i:nth-child(2) { animation-delay: -0.3s; }
+.listening-bars[data-on] i:nth-child(3) { animation-delay: -0.6s; }
+@keyframes listening { from { transform: scaleY(0.55); } to { transform: scaleY(1.45); } }
+@media (prefers-reduced-motion: reduce) { .listening-bars[data-on] i { animation: none; } }
 
 /* —— a small uppercase head over what it labels —— */
 .section { display: flex; flex-direction: column; gap: 8px; }

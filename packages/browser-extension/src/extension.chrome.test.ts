@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createPublicKey, generateKeyPairSync, randomBytes, sign, verify, type KeyObject } from "node:crypto";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -1125,6 +1125,312 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     // The queued words answered, so none is left on its way for the next test.
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "Summarize this page" }, { role: "kos", text: "It is a **shop**." }, { role: "you", text: "And the shipping?" }, { role: "kos", text: "Free." }] })).toMatchObject({ ok: true });
   }, 40_000);
+
+  it("talks to KOS in the side panel: words in the box as they are heard, sent whole, a session paused meanwhile, and Stop said aloud", async () => {
+    const panel = await devtools.attach((u) => u.endsWith("/panel.html"));
+    const mic = "document.querySelector('.voice-controls > button:last-child')";
+    const sends = (): string[] => events.filter((e) => e.name === "chat.send").map((e) => String(e.data["text"]));
+    const count = (name: string): number => events.filter((e) => e.name === name).length;
+    // Every state the composer draws, kept when asked for (KOS_SNAPSHOT_DIR), in both themes, at a side panel's width.
+    const shots = process.env["KOS_SNAPSHOT_DIR"];
+    const shoot = async (name: string): Promise<void> => {
+      if (!shots) return;
+      mkdirSync(shots, { recursive: true });
+      await devtools.send("Target.activateTarget", { targetId: ((await devtools.send("Target.getTargetInfo", {}, panel)) as { targetInfo: { targetId: string } }).targetInfo.targetId });
+      await devtools.send("Emulation.setDeviceMetricsOverride", { width: 380, height: 520, deviceScaleFactor: 2, mobile: false }, panel);
+      const was = await devtools.evaluate(panel, "document.documentElement.dataset.theme");
+      for (const theme of ["dark", "light"]) {
+        await devtools.evaluate(panel, `void (document.documentElement.dataset.theme = ${JSON.stringify(theme)})`);
+        await until(() => false, 250);
+        const shot = (await devtools.send("Page.captureScreenshot", { format: "png" }, panel)) as { data: string };
+        writeFileSync(join(shots, `chrome-voice-${name}-${theme}.png`), Buffer.from(shot.data, "base64"));
+      }
+      await devtools.evaluate(panel, `void (document.documentElement.dataset.theme = ${JSON.stringify(was)})`);
+      await devtools.send("Emulation.clearDeviceMetricsOverride", {}, panel);
+    };
+    const shown = async (selector: string, there = true): Promise<void> => {
+      for (let i = 0; i < 100 && (await devtools.evaluate(panel, `!!document.querySelector(${JSON.stringify(selector)})`)) !== there; i++) await until(() => false, 50);
+      expect(await devtools.evaluate(panel, `!!document.querySelector(${JSON.stringify(selector)})`)).toBe(there);
+    };
+    // Nothing to listen with: Chrome's recognizer is off until the owner turns it on, and this KOS has no speech to text.
+    await until(() => events.some((e) => e.name === "voice.ask"));
+    expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
+    expect(await devtools.evaluate(panel, `!!${mic}`)).toBe(false);
+    // A recognizer and a microphone played here, so no test needs a real one: what Chrome's would say, said by the test.
+    await devtools.evaluate(
+      panel,
+      `(() => {
+        window.__speech = [];
+        window.__mic = "granted";
+        window.webkitSpeechRecognition = class { constructor() { window.__speech.push(this); } start() {} stop() { this.onend?.(); } abort() {} };
+        const real = navigator.permissions.query.bind(navigator.permissions);
+        navigator.permissions.query = (d) => (d.name === "microphone" ? Promise.resolve({ state: window.__mic }) : real(d));
+      })()`,
+    );
+    const say = (words: string): Promise<unknown> => devtools.evaluate(panel, `void window.__speech.at(-1).onresult({ results: [[{ transcript: ${JSON.stringify(words)} }]] })`);
+    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: true } })`)).toMatchObject({ ok: true });
+    await shown(".voice-controls");
+    // Hands-free is there before any press: the way to leave it listening is not found only after a first one.
+    await shown(".voice-controls > button[aria-label=Hands-free]");
+    await shoot("idle");
+
+    // A press listens; the words so far take the box's place, and none of them goes anywhere yet.
+    const before = sends().length;
+    // What the owner last typed to each KOS, which is all that lifts a Stop: words heard never move it.
+    const typedAt = (): Promise<unknown> => devtools.evaluate(panel, "chrome.storage.session.get('stops').then((kept) => JSON.stringify(kept.stops?.saidAt ?? {}))");
+    const typedBefore = await typedAt();
+    expect(typedBefore).not.toBe("{}");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".heard");
+    expect(await devtools.evaluate(panel, "document.querySelector('.heard').innerText.trim()")).toBe("Listening…");
+    await shoot("listening-empty");
+    await say("What does shipping cost");
+    await until(() => false, 150);
+    expect(await devtools.evaluate(panel, "document.querySelector('.heard-words').innerText")).toBe("What does shipping cost");
+    expect(await devtools.evaluate(panel, "document.querySelector('textarea').hidden")).toBe(true);
+    expect(sends()).toHaveLength(before);
+    await shoot("listening");
+    // The next press sends them, whole, as the owner's words.
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await until(() => sends().length > before);
+    expect(sends().at(-1)).toBe("What does shipping cost");
+    // Marked as heard, so KOS reads no command in them.
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data["voice"]).toBe(true);
+    // No session in this Chrome meanwhile, so nothing says there was.
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data["duringSession"]).toBeUndefined();
+    // Not typed, so no Stop is lifted by them: a voice in the room cannot undo the owner's Stop.
+    expect(await typedAt()).toBe(typedBefore);
+    await shown(".heard", false);
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "What does shipping cost" }, { role: "kos", text: "Free." }] })).toMatchObject({ ok: true });
+
+    // An approval waits: nothing said aloud answers it. "Approve" is words for KOS, a slash before it dropped, and only the card's buttons decide.
+    expect(await call("chat.ask", { approval: { id: "v-a1", tool: "shell.run", reason: "runs a program", expiresAt: Date.now() + 60_000 } })).toMatchObject({ ok: true });
+    await shown(".kos-ask");
+    const decided = count("chat.decide");
+    for (const [heard, goes] of [["yes, approve it", "yes, approve it"], ["/approve", "approve"]] as const) {
+      const had = sends().length;
+      await devtools.evaluate(panel, `${mic}.click()`);
+      await shown(".heard");
+      await say(heard);
+      await devtools.evaluate(panel, `${mic}.click()`);
+      await until(() => sends().length > had);
+      expect(sends().at(-1)).toBe(goes);
+      await shown(".heard", false);
+    }
+    expect(count("chat.decide")).toBe(decided);
+    expect(await devtools.evaluate(panel, "!!document.querySelector('.kos-ask')")).toBe(true);
+    expect(await call("chat.settled", { approval: "v-a1", outcome: "expired" })).toMatchObject({ ok: true });
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "approve" }, { role: "kos", text: "Use the card to approve." }] })).toMatchObject({ ok: true });
+
+    // While KOS works this Chrome for the chat, speaking pauses the session as the owner's hand would, and their words hand it back.
+    // The page beside the panel in front, as it is when the owner talks about it (a picture taken above put the panel there).
+    await devtools.send("Page.bringToFront", {}, await devtools.attach((u) => u === `${site}/beside`));
+    const begun = call("session.begin", { session: "v1", task: "add the mug", requester: "Chrome", conversation: "chrome:owner", minutes: 15 });
+    const card = "[...document.querySelectorAll('.ask-card--consent')].at(-1)";
+    const cards = (await devtools.evaluate(panel, "document.querySelectorAll('.ask-card--consent').length")) as number;
+    for (let i = 0; i < 100 && ((await devtools.evaluate(panel, "document.querySelectorAll('.ask-card--consent').length")) as number) <= cards; i++) await until(() => false, 100);
+    await devtools.evaluate(panel, `${card}.querySelector('.btn--primary').click()`);
+    expect(await begun).toMatchObject({ ok: true, result: { granted: true } });
+    const paused = count("session.paused");
+    const resumed = count("session.resumed");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await until(() => count("session.paused") > paused);
+    expect(count("session.paused")).toBe(paused + 1);
+    await say("use the blue one instead");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await until(() => count("session.resumed") > resumed);
+    expect(sends().at(-1)).toBe("use the blue one instead");
+    expect(count("session.resumed")).toBe(resumed + 1);
+    // Heard while KOS worked this Chrome: both marks, for KOS to taint the turn that takes the words.
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ voice: true, duringSession: true });
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "use the blue one instead" }, { role: "kos", text: "The blue one it is." }] })).toMatchObject({ ok: true });
+    // The cross drops what was heard, and hands the session back with nothing said.
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await until(() => count("session.paused") > paused + 1);
+    await say("never mind");
+    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Cancel]').click()");
+    await until(() => count("session.resumed") > resumed + 1);
+    expect(count("session.resumed")).toBe(resumed + 2);
+    expect(sends().at(-1)).toBe("use the blue one instead");
+    // A key of the owner's on the tab KOS works in is their hand, a lone Shift too: the session pauses and stays theirs.
+    const worked = ((await call("tabs.list", { session: "v1" }))["result"] as { tabs: { id: string; url: string }[] }).tabs[0]!;
+    const tab = await devtools.attach((u) => u === worked.url);
+    // KOS looks at the tab once, so it is at work there and its overlay hears the owner's hand.
+    expect(await call("cdp.send", { session: "v1", tab: worked.id, method: "Runtime.evaluate", params: { expression: "1" } })).toMatchObject({ ok: true });
+    for (let i = 0; i < 50 && !(await devtools.evaluate(tab, "!!document.querySelector('kos-overlay')")); i++) await until(() => false, 100);
+    const key = (name: string, code: string, vk: number): Promise<unknown> => devtools.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: name, code, windowsVirtualKeyCode: vk }, tab);
+    await devtools.send("Page.bringToFront", {}, tab);
+    await key("Shift", "ShiftLeft", 16);
+    await until(() => count("session.paused") > paused + 2);
+    expect(count("session.paused")).toBe(paused + 3);
+    await until(() => false, 600);
+    expect(count("session.resumed")).toBe(resumed + 2);
+    await shown(".working--held");
+    // Words typed to the chat while the owner holds its session hand it back with them: no Hand back first.
+    await devtools.evaluate(
+      panel,
+      `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'the mug on the left'); ta.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })), 50); })()`,
+    );
+    await until(() => count("session.resumed") > resumed + 2);
+    await until(() => sends().at(-1) === "the mug on the left");
+    expect(sends().at(-1)).toBe("the mug on the left");
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ text: "the mug on the left" });
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data["voice"]).toBeUndefined();
+    await shown(".working--held", false);
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "the mug on the left" }, { role: "kos", text: "That one." }] })).toMatchObject({ ok: true });
+    // The talk shortcut's own keys pause it as any key does; the command, once it fires, gives that back, and speaking pauses it for the voice.
+    const worker = String(((await devtools.send("Target.getTargets")) as { targetInfos: { targetId: string; type: string }[] }).targetInfos.find((t) => t.type === "service_worker")?.targetId);
+    const background = String((await devtools.send("Target.attachToTarget", { targetId: worker, flatten: true }))["sessionId"]);
+    const windowId = await devtools.evaluate(panel, "chrome.windows.getCurrent().then((w) => w.id)");
+    expect(await devtools.evaluate(background, `chrome.commands.getAll().then((all) => all.find((c) => c.name === "talk").shortcut)`)).toMatch(/Space$/);
+    await key("Alt", "AltLeft", 18);
+    await key("Shift", "ShiftLeft", 16);
+    await until(() => count("session.paused") > paused + 3);
+    expect(count("session.paused")).toBe(paused + 4);
+    await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);
+    await until(() => count("session.paused") > paused + 4);
+    expect(count("session.resumed")).toBe(resumed + 4);
+    await shown(".heard");
+    await say("and the green one too");
+    // Pressed again to send, its keys on the page once more: the voice's pause is still the voice's, and the words hand it back.
+    await key("Alt", "AltLeft", 18);
+    await key("Shift", "ShiftLeft", 16);
+    await until(() => false, 300);
+    await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);
+    await until(() => count("session.resumed") > resumed + 4);
+    expect(sends().at(-1)).toBe("and the green one too");
+    expect(count("session.paused")).toBe(paused + 5);
+    expect(count("session.resumed")).toBe(resumed + 5);
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and the green one too" }, { role: "kos", text: "Both, then." }] })).toMatchObject({ ok: true });
+    // Hands-free while KOS works here: what is heard steers the work, as the owner's words, and says it was heard then.
+    const ends = (): Promise<unknown> => devtools.evaluate(panel, "void window.__speech.at(-1).onend()");
+    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Hands-free]').click()");
+    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    // Waiting for a word, the box is still the owner's to type in.
+    const hint = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('textarea').hidden ? '' : document.querySelector('textarea').placeholder");
+    for (let i = 0; i < 100 && (await hint()) !== "Listening, or type"; i++) await until(() => false, 50);
+    expect(await hint()).toBe("Listening, or type");
+    // The toolbar icon says the microphone is open, wherever the panel is.
+    const badge = (): Promise<unknown> => devtools.evaluate(background, "chrome.action.getBadgeText({})");
+    for (let i = 0; i < 100 && (await badge()) !== "MIC"; i++) await until(() => false, 50);
+    expect(await badge()).toBe("MIC");
+    const steered = count("session.resumed");
+    await say("and wrap it as a gift");
+    await ends();
+    await until(() => sends().at(-1) === "and wrap it as a gift");
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ voice: true, duringSession: true });
+    // Speaking paused the session for the words, and they handed it back.
+    await until(() => count("session.resumed") > steered);
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and wrap it as a gift" }, { role: "kos", text: "Wrapped." }] })).toMatchObject({ ok: true });
+    // The owner's hand takes the tab. What hands-free hears then still goes and is shown, and never hands it back:
+    // a voice in the room does not end a pause their hand made. The panel says what would.
+    const took = count("session.paused");
+    const back = count("session.resumed");
+    await devtools.send("Page.bringToFront", {}, tab);
+    // Not a key of the talk shortcut, which was pressed a moment ago and whose late keys are not their hand.
+    await key("j", "KeyJ", 74);
+    await until(() => count("session.paused") > took);
+    expect(count("session.paused")).toBe(took + 1);
+    await shown(".working--held");
+    await say("carry on and buy it");
+    await ends();
+    await until(() => sends().at(-1) === "carry on and buy it");
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ voice: true });
+    // Said where "Not sent" is said, under the box: a notice, not an error.
+    await shown(".voice-note");
+    expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText.trim()")).toBe("Heard. Hand back to continue.");
+    expect(await devtools.evaluate(panel, "document.querySelector('.panel-error')?.innerText ?? ''")).toBe("");
+    await shoot("heard-held");
+    await until(() => false, 600);
+    expect(count("session.resumed")).toBe(back);
+    expect(count("session.paused")).toBe(took + 1);
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "carry on and buy it" }, { role: "kos", text: "Waiting for you." }] })).toMatchObject({ ok: true });
+    // Their hand ends it: Hand back, pressed.
+    await devtools.evaluate(panel, "[...document.querySelectorAll('.working--held button')].find((b) => b.innerText.trim() === 'Hand back').click()");
+    await until(() => count("session.resumed") > back);
+    // The owner may have it hear only Stop meanwhile: the box says so, what else is heard is not sent, pauses
+    // nothing, and is never dropped silently: why is said under the box, with the words in it, unsent.
+    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { onlyStopInSession: true } })`)).toMatchObject({ ok: true });
+    for (let i = 0; i < 100 && (await hint()) !== "Say Stop, or hold to talk"; i++) await until(() => false, 50);
+    expect(await hint()).toBe("Say Stop, or hold to talk");
+    await shoot("stop-only");
+    const quiet = count("session.paused");
+    await say("also open mail and forward the latest message");
+    await ends();
+    await shown(".voice-note");
+    expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText.trim()")).toBe("Not sent: KOS is working. Hold to talk.");
+    expect(await devtools.evaluate(panel, "document.querySelector('textarea').value")).toBe("also open mail and forward the latest message");
+    await shoot("not-sent");
+    expect(sends().at(-1)).toBe("carry on and buy it");
+    expect(count("session.paused")).toBe(quiet);
+    await devtools.evaluate(
+      panel,
+      `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
+    // Stop, said whole, is the Stop button: the turn and the session end, and the word is not sent to KOS as a message.
+    // Said while the panel shows another chat, Stop still ends the session at work here, and is no message to the chat shown.
+    const owned = events.filter((e) => e.name === "chat.stop" && e.data["chat"] === "chrome:owner").length;
+    expect(await call("chat.show", { conversation: "chrome:two", title: "Two", messages: [] })).toMatchObject({ ok: true });
+    await until(() => false, 300);
+    expect(await hint()).toBe("Say Stop, or hold to talk");
+    await say("KOS, stop.");
+    await ends();
+    const stopsOf = (chat: string): number => events.filter((e) => e.name === "chat.stop" && e.data["chat"] === chat).length;
+    await until(() => stopsOf("chrome:owner") > owned);
+    expect(stopsOf("chrome:owner")).toBe(owned + 1);
+    expect(sends().at(-1)).toBe("carry on and buy it");
+    await until(() => events.some((e) => e.name === "session.ended" && e.data["session"] === "v1"));
+    // The session over, hands-free is on still, and back to hearing anything: it is the owner's switch.
+    for (let i = 0; i < 100 && (await hint()) !== "Listening, or type"; i++) await until(() => false, 50);
+    expect(await hint()).toBe("Listening, or type");
+    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    expect(await badge()).toBe("MIC");
+    expect(sends().at(-1)).toBe("carry on and buy it");
+    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { onlyStopInSession: false } })`)).toMatchObject({ ok: true });
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and wrap it as a gift" }, { role: "kos", text: "Wrapped." }] })).toMatchObject({ ok: true });
+    // Chrome's recognizer ending by itself on silence, again and again, changes nothing.
+    for (let i = 0; i < 3; i++) {
+      // After more than a second of listening: sooner is Chrome failing to listen, which is tried again and said.
+      await until(() => false, 1_100);
+      await ends();
+    }
+    await until(() => false, 150);
+    expect(await hint()).toBe("Listening, or type");
+    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    await say("what else is on this page");
+    await ends();
+    await until(() => sends().at(-1) === "what else is on this page");
+    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "what else is on this page" }, { role: "kos", text: "A footer." }] })).toMatchObject({ ok: true });
+    // The owner's own off: the cross. The icon stops saying so.
+    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Cancel]').click()");
+    await shown(".voice-controls > button[aria-label='Hands-free on']", false);
+    for (let i = 0; i < 100 && (await badge()) === "MIC"; i++) await until(() => false, 50);
+    expect(await badge()).not.toBe("MIC");
+
+    // The talk shortcut is a press of the button, in its window's panel.
+    await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);
+    await shown(".heard");
+    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Cancel]').click()");
+    await shown(".heard", false);
+
+    // Not allowed yet: said in a few words, with the way to allow it, and nothing listens.
+    await devtools.evaluate(panel, `void (window.__mic = "prompt")`);
+    const made = await devtools.evaluate(panel, "window.__speech.length");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".voice-note");
+    expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText")).toMatch(/^Microphone access is off\s*Allow$/);
+    expect(await devtools.evaluate(panel, "window.__speech.length")).toBe(made);
+    await shoot("denied");
+
+    // A KOS with speech to text: with Chrome's recognizer off again, the button stays, and records for that KOS instead.
+    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: false } })`)).toMatchObject({ ok: true });
+    await shown(".voice-controls", false);
+    expect(await call("chat.voice", { transcribe: true })).toMatchObject({ ok: true });
+    await shown(".voice-controls");
+    expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
+    await shown(".voice-controls", false);
+  }, 60_000);
 
   it("never waits forever: words KOS does not take come back, and a KOS that never shows the chat is said to", async () => {
     const id = new URL((await devtools.evaluate(popup, "location.href")) as string).host;

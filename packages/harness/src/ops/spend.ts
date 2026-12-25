@@ -39,6 +39,12 @@ export interface UsageRecord {
   cacheReadTokens?: number;
   cacheCreationTokens?: number;
   /**
+   * Seconds of audio a transcription heard, where the provider bills by
+   * them and reports no tokens. The row has no cost of its own: it counts
+   * as unpriced, as any call without a rate does.
+   */
+  audioSeconds?: number;
+  /**
    * What the provider itself said this cost, where it says so.
    *
    * The Claude SDK prices every call against the real table for the model
@@ -67,6 +73,8 @@ export interface UsageSlice {
   outputTokens: number;
   cacheReadTokens: number;
   cacheCreationTokens: number;
+  /** Seconds of audio transcribed, where a provider bills by them. */
+  audioSeconds: number;
   reportedCostUSD: number;
   calls: number;
 }
@@ -86,7 +94,8 @@ CREATE TABLE IF NOT EXISTS token_usage (
   output_tokens INTEGER NOT NULL,
   cache_read_tokens INTEGER NOT NULL DEFAULT 0,
   cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
-  cost_usd REAL
+  cost_usd REAL,
+  audio_seconds REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_token_usage_at ON token_usage (at);
 CREATE INDEX IF NOT EXISTS idx_token_usage_conversation
@@ -126,6 +135,7 @@ export function slicesQuery(since: number, until: number, scope: SliceScope = {}
                 SUM(u.output_tokens) AS outputTokens,
                 SUM(u.cache_read_tokens) AS cacheReadTokens,
                 SUM(u.cache_creation_tokens) AS cacheCreationTokens,
+                SUM(u.audio_seconds) AS audioSeconds,
                 COALESCE(SUM(u.cost_usd), 0) AS reportedCostUSD,
                 COUNT(*) AS calls
          FROM token_usage u WHERE ${where.join(" AND ")}
@@ -179,6 +189,7 @@ export class SpendStore {
       ["cache_read_tokens", "INTEGER NOT NULL DEFAULT 0"],
       ["cache_creation_tokens", "INTEGER NOT NULL DEFAULT 0"],
       ["cost_usd", "REAL"],
+      ["audio_seconds", "REAL NOT NULL DEFAULT 0"],
     ] as const) {
       if (!columns.has(name)) {
         this.db.exec(`ALTER TABLE token_usage ADD COLUMN ${name} ${decl}`);
@@ -190,13 +201,14 @@ export class SpendStore {
   record(input: Omit<UsageRecord, "at"> & { at?: number }): void {
     // A response with no usage reported is not worth a row: it would show as a
     // call that cost nothing, which is a claim rather than an absence.
-    if (input.inputTokens === 0 && input.outputTokens === 0) return;
+    // Audio heard is usage with no tokens in it.
+    if (input.inputTokens === 0 && input.outputTokens === 0 && !input.audioSeconds) return;
     this.db
       .prepare(
         `INSERT INTO token_usage
            (at, conversation_id, task, provider, model, input_tokens,
-            output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, audio_seconds)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.at ?? this.now(),
@@ -209,6 +221,7 @@ export class SpendStore {
         input.cacheReadTokens ?? 0,
         input.cacheCreationTokens ?? 0,
         input.costUSD ?? null,
+        input.audioSeconds ?? 0,
       );
   }
 

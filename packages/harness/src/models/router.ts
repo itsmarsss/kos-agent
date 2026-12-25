@@ -3,6 +3,7 @@ import { AnthropicProvider } from "./providers/anthropic.js";
 import { OpenAIProvider } from "./providers/openai.js";
 import { OpenAICompatibleProvider } from "./providers/compat.js";
 import type { ModelSpec, Provider } from "./provider.js";
+import type { SpeechAudio, TranscribeRoute } from "./transcribe.js";
 import type { GenerateRequest, ModelResponse } from "./types.js";
 import type { LiveOpen, LiveProvider, LiveSession } from "../live/types.js";
 
@@ -119,13 +120,16 @@ export class ModelRouter {
    * cron run all get counted without each remembering to.
    */
   onUsage?: (event: {
-    task: Task;
+    /** What was asked: a task's route, or the transcribe route. */
+    task: Task | "transcribe";
     provider: string;
     model: string;
     inputTokens: number;
     outputTokens: number;
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
+    /** Seconds of audio heard, where the provider bills a transcription by them. */
+    audioSeconds?: number;
   }) => void;
 
   /** The table before the owner chose anything: fixed, or read from the keys there are at each call. */
@@ -283,6 +287,26 @@ export class ModelRouter {
   ready(task: Task): boolean {
     const provider = this.providers.get(this.routeFor(task).provider);
     return provider !== undefined && (provider.optionalKey === true || this.secrets.has(provider.keyName));
+  }
+
+  /** Whether a transcribe route can be asked: its provider is there, transcribes, and has its key. */
+  canTranscribe(route: TranscribeRoute): boolean {
+    const provider = this.providers.get(route.provider);
+    return provider?.transcribe !== undefined && (provider.optionalKey === true || this.secrets.has(provider.keyName));
+  }
+
+  /** Speech to words on the owner's transcribe route. The audio goes to that provider and nowhere else. */
+  async transcribe(route: TranscribeRoute, audio: SpeechAudio, signal?: AbortSignal): Promise<string> {
+    const provider = this.providers.get(route.provider);
+    if (!provider?.transcribe) throw new Error(`no provider that transcribes for route: ${route.provider}`);
+    const apiKey = provider.optionalKey ? (this.secrets.get(provider.keyName) ?? "") : this.secrets.require(provider.keyName);
+    const heard = await provider.transcribe(audio, route.model, apiKey, signal);
+    try {
+      if (heard.usage) this.onUsage?.({ task: "transcribe", provider: route.provider, model: route.model, inputTokens: 0, outputTokens: 0, ...heard.usage });
+    } catch {
+      // Accounting never fails a transcription that succeeded.
+    }
+    return heard.text;
   }
 
   async generate(task: Task, req: GenerateRequest): Promise<ModelResponse> {

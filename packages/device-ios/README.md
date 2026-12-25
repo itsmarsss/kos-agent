@@ -12,7 +12,8 @@ kind and the Wi-Fi listener are in [docs/computer.md](../../docs/computer.md).
 ## How it is built
 
 - `PhoneCore`: the app's state, no views. `Phone` holds the pairing, the line
-  and the chat; `PairingFlow`, `VoiceModel`, `ReplyReader`, `GlanceModel`,
+  and the chat; `PairingFlow`, `VoiceModel` (the microphone button's machine,
+  shared with KOS for Mac from `device-shared`), `ReplyReader`, `GlanceModel`,
   `ArtifactShelf` (the artifacts to read, the one open, and a sheet's row
   tapped), `AttachmentTray` (the files going with the next words) and
   `HandsFree` (Ask KOS) are the machines the screens draw. `Board` holds the
@@ -72,7 +73,7 @@ Each is a small protocol in `PhoneCore`, with the iPhone's own behind
 
 | Adapter | On an iPhone | Elsewhere |
 | --- | --- | --- |
-| `SpeechRecognizer` | `SystemSpeechRecognizer`: Speech and AVAudioEngine, on the device where it can be | `NoSpeech` (says to type); tests script it |
+| `SpeechRecognizer` (in `device-shared`, with `VoiceModel`) | `SystemSpeechRecognizer`: Speech and AVAudioEngine, on the device where it can be | `NoSpeech` (says to type); tests script it |
 | `Speaker` | `SystemSpeaker` (AVSpeechSynthesizer, spoken-audio session) | the same, real on a Mac too; tests listen |
 | `Haptics` | `SystemHaptics` (UIKit feedback generators) | nothing |
 | `PairingVault` | `KeychainVault`, after first unlock, this device only | `MemoryVault` |

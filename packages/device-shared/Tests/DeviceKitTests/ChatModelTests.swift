@@ -11,7 +11,7 @@ struct ChatModelTests {
   @Test func wordsWaitUntilTheChatHasThemAndTheTurnEndsWithAnAnswer() {
     let model = ChatModel()
     var sent: [String] = []
-    model.send = { text, _ in sent.append(text) }
+    model.send = { text, _, _ in sent.append(text) }
     model.say("  what is this?  ")
     model.say("/new")
     #expect(sent == ["what is this?", "/new"])
@@ -32,7 +32,7 @@ struct ChatModelTests {
   @Test func filesGoWithTheirWordsOrAlone() {
     let model = ChatModel()
     var sent: [String] = []
-    model.send = { text, _ in sent.append(text) }
+    model.send = { text, _, _ in sent.append(text) }
     model.say("   ")
     model.say("", files: ["receipt.jpg"])
     model.say("and this", files: ["plan.pdf", "b.png"])
@@ -492,10 +492,10 @@ struct ChatModelTests {
     var stopped = 0
     var handed = 0
     model.stop = { stopped += 1 }
-    model.handBack = { handed += 1 }
+    model.handBack = { _ in handed += 1 }
     model.session = .paused
     #expect(model.foot == "Paused, you have control")
-    model.handBack()
+    model.handBack(false)
     model.stop()
     #expect(handed == 1 && stopped == 1)
   }
@@ -516,11 +516,96 @@ struct ChatModelTests {
     #expect(model.busy)
   }
 
+  /// Words the microphone heard are marked as heard and are never a command of the chat's, whatever they begin with.
+  @Test func wordsHeardAreMarkedAndNeverACommand() {
+    let model = ChatModel()
+    var sent: [(String, Said)] = []
+    model.send = { text, _, said in sent.append((text, said)) }
+    model.say("/new")
+    #expect(model.sending.isEmpty)
+    model.sayHeard("/new")
+    model.say("typed")
+    model.sayHeard("use the blue one", duringSession: true)
+    #expect(sent.map(\.0) == ["/new", "/new", "typed", "use the blue one"])
+    #expect(sent.map(\.1) == [.typed, .heard(duringSession: false, byHand: false), .typed, .heard(duringSession: true, byHand: false)])
+    #expect(sent.map(\.1.spoken) == [false, true, false, true])
+    // Heard, it is words in the chat like any others.
+    #expect(model.sending == ["/new", "typed", "use the blue one"])
+  }
+
+  /// A session the owner holds is handed back by their hand: words they typed, or words heard under their press or
+  /// their key. A command of the chat's, and words while KOS works, hand nothing back.
+  @Test func wordsTheOwnersHandSentHandAPausedSessionBack() {
+    let model = ChatModel()
+    var handed: [Bool] = []
+    var sent: [String] = []
+    model.handBack = { handed.append($0) }
+    model.send = { text, _, _ in sent.append(text) }
+    model.session = .working
+    model.say("use the blue one")
+    #expect(handed.isEmpty)
+    model.session = .paused
+    model.say("/new")
+    #expect(handed.isEmpty)
+    model.say("open the other tab")
+    // Typed, or said under a press of the microphone, the pointer may be leaving a button: the ordinary hand-back.
+    #expect(handed == [false])
+    model.sayHeard("and scroll down", duringSession: true, byHand: true)
+    model.say("then stop there")
+    #expect(handed == [false, false, false] && model.hint == nil)
+    // Hands-free, over a pause that was only the voice's own: handed back by voice, with no press to wait out.
+    model.sayHeard("and the next", duringSession: true, ownPause: true)
+    #expect(handed == [false, false, false, true])
+    handed.removeLast()
+    // Mid-drag, or typing in another app as they speak: the session stays theirs, and the words go all the same.
+    var asked: [Bool] = []
+    model.ownerBusy = {
+      asked.append($0)
+      return true
+    }
+    model.sayHeard("not yet", byHand: true)
+    model.say("nor now")
+    #expect(handed.count == 3 && asked == [true, false])
+    model.ownerBusy = { _ in false }
+    #expect(sent == ["use the blue one", "/new", "open the other tab", "and scroll down", "then stop there", "and the next", "not yet", "nor now"])
+    // Sent while it works or is held, the composer never waits for the turn: each goes at once.
+    #expect(model.sending == ["use the blue one", "open the other tab", "and scroll down", "then stop there", "and the next", "not yet", "nor now"])
+  }
+
+  /// What hands-free heard never ends a pause the owner's hand made: a voice in the room, or a video, is not their
+  /// hand. The words still go and are shown, and the chat says what would let KOS go on.
+  @Test func wordsHeardHandsFreeNeverHandBackAPauseTheOwnersHandMade() {
+    let model = ChatModel()
+    var handed = 0
+    var asked = 0
+    var sent: [(String, Said)] = []
+    model.handBack = { _ in handed += 1 }
+    model.ownerBusy = { _ in
+      asked += 1
+      return false
+    }
+    model.send = { text, _, said in sent.append((text, said)) }
+    model.session = .paused
+    model.sayHeard("carry on and buy it", duringSession: true)
+    model.sayHeard("yes do that")
+    #expect(handed == 0 && asked == 0)
+    #expect(sent.map(\.0) == ["carry on and buy it", "yes do that"] && model.sending == ["carry on and buy it", "yes do that"])
+    #expect(sent.map(\.1.spoken) == [true, true])
+    #expect(model.hint == "Heard. Hand back to continue.")
+    // Their hand ends it: the next thing they type does, and the line goes.
+    model.say("go on")
+    #expect(handed == 1 && model.hint == nil)
+    // While KOS works, hands-free words steer and say nothing of the kind.
+    model.session = .working
+    model.sayHeard("the blue one", duringSession: true)
+    #expect(handed == 1 && model.hint == nil)
+  }
+
   /// What the owner selected goes once, with their next words and not with a command, and is not offered again until they select something else.
   @Test func aSelectionGoesOnceWithTheNextWords() {
     let model = ChatModel()
     var sent: [(String, ChatModel.Quote?)] = []
-    model.send = { sent.append(($0, $1)) }
+    model.send = { text, quote, _ in sent.append((text, quote)) }
     let teh = ChatModel.Quote(text: "teh cat", from: "Notes: Draft")
     model.selected(teh)
     #expect(model.quote == teh)

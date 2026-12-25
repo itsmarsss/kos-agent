@@ -46,6 +46,9 @@ final class Settings {
     static let themeByKOS = "themeByKOS"
     static let drawnByKOS = "drawnByKOS"
     static let dismissedUpdate = "dismissedUpdate"
+    static let talkKey = "talkKey"
+    static let speechServers = "speechOnAppleServers"
+    static let onlyStopInSession = "voiceOnlyStopInSession"
   }
 
   static let promptWaitChoices = [30, 60, 120, 300]
@@ -213,6 +216,26 @@ final class Settings {
   var takeover: Takeover {
     get { Takeover(kept: defaults.string(forKey: Key.takeover)) }
     set { flag(newValue.rawValue, Key.takeover) }
+  }
+
+  /// The key held to talk, as KeyCombo reads it. Not registered: absent is the standard while it is free
+  /// (TalkKey.resolve), and empty is the owner's own choice of none.
+  var talkKey: String? {
+    get { defaults.string(forKey: Key.talkKey) }
+    set { flag(newValue ?? "", Key.talkKey) }
+  }
+
+  /// Apple's servers may turn the owner's voice to words where this Mac cannot itself. Off until the owner says so.
+  var speechServers: Bool {
+    get { defaults.bool(forKey: Key.speechServers) }
+    set { flag(newValue, Key.speechServers) }
+  }
+
+  /// While KOS works this Mac, hands-free takes Stop and nothing else. Off unless the owner says so: what they say
+  /// steers the work.
+  var onlyStopInSession: Bool {
+    get { defaults.bool(forKey: Key.onlyStopInSession) }
+    set { flag(newValue, Key.onlyStopInSession) }
   }
 
   /// How KOS moves the pointer.

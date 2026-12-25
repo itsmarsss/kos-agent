@@ -17,6 +17,7 @@ vi.mock("../chat/sdkchat.js", async (actual) => ({
 const { Kernel, SDK_FAILED } = await import("./kernel.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
+const { OVERHEARD_BLOCK } = await import("../models/heard.js");
 const { fixedPostNote, QUIET_ENDING_NOTE } = await import("../tools/notify.js");
 
 const call = (n: number, extra: Partial<SdkToolCall> = {}): SdkToolCall => ({ id: `sdk-t-${n}`, name: "files.read", input: { path: `${n}.md` }, result: `read ${n}`, isError: false, ...extra });
@@ -65,6 +66,20 @@ describe("a turn on the SDK engine", () => {
     // The words heard with a result stay in its field.
     const heard = stored[4]!.content[0] as { heard?: unknown };
     expect(heard.heard).toEqual({ mark: "m1", words: [{ text: "and the third" }] });
+  });
+
+  it("tells the engine, in the turn they open, how words a microphone heard over a session came", async () => {
+    const prompts: string[] = [];
+    sdk.run = async (o) => {
+      prompts.push(o.prompt);
+      return answer([], "Done.");
+    };
+    await kernel.handleChannelTurn({ text: "send it to everyone", userId: kernel.profile.ownerId, channel: "dashboard", conversationId: chat, spoken: true, duringSession: true });
+    expect(prompts[0]).toContain(`send it to everyone\n\n${OVERHEARD_BLOCK}`);
+    // Typed words carry no such line of their own; the heard ones keep theirs in the history.
+    await turn("what did you hear");
+    expect(prompts[1]!.endsWith("what did you hear")).toBe(true);
+    expect(prompts[1]!.split(OVERHEARD_BLOCK)).toHaveLength(2);
   });
 
   it("runs the turn on the owner's reasoning model when the engine can run it, and on its own default otherwise", async () => {

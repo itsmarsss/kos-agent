@@ -18,6 +18,7 @@ import {
   type Reply,
 } from "./protocol.js";
 import type { Device } from "./store.js";
+import type { VoiceMethod } from "./voice.js";
 
 /**
  * One device's connection: the handshake, then calls and their replies.
@@ -166,7 +167,7 @@ export class DeviceLink {
   }
 
   /** Ask the device to do something; its result, or a DeviceError with its reason. */
-  call(method: Method, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
+  call(method: Method | VoiceMethod, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
     if (!this.ready) return Promise.reject(new DeviceError("offline", "the device is offline"));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {

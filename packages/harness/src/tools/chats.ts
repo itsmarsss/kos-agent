@@ -1,8 +1,8 @@
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { tokenize } from "../memory/facts.js";
-import { heardWith } from "../models/heard.js";
-import { saidText, toolUsesOf } from "../models/types.js";
+import { heardWith, OVERHEARD_SHORT } from "../models/heard.js";
+import { isOverheard, saidText, toolUsesOf } from "../models/types.js";
 import { isAnswer, quoteAnswer } from "../kernel/answers.js";
 import { guestOrigin, isOwnerTurn, turnOrigin } from "../kernel/caller.js";
 import { reachesAll } from "../kernel/caretaker.js";
@@ -339,6 +339,8 @@ function str(input: Record<string, unknown>, key: string): string {
   return v;
 }
 
+const OVERHEARD_ROLE = `owner (${OVERHEARD_SHORT})`;
+
 /** Flatten a transcript to spoken turns; tool round-trips, and the words narrating them, are noise here. */
 function spokenTurns(
   sessions: SessionStore,
@@ -350,10 +352,12 @@ function spokenTurns(
     const step = message.role === "assistant" && toolUsesOf(message.content).length > 0;
     const text = step ? "" : saidText(message.content).trim();
     // Another chat's answer kept here is that chat's words, quoted, never this one's.
-    if (text) out.push(isAnswer(message) ? { role: "another chat", text: quoteAnswer(text) } : { role: message.role === "user" ? "owner" : "kos", text });
+    // Words a microphone heard while KOS worked a device are said to be so, to whichever chat reads this one.
+    const owner = isOverheard(message) ? OVERHEARD_ROLE : "owner";
+    if (text) out.push(isAnswer(message) ? { role: "another chat", text: quoteAnswer(text) } : { role: message.role === "user" ? owner : "kos", text });
     // What the owner said while a turn ran, heard with a result: spoken too, and theirs.
     for (const block of message.content) {
-      if (block.type === "tool_result") for (const w of heardWith(block).said) out.push({ role: "owner", text: w.text });
+      if (block.type === "tool_result") for (const w of heardWith(block).said) out.push({ role: w.overheard ? OVERHEARD_ROLE : "owner", text: w.text });
     }
   }
   return out;
