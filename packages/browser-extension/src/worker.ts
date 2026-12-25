@@ -20,7 +20,7 @@ import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKos
 import { HandFrames } from "./handframes.js";
 import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, heldRefusal, hiddenValues, marked, maskedShot, movedWithin, readMasks, readPut, readTaints, typesText, type Reach, type SecretPut, type Send, type Shot, type TabTaint } from "./secret.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
-import { DEFAULTS, SENT_THEME_KEY, asksFirst, afterAllowed, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readStops, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type Stops, type ExtensionSettings } from "./settings.js";
+import { DEFAULTS, SENT_THEME_KEY, asksFirst, afterAllowed, afterEndSaid, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readStops, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type Stops, type ExtensionSettings } from "./settings.js";
 import { VoiceHold } from "./voice.js";
 import { ChordHand, LATE_MS, chordHas } from "./talkchord.js";
 import { FolderWait, ReloadGate, folderHolds, readBuild, runningBuild, type Build, type Kept, type Reloaded, type UpdateNotice } from "./update.js";
@@ -585,8 +585,9 @@ async function answer(method: string, params: Record<string, unknown>, origin: s
     case "session.end": {
       // The owner's Stop on the chat, pressed off this Chrome: remembered for that KOS as one pressed here is, so its
       // next start asks, grant or not. Said by the KOS itself, it can only make its own next start ask.
-      if (params["stopped"] === true) {
-        stops = { ...stops, stoppedAt: { ...stops.stoppedAt, [origin]: Date.now() } };
+      const told = afterEndSaid(stops, origin, params, Date.now());
+      if (told !== stops) {
+        stops = told;
         await saveStops();
       }
       // An ask KOS takes back (the owner pressed Stop in the chat): the prompt comes down, and the ask is answered as withdrawn.

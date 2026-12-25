@@ -317,6 +317,27 @@ describe("how long Stop takes", () => {
       expect((await job).reply).toBe("a second turn");
     });
 
+    it("opens no live session on a turn stopped while it gathered what it knows: no audit row, no line about being live or not", async () => {
+      await boot("api", (_t, req) => stream(req));
+      let embedding = false;
+      kernel.embedder.embed = async (texts: string[]) => {
+        embedding = true;
+        await sleep(3_000);
+        return texts.map(() => new Array<number>(256).fill(0));
+      };
+      const live = vi.spyOn(kernel as never, "liveTurn" as never);
+      const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Screen" }).id;
+      const turn = kernel.handleMessage("watch the screen and click through", { sessionId: chat, owner: true, live: true });
+      await vi.waitFor(() => expect(embedding).toBe(true), { timeout: 5_000, interval: 2 });
+      kernel.stop(chat);
+      const { reply } = await turn;
+      expect(live).not.toHaveBeenCalled();
+      expect(reply).not.toMatch(/Not live|Working step by step/);
+      expect(JSON.stringify(kernel.sessions.get(chat))).not.toMatch(/Not live|Working step by step/);
+      expect(kernel.audit.recent(500).filter((row) => JSON.stringify(row).includes("the screen streams"))).toEqual([]);
+      expect(model.streaming).toBe(0);
+    });
+
     it("runs words said after the press, as the turn the owner asked for next", async () => {
       await boot("api", async () => (model.asked++ ? said("the second turn") : calls("test.deaf")));
       const first = kernel.handleMessage("go", { owner: true });
