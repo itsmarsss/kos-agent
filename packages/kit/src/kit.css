@@ -1086,6 +1086,7 @@ p.list-loading { padding: 4px 0; }
 .setting-mark { display: inline-grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: var(--r-sm); background: var(--panel-2); color: var(--muted); font-weight: 700; font-size: var(--text-sm); }
 .setting-below { grid-column: 1 / -1; min-width: 0; margin-top: 0.5rem; }
 .setting-below .kos-input { height: var(--control-h-sm, 1.875rem); box-sizing: border-box; }
+.setting-below textarea.kos-input { height: auto; }
 .setting-row--item .setting-below { grid-column: 2 / -1; }
 /* A row KOS cannot act on where it runs: said, greyed, no control. */
 .setting-row--off .setting-name { color: var(--muted); }
