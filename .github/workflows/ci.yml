@@ -21,11 +21,6 @@ jobs:
       - &checkout
         uses: actions/checkout@v4
 
-      - &sample
-        name: Sample memory
-        working-directory: .
-        run: nohup bash scripts/ci-sample.sh >/dev/null 2>&1 &
-
       - &pnpm
         uses: pnpm/action-setup@v4
 
@@ -42,14 +37,6 @@ jobs:
 
       - run: pnpm lint
 
-      - &memory
-        name: Report memory
-        if: always()
-        working-directory: .
-        run: |
-          awk -F'\t' 'NR==1{b=$2}$2>m{m=$2}$3>r{r=$3;n=$4}END{print "MEM start="b" peak="m" MB; biggest process "r" MB "n}' "$RUNNER_TEMP/mem.tsv"
-          [[ ! -r /proc/stat ]] || awk '/^cpu /{t=0;for(i=2;i<=9;i++)t+=$i;print "CPU busy "int(100*(t-$5-$6)/t)"% of 4 cores since boot"}' /proc/stat
-
   # Every suite that drives no Chrome of its own, split by recorded time (scripts/ci/sequencer.ts).
   # The number of shards is the matrix's length; the check job proves none left a file out.
   unit:
@@ -61,7 +48,6 @@ jobs:
         shard: [1, 2, 3]
     steps:
       - *checkout
-      - *sample
       - *pnpm
       - *node
 
@@ -95,7 +81,8 @@ jobs:
           pnpm -C packages/browser-extension build
           pnpm -C packages/ui build
 
-      - run: pnpm exec vitest run --no-isolate --maxWorkers=4 --exclude '**/*.chrome.test.ts' --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
+      # Four workers for the runner's four cores: vitest itself only waits while they run.
+      - run: pnpm exec vitest run --maxWorkers=4 --exclude '**/*.chrome.test.ts' --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
 
       - &report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -106,19 +93,41 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - *memory
+  # The suites that drive a real Chrome run apart, one file at a time: Chromes started
+  # together on a runner's few cores can take past every launch bound to answer.
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *ripgrep
+      - *install
+      - *build
+
+      # The *.chrome.test.ts suites skip when no Chrome is found; a runner image without one fails here instead.
+      - name: Chrome present
+        run: google-chrome --version
+
+      - run: pnpm exec vitest run --no-file-parallelism .chrome.test.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
+
+      - *report
 
   # One answer for what is split up above: it passes only when every job it needs passed (one that failed,
   # was cancelled or was skipped fails it) and each test file ran in exactly one shard.
   # GitHub's rules for main and the VM's updater (docs/vm.md, Updates) read it by this name.
   check:
     if: always()
-    needs: [static, unit]
+    needs: [static, unit, chrome, device-macos-app, device-ios-app]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every job passed
-        continue-on-error: true
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
@@ -126,16 +135,13 @@ jobs:
           jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
 
       - *checkout
-      - *sample
 
-      - if: always()
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: shard-*
           path: reports
 
       - name: Every test file ran, once
-        if: always()
         run: node scripts/ci/coverage.mjs reports
 
       # How long each job took, beside the shards' table, so a slowdown shows. Never fails the job.
@@ -149,5 +155,273 @@ jobs:
             (.jobs | map({name, seconds: (if .completed_at then (.completed_at | fromdate) - (.started_at | fromdate) else null end)}) | sort_by(-(.seconds // 0))[]
               | "| \(.name) | \(.seconds // "running") |")' >>"$GITHUB_STEP_SUMMARY" || true
 
-      - *memory
+  # The macOS jail (sandbox-exec) and the suites that run under it skip on
+  # Linux. HOME is a temp dir so nothing reads the runner's own, by its real
+  # path (the jail's deny on the home is by path, and /tmp is a symlink), and
+  # Chrome under a stand-in HOME uses a mock keychain (browser/src/chrome.ts).
+  check-macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
 
+      # The runner's Homebrew Python refuses pip --user (PEP 668); the home suite installs a wheel that way.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - *install
+
+      # The tests import the workspace's packages from their builds.
+      - run: pnpm exec tsc -b --noCheck
+
+      # Last, KOS for Mac's install and build lock, on the macOS they are for: a Linux shard skips the install.
+      - name: macOS jail suites, and the install of KOS for Mac
+        run: |
+          mkdir -p "$RUNNER_TEMP/home"
+          home="$(cd "$RUNNER_TEMP/home" && pwd -P)"
+          HOME="$home" ./node_modules/.bin/vitest run --testTimeout=30000 \
+            packages/harness/src/sandbox \
+            packages/harness/src/tools/shell.test.ts \
+            packages/harness/src/tools/python.test.ts \
+            packages/harness/src/tools/tex.test.ts \
+            packages/harness/src/tools/home.test.ts \
+            packages/harness/src/files/images.test.ts \
+            packages/device-macos/scripts/install.test.ts
+
+  # The jail on bare Linux: bubblewrap, run for real so its tests cannot
+  # only skip. Ubuntu holds unprivileged user namespaces back with AppArmor,
+  # which bwrap needs, so the runner lets them through first.
+  linux-jail:
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+
+      # bubblewrap, and both NATs a networked run can be given its own network through.
+      - name: Install bubblewrap, pasta and slirp4netns
+        run: |
+          for i in 1 2 3; do sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap passt slirp4netns && break; sleep 10; done
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --version
+          bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 /bin/true
+
+      - *install
+
+      # The tests import the workspace's packages from their builds.
+      - run: pnpm exec tsc -b --noCheck
+
+      - name: Jail and tool tests under bubblewrap
+        run: pnpm exec vitest run packages/harness/src/sandbox packages/harness/src/tools
+        env:
+          KOS_EXPECT_BWRAP: "1"
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+
+      # The container is the mandatory jail once cron runs unattended, so a
+      # broken image is a broken product, not just a broken deploy.
+      - name: Build container jail
+        run: docker build -t kos:ci .
+
+      - name: Verify ripgrep is present in the image
+        run: docker run --rm --entrypoint rg kos:ci --version
+
+      # What the backup, python.run and the uvx MCP servers need.
+      - name: Verify the image's programs
+        run: docker run --rm --entrypoint sh kos:ci -c 'git --version && python3 --version && uv --version && uvx --version && test "$(id -u):$(id -g)" = 10001:10001'
+
+      # Claude Code is the host's shared copy (docs/vm.md, Claude Code): no
+      # layer of the image holds one, `claude` is only a link to where the
+      # host's is mounted, and the Agent SDK's JS is still there.
+      - name: Verify the image holds no Claude Code
+        run: |
+          docker run --rm --entrypoint sh kos:ci -c '
+            set -eu
+            if command -v claude; then echo "claude is on PATH" >&2; exit 1; fi
+            test "$(readlink /usr/local/bin/claude)" = /opt/claude-code/claude
+            test ! -e /usr/local/bin/claude
+            case ":$PATH:" in *:/opt/claude-code:*) echo "the host folder is on PATH" >&2; exit 1 ;; esac
+            test -z "$(find / -xdev -type f -name claude 2>/dev/null)"
+            test -z "$(find /app/node_modules/.pnpm -type f -size +20M -path "*claude-agent-sdk*")"
+            test "$KOS_CLAUDE_BIN" = /opt/claude-code/claude
+            cd /app/packages/harness && node -e "import(\"@anthropic-ai/claude-agent-sdk\").then((m) => process.exit(typeof m.query === \"function\" ? 0 : 1))"
+          '
+          mkdir save && docker save kos:ci | tar -x -C save
+          sdk=0
+          for layer in $(find save -type f -size +1k); do
+            tar -tf "$layer" >names 2>/dev/null || continue
+            if grep -E '(^|/)claude-agent-sdk-[a-z0-9-]+/claude$' names; then echo "a layer holds Claude Code: $layer" >&2; exit 1; fi
+            if grep -q -E '(^|/)@anthropic-ai/claude-agent-sdk/sdk\.mjs$' names; then sdk=1; fi
+          done
+          # The layers were read: the one with the Agent SDK's JS was among them.
+          test "$sdk" = 1
+          rm -rf save names
+
+      # With no /opt/claude-code mounted KOS still starts, and says which
+      # copy is missing and what puts it right, in its log and its status.
+      - name: Start KOS without the host's Claude Code
+        run: |
+          docker run -d --name kos-ci -e KOS_DASHBOARD_TOKEN=ci-token kos:ci
+          status='fetch("http://127.0.0.1:4317/api/status",{headers:{authorization:"Bearer ci-token"}}).then((r)=>r.text()).then((t)=>console.log(t),()=>process.exit(1))'
+          for i in $(seq 1 45); do docker exec kos-ci node -e "$status" >status.json 2>/dev/null && break; sleep 2; done
+          docker logs kos-ci
+          jq -e '.claudeCode.source == "shared" and (.claudeCode.unavailable | startswith("The host'"'"'s shared copy is missing at /opt/claude-code/claude."))' status.json
+          docker logs kos-ci 2>&1 | grep -F "Claude Code: unavailable. The host's shared copy is missing at /opt/claude-code/claude."
+          if docker exec kos-ci claude --version; then echo "claude ran with nothing mounted" >&2; exit 1; fi
+          docker rm -f kos-ci
+
+      # With a copy mounted as Compose mounts it, read-only: KOS reads its
+      # version by running it, and `claude` in the container is that copy.
+      - name: Start KOS with a stand-in for the host's Claude Code
+        run: |
+          mkdir shared && printf '#!/bin/sh\necho "2.1.999 (Claude Code)"\n' >shared/claude && chmod 0755 shared/claude && echo 2.1.999 >shared/VERSION
+          docker run -d --name kos-ci -e KOS_DASHBOARD_TOKEN=ci-token -v "$PWD/shared:/opt/claude-code:ro" kos:ci
+          status='fetch("http://127.0.0.1:4317/api/status",{headers:{authorization:"Bearer ci-token"}}).then((r)=>r.text()).then((t)=>console.log(t),()=>process.exit(1))'
+          for i in $(seq 1 45); do docker exec kos-ci node -e "$status" >status.json 2>/dev/null && jq -e '.claudeCode' status.json >/dev/null && break; sleep 2; done
+          docker logs kos-ci
+          jq -e '.claudeCode == {source: "shared", path: "/opt/claude-code/claude", version: "2.1.999"}' status.json
+          test "$(docker exec kos-ci claude --version)" = "2.1.999 (Claude Code)"
+          if docker exec kos-ci touch /opt/claude-code/x; then echo "the mount is writable" >&2; exit 1; fi
+          docker rm -f kos-ci
+
+      - name: Check the compose file
+        run: KOS_ENV_FILE=.env.example docker compose config --quiet
+
+      # The image never depends on the modes of the checkout it is built
+      # from: a VM's updater merged under umask 077, the image's files were
+      # root's alone, and KOS (uid 10001) did not start. A copy of this
+      # checkout with every file 0600 and every folder 0700 must build an
+      # image that starts, by the updater's own check (docs/vm.md, Updates).
+      - name: Build from a checkout with private modes, and start it
+        run: |
+          private="$RUNNER_TEMP/private-checkout"
+          cp -a . "$private"
+          chmod -R go-rwx "$private"
+          test "$(stat -c %a "$private/packages/harness/package.json")" = 600
+          test "$(stat -c %a "$private/packages")" = 700
+          docker build -t kos:ci-private "$private"
+          docker run --rm --entrypoint sh kos:ci-private -c 'test -r /app/packages/harness/package.json && test -x /app/packages && test "$(id -u)" = 10001'
+          sudo bash scripts/vm/update.sh boot-check kos:ci-private
+          test -z "$(docker ps -aq --filter name=kos-boot-check)"
+
+      # The same check refuses an image that cannot start.
+      - name: The boot check refuses an image that does not start
+        run: |
+          printf 'FROM kos:ci-private\nCMD ["node", "-e", "process.exit(1)"]\n' | docker build -t kos:ci-broken -
+          rc=0; sudo bash scripts/vm/update.sh boot-check kos:ci-broken || rc=$?
+          test "$rc" = 3
+          test -z "$(docker ps -aq --filter name=kos-boot-check)"
+
+  # KOS for Mac: the app on a computer KOS may use. Native, so it builds and
+  # tests on macOS, apart from the TypeScript checks above.
+  device-macos:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: packages/device-macos
+    steps:
+      - *checkout
+
+      - run: swift --version
+
+      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
+      # own listing of every file here and in what it builds on (mode, content and path), the runner's image and
+      # the toolchain, with no fallback to a near match. The tests themselves always run.
+      - name: Name the build
+        id: build
+        run: echo "key=device-macos-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages/device-macos packages/device-shared; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+
+      - id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/device-macos/.build
+          key: ${{ steps.build.outputs.key }}
+
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: swift build --build-tests
+
+      - run: swift test --skip-build
+
+  # The app as it is installed: a release build in its bundle.
+  device-macos-app:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: packages/device-macos
+    steps:
+      - *checkout
+
+      - name: Bundle the app
+        run: ./scripts/bundle.sh
+
+  # What KOS for Mac and KOS for iPhone share: the wire, the kit and the line.
+  device-shared:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: packages/device-shared
+    steps:
+      - *checkout
+
+      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
+      # own listing of every file here and in what it builds on (mode, content and path), the runner's image and
+      # the toolchain, with no fallback to a near match. The tests themselves always run.
+      - name: Name the build
+        id: build
+        run: echo "key=device-shared-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages/device-shared; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+
+      - id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/device-shared/.build
+          key: ${{ steps.build.outputs.key }}
+
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: swift build --build-tests
+
+      - run: swift test --skip-build
+
+  # KOS for iPhone: its models and screens, tested on macOS.
+  device-ios:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: packages/device-ios
+    steps:
+      - *checkout
+
+      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
+      # own listing of every file here and in what it builds on (mode, content and path), the runner's image and
+      # the toolchain, with no fallback to a near match. The tests themselves always run.
+      - name: Name the build
+        id: build
+        run: echo "key=device-ios-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages/device-ios packages/device-shared; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+
+      - id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/device-ios/.build
+          key: ${{ steps.build.outputs.key }}
+
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: swift build --build-tests
+
+      - run: swift test --skip-build
+
+  # KOS for iPhone built for the iOS simulator, which only a runner with Xcode can.
+  device-ios-app:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: packages/device-ios
+    steps:
+      - *checkout
+
+      - name: Build for iOS
+        run: xcodebuild -scheme PhoneUI -destination 'generic/platform=iOS Simulator' -skipPackagePluginValidation build
