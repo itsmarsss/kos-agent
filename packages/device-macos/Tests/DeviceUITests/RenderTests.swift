@@ -353,6 +353,21 @@ struct RenderTests {
     #expect(model.hint == nil)
   }
 
+  /// Heard words back in the box: the mark says so in the row, after the mode, the words keeping the box's width.
+  @Test func chatWindowWithHeardWords() throws {
+    let model = ChatModel()
+    model.paired = true
+    model.link = .connected
+    model.models(.init(current: "gpt-5.5", choices: ["gpt-5.5", "gpt-5.4-mini"]))
+    model.show(conversation: "mac:owner", title: "Q3 review", lines: [.you("Tidy the title slide", files: []), .kos("Done: the title is centred.")])
+    let words = "Make the chart on slide three a bar chart, then match its colours to the title slide's"
+    model.sayHeard(words)
+    model.giveBack("The line to KOS dropped. Your words are back in the box.")
+    #expect(model.draftHeard)
+    let voice = VoiceModel(recognizer: RenderSpeech())
+    _ = try render("chat-voice-heard", ChatView(model: model, voice: voice), height: ChatView.size.height, width: ChatView.size.width)
+  }
+
   /// The microphone in the box: idle; listening, what is heard where what is typed stands; hands-free on while KOS
   /// works; and refused, with the way to allow it.
   @Test func chatWindowVoice() async throws {
