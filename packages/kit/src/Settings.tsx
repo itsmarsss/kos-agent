@@ -14,6 +14,19 @@ import { Skeleton } from "./kit.js";
  * account, a device, a browser) leads with its mark on the same grid.
  */
 
+/**
+ * Words that only explain how a thing works: a phone leaves them out, and
+ * the paragraph with them when they are all it says. Anything an owner
+ * decides or acts by (a state, a value, a warning, what a switch lets KOS do
+ * unasked, what 0 means, what to type) is never wrapped in it, so it shows
+ * at every width. It wraps the whole line or none of it: a line of state
+ * with a clause of explanation stays whole. For a setting's description, a card's sub, a sheet's
+ * subtitle and a field's hint alike.
+ */
+export function Explain({ children }: { children: ReactNode }): ReactElement {
+  return <span className="kos-explain">{children}</span>;
+}
+
 export interface SettingRowProps {
   label: ReactNode;
   /** What a search names the row by, for the page to find and light it. */

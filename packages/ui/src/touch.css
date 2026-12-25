@@ -217,6 +217,7 @@
   /* A setting's More is a word: a finger wide. */
   .setting-more {
     min-width: var(--tap);
+    text-align: start;
   }
   /* A link in a line is as tall as its font, not its line. */
   :is(a.link, a.setting-value) {

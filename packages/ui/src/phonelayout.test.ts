@@ -23,6 +23,18 @@ describe("a phone's layout", () => {
     expect(readFileSync(new URL("./App.tsx", import.meta.url), "utf8")).toMatch(/className="app" data-phone=""/);
   });
 
+  it("hides a line of words by its mark alone, never by the slot it is in", () => {
+    // A setting's description, a card's sub, a sheet's subtitle and a field's hint carry state, consent and what to type as often as
+    // explanation: a rule that hid a slot hid those too. Only what is wrapped in the kit's Explain goes.
+    const SLOT = /\.(?:setting-desc|settings-card-sub|sheet-sub|hint)(?![\w-])/;
+    const hidden = Object.entries(sheets).flatMap(([name, css]) =>
+      [...rules(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter(([, selector, body]) => /display:\s*none/.test(body!) && SLOT.test(selector!) && !selector!.includes(".kos-explain"))
+        .map(([, selector]) => `${name}: ${selector!.trim()}`),
+    );
+    expect(hidden).toEqual([]);
+  });
+
   it("keeps one gutter and the two surfaces' measures as tokens", () => {
     const phone = /@media \(max-width: 640px\) \{\s*:root \{([^}]*)\}/.exec(rules(sheets["styles.css"]))?.[1] ?? "";
     for (const token of ["--page-gutter: 1rem", "--sheet-x: 1rem", "--row-h: 64px", "--row-h-one: 52px", "--tile-pad: 14px", "--tile-gap: 12px", "--fill-inset: 8px"]) expect(phone).toContain(token);

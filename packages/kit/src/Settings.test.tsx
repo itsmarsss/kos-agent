@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DangerZone, ScopePill, SettingRow, SettingsCard, SettingsLoading, StatusStrip } from "./Settings.js";
+import { DangerZone, Explain, ScopePill, SettingRow, SettingsCard, SettingsLoading, StatusStrip } from "./Settings.js";
 
 afterEach(cleanup);
 
@@ -29,6 +29,26 @@ describe("the settings pieces", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByText(/Weekly ones/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Less" }).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("marks what only explains, and keeps More outside the mark so a phone still reaches it", () => {
+    const { container } = render(
+      <>
+        <SettingRow label="Name" description={<Explain>What KOS calls you.</Explain>} />
+        <SettingRow label="Catch up" description={<Explain>Runs a missed schedule late.</Explain>} more="0 never runs a missed one." />
+        <SettingRow label="Check in" description="0 is off." />
+        <SettingsCard title="Sites" sub="Sending anything to a site always asks." />
+      </>,
+    );
+    const descs = [...container.querySelectorAll(".setting-desc")];
+    // The phone's rule (kit.css) hides a line whose only child is the mark: the first is one, the second also holds More.
+    expect(descs[0]!.children).toHaveLength(1);
+    expect(descs[0]!.firstElementChild!.className).toBe("kos-explain");
+    expect(descs[1]!.querySelector(".kos-explain")!.textContent).toBe("Runs a missed schedule late.");
+    expect(descs[1]!.querySelector(".kos-explain .setting-more")).toBeNull();
+    expect(descs[1]!.querySelector(".setting-more")).not.toBeNull();
+    expect(descs[2]!.querySelector(".kos-explain")).toBeNull();
+    expect(container.querySelector(".settings-card-sub .kos-explain")).toBeNull();
   });
 
   it("greys a row KOS cannot act on here and leads an item with its mark", () => {
