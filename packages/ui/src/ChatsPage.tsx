@@ -793,11 +793,13 @@ export function ChatsPage({
   useEffect(() => {
     if (!activeId) return;
     const mine = loadedFor?.id === activeId;
+    // A copy kept from an earlier visit is on screen (its stamp is no stamp), not a read of this one: it is from
+    // before whatever was sent or done since, so neither a send under way nor a running turn holds back the read
+    // that replaces it. Coming back to a chat mid-turn shows the message sent and the steps so far.
+    const kept = mine && Number.isNaN(loadedFor.stamp);
     // Mid-send the optimistic bubble is the only record of what was typed.
-    if (mine && sendingIn === activeId) return;
-    // A copy kept from an earlier visit (its stamp is no stamp) is never the transcript to hold: it is from before
-    // the turn, and the read is what shows the message sent and the steps since.
-    const holdTranscript = Boolean(mine) && !Number.isNaN(loadedFor!.stamp) && turnRunningHere && !justEnded;
+    if (mine && !kept && sendingIn === activeId) return;
+    const holdTranscript = Boolean(mine) && !kept && turnRunningHere && !justEnded;
     if (mine && !holdTranscript && loadedFor.stamp === stamp && !justEnded) {
       return;
     }
@@ -837,7 +839,7 @@ export function ChatsPage({
         // The newest window is what opening the chat again draws first.
         if (shownRef.current === CHAT_WINDOW) keep<KeptChat>(chatKey(id), { events: got.events, earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 });
         // A copy kept from an earlier visit is on screen: what was read takes its place quietly.
-        if (mine && Number.isNaN(loadedFor.stamp)) return startTransition(show);
+        if (kept) return startTransition(show);
         // A chat already on screen takes what was read at once.
         if (mine) return show();
         // Its first read: the placeholder, if it showed, stays its minimum (the kit's waiting rule), and the transcript

@@ -47,8 +47,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function page(activeId: string | null = "c1", conversations: Conversation[] = [chat]): ReturnType<typeof render> {
-  return render(
+function pageOf(activeId: string | null = "c1", conversations: Conversation[] = [chat]): React.ReactElement {
+  return (
     <ChatsPage
       conversations={conversations}
       projects={[]}
@@ -66,8 +66,12 @@ function page(activeId: string | null = "c1", conversations: Conversation[] = [c
       onNotice={() => undefined}
       onChanged={() => undefined}
       onDecide={() => undefined}
-    />,
+    />
   );
+}
+
+function page(activeId: string | null = "c1", conversations: Conversation[] = [chat]): ReturnType<typeof render> {
+  return render(pageOf(activeId, conversations));
 }
 
 describe("the chat, heard", () => {
@@ -139,6 +143,29 @@ describe("a chat opened again while KOS works in it", () => {
     serve(() => ({ events: [you("Plan the weekend", 1), kos("Here is a plan.", 2), you("Add a market trip", 3)] }));
     page("c1", [{ ...chat, activity: "working" }]);
     expect(await screen.findByText("Add a market trip")).toBeTruthy();
+  });
+
+  it("draws it though the message sent there is still being answered: left for another chat and come back to", async () => {
+    const other: Conversation = { ...chat, id: "c2", title: "Kitchen" };
+    let said: ChatEvent[] = [you("Plan the weekend", 1), kos("Here is a plan.", 2)];
+    vi.spyOn(api, "conversation").mockImplementation(async (id: string) => ({ id, messages: [], pending: [], events: id === "c1" ? said : [you("Order flour", 1), kos("Ordered.", 2)] }));
+    // The send answers when the turn ends, which it does not here.
+    vi.spyOn(api, "message").mockReturnValue(new Promise(() => undefined));
+    const view = page("c1", [chat, other]);
+    await screen.findByText("Here is a plan.");
+    const box = await screen.findByRole("textbox", { name: /Message Garden/ });
+    fireEvent.change(box, { target: { value: "Add a market trip" } });
+    await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
+    await waitFor(() => expect(api.message).toHaveBeenCalled());
+    // KOS has the message and is at work: the list says so, the live view runs, and its own copy has the first step.
+    seedProgress(["c1"]);
+    said = [...said, you("Add a market trip", 3), kos("Looking at the market's hours.", 4)];
+    const working = [{ ...chat, activity: "working" as const }, other];
+    view.rerender(pageOf("c2", working));
+    await screen.findByText("Ordered.");
+    view.rerender(pageOf("c1", working));
+    expect(await screen.findByText("Looking at the market's hours.")).toBeTruthy();
+    expect(screen.getAllByText("Add a market trip").length).toBeGreaterThanOrEqual(1);
   });
 });
 
