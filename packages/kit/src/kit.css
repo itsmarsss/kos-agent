@@ -36,6 +36,8 @@
    document does not scroll at all; each app keeps its sheets' own
    scrollers from carrying a swipe on into the page. */
 html, body { overscroll-behavior-y: none; }
+/* What is kept clear of a phone's home indicator at the window's foot: nothing (the owner's call; its bar is drawn over what ends there). The one number every foot, page end, sheet and toast here and in the dashboard is spaced by; no sheet reads the system's inset itself (the dashboard's touch.test.ts). */
+:root { --safe-bottom: 0px; }
 :root[data-scroll-lock] { overflow: hidden; }
 :root[data-scroll-lock="gutter"] { scrollbar-gutter: stable; }
 
@@ -49,7 +51,7 @@ html, body { overscroll-behavior-y: none; }
   position: relative;
   box-sizing: border-box;
   padding-top: 14px;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: var(--safe-bottom, 0px);
   border-radius: var(--r-lg) var(--r-lg) 0 0;
 }
 .kos-sheet::before {
@@ -976,7 +978,7 @@ p.list-loading { padding: 4px 0; }
 .kos-toasts {
   position: fixed;
   right: 1rem;
-  bottom: calc(1rem + var(--toast-lift, 0px) + env(safe-area-inset-bottom, 0px));
+  bottom: calc(1rem + var(--toast-lift, 0px) + var(--safe-bottom, 0px));
   left: auto;
   top: auto;
   z-index: 90;
@@ -1366,12 +1368,12 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 /* As tall as what is left under the page bar and the status bar, so its danger row sits at the window's foot over the bar and not past it. */
 .list-layout--page.has-pane { display: flex; flex-direction: column; min-height: calc(var(--window-h, 100dvh) - var(--page-bar-h, 48px) - 0.75rem - env(safe-area-inset-top, 0px)); }
 .list-pane--page { flex: 1; background: none; }
-.list-pane--page:has(> .list-pane-bottom) { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+.list-pane--page:has(> .list-pane-bottom) { padding-bottom: calc(88px + var(--safe-bottom, 0px)); }
 .list-pane--page .list-pane-body { overflow: visible; }
 .list-pane--page .list-pane-body > .pane-head { padding-inline: 0; }
 .list-pane--page .list-pane-section { padding-inline: 0; }
 .list-pane--page .list-pane-danger { padding-inline: 0; margin-top: auto; }
-.list-pane-bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 8px; padding: 10px var(--page-gutter, 12px) calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--panel); }
+.list-pane-bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; gap: 8px; padding: 10px var(--page-gutter, 12px) calc(10px + var(--safe-bottom, 0px)); border-top: 1px solid var(--line); background: var(--panel); }
 /* Hung from the window's height at its top, not from a foot the browser measures (the dashboard's --window-h; the dynamic viewport without it). */
 .list-pane-bottom { bottom: auto; top: var(--window-h, 100dvh); transform: translateY(-100%); }
 .list-over.is-floating { bottom: auto; height: var(--window-h, 100dvh); }
