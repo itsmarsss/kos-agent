@@ -352,6 +352,24 @@ struct VoiceModelTests {
     #expect(pressed.state == .idle)
   }
 
+  /// The same words under a press or a held key: never sent, never thrown away without a word.
+  @Test func aStopKeepsWhatAPressOrAHeldKeyHeard() async throws {
+    for begin in [{ $0.press() }, { $0.hold() }] as [@MainActor (VoiceModel) -> Void] {
+      let (model, speech, sleeps, heard) = voice()
+      begin(model)
+      try await until("listening") { model.state == .listening }
+      speech.say("use the other file instead")
+      model.drop()
+      // Let go after it, and whatever the recognizer still has to say, sends nothing.
+      model.release()
+      speech.say("use the other file instead", final: true)
+      sleeps.fire()
+      await settle()
+      #expect(heard.sent.isEmpty && heard.dropped == ["use the other file instead"] && heard.reasons == [.stopped])
+      #expect(model.state == .idle && model.words.isEmpty && model.note == "Not sent: stopped." && heard.order == ["speaking", "done"])
+    }
+  }
+
   @Test func theOwnersOffAndTheDevicesShutOffsTurnHandsFreeOff() async throws {
     // The cross, the control itself, and what the device calls when it locks, sleeps or is paused: all `cancel`.
     let (model, speech, _, _) = voice()

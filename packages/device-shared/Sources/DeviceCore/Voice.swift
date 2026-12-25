@@ -61,6 +61,33 @@ public enum VoiceDrop: String, Equatable, Sendable {
   case tookOver
 }
 
+/// What becomes of the box when words are kept there, unsent. Whatever the owner has in it is theirs and stays.
+public enum HeardBox: Equatable, Sendable {
+  /// Not kept there.
+  case leave
+  /// Only in an empty box: what hands-free goes on hearing and not sending would otherwise pile up in their draft.
+  case ifEmpty
+  /// After what is there: one press of theirs, and never lost.
+  case append
+
+  public func draft(_ draft: String, adding words: String) -> String {
+    if self == .leave { return draft }
+    if draft.allSatisfy(\.isWhitespace) { return words }
+    guard self == .append else { return draft }
+    return draft.last?.isWhitespace == true ? draft + words : "\(draft) \(words)"
+  }
+}
+
+extension VoiceDrop {
+  public var box: HeardBox {
+    switch self {
+    case .stopped, .muted: return .append
+    case .working: return .ifEmpty
+    case .tookOver: return .leave
+    }
+  }
+}
+
 extension VoiceWords {
   public func reason(_ drop: VoiceDrop) -> String {
     switch drop {
@@ -301,15 +328,21 @@ public enum TalkKey {
 
     public static let none = Binding(combo: nil, held: false)
 
-    /// The owner chose it and it cannot be had: said in Settings.
+    /// The owner chose it and it cannot be had.
     public var taken: Bool { combo != nil && !held }
+    /// Why, for Settings.
+    public var problem: String? {
+      guard taken else { return nil }
+      return combo == OwnKeys.mute ? "It mutes the microphone. Pick another." : "macOS or another app has it. Pick another."
+    }
     /// The key that is not the owner's hand taking over: the talk key, only while it is KOS's.
     public var exempt: KeyCombo? { held ? combo : nil }
   }
 
   /// Binds what is kept. `systemHas` says a macOS shortcut holds a combination, which registers and then never
-  /// fires; `register` asks macOS for it. The standard is dropped quietly when it cannot be had; a chosen one stays, as taken.
+  /// fires; `register` asks macOS for it. The standard is dropped quietly when it cannot be had; a chosen one stays, as taken, and so does one kept from before it was the mute key.
   public static func bind(kept: String?, systemHas: (KeyCombo) -> Bool, register: (KeyCombo) -> Bool) -> Binding {
+    if let kept, (try? KeyCombo.parse(kept)) == OwnKeys.mute { return Binding(combo: OwnKeys.mute, held: false) }
     guard let combo = resolve(kept: kept, standardFree: !systemHas(standard)) else { return .none }
     let held = !systemHas(combo) && register(combo)
     return held || kept != nil ? Binding(combo: combo, held: held) : .none

@@ -178,6 +178,41 @@ struct VoiceRulesTests {
     #expect(OwnKeys.refusal(try KeyCombo.parse("cmd+m")) == nil)
   }
 
+  /// Shown, and let past the watch for the owner's hand, only while KOS for Mac really has it.
+  @Test func theMuteKeyIsKOSsOnlyWhileItHoldsIt() {
+    var asked: [KeyCombo] = []
+    let register: (Bool) -> (KeyCombo) -> Bool = { gives in { asked.append($0); return gives } }
+    #expect(OwnKeys.bindMute(systemHas: { _ in false }, register: register(true)) == OwnKeys.mute && asked == [OwnKeys.mute])
+    #expect(OwnKeys.bindMute(systemHas: { _ in false }, register: register(false)) == nil)
+    // A macOS shortcut has it: registering would succeed and never fire, so it is not asked for.
+    asked = []
+    #expect(OwnKeys.bindMute(systemHas: { $0 == OwnKeys.mute }, register: register(true)) == nil && asked.isEmpty)
+  }
+
+  /// One kept from before it was the mute key is not registered, and is not dropped without a word.
+  @Test func aTalkKeyKeptAsTheMuteKeySaysSo() throws {
+    var asked = 0
+    let bound = TalkKey.bind(kept: try #require(OwnKeys.mute.text), systemHas: { _ in false }, register: { _ in asked += 1; return true })
+    #expect(bound.combo == OwnKeys.mute && bound.taken && bound.exempt == nil && asked == 0)
+    #expect(bound.problem == "It mutes the microphone. Pick another.")
+    let other = TalkKey.bind(kept: "alt+cmd+j", systemHas: { _ in false }, register: { _ in false })
+    #expect(other.problem == "macOS or another app has it. Pick another.")
+    #expect(TalkKey.Binding(combo: TalkKey.standard, held: true).problem == nil && TalkKey.Binding.none.problem == nil)
+  }
+
+  /// Half-heard words at a mute or a Stop go after what the owner has in the box; what hands-free may only hear
+  /// Stop in, over and over, takes an empty box alone.
+  @Test func wordsKeptNeverReplaceWhatIsInTheBox() {
+    for drop in [VoiceDrop.muted, .stopped] {
+      #expect(drop.box.draft("", adding: "open the rep") == "open the rep", "\(drop)")
+      #expect(drop.box.draft("open the rep", adding: "and then") == "open the rep and then", "\(drop)")
+      #expect(drop.box.draft("Notes:\n", adding: "and then") == "Notes:\nand then", "\(drop)")
+    }
+    #expect(VoiceDrop.working.box.draft(" ", adding: "the room") == "the room")
+    #expect(VoiceDrop.working.box.draft("mine", adding: "the room") == "mine")
+    #expect(VoiceDrop.tookOver.box.draft("", adding: "earlier") == "")
+  }
+
   @Test func heardWordsStopFirstThenMeetThePauseAndTheLine() {
     // Stop, said whole, is Stop whenever something is going: paused or offline, it still only stops.
     #expect(VoiceCommand.take("KOS, stop.", going: true, pausedHere: false, connected: true) == .stop)

@@ -88,6 +88,8 @@ public final class VoiceModel: ObservableObject {
   /// Told true once the owner is speaking to KOS (at the press or the key; hands-free, at their first word) and
   /// false once those words have gone or were dropped: a device KOS is working pauses between the two.
   public var speaking: (Bool) -> Void = { _ in }
+  /// The key that mutes and unmutes, as a Mac writes it, while the device holds it: none is shown when it does not.
+  @Published public var muteKey: String?
   /// Told when words the owner watched being heard were not sent on purpose, with the words and why: the device
   /// keeps them where the owner can send them by hand. The reason is under the button as well (`note`).
   public var dropped: (String, VoiceDrop) -> Void = { _, _ in }
@@ -292,7 +294,12 @@ public final class VoiceModel: ObservableObject {
   public func drop() {
     if muted { return cancel("stop") }
     guard active else { return }
-    guard handsFree else { return cancel("stop") }
+    guard handsFree else {
+      let said = VoiceCommand.plain(words)
+      cancel("stop")
+      if !said.isEmpty { keep(said, .stopped) }
+      return
+    }
     takeOver(.open, dropping: .stopped)
   }
 

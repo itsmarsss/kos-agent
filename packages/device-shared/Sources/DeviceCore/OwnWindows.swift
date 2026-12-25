@@ -56,6 +56,12 @@ public enum OwnKeys {
   /// The owner's key to mute the microphone and unmute it, ⌃⌥⌘M, a hot key too.
   public static let mute = KeyCombo(code: 46, modifiers: [.control, .option, .command])
 
+  /// Asks for the mute key, and says whether KOS for Mac holds it. One a macOS shortcut has registers and never
+  /// fires (`systemHas`), so it is not asked for: pressed, it is the owner's hand like any other key.
+  public static func bindMute(systemHas: (KeyCombo) -> Bool, register: (KeyCombo) -> Bool) -> KeyCombo? {
+    !systemHas(mute) && register(mute) ? mute : nil
+  }
+
   /// `talk` is the key the owner holds to talk, held by KOS for Mac or not: pressed by KOS it would open the
   /// microphone, or ask macOS for it, with no hand of the owner's on a key.
   public static func refusal(_ combo: KeyCombo, talk: KeyCombo? = nil) -> DeviceError? {
