@@ -1578,7 +1578,7 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   /* How many is said once on a screen, beside the page's title: not again on the tab that is the page, nor on All. */
   :where([data-phone]) .list-pages .count, :where([data-phone]) .list-filter-bar .chips > button:first-child > .count { display: none; }
   /* Settings on a phone are labels and controls: the sentence under a card's title and under each setting is a desk's, and so is the summary that repeats the rows under it. */
-  :where([data-phone]) :is(.settings-card-sub, .setting-row:not(.setting-row--item) .setting-desc, dl.status-strip):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  :where([data-phone]) :is(.settings-card-sub, .setting-row:not(.setting-row--item) > .setting-text > .setting-desc, dl.status-strip):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
   /* A thing in settings (a device, an account): its name and state, two lines about it at most, and what it can be told on a row of their own under them. */
   :where([data-phone]) .setting-row--item:has(> .setting-ctl > :nth-child(2)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-template-columns: auto minmax(0, 1fr); }
   :where([data-phone]) .setting-row--item > .setting-ctl:has(> :nth-child(2)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-column: 2; justify-self: start; }
