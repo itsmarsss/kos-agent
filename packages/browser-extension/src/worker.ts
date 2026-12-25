@@ -2050,9 +2050,9 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       return pause();
     case "handback":
       ownHand();
-      return resume(message["voice"] === true);
+      return resume();
     case "speaking":
-      return message["on"] === true ? voiceBegan(panel) : voiceEnded(panel);
+      return message["on"] === true ? voiceBegan(panel) : voiceEnded(panel, message["hand"] === true);
     case "listening":
       if (message["on"] === true) listeningIn.add(panel);
       else listeningIn.delete(panel);
@@ -2082,10 +2082,11 @@ async function voiceBegan(panel: Panel): Promise<void> {
 }
 
 /** Their words went, or were dropped: the session is handed back, unless their hand took it meanwhile. */
-async function voiceEnded(panel: Panel): Promise<void> {
+async function voiceEnded(panel: Panel, byHand: boolean): Promise<void> {
   if (speakingIn !== panel) return;
   speakingIn = undefined;
-  if (voiceHold.ended() && worksFor(panel)) await resume(true);
+  // Under a press or a hold their hand is leaving a button, as after Hand back; hands-free, no hand was anywhere.
+  if (voiceHold.ended() && worksFor(panel)) await resume(!byHand);
 }
 
 /** Take over or Hand back, pressed: the pause is the owner's own, no voice's and no shortcut's. */
@@ -2209,7 +2210,7 @@ chrome.runtime.onConnect.addListener((port) => {
     // The panel is the page that held the microphone: closed, nothing listens, and the icon stops saying so.
     if (listeningIn.delete(panel)) void badge();
     // Closed mid-sentence: nothing more is coming, so a session paused for the owner's voice goes on.
-    void voiceEnded(panel);
+    void voiceEnded(panel, false);
     // An ask in a panel that closed has no one to answer it: no.
     for (const asked of consents.values()) if (asked.panel === panel) asked.answer({ allowed: false, minutes: 0, why: "unanswered" });
     for (const asked of reads.values()) if (asked.panel === panel) asked.answer(false);

@@ -21,8 +21,8 @@ export interface VoiceHooks {
   heard: (words: string, duringSession: boolean, byHand: boolean) => void;
   /** Words heard and not sent on purpose (voice.ts): the composer keeps them for the owner, and the note says why. */
   dropped: (words: string, why: VoiceDrop) => void;
-  /** The owner began to speak to KOS, or their words went. */
-  speaking: (on: boolean) => void;
+  /** The owner began to speak to KOS, or their words went; `byHand`, under their press or hold. */
+  speaking: (on: boolean, byHand: boolean) => void;
   /** A recording, for the owner's KOS to turn to words. */
   transcribe: (audio: Recorded) => Promise<string>;
 }
@@ -43,7 +43,7 @@ export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks, ses
     const made: VoiceMachine = new VoiceMachine(recognizer, {
       send: (words, duringSession, byHand) => latest.current.heard(words, duringSession, byHand),
       dropped: (words, why) => latest.current.dropped(words, why),
-      speaking: (on) => latest.current.speaking(on),
+      speaking: (on) => latest.current.speaking(on, made.byHand),
       changed: () => setView(made.view()),
     });
     return made;

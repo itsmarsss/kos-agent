@@ -98,6 +98,7 @@ function useChat(windowId: number | undefined, online: boolean): {
   hears: boolean;
   /** How many times the talk shortcut was pressed for this panel. */
   talks: number;
+  heldHeard: number;
   /** A recording, for this KOS to turn to words. */
   transcribe: (audio: Recorded) => Promise<string>;
   /** Said under the chat, until the owner does something else. */
@@ -121,6 +122,8 @@ function useChat(windowId: number | undefined, online: boolean): {
   const [ended, setEnded] = useState<{ conversation: string; words: string }>();
   const [hears, setHears] = useState(false);
   const [talks, setTalks] = useState(0);
+  /** Counts the times the worker said hands-free words went to a held session: the composer says so under the box. */
+  const [heldHeard, setHeldHeard] = useState(0);
   /** Recordings KOS is turning to words, by the call each went as. */
   const hearing = useRef(new Map<number, { done: (words: string) => void; failed: (why: Error) => void; timer: ReturnType<typeof setTimeout> }>());
   // What each message was said about, by chat and words: a Map, so no message text can be a key it already holds.
@@ -203,7 +206,7 @@ function useChat(windowId: number | undefined, online: boolean): {
         }
         case "chat.held":
           // Hands-free words went to a session the owner's hand holds: sent and shown, and it stays theirs.
-          return setError(VOICE_WORDS.heardHeld);
+          return setHeldHeard((n) => n + 1);
         case "talk":
           return setTalks((n) => n + 1);
         case "state":
@@ -354,7 +357,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     },
     [say],
   );
-  return { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, transcribe, warn: setError, say, send, answer, answerRead };
+  return { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn: setError, say, send, answer, answerRead };
 
   /** To the worker, or kept for it while it is away: a port it dropped throws, and a message to none is lost. */
   function post(message: Record<string, unknown>): void {
@@ -424,7 +427,7 @@ function Panel(): ReactElement {
   const reading = useReading();
   const [kosId, setKosId] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
-  const { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, transcribe, warn, say, send, answer, answerRead } = useChat(windowId, online);
+  const { chat, kos, error, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn, say, send, answer, answerRead } = useChat(windowId, online);
   const state = useWorkerState(worker);
   const k = state?.kos.find((x) => x.id === kosId);
   useEffect(() => setOnline(!!k && k.link === "online" && !k.held), [k]);
@@ -442,7 +445,7 @@ function Panel(): ReactElement {
   // a pause their hand made (the worker says so in the panel, and ends a pause that was only the voice's own).
   const sendOn = (text: string, about?: Quote, heard?: HeardHow): void => {
     send(text, about, heard);
-    if (session?.paused && text.trim() && (heard ? heard.byHand : !isCommand(text))) say({ type: "handback", ...(heard ? { voice: true } : {}) });
+    if (session?.paused && text.trim() && (heard ? heard.byHand : !isCommand(text))) say({ type: "handback" });
   };
   // Stop, said aloud: whatever KOS is at in this Chrome ends, another chat's session too, and this chat's turn with it.
   const stopSaid = (): void => {
@@ -543,8 +546,9 @@ function Panel(): ReactElement {
             askMentions={(q) => say({ type: "mentions", q })}
             source={source}
             talks={talks}
+            heldHeard={heldHeard}
             transcribe={transcribe}
-            speaking={(on) => say({ type: "speaking", on })}
+            speaking={(on, byHand) => say({ type: "speaking", on, ...(byHand ? { hand: true } : {}) })}
             micOpen={micOpen}
             warn={warn}
           />
@@ -1084,6 +1088,7 @@ function Composer({
   askMentions,
   source,
   talks,
+  heldHeard,
   transcribe,
   speaking,
   micOpen,
@@ -1118,9 +1123,10 @@ function Composer({
   source: VoiceSource | undefined;
   /** The talk shortcut's presses, each a press of the button. */
   talks: number;
+  heldHeard: number;
   transcribe: (audio: Recorded) => Promise<string>;
   /** The owner began to speak to KOS, or their words went: a session at work pauses between the two. */
-  speaking: (on: boolean) => void;
+  speaking: (on: boolean, byHand: boolean) => void;
   /** The microphone opened or closed, hands-free between words included: the toolbar icon says so. */
   micOpen: (on: boolean) => void;
   warn: (why: string) => void;
@@ -1191,6 +1197,13 @@ function Composer({
   // Send, while listening, sends what was heard: words in the box, or a recording, whose words are not known yet.
   const sendable = voice?.view.state.kind === "listening" && (voice.view.words !== "" || !voice.view.live);
   // The shortcut is a press of the button: start, or send. With nothing to listen with, it says so.
+  // Said in the note under the box, where "Not sent" is said: neutral, and gone when the owner types.
+  const told = useRef(heldHeard);
+  useEffect(() => {
+    if (heldHeard === told.current) return;
+    told.current = heldHeard;
+    voice?.machine.tell(VOICE_WORDS.heardHeld);
+  }, [heldHeard, voice]);
   const pressed = useRef(talks);
   useEffect(() => {
     if (talks === pressed.current) return;
