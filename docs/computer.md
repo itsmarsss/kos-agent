@@ -1889,8 +1889,11 @@ nothing" is said only when no word ever was. Words not sent on purpose are
 never dropped silently: the chat says why ("Not sent: KOS is working. Hold
 to talk.", "Not sent: stopped.", "Not sent: muted.", "KOS is paused on this Mac, so that was
 not sent.", "KOS is not connected, so that was not sent.") and the words
-wait in the box, unsent, for the owner to send by hand; only a press or
-the key taking a listening over drops what came before it, and says
+wait in the box, unsent, for the owner to send by hand. Words a mute or a
+Stop left, under a press or a held key too, follow what is in the box;
+those hands-free may not send (KOS is working, paused or not connected)
+take only an empty one, or the room would fill the owner's draft. Only a
+press or the key taking a listening over drops what came before it, and says
 "Earlier words dropped."
 
 **Hands-free is the owner's switch.** Once on, it stays on until the owner
@@ -1920,14 +1923,19 @@ owner took it back. Nothing else turns it off:
 **Mute.** While the microphone is on, one button mutes it and unmutes it:
 on the session's bar, in the chat window (where hands-free is on, the
 microphone is that button) and as a row of the menu bar's panel; ⌃⌥⌘M does
-the same in any app. Only KOS for Mac has it.
+the same in any app. The key is KOS for Mac's only while it really has it
+(`OwnKeys.bindMute`): with a macOS shortcut or another app on it, it is not
+shown beside Mute, and pressed it is the owner's hand like any key. It is a
+place on the keyboard, the M of a US one: on AZERTY that is the key marked
+with a comma. Only KOS for Mac has a mute.
 
 - Muted, nothing is captured: the audio engine is stopped, its tap taken
   off and the engine let go, the recognizer's task cancelled, and a buffer
   the audio thread still held goes nowhere (`AudioIntake`). With no other
   app on the microphone, macOS's orange dot goes out.
 - What was half heard: whatever had not been sent when the owner muted is
-  not sent. It waits in the box, with "Not sent: muted."
+  not sent. It waits in the box, after anything already there, with "Not
+  sent: muted."
 - Everything else goes on: hands-free stays the owner's choice, a session,
   its picture of the screen and a running turn carry on, and the box takes
   what they type. A pause made for their voice is handed back. Nothing is
@@ -1944,6 +1952,10 @@ the same in any app. Only KOS for Mac has it.
   hands-free off, above: a sleep or a lock ends a muted listening as it
   does a live one. The microphone never opens by itself afterwards, and
   the next listening is not muted.
+- A Stop pressed off this Mac (the dashboard, the phone) ends the session
+  and the turn, and leaves this Mac's microphone as it was, muted or not:
+  for the mute it is a session that ended by itself. So does removing the
+  standing grant the session ran on.
 
 While hands-free waits for a word the box is still the owner's to type in
 ("Listening, or type"); what is heard takes its place only while there
@@ -2042,7 +2054,8 @@ from that step on, as a turn of their own would have been.
 **Handing back.** A session the owner holds ("Paused, you have control")
 is handed back by their hand: Hand back, pressed; words they type to its
 chat, which go with it, so nobody presses Hand back first; or words heard
-under their press of the microphone button or their held talk key. Not
+under their press of the microphone button (hands-free off: on, that
+button is the mute) or their held talk key. Not
 from under their hands: with a button of the pointer down, or, for words
 they spoke, a key typed within the last second (`OwnerTyping`), the
 session stays theirs. The voice by itself ends only a pause the voice
