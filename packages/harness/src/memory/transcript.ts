@@ -18,9 +18,10 @@ import { readFrom, type ReadContext } from "../risk/untrusted.js";
 /**
  * Who opened a turn. Only the owner's own words are remembered as theirs
  * (`remembersTurn`); the rest are a guest's, a hop another chat or a
- * schedule passed on, KOS's own repair, or the harness's plumbing.
+ * schedule passed on, KOS's own repair, another program's job, or the
+ * harness's plumbing.
  */
-export type Speaker = "owner" | "guest" | "chat" | "schedule" | "kos" | "harness";
+export type Speaker = "owner" | "guest" | "chat" | "schedule" | "kos" | "app" | "harness";
 
 export interface Turn {
   /** When the opening message was stored; undefined for one kept before messages kept their time. */
@@ -71,6 +72,7 @@ export function speakerOf(m: ModelMessage, words: string): Speaker {
 function carried(m: ModelMessage, speaker: Speaker): TaintSource[] {
   const out: TaintSource[] = [];
   if (speaker === "guest") out.push({ kind: "guest", ...(m.origin?.from?.name ? { where: m.origin.from.name } : {}) });
+  if (speaker === "app") out.push({ kind: "agent", ...(m.origin?.from?.name ? { where: m.origin.from.name } : {}) });
   for (const b of m.content) {
     if (b.type === "file" || b.type === "image") out.push({ kind: "file", ...(b.name ? { where: b.name } : {}) });
     if (b.type !== "text") continue;

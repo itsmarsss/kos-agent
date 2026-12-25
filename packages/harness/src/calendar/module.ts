@@ -1,7 +1,7 @@
 import type { TaintSource } from "@kos/shared";
 
 import { fenced } from "../context/shelf.js";
-import { allowsTool, callerConversationOf, guestOrigin, scopeAllow, scopeWithholds, turnTaint } from "../kernel/caller.js";
+import { allowsTool, callerConversationOf, guestOrigin, outsideCaller, scopeAllow, scopeWithholds, turnTaint } from "../kernel/caller.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import type { ToolRisk } from "../risk/tiers.js";
 import type { Calendar, Feed } from "./feed.js";
@@ -36,7 +36,8 @@ export const CALENDAR_FAMILY = "calendar";
 export const CALENDAR_READ_TOOL = "calendar.range";
 /** Whether the calling turn may see the owner's connected accounts: the same gate as the connections tools. */
 export function mayReadAccounts(): boolean {
-  return !scopeWithholds(ACCOUNTS_GATE_TOOL) && allowsTool(scopeAllow(), ACCOUNTS_GATE_TOOL);
+  // Never in a job another program handed KOS: an account's events are read there one account at a time, through connections.*, which asks.
+  return outsideCaller() === undefined && !scopeWithholds(ACCOUNTS_GATE_TOOL) && allowsTool(scopeAllow(), ACCOUNTS_GATE_TOOL);
 }
 
 /**

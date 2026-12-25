@@ -84,6 +84,7 @@ import { EXTRACTOR_KEY } from "../memory/extractor.js";
 import { ensureDefaultDreamCron, ensureDefaultMemoryCron, ensureDefaultObserveCron } from "../memory/job.js";
 import { ObservationStore } from "../memory/observations.js";
 import { CallerStore } from "../memory/callers.js";
+import { CallerLedger } from "../mcpserver/ledger.js";
 import { SecretUses } from "../ops/secretuses.js";
 import { PageLog } from "../memory/pages.js";
 import { ReviewQueue } from "../memory/review.js";
@@ -332,6 +333,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const suggestions = new SuggestionStore(workspace.db);
   const observations = new ObservationStore(workspace.db);
   const callers = new CallerStore(workspace.db);
+  const callerLedger = new CallerLedger(workspace.db);
   const secretUses = new SecretUses(workspace.db);
   const pageLog = new PageLog(workspace.db);
   const embedder = liveEmbedder(secrets);
@@ -972,6 +974,7 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     roles,
     suggestions,
     callers,
+    callerLedger,
     secretUses,
     pageLog,
     permissions,

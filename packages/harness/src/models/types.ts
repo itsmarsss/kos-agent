@@ -168,9 +168,9 @@ export interface MessageRoom {
   name?: string;
 }
 
-/** Who a message came from, when not the owner at the keyboard; "kos" is KOS's own, a repair it asked of itself. */
+/** Who a message came from, when not the owner at the keyboard; "kos" is KOS's own, a repair it asked of itself; "app" another program holding a caller key. */
 export interface MessageFrom {
-  kind: "guest" | "chat" | "schedule" | "kos";
+  kind: "guest" | "chat" | "schedule" | "kos" | "app";
   name: string;
   id?: string;
   /** A chat's words passed on by the owner's own turn or hand: theirs again when sent again. */

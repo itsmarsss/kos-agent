@@ -759,6 +759,17 @@ export function summarizeAction(
     case "skills.commit":
       // Queued by the promoter with the entry path, not the name: the card said "Commit skill —".
       return `Commit skill ${fmtVal(a.name ?? skillNameOf(a.entry))}`;
+    // Asked by another program through the MCP endpoint: who asks leads, since the owner decides for it.
+    case "outside.delete_schedule":
+      return `${fmtVal(a.caller)} asks to delete the schedule ${fmtVal(a.name ?? a.id)}`;
+    case "outside.forget_memory":
+      return `${fmtVal(a.caller)} asks KOS to forget ${fmtVal(a.key)}`;
+    case "outside.trash_file":
+      return `${fmtVal(a.caller)} asks to move ${fmtVal(a.path)} to the trash`;
+    case "outside.start_job":
+      return `${fmtVal(a.caller)} asks to start a job past its daily budget (${fmtVal(a.over)}): ${fmtVal(a.task)}`;
+    case "outside.reply_job":
+      return `${fmtVal(a.caller)} asks to carry on its job past its daily budget (${fmtVal(a.over)}): ${fmtVal(a.text)}`;
     default:
       break;
   }

@@ -41,6 +41,12 @@ export const TOOL_WORDS: Readonly<Record<string, string>> = {
   "cron.schedule": "Set up a schedule",
   "cron.list": "List schedules",
   "cron.remove": "Delete a schedule",
+  // What another program asked through the MCP endpoint that waits on the owner.
+  "outside.delete_schedule": "Delete a schedule, for an outside app",
+  "outside.forget_memory": "Forget something, for an outside app",
+  "outside.trash_file": "Move a file to the trash, for an outside app",
+  "outside.start_job": "Start an outside app's job past its budget",
+  "outside.reply_job": "Carry on an outside app's job past its budget",
   "cron.run": "Run a schedule now",
   "artifacts.write": "Write an artifact",
   "artifacts.patch": "Change an artifact",

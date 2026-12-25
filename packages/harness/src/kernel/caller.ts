@@ -220,6 +220,19 @@ export function scopeWithholds(name: string): boolean {
   return withhold !== undefined && withhold.length > 0 && allowsTool(withhold, name);
 }
 
+/**
+ * The caller whose job the current call is part of, when the turn making it
+ * runs in a chat another program started through the MCP endpoint
+ * (mcpserver/) and is not the owner's own. Its words are outside text, and
+ * what the owner's connected accounts hold is not its to read unasked.
+ */
+export const outsideJob = new AsyncLocalStorage<string | undefined>();
+
+/** The name of the caller behind the current call's job, when it is one's. */
+export function outsideCaller(): string | undefined {
+  return outsideJob.getStore();
+}
+
 /** The conversation the current call is made in, when inside one. */
 export function callerConversationOf(): string | undefined {
   return caller.getStore();

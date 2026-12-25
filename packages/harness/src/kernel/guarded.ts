@@ -22,7 +22,7 @@ import { changed } from "./marks.js";
 import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
-import { allowsTool, approvedAs, askOrder, askRaised, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
+import { allowsTool, approvedAs, askOrder, askRaised, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, outsideJob, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
 
 export interface GuardedToolsDeps {
   /** A big result set aside as it comes back: whole with its handle, or its start and an outline when huge (in an SDK query). */
@@ -105,6 +105,12 @@ export interface GuardedToolsDeps {
   chatTainted?: (conversationId: string) => boolean;
   /** A run of KOS's own upkeep (a kos.* job): see `upkeepRun`. */
   upkeep?: boolean;
+  /**
+   * The turn is part of a job another program handed KOS (mcpserver/): the
+   * caller's name, and why a call is the owner's to decide whatever its
+   * tier (a connected account the owner has not granted that caller).
+   */
+  outside?: { caller: string; holds: (tool: string, input: Record<string, unknown>) => string | undefined };
   /**
    * Looks at what a call could change before it runs and returns the hook
    * that journals what it did, for the owner to undo the turn (undo/).
@@ -689,7 +695,7 @@ export class GuardedTools implements ToolBox {
     const scope = { allow: this.deps.allow, ...(this.deps.withhold ? { withhold: this.deps.withhold } : {}) };
     const taint = this.taint;
     const within = <T>(work: () => Promise<T>): Promise<T> =>
-      upkeepRun.run(this.deps.upkeep === true, () => tainting.run(taint, () => toolScope.run(scope, () => scheduled.run(job, () => guested.run(guest, () => attendance.run(attended, () => ownership.run(owner, () => placed(() => (conversationId ? caller.run(conversationId, () => inTurn(work)) : inTurn(work))))))))));
+      outsideJob.run(this.deps.outside?.caller, () => upkeepRun.run(this.deps.upkeep === true, () => tainting.run(taint, () => toolScope.run(scope, () => scheduled.run(job, () => guested.run(guest, () => attendance.run(attended, () => ownership.run(owner, () => placed(() => (conversationId ? caller.run(conversationId, () => inTurn(work)) : inTurn(work)))))))))));
     const run = async (n: string, i: Record<string, unknown>, site?: string, yes?: { id: number; by: string; askedOrder?: number }, hold?: GrantHold): Promise<ToolExecution> => {
       // Placed at the last moment, so a key changed while the owner was asked is the one sent.
       const placed = placeSecrets(n, i, registry.secretSlots(n), secrets, who);
@@ -817,11 +823,15 @@ export class GuardedTools implements ToolBox {
     // A grant whose cap is spent: every browser step that chooses something the page sees asks, safe or not, until the grant ends.
     const capped = name.startsWith("browser.") && conversationId && owner && !guest && grantChooses(name, input) ? this.deps.browseGrants?.live(conversationId) : undefined;
     const spent = capped !== undefined && this.deps.browseGrants!.left(capped.id) <= 0;
+    // A job another program handed KOS: what its grant does not open is asked of the owner, and nothing saved covers it.
+    const outside = this.deps.outside?.holds(name, input);
     const lifted: RiskAssessment = spent
       ? { tier: "risky", escalated: true, reason: CAP_SPENT, held: CAP_SPENT, neverLearned: true }
-      : raised
-        ? { tier: "risky", escalated: true, reason: raised, neverLearned: true }
-        : classified;
+      : outside
+        ? { tier: "risky", escalated: true, reason: outside, held: outside, neverLearned: true }
+        : raised
+          ? { tier: "risky", escalated: true, reason: raised, neverLearned: true }
+          : classified;
     // What KOS's own rules put beyond a chat's Auto, beside what the tool's own says.
     const assessment = withBeyondAuto(lifted, name, input);
     // Held by the tool's own rule, as a tainted turn's call is: nothing saved covers it.

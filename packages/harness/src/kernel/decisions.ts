@@ -31,6 +31,14 @@ const SECRETS_PREFIX = "secrets.";
 export const BUILD_ACTION_PREFIX = "build.";
 
 /**
+ * What another program asked of KOS through its MCP endpoint that waits on
+ * the owner (mcpserver/actions.ts): a delete, or a job past its daily
+ * budget. No turn asked and none is resumed: a yes performs it once, here,
+ * and its caller reads the outcome by polling.
+ */
+export const OUTSIDE_ACTION_PREFIX = "outside.";
+
+/**
  * What becomes of an ask once no turn waits on its answer: it runs when
  * approved, with its result told to its chat, or it lapses.
  *
@@ -204,6 +212,8 @@ export interface DecisionsDeps {
   handsOn?: (device: string | undefined, conversationId: string | null) => string | undefined;
   /** Where a yes hands the one-time code the owner typed on the card (secrets/codes.ts). */
   codes?: { offer: (approval: number, typed: string) => string | undefined };
+  /** Performs an approved ask a caller raised (OUTSIDE_ACTION_PREFIX), and says what came of it. */
+  outside?: (action: PendingAction, input: Record<string, unknown>) => Promise<{ content: string; isError: boolean }>;
 }
 
 /**
@@ -390,6 +400,15 @@ export class Decisions {
       return done({ ok: true, message: `Approved. The build continues with ${wanted}.` });
     }
 
+    if (action.tool.startsWith(OUTSIDE_ACTION_PREFIX)) {
+      const ran = d.outside
+        ? await d.outside(action, stored).catch((err: unknown) => ({ content: err instanceof Error ? err.message : String(err), isError: true }))
+        : { content: "nothing here performs an outside app's request", isError: true };
+      const r = { ...ran, content: d.secrets.scrub(ran.content) };
+      d.audit.record({ tool: action.tool, args: stored, result: r.content, isError: r.isError, riskTier: "risky", userId: by, decidedVia: how.via, approvalId: id, ...(action.conversationId ? { conversationId: action.conversationId } : {}) });
+      return done({ ok: true, message: r.content, isError: r.isError });
+    }
+
     const result = await d.queue.enqueue(async () => {
       // Secrets only in the slots the tool declared, as GuardedTools places them.
       const placed = placeSecrets(action.tool, stored, d.registry.secretSlots(action.tool), d.secrets, { conversationId: action.conversationId, attended: action.attended, guest: action.guest !== null && action.guest !== undefined });
@@ -462,6 +481,8 @@ export class Decisions {
     if (denied.tool.startsWith(BUILD_ACTION_PREFIX)) {
       return { ok: true, message: `Declined. The build was told it may not ${denied.tool.slice(BUILD_ACTION_PREFIX.length)}.` };
     }
+    // Nothing of KOS's asked: the caller that did reads the no when it next polls.
+    if (denied.tool.startsWith(OUTSIDE_ACTION_PREFIX)) return { ok: true, message: `Declined #${id}.` };
     const sessionId = denied.conversationId ?? primarySessionId(d.ownerId);
     const outcome = decidedLine(id, denied.tool, denied.args, { approved: false }, this.whereOf(denied.conversationId));
     const waiting = this.siblingsWaiting(denied.conversationId, id);

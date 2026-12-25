@@ -12,7 +12,65 @@ import { TAG_LONGEST, tagOk } from "./facts.js";
  * says so. The grant is the owner's, managed like a permission; the token
  * is shown once and kept hashed. Nothing here lets a caller see another
  * caller's scope or any project's.
+ *
+ * A caller may also hold a grant to use KOS through its MCP endpoint
+ * (mcpserver/): to read, or to read and act, within a daily budget. None
+ * (null) is a memory-only caller, as every caller was before grants.
  */
+
+/** What a caller may do through KOS's MCP endpoint. */
+export interface Grant {
+  /** read: the read tools alone. act: actions and jobs too. */
+  mode: "read" | "act";
+  /** Connected accounts, by id, a job of this caller may read without the owner being asked. */
+  accounts: string[];
+  /** Jobs a day that start without the owner being asked. */
+  dailyJobs: number;
+  /** Dollars a day its jobs may spend without the owner being asked. */
+  dailyUsd: number;
+  /** The name KOS knows this caller's own MCP server by, when not the caller's name: never called while one of its jobs runs. */
+  self?: string;
+}
+
+export const GRANT_DEFAULTS = { dailyJobs: 20, dailyUsd: 5 } as const;
+const GRANT_ACCOUNTS_MAX = 32;
+const GRANT_DAILY_MAX = 1000;
+
+/**
+ * A grant as the owner gave it, checked: a mode, the accounts named (none
+ * by default), and the daily budget (20 jobs and 5 dollars by default).
+ * Anything else is refused, with why.
+ */
+export function grantOf(raw: unknown): Grant {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("a grant is an object with a mode");
+  const g = raw as Record<string, unknown>;
+  if (g.mode !== "read" && g.mode !== "act") throw new Error('a grant\'s mode is "read" or "act"');
+  const accounts = g.accounts === undefined ? [] : g.accounts;
+  if (!Array.isArray(accounts) || accounts.length > GRANT_ACCOUNTS_MAX || accounts.some((a) => typeof a !== "string" || !a.trim() || a.length > 128)) throw new Error("a grant's accounts are a list of account ids");
+  const daily = (value: unknown, fallback: number, whole: boolean, what: string): number => {
+    if (value === undefined) return fallback;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > GRANT_DAILY_MAX || (whole && !Number.isInteger(value))) throw new Error(`a grant's ${what} is ${whole ? "a whole number" : "a number"} from 0 to ${GRANT_DAILY_MAX}`);
+    return value;
+  };
+  if (g.self !== undefined && (typeof g.self !== "string" || !SERVER_NAME.test(g.self))) throw new Error("a grant's self is the name of an MCP server");
+  return {
+    mode: g.mode,
+    accounts: [...new Set((accounts as string[]).map((a) => a.trim()))],
+    dailyJobs: daily(g.dailyJobs, GRANT_DEFAULTS.dailyJobs, true, "daily jobs"),
+    dailyUsd: daily(g.dailyUsd, GRANT_DEFAULTS.dailyUsd, false, "daily dollars"),
+    ...(typeof g.self === "string" ? { self: g.self } : {}),
+  };
+}
+
+/** A stored grant read back: null when there is none, or when what is stored no longer reads as one (it then grants nothing). */
+function storedGrant(raw: string | null): Grant | null {
+  if (raw === null) return null;
+  try {
+    return grantOf(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
 
 export interface Caller {
   id: number;
@@ -20,6 +78,8 @@ export interface Caller {
   /** Global tags it may read; "*" for all. */
   readTags: string[];
   writeGlobal: boolean;
+  /** What it may do through the MCP endpoint; null for a memory-only caller. */
+  grant: Grant | null;
   createdAt: number;
   lastSeenAt: number | null;
 }
@@ -37,6 +97,15 @@ CREATE TABLE IF NOT EXISTS memory_callers (
 `;
 
 export const CALLER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/** A name an MCP server can go by in mcp.json. */
+const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+/** What the owner sets on a caller: its memory tags, whether it may add to global memory, and its MCP grant (null takes it away). */
+export interface CallerSettings {
+  readTags?: string[];
+  writeGlobal?: boolean;
+  grant?: Grant | null;
+}
 
 interface Row {
   id: number;
@@ -44,6 +113,7 @@ interface Row {
   token_hash: string;
   read_tags: string;
   write_global: number;
+  grants: string | null;
   created_at: number;
   last_seen_at: number | null;
 }
@@ -53,23 +123,30 @@ function hash(token: string): string {
 }
 
 function toCaller(r: Row): Caller {
-  return { id: r.id, name: r.name, readTags: JSON.parse(r.read_tags) as string[], writeGlobal: r.write_global === 1, createdAt: r.created_at, lastSeenAt: r.last_seen_at };
+  return { id: r.id, name: r.name, readTags: JSON.parse(r.read_tags) as string[], writeGlobal: r.write_global === 1, grant: storedGrant(r.grants), createdAt: r.created_at, lastSeenAt: r.last_seen_at };
 }
 
 export class CallerStore {
   constructor(private readonly db: Db, private readonly now: () => number = Date.now) {
     this.db.exec(SCHEMA);
+    this.migrate();
+  }
+
+  /** Grants came after the table: added to one made before them, whose rows keep none (memory-only, as they were). */
+  private migrate(): void {
+    const columns = this.db.prepare(`PRAGMA table_info(memory_callers)`).all() as { name: string }[];
+    if (!columns.some((c) => c.name === "grants")) this.db.exec(`ALTER TABLE memory_callers ADD COLUMN grants TEXT`);
   }
 
   /** Make a caller. The token comes back once; only its hash is kept. A grant names tags a claim can carry, or "*". */
-  create(name: string, grant: { readTags?: string[]; writeGlobal?: boolean } = {}): { caller: Caller; token: string } {
+  create(name: string, grant: CallerSettings = {}): { caller: Caller; token: string } {
     if (!CALLER_NAME.test(name)) throw new Error(`not a caller name: ${name}`);
     if (this.byName(name)) throw new Error(`a caller named ${name} already exists`);
     const token = `kosc_${randomBytes(24).toString("base64url")}`;
     const tags = grantTags(grant.readTags ?? []);
     const info = this.db
-      .prepare(`INSERT INTO memory_callers (name, token_hash, read_tags, write_global, created_at) VALUES (?, ?, ?, ?, ?)`)
-      .run(name, hash(token), JSON.stringify(tags), grant.writeGlobal ? 1 : 0, this.now());
+      .prepare(`INSERT INTO memory_callers (name, token_hash, read_tags, write_global, grants, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(name, hash(token), JSON.stringify(tags), grant.writeGlobal ? 1 : 0, grant.grant ? JSON.stringify(grant.grant) : null, this.now());
     return { caller: this.get(Number(info.lastInsertRowid))!, token };
   }
 
@@ -96,12 +173,13 @@ export class CallerStore {
     return toCaller(r);
   }
 
-  update(id: number, grant: { readTags?: string[]; writeGlobal?: boolean }): Caller | undefined {
+  update(id: number, grant: CallerSettings): Caller | undefined {
     const current = this.get(id);
     if (!current) return undefined;
     const tags = grant.readTags ? grantTags(grant.readTags) : current.readTags;
-    this.db.prepare(`UPDATE memory_callers SET read_tags = ?, write_global = ? WHERE id = ?`)
-      .run(JSON.stringify(tags), (grant.writeGlobal ?? current.writeGlobal) ? 1 : 0, id);
+    const mcp = grant.grant === undefined ? current.grant : grant.grant;
+    this.db.prepare(`UPDATE memory_callers SET read_tags = ?, write_global = ?, grants = ? WHERE id = ?`)
+      .run(JSON.stringify(tags), (grant.writeGlobal ?? current.writeGlobal) ? 1 : 0, mcp ? JSON.stringify(mcp) : null, id);
     return this.get(id);
   }
 

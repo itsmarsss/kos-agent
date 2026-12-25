@@ -13,7 +13,7 @@ import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
 import { type CronActionResult, cronOutcome, runCronJob, selfPromptResult, thrownTurn, writtenAs, type CronExecResult, type JobTurn } from "../cron/executor.js";
 import { parsePostTemplate } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
-import type { McpModule } from "../tools/mcp.js";
+import { mcpToolName, type McpModule } from "../tools/mcp.js";
 import type { Connections, ConnectionsOptions } from "../connections/manager.js";
 import { ACCOUNTS_GATE_TOOL, CONNECTIONS_FAMILY } from "../connections/module.js";
 import { connectionsNote } from "../connections/reach.js";
@@ -107,6 +107,8 @@ import { estimateBackfill, planBackfill, runBackfill, type BackfillEstimate, typ
 import { MEMORY_JOB } from "../memory/job.js";
 import type { ReviewQueue } from "../memory/review.js";
 import type { CallerStore } from "../memory/callers.js";
+import { budgetOf, OUTSIDE_WITHHELD, performOutsideAction } from "../mcpserver/actions.js";
+import type { CallerLedger } from "../mcpserver/ledger.js";
 import type { SecretUses } from "../ops/secretuses.js";
 import type { PageLog } from "../memory/pages.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, projectScope, RECALL_MIN_SCORE } from "../memory/facts.js";
@@ -162,7 +164,7 @@ import { DB_FILENAME, Workspace } from "../store/workspace.js";
 import { InstanceConfig } from "../systems/config.js";
 import { ProjectManifest } from "../systems/manifest.js";
 import { describeActive, describeProject, type ProjectSchema } from "../systems/schema.js";
-import { allowsTool, caller, guestOrigin, isAttended, isOwnerTurn, ranIn, turnOrigin, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
+import { allowsTool, askRaised, caller, guestOrigin, isAttended, isOwnerTurn, ranIn, turnOrigin, turnTaint, type GuestOrigin, type TurnOrigin } from "./caller.js";
 import {
   deleteProject as cascadeDeleteProject,
   type DeleteProjectResult,
@@ -668,6 +670,8 @@ export class Kernel {
   readonly suggestions: SuggestionStore;
   /** Other programs that share memory, within a grant. */
   readonly callers: CallerStore;
+  /** What callers did through the MCP endpoint: their jobs' chats, their asks, their request ids. */
+  readonly callerLedger: CallerLedger;
   /** Each use of a secret, and each refusal, with no value: the Secrets page's history. */
   readonly secretUses: SecretUses;
   /** The pages as last written, so the owner's edits can be read back. */
@@ -881,6 +885,7 @@ export class Kernel {
     roles: RoleStore;
     suggestions: SuggestionStore;
     callers: CallerStore;
+    callerLedger: CallerLedger;
     secretUses: SecretUses;
     pageLog: PageLog;
     permissions: PermissionStore;
@@ -1051,6 +1056,7 @@ export class Kernel {
     this.crons.onRemoved((id) => this.permissions.forgetJob(id));
     this.suggestions = args.suggestions;
     this.callers = args.callers;
+    this.callerLedger = args.callerLedger;
     this.secretUses = args.secretUses;
     this.pageLog = args.pageLog;
     const configured = parseClassifierEndpoint(args.settings.get(CLASSIFIER_KEY));
@@ -1087,6 +1093,7 @@ export class Kernel {
       lapsesAt: (action) => approvalExpiry(action, this.behaviour(), args.approvals.isAwaited(action.id)),
       onLapsed: (action, awaited) => this.noteLapsed(action, awaited),
       codes: args.secrets.codes,
+      outside: (action, input) => performOutsideAction(this, action, input),
     });
     this.caretaker = new Caretaker({
       ownerId: args.profile.ownerId,
@@ -1555,6 +1562,9 @@ export class Kernel {
       const taint = this.turnTaint(sessionId, opts);
       // What it reads stays in this chat's history, and so with the chat (chattaint.ts); an aside records nothing.
       if (!opts.noSession) taint.onMark((source) => this.chatTaints.add(sessionId, [source]));
+      // A chat another program's job runs in: every turn there but the owner's own is that program's words at work, whoever they say they quote.
+      const outside = owner ? undefined : this.outsideJobOf(sessionId);
+      if (outside) taint.mark({ kind: "agent", where: outside.caller });
       const stop = this.stopFor(sessionId, turnId);
       const previousConversation = this.currentConversationId;
       this.currentConversationId = sessionId;
@@ -1634,7 +1644,8 @@ export class Kernel {
           userId,
           conversationId: sessionId,
           // The owner's calendar goes where their accounts go: nowhere others read the answer.
-          ...(ownersAlone ? {} : { withhold: [CONNECTIONS_FAMILY, CALENDAR_FAMILY] }),
+          // An outside job never calls its own caller back, hands its work on, or reaches a device or a secret.
+          withhold: [...(ownersAlone ? [] : [CONNECTIONS_FAMILY, CALENDAR_FAMILY]), ...(outside ? [...OUTSIDE_WITHHELD, ...outside.servers.map((server) => mcpToolName(server, "").slice(0, -1))] : [])],
           turnId,
           runId,
           signal: stop.signal,
@@ -1650,6 +1661,8 @@ export class Kernel {
           ...(scheduledId !== undefined && this.crons.get(scheduledId)?.name.startsWith("kos.") ? { upkeep: true } : {}),
           // A repair KOS began on its own has nobody watching: what it asks waits in the Inbox for the owner rather than lapsing in half an hour.
           ...(opts.via === "fix" && !owner ? { waitForApproval: false } : {}),
+          // Nor has another program's job: its asks wait in the Inbox, and the caller reads that they do.
+          ...(outside ? { waitForApproval: false, outside: { caller: outside.caller, holds: (tool: string, input: Record<string, unknown>) => this.outsideHold(outside, tool, input) } } : {}),
           // Where the words were said, for a start on that device that needs no ask from a tool.
           ...(opts.channel && text.trim() ? { origin: { surface: opts.channel, ...(overheard ? {} : { said: text }) } } : {}),
           heard: () => this.hear(sessionId, mark, taint),
@@ -1734,11 +1747,11 @@ export class Kernel {
         const fixedTo = scheduledId !== undefined ? this.crons.get(scheduledId)?.postTemplate?.to : undefined;
         const fixedNote = fixedTo ? fixedPostNote(fixedTo) : null;
         // How the owner's accounts stand, for a turn that may read them: only where the owner alone reads, and not when its scope leaves them out.
-        const accountsNote = ownersAlone && allowsTool(allow, ACCOUNTS_GATE_TOOL) ? this.connectionsNow() : undefined;
+        const accountsNote = ownersAlone && !outside && allowsTool(allow, ACCOUNTS_GATE_TOOL) ? this.connectionsNow() : undefined;
         // The owner's day, from the cache, where the calendar may be read: account events only where the accounts may be.
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
-        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await untilAborted(scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }), stop.signal) : undefined;
+        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await untilAborted(scheduleNote(this.calendar, { now: Date.now(), accounts: !outside && allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }), stop.signal) : undefined;
         const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
@@ -2500,6 +2513,21 @@ export class Kernel {
     const reach = this.jobReach(job);
     await checkJobPost(reach, template, this.jobPostDeps);
     return { text: (await fillJobPost(reach, template, this.jobPostDeps)).text, to: template.to };
+  }
+
+  /**
+   * Delete a schedule on the owner's say-so, its thread with it, for good:
+   * the confirmation says the runs go too. The thread is removed first, so
+   * the job's own going (which archives a thread it leaves behind, as
+   * cron.remove does) finds nothing left.
+   */
+  deleteSchedule(id: number): boolean {
+    if (!this.crons.get(id)) return false;
+    this.sessions.clear(cronSessionId(id));
+    this.conversations.remove(cronSessionId(id));
+    const removed = this.crons.delete(id);
+    if (removed) this.reloadCron();
+    return removed;
   }
 
   /** The conversation a job's runs speak from, without making it: the blob's thread, or the job's own. */
@@ -4425,6 +4453,49 @@ export class Kernel {
     return { action };
   }
 
+  /**
+   * The job a chat is, when another program started it through the MCP
+   * endpoint: the caller, the connected accounts the owner granted it, and
+   * the names its own MCP server goes by here. Read at each turn, so a
+   * grant the owner changed is that turn's. A revoked caller's jobs keep
+   * the rules and lose the accounts.
+   */
+  private outsideJobOf(conversationId: string): { caller: string; accounts: readonly string[]; servers: readonly string[] } | undefined {
+    const job = this.callerLedger.jobOf(conversationId);
+    if (!job) return undefined;
+    const grant = this.callers.get(job.callerId)?.grant;
+    return { caller: job.caller, accounts: grant?.accounts ?? [], servers: [job.caller, ...(grant?.self ? [grant.self] : [])] };
+  }
+
+  /** Why a call of an outside job is the owner's to decide: it reads a connected account the owner has not granted that caller. */
+  private outsideHold(job: { caller: string; accounts: readonly string[] }, tool: string, input: Record<string, unknown>): string | undefined {
+    if (!allowsTool([CONNECTIONS_FAMILY], tool)) return undefined;
+    const held = (what: string): string => `${job.caller}, an outside app, asked for this, and you have not granted it ${what}`;
+    // The list names every account: open only to a caller granted one of them.
+    if (tool === "connections.accounts") return job.accounts.length > 0 ? undefined : held("any connected account");
+    let account: { id: string; label: string };
+    try {
+      account = this.connections.resolve(typeof input["account"] === "string" && input["account"].trim() ? input["account"].trim() : undefined);
+    } catch {
+      // No such account: the tool says so itself, and reads nothing.
+      return undefined;
+    }
+    return job.accounts.includes(account.id) ? undefined : held(`the account "${account.label}"`);
+  }
+
+  /**
+   * Put an ask in the owner's Inbox that no turn waits on, told to every
+   * surface as any ask is. For what is asked from outside a turn: another
+   * program's request through the MCP endpoint.
+   */
+  raiseAsk(input: Parameters<ApprovalQueue["enqueue"]>[0]): PendingAction {
+    const action = this.approvals.enqueue({ ...input, waits: false });
+    askRaised(action.id);
+    this.onApprovalRequested?.(action);
+    this.bus.emit({ kind: "approval:requested", id: action.id, tool: action.tool, conversationId: action.conversationId });
+    return action;
+  }
+
   /** What this chat's history holds that the owner did not write: its turns start tainted with it. */
   chatTaint(conversationId: string): TaintSource[] {
     return this.chatTaints.of(conversationId);
@@ -5317,6 +5388,8 @@ export class Kernel {
     onQueued?: (action: PendingAction) => void;
     /** False for unattended work, which queues an approval and moves on. */
     waitForApproval?: boolean;
+    /** The caller whose job this turn is part of, and what it holds for the owner. */
+    outside?: { caller: string; holds: (tool: string, input: Record<string, unknown>) => string | undefined };
     /** False when the owner did not start the turn. */
     attended?: boolean;
     /** True for the owner's own turn alone. */
@@ -5391,6 +5464,7 @@ export class Kernel {
       ...(opts.withhold?.length ? { withhold: opts.withhold } : {}),
       ...(opts.grant?.length ? { grant: opts.grant } : {}),
       ...(opts.waitForApproval === false ? { waitForApproval: false } : {}),
+      ...(opts.outside ? { outside: opts.outside } : {}),
       ...(opts.attended === false ? { attended: false } : {}),
       ...(opts.owner === true ? { owner: true } : {}),
       ...(opts.ownWords === true ? { ownWords: true } : {}),
@@ -6415,6 +6489,9 @@ export class Kernel {
       this.caretaker.record(`The schedule for the blob "${job.agent}" is switched off: blobs/${job.agent}/blob.md is gone. Make the blob again to bring it back.`);
       return { ran: false, reason: "no-agent" };
     }
+    // A schedule another program made spends from that program's daily budget: past it, the run is left out, and said so in Runs.
+    const maker = this.callerLedger.jobOf(cronSessionId(job.id));
+    if (maker && budgetOf(this, this.callers.get(maker.callerId) ?? { id: maker.callerId, grant: null }).over) return { ran: false, reason: "budget" };
     const jobSession = job.type === "actions" ? this.jobThread(job) : undefined;
     // The job's thread is the current conversation while it runs, as a
     // turn's is: a claim the job makes is attributed to it and lands in the

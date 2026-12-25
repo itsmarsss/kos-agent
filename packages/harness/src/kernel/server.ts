@@ -81,7 +81,8 @@ import type { ReviewItem } from "../memory/review.js";
 import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/roles.js";
 import type { BlobJob } from "../tools/agents.js";
 import { saidText, type ModelMessage } from "../models/types.js";
-import { mayRead, oddGrantTags } from "../memory/callers.js";
+import { grantOf, oddGrantTags } from "../memory/callers.js";
+import { callerClaim, callerRecall, callerRemember, CallerMemoryRefusal, namesOf, tagsOf, visibleTo } from "../memory/callermemory.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
 import { instantiateBlueprint } from "../modules/blueprint.js";
@@ -875,40 +876,21 @@ export async function handleApiRequest(
     if (!caller) return { status: 401, body: { error: "unauthorized" } };
     const owner = kernel.profile.ownerId;
     const mine = callerScope(caller.name);
-    const visible = (f: Fact): boolean => f.scope === mine || (f.scope === GLOBAL_SCOPE && mayRead(caller, f.tags));
+    const memory = { facts: kernel.facts, ownerId: owner };
     const sub = path.slice(CALLER_PREFIX.length);
-    /**
-     * A name as the app gave it, as KOS keeps keys, so the model finds what
-     * an app wrote; the name as given too, for a claim kept before keys were
-     * normalised here, so the app still finds its own.
-     */
-    const namesOf = (raw: string): string[] => [...new Set([normalizeKey(raw), raw.trim()].filter((k): k is string => Boolean(k)))];
 
     if (method === "GET" && sub === "memory") {
       const query = queryParams(req.url).get("query") ?? "";
       const limit = clampLimit(queryParams(req.url).get("limit"), 50);
-      const claims = (query ? kernel.facts.search(owner, query, 200, { scopes: [GLOBAL_SCOPE, mine] }) : kernel.facts.all(owner, [GLOBAL_SCOPE, mine]))
-        .filter(visible)
-        .slice(0, limit);
-      return ok({ caller: caller.name, scope: mine, claims });
+      return ok({ caller: caller.name, scope: mine, claims: callerRecall(memory, caller, query, limit) });
     }
     if (method === "POST" && sub === "memory") {
-      const raw = typeof body.key === "string" ? body.key : "";
-      const value = typeof body.value === "string" ? body.value : "";
-      const wantsGlobal = body.scope === "global";
-      const scope = wantsGlobal ? GLOBAL_SCOPE : mine;
-      // A claim it kept under its own spelling stays there; a new one is named as every writer names keys.
-      const key = namesOf(raw).reverse().find((k) => kernel.facts.get(owner, k, scope)) ?? normalizeKey(raw);
-      if (!key || value === "") return { status: 400, body: { error: "a key with letters or numbers, and a value, required" } };
-      if (wantsGlobal && !caller.writeGlobal) return { status: 403, body: { error: "this caller may not write global memory" } };
-      const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[], kernel.facts.get(owner, key, scope)?.tags ?? []) : undefined;
-      if (typeof tags === "string") return { status: 400, body: { error: tags } };
-      const written = kernel.facts.upsert(
-        owner,
-        { key, value, kind: body.kind === "preference" ? "preference" : "fact", scope, trust: "external", ...(tags ? { tags } : {}) },
-        `caller:${caller.name}`,
-      );
-      return ok(written);
+      try {
+        return ok(callerRemember(memory, caller, body));
+      } catch (err) {
+        if (err instanceof CallerMemoryRefusal) return { status: err.status, body: { error: err.message } };
+        throw err;
+      }
     }
     if (method === "POST" && sub === "memory/delete") {
       const names = typeof body.key === "string" ? namesOf(body.key) : [];
@@ -919,13 +901,11 @@ export async function handleApiRequest(
       return ok({ key, removed: gone.removed });
     }
     if (method === "GET" && sub === "memory/trace") {
-      const names = namesOf(queryParams(req.url).get("key") ?? "");
-      // Its own scope under either spelling first, then global as far as the grant reads: one it may not read never hides one of its own.
-      const claim = [...names.map((k) => kernel.facts.get(owner, k, mine)), ...names.map((k) => kernel.facts.get(owner, k, GLOBAL_SCOPE))].find((c): c is Fact => c !== undefined && visible(c));
+      const claim = callerClaim(memory, caller, queryParams(req.url).get("key") ?? "");
       if (!claim) return { status: 404, body: { error: "not known to you" } };
       const key = claim.key;
       const trace = kernel.facts.trace(claim.id)!;
-      return ok({ key, claim, before: trace.before.filter(visible), revisions: trace.revisions });
+      return ok({ key, claim, before: trace.before.filter((f) => visibleTo(caller, f)), revisions: trace.revisions });
     }
     if (method === "POST" && sub === "ingest") {
       // The caller's own conversation, into the log, as the outside world's words.
@@ -1871,19 +1851,7 @@ export async function handleApiRequest(
     if (!Number.isInteger(id)) {
       return { status: 400, body: { error: "id required" } };
     }
-    /*
-     * The thread goes with the job, here for good: the confirmation says
-     * the runs go too. Removed first, so the job's own going (which archives
-     * a thread it leaves behind, as cron.remove does) finds nothing left.
-     */
-    const exists = kernel.crons.get(id) !== undefined;
-    if (exists) {
-      kernel.sessions.clear(cronSessionId(id));
-      kernel.conversations.remove(cronSessionId(id));
-    }
-    const removed = exists && kernel.crons.delete(id);
-    if (removed) kernel.reloadCron();
-    return ok({ id, removed });
+    return ok({ id, removed: kernel.deleteSchedule(id) });
   }
 
   if (method === "GET" && path === "/api/runs") {
@@ -4429,18 +4397,6 @@ function queryParams(url?: string): URLSearchParams {
 
 function projectFromUrl(url?: string): string | undefined {
   return queryParams(url).get("project") ?? undefined;
-}
-
-/**
- * Tags as the owner gives them, each a short word or phrase; why not, when
- * they are not. A tag the claim carries already (written before these rules)
- * passes as it is, so a claim stays editable.
- */
-function tagsOf(raw: unknown[], had: readonly string[]): string[] | string {
-  const tags = [...new Set(raw.filter((t): t is string => typeof t === "string").map((t) => t.trim()).filter(Boolean))];
-  if (tags.length > Math.max(TAGS_MOST, had.length)) return `at most ${TAGS_MOST} tags`;
-  const bad = tags.find((t) => !had.includes(t) && !tagOk(t));
-  return bad === undefined ? tags : `a tag is letters, numbers, spaces, dots, dashes and underscores, at most ${TAG_LONGEST} long`;
 }
 
 /** The most claims the Memory page reads in one go. */
