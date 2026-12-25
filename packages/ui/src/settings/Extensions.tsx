@@ -91,7 +91,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
     <>
       <SettingsCard
         title="Skills"
-        sub="A skill KOS wrote is on; one you install is off until you switch it on."
+        sub="One you install is off until you switch it on."
         {...(list.length ? { action: <Select label="Which skills" value={view} options={skillViews(list)} onChange={setView} /> } : {})}
       >
         {listed && list.length === 0 && <SettingRow label="Nothing installed yet" />}

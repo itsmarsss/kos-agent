@@ -106,7 +106,7 @@ describe("the memory panel", () => {
     show("memory", data({ memory: { claims: 12, unread: 3, extraction: true, decisions: 0, jobs: [{ id: 2, name: "kos.memory", enabled: false, lastRunAt: null }] } }));
     expect(screen.getByText("12")).toBeTruthy();
     expect(screen.getByText("claims")).toBeTruthy();
-    expect(screen.getByText("Its schedules are off. A background read takes what was said once enough is unread.")).toBeTruthy();
+    expect(screen.getByText("Its schedules are off.")).toBeTruthy();
   });
 
   it("never says reading beside a background read that keeps failing", () => {

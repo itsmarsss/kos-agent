@@ -525,7 +525,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
   };
 
   if (error) return <p className="hint">{error}</p>;
-  if (!devices) return <SettingsLoading cards={[3, 4]} />;
+  if (!devices) return <SettingsLoading cards={[3, 4]} detail={false} />;
   const online = devices.filter((d) => d.online).length;
   const inUse = devices.filter((d) => d.session).length;
   const behind = devices.filter((d) => d.update?.state === "behind").length;
@@ -542,7 +542,8 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
       />
       <SettingsCard
         title="Devices"
-        sub="Each asks you before every session, shows you whenever KOS is in control, and pauses the moment you touch the mouse or keyboard."
+        sub="Each asks you before every session."
+        about="A device shows you whenever KOS is in control, and pauses the moment you touch the mouse or keyboard."
         action={
           code ? undefined : (
             <>

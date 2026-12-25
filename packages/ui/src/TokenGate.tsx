@@ -21,7 +21,7 @@ export function DashboardTokenField({ onHeld, remembered = false }: { onHeld?: (
   );
 }
 
-const SIGN_IN_HINT = "Remembered, this browser stays signed in until 90 days after its last use; otherwise this tab forgets the token when it closes.";
+const SIGN_IN_HINT = "Remembered for 90 days after its last use; otherwise until this tab closes.";
 
 function HeldPills({ held, remembered }: { held: boolean; remembered: boolean }): ReactElement | null {
   if (!held && !remembered) return null;

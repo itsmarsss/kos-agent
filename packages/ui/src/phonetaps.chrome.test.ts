@@ -523,7 +523,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     value(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = (e.querySelector("[data-row-main]") ?? e).getBoundingClientRect(); return { x: Math.round(r.left + Math.min(r.width / 2, 120)), y: Math.round(r.top + r.height / 2) }; })()`);
   const items = (): Promise<string[]> => value(`[...document.querySelectorAll(".kos-menu [role^=menuitem], .kos-menu .kos-menu-row")].map((e) => e.textContent.trim())`);
 
-  // What an owner decides or acts by is never a desk's alone: a phone hides only what is marked as explanation (kit's Explain).
+  // What an owner decides or acts by is drawn at every width: only how a thing works waits behind a row's info mark.
   const SAID: readonly (readonly [string, readonly string[]])[] = [
     ["/settings/behaviour", ["0 is off.", "0 stops them.", "then no answer counts as no."]],
     ["/settings/memory", ["0 is no limit.", "It sees what KOS knows about you only under the tags you allow"]],
@@ -569,32 +569,30 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   }
 
   // Placement on a settings page: where a row's door, its control's edge and a card's state sit.
-  interface RowPlace { name: string; lines: number; end: number | null; box: boolean; lone: boolean; about: boolean }
+  interface RowPlace { name: string; lines: number; end: number | null; box: boolean; open: boolean; about: boolean }
   const places = (): Promise<RowPlace[]> =>
     value(`[...document.querySelectorAll(".setting-row")].filter((r) => r.querySelector(":scope > .setting-ctl")).map((r) => {
       const name = r.querySelector(".setting-name");
       const last = [...r.querySelectorAll(":scope > .setting-ctl > *")].filter((k) => k.getBoundingClientRect().width > 0).sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
       // A borderless button and a switch end their drawing inside their finger's box: the edge is where the ink ends.
       const ink = !last ? null : last.matches(".btn--ghost, .switch") ? null : Math.round(last.getBoundingClientRect().right);
-      const more = r.querySelector(".setting-more");
-      const said = more ? [...more.parentElement.childNodes].some((n) => n !== more && (n.nodeType === 3 ? n.textContent.trim() : n.getBoundingClientRect && n.getBoundingClientRect().width > 0)) : true;
-      return { name: name.textContent.trim(), lines: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)), end: ink, box: !!r.querySelector(".setting-numbox"), lone: !said, about: !!r.querySelector(".setting-about") };
+      return { name: name.textContent.trim(), lines: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)), end: ink, box: !!r.querySelector(".setting-numbox"), open: !!r.querySelector(".setting-desc--about"), about: !!r.querySelector(".setting-about") };
     })`);
   for (const route of ["/settings/memory", "/settings/behaviour"]) {
-    it(`${route}: no More hangs from nothing, every number box ends on the gutter, and a name keeps its line`, async () => {
+    it(`${route}: no explanation is drawn until its mark is pressed, every number box ends on the gutter, and a name keeps its line`, async () => {
       await show(route);
       for (const end = Date.now() + BOUND_MS; !(await places()).some((r) => r.box) && Date.now() < end; await pause(100));
       const rows = await places();
       const boxes = rows.filter((r) => r.box);
       expect(boxes.length).toBeGreaterThan(3);
-      expect(rows.filter((r) => r.lone).map((r) => r.name)).toEqual([]);
+      expect(rows.filter((r) => r.open).map((r) => r.name)).toEqual([]);
       expect(rows.some((r) => r.about)).toBe(true);
       expect([...new Set(boxes.map((r) => r.end))]).toEqual([390 - 16]);
       expect(rows.filter((r) => r.lines > 1).map((r) => r.name)).toEqual([]);
     });
   }
 
-  it("/settings/memory: the door beside a name opens what the phone left out", async () => {
+  it("/settings/memory: the mark beside a name opens how the setting works, under the name", async () => {
     await show("/settings/memory");
     const door = `document.querySelector('[data-field="Chat length KOS rereads"] .setting-about')`;
     for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!${door}`)) && Date.now() < end; await pause(100));
@@ -605,7 +603,8 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     expect(hit.sameLine).toBe(true);
     await value(`(${door}.click(), true)`);
     await pause(200);
-    expect(await value<string>(`document.querySelector('[data-field="Chat length KOS rereads"] .setting-desc').textContent`)).toBe("About 3,000 characters is a page. Usually 128,000.");
+    expect(await value<string>(`document.querySelector('[data-field="Chat length KOS rereads"] .setting-desc--about').textContent`)).toBe("About 3,000 characters is a page.");
+    expect(await value<string>(`${door}.getAttribute("aria-expanded")`)).toBe("true");
   });
 
   it("/settings/security: a card's state ends its heading's line, and the fact that waits on the owner leads the page", async () => {
@@ -627,11 +626,16 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     expect(Math.abs(ink - (390 - 16))).toBeLessThanOrEqual(1);
   });
 
-  it("/settings/general: what only explains is a desk's, and comes back at a desk's width", async () => {
-    await show("/settings/general");
-    expect(await seenText("What KOS calls you.")).toBe(false);
-    await show("/settings/general", 1100);
-    expect(await seenText("What KOS calls you.")).toBe(true);
+  it("/settings/general: how a setting works is drawn at no width until its mark is pressed, a desk's included", async () => {
+    const door = `document.querySelector('[data-field="Standing rules"] .setting-about')`;
+    for (const width of [390, 1100]) {
+      await show("/settings/general", width);
+      for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!${door}`)) && Date.now() < end; await pause(100));
+      expect(await value<number>(`document.querySelectorAll(".setting-desc--about, .setting-desc").length`)).toBe(0);
+      await value(`(${door}.click(), true)`);
+      await pause(200);
+      expect(await value<number>(`document.querySelectorAll('[data-field="Standing rules"] .setting-desc--about').length`)).toBe(1);
+    }
   });
 
   for (const [what, route, tiled] of LISTS) {

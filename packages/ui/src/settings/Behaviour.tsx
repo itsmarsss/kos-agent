@@ -24,7 +24,7 @@ export function BehaviourTab(): ReactElement {
         <BehaviourNumber k="selfPromptsPerHour" label="Schedules that ask KOS, per hour" description="0 stops them." about="Counts schedules that ask KOS to think, not ones that run fixed steps." />
         <BehaviourNumber
           k="catchUpHours"
-          label="Run a missed schedule late, up to"
+          label="Run a missed schedule within"
           unit="h"
           description="0 never runs a missed one."
           about="Later than this it is skipped and noted under Runs. One due again within the hour waits for that run; weekly and monthly ones always run."

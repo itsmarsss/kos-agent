@@ -27,13 +27,11 @@ function useAbout(name: ReactNode, about: ReactNode): { mark: ReactNode; open: b
   const [open, setOpen] = useState(false);
   const id = useId();
   const mark = about ? (
-    <>
-      {/* A no-break space: the door never wraps away from the name's last word. */}
-      {"\u00a0"}
+    <span className="setting-name-end">
       <button type="button" className="setting-about" aria-label={typeof name === "string" ? `About ${name}` : "About this"} aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
         <InfoIcon size={15} />
       </button>
-    </>
+    </span>
   ) : null;
   return { mark, open: open && Boolean(about), id };
 }
@@ -207,8 +205,8 @@ function Unread({ width }: { width: string }): ReactElement {
   );
 }
 
-/** A card's rows while they are read: each a row's own box, its label a skeleton. */
-export function SettingRowsLoading({ rows = 3 }: { rows?: number }): ReactElement {
+/** A card's rows while they are read: each a row's own box, its label a skeleton, and its line of fact too where the rows read will have one (`fact`). */
+export function SettingRowsLoading({ rows = 3, fact = false }: { rows?: number; fact?: boolean }): ReactElement {
   return (
     <>
       {Array.from({ length: rows }, (_, i) => (
@@ -217,6 +215,11 @@ export function SettingRowsLoading({ rows = 3 }: { rows?: number }): ReactElemen
             <div className="setting-label">
               <Unread width={`${28 - (i % 3) * 5}%`} />
             </div>
+            {fact && (
+              <p className="setting-desc">
+                <Unread width={`${62 - (i % 3) * 9}%`} />
+              </p>
+            )}
           </div>
         </div>
       ))}
@@ -229,9 +232,10 @@ export function SettingRowsLoading({ rows = 3 }: { rows?: number }): ReactElemen
  * and each card's frame in their own boxes, a card's rows at a row's
  * height, so the tab opens in place. `strip` is how many facts the tab's
  * strip holds (0 for a part of a tab under its own strip), `cards` how
- * many rows each card holds.
+ * many rows each card holds, `detail` whether the strip's tiles will have
+ * a line under their value.
  */
-export function SettingsLoading({ strip = 3, cards = [4, 3], label = "Loading" }: { strip?: number; cards?: readonly number[]; label?: string }): ReactElement {
+export function SettingsLoading({ strip = 3, cards = [4, 3], label = "Loading", detail = true }: { strip?: number; cards?: readonly number[]; label?: string; detail?: boolean }): ReactElement {
   return (
     <>
       {strip > 0 && (
@@ -244,9 +248,11 @@ export function SettingsLoading({ strip = 3, cards = [4, 3], label = "Loading" }
               <dd className="status-tile-value">
                 <Unread width="60%" />
               </dd>
-              <dd className="status-tile-detail">
-                <Unread width="75%" />
-              </dd>
+              {detail && (
+                <dd className="status-tile-detail">
+                  <Unread width="75%" />
+                </dd>
+              )}
             </div>
           ))}
         </dl>

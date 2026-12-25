@@ -108,7 +108,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
   if (!view) {
     return (
       <SettingsCard title={contained ? "Version and updates" : "Version"}>
-        <SettingRowsLoading rows={contained ? 2 : 1} />
+        <SettingRowsLoading rows={contained ? 2 : 1} fact />
       </SettingsCard>
     );
   }

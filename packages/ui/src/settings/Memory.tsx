@@ -58,7 +58,7 @@ export function MemoryTab(): ReactElement {
       <SettingsCard title="Background memory">
         <BehaviourSwitch k="memoryExtraction" label="Extract memory in the background" about="The cheap model reads new messages and notes what seems worth remembering, marked as its own in Memory." />
         <BehaviourNumber k="extractEveryChars" label="Read new chat after" unit="chars" words="Background memory reads after" />
-        <BehaviourNumber k="memoryDecideAbove" label="Settle a question alone when" unit="% sure" description="Less sure, it asks you in the Inbox." about="When two memories disagree. 100 means only when certain." words="Memory settles alone at" />
+        <BehaviourNumber k="memoryDecideAbove" label="Settle a conflict alone when" unit="% sure" description="Less sure, it asks you in the Inbox." words="Memory settles alone at" />
       </SettingsCard>
       <UpkeepCard />
       <OtherAppsCard />

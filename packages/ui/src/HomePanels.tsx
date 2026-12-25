@@ -77,7 +77,7 @@ export function memoryNote(mem: HomeData["memory"], on: string[], latest: number
   if (on.length > 0) return `${on.join(", ")} on${latest ? `, last ran ${timeWords(latest)}` : ", never ran"}.`;
   if (!mem.extraction) return mem.unread > 0 ? "Its schedules are off, and nothing reads what was said." : "Its schedules are off.";
   if (failing) return "Its schedules are off. The background read failed last time, so those messages stay unread; see Runs.";
-  return "Its schedules are off. A background read takes what was said once enough is unread.";
+  return "Its schedules are off.";
 }
 
 /** One run as a tick: its colour is its outcome, its title the rest, in the words Runs uses. */

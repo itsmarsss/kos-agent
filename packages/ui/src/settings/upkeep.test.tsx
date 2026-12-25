@@ -23,7 +23,7 @@ describe("Upkeep", () => {
     render(<UpkeepCard />);
     await screen.findByText("Memory: Tidy");
     const card = screen.getByRole("region", { name: "Upkeep" });
-    expect([...card.querySelectorAll(".setting-name")].map((n) => n.textContent?.trim())).toEqual(["Memory: Read", "Memory: Tidy"]);
+    expect([...card.querySelectorAll(".setting-name")].map((n) => n.textContent)).toEqual(["Memory: Read", "Memory: Tidy"]);
     expect(within(card).getByText(/Unread by memory: 12 messages, about 9k characters/)).toBeTruthy();
     fireEvent.click(within(card).getByRole("switch", { name: "Memory: Tidy on" }));
     expect(enable).toHaveBeenCalledWith(2, false);
