@@ -273,9 +273,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         }
       >
         {(phone && !loading ? shownCount === 0 && !query.trim() : owned.length === 0) && (
-          <EmptyState loading={loading} shape="cards" title="No projects yet">
-            Ask KOS to build something, or make one with New project.
-          </EmptyState>
+          <EmptyState loading={loading} shape="cards" title="No projects yet" />
         )}
         {query.trim() && groups.length === 0 && <EmptyState query={{ noun: "projects", onClear: () => setQuery("") }} />}
 

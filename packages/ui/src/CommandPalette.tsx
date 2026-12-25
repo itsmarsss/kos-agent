@@ -269,7 +269,6 @@ export function buildActions(ctx: PaletteContext): Action[] {
     {
       id: "kos",
       label: "Open KOS",
-      hint: "the thread that routes work across your chats",
       group: "Actions",
       keywords: "orchestrator ask agent",
       run: () => ctx.openChat("orchestrator"),
@@ -277,7 +276,6 @@ export function buildActions(ctx: PaletteContext): Action[] {
     {
       id: "new-chat",
       label: "New chat",
-      hint: "start a fresh conversation",
       group: "Actions",
       keywords: "compose message talk",
       run: ctx.newChat,
@@ -285,15 +283,13 @@ export function buildActions(ctx: PaletteContext): Action[] {
     {
       id: "settings",
       label: "Settings",
-      hint: "models, keys, workspace, spend",
       group: "Actions",
-      keywords: "preferences config api key provider",
+      keywords: "preferences config api key provider models workspace spend",
       run: ctx.openSettings,
     },
     {
       id: "open-workspace",
       label: "Open workspace folder",
-      hint: "reveal it on this machine",
       group: "Actions",
       keywords: "finder explorer reveal files folder",
       run: ctx.openWorkspace,
@@ -301,7 +297,6 @@ export function buildActions(ctx: PaletteContext): Action[] {
     {
       id: "snapshot",
       label: "Back up now",
-      hint: "save a copy of the workspace, as the nightly Backup does",
       group: "Actions",
       keywords: "snapshot backup copy save",
       run: ctx.snapshot,
@@ -322,8 +317,8 @@ export function buildActions(ctx: PaletteContext): Action[] {
       ] as const
     ).map(([id, label, hint, keywords, route]): Action => ({ id, label, hint, group: "Actions", keywords, run: () => void (window.location.hash = createHref(route)) })),
   ];
-  if (ctx.quickAsk) actions.push({ id: "quick-ask", label: "Quick ask", hint: "a question beside the open chat · ⌘⇧K", group: "Actions", keywords: "btw aside question", run: ctx.quickAsk });
-  if (ctx.openBrowser) actions.push({ id: "browser", label: "KOS's browser", hint: "watch it browse · ⌘⇧B", group: "Actions", keywords: "web tab watch window", run: ctx.openBrowser });
+  if (ctx.quickAsk) actions.push({ id: "quick-ask", label: "Quick ask", hint: "⌘⇧K", group: "Actions", keywords: "btw aside question", run: ctx.quickAsk });
+  if (ctx.openBrowser) actions.push({ id: "browser", label: "KOS's browser", hint: "⌘⇧B", group: "Actions", keywords: "web tab watch window", run: ctx.openBrowser });
   if (ctx.setTheme) {
     const setTheme = ctx.setTheme;
     for (const [theme, label] of [["light", "Light"], ["dark", "Dark"], ["system", "Match the system"]] as const) {

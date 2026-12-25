@@ -74,7 +74,7 @@ export function PhoneApp(): ReactElement {
   );
 }
 
-function notifyHint(support: PushSupport): string {
+function notifyHint(support: PushSupport): string | undefined {
   switch (support) {
     case "install-first":
       return "On an iPhone, KOS can notify you only from the Home Screen: add it there first (below), open it from there, then turn this on.";
@@ -83,21 +83,21 @@ function notifyHint(support: PushSupport): string {
     case "unsupported":
       return "This browser does not take notifications from websites.";
     default:
-      return "KOS's asks, reminders and failures, and what it tells you, on this phone's lock screen. A press opens them here.";
+      return undefined;
   }
 }
 
 /** How to put KOS on this phone's Home Screen: Chrome's own prompt where it offers one, else the steps for the platform. */
 function InstallHint(): ReactElement {
   const install = useInstallPrompt();
-  if (isStandalone()) return <SettingRow label="Install KOS on this phone" pills={<Pill tone="ok">Installed</Pill>} description="KOS is open from the Home Screen." />;
+  if (isStandalone()) return <SettingRow label="Install KOS on this phone" pills={<Pill tone="ok">Installed</Pill>} />;
   const where = platform();
   return (
     <SettingRow
       label="Install KOS on this phone"
       description={
         install
-          ? "KOS opens on its own, full screen, from the Home Screen, and can notify you."
+          ? undefined
           : where === "ios"
             ? "In Safari, press Share, then Add to Home Screen, then Add. Open KOS from its icon: notifications work only there."
             : where === "android"

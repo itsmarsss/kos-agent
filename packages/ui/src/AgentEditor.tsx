@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Chips, Explain, Face, Field, GroupHead, SheetFoot } from "@kos/kit";
+import { Chips, Face, Field, GroupHead, SheetFoot } from "@kos/kit";
 import { checkName, slugWords } from "@kos/shared";
 
 import { api, fieldErrorOf, type AgentDraft, type AgentInfo, type FaceLook } from "./api.js";
@@ -147,7 +147,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
               <Field
                 label="Name"
                 required
-                hint={isNew ? "Letters, digits and dashes, such as price-watch; it shows as Price watch. It can't change later." : undefined}
+                hint={isNew ? "Letters, digits and dashes, such as price-watch. It can't change later." : undefined}
                 error={nameError ?? undefined}
               >
                 <input
@@ -164,7 +164,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
                   }}
                 />
               </Field>
-              <Field label="What it is for" required hint={<Explain>One line, as a list would show it.</Explain>}>
+              <Field label="What it is for" required>
                 <input className="kos-input" value={draft.description} placeholder="Watches one listing and says when it drops" onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
               </Field>
             </div>
@@ -179,7 +179,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
       <section className="agent-editor-section">
         <GroupHead as="h3" title="Brief" />
         <textarea className="kos-input agents-brief" rows={10} value={draft.brief} placeholder="You watch one listing for the owner…" onChange={(e) => setDraft({ ...draft, brief: e.target.value })} />
-        <span className="hint">Its standing instructions, written to it as "you": what it looks after, how to do the work, and when to tell you. It keeps its notes and what it makes in a folder of its own.</span>
+        <span className="hint">Its standing instructions, written to it as “you”.</span>
       </section>
 
       <section className="agent-editor-section">
@@ -218,7 +218,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
             <SchedulePicker value={draft.schedule} allowNone onChange={(schedule) => setDraft({ ...draft, schedule })} />
           </Field>
           {draft.schedule.trim() !== "" && (
-            <Field label="On each run" required hint={<Explain>What it is told each time, in its own thread.</Explain>}>
+            <Field label="On each run" required>
               <textarea className="kos-input" rows={3} value={draft.prompt} placeholder="Look at the listing and compare with what you remember." onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} />
             </Field>
           )}

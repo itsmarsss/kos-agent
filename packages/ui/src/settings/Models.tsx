@@ -1,5 +1,5 @@
 import { engineModel, providerWord, type EngineChoice, type ModelPick } from "@kos/shared";
-import { Chips, Explain, Pill, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting } from "@kos/kit";
+import { Chips, Pill, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api, type ModelSettings, type TaskModelSetting } from "../api.js";
@@ -18,10 +18,11 @@ import { TaskSheet, type TaskKey } from "./TaskSheet.js";
  * from the engine or the provider, so a change of provider is a setting.
  */
 
-const TASKS: { key: TaskKey; label: string; hint: string }[] = [
-  { key: "reasoning", label: "Main model", hint: "Schedules, and chats on a model provider." },
-  { key: "cheap", label: "Cheap model", hint: "Small work, like deciding what to remember." },
-  { key: "screen", label: "Screen model", hint: "Clicks and looks on a computer or in Chrome." },
+/** Each task's model, and what the task is: said behind the row's info mark. */
+const TASKS: { key: TaskKey; label: string; about: string }[] = [
+  { key: "reasoning", label: "Main model", about: "Schedules, and chats on a model provider." },
+  { key: "cheap", label: "Cheap model", about: "Small work, like deciding what to remember." },
+  { key: "screen", label: "Screen model", about: "Clicks and looks on a computer or in Chrome." },
 ];
 
 /** The keys a model provider takes, by the name the host keeps them under. */
@@ -147,7 +148,7 @@ export function ModelsTab(): ReactElement {
     <>
       <StatusStrip
         facts={[
-          { label: "Chats run on", value: sdk ? engineName : "A model provider", detail: sdk ? "Your subscription to it" : "Your API key, billed by use" },
+          { label: "Chats run on", value: sdk ? engineName : "A model provider" },
           { label: "Keys", value: setKeys.length ? `${setKeys.length} set` : "None set", detail: setKeys.length ? setKeys.map((k) => s.payload.secrets[k]!.label).join(", ") : "Add one under Provider keys", tone: setKeys.length || sdk ? "ok" : "warn" },
           {
             label: "Last 30 days",
@@ -161,16 +162,16 @@ export function ModelsTab(): ReactElement {
         ]}
       />
       <SettingsCard title="Chat engine">
-        <SettingRow label="Engine" description={`${EngineName} uses your subscription to it. A model provider bills your API key by use. Either way, anything risky asks you first.`} wide>
+        <SettingRow label="Engine" description={sdk ? "Uses your subscription." : "Bills your API key by use."} wide>
           <Chips small label="Engine" options={[["api", "Model provider"], ["sdk", engineList?.name ?? "Chat engine"]] as const} selected={engine.value} onChoose={engine.set} />
         </SettingRow>
         {sdk && (
-          <SettingRow label="Default model" description={`Every chat on ${engineName}, unless the chat picks its own beside its send button.`} wide>
+          <SettingRow label="Default model" wide>
             <Select label="Default model" value={pick.value.model ?? ""} options={pickOptions} onChange={(model) => pick.set({ ...(model ? { model } : {}), ...(pick.value.effort ? { effort: pick.value.effort } : {}) })} />
           </SettingRow>
         )}
         {sdk && (
-          <SettingRow label="Thinking effort" description={<Explain>How long it thinks before it answers.</Explain>} wide>
+          <SettingRow label="Thinking effort" wide>
             {efforts.length ? (
               <Chips small label="Thinking effort" options={[["", "Usual"], ...efforts.map((e) => [e, e.charAt(0).toUpperCase() + e.slice(1)] as const)] as const} selected={pick.value.effort ?? ""} onChoose={(effort) => pick.set({ ...(pick.value.model ? { model: pick.value.model } : {}), ...(effort ? { effort: effort as ModelPick["effort"] } : {}) })} />
             ) : (
@@ -178,14 +179,14 @@ export function ModelsTab(): ReactElement {
             )}
           </SettingRow>
         )}
-        <SettingRow label="Build model" description={engineList?.models.length ? `Writes code when KOS starts a build. From ${engineName}'s own list.` : `Writes code when KOS starts a build. ${EngineName}'s own list shows here once it has run.`} wide>
+        <SettingRow label="Build model" {...(engineList?.models.length ? {} : { description: `${EngineName}'s list shows once it has run.` })} wide>
           <Select label="Build model" value={build.value} options={buildOptions} onChange={build.set} />
         </SettingRow>
         {engineList?.error && <div className="settings-card-note">{engineList.error}</div>}
       </SettingsCard>
-      <SettingsCard title="Models by task" sub={<Explain>Used from the next message. Edit sets the provider, model, thinking and token limit.</Explain>}>
+      <SettingsCard title="Models by task">
         {TASKS.map((t) => (
-          <SettingRow key={t.key} label={t.label} description={sdk && t.key === "reasoning" ? `On ${engineName}, chats use the engine's model above; this runs schedules.` : t.hint} pills={read?.saved[t.key]?.model || read?.saved[t.key]?.provider ? <Pill tone="accent">Changed</Pill> : undefined} wide>
+          <SettingRow key={t.key} label={t.label} about={sdk && t.key === "reasoning" ? `On ${engineName}, chats use the engine's model above; this runs schedules.` : t.about} pills={read?.saved[t.key]?.model || read?.saved[t.key]?.provider ? <Pill tone="accent">Changed</Pill> : undefined} wide>
             <span className="setting-value" title={taskModel(tasks.value[t.key], read?.routes?.[t.key])}>
               {taskWords(tasks.value[t.key], read?.routes?.[t.key], t.key === "screen", names)}
             </span>
@@ -195,7 +196,7 @@ export function ModelsTab(): ReactElement {
           </SettingRow>
         ))}
       </SettingsCard>
-      <SettingsCard title="Provider keys" sub={<Explain>Write-only: KOS shows the last four characters, never the key. Each saves on its own Save.</Explain>}>
+      <SettingsCard title="Provider keys">
         {keys.map((k) => {
           const meta = s.payload.secrets[k]!;
           return (
@@ -203,19 +204,19 @@ export function ModelsTab(): ReactElement {
               key={k}
               label={meta.label}
               masked={meta.masked}
-              {...(meta.source === "env" ? { description: "Read from the settings file, which wins over the vault." } : {})}
+              {...(meta.source === "env" ? { description: "Set in the settings file, which wins over the vault." } : {})}
               placeholder={meta.hint && !/\s/.test(meta.hint) ? meta.hint : undefined}
               save={(v) => saveKey(k, v)}
               clear={<ConfirmButton label="Clear" className="btn btn--sm btn--ghost" text={`Clear the ${meta.label} key? Chats on ${meta.label} stop until you set one again.`} onConfirm={() => void saveKey(k, "").catch((err: unknown) => toast.error(err))} />}
             />
           );
         })}
-        <TextRow label="Your own server" description="Any OpenAI-compatible server: a local model or a gateway. Blank removes it." placeholder="http://127.0.0.1:11434/v1" mono control={read ? custom : null} pills={custom.value ? <Pill tone="ok">Set</Pill> : <Pill>Not set</Pill>} />
+        <TextRow label="Your own server" about="Any OpenAI-compatible server: a local model or a gateway. Blank removes it." placeholder="http://127.0.0.1:11434/v1" mono control={read ? custom : null} pills={custom.value ? <Pill tone="ok">Set</Pill> : <Pill>Not set</Pill>} />
       </SettingsCard>
       <details className="settings-card settings-fold">
         <summary className="settings-fold-head">Advanced: a classifier, speech to text</summary>
-        <TextRow label="Classifier" description="A small model of your own that says whether a message is worth remembering. Without one, the cheap model decides." placeholder="https://…/classify" mono control={read ? classifier : null} />
-        <TextRow label="Speech to text" description={`${read?.transcribeFromEnvironment ? "Set by the host's KOS_TRANSCRIBE_MODEL. " : ""}A provider and its transcription model, for talking to KOS in Chrome. Blank turns it off; the Mac and the iPhone transcribe on the device.`} placeholder="provider:model" mono control={read ? transcribe : null} pills={read?.transcribeEnvironment && !read.transcribeFromEnvironment ? <button type="button" className="btn btn--sm" onClick={followEnvironment}>Use the environment's route</button> : undefined} />
+        <TextRow label="Classifier" about="A small model of your own that says whether a message is worth remembering. Without one, the cheap model decides." placeholder="https://…/classify" mono control={read ? classifier : null} />
+        <TextRow label="Speech to text" {...(read?.transcribeFromEnvironment ? { description: "Set by the host's KOS_TRANSCRIBE_MODEL." } : {})} about="A provider and its transcription model, for talking to KOS in Chrome. Blank turns it off; the Mac and the iPhone transcribe on the device." placeholder="provider:model" mono control={read ? transcribe : null} pills={read?.transcribeEnvironment && !read.transcribeFromEnvironment ? <button type="button" className="btn btn--sm" onClick={followEnvironment}>Use the environment's route</button> : undefined} />
       </details>
       {editing && read && (
         <TaskSheet

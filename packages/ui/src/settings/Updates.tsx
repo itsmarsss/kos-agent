@@ -139,7 +139,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
     <SettingsCard title={contained || view.installed ? "Version and updates" : "Version"} {...(note ? { note } : {})}>
       <Row
         label="Version"
-        description={version ? [day, version.branch ? `on ${version.branch}` : null].filter(Boolean).join(", ") || "The commit KOS was built from." : "Not known: this KOS was built without its commit (kosc build sets it)."}
+        description={version ? [day, version.branch ? `on ${version.branch}` : null].filter(Boolean).join(", ") || undefined : "Not known: built without its commit."}
       >
         {version &&
           (versionUrl ? (
@@ -194,17 +194,18 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
           </Row>
           <Row
             label="Update every night"
-            more="Only to the head of the branch the VM's checkout is on, only once every GitHub check on it passed, and only while no chat is mid-turn. A build that fails leaves KOS as it is. Every update restarts KOS, which locks the vault: you are told on your phone to unlock it."
-            description={enabled.value ? `At ${hourWords(hour.value)}, ${tz}, when there is an update.` : "Off: KOS updates only when you press Update now."}>
+            description="Each update restarts KOS, which locks the vault."
+            about="Only to the head of the VM's branch, once every GitHub check on it passed and no chat is mid-turn. A build that fails leaves KOS as it is. You are told on your phone to unlock the vault."
+          >
             <Switch label="Update every night" on={enabled.value} onChange={enabled.set} />
           </Row>
-          <Row label="Nightly hour" description={`${tz}, KOS's time zone.`} more="It keeps trying for that hour while chats are mid-turn or main's checks are still running, then waits for the next night.">
+          <Row label="Nightly hour" description={tz} about="It keeps trying for that hour while chats are mid-turn or main's checks are still running, then waits for the next night.">
             <Select label="Nightly hour" value={String(hour.value)} options={HOURS} disabled={!enabled.value} onChange={(h) => hour.set(Number(h))} />
           </Row>
           {lastLine && <Row label="Last update" description={lastLine} />}
         </>
       ) : (
-        contained && <Row label="Updates" description="By hand: no updater on this VM. To have KOS update itself, run scripts/vm/setup.sh --auto-update on the VM (docs/vm.md, Updates)." />
+        contained && <Row label="Updates" description="By hand. For nightly updates, run scripts/vm/setup.sh --auto-update on the VM." />
       )}
     </SettingsCard>
   );

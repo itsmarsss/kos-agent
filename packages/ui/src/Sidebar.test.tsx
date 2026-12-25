@@ -66,10 +66,12 @@ describe("the sidebar", () => {
     expect(screen.queryByText("Thinks with gpt-5.5")).toBeNull();
   });
 
-  it("says what each More item does, Halt apart from the rest", () => {
+  it("says only what a More item's name cannot, Halt apart from the rest", () => {
     show({ name: "chats" }, 0);
     fireEvent.click(screen.getByText("More…"));
-    expect(screen.getByText("Save a copy of the workspace now. The dashboard cannot restore one yet.")).toBeTruthy();
+    expect(screen.getByText("The dashboard cannot restore one yet")).toBeTruthy();
+    expect(screen.getByText("Stops every schedule and chat until you resume")).toBeTruthy();
+    expect(document.querySelectorAll(".kos-menu-hint")).toHaveLength(2);
     const halt = screen.getByRole("menuitem", { name: /Halt KOS/ });
     expect(halt.classList.contains("is-divided")).toBe(true);
     expect(halt.classList.contains("is-danger")).toBe(true);

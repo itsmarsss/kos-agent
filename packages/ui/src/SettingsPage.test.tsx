@@ -418,7 +418,7 @@ describe("on a VM", () => {
   it("leaves Mac-host rows out, says how many, and shows them on request", async () => {
     host = VM;
     page("general");
-    expect(await screen.findByText(/Running on a VM: 6 settings that only work on a Mac host are left out/)).toBeTruthy();
+    expect(await screen.findByText(/6 Mac-only settings hidden on this VM/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show them" }));
     cleanup();
     page("system");
@@ -443,7 +443,6 @@ describe("on a VM", () => {
     const bind = await found("Bind address");
     expect(within(bind).getByText("Set by the VM")).toBeTruthy();
     expect(within(bind).queryByRole("textbox")).toBeNull();
-    expect(screen.getByText(/The VM's compose file decides these/)).toBeTruthy();
     const unlock = field("Unlock at login")!;
     expect(unlock.className).toContain("setting-row--off");
     expect(unlock.textContent).toContain("On this VM it opens with its passphrase");

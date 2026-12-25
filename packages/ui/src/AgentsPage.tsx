@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Explain, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
+import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
 import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
@@ -472,9 +472,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         <div ref={list} className="agents-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Blobs" />}
           {state === "empty" && (
-            <EmptyState title="No blobs yet" action={newBlob}>
-              A blob is a helper that looks after one thing for you, such as a weekly recap or watching a price, on a schedule or when asked. Ask KOS for one in a chat, or make one here.
-            </EmptyState>
+            <EmptyState title="No blobs yet" action={newBlob} />
           )}
           {state === "no-match" && (
             <EmptyState
@@ -522,7 +520,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
 
       {/* A drawer, as the schedule editor has: the list stays beside it. */}
       {/* Opened by its address (#/blobs/new): shut by going back to the list's, made in place of it, so Back never comes back to it. */}
-      <Drawer open={open === "new"} title="New blob" subtitle={<Explain>A helper that looks after one thing for you</Explain>} wide backCloses={false} onClose={shutNew}>
+      <Drawer open={open === "new"} title="New blob" wide backCloses={false} onClose={shutNew}>
         <AgentEditor
           onSaved={(agent) => {
             toast.success(`Made ${titleOf(agent.name)}`);

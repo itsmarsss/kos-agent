@@ -229,7 +229,7 @@ export function Panel({
         <div className={`panel${busy.some((a) => a.thread?.activity === "needs-you") ? " panel--attention" : ""}`}>
           <Head title={title ?? "Blobs"} count={busy.length} onMore={() => onGo("blobs")} />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">No blobs yet. Ask KOS to keep an eye on something.</EmptyState>
+            <EmptyState variant="inline">No blobs yet.</EmptyState>
           ) : (
             <ul className="panel-list">
               {rows.slice(0, limit).map((a) => {
@@ -382,7 +382,7 @@ export function Panel({
             onMore={() => onGo("projects")}
           />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">No active projects. Ask KOS to build something.</EmptyState>
+            <EmptyState variant="inline">No active projects.</EmptyState>
           ) : (
             <div className="panel-chips">
               {rows.slice(0, limit).map((p) => (
@@ -506,7 +506,7 @@ export function Panel({
               {/* Under the figures, not a figure among them; Set rates opens Usage's Rates pane. */}
               {!priced && (
                 <p className="panel-note hint panel-rates">
-                  No rates yet, so no cost.
+                  No rates yet.
                   <button type="button" className="btn btn--sm" onClick={() => onGo("usage", "rates")}>
                     Set rates
                   </button>
@@ -607,7 +607,7 @@ export function Panel({
           ) : panel.text ? (
             <p className="panel-note hint">{panel.text}</p>
           ) : (
-            <EmptyState variant="inline">Empty note. Press Arrange to write in it.</EmptyState>
+            <EmptyState variant="inline">Empty note.</EmptyState>
           )}
         </div>
       );

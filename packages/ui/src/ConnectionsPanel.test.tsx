@@ -133,7 +133,7 @@ describe("an account's state", () => {
     render(<ConnectionsPanel />);
     const school = await waitFor(() => card(/^School/));
     expect(within(school).getByText("Needs admin approval")).toBeTruthy();
-    expect(within(school).getByText(/Send this address to your school's or employer's IT admin/)).toBeTruthy();
+    expect(within(school).getByText(/Only your organization's admin can approve apps .* Send them this address/)).toBeTruthy();
     // One line to see, cut to fit; the whole address folded under it; Open goes to Microsoft's own page.
     expect(school.querySelector(".conn-address-text")?.getAttribute("title")).toBe(ADMIN_URL);
     expect(school.querySelector(".conn-address-whole code")?.textContent).toBe(ADMIN_URL);
@@ -207,7 +207,6 @@ describe("adding an account", () => {
     render(<ConnectionsPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Add account" }));
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
-    expect(screen.getByText(/Personal or school is read from the address/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sign in with Google" }));
     await waitFor(() => expect(add).toHaveBeenCalledWith({ provider: "google" }));
     expect(await screen.findByText(/Starting Google's server/)).toBeTruthy();
@@ -231,7 +230,7 @@ describe("adding an account", () => {
     render(<ConnectionsPanel />);
     // On this machine Google's return reaches KOS by itself: the paste is folded away, there for when it does not.
     expect(await screen.findByText("The page after signing in did not load?")).toBeTruthy();
-    expect(screen.getByText("If the page after signing in fails to load, copy its address from your browser and paste it here.")).toBeTruthy();
+    expect(screen.getByText("If the page after sign-in fails to load, paste its address here.")).toBeTruthy();
     const field = screen.getByRole("textbox", { name: "The address the page failed to load" }) as HTMLInputElement;
     const finish = screen.getByRole("button", { name: "Finish sign-in" }) as HTMLButtonElement;
     expect(finish.disabled).toBe(true);

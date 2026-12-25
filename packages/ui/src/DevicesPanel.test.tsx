@@ -160,7 +160,10 @@ describe("the Devices panel", () => {
     render(<DevicesPanel />);
     const toggle = await screen.findByRole("switch", { name: "Phones on this Wi-Fi" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByText(/Off by default. On, KOS for iPhone/)).toBeTruthy();
+    // How it works waits behind the row's info mark; the warning does not.
+    expect(screen.queryByText(/encrypted and pinned at pairing/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "About Phones on this Wi-Fi" }));
+    expect(screen.getByText(/encrypted and pinned at pairing/)).toBeTruthy();
     // Said before it is on, and while it is: the pairing page is the whole network's.
     expect(screen.getByText(/leave it off on a shared network/)).toBeTruthy();
     devices.mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: true, autoUpdate: true, browser: "cloud" }, lan });

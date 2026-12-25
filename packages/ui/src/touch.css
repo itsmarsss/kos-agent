@@ -207,18 +207,14 @@
     outline: 1px solid var(--line);
     outline-offset: calc(-1 * var(--x-ring));
   }
-  :is(button.link, a.link, a.setting-value, .setting-more) {
+  :is(button.link, a.link, a.setting-value) {
     --link-pad: calc((var(--tap) - 1lh) / 2);
     margin-block: calc(-1 * var(--link-pad));
     padding-block: var(--link-pad);
   }
   /* A panel's foot ends in a short word (Runs): a finger wide, its word where the line left off. */
   .panel-foot > .link:last-child { display: inline-block; min-width: var(--tap); text-align: start; }
-  /* A setting's More is a word: a finger wide. */
-  .setting-more {
-    min-width: var(--tap);
-    text-align: start;
-  }
+
   /* A link in a line is as tall as its font, not its line. */
   :is(a.link, a.setting-value) {
     --link-pad: calc((var(--tap) - 1em) / 2 + 2px);

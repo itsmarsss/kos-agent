@@ -23,16 +23,25 @@ describe("a phone's layout", () => {
     expect(readFileSync(new URL("./App.tsx", import.meta.url), "utf8")).toMatch(/className="app" data-phone=""/);
   });
 
-  it("hides a line of words by its mark alone, never by the slot it is in", () => {
-    // A setting's description, a card's sub, a sheet's subtitle and a field's hint carry state, consent and what to type as often as
-    // explanation: a rule that hid a slot hid those too. Only what is wrapped in the kit's Explain goes.
+  it("hides no line of words at any width: explanation is not drawn inline at all", () => {
+    // A setting's description, a card's sub, a sheet's subtitle and a field's hint carry state, consent and what to type: what is drawn
+    // there shows at every width. How a thing works is behind its info mark (kit's SettingRow and SettingsCard `about`), never hidden by a rule.
     const SLOT = /\.(?:setting-desc|settings-card-sub|sheet-sub|hint)(?![\w-])/;
     const hidden = Object.entries(sheets).flatMap(([name, css]) =>
       [...rules(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-        .filter(([, selector, body]) => /display:\s*none/.test(body!) && SLOT.test(selector!) && !selector!.includes(".kos-explain"))
+        .filter(([, selector, body]) => /display:\s*none/.test(body!) && SLOT.test(selector!))
         .map(([, selector]) => `${name}: ${selector!.trim()}`),
     );
     expect(hidden).toEqual([]);
+    expect(rules(sheets["kit.css"])).not.toMatch(/\.kos-explain/);
+  });
+
+  it("draws the info mark at every width, a finger's box round it", () => {
+    const kit = rules(sheets["kit.css"]);
+    const before = kit.slice(0, kit.indexOf("@media (max-width: 640px) {\n  :where([data-phone])"));
+    expect(before).toMatch(/\.setting-about \{[^}]*display: inline-grid/);
+    expect(before).toMatch(/\.setting-about::before \{[^}]*var\(--tap, 44px\)/);
+    expect(before).toMatch(/\.setting-about:focus-visible \{/);
   });
 
   it("keeps one gutter and the two surfaces' measures as tokens", () => {

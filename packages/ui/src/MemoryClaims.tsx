@@ -644,9 +644,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
           {heldNow.length > 0 && <RecentlyForgotten held={heldNow} reload={reload} onUndo={() => setSettling(true)} />}
           {state === "loading" && <RowsLoading label="Claims" />}
           {state === "empty" && (
-            <EmptyState title="Nothing remembered yet" action={newClaim}>
-              KOS keeps what you tell it and what it works out, for every chat to read. Pin what should be in every conversation.
-            </EmptyState>
+            <EmptyState title="Nothing remembered yet" action={newClaim} />
           )}
           {state === "no-match" && <EmptyState query={{ noun: "claims", words: query, onClear: clear }} />}
           {decisionsShown.map((item) => (
@@ -659,7 +657,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
           )}
           {filter === "decide" && (
             <>
-              {pending.length === 0 && <EmptyState variant="inline">Nothing to decide. When KOS tidies memory it settles what it is sure of and leaves here only what it is not; how sure it must be is in Settings, Memory.</EmptyState>}
+              {pending.length === 0 && <EmptyState variant="inline">Nothing to decide.</EmptyState>}
               <SettledAndChanges {...(projectNames ? { names: projectNames } : {})} />
             </>
           )}

@@ -379,7 +379,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
       >
         <div ref={list} className="runs-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Runs" />}
-          {state === "empty" && <EmptyState title="Nothing has run yet">Each reply KOS gives, each time a schedule or a blob runs, and KOS's own upkeep shows here, with the steps each took.</EmptyState>}
+          {state === "empty" && <EmptyState title="Nothing has run yet" />}
           {state === "no-match" && (
             <EmptyState
               query={{

@@ -79,7 +79,8 @@ describe("Settings, System's version and updates", () => {
     await show(quiet);
     expect(screen.getByText("Up to date")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Check now" })).toBeTruthy();
-    expect(screen.getByText("At 04:00, Europe/Berlin, when there is an update.")).toBeTruthy();
+    expect(screen.getByText("Each update restarts KOS, which locks the vault.")).toBeTruthy();
+    expect(screen.getByText("Europe/Berlin")).toBeTruthy();
     expect(screen.getByText("Version and updates")).toBeTruthy();
     const saved = vi.spyOn(api, "saveUpdateConfig").mockResolvedValue({ ...quiet, config: { enabled: false, hour: 4 } });
     fireEvent.click(screen.getByRole("switch", { name: "Update every night" }));

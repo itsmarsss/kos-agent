@@ -464,7 +464,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
           }}
         >
           {state === "loading" && <RowsLoading label="What waits" />}
-          {state === "empty" && <EmptyState title="Nothing is waiting on you.">Tool calls that need a yes, memory questions Tidy could not settle, failing jobs and KOS's suggestions show up here.</EmptyState>}
+          {state === "empty" && <EmptyState title="Nothing is waiting on you." />}
           {state === "no-match" && (
             <EmptyState
               query={{

@@ -55,17 +55,18 @@ function PhoneRow({ settings, lan, onChange }: { settings: ComputerSettings; lan
       label="Phones on this Wi-Fi"
       scope="mac-host"
       onVm="explain"
-      explain="Phones reach this KOS over Tailscale, at the address you open the dashboard at. A VM has no home Wi-Fi."
+      explain="On a VM, phones reach KOS over Tailscale, at the dashboard's address."
       description={
         lan?.error ??
         `${
           lan?.forced
-            ? `On, set by KOS_DEVICE_LAN on the host. ${where ?? ""}`
-            : on
-              ? `KOS for iPhone reaches KOS at ${where ?? "its own address."} Only pairing and the device line answer there; the dashboard stays on this computer.`
-              : "Off by default. On, KOS for iPhone on your home Wi-Fi can pair and chat with KOS over a line of its own, encrypted and pinned at pairing; the dashboard stays on this computer."
-        } ${SHARED_WIFI}`
+            ? `Set by KOS_DEVICE_LAN on the host. ${where ?? ""} `
+            : on && where
+              ? `At ${where} `
+              : ""
+        }${SHARED_WIFI}`
       }
+      about="KOS for iPhone on your home Wi-Fi pairs and chats with KOS over a line of its own, encrypted and pinned at pairing. Only pairing and that line answer there; the dashboard stays on this computer."
     >
       <Switch label="Phones on this Wi-Fi" on={on} disabled={lan?.forced === true} onChange={(next) => onChange({ lan: next }, `Phones on this Wi-Fi: ${next ? "on" : "off"}`)} />
     </Row>
@@ -92,7 +93,7 @@ function PushText({ label, hint, field, value, placeholder, disabled, onSave }: 
     if (next !== value) onSave({ [field]: next }, next ? `${label} set to ${next}` : `${label} cleared`);
   };
   return (
-    <SettingRow label={label} description={hint} wide>
+    <SettingRow label={label} about={hint} wide>
       <input
         className="kos-input"
         aria-label={label}
@@ -242,7 +243,7 @@ function PushRules({ push, onSave }: { push: PushStatus; onSave: (patch: Partial
   return (
     <>
       <SettingRow label="Phone notifications" pills={<Pill tone={push.problem ? "warn" : push.configured ? "ok" : "muted"}>{push.problem ? "Not working" : push.configured ? "On" : "Off"}</Pill>} description={pushStanding(push)} />
-      <SettingRow label="APNs key" description="The .p8 file's text, added on the Secrets page as a note. KOS reads it from the vault and never shows it." wide>
+      <SettingRow label="APNs key" description="The .p8 file's text, added on the Secrets page as a note." wide>
         <Select label="APNs key" value={p.secret} options={options} disabled={fromEnv} onChange={(secret) => onSave({ secret }, secret ? "APNs key chosen" : "APNs key cleared")} />
       </SettingRow>
       <PushText label="Key ID" field="keyId" value={p.keyId} placeholder="ABC123DEFG" disabled={fromEnv} onSave={onSave} hint="The 10 letters and digits Apple shows beside the key." />
@@ -342,17 +343,15 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
  * On a VM that folder is not on the owner's computer: they build from a clone.
  */
 function GetTheApps({ mac }: { mac: boolean }): ReactElement {
-  const where = mac ? "KOS's folder" : "a clone of KOS on your Mac";
   return (
     <SettingRow
       label="Get the apps"
-      description={`Neither app is in a store yet: each is made from ${where}, once. Do this first, then Add a device.`}
       below={
         <div className="device-get">
-          <p className="hint">KOS for Mac lets KOS work a Mac. {mac ? "Open Terminal in KOS's folder" : "Clone KOS on your Mac, open Terminal in it"} and paste this; it builds the app and puts it in Applications:</p>
+          <p className="hint">KOS for Mac: {mac ? "open Terminal in KOS's folder" : "clone KOS on your Mac, open Terminal in it"} and paste this.</p>
           <CommandLine command="packages/device-macos/scripts/bundle.sh --install" />
           <p className="hint">
-            KOS for Chrome lets KOS work in tabs of your own Chrome. {mac ? "" : "Build it in that clone with pnpm build, then: "}In Chrome, open chrome://extensions, turn on Developer mode, press Load unpacked, and pick packages/browser-extension/dist in {mac ? "KOS's folder" : "the clone"}.
+            KOS for Chrome: {mac ? "" : "build it in that clone with pnpm build, then "}in chrome://extensions turn on Developer mode, press Load unpacked, and pick packages/browser-extension/dist in {mac ? "KOS's folder" : "the clone"}.
           </p>
         </div>
       }
@@ -536,9 +535,9 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
     <>
       <StatusStrip
         facts={[
-          { label: "Devices", value: devices.length ? `${online} of ${devices.length} online` : "None paired", detail: devices.length ? devices.map((d) => d.name).join(", ") : "Add a device below", ...(devices.length ? { tone: "ok" as const } : {}) },
-          { label: "Sessions", value: inUse ? `${inUse} in use` : "None now", detail: settings ? `KOS asks for ${minutesLabel(settings.askMinutes)}` : "" },
-          { label: "Updates", value: behind ? `${behind} behind` : "Up to date", detail: settings?.autoUpdate ? "Devices update on their own" : "Updated by hand", ...(behind ? { tone: "warn" as const } : {}) },
+          { label: "Devices", value: devices.length ? `${online} of ${devices.length} online` : "None paired", ...(devices.length ? { detail: devices.map((d) => d.name).join(", "), tone: "ok" as const } : {}) },
+          { label: "Sessions", value: inUse ? `${inUse} in use` : "None now" },
+          { label: "Updates", value: behind ? `${behind} behind` : "Up to date", ...(behind ? { tone: "warn" as const } : {}) },
         ]}
       />
       <SettingsCard
@@ -558,7 +557,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
         }
         {...(joined ? { note: <span>Paired {joined}.</span> } : {})}
       >
-        {devices.length === 0 && !code && <SettingRow label="Nothing paired yet" description="Get KOS for Mac or KOS for Chrome below, then press Add a device." />}
+        {devices.length === 0 && !code && <SettingRow label="Nothing paired yet" />}
         {devices.length === 0 && !code && <GetTheApps mac={mac} />}
         {devices.map((d) => (
           <DeviceRow key={d.id} device={d} push={push} onChanged={load} />
@@ -571,10 +570,10 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
       </SettingsCard>
       {settings && (
         <SettingsCard title="Sessions">
-          <SettingRow label="KOS asks for" description="When the chat does not say. Each computer can allow less: its own longest session wins." wide>
+          <SettingRow label="KOS asks for" description="Each computer can allow less: its own longest session wins." about="The session length KOS asks for when the chat does not say." wide>
             <Select label="KOS asks for" value={String(settings.askMinutes)} options={options.map((m) => ({ value: String(m), label: minutesLabel(m) }))} onChange={(v) => change({ askMinutes: Number(v) }, `KOS asks for ${minutesLabel(Number(v))}`)} />
           </SettingRow>
-          <SettingRow label="Work you did not start may use a computer" description="A schedule, a blob's own timer or a guest in a channel may ask for a session; the computer still asks you first." more="Off by default. On, the Inbox asks instead if you set the computer to.">
+          <SettingRow label="Work you did not start may use a computer" description="A schedule, a blob's own timer or a guest in a channel may ask for a session; the computer still asks you first." about="Off by default. On, the Inbox asks instead if you set the computer to.">
             <Switch label="Work you did not start may use a computer" on={settings.unattended} onChange={(on) => change({ unattended: on }, `Work you did not start may use a computer: ${on ? "on" : "off"}`)} />
           </SettingRow>
         </SettingsCard>
@@ -582,7 +581,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
       {(settings && chrome) || browser ? (
         <SettingsCard title="Browser">
           {settings && chrome && (
-            <SettingRow label="KOS works in" description="When a chat names no Chrome. Naming one in a chat always wins; the side panel works in its own Chrome." more="The cloud browser while it is online, else your Chrome; your Chrome while it is online, else the cloud browser; or KOS asks you which." wide>
+            <SettingRow label="KOS works in" about="When a chat names no Chrome; naming one in a chat always wins, and the side panel works in its own Chrome. Each choice falls back to the other browser while its own is offline." wide>
               <Select label="KOS works in" value={settings.browser} options={BROWSER_CHOICES} onChange={(v) => change({ browser: v as ComputerSettings["browser"] }, `KOS works in ${BROWSER_CHOICES.find((c) => c.value === v)?.label.toLowerCase() ?? v}`)} />
             </SettingRow>
           )}
@@ -605,8 +604,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
         <SettingsCard title="Updates">
           <SettingRow
             label="Update devices on their own"
-            description={mac ? "KOS for Chrome reloads itself once idle; KOS for Mac on this computer is rebuilt and reopened once idle." : "KOS for Chrome reloads itself into KOS's new build once its side panel is idle."}
-            more={mac ? "KOS for Mac rebuilds only when your signing key is set up, so it keeps its permissions. KOS for iPhone updates from Xcode; it says when one is ready." : "A KOS for Mac on another computer updates there. KOS for iPhone updates from Xcode; it says when one is ready."}
+            about={mac ? "KOS for Chrome reloads itself once idle. KOS for Mac on this computer is rebuilt and reopened once idle, only when your signing key is set up, so it keeps its permissions. KOS for iPhone updates from Xcode." : "KOS for Chrome reloads itself once its side panel is idle. A KOS for Mac on another computer updates there; KOS for iPhone updates from Xcode."}
           >
             <Switch label="Update devices on their own" on={settings.autoUpdate} onChange={(on) => change({ autoUpdate: on }, `Update devices on their own: ${on ? "on" : "off"}`)} />
           </SettingRow>

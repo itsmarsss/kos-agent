@@ -1,4 +1,4 @@
-import { DangerZone, Explain, SettingsCard, StatusStrip, toast, useUnconfirmed } from "@kos/kit";
+import { DangerZone, SettingsCard, StatusStrip, toast, useUnconfirmed } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api, type RestartState } from "../api.js";
@@ -43,18 +43,18 @@ export function SystemTab(): ReactElement {
         facts={[
           unconfirmed
             ? { label: "KOS", value: "Checking" }
-            : { label: "KOS", value: payload.halted ? "Halted" : "Running", detail: payload.halted ? "Nothing runs until you resume it" : "Turns and schedules run", tone: payload.halted ? "warn" : "ok" },
-          { label: "Runs on", value: where, detail: host.contained ? "Its compose file sets the network" : "Started by kos start or launchd" },
-          { label: "Restart", value: restart?.pending ? "Waiting" : "None asked for", detail: restart?.pending ? (restart.busy.length ? `On ${restart.busy.join(", ")}` : "Restarting now") : "Waits until nothing is mid-turn" },
+            : { label: "KOS", value: payload.halted ? "Halted" : "Running", ...(payload.halted ? { detail: "Nothing runs until you resume it" } : {}), tone: payload.halted ? "warn" : "ok" },
+          { label: "Runs on", value: where },
+          { label: "Restart", value: restart?.pending ? "Waiting" : "None asked for", ...(restart?.pending ? { detail: restart.busy.length ? `On ${restart.busy.join(", ")}` : "Restarting now" } : {}) },
         ]}
       />
-      <SettingsCard title="Workspace" sub={<Explain>One folder holds everything KOS owns. KOS cannot see outside it.</Explain>}>
-        <Row label="Workspace" description={<Explain>Chosen when the host starts, with --workspace: another folder is a restart, not a setting.</Explain>} wide>
+      <SettingsCard title="Workspace" about="One folder holds everything KOS owns. KOS cannot see outside it.">
+        <Row label="Workspace" about="Chosen when the host starts, with --workspace: another folder is a restart, not a setting." wide>
           <span className="setting-value setting-value--mono" title={payload.workspace}>
             {payload.workspace}
           </span>
         </Row>
-        <Row label="Settings file" description={<Explain>Outside the workspace on purpose: that is what stops KOS reading your keys.</Explain>} wide>
+        <Row label="Settings file" about="Outside the workspace on purpose: that is what stops KOS reading your keys." wide>
           <span className="setting-value setting-value--mono" title={payload.envPath ?? undefined}>
             {payload.envPath ?? "none"}
           </span>
@@ -64,7 +64,7 @@ export function SystemTab(): ReactElement {
             <span className="setting-value setting-value--mono">{payload.sitesUrl}</span>
           </Row>
         )}
-        <Row label="Show in Finder" scope="mac-host" onVm="hide" description={<Explain>Open the workspace folder on this Mac.</Explain>}>
+        <Row label="Show in Finder" scope="mac-host" onVm="hide">
           <button type="button" className="btn btn--sm" onClick={() => void api.openWorkspace().then(() => toast.success("Opened the workspace in Finder"), (err: unknown) => toast.error(err))}>
             Show in Finder
           </button>

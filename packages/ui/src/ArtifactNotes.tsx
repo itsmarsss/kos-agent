@@ -190,7 +190,7 @@ export function ArtifactNotes({ id, kind, picked, onShow, onSent, onAnswered, on
         </p>
       )}
       {notes && !notes.length && (
-        <p className="empty-line artifact-notes-empty">{picked ? "No comments yet." : "No comments yet. Select a part to pin one to it."}</p>
+        <p className="empty-line artifact-notes-empty">No comments yet.</p>
       )}
       <ol className="artifact-notes-list">
         {shown.map((note) => {

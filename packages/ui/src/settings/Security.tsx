@@ -1,16 +1,20 @@
 import { toolWords } from "@kos/shared";
-import { DangerZone, Explain, Pill, SettingRow, SettingsCard, StatusStrip, Tag, toast, useInstantSetting, useUnconfirmed } from "@kos/kit";
+import { DangerZone, Pill, SettingRow, SettingsCard, StatusStrip, Tag, toast, useInstantSetting, useUnconfirmed } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type BrowserSessions, type PermissionRule } from "../api.js";
 import { ConfirmButton } from "../kit.js";
 import { DashboardAccess } from "../TokenGate.js";
 import { useSettings } from "./data.js";
-import { Note, SecretRow, TextRow } from "./rows.js";
+import { SecretRow, TextRow } from "./rows.js";
 import { VaultCard, vaultWord, WipeRow } from "./vault.js";
 
-/** The settings the host keeps in its environment file that decide where it listens, in the order shown. */
-const NETWORK = ["KOS_HOST", "KOS_PORT", "KOS_SITES_PORT"] as const;
+/** The settings the host keeps in its environment file that decide where it listens, in the order shown: each with its default as the field's placeholder, and the one fact to act by. */
+const NETWORK = [
+  { key: "KOS_HOST", usual: "127.0.0.1", fact: "Anything but 127.0.0.1 exposes KOS to your network: set a dashboard token too." },
+  { key: "KOS_PORT", usual: "4317" },
+  { key: "KOS_SITES_PORT", usual: "Dashboard port + 1", fact: "0 turns serving off." },
+] as const;
 const SHOWN_RULES = 5;
 
 /** A host as it is kept: what was typed, without a scheme or a path, which is the natural thing to paste. */
@@ -78,26 +82,26 @@ export function SecurityTab(): ReactElement {
     <>
       <StatusStrip
         facts={[
-          { label: "Token", value: token?.masked ? "Set" : "Not set", detail: token?.masked ? "Every request carries it" : host.contained ? "A VM needs one" : "Anyone on this computer can open KOS", tone: token?.masked ? "ok" : "warn" },
-          { label: "Browsers", value: listed?.on ? `${listed.sessions.length} remembered` : "None remembered", detail: listed?.current ? "This one included" : "Kept signed in by a cookie" },
-          { label: "Vault", value: vaultWord(vault), detail: vault?.state === "locked" ? "Keys and logins wait" : vault?.state === "ready" ? "Keys and logins at hand" : "Made on the Secrets page", ...(vault?.state === "locked" ? { tone: "warn" as const } : vault?.state === "ready" ? { tone: "ok" as const } : {}) },
+          { label: "Token", value: token?.masked ? "Set" : "Not set", ...(token?.masked ? {} : { detail: host.contained ? "A VM needs one" : "Anyone on this computer can open KOS" }), tone: token?.masked ? "ok" : "warn" },
+          { label: "Browsers", value: listed?.on ? `${listed.sessions.length} remembered` : "None remembered", ...(listed?.current ? { detail: "This one included" } : {}) },
+          { label: "Vault", value: vaultWord(vault), ...(vault?.state === "locked" ? { detail: "Keys and logins wait", tone: "warn" as const } : vault?.state === "ready" ? { tone: "ok" as const } : {}) },
         ]}
       />
       <SettingsCard title="Who can open KOS">
         <SecretRow
           label="Dashboard token"
           masked={token?.masked}
-          description="Every request must carry it. Needed wherever KOS is reachable beyond one computer. A new one signs out every remembered browser."
+          description="A new one signs out every remembered browser."
           save={(v) => saveEnv("KOS_DASHBOARD_TOKEN", v).then(() => toast.success("Dashboard token saved", { description: "Every other browser asks for it again." }))}
         />
         <DashboardAccess key={browsersRead} onRead={onRead} />
       </SettingsCard>
-      <SettingsCard title="Network" {...(host.contained ? { note: <Note>The VM's compose file decides these. Change them there and redeploy.</Note> } : {})}>
-        {NETWORK.filter((k) => env[k]).map((k) => (
-          <NetworkRow key={k} label={env[k]!.label} hint={env[k]!.hint} value={env[k]!.value} save={(v) => saveEnv(k, v)} />
+      <SettingsCard title="Network">
+        {NETWORK.filter((n) => env[n.key]).map((n) => (
+          <NetworkRow key={n.key} label={env[n.key]!.label} usual={n.usual} {...("fact" in n ? { fact: n.fact } : {})} value={env[n.key]!.value} save={(v) => saveEnv(n.key, v)} />
         ))}
       </SettingsCard>
-      <SettingsCard title="Sites KOS may reach" sub="Read without asking; any other site asks first, and Always there adds it here. Sending anything to a site always asks." field="Sites KOS may reach">
+      <SettingsCard title="Sites KOS may reach" sub="Read without asking; any other site asks first. Sending anything to a site always asks." about="Always on a site's ask adds it here." field="Sites KOS may reach">
         <div className="settings-card-body">
           {hosts.value.length ? (
             <div className="setting-tags">
@@ -108,7 +112,7 @@ export function SecurityTab(): ReactElement {
               ))}
             </div>
           ) : (
-            <p className="hint">Nothing is listed, so every fetch asks you first.</p>
+            <p className="hint">None listed: every fetch asks first.</p>
           )}
           <form
             className="setting-add"
@@ -126,7 +130,8 @@ export function SecurityTab(): ReactElement {
       </SettingsCard>
       <SettingsCard
         title="Remembered approvals"
-        sub="Each is an Always you pressed. Revoke one and KOS asks again."
+        sub="Revoke one and KOS asks again."
+        about="Each is an Always you pressed on an ask."
         {...((rules?.length ?? 0) > SHOWN_RULES
           ? {
               foot: (
@@ -137,7 +142,7 @@ export function SecurityTab(): ReactElement {
             }
           : {})}
       >
-        {rules?.length === 0 && <SettingRow label="Nothing kept yet" description={<Explain>When KOS asks before a risky step, Always lets it take that same step again without asking.</Explain>} />}
+        {rules?.length === 0 && <SettingRow label="Nothing kept yet" />}
         {shownRules.map((r) => (
           <SettingRow
             key={r.id}
@@ -153,7 +158,7 @@ export function SecurityTab(): ReactElement {
       </SettingsCard>
       <VaultCard vault={vault} onChanged={s.reloadVault} />
       <DangerZone>
-        <SettingRow label="Sign out every other browser" description={`Every remembered browser but this one asks for the token again.${others.length ? "" : " None is remembered now."}`}>
+        <SettingRow label="Sign out every other browser" description={others.length ? "Each asks for the token again." : "None is remembered now."}>
           <ConfirmButton label="Sign out all" disabled={others.length === 0} text={`Sign out ${others.length} other browser${others.length === 1 ? "" : "s"}? Each asks for the dashboard token on its next request.`} onConfirm={signOutOthers} />
         </SettingRow>
         <SettingRow label="Revoke every remembered approval" description={rules?.length ? `KOS asks again before each of the ${rules.length}.` : "None is kept now."}>
@@ -166,7 +171,7 @@ export function SecurityTab(): ReactElement {
 }
 
 /** Where KOS listens: read-only on a VM, whose compose file sets it; elsewhere applied when KOS next starts. */
-function NetworkRow({ label, hint, value, save }: { label: string; hint: string; value: string; save: (v: string) => Promise<string> }): ReactElement | null {
+function NetworkRow({ label, usual, fact, value, save }: { label: string; usual: string; fact?: string; value: string; save: (v: string) => Promise<string> }): ReactElement | null {
   const { host } = useSettings();
   const control = useInstantSetting<string>({ value, save, words: (v) => (v ? `${label} set to ${v}` : `${label} back to its default`), note: () => "Applies when KOS next starts." });
   return (
@@ -174,12 +179,12 @@ function NetworkRow({ label, hint, value, save }: { label: string; hint: string;
       label={label}
       field={label}
       scope="vm-config"
-      description={hint}
+      {...(fact ? { description: fact } : {})}
       mono
-      placeholder="default"
+      placeholder={usual}
       control={control}
       {...(host.contained ? {} : { pills: <Pill tone="warn">Applies after restart</Pill> })}
-      fixed={<span className="setting-value setting-value--mono">{value || "default"}</span>}
+      fixed={<span className="setting-value setting-value--mono">{value || usual}</span>}
     />
   );
 }

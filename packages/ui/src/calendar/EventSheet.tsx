@@ -141,7 +141,7 @@ export function EventSheet({
     <Drawer
       open={open !== null}
       title={editing ? "Change event" : "New event"}
-      subtitle={repeating ? "One of a repeating series: saving asks whether this one or all of them." : "On KOS's own calendar; KOS reminds you as set below."}
+      {...(repeating ? { subtitle: "One of a repeating series: saving asks whether this one or all of them." } : {})}
       onClose={onClose}
       footer={
         <SheetFoot
@@ -181,7 +181,7 @@ export function EventSheet({
           <Field label="Title" required {...(tried && !draft.title.trim() ? { error: "Give it a title first." } : {})}>
             <input className="kos-input" autoFocus={!isCoarse()} value={draft.title} maxLength={TITLE_MAX} placeholder="Dentist" onChange={(e) => set({ title: e.target.value })} />
           </Field>
-          <Field label="Kind" group hint={draft.kind === "reminder" ? "KOS messages you at this time." : draft.kind === "deadline" ? "Something due, on a day or at a time." : undefined}>
+          <Field label="Kind" group hint={draft.kind === "reminder" ? "KOS messages you at this time." : undefined}>
             <Chips
               label="Kind"
               small

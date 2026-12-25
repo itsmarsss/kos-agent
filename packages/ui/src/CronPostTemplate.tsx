@@ -100,8 +100,7 @@ export function CronPostTemplate({ jobId, stored, onSaved }: { jobId: number; st
     <section className="set-group cron-post" aria-label="Fixed post">
       <h3>Fixed post</h3>
       <p className="hint">
-        Words its runs post with notify({"{"}template: true{"}"}), filled by KOS from the first row of the query. Each value is escaped, so a name a
-        guest typed can never become a link, a ping or a code block, and the post goes out without asking even after a run reads what guests wrote.
+        Its runs post these words with notify({"{"}template: true{"}"}) without asking, even after a run reads what guests wrote; every value is escaped.
         Sent anywhere else, or with other words, it asks as before.
       </p>
       <Field label="Words" hint="{column} stands for a value from the query's row.">
@@ -110,7 +109,7 @@ export function CronPostTemplate({ jobId, stored, onSaved }: { jobId: number; st
       <Field label="Filled from" hint="One SELECT over this schedule's project tables.">
         <textarea className="kos-input kos-mono" rows={3} value={draft.query} spellCheck={false} placeholder="SELECT day, title FROM project_posts WHERE day = date('now')" onChange={field("query")} />
       </Field>
-      <Field label="Posts to" hint="As notify takes it, such as discord:channel:<id>.">
+      <Field label="Posts to">
         <input className="kos-input kos-mono" value={draft.to} spellCheck={false} placeholder="discord:channel:<id>" onChange={field("to")} />
       </Field>
       <FieldRow
@@ -143,7 +142,7 @@ export function CronPostTemplate({ jobId, stored, onSaved }: { jobId: number; st
         <Field
           group
           label="Rows a run wrote"
-          hint="Written by a run after it read text you did not write. A post of one of these asks first. Clear them once you have looked; a later edit of the row by you or a clean run clears it too."
+          hint="Written by a run after it read text you did not write. A post of one of these asks first. Clear them once you have looked."
         >
           <ul className="cron-post-marks">
             {marks.map((m) => (

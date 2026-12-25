@@ -5631,12 +5631,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
   gap: 0.3rem;
 }
 .chats-welcome-title { margin: 0; color: var(--text); font-size: var(--text-2xl); font-weight: var(--title-weight); letter-spacing: -0.02em; }
-.chats-welcome-sub {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-md);
-  line-height: 1.5;
-}
 .chats-welcome-recent {
   width: 100%;
   display: flex;
@@ -6484,8 +6478,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .hero-desc { margin: 0; color: var(--muted); font-size: var(--text-base); max-width: 30ch; }
 .agent-when { margin: 0; font-size: var(--text-md); font-weight: 600; }
 .agent-acts { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.2rem; }
-.agent-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding-top: 0.1rem; }
-.agent-foot .hint { margin: 0; }
+.agent-foot { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; padding-top: 0.1rem; }
 /* A blob's folder is a few files: its box as tall as they are, not a project's 13rem. */
 .agent-panel .project-files .finder { min-height: 0; }
 .unread-dot { display: inline-block; width: 0.45em; height: 0.45em; margin-left: 0.4em; border-radius: 50%; background: var(--accent); vertical-align: middle; }
@@ -8250,8 +8243,6 @@ img.ov-shape { object-fit: fill; }
 /* The phone's list of chats under its own bar, the bar at the page's gutter as on every page. */
 .chats-rail-bar { margin-left: -8px; }
 
-/* A quiet line in a page's body where a promise matters, beside what it is about: not a subtitle. */
-.page-note { margin: 0; color: var(--faint); font-size: var(--text-sm); }
 
 /* —— the chats under a finger (docs/design.md, Touch and Chat) ——
    Marks drawn small in the chats, each made a finger's box by its own

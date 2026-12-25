@@ -263,10 +263,10 @@ export function landingMode(composing: boolean): LandingMode {
 }
 
 /** The landing's heading for each choice, so it never promises KOS's routing for a chat of the owner's own. */
-export const LANDING_WORDS: Readonly<Record<LandingMode, { title: string; sub: string }>> = {
-  kos: { title: "What do you want done?", sub: "KOS finds the chat, project or blob it belongs in, or starts one." },
-  chat: { title: "Start a new chat", sub: "A chat of its own, empty until you write. KOS answers here." },
-  project: { title: "Start a project", sub: "Describe it, and KOS makes the project and its chat." },
+export const LANDING_WORDS: Readonly<Record<LandingMode, { title: string }>> = {
+  kos: { title: "What do you want done?" },
+  chat: { title: "Start a new chat" },
+  project: { title: "Start a project" },
 };
 
 /** What KOS's own chat is for, in place of the prompt it runs on. */
@@ -1933,7 +1933,7 @@ export function ChatsPage({
                   }
                 >
                   {ownProjects === 0 ? (
-                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet. Make one with +, or ask KOS and it stands one up when the work needs its own space.</EmptyState>
+                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet</EmptyState>
                   ) : (
                     /* A row is the project. It opens as its own page, with
                        its orchestrator and agents; nothing unfolds here. */
@@ -2053,7 +2053,7 @@ export function ChatsPage({
                     {filtered.slice(0, chatRows.shown).map((c) => renderChat(c, undefined, live))}
                     {chatRows.more && <GrowMore onMore={chatRows.more} />}
                     {filtered.length === 0 && (
-                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats. Type on the landing, or let KOS route work to a project.</EmptyState></li>
+                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats</EmptyState></li>
                     )}
                   </ul>
                 </RailGroup>
@@ -2278,7 +2278,6 @@ export function ChatsPage({
                 </m.span>
                 <m.div className="chats-welcome-head" variants={card}>
                   <h2 className="chats-welcome-title" tabIndex={-1}>{LANDING_WORDS[mode].title}</h2>
-                  <p className="chats-welcome-sub">{LANDING_WORDS[mode].sub}</p>
                 </m.div>
                 {/* The question has to be answerable here. A button that leads
                     to an empty chat is a detour; typing is the way in. */}

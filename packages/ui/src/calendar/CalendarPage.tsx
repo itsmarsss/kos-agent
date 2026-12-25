@@ -402,9 +402,14 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
     return (
       <section className="cal-page">
         <PageBar title="Calendar" />
-        <EmptyState title="The calendar is switched off">
-          KOS keeps no calendar while it is off. <a className="link" href="#/settings/extensions/modules">Switch it on in Settings, Extensions.</a>
-        </EmptyState>
+        <EmptyState
+          title="The calendar is switched off"
+          action={
+            <a className="btn btn--sm" href="#/settings/extensions/modules">
+              Switch it on
+            </a>
+          }
+        />
       </section>
     );
   }

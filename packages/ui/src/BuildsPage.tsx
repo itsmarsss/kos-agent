@@ -337,8 +337,7 @@ export function BuildsPage({
               </div>
             )}
             <span className="hint">
-              Workspace-relative, created if missing. The build works only in
-              here; anything outside it comes back to you for approval.
+              Workspace-relative, created if missing.
             </span>
           </label>
           <label className="kos-field">
@@ -376,15 +375,11 @@ export function BuildsPage({
       {/* Where the builds will be while they are read, never a blank page. */}
       {builds === null && !error && <EmptyState loading />}
       {builds && builds.length === 0 && (
-        <EmptyState title="Nothing running">
-          KOS starts one when a piece of work is bigger than editing a file, and it
-          appears here while it works. A build works in a folder of its own; any
-          command outside that folder asks you first.
-        </EmptyState>
+        <EmptyState title="Nothing running" />
       )}
 
       {active && active.length === 0 && builds && builds.length > 0 && (
-        <EmptyState variant="inline">Nothing running now. Recent builds below.</EmptyState>
+        <EmptyState variant="inline">Nothing running now.</EmptyState>
       )}
 
       {phone ? (

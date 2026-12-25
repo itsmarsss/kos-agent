@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { Chips, Explain, Field, IconButton, Menu, type MenuItem, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type Tone, useSheetMode } from "@kos/kit";
+import { Chips, Field, IconButton, Menu, type MenuItem, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type Tone, useSheetMode } from "@kos/kit";
 import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf } from "@kos/shared";
 
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
@@ -222,7 +222,8 @@ export function ConnectionsPanel(): ReactElement {
     <>
       <SettingsCard
         title="Accounts"
-        sub="Read only. KOS reads each account's mail, calendars and files, and never sends, changes or deletes anything in it. You sign in on Google's or Microsoft's own page; KOS never sees your password."
+        sub="Read only. KOS reads each account's mail, calendars and files, and never sends, changes or deletes anything in it."
+        about="You sign in on Google's or Microsoft's own page; KOS never sees your password."
         action={
           adding ? undefined : (
             <button type="button" className="btn btn--sm" disabled={held} data-field="Add account" onClick={() => setAdding(true)}>
@@ -245,7 +246,7 @@ export function ConnectionsPanel(): ReactElement {
             )}
           </div>
         )}
-        {view.accounts.length === 0 && !adding && <SettingRow label="No accounts yet" description={<Explain>Add your personal and school or work accounts, Google or Microsoft.</Explain>} />}
+        {view.accounts.length === 0 && !adding && <SettingRow label="No accounts yet" />}
         {view.accounts.map((a) => (
           <AccountCard key={a.id} account={a} busy={held} act={act} msClient={"id" in view.clients.microsoft ? view.clients.microsoft.id : undefined} />
         ))}
@@ -271,7 +272,7 @@ export function ConnectionsPanel(): ReactElement {
           </div>
         )}
       </SettingsCard>
-      <SettingsCard title="App setup" sub={<Explain>Each provider's app registration, set up once, before its first account.</Explain>} field="App setup">
+      <SettingsCard title="App setup" field="App setup">
         <div className="settings-card-body conn-setup">
           {(["google", "microsoft"] as const).map((p) => (
             <AppSetup key={p} provider={p} view={view} busy={held} open={setup[p]} onToggle={(open) => setSetup((s) => ({ ...s, [p]: open }))} run={run} />
@@ -480,7 +481,7 @@ function SignInStep({ account: a, busy, onCancel, onReturned }: { account: Accou
   if (a.provider === "google")
     return (
       <div className="conn-step">
-        <p className="hint">Finish signing in on Google's page, as the account you mean to add.</p>
+        <p className="hint">Sign in as the account you mean to add.</p>
         <span className="set-inline">
           <a className="btn btn--sm btn--primary" href={url} target="_blank" rel="noopener noreferrer">
             Open Google's sign-in
@@ -497,7 +498,7 @@ function SignInStep({ account: a, busy, onCancel, onReturned }: { account: Accou
         <a className="link" href={url} target="_blank" rel="noopener noreferrer">
           {url.replace(/^https:\/\//, "")}
         </a>
-        , type this code, and sign in as the account you mean to add. This page moves on by itself once you have.
+        , type this code, and sign in as the account you mean to add.
       </p>
       {a.signInCode ? (
         <SignInCode code={a.signInCode} />
@@ -525,7 +526,7 @@ function ReturnAddress({ busy, onReturned }: { busy: boolean; onReturned: (url: 
   const send = (): void => onReturned(text.trim(), () => setText(""));
   const form = (
     <div className="conn-return">
-      <p className="hint">If the page after signing in fails to load, copy its address from your browser and paste it here.</p>
+      <p className="hint">If the page after sign-in fails to load, paste its address here.</p>
       <span className="set-inline">
         <input
           className="kos-input conn-client"
@@ -601,7 +602,7 @@ function AdminStep({ account: a, msClient }: { account: AccountView; msClient: s
   return (
     <div className="conn-step">
       <p className="hint">
-        Your organization lets only its admin approve apps that read mail, calendars and files. Send this address to your school's or employer's IT admin; it asks them to allow KOS's four read-only permissions and nothing more. Once they have, press Reconnect.
+        Only your organization's admin can approve apps that read mail, calendars and files. Send them this address, which asks for KOS's four read-only permissions, then press Reconnect.
       </p>
       {url ? <AddressLine url={url} what="the approval address" /> : <p className="hint">KOS has no approval address for it yet: add the Microsoft app under App setup.</p>}
       {a.error && <p className="hint">{a.error}</p>}
@@ -635,7 +636,7 @@ function AddAccount({
         <Chips label="Provider" small options={[["google", "Google"], ["microsoft", "Microsoft"]] as const} selected={provider} onChoose={setProvider} />
       </Field>
       {provider === "microsoft" && (
-        <Field group className="set-field" label="Kind of account" hint="Personal: outlook.com, hotmail.com or live.com. Work or school: Microsoft 365 from your school or employer.">
+        <Field group className="set-field" label="Kind of account" hint="Personal: outlook.com, hotmail.com or live.com. Work or school: Microsoft 365.">
           <Chips
             label="Kind of account"
             small
@@ -645,9 +646,9 @@ function AddAccount({
           />
         </Field>
       )}
-      {provider === "google" && <p className="hint">Personal or school is read from the address you sign in as.</p>}
+
       {provider && (
-        <Field className="set-field" label="Name" hint="What KOS and the calendar call it. Leave it empty for the provider's name.">
+        <Field className="set-field" label="Name">
           <input className="kos-input conn-name" maxLength={40} placeholder={kind === "work" ? "School" : "Personal"} value={label} onChange={(e) => setLabel(e.target.value)} />
         </Field>
       )}
@@ -720,14 +721,14 @@ function AppSetup({
           <>
             {"problem" in client && <p className="hint">Now: {client.problem}.</p>}
             {provider === "google" ? (
-              <Field label="OAuth client JSON" hint="The file Google Cloud downloads for a Desktop app client. It is kept in the vault, never in a file; delete the download once it is here.">
+              <Field label="OAuth client JSON" hint="The file Google Cloud downloads for a Desktop app client. Delete the download once it is here.">
                 <div className="set-install-json">
                   <textarea className="ops-textarea" rows={4} placeholder='{"installed": {"client_id": "….apps.googleusercontent.com", "client_secret": "…"}}' value={text} onChange={(e) => setText(e.target.value)} />
                   <input type="file" accept="application/json,.json" aria-label="Choose the client JSON file" onChange={(e) => readFile(e.target.files?.[0])} />
                 </div>
               </Field>
             ) : (
-              <Field label="Application (client) ID" hint="From the app registration's Overview in Azure. A public client: there is no secret to add.">
+              <Field label="Application (client) ID" hint="From the app registration's Overview in Azure.">
                 <input className="kos-input conn-client" spellCheck={false} autoComplete="off" placeholder="00000000-0000-0000-0000-000000000000" value={text} onChange={(e) => setText(e.target.value)} />
               </Field>
             )}

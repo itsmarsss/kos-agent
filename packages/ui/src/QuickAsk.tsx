@@ -301,10 +301,10 @@ export function QuickAsk({
         {thread.length === 0 && (
           <EmptyState variant="inline" className="quickask-empty">
             {attachedTo
-              ? "Ask a side question about this chat. KOS answers from its context, with no tools, and the chat itself is left as it is."
+              ? "Answered from this chat, with no tools. The chat is left as it is."
               : contextId
-                ? "Detached: KOS answers without this chat in mind. Attach to ask about the chat."
-                : "Ask KOS anything quick. To ask about a chat, open it first."}
+                ? "Detached: answered without this chat in mind."
+                : "To ask about a chat, open it first."}
           </EmptyState>
         )}
         {thread.map((t, i) => {

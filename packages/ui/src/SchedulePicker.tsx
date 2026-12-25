@@ -162,7 +162,7 @@ export function SchedulePicker({ value, onChange, allowNone = false }: ScheduleP
           {problem ? (
             <span className="field-error" role="alert">{problem}</span>
           ) : (
-            <span className="hint">Five parts: minute, hour, day of the month, month, day of the week. Pick a choice above to go back to them.</span>
+            <span className="hint">Five parts: minute, hour, day of the month, month, day of the week.</span>
           )}
         </div>
       )}

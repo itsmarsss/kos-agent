@@ -318,9 +318,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
                   New secret
                 </button>
               }
-            >
-              Logins, cards and keys KOS fills without seeing.
-            </EmptyState>
+            />
           )}
           {state === "no-match" && (
             <EmptyState

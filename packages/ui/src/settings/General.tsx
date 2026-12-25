@@ -1,4 +1,4 @@
-import { Chips, Explain, Face, type FaceLook, KOS_SEED, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting } from "@kos/kit";
+import { Chips, Face, type FaceLook, KOS_SEED, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api } from "../api.js";
@@ -101,8 +101,8 @@ export function GeneralTab(): ReactElement {
       <StatusStrip
         facts={[
           { label: "KOS", value: payload.halted ? "Halted" : "Running", detail: host.contained ? "On a VM, in a container" : onMacHost(host) ? "On this Mac" : "On this computer", tone: payload.halted ? "warn" : "ok" },
-          { label: "Chats", value: engine ?? "Model provider", detail: engine ? "Its own models, picked under Models" : main ? main.model : "Your API key" },
-          needs.length ? { label: "Needs you", value: `${needs.length} thing${needs.length === 1 ? "" : "s"}`, detail: needs.map((n) => n.title).join(", "), tone: "warn", listed: true } : { label: "Needs you", value: "Nothing", detail: "All is in order", tone: "ok" },
+          { label: "Chats", value: engine ?? "Model provider", ...(!engine && main ? { detail: main.model } : {}) },
+          needs.length ? { label: "Needs you", value: `${needs.length} thing${needs.length === 1 ? "" : "s"}`, detail: needs.map((n) => n.title).join(", "), tone: "warn", listed: true } : { label: "Needs you", value: "Nothing", tone: "ok" },
         ]}
       />
       {needs.length > 0 && (
@@ -123,21 +123,21 @@ export function GeneralTab(): ReactElement {
         </SettingsCard>
       )}
       <SettingsCard title="You">
-        <TextRow label="Name" description={<Explain>What KOS calls you.</Explain>} control={name} />
-        <Row label="Time zone" description={<Explain>Schedules and “today” follow it.</Explain>} wide>
+        <TextRow label="Name" control={name} />
+        <Row label="Time zone" wide>
           {zones.length > 0 ? (
             <Select label="Time zone" value={zone.value} options={zones.map((z) => ({ value: z, label: z }))} onChange={zone.set} />
           ) : (
             <input className="kos-input" aria-label="Time zone" defaultValue={zone.value} onBlur={(e) => zone.set(e.target.value.trim())} />
           )}
         </Row>
-        <Row label="Owner id" description={<Explain>Who you are on every channel. Set at first run.</Explain>}>
+        <Row label="Owner id">
           <span className="setting-value setting-value--mono">{payload.profile.ownerId}</span>
           <button type="button" className="btn btn--sm btn--ghost" onClick={() => void navigator.clipboard.writeText(payload.profile.ownerId).then(() => toast.success("Copied your owner id"), (err: unknown) => toast.error(err))}>
             Copy
           </button>
         </Row>
-        <Row label="Standing rules" description={<Explain>{STANDING_RULES_HINT}</Explain>}>
+        <Row label="Standing rules" about={STANDING_RULES_HINT}>
           <a className="link" href={hrefFor({ name: "memory" })}>
             Open Memory
           </a>
@@ -149,7 +149,7 @@ export function GeneralTab(): ReactElement {
           ? {
               note: (
                 <Note>
-                  {s.showHidden ? `Showing the ${hidden} settings that only work on a Mac host, greyed. ` : `Running on a VM: ${hidden} settings that only work on a Mac host are left out (Show in Finder, and KOS's own Chrome: its window, binary, extensions, search and restart). `}
+                  {s.showHidden ? `${hidden} Mac-only settings shown, greyed. ` : `${hidden} Mac-only settings hidden on this VM. `}
                   <button type="button" className="link" onClick={() => s.setShowHidden(!s.showHidden)}>
                     {s.showHidden ? "Hide them" : "Show them"}
                   </button>
@@ -158,13 +158,13 @@ export function GeneralTab(): ReactElement {
             }
           : {})}
       >
-        <Row label="Theme" description={<Explain>Every dashboard tab, and devices set to follow it.</Explain>} wide>
+        <Row label="Theme" wide>
           <Chips small label="Theme" options={THEMES} selected={theme.value} onChoose={theme.set} />
         </Row>
-        <Row label="Density" scope="this-browser" description={<Explain>Comfortable is larger type and spacing, for a phone.</Explain>} wide>
+        <Row label="Density" scope="this-browser" wide>
           <Chips small label="Density" options={DENSITIES} selected={density.value} onChoose={density.set} />
         </Row>
-        <Row label="KOS's face" description={<Explain>The blob in the sidebar, the chats and the tab icon. Left alone, it comes from the name.</Explain>} below={faceOpen ? <FaceEditor seed={KOS_SEED} value={face.value} onChange={face.set} label="KOS's face" /> : undefined}>
+        <Row label="KOS's face" below={faceOpen ? <FaceEditor seed={KOS_SEED} value={face.value} onChange={face.set} label="KOS's face" /> : undefined}>
           {!faceOpen && <Face seed={KOS_SEED} look={face.value} size={24} label="" />}
           <button type="button" className="btn btn--sm" aria-expanded={faceOpen} onClick={() => setFaceOpen((v) => !v)}>
             {faceOpen ? "Done" : "Change"}

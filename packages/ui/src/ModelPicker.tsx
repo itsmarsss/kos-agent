@@ -24,7 +24,7 @@ export const MORE_MODELS = "__settings";
 /** Where the chip sends the owner for every model setting. */
 export const MODELS_HREF = hrefFor({ name: "settings", section: "models" });
 
-const MORE: SelectOption = { value: MORE_MODELS, label: "All model settings…", hint: "the default for every chat, the cheap and screen models" };
+const MORE: SelectOption = { value: MORE_MODELS, label: "All model settings…" };
 
 
 /** Where the thinking choices ride in the model chip's menu: its value, before the effort. */

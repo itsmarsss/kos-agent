@@ -209,9 +209,14 @@ export function HomePage({
       <HomeStrip />
 
       {layout.panels.length === 0 && (
-        <EmptyState title="Nothing here">
-          Press Arrange to put something on your home page.
-        </EmptyState>
+        <EmptyState
+          title="Nothing here"
+          action={
+            <button type="button" className="btn btn--sm" onClick={() => setEditing(true)}>
+              Arrange
+            </button>
+          }
+        />
       )}
 
       {/* Drawn from what was kept, the panels wait for KOS's answer before anything on them decides. */}

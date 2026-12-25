@@ -218,9 +218,7 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
         <div ref={list} className="runs-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Schedules" />}
           {state === "empty" && (
-            <EmptyState title="Nothing runs on its own yet" action={newSchedule(false)}>
-              A schedule runs a prompt or a few steps at the times you pick, while nobody is watching. Ask KOS for one in any chat, or write one here.
-            </EmptyState>
+            <EmptyState title="Nothing runs on its own yet" action={newSchedule(false)} />
           )}
           {state === "no-match" && (
             <EmptyState

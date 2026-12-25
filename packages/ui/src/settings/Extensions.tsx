@@ -1,4 +1,4 @@
-import { Explain, RefChip, SettingRow, SettingsCard, StatusStrip, Switch, toast, useInstantSetting } from "@kos/kit";
+import { RefChip, SettingRow, SettingsCard, StatusStrip, Switch, toast, useInstantSetting } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type McpServerInfo, type ModuleInfo, type SkillInfo } from "../api.js";
@@ -60,9 +60,9 @@ export function ExtensionsTab({ sub }: { sub: InnerTab | undefined }): ReactElem
     <>
       <StatusStrip
         facts={[
-          { label: "Skills", value: count(skills?.list), detail: skills?.invalid.length ? `${skills.invalid.length} could not be read` : "What KOS knows how to do", ...(skills?.invalid.length ? { tone: "warn" as const } : {}) },
-          { label: "MCP servers", value: count(mcp ?? undefined), detail: mcp?.some((m) => m.error) ? "One is not connected" : "Outside tools", ...(mcp?.some((m) => m.error) ? { tone: "warn" as const } : {}) },
-          { label: "Modules", value: count(modules ? [...modules.builtins, ...modules.list.filter((m) => !m.blueprint)] : undefined), detail: "Built in and your own" },
+          { label: "Skills", value: count(skills?.list), ...(skills?.invalid.length ? { detail: `${skills.invalid.length} could not be read`, tone: "warn" as const } : {}) },
+          { label: "MCP servers", value: count(mcp ?? undefined), ...(mcp?.some((m) => m.error) ? { detail: "One is not connected", tone: "warn" as const } : {}) },
+          { label: "Modules", value: count(modules ? [...modules.builtins, ...modules.list.filter((m) => !m.blueprint)] : undefined) },
         ]}
       />
       <PageTabs label="Extensions" current={on} tabs={INNER.extensions.map((t) => ({ id: t.id, label: t.label, href: hrefFor({ name: "settings", section: "extensions", sub: t.id }) }))} />
@@ -91,10 +91,10 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
     <>
       <SettingsCard
         title="Skills"
-        sub="One KOS wrote is on; one you install is off until you switch it on."
+        sub="A skill KOS wrote is on; one you install is off until you switch it on."
         {...(list.length ? { action: <Select label="Which skills" value={view} options={skillViews(list)} onChange={setView} /> } : {})}
       >
-        {listed && list.length === 0 && <SettingRow label="Nothing installed yet" description={<Explain>Add one below, or ask KOS in a chat to make one.</Explain>} />}
+        {listed && list.length === 0 && <SettingRow label="Nothing installed yet" />}
         {list.filter((sk) => matchesSkillView(sk, view)).map((sk) => {
           const actions: RowAction[] = [
             { label: "Open", act: () => (window.location.hash = hrefFor({ name: "files", path: sk.file })) },
@@ -108,7 +108,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
               field="Skills"
               pills={<span className="tag">{sk.kind === "script" ? (sk.promoted ? "script, promoted" : "script") : "prompt"}</span>}
               description={`${skillSummary(sk.description)}${sk.projects ? ` · ${sk.projects.join(", ")}` : ""}`}
-              {...(sk.origin ? { more: <span className="setting-value--mono">{sk.origin}</span> } : {})}
+              {...(sk.origin ? { about: <span className="setting-value--mono">{sk.origin}</span> } : {})}
               actions={actions}
             >
               <EnabledSwitch name={sk.name} on={sk.enabled} write={(v) => api.setSkillEnabled(sk.name, v)} reload={reload} />
@@ -127,8 +127,8 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
 function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; reload: () => void }): ReactElement {
   return (
     <>
-      <SettingsCard title="MCP servers" sub="Programs that give KOS more tools. KOS asks before each of a server's tools runs, until you mark that tool safe.">
-        {servers?.length === 0 && <SettingRow label="Nothing connected yet" description={<Explain>Add one below.</Explain>} />}
+      <SettingsCard title="MCP servers" sub="KOS asks before each of a server's tools runs, until you mark that tool safe." about="Programs that give KOS more tools.">
+        {servers?.length === 0 && <SettingRow label="Nothing connected yet" />}
         {(servers ?? []).map((s) => (
           <MenuRow
             key={s.name}
@@ -136,7 +136,7 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
             field="MCP servers"
             pills={<span className="tag">{s.transport}</span>}
             description={!s.enabled ? "Off" : s.error ? `Not connected: ${s.error}` : s.connected ? `Serving ${s.tools?.length ?? 0} tool${s.tools?.length === 1 ? "" : "s"}${s.projects.length ? ` · ${s.projects.join(", ")}` : ""}` : "Starting"}
-            more={
+            about={
               <>
                 <span className="setting-value--mono">{s.command}</span> · {s.risk === "safe" ? "all tools safe" : "risky: each call asks"}
                 {Object.keys(s.floors).length > 0 && ` · floors: ${Object.entries(s.floors).map(([t, f]) => `${t} ${f}`).join(", ")}`}
@@ -178,7 +178,7 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
   return (
     <>
       {builtins.length > 0 && (
-        <SettingsCard title="Built in" sub="Parts of KOS you can do without. Off takes their tools away at once.">
+        <SettingsCard title="Built in" sub="Off takes a part's tools away at once.">
           {builtins.map((b) => (
             <SettingRow key={b.name} label={b.name} description={b.description}>
               <EnabledSwitch name={b.name} on={b.enabled} write={(v) => api.setModuleEnabled(b.name, v)} reload={reload} />
@@ -186,8 +186,8 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
           ))}
         </SettingsCard>
       )}
-      <SettingsCard title="Your modules" sub="Add-ons with new tools, or a kind of project KOS can make again and again. A new one is off until you switch it on.">
-        {listed && listed.list.length === 0 && <SettingRow label="None of your own yet" description={<Explain>Ask KOS in a chat to make one, or install one below.</Explain>} />}
+      <SettingsCard title="Your modules" sub="A new one is off until you switch it on." about="Add-ons with new tools, or a kind of project KOS can make again and again.">
+        {listed && listed.list.length === 0 && <SettingRow label="None of your own yet" />}
         {(listed?.list ?? []).map((m) => (
           <MenuRow
             key={m.name}
@@ -195,7 +195,7 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
             field="Your modules"
             {...(m.blueprint ? { pills: <span className="tag">blueprint</span> } : {})}
             description={m.blueprint ? `${m.description} · ${m.blueprint.schema} schema change${m.blueprint.schema === 1 ? "" : "s"}, ${m.blueprint.pages} page${m.blueprint.pages === 1 ? "" : "s"}, ${m.blueprint.jobs} job${m.blueprint.jobs === 1 ? "" : "s"}` : m.error ? `${m.description} · not connected: ${m.error}` : m.connected && m.tools ? `${m.description} · serving ${m.tools.length} tool${m.tools.length === 1 ? "" : "s"}` : m.description}
-            {...(m.origin ? { more: <span className="setting-value--mono">{m.origin}</span> } : {})}
+            {...(m.origin ? { about: <span className="setting-value--mono">{m.origin}</span> } : {})}
             below={
               m.blueprint ? (
                 <div className="set-instances">
