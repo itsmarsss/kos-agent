@@ -276,7 +276,7 @@ export function Panel({
               {report.recent.total === 0 && steps === 0
                 ? "Nothing has run yet."
                 : stepsFailed > 0 || report.recent.errors > 0
-                  ? "Nothing is still failing. What failed earlier is counted below."
+                  ? "Nothing failing now."
                   : "Everything is working."}
             </EmptyState>
           ) : (
@@ -355,7 +355,7 @@ export function Panel({
         <div className="panel">
           <Head title={title ?? "Activity"} onMore={() => onGo("history")} />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">KOS has not done anything yet.</EmptyState>
+            <EmptyState variant="inline">Nothing yet.</EmptyState>
           ) : (
             <ul className="panel-list">
               {rows.map((t) => (
@@ -441,7 +441,7 @@ export function Panel({
         <div className="panel">
           <Head title={title ?? "Schedule"} onMore={() => onGo("crons")} />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">Nothing runs on its own yet.</EmptyState>
+            <EmptyState variant="inline">No schedules on.</EmptyState>
           ) : (
             <>
               <DayLine runs={data.upcoming} />

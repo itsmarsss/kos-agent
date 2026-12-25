@@ -20,10 +20,10 @@ const FORM = "new-artifact-form";
 
 /** The kinds, in the order the owner most often asks for them, each with what it is for and a sentence to start from. */
 const KINDS: readonly { kind: ArtifactKind; hint: string; example: string }[] = [
-  { kind: "doc", hint: "A report, plan, memo or guide", example: "A one-page plan for the spring garden, with what it costs" },
-  { kind: "deck", hint: "Slides to present, 16:9", example: "Ten slides on how the quarter went, for Monday's review" },
-  { kind: "sheet", hint: "A spreadsheet with totals and charts", example: "A monthly budget with totals by category" },
-  { kind: "page", hint: "An app, dashboard or tool", example: "A habit tracker I can tick off each day" },
+  { kind: "doc", hint: "Report, plan, memo", example: "A one-page plan for the spring garden, with what it costs" },
+  { kind: "deck", hint: "Slides, 16:9", example: "Ten slides on how the quarter went, for Monday's review" },
+  { kind: "sheet", hint: "Tables and charts", example: "A monthly budget with totals by category" },
+  { kind: "page", hint: "App or dashboard", example: "A habit tracker I can tick off each day" },
 ];
 
 /** The owner picker's value for the workspace; a project is its slug, a blob `blob:<name>`. */

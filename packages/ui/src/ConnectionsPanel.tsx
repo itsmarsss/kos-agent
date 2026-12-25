@@ -481,7 +481,6 @@ function SignInStep({ account: a, busy, onCancel, onReturned }: { account: Accou
   if (a.provider === "google")
     return (
       <div className="conn-step">
-        <p className="hint">Sign in as the account you mean to add.</p>
         <span className="set-inline">
           <a className="btn btn--sm btn--primary" href={url} target="_blank" rel="noopener noreferrer">
             Open Google's sign-in
@@ -498,7 +497,7 @@ function SignInStep({ account: a, busy, onCancel, onReturned }: { account: Accou
         <a className="link" href={url} target="_blank" rel="noopener noreferrer">
           {url.replace(/^https:\/\//, "")}
         </a>
-        , type this code, and sign in as the account you mean to add.
+         and type this code.
       </p>
       {a.signInCode ? (
         <SignInCode code={a.signInCode} />
@@ -636,11 +635,11 @@ function AddAccount({
         <Chips label="Provider" small options={[["google", "Google"], ["microsoft", "Microsoft"]] as const} selected={provider} onChoose={setProvider} />
       </Field>
       {provider === "microsoft" && (
-        <Field group className="set-field" label="Kind of account" hint="Personal: outlook.com, hotmail.com or live.com. Work or school: Microsoft 365.">
+        <Field group className="set-field" label="Kind of account">
           <Chips
             label="Kind of account"
             small
-            options={[["personal", "Personal"], ["work", "Work or school"]] as const}
+            options={[["personal", "Personal (Outlook.com)"], ["work", "Work or school (Microsoft 365)"]] as const}
             selected={kind}
             onChoose={setKind}
           />

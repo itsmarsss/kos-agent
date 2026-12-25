@@ -392,7 +392,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
   const filterRow = (
     <div className="inbox-filters">
       <div inert={chosen.length > 0 || undefined}>
-        <FilterBar pages={pages} {...(items.length > 0 ? { chips: { options: chips, value: filter, onChange: setFilter, label: "Kind" } } : {})} {...(mode === "beside" && items.length > 1 ? { tail: "Soonest to lapse first" } : {})} />
+        <FilterBar pages={pages} {...(items.length > 0 ? { chips: { options: chips, value: filter, onChange: setFilter, label: "Kind" } } : {})} />
       </div>
       {chosen.length > 0 && (
         <BulkBar count={chosen.length} noun={{ one: "ask", many: "asks" }} onClear={choice.clear}>

@@ -18,12 +18,12 @@ const sheet = (job: CronJob): void => {
 
 describe("a schedule's last runs", () => {
   it("says why it has not run: off, or waiting for its first time", () => {
-    expect(notRunWords({ enabled: false })).toBe("It is off, so it does not run. Resume turns it back on.");
-    expect(notRunWords({ enabled: true })).toBe("It has not run yet.");
+    expect(notRunWords({ enabled: false })).toBe("Paused.");
+    expect(notRunWords({ enabled: true })).toBe("Not run yet.");
   });
 
   it("says why a run did nothing or what went wrong, in words", () => {
-    expect(runWhy(run({ status: "skipped" }))).toBe("Its condition said not now, so it did nothing.");
+    expect(runWhy(run({ status: "skipped" }))).toBe("Its condition said not now.");
     expect(runWhy(run({ status: "error", error: "Its one step failed. files.read: ENOENT: no such file or directory, open '/w/blobs/recap/notes/todo.md'" }))).toBe("There is no file or folder called “todo.md”.");
     expect(runWhy(run({ status: "ok" }))).toBeNull();
   });
@@ -47,7 +47,7 @@ describe("a schedule's last runs", () => {
   });
 
   it("never calls an Ask KOS job's runs free when no model use is on record", () => {
-    expect(spendWords({ runs: 1, calls: 0, inputTokens: 0, outputTokens: 0 }, true)).toBe("1 run; no model use is on record for them.");
+    expect(spendWords({ runs: 1, calls: 0, inputTokens: 0, outputTokens: 0 }, true)).toBe("1 run, no model use on record.");
   });
 });
 
@@ -63,8 +63,8 @@ describe("a blob's schedule", () => {
 describe("KOS's own schedule", () => {
   it("opens read-only, saying what it does, with no fields to break it", () => {
     sheet({ id: 9, name: "kos.improve", schedule: "0 5 * * 1", type: "self_prompt", enabled: false, prompt: "You are looking at your own work" });
-    expect(screen.getByText(/suggests them to you in the Inbox/)).toBeTruthy();
-    expect(screen.getByText("It is off, so it does not run. Resume turns it back on.")).toBeTruthy();
+    expect(screen.getByText(/never makes one itself/)).toBeTruthy();
+    expect(screen.getByText("Paused.")).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();

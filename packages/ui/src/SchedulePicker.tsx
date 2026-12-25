@@ -73,7 +73,7 @@ export function SchedulePicker({ value, onChange, allowNone = false }: ScheduleP
   const current: Pick | undefined = none ? "none" : custom ? undefined : shape.kind;
   const expr = none ? "" : raw;
   const problem = none ? null : cronProblem(expr);
-  const words = none ? "Not scheduled: it works when asked." : (describeCron(expr) ?? "On a schedule of its own, written as a line below.");
+  const words = none ? "Not scheduled" : (describeCron(expr) ?? "Custom");
   // A line the choices cannot write is only editable as text, so it opens there.
   const lineShown = showRaw || custom;
 
@@ -162,7 +162,7 @@ export function SchedulePicker({ value, onChange, allowNone = false }: ScheduleP
           {problem ? (
             <span className="field-error" role="alert">{problem}</span>
           ) : (
-            <span className="hint">Five parts: minute, hour, day of the month, month, day of the week.</span>
+            <span className="hint">Minute, hour, day, month, weekday</span>
           )}
         </div>
       )}

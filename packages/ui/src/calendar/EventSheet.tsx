@@ -181,7 +181,7 @@ export function EventSheet({
           <Field label="Title" required {...(tried && !draft.title.trim() ? { error: "Give it a title first." } : {})}>
             <input className="kos-input" autoFocus={!isCoarse()} value={draft.title} maxLength={TITLE_MAX} placeholder="Dentist" onChange={(e) => set({ title: e.target.value })} />
           </Field>
-          <Field label="Kind" group hint={draft.kind === "reminder" ? "KOS messages you at this time." : undefined}>
+          <Field label="Kind" group>
             <Chips
               label="Kind"
               small
@@ -232,7 +232,7 @@ export function EventSheet({
           <Field label="Repeats" group>
             <RepeatFields value={draft} start={draft.times.startDay} series={repeating} rule={ruleOf(draft)} onChange={(next) => set(next)} />
           </Field>
-          <Field label="Reminders" group hint={draft.reminders.length === 0 ? "None: KOS will not message you about it." : "KOS messages you, and only you, at each."}>
+          <Field label="Reminders" group hint={draft.reminders.length > 0 ? "KOS messages only you." : undefined}>
             <ReminderList value={draft.reminders} onChange={(reminders) => set({ reminders })} />
           </Field>
           <Field label="Where">

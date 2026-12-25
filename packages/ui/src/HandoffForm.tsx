@@ -89,7 +89,7 @@ export function HandoffForm({
           onChange={(e) => setBrief(e.target.value)}
         />
       </Field>
-      <Field label="What it should do with it" hint="Leave it empty to have the brief kept for later.">
+      <Field label="What it should do with it" hint="Empty keeps the brief for later.">
         <input className="kos-input" value={ask} placeholder="Check the lending table" onChange={(e) => setAsk(e.target.value)} />
       </Field>
       {error && <p className="ops-alert ops-alert--err">{error}</p>}

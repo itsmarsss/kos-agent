@@ -107,14 +107,14 @@ export const TEMPLATES: {
 export function spendWords(spend: JobSpend, thinks = false): string {
   const runs = `${spend.runs} run${spend.runs === 1 ? "" : "s"}`;
   // A job that asks KOS thinks on every run: none on record is a gap in the record, not a saving.
-  if (spend.calls === 0) return thinks ? `${runs}; no model use is on record for them.` : `${runs}, no model turn: they cost no tokens.`;
+  if (spend.calls === 0) return thinks ? `${runs}, no model use on record.` : `${runs}, no tokens.`;
   const each = (s: { inputTokens: number; outputTokens: number; cost?: number }): string =>
     `${tokens(s.inputTokens)} in, ${tokens(s.outputTokens)} out${s.cost !== undefined ? `, ${money(s.cost)}` : ""}`;
   const perRun = spend.cost !== undefined ? `, about ${money(spend.cost / spend.runs)} a run` : "";
   const last = spend.last && spend.last.calls > 0 ? ` Last run: ${each(spend.last)}.` : "";
   const unpriced =
     spend.cost === undefined
-      ? " Set the model's rate under Usage for a figure."
+      ? " No rate set in Usage."
       : spend.unpricedCalls
         ? ` ${spend.unpricedCalls} call${spend.unpricedCalls === 1 ? " has" : "s have"} no price and ${spend.unpricedCalls === 1 ? "is" : "are"} left out.`
         : "";
@@ -126,14 +126,14 @@ export function spendWords(spend: JobSpend, thinks = false): string {
  * Its runs, once it has some, say the rest.
  */
 export function notRunWords(job: Pick<CronJob, "enabled" | "nextRunAt">): string {
-  if (!job.enabled) return "It is off, so it does not run. Resume turns it back on.";
-  return job.nextRunAt ? `It has not run yet. Its first run is ${momentWords(job.nextRunAt)}.` : "It has not run yet.";
+  if (!job.enabled) return "Paused.";
+  return job.nextRunAt ? `First run ${momentWords(job.nextRunAt)}.` : "Not run yet.";
 }
 
 /** A run's line on its sheet: why it did not run, or what went wrong, in words. */
 export function runWhy(run: RunRecord): string | null {
   // A skip with a reason is a missed run left for the next; one without is its condition saying not now.
-  if (run.status === "skipped") return run.error ? errorWords(run.error) : "Its condition said not now, so it did nothing.";
+  if (run.status === "skipped") return run.error ? errorWords(run.error) : "Its condition said not now.";
   return run.error ? errorWords(run.error) : null;
 }
 
@@ -162,7 +162,7 @@ function JobRuns({ job }: { job: CronJob }): ReactElement {
           })}
         </ul>
       )}
-      {runs.length > 0 && (job.enabled ? job.nextRunAt && <p className="hint">Next run {momentWords(job.nextRunAt)}.</p> : <p className="hint">Off: no run is coming.</p>)}
+      {runs.length > 0 && (job.enabled ? job.nextRunAt && <p className="hint">Next run {momentWords(job.nextRunAt)}.</p> : <p className="hint">Paused.</p>)}
     </section>
   );
 }
@@ -410,7 +410,7 @@ export function CronEditor({
         )}
         {blobs ? (
           /* Named for its blob, which owns the name: shown as the lists show it, and not changed here, or the blob would lose its schedule. */
-          <Field label="Name" hint="Named for its blob: rename the blob to change it.">
+          <Field label="Name" hint="Rename the blob to change it.">
             <input className="kos-input" value={jobTitle(name)} readOnly aria-readonly="true" />
           </Field>
         ) : (
@@ -436,7 +436,7 @@ export function CronEditor({
               label="Project"
               value={projectSlug}
               options={[
-                { value: "", label: "None", hint: "yours, outside any project" },
+                { value: "", label: "None" },
                 ...projects.map((p) => ({ value: p.slug, label: p.name })),
               ]}
               onChange={(v) => setProjectSlug(v)}
@@ -471,12 +471,11 @@ export function CronEditor({
               {
                 value: "self_prompt",
                 label: "Ask KOS",
-                hint: "it reads, decides, then acts",
               },
               {
                 value: "actions",
                 label: "Fixed steps",
-                hint: "exactly these, every time, no model",
+                hint: "no model",
               },
             ]}
             onChange={(v) =>
@@ -492,8 +491,8 @@ export function CronEditor({
               label="Model"
               value={task}
               options={[
-                { value: "reasoning", label: "The model for thinking", hint: "the one your chats use" },
-                { value: "cheap", label: "The cheap model", hint: "smaller and cheaper" },
+                { value: "reasoning", label: "The model for thinking" },
+                { value: "cheap", label: "The cheap model" },
               ]}
               onChange={(v) => setTask(v === "cheap" ? "cheap" : "reasoning")}
             />
@@ -524,11 +523,11 @@ export function CronEditor({
                 className="settings-select"
                 label="Script to run"
                 value={scripts.some((s) => s.name === scriptIn(actions)) ? scriptIn(actions) : ""}
-                options={[{ value: "", label: "None", hint: "the calls below, as written" }, ...scripts.map((s) => ({ value: s.name, label: s.name, hint: s.description }))]}
+                options={[{ value: "", label: "None" }, ...scripts.map((s) => ({ value: s.name, label: s.name, hint: s.description }))]}
                 onChange={(name) => setActions(withScript(actions, name))}
               />
             </Field>
-            <Field label="Steps" required hint="Run in order. A command asks the first time; Always on that ask stops it asking.">
+            <Field label="Steps" required hint="A command asks the first time; Always on that ask stops it asking.">
               <textarea
                 className="kos-input kos-mono"
                 rows={7}
@@ -551,7 +550,7 @@ export function CronEditor({
       {job && (
         <Field
           label="Saved permissions"
-          hint={cleared ?? "Clear them and its runs ask again."}
+          hint={cleared}
         >
           <ConfirmButton
             label="Clear saved permissions"

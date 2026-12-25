@@ -276,7 +276,7 @@ describe("adding an account", () => {
     fireEvent.click(screen.getByRole("button", { name: "Microsoft" }));
     const signIn = screen.getByRole("button", { name: "Sign in with Microsoft" });
     expect((signIn as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Work or school" }));
+    fireEvent.click(screen.getByRole("button", { name: "Work or school (Microsoft 365)" }));
     fireEvent.change(screen.getByPlaceholderText("School"), { target: { value: "School" } });
     fireEvent.click(signIn);
     await waitFor(() => expect(add).toHaveBeenCalledWith({ provider: "microsoft", kind: "work", label: "School" }));
@@ -343,7 +343,7 @@ describe("adding an account", () => {
     render(<ConnectionsPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Add account" }));
     fireEvent.click(screen.getByRole("button", { name: "Microsoft" }));
-    fireEvent.click(screen.getByRole("button", { name: "Personal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Personal (Outlook.com)" }));
     expect((screen.getByRole("button", { name: "Sign in with Microsoft" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Set up the Microsoft app first: the Microsoft app registration is not added yet/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Microsoft app setup" }));

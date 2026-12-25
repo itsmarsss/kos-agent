@@ -351,7 +351,7 @@ export function TrashNotice({ record, ops }: { record: PageSummary; ops: Pick<Ar
   return (
     <div className="ops-alert artifact-trashed" role="status">
       <span>
-        This artifact is in the trash{record.trashedAt ? ` (moved there ${timeWords(record.trashedAt)})` : ""}. It stays as it is until you restore it or delete it for good.
+        In the trash{record.trashedAt ? `, moved ${timeWords(record.trashedAt)}` : ""}
       </span>
       <span className="artifact-preview-acts">
         <ConfirmButton className="btn btn--sm btn--danger" label="Delete forever" text={deleteWords(record.title)} disabled={ops.busy} onConfirm={() => ops.remove(record)} />

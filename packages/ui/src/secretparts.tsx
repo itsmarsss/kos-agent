@@ -101,7 +101,7 @@ export function WhereFields({ kind, use, disabled = false, onChange }: { kind: S
     <div className="secret-fields">
       {kind === "apikey" ? (
         <>
-          <OriginList label="API hosts" mode="host" value={use.http.hosts} disabled={disabled} hint="Such as api.example.com" onChange={(hosts) => onChange({ ...use, http: { ...use.http, hosts } })} />
+          <OriginList label="API hosts" mode="host" value={use.http.hosts} disabled={disabled} onChange={(hosts) => onChange({ ...use, http: { ...use.http, hosts } })} />
           {use.http.hosts.length === 0 && !disabled && (
             <p className="secret-warn" role="note">
               No host: the key can't be sent.
@@ -113,11 +113,11 @@ export function WhereFields({ kind, use, disabled = false, onChange }: { kind: S
         </>
       ) : (
         <>
-          <OriginList label="Sites" value={use.web.origins} disabled={disabled} hint="Such as https://github.com or https://*.example.com" onChange={(origins) => onChange({ ...use, web: { ...use.web, origins } })} />
+          <OriginList label="Sites" value={use.web.origins} disabled={disabled} onChange={(origins) => onChange({ ...use, web: { ...use.web, origins } })} />
           <OriginList label="Payment boxes" value={use.web.frames} disabled={disabled} {...(kind === "card" ? { presets: PAYMENT_FRAMES } : {})} hint="A payment provider's card form" onChange={(frames) => onChange({ ...use, web: { ...use.web, frames } })} />
         </>
       )}
-      <OriginList label="Mac apps" mode="bundle" value={use.apps} disabled={disabled} hint="Bundle ID, such as com.apple.Safari" onChange={(apps) => onChange({ ...use, apps })} />
+      <OriginList label="Mac apps" mode="bundle" value={use.apps} disabled={disabled} onChange={(apps) => onChange({ ...use, apps })} />
     </div>
   );
 }

@@ -9,7 +9,7 @@ import ts from "typescript";
  */
 
 /** Props and object keys that hold a line of description. */
-const SLOTS = new Set(["description", "about", "sub", "subtitle", "hint", "note", "detail", "foot", "help", "caption", "why", "tail", "held", "howTo"]);
+const SLOTS = new Set(["description", "about", "sub", "subtitle", "hint", "note", "detail", "foot", "help", "caption", "why", "tail", "held", "howTo", "blurb"]);
 /** Props that hold a sentence only on some elements: a confirm's line, a field's example. Counted past four words. */
 const LONG_SLOTS = new Set(["text", "placeholder", "confirmText", "body", "message"]);
 /** Elements whose children are a line of description. */

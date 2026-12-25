@@ -33,7 +33,7 @@ function sources(dir: string): string[] {
 
 function counted(): Record<string, Count> {
   const out: Record<string, Count> = {};
-  for (const path of [...sources(here), ...sources(join(repo, "packages/kit/src"))].sort()) {
+  for (const path of [...sources(here), ...sources(join(repo, "packages/kit/src")), join(repo, "packages/shared/src/words.ts")].sort()) {
     const lines = proseOf(path, readFileSync(path, "utf8"));
     // Behind a press: an info mark's words, a How to's steps.
     const about = lines.filter((l) => l.slot === "about" || l.slot === "HowTo").reduce((n, l) => n + l.words, 0);

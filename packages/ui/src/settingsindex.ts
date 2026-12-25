@@ -11,15 +11,15 @@
 
 /** The rail, one flat list. */
 export const TABS = [
-  { id: "general", label: "General", blurb: "You, the look, and what needs you" },
-  { id: "models", label: "Models", blurb: "Engines, models and the keys they need" },
-  { id: "connections", label: "Connections", blurb: "Accounts, channels and calendars" },
-  { id: "devices", label: "Devices", blurb: "Macs, Chrome and phones KOS can work" },
-  { id: "behaviour", label: "Behaviour", blurb: "Limits for work nobody is watching" },
-  { id: "memory", label: "Memory & context", blurb: "What KOS rereads, remembers, keeps tidy, shares and can undo" },
-  { id: "security", label: "Security", blurb: "Who can reach KOS, and what it may reach" },
-  { id: "extensions", label: "Extensions", blurb: "Skills, MCP servers and modules" },
-  { id: "system", label: "System", blurb: "Workspace, version, updates, restart and halt" },
+  { id: "general", label: "General", blurb: "You, your time, the look" },
+  { id: "models", label: "Models", blurb: "Engines, models, keys" },
+  { id: "connections", label: "Connections", blurb: "Accounts, channels, calendars" },
+  { id: "devices", label: "Devices", blurb: "Macs, Chrome, phones" },
+  { id: "behaviour", label: "Behaviour", blurb: "Unwatched work, limits" },
+  { id: "memory", label: "Memory & context", blurb: "Chat limits, memory, undo" },
+  { id: "security", label: "Security", blurb: "Access, sites, approvals" },
+  { id: "extensions", label: "Extensions", blurb: "Skills, MCP servers, modules" },
+  { id: "system", label: "System", blurb: "Updates, restart, halt" },
 ] as const;
 
 export type SettingsTab = (typeof TABS)[number]["id"];

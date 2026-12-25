@@ -74,13 +74,13 @@ function fromDraft(d: Draft): AgentDraft {
 }
 
 /** A choice of two, as two buttons. */
-function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<[T, string, string]>; onChange: (v: T) => void }): ReactElement {
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<[value: T, text: string, hint?: string]>; onChange: (v: T) => void }): ReactElement {
   const chosen = options.find(([v]) => v === value);
   return (
     <div className="kos-field">
       <span className="kos-field-label">{label}</span>
       <Chips label={label} options={options.map(([v, text]) => [v, text] as const)} selected={value} onChoose={onChange} />
-      {chosen && <span className="hint">{chosen[2]}</span>}
+      {chosen?.[2] && <span className="hint">{chosen[2]}</span>}
     </div>
   );
 }
@@ -147,7 +147,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
               <Field
                 label="Name"
                 required
-                hint={isNew ? "Letters, digits and dashes, such as price-watch. It can't change later." : undefined}
+                hint={isNew ? "Letters, digits, dashes; can't change later." : undefined}
                 error={nameError ?? undefined}
               >
                 <input
@@ -193,7 +193,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
               value={draft.memory}
               options={[
                 ["own", "Its own", "It still knows what KOS knows about you."],
-                ["shared", "Shared", "Kept where any chat's is: its project, or everywhere."],
+                ["shared", "Shared"],
               ]}
               onChange={(memory) => setDraft({ ...draft, memory })}
             />
@@ -201,8 +201,8 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
               label="Model"
               value={draft.task}
               options={[
-                ["reasoning", "Thinking", "For work that needs judgement."],
-                ["cheap", "Cheap", "For routine checks."],
+                ["reasoning", "Thinking"],
+                ["cheap", "Cheap"],
               ]}
               onChange={(task) => setDraft({ ...draft, task })}
             />
@@ -226,8 +226,8 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
               label="After each run"
               value={draft.report}
               options={[
-                ["brief", "As the brief says", "Only when its instructions say to."],
-                ["always", "Tell me", "Every run, tagged as the blob's."],
+                ["brief", "As the brief says"],
+                ["always", "Always tell me"],
               ]}
               onChange={(report) => setDraft({ ...draft, report })}
             />

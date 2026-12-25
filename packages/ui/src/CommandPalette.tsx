@@ -724,7 +724,10 @@ export function CommandPalette({
                   <kbd>&gt;</kbd> commands
                 </span>
                 <span>
-                  <kbd>file:</kbd> or <kbd>msg:</kbd> searches only files or chats
+                  <kbd>file:</kbd> files
+                </span>
+                <span>
+                  <kbd>msg:</kbd> chats
                 </span>
               </footer>
             </m.div>

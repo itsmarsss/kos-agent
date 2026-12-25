@@ -173,8 +173,8 @@ function Build({
           produce nothing. Silence for minutes is worth naming. */}
       {build.quietFor ? (
         <p className="agent-quiet">
-          No output for {Math.round(build.quietFor / 60000)}m. It may be working
-          on something long, or it may be stuck — open it to see, or stop it.
+          No output for {Math.round(build.quietFor / 60000)}m:
+          a long step, or stuck.
         </p>
       ) : null}
 
@@ -289,7 +289,7 @@ export function BuildsPage({
       <Drawer
         open={starting}
         title="Start a build"
-        subtitle="It works inside one folder, and asks before anything outside it"
+        subtitle="Works in one folder; asks before anything outside it"
         onClose={() => setStarting(false)}
       >
         <form
@@ -314,7 +314,7 @@ export function BuildsPage({
           }}
         >
           <label className="kos-field">
-            <span className="kos-field-label">Folder</span>
+            <span className="kos-field-label">Folder in the workspace</span>
             {/* A list of what is already there, and still typeable: the
                 folder may not exist yet. A free-text box gave no idea what
                 the paths in this workspace even look like. */}
@@ -336,22 +336,16 @@ export function BuildsPage({
                 <Chips options={folders.slice(0, 8).map((f) => [f, f] as const)} selected={draft.dir} onChoose={(dir) => setDraft({ ...draft, dir })} />
               </div>
             )}
-            <span className="hint">
-              Workspace-relative, created if missing.
-            </span>
           </label>
           <label className="kos-field">
             <span className="kos-field-label">Task</span>
             <textarea
               className="ops-textarea"
               rows={5}
-              placeholder="What to build, in full."
+              placeholder="What to build, in full: it sees no chat"
               value={draft.task}
               onChange={(e) => setDraft({ ...draft, task: e.target.value })}
             />
-            <span className="hint">
-              It sees no chat: say everything it needs.
-            </span>
           </label>
           <SheetFoot
             inline

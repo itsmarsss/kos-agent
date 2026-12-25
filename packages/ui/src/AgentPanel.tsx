@@ -244,7 +244,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
               <Row key={chat.id} id={chat.id} title={project} status={chats.mark?.(chat)} meta={["Asked by the project"]} open={chats.activeId === chat.id} time={<When at={chat.updatedAt} />} onOpen={chats.onOpen} />
             ))}
           </RowGroup>
-          {chats.asked.length === 0 && <p className="hint">No project has asked it for help yet.</p>}
+          {chats.asked.length === 0 && <p className="hint">No projects yet.</p>}
         </Card>
       )}
 

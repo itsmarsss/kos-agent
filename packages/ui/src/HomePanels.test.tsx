@@ -257,7 +257,7 @@ describe("the charts", () => {
     show("failures", data({ health: { ok: true, failing: [], recent: { total: 20, errors: 0, rate: 0 } }, pulse: [{ hour, calls: 28, errors: 4 }] }), onGo);
     expect(screen.queryByText("Everything is working.")).toBeNull();
     expect(screen.queryByText(/Nothing is failing/)).toBeNull();
-    expect(screen.getByText("Nothing is still failing. What failed earlier is counted below.")).toBeTruthy();
+    expect(screen.getByText("Nothing failing now.")).toBeTruthy();
     // The figures and what each counts, no sentence round them.
     expect(document.querySelector(".panel-foot")?.textContent).toBe("0 of last 20 runs failed · 4 of 28 steps, 24h · Runs");
     fireEvent.click(screen.getByRole("button", { name: "Runs" }));

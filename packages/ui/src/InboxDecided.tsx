@@ -367,7 +367,7 @@ function DecidedPane({ a, onClose, onOpenChat }: { a: DecidedAction; onClose: ()
       {a.decidedBy === AUTO_DECIDER && (
         <PaneSection>
           <p className="inbox-pane-text">
-            <Tag>Auto mode</Tag> This chat was set to Auto, so KOS went ahead without asking you.
+            <Tag>Auto mode</Tag> KOS went ahead without asking you.
           </p>
         </PaneSection>
       )}

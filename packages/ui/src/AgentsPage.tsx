@@ -690,7 +690,7 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
       menu={[...(a.job ? [{ label: paused ? "Resume" : "Pause", act: () => onSetOn(paused) }] : []), { label: "Edit", act: onEdit }]}
       danger={
         <>
-          <span>Delete takes it away for good; its thread stays as a chat.</span>
+          <span>For good; its thread stays as a chat.</span>
           <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={onDelete} />
         </>
       }
