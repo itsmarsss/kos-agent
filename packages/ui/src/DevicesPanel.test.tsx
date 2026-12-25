@@ -213,7 +213,7 @@ describe("the Devices panel", () => {
 
   it("makes a cloud browser's code apart from a device's, with its own steps", async () => {
     vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
-    const made = vi.spyOn(api, "deviceCode").mockResolvedValue({ code: "K7QX-M2PA", expiresAt: Date.now() + 600_000, lan: { url: "https://192.168.1.20:4319", pin: "PIN", words: "4F2A 91C3 77D0 1B5E" } });
+    const made = vi.spyOn(api, "deviceCode").mockResolvedValue({ code: "K7QX-M2PA", expiresAt: Date.now() + 600_000, lan: { url: "https://192.168.1.20:4319", urls: ["https://192.168.1.20:4319"], pin: "PIN", words: "4F2A 91C3 77D0 1B5E" } });
     render(<DevicesPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Add the cloud browser" }));
     expect(made).toHaveBeenCalledWith(true);
