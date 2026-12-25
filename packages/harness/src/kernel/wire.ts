@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
-import { brotliCompressSync, constants, gzip, gzipSync } from "node:zlib";
+import { brotliCompress, constants, gzip } from "node:zlib";
 
 /**
  * How an answer goes over the wire: compressed when the asker takes it, and
@@ -13,6 +14,7 @@ import { brotliCompressSync, constants, gzip, gzipSync } from "node:zlib";
  */
 
 const gzipAsync = promisify(gzip);
+const brotliAsync = promisify(brotliCompress);
 
 /** Under this an answer fits one packet either way. */
 const MIN_BYTES = 1024;
@@ -62,28 +64,57 @@ export function holds(ifNoneMatch: string | string[] | undefined, etag: string):
 interface Packed {
   mtimeMs: number;
   size: number;
-  br: Buffer;
-  gzip: Buffer;
+  /** Each encoding made when first asked for, off the event loop; a second asker waits on the same work. */
+  made: Partial<Record<Encoding, Promise<Buffer>>>;
 }
 
 /** The dashboard's built files, compressed once each: a few megabytes in all, and the same bytes until the next build. */
 const packed = new Map<string, Packed>();
 
+async function pack(file: string, encoding: Encoding): Promise<Buffer> {
+  const raw = await readFile(file);
+  return encoding === "br" ? brotliAsync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_SIZE_HINT]: raw.byteLength } }) : gzipAsync(raw, { level: 9 });
+}
+
 /**
  * A built file's bytes in the best encoding the asker takes, or nothing
  * when it takes none: the file is then streamed as it is. Compressed the
- * first time it is asked for and kept until the file changes.
+ * first time it is asked for, in zlib's own threads (the 1.4 MB script
+ * took the event loop for half a second on a small machine when it was
+ * done in place), and kept until the file changes. Only the encoding
+ * asked for is made.
  */
-export function packedFile(file: string, accept: string | string[] | undefined): { body: Buffer; encoding: Encoding } | undefined {
+export async function packedFile(file: string, accept: string | string[] | undefined): Promise<{ body: Buffer; encoding: Encoding } | undefined> {
   const takes = acceptedEncodings(accept);
   if (takes.size === 0) return undefined;
   const { mtimeMs, size } = statSync(file);
   if (size < MIN_BYTES) return undefined;
   let entry = packed.get(file);
   if (!entry || entry.mtimeMs !== mtimeMs || entry.size !== size) {
-    const raw = readFileSync(file);
-    entry = { mtimeMs, size, br: brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_SIZE_HINT]: raw.byteLength } }), gzip: gzipSync(raw, { level: 9 }) };
+    entry = { mtimeMs, size, made: {} };
     packed.set(file, entry);
   }
-  return takes.has("br") ? { body: entry.br, encoding: "br" } : { body: entry.gzip, encoding: "gzip" };
+  const encoding: Encoding = takes.has("br") ? "br" : "gzip";
+  const held = entry;
+  held.made[encoding] ??= pack(file, encoding).catch((err: unknown) => {
+    // Not kept: the next asker tries again.
+    delete held.made[encoding];
+    throw err;
+  });
+  return { body: await held.made[encoding], encoding };
+}
+
+/**
+ * Whether a read's answer may be compressed at all.
+ *
+ * A compressed answer is shorter when two parts of it repeat each other,
+ * and its length is visible to whoever carries the packets, encrypted or
+ * not (BREACH). A chat's messages and the Overview hold words from outside
+ * (a text message, a mail's subject, an invite's title, a fetched page)
+ * beside the owner's private ones, and whoever sends the outside words can
+ * resend them to try guesses. Those reads are sent as they are; what they
+ * cost is in docs/security.md. Lists of KOS's own making stay compressed.
+ */
+export function mixesOutsideText(path: string): boolean {
+  return path === "/api/home" || /^\/api\/conversations\/[^/]+(\/messages)?$/.test(path);
 }

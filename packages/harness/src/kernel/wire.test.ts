@@ -10,7 +10,7 @@ import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Kernel } from "./kernel.js";
 import { createDashboardServer } from "./server.js";
-import { acceptedEncodings, compressible, etagOf, holds } from "./wire.js";
+import { acceptedEncodings, compressible, etagOf, holds, mixesOutsideText, packedFile } from "./wire.js";
 
 const stub: Inference = {
   async generate() {
@@ -37,6 +37,13 @@ describe("what goes over the wire", () => {
     const mark = etagOf("x");
     expect(holds(`W/"other", ${mark}`, mark)).toBe(true);
     expect(holds(undefined, mark)).toBe(false);
+  });
+});
+
+describe("reads that hold outside words beside private ones", () => {
+  it("are a chat's messages and the Overview, and no list of KOS's own making", () => {
+    for (const path of ["/api/home", "/api/conversations/primary%3Aowner", "/api/conversations/primary%3Aowner/messages"]) expect(mixesOutsideText(path), path).toBe(true);
+    for (const path of ["/api/conversations", "/api/crons", "/api/status", "/api/conversations/c1/messages/extra", "/api/homework"]) expect(mixesOutsideText(path), path).toBe(false);
   });
 });
 
@@ -128,5 +135,30 @@ describe("the dashboard's answers over a slow link", () => {
     const small = await ask(`${base}/api/health`, { "accept-encoding": "gzip" });
     expect(small.headers["content-encoding"]).toBeUndefined();
     expect(JSON.parse(small.body.toString())).toMatchObject({ ok: true });
+  });
+
+  it("sends a chat's messages and the Overview as they are, still marked, and nothing to an asker that holds them", async () => {
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Texts from outside" });
+    for (let i = 0; i < 40; i++) kernel.sessions.append(chat.id, [{ role: "user", content: [{ type: "text", text: `the same words from outside, again and again ${i}` }] }]);
+    for (const path of [`/api/conversations/${encodeURIComponent(chat.id)}/messages?last=60`, "/api/home"]) {
+      const read = await ask(`${base}${path}`, { "accept-encoding": "gzip, br" });
+      expect(read.status, path).toBe(200);
+      expect(read.body.byteLength, path).toBeGreaterThan(1024);
+      expect(read.headers["content-encoding"], path).toBeUndefined();
+      expect(() => JSON.parse(read.body.toString()) as unknown, path).not.toThrow();
+      const again = await ask(`${base}${path}`, { "accept-encoding": "gzip, br", "if-none-match": String(read.headers["etag"]) });
+      expect(again.status, path).toBe(304);
+    }
+  });
+
+  it("compresses a built file once for all who ask at once, and again when the file changes", async () => {
+    const file = join(root, "ui", "assets", "index-abc.js");
+    const [a, b] = await Promise.all([packedFile(file, "br"), packedFile(file, "br")]);
+    // The same bytes, made once.
+    expect(a!.body).toBe(b!.body);
+    expect(brotliDecompressSync(a!.body).toString()).toBe(script);
+    writeFileSync(file, `${script}\nexport const more = 1;`);
+    const next = await packedFile(file, "br");
+    expect(brotliDecompressSync(next!.body).toString()).toContain("export const more = 1;");
   });
 });

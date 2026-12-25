@@ -10,7 +10,7 @@ import { parseHomeLayout,
   CHAT_COMMANDS,
 } from "@kos/shared";
 import { SDK_ENGINE_NAME } from "../chat/sdkmodels.js";
-import { compressible, etagOf, holds, packedFile, packJson } from "./wire.js";
+import { compressible, etagOf, holds, mixesOutsideText, packedFile, packJson } from "./wire.js";
 import { anchorOf, askLabel, askView, checkName, namesKos, placePath, type ArtifactKind, type PartAnchor, type TaintSource, isExportFormat, NameError, nameRefusal, isSearchKind, outlineOf, parseChatMode, parseModelPick, placeRun, runHasWords, runPasses, stepMechanics, summarizeAction, taintLine, usesSecret, type AskBar, type AskView, type ChatMode, type FieldRefusal, type RunFilter, type WidgetOutline } from "@kos/shared";
 import { approvalExpiry, type PendingAction } from "../ops/approvals.js";
 import { detachedAs } from "./decisions.js";
@@ -4841,7 +4841,7 @@ const NO_FRAMING: Readonly<Record<string, string>> = {
 /** The dashboard's folders of files, never answered with the app when a file is not there. */
 const BUILT_DIRS = new Set(["page-lib", "assets", "icons"]);
 
-function tryStatic(
+async function tryStatic(
   staticDir: string,
   urlPath: string,
   res: ServerResponse,
@@ -4850,7 +4850,7 @@ function tryStatic(
   handKey = true,
   /** The asker's Accept-Encoding: a text file goes compressed when it takes it. */
   acceptEncoding?: string | string[],
-): boolean {
+): Promise<boolean> {
   const clean = decodeURIComponent(urlPath.split("?")[0] ?? "/");
   // Strip leading slash so resolve(staticDir, rel) does not ignore staticDir.
   let rel = clean === "/" ? "index.html" : clean.replace(/^\/+/, "");
@@ -4889,7 +4889,7 @@ function tryStatic(
       : "no-cache",
   };
   // The page carries the write key and is a few hundred bytes: sent as it is. Text of any size goes compressed, once made.
-  const small = page || !compressible(type) ? undefined : packedFile(file, acceptEncoding);
+  const small = page || !compressible(type) ? undefined : await packedFile(file, acceptEncoding).catch(() => undefined);
   if (small) {
     res.writeHead(200, { ...head, "content-encoding": small.encoding, vary: "accept-encoding", "content-length": String(small.body.byteLength) });
     res.end(small.body);
@@ -5012,14 +5012,15 @@ export function createDashboardServer(
           res.end();
           return;
         }
-        const sent = await packJson(text, req.headers["accept-encoding"]);
+        // A read that holds outside words beside private ones is sent as it is (wire.ts, mixesOutsideText).
+        const sent = await packJson(text, mixesOutsideText(path) ? undefined : req.headers["accept-encoding"]);
         res.writeHead(result.status, { ...head, ...sent.headers, ...(mark ? { etag: mark, "cache-control": "no-store" } : {}), "content-length": String(sent.body.byteLength) });
         res.end(sent.body);
         return;
       }
 
       if (options.staticDir && (method === "GET" || method === "HEAD")) {
-        if (tryStatic(options.staticDir, path, res, options.writeKey, servesWriteKey(req.headers), req.headers["accept-encoding"])) return;
+        if (await tryStatic(options.staticDir, path, res, options.writeKey, servesWriteKey(req.headers), req.headers["accept-encoding"])) return;
       }
 
       res.writeHead(404, { "content-type": "application/json", ...corsHeaders(req, options) });
