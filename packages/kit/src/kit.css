@@ -1487,7 +1487,6 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 /* What a tile holds beside its words (an ask's buttons) is over the tile's own press. */
 .tile > :not(.tile-lead, .tile-words) { position: relative; z-index: 1; }
 /* Drawn only on a phone, where a row keeps one thing at its end: its time, after its meta. */
-.list-row-bit--when, .list-row-meta--when { display: none; }
 @media (max-width: 640px) {
   :where([data-phone]) :is(.list-rows:not(.list-rows--bare), .settings-card, .status-strip, .card:not(.kblock, .tile), .empty):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border: 0; border-radius: 0; background: none; box-shadow: none; }
   :where([data-phone]) :is(.settings-card, .status-strip):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { overflow: visible; }
@@ -1522,15 +1521,14 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
 
   /* A row's words: the title a step up, the meta at the floor a phone reads at. */
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:not(.list-row--compact) .list-row-title:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { font-size: var(--text-lg); }
-  /* One thing at a row's end. A state takes the place and the time joins the meta line; a row that opens says so by opening, not with a chevron; its one standing action is in its menu. */
-  :where([data-phone]) .list-row--stated .list-row-end { display: none; }
-  :where([data-phone]) .list-row--stated :is(.list-row-bit--when, .list-row-meta--when) { display: inline; }
-  :where([data-phone]) .list-row--stated .list-row-meta--when { display: block; }
+  /* Unread is the title's weight: a row's one mark of state is at its end, never a second dot beside its name. */
+  :where([data-phone]) .list-row-title:has(> .unread-dot) { font-weight: 700; }
+  :where([data-phone]) .list-row-title > .unread-dot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); background: none; }
+  /* A row's end is one stack, centred on the row: its state, and its time under it. Alone, either sits on the row's middle. The time is never what a long line cuts: the words give way. A row that opens says so by opening, not with a chevron; its one standing action is in its menu. */
+  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row > .list-row-trail:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { flex: none; flex-direction: column; align-items: flex-end; justify-content: center; gap: 3px; align-self: center; }
   :where([data-phone]) .list-row[data-row-hold] .list-row-action { display: none; }
   :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row:has(> button.list-row-main) .list-row-fold-btn:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
   :where([data-phone]) .list-rows:not(.list-rows--bare):has(> .list-row .list-row-fold-btn) > .list-row > .list-row-trail:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *)::after { content: none; }
-  /* The time on the title's line, as a phone's lists set it. */
-  :where([data-phone]) .list-rows:not(.list-rows--bare) > .list-row--two > .list-row-trail:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { align-self: start; min-height: 22px; margin-top: calc((var(--row-h, 64px) - 42px) / 2); }
 
   /* A group: its head a small caps line at the page's edge, 8 over its rows. */
   :where([data-phone]) .list-rows-section:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { gap: 8px; }

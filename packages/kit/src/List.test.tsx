@@ -25,10 +25,10 @@ describe("Row", () => {
       </ul>,
     );
     expect(container.querySelector(".list-row")?.classList.contains("list-row--two")).toBe(true);
-    // With a status and a time, the time is said once more on the meta line, which a phone shows in the trail's place.
-    expect([...container.querySelectorAll(".list-row-bit:not(.list-row-bit--when)")].map((b) => b.textContent)).toEqual(["Writes a recap", "Every day"]);
-    expect(container.querySelector(".list-row")?.classList.contains("list-row--stated")).toBe(true);
-    expect(container.querySelector(".list-row-bit--when")?.textContent).toBe("now");
+    expect([...container.querySelectorAll(".list-row-bit")].map((b) => b.textContent)).toEqual(["Writes a recap", "Every day"]);
+    // The time is said once, in the trail, where a reader finds it at any width.
+    expect(container.querySelectorAll(".list-row-time")).toHaveLength(1);
+    expect(container.querySelector(".list-row-trail .list-row-time")?.textContent).toBe("now");
     expect(container.querySelector(".list-row-trail .st")?.textContent).toBe("Working");
     expect(container.querySelector(".list-row-time")?.textContent).toBe("now");
   });
@@ -141,12 +141,6 @@ describe("a row held by a finger", () => {
     expect(more.getAttribute("aria-label")).toBe("More for Alpha");
     fireEvent.click(more);
     expect(onHold).toHaveBeenCalledTimes(1);
-  });
-
-  it("says no time twice when it has none", () => {
-    const { container } = render(<ul><Row id="a" title="A" meta={["On"]} status={<span>Off</span>} time="" /></ul>);
-    expect(container.querySelector(".list-row-bit--when")).toBeNull();
-    expect(container.querySelector(".list-row")?.classList.contains("list-row--stated")).toBe(false);
   });
 
   it("tells the list where, for its menu, when it does not choose; a mouse or a finger that moved off does not", () => {

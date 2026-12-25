@@ -171,15 +171,13 @@ export function Row(props: RowProps): ReactElement {
     e.preventDefault();
     props.onHold(id, { x: e.clientX, y: e.clientY });
   };
-  // A state and a time are two things at a row's end: on a phone the state stays there and the time joins the meta line.
+  // A phone's row has no hover: its menu's keyboard door is drawn for a phone alone.
   const phone = useSheetMode();
-  // Drawn for a phone alone: a desk keeps both in the trail.
-  const stated = phone && Boolean(props.status) && props.time !== undefined && props.time !== null && props.time !== "";
   // Chosen is said with the row's name, as its lead's box says it to the eye.
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
   const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
   const shown = meta.filter((m) => m !== null && m !== undefined && m !== false && m !== "");
-  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.held && "is-held", stated && "list-row--stated", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
+  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.held && "is-held", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
   const leadTile = props.lead !== undefined && (
     <span className={`list-row-tile${props.bareLead ? " list-row-tile--bare" : ""}`} data-tone={props.tone}>
       {props.lead}
@@ -188,14 +186,13 @@ export function Row(props: RowProps): ReactElement {
   const words = (
     <>
       <span className="list-row-title">{typeof title === "string" ? <span className="list-row-title-text">{title}</span> : title}</span>
-      {size !== "compact" && (shown.length > 0 || stated) && (
-        <span className={`list-row-meta${shown.length === 0 ? " list-row-meta--when" : ""}`}>
+      {size !== "compact" && shown.length > 0 && (
+        <span className="list-row-meta">
           {shown.map((bit, i) => (
             <span key={i} className="list-row-bit">
               {bit}
             </span>
           ))}
-          {stated && <span className="list-row-bit list-row-bit--when" aria-hidden="true">{props.time}</span>}
         </span>
       )}
     </>
