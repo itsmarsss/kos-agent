@@ -13,26 +13,71 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  # The types and the lint.
+  static:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - &checkout
+        uses: actions/checkout@v4
 
-      - name: Sample memory
+      - &sample
+        name: Sample memory
         working-directory: .
         run: nohup bash scripts/ci-sample.sh >/dev/null 2>&1 &
 
-      - uses: pnpm/action-setup@v4
+      - &pnpm
+        uses: pnpm/action-setup@v4
 
-      - uses: actions/setup-node@v4
+      - &node
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
 
+      - &install
+        run: pnpm install --frozen-lockfile
+
+      - run: pnpm typecheck
+
+      - name: TEMPORARY, a build that checks no types emits the same files
+        run: |
+          mkdir /tmp/checked
+          for p in shared kit browser harness computer client cli; do mv packages/$p/dist /tmp/checked/$p; done
+          find packages -name '*.tsbuildinfo' -not -path '*/node_modules/*' -delete
+          time pnpm exec tsc -b --noCheck
+          for p in shared kit browser harness computer client cli; do diff -rq /tmp/checked/$p packages/$p/dist || true; done | tee /tmp/differ | head -30
+          echo "files: $(find /tmp/checked -type f | wc -l), differ: $(wc -l </tmp/differ)"
+
+      - run: pnpm lint
+
+      - &memory
+        name: Report memory
+        if: always()
+        working-directory: .
+        run: |
+          awk -F'\t' 'NR==1{b=$2}$2>m{m=$2}$3>r{r=$3;n=$4}END{print "MEM start="b" peak="m" MB; biggest process "r" MB "n}' "$RUNNER_TEMP/mem.tsv"
+
+  # Every suite that drives no Chrome of its own, split by recorded time (scripts/ci/sequencer.ts).
+  # The number of shards is the matrix's length; the check job proves none left a file out.
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - *checkout
+      - *sample
+      - *pnpm
+      - *node
+
       # search.grep shells out to ripgrep; without it those tests only skip.
       # Ubuntu's mirrors are sometimes out of reach from the runners, so the
       # release from GitHub stands in.
-      - name: Install ripgrep
+      - &ripgrep
+        name: Install ripgrep
         run: |
           if ! (sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep); then
             v=14.1.1
@@ -45,43 +90,86 @@ jobs:
           fi
           rg --version
 
-      - run: pnpm install --frozen-lockfile
+      - *install
 
-      - run: pnpm typecheck
+      # The tests import the workspace's packages from it. The extension's test drives the built extension,
+      # and the artifact runtime suites read ui/dist/page-lib and skip without it.
+      - &build
+        name: Build the packages, KOS for Chrome and the UI assets
+        run: |
+          pnpm exec tsc -b
+          pnpm -C packages/browser-extension build
+          pnpm -C packages/ui build
 
-      - run: pnpm lint
+      - run: pnpm exec vitest run --exclude '**/*.chrome.test.ts' --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
 
-      # The extension's test drives the built extension in the runner's Chrome.
-      - name: Build KOS for Chrome
-        run: pnpm -C packages/browser-extension build
+      - &report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: shard-${{ github.job }}-${{ matrix.shard }}
+          path: report.json
+          if-no-files-found: error
+          retention-days: 7
 
-      # Before the tests: the artifact runtime suites read ui/dist/page-lib and skip without it.
-      - name: Build UI assets
-        run: pnpm -C packages/ui build
+      - *memory
+
+  # The suites that drive a real Chrome run apart, one file at a time: Chromes started
+  # together on a runner's few cores can take past every launch bound to answer.
+  chrome:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - *checkout
+      - *sample
+      - *pnpm
+      - *node
+      - *ripgrep
+      - *install
+      - *build
 
       # The *.chrome.test.ts suites skip when no Chrome is found; a runner image without one fails here instead.
       - name: Chrome present
         run: google-chrome --version
 
-      # The suites that drive a real Chrome run apart, one file at a time: Chromes started
-      # together on the runner's few cores can take past every launch bound to answer.
-      - run: pnpm exec vitest run --exclude '**/*.chrome.test.ts' --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/unit.json
+      - run: pnpm exec vitest run --no-file-parallelism .chrome.test.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
 
-      - name: Chrome suites
-        run: pnpm exec vitest run --no-file-parallelism .chrome.test.ts --reporter=default --reporter=json --outputFile.json=$RUNNER_TEMP/chrome.json
+      - *report
 
-      - name: Report memory
-        if: always()
-        working-directory: .
+      - *memory
+
+  # One answer for what is split up above: it passes only when every job it needs passed (one that failed,
+  # was cancelled or was skipped fails it) and each test file ran in exactly one shard.
+  # GitHub's rules for main and the VM's updater (docs/vm.md, Updates) read it by this name.
+  check:
+    if: always()
+    needs: [static, unit, chrome, device-macos-app, device-ios-app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          awk -F'\t' 'NR==1{b=$2}$2>m{m=$2}$3>r{r=$3;n=$4}END{print "MEM start="b" peak="m" MB; biggest process "r" MB "n}' "$RUNNER_TEMP/mem.tsv"
-      - uses: actions/upload-artifact@v4
-        if: always()
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
+
+      - *checkout
+      - *sample
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: base-${{ github.job }}
-          path: |
-            ${{ runner.temp }}/*.json
-            ${{ runner.temp }}/mem.tsv
+          pattern: shard-*
+          path: reports
+
+      - name: Every test file ran, once
+        run: node scripts/ci/coverage.mjs reports
+
+      - *memory
 
   # The macOS jail (sandbox-exec) and the suites that run under it skip on
   # Linux. HOME is a temp dir so nothing reads the runner's own, by its real
@@ -91,29 +179,23 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Sample memory
-        working-directory: .
-        run: nohup bash scripts/ci-sample.sh >/dev/null 2>&1 &
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
+      - *checkout
+      - *sample
+      - *pnpm
+      - *node
 
       # The runner's Homebrew Python refuses pip --user (PEP 668); the home suite installs a wheel that way.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - run: pnpm install --frozen-lockfile
+      - *install
 
+      # The tests import the workspace's packages from their builds.
       - run: pnpm exec tsc -b
 
-      - name: macOS jail suites
+      # Last, KOS for Mac's install and build lock, on the macOS they are for: a Linux shard skips the install.
+      - name: macOS jail suites, and the install of KOS for Mac
         run: |
           mkdir -p "$RUNNER_TEMP/home"
           home="$(cd "$RUNNER_TEMP/home" && pwd -P)"
@@ -123,20 +205,10 @@ jobs:
             packages/harness/src/tools/python.test.ts \
             packages/harness/src/tools/tex.test.ts \
             packages/harness/src/tools/home.test.ts \
-            packages/harness/src/files/images.test.ts
+            packages/harness/src/files/images.test.ts \
+            packages/device-macos/scripts/install.test.ts
 
-      - name: Report memory
-        if: always()
-        working-directory: .
-        run: |
-          awk -F'\t' 'NR==1{b=$2}$2>m{m=$2}$3>r{r=$3;n=$4}END{print "MEM start="b" peak="m" MB; biggest process "r" MB "n}' "$RUNNER_TEMP/mem.tsv"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: base-${{ github.job }}
-          path: |
-            ${{ runner.temp }}/*.json
-            ${{ runner.temp }}/mem.tsv
+      - *memory
 
   # The jail on bare Linux: bubblewrap, run for real so its tests cannot
   # only skip. Ubuntu holds unprivileged user namespaces back with AppArmor,
@@ -144,18 +216,10 @@ jobs:
   linux-jail:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Sample memory
-        working-directory: .
-        run: nohup bash scripts/ci-sample.sh >/dev/null 2>&1 &
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
+      - *checkout
+      - *sample
+      - *pnpm
+      - *node
 
       # bubblewrap, and both NATs a networked run can be given its own network through.
       - name: Install bubblewrap, pasta and slirp4netns
@@ -165,7 +229,7 @@ jobs:
           bwrap --version
           bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 /bin/true
 
-      - run: pnpm install --frozen-lockfile
+      - *install
 
       # The tests import the workspace's packages from their builds.
       - run: pnpm exec tsc -b
@@ -175,27 +239,13 @@ jobs:
         env:
           KOS_EXPECT_BWRAP: "1"
 
-      - name: Report memory
-        if: always()
-        working-directory: .
-        run: |
-          awk -F'\t' 'NR==1{b=$2}$2>m{m=$2}$3>r{r=$3;n=$4}END{print "MEM start="b" peak="m" MB; biggest process "r" MB "n}' "$RUNNER_TEMP/mem.tsv"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: base-${{ github.job }}
-          path: |
-            ${{ runner.temp }}/*.json
-            ${{ runner.temp }}/mem.tsv
+      - *memory
 
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Sample memory
-        working-directory: .
-        run: nohup bash scripts/ci-sample.sh >/dev/null 2>&1 &
+      - *checkout
+      - *sample
 
       # The container is the mandatory jail once cron runs unattended, so a
       # broken image is a broken product, not just a broken deploy.
@@ -291,18 +341,7 @@ jobs:
           test "$rc" = 3
           test -z "$(docker ps -aq --filter name=kos-boot-check)"
 
-      - name: Report memory
-        if: always()
-        working-directory: .
-        run: |
-          awk -F'\t' 'NR==1{b=$2}$2>m{m=$2}$3>r{r=$3;n=$4}END{print "MEM start="b" peak="m" MB; biggest process "r" MB "n}' "$RUNNER_TEMP/mem.tsv"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: base-${{ github.job }}
-          path: |
-            ${{ runner.temp }}/*.json
-            ${{ runner.temp }}/mem.tsv
+      - *memory
 
   # KOS for Mac: the app on a computer KOS may use. Native, so it builds and
   # tests on macOS, apart from the TypeScript checks above.
@@ -312,47 +351,30 @@ jobs:
       run:
         working-directory: packages/device-macos
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Sample memory
-        working-directory: .
-        run: nohup bash scripts/ci-sample.sh >/dev/null 2>&1 &
+      - *checkout
+      - *sample
 
       - run: swift --version
 
-      - run: swift build
-
+      # Builds the app and its tests, then runs them.
       - run: swift test
+
+      - *memory
+
+  # The app as it is installed: a release build in its bundle.
+  device-macos-app:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: packages/device-macos
+    steps:
+      - *checkout
+      - *sample
 
       - name: Bundle the app
         run: ./scripts/bundle.sh
 
-      # The install and the build lock, on the macOS they are for: the check job's Linux skips the install.
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install and lock scripts
-        working-directory: .
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm exec vitest run packages/device-macos/scripts/install.test.ts
-
-      - name: Report memory
-        if: always()
-        working-directory: .
-        run: |
-          awk -F'\t' 'NR==1{b=$2}$2>m{m=$2}$3>r{r=$3;n=$4}END{print "MEM start="b" peak="m" MB; biggest process "r" MB "n}' "$RUNNER_TEMP/mem.tsv"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: base-${{ github.job }}
-          path: |
-            ${{ runner.temp }}/*.json
-            ${{ runner.temp }}/mem.tsv
+      - *memory
 
   # What KOS for Mac and KOS for iPhone share: the wire, the kit and the line.
   device-shared:
@@ -361,56 +383,39 @@ jobs:
       run:
         working-directory: packages/device-shared
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Sample memory
-        working-directory: .
-        run: nohup bash scripts/ci-sample.sh >/dev/null 2>&1 &
+      - *checkout
+      - *sample
 
       - run: swift test
 
-      - name: Report memory
-        if: always()
-        working-directory: .
-        run: |
-          awk -F'\t' 'NR==1{b=$2}$2>m{m=$2}$3>r{r=$3;n=$4}END{print "MEM start="b" peak="m" MB; biggest process "r" MB "n}' "$RUNNER_TEMP/mem.tsv"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: base-${{ github.job }}
-          path: |
-            ${{ runner.temp }}/*.json
-            ${{ runner.temp }}/mem.tsv
+      - *memory
 
-  # KOS for iPhone: its models and screens tested on macOS, then built for
-  # the iOS simulator, which only a runner with Xcode can.
+  # KOS for iPhone: its models and screens, tested on macOS.
   device-ios:
     runs-on: macos-15
     defaults:
       run:
         working-directory: packages/device-ios
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Sample memory
-        working-directory: .
-        run: nohup bash scripts/ci-sample.sh >/dev/null 2>&1 &
+      - *checkout
+      - *sample
 
       - run: swift test
+
+      - *memory
+
+  # KOS for iPhone built for the iOS simulator, which only a runner with Xcode can.
+  device-ios-app:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: packages/device-ios
+    steps:
+      - *checkout
+      - *sample
 
       - name: Build for iOS
         run: xcodebuild -scheme PhoneUI -destination 'generic/platform=iOS Simulator' -skipPackagePluginValidation build
 
-      - name: Report memory
-        if: always()
-        working-directory: .
-        run: |
-          awk -F'\t' 'NR==1{b=$2}$2>m{m=$2}$3>r{r=$3;n=$4}END{print "MEM start="b" peak="m" MB; biggest process "r" MB "n}' "$RUNNER_TEMP/mem.tsv"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: base-${{ github.job }}
-          path: |
-            ${{ runner.temp }}/*.json
-            ${{ runner.temp }}/mem.tsv
+      - *memory
 
