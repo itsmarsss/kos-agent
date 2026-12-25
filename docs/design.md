@@ -208,7 +208,7 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   content, a sheet and the composer. Groups read as groups: 24 over a
   group's caps head, 8 under it. Four sizes of type (12 a caps head, 13 a
   meta line, 15 body, 16 a row's or a tile's title; 13 is the floor in a
-  row). A count is state and shows (a group's, a tab's, a chip's); only one a page marks as the very figure its bar shows is left out, by the page's own numbers and never by position; a filter chip with nothing
+  row). A count is state and shows (a group's, a tab's, a chip's); only one a page marks as the very figure it already says, beside its title or on the chosen chip, is left out (a group that is the whole list, All with nothing narrowing it), by the page's own numbers and never by position; a filter chip with nothing
   in it is not drawn; an empty list is one short line and one action at
   most. Settings are labels and controls (see Copy): no rule hides a
   description, a card's sub, a sheet's subtitle or a hint at any width,
@@ -634,7 +634,8 @@ state pill).
   a provider's app in its console, Add to Home Screen, pairing: one `HowTo`
   disclosure per thing, shut until asked for, never paragraphs in the row.
   What is typed or pasted here (a code, a command, a field) stays outside
-  it, and so does any warning or consent.
+  it, and so does any warning or consent, except a warning about a step,
+  said in that step.
 - **How it works goes behind the info mark, or goes.** The few things worth
   knowing that are none of the above sit behind the info mark beside the
   name: `about` on the kit's `SettingRow` and `SettingsCard`, a button in a
@@ -654,7 +655,8 @@ state pill).
   confirm's line, a long placeholder, an option's line, and any sentence
   held loose in a constant or a function's answer) and its words behind
   info marks and How tos against `copy.ceiling.json`. It reads source, so
-  a string the host sends is not seen: read the screen too. A ceiling only goes down.
+  a string the host sends is not seen: read the screen too. Writing
+  the file only lowers a ceiling and never lists a new or renamed file.
   New copy that needs a line says which of the kinds above it is, in the
   PR, and raises its file's ceiling by hand.
 

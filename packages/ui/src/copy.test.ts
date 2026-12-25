@@ -14,8 +14,10 @@ import { proseOf } from "./copyscan.js";
  * here, and so does a cut that leaves its ceiling behind.
  *
  * After cutting copy: COPY_CEILING=write pnpm vitest run packages/ui/src/copy.test.ts
- * It lowers ceilings and never raises one. Raising one is a decision made
- * by hand in the file, with the line that earns it classed K in the PR.
+ * It lowers ceilings, never raises one and never lists a file: a new or
+ * renamed one is entered by hand, as a raise is, with the line that earns
+ * it classed K in the PR. Not counted: labels and titles, a slot of two
+ * words or fewer, loose text of six or fewer.
  */
 const here = fileURLToPath(new URL(".", import.meta.url));
 const repo = join(here, "../../..");
@@ -51,7 +53,7 @@ describe("the dashboard's copy", () => {
     const next: Record<string, Count> = {};
     for (const [file, [inline, about]] of Object.entries(now)) {
       const was = kept[file];
-      next[file] = was ? [Math.min(was[0], inline), Math.min(was[1], about)] : [inline, about];
+      if (was) next[file] = [Math.min(was[0], inline), Math.min(was[1], about)];
     }
     writeFileSync(CEILING, `${JSON.stringify(next, null, 2).replace(/\[\n\s+(\d+),\n\s+(\d+)\n\s+\]/g, "[$1, $2]")}\n`);
   }
