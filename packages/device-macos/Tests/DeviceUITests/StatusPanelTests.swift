@@ -31,6 +31,9 @@ struct StatusPanelTests {
     #expect(Array(live.prefix(3)) == ["Stop KOS", "Mute", "Stop listening"])
     var state = StatusPanelState()
     state.mic = .live
+    // The key only while KOS for Mac holds it.
+    #expect(StatusRow.rows(for: state)[0].keys == nil)
+    state.muteKey = "⌃⌥⌘M"
     let mute = StatusRow.rows(for: state)[0]
     #expect(mute.kind == .mute && mute.symbol == "mic.fill" && mute.keys == "⌃⌥⌘M")
     state.mic = .muted

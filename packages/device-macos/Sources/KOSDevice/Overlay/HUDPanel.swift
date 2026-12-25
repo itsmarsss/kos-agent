@@ -62,8 +62,9 @@ final class HUDPanel: NSPanel {
     bar.paused = paused
   }
 
-  func setMic(_ mic: MicState) {
+  func setMic(_ mic: MicState, muteKey: String?) {
     bar.mic = mic
+    bar.muteKey = muteKey
   }
 
   func setUntil(_ until: Date) {

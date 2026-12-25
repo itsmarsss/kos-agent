@@ -683,7 +683,7 @@ struct RenderTests {
     let states: [MicState] = [.live, .reconnecting, .muted]
     #expect(Set(states.map(\.symbol)).count == states.count)
     for state in states { #expect(NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil) != nil, "\(state)") }
-    #expect(MicButton(mic: .live) {}.help == "Mute ⌃⌥⌘M" && MicButton(mic: .muted) {}.help == "Unmute ⌃⌥⌘M")
+    #expect(MicButton(mic: .live, key: "⌃⌥⌘M") {}.help == "Mute ⌃⌥⌘M" && MicButton(mic: .muted) {}.help == "Unmute")
     let row = HStack(spacing: 12) { ForEach(states, id: \.self) { MicButton(mic: $0) {} } }.padding(12).background(Theme.panel)
     #expect(try render("mic-button", row) == CGSize(width: 126, height: 50))
   }
@@ -695,6 +695,7 @@ struct RenderTests {
       state.kos = [StatusLine(id: "1", host: "home.local", words: "Connected as Studio MacBook", tone: .ok)]
       state.sessionLive = true
       state.mic = mic
+      state.muteKey = "⌃⌥⌘M"
       _ = try render("panel-mic-\(name)", StatusPanel(state: state, rows: StatusRow.rows(for: state), ask: nil, actions: StatusPanelActions(), placed: [:]))
     }
   }

@@ -39,6 +39,8 @@ final class StatusMenu: NSObject {
   /// Where the chat's microphone stands, and the owner's word to mute it or unmute it, and to close it.
   var mic: () -> MicState = { .off }
   var onToggleMute: (() -> Void)?
+  /// The key that mutes, while KOS for Mac holds it.
+  var muteKey: () -> String? = { nil }
   var onStopListening: (() -> Void)?
   /// "Pause KOS on this Mac": where it stands, and the owner's change to it.
   var pausedHere: () -> Bool = { false }
@@ -145,6 +147,7 @@ final class StatusMenu: NSObject {
     state.turn = now.turn
     state.sessionLive = sessionLive()
     state.mic = mic()
+    state.muteKey = muteKey()
     state.pausedHere = pausedHere()
     let links = now.kos.map(\.link)
     state.canRetry = links.contains(where: Self.redialable)

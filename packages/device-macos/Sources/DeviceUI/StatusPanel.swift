@@ -47,6 +47,8 @@ public struct StatusPanelState: Equatable {
   public var sessionLive = false
   /// The chat's microphone: on, the panel says so, with the ways to mute it and to close it.
   public var mic = MicState.off
+  /// The key that mutes, while KOS for Mac holds it.
+  public var muteKey: String?
   /// "Pause KOS on this Mac" is on.
   public var pausedHere = false
   /// A line dropped or was taken, which Try now dials again; some line is off; some line is on.
@@ -139,7 +141,7 @@ public struct StatusRow: Equatable, Identifiable {
     // The microphone on is said here whatever else is: a row that shows where it stands and mutes it, and one that closes it.
     if state.mic != .off {
       let muted = state.mic == .muted
-      out.append(StatusRow(kind: .mute, title: muted ? "Unmute" : "Mute", symbol: state.mic.symbol, keys: OwnKeys.mute.label, tone: muted ? .danger : .accent))
+      out.append(StatusRow(kind: .mute, title: muted ? "Unmute" : "Mute", symbol: state.mic.symbol, keys: state.muteKey, tone: muted ? .danger : .accent))
       out.append(StatusRow(kind: .stopListening, title: "Stop listening", symbol: "xmark"))
     }
     switch turn.state {

@@ -19,6 +19,8 @@ public final class SessionBarModel: ObservableObject {
   @Published public var waiting = false
   /// The chat's microphone, the chat window in sight or not: the bar shows it for as long as it is on, with its mute.
   @Published public var mic = MicState.off
+  /// The key that mutes, while KOS for Mac holds it.
+  @Published public var muteKey: String?
   /// When the session ends unless the owner gives it more.
   @Published public var until: Date
   /// The face of the KOS at work.
@@ -101,7 +103,7 @@ public struct SessionBar: View {
       .layoutPriority(1)
       Spacer(minLength: 0)
       // The microphone's own place, there or not: the bar is the same width listening or not, and nothing moves.
-      MicButton(mic: model.mic, toggle: model.toggleMute)
+      MicButton(mic: model.mic, key: model.muteKey, toggle: model.toggleMute)
         .opacity(model.mic == .off ? 0 : 1)
         .disabled(model.mic == .off)
         .accessibilityHidden(model.mic == .off)

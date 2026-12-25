@@ -254,7 +254,7 @@ public struct ChatView: View {
         }
         // Hands-free sends by itself, so the microphone there is its mute, which works whatever the line is at.
         if voice.handsFree || voice.muted {
-          MicButton(mic: voice.mic, toggle: voice.toggleMute)
+          MicButton(mic: voice.mic, key: voice.muteKey, toggle: voice.toggleMute)
         } else {
           IconButton(
             symbol: voice.active ? "mic.fill" : "mic", label: voice.listening ? "Send what I said" : "Talk once: listens until you stop talking, then sends",

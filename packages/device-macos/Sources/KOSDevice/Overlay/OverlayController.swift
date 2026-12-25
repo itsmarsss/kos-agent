@@ -16,6 +16,7 @@ final class OverlayController {
   private var hud: HUDPanel?
   /// The chat's microphone: shown on the bar, this one and the next.
   private var mic = MicState.off
+  private var muteKey: String?
 
   /// `window`, when given, is what the border wraps; the overlay is on the display it is on.
   func show(display: CGDirectDisplayID, task: String, until: Date, face: FaceLook, window: CGRect? = nil) {
@@ -31,7 +32,7 @@ final class OverlayController {
       toggleMute: { [weak self] in self?.onToggleMute?() })
     overlay.focus(on: window)
     overlay.show()
-    bar.setMic(mic)
+    bar.setMic(mic, muteKey: muteKey)
     bar.alphaValue = 0
     bar.orderFrontRegardless()
     bar.fade(to: 1)
@@ -56,9 +57,10 @@ final class OverlayController {
   }
 
   /// The chat's microphone opened, closed or was muted: the bar carries it for as long as it is on.
-  func setMic(_ mic: MicState) {
+  func setMic(_ mic: MicState, muteKey: String?) {
     self.mic = mic
-    hud?.setMic(mic)
+    self.muteKey = muteKey
+    hud?.setMic(mic, muteKey: muteKey)
   }
 
   func setUntil(_ until: Date) {

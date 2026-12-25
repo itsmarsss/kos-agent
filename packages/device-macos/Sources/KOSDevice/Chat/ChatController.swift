@@ -105,7 +105,7 @@ final class ChatController {
     unseen = ListeningGuard(voice: voice)
     voice.send = { [weak self] words, duringSession, byHand in self?.heard(words, duringSession: duringSession, byHand: byHand) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
-    voice.dropped = { [weak self] words, why in self?.keep(words, why: VoiceWords.desk.reason(why), inBox: why != .tookOver) }
+    voice.dropped = { [weak self] words, why in self?.keep(words, why: VoiceWords.desk.reason(why), box: why.box) }
     // Counts and reasons only: the model never hands a heard word to its log.
     voice.log = { Log.voice.notice("\($0, privacy: .public)") }
     // Kept as it is told: the voice's own is still the old one while a change is being said.
@@ -268,16 +268,17 @@ final class ChatController {
   private func heard(_ words: String, duringSession: Bool, byHand: Bool) {
     switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere(), connected: model.usable) {
     case .stop: stopSaid()
-    case .refused(let why): keep(words, why: why, inBox: true)
+    case .refused(let why): keep(words, why: why, box: .ifEmpty)
     case .send: model.sayHeard(words, duringSession: duringSession, byHand: byHand, ownPause: hold.holding)
     }
   }
 
   /// Words the owner watched being heard that are not sent: never a silent discard. Why is said in the chat, and
-  /// the words wait in the box, unsent, for them to send by hand, unless they have something of their own there.
-  private func keep(_ words: String, why: String, inBox: Bool) {
-    Log.voice.notice("kept chars=\(words.count, privacy: .public) inBox=\(inBox && self.model.draft.isEmpty, privacy: .public)")
-    if inBox, model.draft.isEmpty { model.draft = words }
+  /// the words wait in the box, unsent, for them to send by hand (HeardBox).
+  private func keep(_ words: String, why: String, box: HeardBox) {
+    let draft = box.draft(model.draft, adding: words)
+    Log.voice.notice("kept chars=\(words.count, privacy: .public) inBox=\(draft != self.model.draft, privacy: .public)")
+    model.draft = draft
     model.error = why
     // Said once, in the chat.
     voice.note = nil
@@ -287,11 +288,6 @@ final class ChatController {
   /// hands-free with it.
   func stopListening(_ why: String) {
     voice.cancel(why)
-  }
-
-  /// The owner's Stop: what was being heard is dropped with whatever else stops. Hands-free, theirs to turn off, stays on, unless it was muted.
-  func dropHeard() {
-    voice.drop()
   }
 
   /// Speaking pauses this chat's session as the owner's hand would; their words gone, the Mac is handed back.
