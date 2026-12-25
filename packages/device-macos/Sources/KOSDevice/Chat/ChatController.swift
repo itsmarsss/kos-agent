@@ -419,6 +419,7 @@ final class ChatController {
 
   /// KOS stops the chat's turn, ends its sessions here and withdraws any ask for one.
   func tellStop() {
+    model.stopTold()
     tell(.stop)
   }
 

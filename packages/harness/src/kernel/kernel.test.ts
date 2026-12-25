@@ -14,7 +14,7 @@ import { SKILLS_KEY, parseSkillSettings } from "../skills/settings.js";
 import type { Conversation } from "./conversations.js";
 import { isKernelTable } from "../tools/fence.js";
 import { SurfaceDownError, type NotifyPayload } from "../tools/notify.js";
-import { BindingGoneError } from "../channels/types.js";
+import { BindingGoneError, StoppedUnreadError } from "../channels/types.js";
 import type { DiscordServices, ServerPlace } from "../tools/discord.js";
 import { toPdf } from "../tools/pdf.js";
 import { PICTURES } from "../files/images.fixture.js";
@@ -307,7 +307,7 @@ describe("Kernel", () => {
 
   it("runs no turn on words a microphone heard that were still waiting when the owner stopped, and says so", async () => {
     const said = (text: string): ModelResponse => ({ content: [{ type: "text", text }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });
-    const sent: Promise<{ reply: string; steered?: boolean }>[] = [];
+    const sent: Promise<unknown>[] = [];
     let calls = 0;
     let chat = "";
     const read: string[] = [];
@@ -317,7 +317,7 @@ describe("Kernel", () => {
         read.push(JSON.stringify(r.messages));
         if (calls > 1) return said("Saved.");
         sent.push(kernel.handleMessage("buy the first one", { sessionId: chat, owner: true, channel: "mac", spoken: true, duringSession: true }));
-        sent.push(kernel.handleMessage("then save it", { sessionId: chat, owner: true, channel: "mac" }));
+        sent.push(kernel.handleMessage("then save it", { sessionId: chat, owner: true, channel: "mac" }).catch((err: unknown) => err));
         await new Promise((done) => setTimeout(done, 30));
         kernel.stop(chat);
         return said("never said");
@@ -325,21 +325,21 @@ describe("Kernel", () => {
     });
     chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Shop" }).id;
     await kernel.handleMessage("compare the two", { sessionId: chat });
-    await Promise.all(sent);
-    // The typed words run as the turn they would have been; the heard ones never do.
-    expect(calls).toBe(2);
+    const [, typed] = await Promise.all(sent);
+    // Neither runs: the typed words are handed back to the box they came from, and the heard ones are said in the chat.
+    expect(calls).toBe(1);
+    expect(typed).toBeInstanceOf(StoppedUnreadError);
     expect(kernel.pending.forConversation(chat)).toEqual([]);
     const events = conversationEvents(kernel.sessions.get(chat));
-    expect(events.filter((e) => e.kind === "message" && e.role === "you").map((e) => (e as { text: string }).text)).toEqual(["compare the two", "then save it"]);
+    expect(events.filter((e) => e.kind === "message" && e.role === "you").map((e) => (e as { text: string }).text)).toEqual(["compare the two"]);
     expect(JSON.stringify(kernel.sessions.get(chat))).toContain("Heard before you stopped KOS, and not run:\\n> buy the first one");
     expect(kernel.chatTaint(chat)).toEqual([]);
     // The line is the owner's to read in the chat, and no model's: the words KOS did not run are not handed to the
     // next turn as something KOS itself said, in a chat that is not tainted by them.
     expect(events.some((e) => e.kind === "message" && e.role === "kos" && (e as { text: string }).text.includes("> buy the first one"))).toBe(true);
     await kernel.handleMessage("and the receipt?", { sessionId: chat });
-    expect(read).toHaveLength(3);
-    expect(read[1]).toContain("then save it");
-    expect(read[2]).toContain("then save it");
+    expect(read).toHaveLength(2);
+    expect(read[1]).not.toContain("then save it");
     for (const request of read.slice(1)) expect(request).not.toContain("buy the first one");
     // Kept through the turns that followed, which rewrite the chat's history.
     expect(JSON.stringify(kernel.sessions.get(chat))).toContain("> buy the first one");

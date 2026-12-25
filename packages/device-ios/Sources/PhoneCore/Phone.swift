@@ -256,16 +256,22 @@ public final class Phone: ObservableObject {
         showing?.cancel()
         showing = nil
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
-        if chat.sending.isEmpty {
-          heardBack()
-          tray.kept()
-        }
+        if chat.sending.isEmpty { heardBack() }
+        tray.shown(sending: chat.sending)
         reader.shown(conversation: chat.conversation, lines: chat.lines)
         if listenWhenShown && chat.usable { beginListening() }
       case .status:
         heardBack()
         // Refused with the words (a file that did not arrive whole), they are back in the box, and so are the files.
-        if chat.error != nil { tray.giveBack() } else if (try? call.params(ChatStatus.self))?.taken == true { tray.kept() }
+        // Taken by a Stop before KOS read them, the words are back in the box too, with what went with them.
+        let status = try? call.params(ChatStatus.self)
+        if let status, status.unread != nil {
+          tray.giveBack(unread: status.said ?? "")
+        } else if chat.error != nil {
+          tray.giveBack()
+        } else if status?.taken == true {
+          tray.kept()
+        }
       case .other:
         if chat.asks.count > asks { haptics.attention() }
         // Decided elsewhere: the glance's row and the Inbox's go as the chat's card does.
@@ -384,6 +390,8 @@ public final class Phone: ObservableObject {
     chat.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
     chat.stop = { [weak self] in
       self?.reader.stop()
+      // Said in the thread's foot now, before KOS answers.
+      self?.chat.stopTold()
       self?.tell(.stop)
     }
     glance.askKOS = { [weak self] in self?.tell(.glance) }
@@ -490,7 +498,7 @@ public final class Phone: ObservableObject {
   /// The owner's words, with the files the box showed going with them sent ahead in parts. Words that named none
   /// (spoken ones, a command) go alone, and the files wait in the box.
   private func say(_ text: String, said: Said) {
-    let files = (chat.sendingFiles[text] ?? []).isEmpty ? [] : tray.take()
+    let files = (chat.sendingFiles[text] ?? []).isEmpty ? [] : tray.take(with: text)
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: file.name, mediaType: file.mediaType, bytes: file.bytes) { tell(.attach(part)) }
     }

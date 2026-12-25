@@ -1560,6 +1560,27 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     hub.end(chat);
   };
 
+  /**
+   * Stop pressed on the chat, from any surface: a wait under way ends, an ask
+   * for a session is withdrawn, and the chat's session ends on its device
+   * now, as it does when Stop is pressed on the device, not once the turn
+   * has unwound or its idle time runs out. Remembered as a device's Stop
+   * is: nothing asks for a session again in what is left of the turn, and
+   * the device that held the session or the ask is told it was the owner's
+   * Stop, so this KOS's next start there asks, standing grant or not.
+   */
+  const stopHeard = (chat: string): void => {
+    for (const stop of [...stops]) stop(chat);
+    denied.set(chat, STOPPED_TEXT);
+    refusedThisTurn.add(chat);
+    hub.withdraw(chat, true);
+    if (!hub.sessionOf(chat)) return;
+    passing.delete(chat);
+    settling.delete(chat);
+    gone(chat);
+    hub.end(chat, true);
+  };
+
   /** The owner's Stop on a device: everything the chat holds or asks for there ends, and the turn with it. */
   const stopped = (chat: string): void => {
     denied.set(chat, STOPPED_TEXT);
@@ -1614,7 +1635,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         () => offSecretType?.(),
         hub.onChange(sync),
         ...(deps.onHalt ? [deps.onHalt(() => hub.endAll("host"))] : []),
-        ...(deps.onStop ? [deps.onStop((chat) => { for (const stop of [...stops]) stop(chat); })] : []),
+        ...(deps.onStop ? [deps.onStop(stopHeard)] : []),
         // A new turn or query has not seen the last picture, so the next one is sent whole.
         ...(deps.onFresh ? [deps.onFresh(unseen)] : []),
         ...(deps.onTurnEnd ? [deps.onTurnEnd(turnEnded)] : []),

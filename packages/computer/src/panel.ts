@@ -421,7 +421,10 @@ export class DevicePanel implements ChannelAdapter {
       // A wait on the owner, or words the running turn took in: true until the chat moves on.
       complete: (reply, how) => this.showFor(ended(), device, reply, how?.waiting === true || how?.heard === true, msg.text),
       // Said, then the chat as it stands: the owner's words may be in it or not, and the panel tells which.
-      fail: async (message) => {
+      // Words a Stop took before KOS read them (`unread`, as they stood) are one message given back: the turn that was
+      // stopped is still ending and says so itself, so nothing here ends it or draws the chat over it.
+      fail: async (message, unread) => {
+        if (unread !== undefined) return status({ error: message, unread });
         await status({ story: null, error: message });
         await this.showFor(ended(), device);
       },
@@ -720,7 +723,10 @@ export class DevicePanel implements ChannelAdapter {
         const waited = typeof data["waited"] === "number" && data["waited"] >= 0 ? data["waited"] : 0;
         const stale = chat !== undefined && this.pressedBefore(chat, Date.now() - waited);
         this.said(device, `chat.stop for ${chat ? `chat ${chat}` : named === undefined ? "no chat shown" : `chat ${loggable(named)}, not one of its own`}${named === undefined ? " (the one shown)" : ""}${waited ? `, pressed ${Math.round(waited / 1000)} s ago` : ""}${stale ? ", before the turn running now began: let go" : ""}`);
+        // Nothing of the chat's is running here to end: the device is told so now, not left saying Stopping for an end that will not come.
+        const idle = chat !== undefined && !this.turns.has(chat) && this.running?.conversation !== chat;
         if (chat && !stale) this.stopping?.(chat);
+        if (chat && idle) void this.tell(device, "chat.status", this.statusOf(chat, { story: null }));
         return;
       }
       case "chat.decide":

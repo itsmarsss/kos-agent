@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
+import { api, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
 import { chatRowWords, ChatsPage } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { clearProgress, seedProgress } from "./progress.js";
@@ -290,6 +290,33 @@ describe("the chat's box", () => {
     expect(leaving).toBe(true);
     expect(screen.getByRole("button", { name: /^Mode: Ask/ })).toBeTruthy();
     expect(setMode).not.toHaveBeenCalled();
+  });
+});
+
+describe("words a Stop took before KOS read them", () => {
+  it("come back to the box as they stood, ahead of what was typed since, never dropped", async () => {
+    serve(() => ({ events: [] }));
+    let takeBack: (err: Error) => void = () => undefined;
+    const sent = vi
+      .spyOn(api, "message")
+      // The turn that runs, and is stopped; then the words that waited behind it.
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockImplementationOnce(() => new Promise((_, reject) => (takeBack = reject)));
+    page();
+    const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /Message Garden/ });
+    const say = (words: string, send: boolean): void => {
+      fireEvent.change(box, { target: { value: words } });
+      if (send) fireEvent.keyDown(box, { key: "Enter" });
+    };
+    say("book the flight", true);
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    say("use the Visa", true);
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+    say("and a window", false);
+    // Stop: KOS hands the waiting words back, as edited in their row while they waited.
+    await act(async () => takeBack(new UnreadError("Not sent: Stop was pressed before KOS read this.", "use the Visa on file")));
+    await waitFor(() => expect(box.value).toBe("use the Visa on file\nand a window"));
+    expect(sent).toHaveBeenCalledTimes(2);
   });
 });
 

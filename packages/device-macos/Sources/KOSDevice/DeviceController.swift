@@ -552,6 +552,9 @@ final class DeviceController {
 
   /// KOS ended it. Already over is fine: an end crossing an expiry is not an error. Another KOS's session is not this one's to end.
   private func endForKOS(_ ref: SessionRef, from origin: String) throws -> EmptyResult {
+    // The owner's Stop on the chat, pressed off this Mac: remembered for that KOS as one pressed here is. Said by the
+    // KOS itself, it can only make its own next start ask.
+    if ref.stopped == true { stops.stopped(origin, now: Date()) }
     guard sessions.owns(origin) else { return EmptyResult() }
     switch sessions.phase {
     case .asking(let id) where id == ref.session:

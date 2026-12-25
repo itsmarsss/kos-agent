@@ -319,7 +319,7 @@ export function finishedAfterStop(tool: string, result: ToolExecution): string {
 }
 
 /** The work's own end, or undefined the moment the signal aborts; its listener goes with it. */
-function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+export function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return resolve(undefined);
     const onAbort = (): void => resolve(undefined);

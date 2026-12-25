@@ -1737,13 +1737,25 @@ export function fieldErrorOf(err: unknown, field: string): string | null {
   return err instanceof FieldError && err.field === field ? err.message : null;
 }
 
-export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem }> {
+/** Words a Stop took before KOS read them: `words` are the message as it stood, edited while it waited or not. */
+export class UnreadError extends Error {
+  constructor(
+    message: string,
+    readonly words: string,
+  ) {
+    super(message);
+    this.name = "UnreadError";
+  }
+}
+
+export async function readRefusal(res: Response, path: string): Promise<{ message: string; field?: string; problem?: NameProblem; unread?: string }> {
   const text = await res.text();
   try {
-    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown };
+    const body = JSON.parse(text) as { error?: unknown; field?: unknown; problem?: unknown; unread?: unknown };
     if (typeof body.error === "string" && body.error.trim()) {
       return {
         message: body.error,
+        ...(typeof body.unread === "string" ? { unread: body.unread } : {}),
         ...(typeof body.field === "string" ? { field: body.field } : {}),
         ...(typeof body.problem === "string" ? { problem: body.problem as NameProblem } : {}),
       };
@@ -2055,6 +2067,7 @@ async function post<T>(path: string, body: unknown = {}): Promise<T> {
     // body meant a chat showed `/api/message: 400 {"error":"..."}` instead.
     const refused = await readRefusal(res, path);
     if (refused.field && refused.problem) throw new FieldError(refused.message, refused.field, refused.problem);
+    if (refused.unread !== undefined) throw new UnreadError(refused.message, refused.unread);
     throw new Error(refused.message);
   }
   return (await res.json()) as T;

@@ -133,8 +133,8 @@ export interface SdkChatResult {
    * the real model rather than "the SDK", and price it.
    */
   models: SdkModelUsage[];
-  /** The SDK's own estimate for the whole call, in USD. */
-  costUSD: number;
+  /** The SDK's own estimate for the whole call, in USD; absent when a stopped query never said what it cost, never a made-up 0. */
+  costUSD?: number;
   /** True when the turn ended short of an answer: the owner's stop, an error, or the turn limit. */
   stopped: boolean;
 }
@@ -526,10 +526,12 @@ export async function* untilStopped<T>(source: AsyncIterable<T>, signal?: AbortS
 
 /**
  * How long a stopped query is given to report what it spent. Interrupted, the
- * SDK answers with a result carrying the query's usage and cost; past this,
- * the turn ends on what it has seen, since Stop has to feel instant.
+ * SDK answers with a result carrying the query's usage and cost, within 5 ms
+ * mid-answer or under a call and within 170 ms while its process is still
+ * starting; past this, the turn ends on what it has seen, since Stop has to
+ * feel instant. A second here was a second the owner watched after pressing.
  */
-const STOP_ACCOUNT_MS = 1_000;
+export const STOP_ACCOUNT_MS = 400;
 
 /** A model message's usage as the stream reports it: the start's counts, then the end's output. */
 interface SeenUsage {
@@ -611,6 +613,8 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
   const usage = { inputTokens: 0, outputTokens: 0 };
   const models: SdkModelUsage[] = [];
   let costUSD = 0;
+  /** A stopped query left before it said what it spent: the turn's cost is then not known. */
+  let unpriced = false;
   let stopped = false;
 
   /*
@@ -857,7 +861,10 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
     if (options.signal?.aborted) {
       stopped = true;
       // No result came in the moment allowed: what the stream showed is what is known, its cost not among it.
-      if (!accounted) for (const u of seen.values()) if (u.model) models.push(u);
+      if (!accounted) {
+        unpriced = true;
+        for (const u of seen.values()) if (u.model) models.push(u);
+      }
       // What was said, and what was under way: the half a reply the owner
       // watched arrive, and each call still running, as stopped.
       words.say(streamed);
@@ -890,5 +897,5 @@ async function runQueries(options: SdkChatOptions): Promise<SdkChatResult> {
   clock?.flush();
   const { text, fromId } = words.answer(stopped ? "cut" : "done");
   const kept = calls.map(({ said, ...call }) => (said && call.id !== fromId ? { ...call, said } : call));
-  return { text: text.trim(), calls: kept, usage, models, costUSD, stopped };
+  return { text: text.trim(), calls: kept, usage, models, ...(unpriced ? {} : { costUSD }), stopped };
 }

@@ -206,6 +206,24 @@ struct AttachmentTests {
     try await until("the files given back") { rig.phone.tray.files.map(\.name) == ["list.txt"] }
   }
 
+  @Test func filesComeBackWithWordsAStopTookBeforeKOSReadThem() async throws {
+    let rig = try await Rig.online()
+    rig.phone.chat.say("book the flight")
+    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"book the flight","taken":true}"#)
+    rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")
+    rig.phone.chat.say("and this", files: ["list.txt"])
+    // KOS has the words and the file, waiting behind the running turn.
+    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"and this","taken":true}"#)
+    #expect(rig.phone.tray.files.isEmpty)
+    rig.phone.chat.stop()
+    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"and this","error":"Not sent: Stop was pressed before KOS read this.","unread":"and this"}"#)
+    // Back in the box with the words: one tap sends both again, and the stopped turn's words stay where they are.
+    #expect(rig.phone.tray.files.map(\.name) == ["list.txt"])
+    #expect(rig.phone.chat.draft == "and this")
+    #expect(rig.phone.chat.sending == ["book the flight"])
+    #expect(rig.phone.chat.foot == "Stopping")
+  }
+
   @Test func spokenWordsGoAloneAndTheFilesWait() async throws {
     let rig = try await Rig.online()
     rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")

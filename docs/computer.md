@@ -71,6 +71,31 @@ session or an ask is on the go, or Cmd+Enter), and the Stop on the bar, stop
 the chat's turn as the dashboard's does, end its session on any device and
 withdraw any ask for one; the rest of that turn asks for no session again.
 The owner ending a session on the device while a turn runs is the same Stop.
+Stop on the chat anywhere else (the dashboard, a channel's `/stop`) is that
+Stop too: the chat's session ends on its device in the press, whoever
+started it and paused or not, its ask is withdrawn, and `session.end`
+carries `stopped: true`, which the device remembers as a Stop pressed on it
+(Stop lasts, below). A device from before `stopped` ends the session and
+remembers nothing.
+
+A device's Stop is drawn where it is pressed, before KOS answers: the foot
+says Stopping, with no dots and no clock, and the button is down until the
+turn's end comes, or says KOS has not answered after two seconds and can be
+pressed again. `chat.stop` that finds nothing running is answered with
+`chat.status` (`story: null`), so no device is left saying Stopping.
+
+Words still waiting behind the turn when Stop lands are not run. Typed, each
+goes back to the device that sent it: `chat.status` with `error`, the words
+as sent in `said`, and `unread`, the words as they stood (edited on the
+dashboard while they waited, or not). The device puts `unread` back in the
+box ahead of anything typed since, with the files that went with it, and
+leaves the stopped turn as it is: that turn ends by its own status, and its
+own words are never given back. The chat also keeps a line for the owner,
+which no model reads, with the words that were not run, so they are not
+lost where the sender is gone (a page reloaded, a phone locked, a restart).
+A message the owner dropped from the queue is not given back. Work that is
+not the owner's words (a schedule, a guest, a handoff) is left to run. The
+kill switch does the same, and says KOS was shut off.
 
 **Ask and Auto.** The chat's mode ([browser-extension.md](browser-extension.md),
 The chat's mode) is honoured on the Mac too: in Ask (the default) each
@@ -1237,7 +1262,9 @@ model on both devices; one table on each, keyed by the KOS and the target.
   hears the room. A No
   or an ask left unanswered ends nothing. Stop from the menu and the stop
   key end whatever is live or asked for, an idle session of the window's
-  own chat included. The Chrome keeps its Stops across its worker's
+  own chat included. A Stop pressed on the session's chat off the device
+  (the dashboard, a channel) counts the same: KOS says so as it ends the
+  session or takes down the ask (`session.end`, `stopped: true`). The Chrome keeps its Stops across its worker's
   sleeps; the Mac loses them only when the app restarts. Pause is the
   lasting switch.
 

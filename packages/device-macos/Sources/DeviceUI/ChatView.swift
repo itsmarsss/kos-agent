@@ -263,9 +263,9 @@ public struct ChatView: View {
             Image(systemName: "stop.fill").font(.kos(.small, .bold))
           }
           .buttonStyle(KOSButtonStyle(.danger, round: 30))
-          .disabled(!model.usable)
+          .disabled(!model.usable || model.stopDown)
           .keyboardShortcut(.return, modifiers: .command)
-          .accessibilityLabel("Stop")
+          .accessibilityLabel(model.stopDown ? "Stopping" : "Stop")
           .help("Stop KOS: the turn, and its session on this Mac")
         } else {
           // Listening, it sends what was heard, as the microphone's second press does.

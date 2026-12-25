@@ -212,6 +212,17 @@ export interface Stops {
   saidAt: Record<string, number>;
 }
 
+/**
+ * The Stops after a KOS's `session.end`: one that says `stopped: true` (the
+ * owner pressed Stop on the session's chat somewhere off this Chrome) is
+ * remembered for that KOS as a Stop pressed here is, so its next start asks,
+ * grant or not. Said by the KOS itself, it can only make its own next start
+ * ask; any other `session.end` changes nothing.
+ */
+export function afterEndSaid(stops: Stops, kos: string, params: Record<string, unknown>, now: number): Stops {
+  return params["stopped"] === true ? { ...stops, stoppedAt: { ...stops.stoppedAt, [kos]: now } } : stops;
+}
+
 /** Stops from what was kept: times per KOS and nothing else. */
 export function readStops(raw: unknown): Stops {
   const times = (v: unknown): Record<string, number> =>

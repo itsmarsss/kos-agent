@@ -969,6 +969,45 @@ describe("a Chrome's side panel", () => {
     expect(stopped).toEqual(["chrome:owner", "cm1:owner"]);
   });
 
+  it("answers a Stop that finds nothing running, so the device is not left saying Stopping", async () => {
+    const { pair, setChat, panel } = setup();
+    const chrome = pair();
+    panel.onStop(() => undefined);
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    const ends = (from: number): unknown[] => chrome.calls.slice(from).filter((c) => c.method === "chat.status" && c.params.story === null);
+    chrome.event("chat.stop", {});
+    await flush();
+    expect(ends(0)).toEqual([expect.objectContaining({ params: expect.objectContaining({ chat: "chrome:owner", story: null }) })]);
+    // A turn running: its own end is what tells the device, when it comes.
+    panel.watch({ kind: "turn-start", conversationId: "chrome:owner", said: "go", from: "dashboard" });
+    await flush();
+    const before = chrome.calls.length;
+    chrome.event("chat.stop", {});
+    await flush();
+    expect(ends(before)).toEqual([]);
+    panel.watch({ kind: "turn-end", conversationId: "chrome:owner" });
+    await flush();
+    expect(ends(before)).toHaveLength(1);
+  });
+
+  it("hands back words a Stop took as they stood, and neither ends the stopped turn nor draws the chat over it", async () => {
+    const { pair, setChat, panel } = setup();
+    const chrome = pair();
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    const presence = await panel.acknowledge({ channel: "chrome", senderId: chrome.id, text: "use the Visa" });
+    const before = chrome.calls.length;
+    await presence.fail("Not sent: Stop was pressed before KOS read this.", "use the Visa on file");
+    const told = chrome.calls.slice(before);
+    expect(told.map((c) => c.method)).toEqual(["chat.status"]);
+    expect(told[0]!.params).toMatchObject({ chat: "chrome:owner", said: "use the Visa", unread: "use the Visa on file", error: "Not sent: Stop was pressed before KOS read this." });
+    // No `story: null`: the turn that was stopped says its own end.
+    expect(told[0]!.params).not.toHaveProperty("story");
+    // A turn that failed is another thing: ended, and the chat shown as it stands.
+    await presence.fail("Something went wrong");
+    expect(chrome.calls.slice(before + 1).map((c) => c.method)).toEqual(["chat.status", "chat.show"]);
+    expect(chrome.calls[before + 1]!.params).toMatchObject({ story: null, error: "Something went wrong" });
+  });
+
   it("keeps a turn to its own chat when the owner switches away mid-turn, and its session until the turn ends", async () => {
     const { pair, setChat, panel, setHeld } = setup();
     setHeld("chrome:owner", false);

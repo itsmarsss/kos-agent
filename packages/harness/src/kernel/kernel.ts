@@ -6,7 +6,7 @@ import type { LiveScreens } from "../live/screens.js";
 import { errorLine } from "../live/loop.js";
 import { afterLive, CHAT_LIVE_KEY, LIVE_SETTINGS_KEY, liveAgentResult, parseLiveSettings, runLiveTurn, stepwiseLine, stepwiseNote, withReply, type LiveTurnOutcome } from "./liveturn.js";
 import { PressRoutes } from "../channels/presses.js";
-import { BindingGoneError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
+import { BindingGoneError, StoppedUnreadError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
 import { DaemonStore } from "../daemons/store.js";
 import { DaemonSupervisor } from "../daemons/supervisor.js";
 import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
@@ -200,7 +200,7 @@ import { ENGINE_MODEL_KEY, ModelPicks } from "./modelpicks.js";
 import { Caretaker, MAINTENANCE, MAINTENANCE_BRIEF, reachesAll, type FixRequest } from "./caretaker.js";
 import { askAgainRefusal, CONTROL_SURFACES, controlElsewhere, Decisions, orphanFate, type DecisionOptions, type DecisionPlace, type DecisionResult } from "./decisions.js";
 import { assembleSystemPrompt, withoutTurnContext, channelGuidance } from "./context.js";
-import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop } from "./guarded.js";
+import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop, untilAborted } from "./guarded.js";
 import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
@@ -292,8 +292,11 @@ export type TurnEnd = { reply: string } | { stopped: string };
 /** Where words are the owner's own typing: the dashboard and each device's own chat. A chat's live setting speaks for these alone. */
 const TYPED_SURFACES: ReadonlySet<string> = new Set(["dashboard", "chrome", "mac", "phone"]);
 
-/** What became of words said while a turn ran: heard by it, left for a turn of their own, or dropped while they waited. */
-type Heard = "heard" | "left" | "dropped";
+/** What became of words said while a turn ran: heard by it, left for a turn of their own, dropped while they waited, or still waiting when the owner pressed Stop or the kill switch shut KOS off. */
+type Heard = "heard" | "left" | "dropped" | Unread;
+/** Which Stop took words before KOS read them: the owner's, or the kill switch. */
+type Unread = "stopped" | "shut";
+
 
 /** How long a button KOS sent stays pressable. */
 /** Owner settings for build sub-agents. */
@@ -508,6 +511,13 @@ export function heardNotRunNote(said: string[]): string {
   const shown = said.slice(0, 5).map((t) => `> ${t.replace(/\s+/g, " ").trim().slice(0, 120)}`);
   const more = said.length > shown.length ? `\n> and ${said.length - shown.length} more` : "";
   return `Heard before you stopped KOS, and not run:\n${shown.join("\n")}${more}`;
+}
+
+/** The owner's typed words a Stop took before KOS read them: said in the chat, whole, so they are kept even where no sender is left to take them back. */
+export function unreadNote(said: string, how: "stopped" | "shut"): string {
+  // A file sent with no words is still a message that was not run.
+  const quoted = (said.trim() || "(a file, with no words)").split("\n").map((line) => `> ${line}`).join("\n");
+  return `${how === "shut" ? "Sent before KOS was shut off" : "Sent before you stopped KOS"}, and not run:\n${quoted}`;
 }
 
 /** Who a waiting message's turn is to the fences, kept with it so a restart runs it as that. */
@@ -778,6 +788,8 @@ export class Kernel {
    * stopped at all.
    */
   private readonly stops = new Map<string, Map<string, AbortController>>();
+  /** The owner's words on their way to a turn in each chat, each marked by a Stop that lands before its turn comes: those are not run. Held only while they wait. */
+  private readonly unread = new Map<string, Set<{ how?: Unread }>>();
 
   /** Turn progress, for readers watching a conversation as it runs. */
   readonly progress = new ProgressBus({ scrub: (text) => this.secrets.scrub(text), holdBack: () => this.secrets.holdBack() });
@@ -1364,7 +1376,11 @@ export class Kernel {
       // document its text, a file too big a note of where it is), once,
       // here: every door (dashboard, surface, API) comes through this method,
       // and what is parked, recorded and sent is then only that.
-      opts = { ...opts, attachments: await readAttachments(attachments), kept };
+      // A Stop pressed while the files are read lands after the send, not before it: the words are not a turn asked for since.
+      const reading = this.awaitingTurn(sessionId, opts);
+      const read = await readAttachments(attachments).finally(() => reading?.over());
+      if (reading?.how) throw this.unreadBy(sessionId, text, reading.how);
+      opts = { ...opts, attachments: read, kept };
     }
 
     // A turn runs one at a time, so a second message waits. It is parked
@@ -1399,11 +1415,21 @@ export class Kernel {
     // What a device sends with them that they did not write (the title of the window beside its chat, words its
     // microphone heard while KOS worked it) holds nothing back: the turn that takes them is tainted with it (hear).
     // An ask that starts tainted by what it is about still waits for a turn of its own.
+    // The owner's own words, from here until their turn comes: a Stop pressed meanwhile takes them too.
+    const mine = this.awaitingTurn(sessionId, opts);
     if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.tainted?.length && !opts.replyNote && !opts.roomTalk && !opts.quote) {
       const waiting = this.pending.add(sessionId, text, [], originOf(opts), flagsOf(opts));
       const how = await new Promise<Heard>((taken) => this.steered.set(sessionId, [...(this.steered.get(sessionId) ?? []), { id: waiting, ...(opts.channel ? { channel: opts.channel } : {}), taken }]));
+      if (how !== "left") mine?.over();
       if (how === "heard") return { reply: "", halted: false, sessionId, steered: true };
       if (how === "dropped") return dropped;
+      if (how !== "left") {
+        // The row is the message: as the owner last edited it, and nothing at all once they dropped it.
+        const row = this.pending.get(waiting);
+        if (!row) return dropped;
+        this.pending.remove(waiting);
+        throw this.unreadBy(sessionId, row.text, how);
+      }
       // The turn ended before hearing it: it runs as a turn of its own, and
       // waits as it is when another is queued ahead of it.
       if (this.queue.depthOf(sessionId) > 0) parked = waiting;
@@ -1419,9 +1445,18 @@ export class Kernel {
     }
 
     return this.queue.enqueue(async () => {
+      const stopped = mine?.how;
+      mine?.over();
       if (parked !== undefined) {
         const row = this.pending.get(parked);
         if (!row) return dropped;
+        if (stopped) {
+          this.pending.remove(parked);
+          // Typed words go back to their box; what a microphone heard has none, and the chat says it was not run.
+          if (!row.flags?.spoken) throw this.unreadBy(sessionId, row.text, stopped);
+          this.noteForOwner(sessionId, heardNotRunNote([row.text]));
+          return dropped;
+        }
         this.pending.take(parked);
         ran = parked;
         // A guest's words stay named as theirs, however they were edited.
@@ -1628,7 +1663,8 @@ export class Kernel {
         // A guest's work, on any hop, remembers only what is its room's
         // project's: none of the owner's own claims, and nothing of the log.
         const guestScopes = guest ? (guest.project ? [projectScope(guest.project)] : []) : undefined;
-        const recall = await this.memoryRetriever.recall(userId, text, {
+        // What the turn gathers before the model is asked is let go on Stop, not waited for: the engine then starts nothing.
+        const recall = (await untilAborted(this.memoryRetriever.recall(userId, text, {
           factLimit: MATCHED_LIMIT,
           eventLimit: 4,
           projectSlug: conversation?.projectSlug ?? null,
@@ -1640,7 +1676,7 @@ export class Kernel {
           // A single matching word is retrieval, not relevance: one key hit,
           // a phrase, or two words in the value before a claim is injected.
           minScore: RECALL_MIN_SCORE,
-        });
+        }), stop.signal)) ?? { facts: [], events: [] };
         // Pinned entries and the owner's standing preferences are what every
         // conversation should know without having to match them, so they
         // bypass retrieval.
@@ -1702,7 +1738,7 @@ export class Kernel {
         // The owner's day, from the cache, where the calendar may be read: account events only where the accounts may be.
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
-        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }) : undefined;
+        const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await untilAborted(scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }), stop.signal) : undefined;
         const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
@@ -1804,7 +1840,7 @@ export class Kernel {
           const prior = this.sessions.historyForPrompt(sessionId);
           before = prior.length;
           // Sent with big old results set aside; kept as it was.
-          input = [...(await this.shelved(prior)), { role: "user", content: sentContent, ...(origin ? { origin } : {}) }];
+          input = [...((await untilAborted(this.shelved(prior), stop.signal)) ?? prior), { role: "user", content: sentContent, ...(origin ? { origin } : {}) }];
           // Written before the model is asked anything.
           //
           // Recorded only at the end, what the owner said existed nowhere but
@@ -1925,10 +1961,10 @@ export class Kernel {
             // them. Sent as the bare text, this engine never saw any of
             // it: no memory, no date, no file.
             prompt: priorForSdk(
-              await this.shelved([
+              (await untilAborted(this.shelved([
                 ...this.sessions.historyForPrompt(opts.contextFrom ?? sessionId),
                 ...(opts.priorTurns ?? []),
-              ]),
+              ]), stop.signal)) ?? [],
               [
                 ...(turnContext ? [turnContext] : []),
                 ...(liveNote ? [liveNote] : []),
@@ -2014,7 +2050,7 @@ export class Kernel {
             }
             throw err;
           });
-          const sdkRun: Promise<SdkChatResult | AgentResult> = live ? live().then<SdkChatResult | AgentResult>((outcome) => liveEnd(outcome) ?? sdkStepwise()) : sdkStepwise();
+          const sdkRun: Promise<SdkChatResult | AgentResult> = live && !stop.signal.aborted ? live().then<SdkChatResult | AgentResult>((outcome) => liveEnd(outcome) ?? sdkStepwise()) : sdkStepwise();
 
           const settleSdk = async (sdk: SdkChatResult, resumed = false): Promise<string> => {
             // A turn the step limit or an error ended says so, as on the other engine.
@@ -2116,7 +2152,8 @@ export class Kernel {
               text: delta.text,
             }),
         }).then((r) => (liveWhy === undefined ? r : withReply(r, afterLiveLine(r.finalText))));
-        const running = live ? live().then((outcome) => liveEnd(outcome) ?? stepwise()) : stepwise();
+        // Stopped while its context was gathered: no screen is opened, and no line says one was or was not.
+        const running = live && !stop.signal.aborted ? live().then((outcome) => liveEnd(outcome) ?? stepwise()) : stepwise();
 
         /*
          * A turn that is waiting on the owner answers the owner.
@@ -6722,9 +6759,49 @@ export class Kernel {
     const stops = this.stops.get(sessionId);
     if (!stops?.size) return false;
     for (const stop of stops.values()) stop.abort(why);
+    // Words said before the press and not yet heard are not a turn the owner asked for after it: given back, not run.
+    const how: Unread = why === KILL_SWITCH_STOP ? "shut" : "stopped";
+    for (const mine of this.unread.get(sessionId) ?? []) mine.how ??= how;
+    // What a microphone heard stays for the turn's end, which says in the chat that it was not run: no box holds it to give back to.
+    // A row the owner dropped while it waited was not sent at all, and is not given back as if it were.
+    const heard: NonNullable<ReturnType<typeof this.steered.get>> = [];
+    for (const w of this.steered.get(sessionId) ?? []) {
+      const row = this.pending.get(w.id);
+      if (!row) w.taken("dropped");
+      else if (row.flags?.spoken) heard.push(w);
+      else w.taken(how);
+    }
+    if (heard.length) this.steered.set(sessionId, heard);
+    else this.steered.delete(sessionId);
     // A tool mid-call (a long wait on a computer) hears it too, and ends now.
     this.bus.emit({ kind: "turn:stop", conversationId: sessionId });
     return true;
+  }
+
+  /** The owner's own words are on their way to a turn in this chat: `how` is set by a Stop that lands before `over`. Nothing for anyone else's. */
+  private awaitingTurn(sessionId: string, opts: { owner?: boolean; origin?: string; from?: unknown }): { how?: Unread; over: () => void } | undefined {
+    if (opts.owner !== true || opts.origin === "system" || opts.from) return undefined;
+    const waiting = this.unread.get(sessionId) ?? new Set();
+    this.unread.set(sessionId, waiting);
+    const mine: { how?: Unread; over: () => void } = {
+      over: () => {
+        waiting.delete(mine);
+        if (!waiting.size && this.unread.get(sessionId) === waiting) this.unread.delete(sessionId);
+      },
+    };
+    waiting.add(mine);
+    return mine;
+  }
+
+  /**
+   * Words a Stop took before KOS read them, as they stood when it landed:
+   * said in the chat for the owner alone (no model reads the line), so they
+   * are kept where the sender is gone (a page reloaded, a phone locked, a
+   * restart), and handed back to a sender that is still there.
+   */
+  private unreadBy(sessionId: string, words: string, how: Unread): StoppedUnreadError {
+    this.noteForOwner(sessionId, unreadNote(words, how));
+    return new StoppedUnreadError(words, how === "shut");
   }
 
   /** A turn's own stop, kept until the turn ends. */
