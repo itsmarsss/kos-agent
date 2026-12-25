@@ -200,7 +200,9 @@ for (const width of [375, 390]) {
         const shown = (e) => { const r = e.getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; };
         const first = shown(document.querySelector('.project-ov [data-row-id^="chat:"]'));
         const jobs = document.querySelectorAll('.project-ov [data-row-id^="job:"]');
-        jobs[jobs.length - 1].scrollIntoView({ block: "end" });
+        // Brought to the window's middle, not to its edge: a scroll stops on a whole pixel and a row ends on a fraction of one, so a row
+        // laid along the foot is over it or under it by that fraction, as the font's line heights have it.
+        jobs[jobs.length - 1].scrollIntoView({ block: "center" });
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         return { first, last: shown(jobs[jobs.length - 1]), wide: document.documentElement.scrollWidth, window: innerWidth };
       })()`);
