@@ -34,16 +34,26 @@ public struct RulesKeeper {
     /// Whether the store held rules that read. What stands in for missing or unreadable ones is never written back
     /// by itself: the store may only have refused this once.
     let stored: Bool
+    /// The store has rules, or may, and would not give them up: nothing is written over them.
+    let refused: Bool
 
-    /// `kept`: the item's data; nil for no item, and empty for one that would not be given up (OwnerRules.read).
+    /// `kept`: the item's data; nil for no item (OwnerRules.read).
     public init(_ kept: Data?, paired: Bool = false) {
-      rules = OwnerRules.read(kept, paired: paired)
-      stored = kept.flatMap(OwnerRules.decoded) != nil
+      self.init(rules: OwnerRules.read(kept, paired: paired), stored: kept.flatMap(OwnerRules.decoded) != nil, refused: false)
+    }
+
+    /// The Keychain said no: no grant and paused, as for rules that do not read.
+    public static let refused = Loaded(rules: OwnerRules.read(Data()), stored: false, refused: true)
+
+    private init(rules: OwnerRules, stored: Bool, refused: Bool) {
+      (self.rules, self.stored, self.refused) = (rules, stored, refused)
     }
   }
 
   public private(set) var rules: OwnerRules
   private var stored: Bool
+  /// The store would not give the rules up: what is in hand stands in for them, and no change is kept until it does.
+  public private(set) var refused: Bool
   private let load: () -> Loaded
   private let save: (OwnerRules) -> Bool
   private let oldHidden: () -> [String]
@@ -55,7 +65,7 @@ public struct RulesKeeper {
     self.save = save
     self.oldHidden = oldHidden
     self.moved = moved
-    (rules, stored) = (OwnerRules(), false)
+    (rules, stored, refused) = (OwnerRules(), false, false)
     take(load())
   }
 
@@ -63,7 +73,7 @@ public struct RulesKeeper {
   public var hiddenApps: [String] { rules.hiddenApps ?? HiddenApps.standard }
 
   private mutating func take(_ loaded: Loaded) {
-    (rules, stored) = (loaded.rules, loaded.stored)
+    (rules, stored, refused) = (loaded.rules, loaded.stored, loaded.refused)
     guard rules.hiddenApps == nil else { return }
     // Preferences can only add here: any program could have taken an app off the list there, and the owner can again.
     rules.hiddenApps = HiddenApps.once(HiddenApps.standard + oldHidden())
@@ -75,15 +85,20 @@ public struct RulesKeeper {
   private mutating func askAgain() {
     guard !stored else { return }
     let loaded = load()
+    refused = loaded.refused
     if loaded.stored { take(loaded) }
   }
 
-  /// The owner's change, kept or not made: true when the rules are another now.
+  /// The owner's change, kept or not made: true when the rules in hand are others now, by the change or by the store
+  /// giving up at last what it had refused. `edit` says what to do to the rules it is given, never what they were when
+  /// a window drew them: those may have been standing in for the kept ones.
   public mutating func change(_ edit: (inout OwnerRules) -> Void) -> Bool {
+    let before = rules
     askAgain()
     var next = rules
     edit(&next)
-    return next != rules && write(next)
+    if next != rules { write(next) }
+    return rules != before
   }
 
   /// The rules written to the store as they stand.
@@ -94,7 +109,7 @@ public struct RulesKeeper {
 
   @discardableResult
   private mutating func write(_ next: OwnerRules) -> Bool {
-    guard save(next) else { return false }
+    guard !refused, save(next) else { return false }
     (rules, stored) = (next, true)
     moved()
     return true

@@ -851,8 +851,19 @@ steps.
   flight ends, and KOS is told why (`away`). It is not a Stop: standing
   grants stay as they are and the next start is not made to ask. Nothing
   starts again by itself when the owner is back, and no session starts
-  while the Mac is locked or another user is in front, granted or not
-  (`away`), or a grant would undo the end a moment later.
+  while the Mac is locked, its displays are asleep, its saver is up or
+  another user is in front, granted or not (`away`), or a grant would undo
+  the end a moment later. The app also looks once a second, for a notice
+  macOS did not give.
+- **The Mac does not lock by itself while KOS works.** KOS's own clicks and
+  keys are no input macOS counts, so an idle display would end every
+  session the owner is not touching. KOS for Mac keeps the display on
+  while a session is live, not paused and not waiting on the owner
+  (`DisplayAwake`), so for as long as that the Mac does not idle-lock
+  either: at most the session's time limit, and its idle limit when KOS
+  does nothing. It is let go the moment the session pauses, waits or ends,
+  and by macOS if the app quits or crashes. Locking by hand, a lid closed or
+  a hot corner still ends the session.
 - **Work the owner did not start stays off.** A schedule, a blob's own timer
   or a guest in a channel cannot start a session unless the owner allows it
   in Settings, Devices, and then the device still asks.
@@ -1258,7 +1269,13 @@ model on both devices; one table on each, keyed by the KOS and the target.
   running as the owner cannot write them; what cannot be read there, or is
   missing on a Mac that is paired, is no grant, paused, and the password
   apps hidden. If the Keychain refuses to
-  keep a change, Settings says so beside the switch.
+  keep a change, Settings says so beside the switch. If it refused to give
+  the rules up, Settings shows what stands in for them (paused, the
+  password apps, no grants), says so there, and writes nothing until it
+  does; the owner's next change is then made to the rules it holds. A
+  version from before the hidden list was kept there drops the list the
+  first time it writes the rules; the password apps are hidden again on
+  the way back up, and what else the owner hid is to be hidden again.
 - **Shutting it off**, all on the device and all at once, mid-step too
   (the step in flight ends as with Stop): Stop on the bar; Escape twice;
   Stop KOS, first in the menu bar menu whenever a session is live or

@@ -256,6 +256,21 @@ public struct OwnerRules: Codable, Equatable, Sendable {
     return locked
   }
 
+  /// The owner hid an app. Edits, not lists: made to the rules as they are kept, whatever a window last showed.
+  public mutating func hide(_ bundle: String) {
+    hiddenApps = HiddenApps.once((hiddenApps ?? HiddenApps.standard) + [bundle])
+  }
+
+  public mutating func unhide(_ bundle: String) {
+    hiddenApps = (hiddenApps ?? HiddenApps.standard).filter { $0.caseInsensitiveCompare(bundle) != .orderedSame }
+  }
+
+  /// The owner chose Always, judged by the hidden list these rules hold (GrantTable.allow).
+  public mutating func allow(_ target: GrantTarget, for kos: String, name: String, now: Date) {
+    let hidden = hiddenApps ?? HiddenApps.standard
+    grants.allow(target, for: kos, name: name, now: now, hidden: { HiddenApps.contains($0, in: hidden) })
+  }
+
   /// Rules that read as KOS for Mac writes them, else none.
   static func decoded(_ kept: Data) -> OwnerRules? {
     try? JSONDecoder().decode(OwnerRules.self, from: kept)

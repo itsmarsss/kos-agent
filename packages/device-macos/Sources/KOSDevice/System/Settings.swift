@@ -156,8 +156,18 @@ final class Settings {
   /// The owner's standing grants. Written only by their own choices on this Mac: Always allow on the ask, Remove
   /// in Settings, and unpairing a KOS, which takes its grants with it.
   var grants: GrantTable {
-    get { rules.grants }
-    set { change { $0.grants = newValue } }
+    rules.grants
+  }
+
+  /// The owner chose Always for `target`: whether it is kept.
+  func allow(_ target: GrantTarget, for kos: String, name: String) -> Bool {
+    change { $0.allow(target, for: kos, name: name, now: Date()) }
+    return grants.grants.contains { $0.kos == kos && $0.target == target }
+  }
+
+  /// The owner took grants back: one, or all of them.
+  func editGrants(_ edit: (inout GrantTable) -> Void) {
+    change { edit(&$0.grants) }
   }
 
   /// "Pause KOS on this Mac": every session ends and none starts until the owner turns it off.
@@ -265,9 +275,14 @@ final class Settings {
 
   /// Bundle ids KOS never sees and never acts on.
   var hiddenApps: [String] {
-    get { keeper.hiddenApps }
-    set { change { $0.hiddenApps = HiddenApps.once(newValue) } }
+    keeper.hiddenApps
   }
+
+  func hide(_ bundle: String) { change { $0.hide(bundle) } }
+  func unhide(_ bundle: String) { change { $0.unhide(bundle) } }
+
+  /// The Keychain would not give the owner's rules up, so KOS is paused here and nothing they change is kept until it does.
+  var rulesRefused: Bool { keeper.refused }
 
   func isHidden(_ bundleId: String?) -> Bool {
     HiddenApps.contains(bundleId, in: hiddenApps)

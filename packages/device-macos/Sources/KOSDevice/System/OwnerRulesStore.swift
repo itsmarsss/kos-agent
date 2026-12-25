@@ -36,7 +36,7 @@ enum OwnerRulesStore {
     }
     guard status == errSecSuccess, let data = found as? Data else {
       Log.app.error("the Keychain would not give up the owner's rules: \(status, privacy: .public); nothing is granted and KOS is paused here")
-      return .init(Data())
+      return .refused
     }
     return .init(data)
   }
