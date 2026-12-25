@@ -1322,7 +1322,7 @@ KOS ignores `auto` and keeps asking each step.
 
 One permission the owner gives beforehand, on the Mac, for KOS to use the
 whole screen without asking. Not reachable yet: the rules below are in,
-and no switch turns it on (dev/WHOLE_SCREEN_MODE.md, steps 4 to 7).
+and no switch turns it on.
 
 - **On** takes the owner's own switch on the Mac and their hand proven
   there (Touch ID, or the Mac's password), for one KOS and 30 minutes.
@@ -1334,7 +1334,9 @@ and no switch turns it on (dev/WHOLE_SCREEN_MODE.md, steps 4 to 7).
   whose turn asks (`turn`: `owner` or `other`). The owner's starts at
   once, over the ask, after a Stop too; any other is `refused`, with no
   ask, and KOS refuses its every `computer.act` in the owner's session
-  as well, a look included. A KOS that says no `turn`, and every other
+  as well, a look included. A dispatched job is never in it, whoever
+  asked for it: KOS sends no `turn` with it, and it asks as ever. A KOS
+  that says no `turn`, and every other
   KOS paired, asks as ever. A Mac that leaves its starts to KOS's
   approvals still has them asked there, since KOS learns of the mode only
   with a session.
@@ -1343,22 +1345,49 @@ and no switch turns it on (dev/WHOLE_SCREEN_MODE.md, steps 4 to 7).
   an app does. Each step is still held to what it was judged to act on
   (`stale`). KOS's other tools keep their rules.
 - **What is refused**, never asked, whatever the hidden list says
-  (`RefusedApps`, compiled in, by bundle id): terminals and script
-  runners; System Settings, the login window and its sheets; password
-  apps, which are not seen either; KOS for Mac, iPhone Mirroring and
-  Notification Center, where KOS could answer its own asks. By click,
-  drag, key, pick, `open` and start alike (`refused`). Also the Apple
-  menu by click, and the keys that log out, lock, force quit or reach the
-  menu bar. Password fields and KOS's own pages are refused as ever.
+  (`RefusedApps`, compiled in, by bundle id): terminals, script runners,
+  launchers and automation, and other Macs' screens; System Settings,
+  Activity Monitor, the login window and its sheets; password apps, which
+  are not seen either; KOS for Mac, iPhone Mirroring and Notification
+  Center, where KOS could answer its own asks. An app not listed is
+  refused when its Info.plist says it runs shells (it opens executables as
+  one, or answers `ssh`, `telnet`, `vnc` or `x-man-page` links), and one
+  with no bundle id always, macOS's own programs aside. By click, drag,
+  key, pick, `open` and start alike (`refused`). Also the Apple menu, by
+  click and while it is open, however it was opened, and the keys that log
+  out, lock, force quit or reach the menu bar. Password fields and KOS's
+  own pages are refused as ever, and while a password field has focus so
+  is every menu, where Paste is.
+- **What still gets a shell.** An editor's own terminal; a file dropped on
+  a terminal's icon in the Dock; a `.command` file or an app opened from
+  Finder; Services and Spotlight, which run scripts and shortcuts; a shell
+  in a web page; an app that is neither listed nor says what it is. The
+  list raises the bar and is not a jail.
+- **Through the whole step** (`StepWatch`). The app in front, the app and
+  element with the keyboard, windows held over the others, password focus
+  and the Apple menu are read again before each run of up to 8 characters
+  and each repeat of a key; what is under the pointer at each point of its
+  way, and with `expect`, KOS's own pages and the menus once more as it
+  arrives. The first that is refused, not known, or another app than the
+  step began on stops it (`refused`, `stale`). What is left: events reach
+  an app a moment after they are posted, so the run or the click under way
+  as something appears may land in it; the keyboard may move within one
+  app; and a drag stopped part way lets go where the pointer is.
 - **Paused** by the owner's hand, Take over or their voice; On again only
   by Hand back or their words typed on the Mac. Nothing starts meanwhile,
-  and the time runs.
-- **Off** at its time, on Stop, on lock, sleep, screen saver or user
-  switch, on Pause KOS on this Mac, KOS's kill switch, a permission lost,
+  and the time runs. Pause and more time act on it with no session too.
+- **Off** at its time, by a clock that runs through sleep and that setting
+  the date does not move, read at each step; on Stop, with a session or
+  none, on the Mac or in a chat with a turn or a session of KOS's going
+  (`session.end` with no session and `stopped`, to every Mac that knows
+  the mode); on lock, sleep, screen saver or user
+  switch (a notice, or two looks in a row), on Pause KOS on this Mac, KOS's kill switch, a permission lost,
   the line dropping, unpairing or quitting. Its session ends with it, and
   nothing brings it back but the switch.
-- **The log.** Each step's entry carries `approvedBy: "whole screen"` and
-  `skipped`, the steps of it that would have asked and why.
+- **The log.** Each step's entry has `approvedBy` "whole screen",
+  `decidedVia` `whole-screen` and `skipped`, the steps of it that would
+  have asked and why, or that they were not judged, on a screen with no
+  index. They are columns KOS writes, never the call's arguments.
   `computer.whole` is written as the mode comes on over a session and as
   that session ends, with why.
 - **Versions.** `grants` 2. A KOS from before it reads `auto` as the
