@@ -159,6 +159,49 @@ describe("the dashboard's kept reads", () => {
     await waitFor(() => expect(screen.getByText("no asks")).toBeTruthy());
   });
 
+  it("clears stale when KOS answers that nothing changed: the same object back, the page told once and no more", async () => {
+    const kept = { asks: 1 };
+    let draws = 0;
+    function Asks({ read }: { read: () => Promise<{ asks: number }> }): React.ReactElement {
+      const { data, stale } = useResource("asks", read, { live: true });
+      draws += 1;
+      return <p>{data === undefined ? "placeholder" : `${data.asks} ask${stale ? " (stale)" : ""}`}</p>;
+    }
+    // What a read answered 304 gives back: the held object itself.
+    const read = vi.fn(() => Promise.resolve(kept));
+    const first = render(<Asks read={read} />);
+    await waitFor(() => expect(screen.getByText("1 ask")).toBeTruthy());
+    first.unmount();
+    let land: (v: { asks: number }) => void = () => undefined;
+    read.mockImplementation(() => new Promise((ok) => (land = ok)));
+    render(<Asks read={read} />);
+    expect(screen.getByText("1 ask (stale)")).toBeTruthy();
+    await act(async () => land(kept));
+    await waitFor(() => expect(screen.getByText("1 ask")).toBeTruthy());
+    // Confirmed: later polls that find nothing new draw nothing again.
+    read.mockImplementation(() => Promise.resolve(kept));
+    const settled = draws;
+    await act(async () => tick());
+    await act(async () => tick());
+    expect(read.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(draws).toBe(settled);
+  });
+
+  it("reads again after a change, never waiting on a read that left before it", async () => {
+    let land: (v: string) => void = () => undefined;
+    const read = vi.fn(() => new Promise<string>((ok) => (land = ok)));
+    render(<Page name="asks" read={read} />);
+    expect(read).toHaveBeenCalledTimes(1);
+    const early = land;
+    read.mockImplementation(() => Promise.resolve("after"));
+    changed();
+    await waitFor(() => expect(screen.getByText("after")).toBeTruthy());
+    expect(read).toHaveBeenCalledTimes(2);
+    // The earlier read lands late: it is not what shows.
+    await act(async () => early("before"));
+    expect(screen.getByText("after")).toBeTruthy();
+  });
+
   it("stays stale when the read fails, and Again gives up on a read that hangs", async () => {
     function Asks({ read }: { read: () => Promise<string> }): React.ReactElement {
       const { data, stale, error, reload: again } = useResource("asks", read);

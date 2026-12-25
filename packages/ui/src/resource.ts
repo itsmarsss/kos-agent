@@ -29,6 +29,8 @@ interface Entry {
   answered: number;
   /** About how many characters the value is, for the cap on what is kept. */
   size: number;
+  /** A page began to watch since the last answer: it drew what was kept as unconfirmed, and is told of the answer even when nothing changed. */
+  awaited: boolean;
   /** How to read it again, from the page that last showed it. */
   fetcher: (() => Promise<unknown>) | undefined;
   live: boolean;
@@ -71,7 +73,7 @@ function trim(except: string): void {
 function entryOf(key: string): Entry {
   let entry = entries.get(key);
   if (!entry) {
-    entry = { value: undefined, read: false, error: undefined, flying: undefined, flyingSince: 0, answered: 0, size: 0, fetcher: undefined, live: false, watchers: new Set(), version: 0 };
+    entry = { value: undefined, read: false, error: undefined, flying: undefined, flyingSince: 0, answered: 0, size: 0, awaited: false, fetcher: undefined, live: false, watchers: new Set(), version: 0 };
     entries.set(key, entry);
     trim(key);
   }
@@ -123,7 +125,12 @@ export function reload<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
       if (entry.flying !== read) return value;
       entry.flying = undefined;
       entry.answered += 1;
+      const before = entry.version;
       keep(key, value);
+      // The same answer as held (KOS said nothing changed) draws nothing again, except for a page that opened on the
+      // kept copy and waits to hear it is confirmed: told once, or its `stale` would never clear.
+      if (entry.version === before && entry.awaited) tell(entry);
+      entry.awaited = false;
       return value;
     },
     (error: unknown) => {
@@ -150,7 +157,11 @@ export function changed(): void {
   if (changing !== undefined) return;
   changing = setTimeout(() => {
     changing = undefined;
-    for (const [key, entry] of entries) again(entry, key);
+    for (const [key, entry] of entries) {
+      // A read that left before the change would answer with what was there before it.
+      entry.flying = undefined;
+      again(entry, key);
+    }
   }, 0);
 }
 
@@ -204,6 +215,7 @@ export function useResource<T>(key: string | null, fetcher: () => Promise<T>, { 
       if (key === null) return () => undefined;
       const entry = entryOf(key);
       entry.watchers.add(watcher);
+      entry.awaited = true;
       return () => void entry.watchers.delete(watcher);
     },
     [key],
