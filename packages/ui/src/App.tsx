@@ -1151,6 +1151,7 @@ export function App(): React.ReactElement {
       return shell(
         record ? (
           <ProjectOverview
+            key={record.slug}
             project={record}
             projects={projects}
             conversations={conversations}
