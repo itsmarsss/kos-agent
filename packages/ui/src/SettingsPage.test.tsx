@@ -394,6 +394,18 @@ describe("one save model", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith({ ANTHROPIC_API_KEY: "sk-ant-new-0000" }));
   });
 
+  it("shows the Claude Code the host reports under the engine, and no row when it reports none", async () => {
+    page("models");
+    await screen.findByRole("button", { name: "Build model" });
+    expect(document.querySelector('[data-field="Claude Code"]')).toBeNull();
+    cleanup();
+    vi.spyOn(api, "status").mockResolvedValue({ halted: false, queueDepth: 0, crons: 0, pendingApprovals: 0, claudeCode: { source: "bundled", version: "9.8.7" } });
+    page("models");
+    const row = await waitFor(() => document.querySelector<HTMLElement>('[data-field="Claude Code"]') ?? Promise.reject(new Error("no row")));
+    expect(within(row).getByText("9.8.7")).toBeTruthy();
+    expect(row.previousElementSibling?.getAttribute("data-field")).toBe("Engine");
+  });
+
   it("takes the build model from the engine's own list, naming no model of its own", async () => {
     page("models");
     fireEvent.click(await screen.findByRole("button", { name: "Build model" }));
