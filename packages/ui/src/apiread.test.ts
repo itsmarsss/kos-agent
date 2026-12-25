@@ -101,4 +101,17 @@ describe("a read through the dashboard's api", () => {
     // Nothing held: the read says no mark, and is answered whole.
     expect(sent.at(-1)!.mark).toBeUndefined();
   });
+
+  it("does not hold again the answer of a read that was out when the tab was locked out", async () => {
+    let land: (r: Response) => void = () => undefined;
+    answer = () => new Promise((ok) => (land = ok));
+    const out = api.folders();
+    await Promise.resolve();
+    forgetReads();
+    land(json({ folders: ["a"] }, 'W/"1"'));
+    expect(await out).toEqual({ folders: ["a"] });
+    answer = () => json({ folders: ["a"] }, 'W/"1"');
+    await api.folders();
+    expect(sent.at(-1)!.mark).toBeUndefined();
+  });
 });

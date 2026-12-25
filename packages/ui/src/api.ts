@@ -1932,6 +1932,8 @@ export class HttpError extends Error {
  */
 const held = new Map<string, { etag: string; value: unknown }>();
 const HELD_MAX = 60;
+/** How many times what was held has been forgotten: a read asked before the last time does not put its answer back. */
+let forgotten = 0;
 /** An answer past this is not held: a long chat with its pictures is megabytes. */
 const HELD_MAX_CHARS = 400_000;
 /** Reads on their way, by address: a second asker of the same thing waits on the first, unless it has been out too long (SHARE_MS). */
@@ -1941,20 +1943,26 @@ const flying = new Map<string, { read: Promise<unknown>; since: number }>();
 export function forgetReads(): void {
   held.clear();
   flying.clear();
+  forgotten += 1;
 }
 
 async function read<T>(path: string): Promise<T> {
   const kept = held.get(path);
+  const asked = forgotten;
   const res = await kosFetch(path, kept ? { headers: { "if-none-match": kept.etag } } : {});
+  // Forgotten while this was out (the session ended): its answer is given, never held again.
+  const mayHold = asked === forgotten;
   if (res.status === 304 && kept) {
-    // Last used, last out.
-    held.delete(path);
-    held.set(path, kept);
+    if (mayHold) {
+      // Last used, last out.
+      held.delete(path);
+      held.set(path, kept);
+    }
     return kept.value as T;
   }
   if (!res.ok) throw new HttpError(res.status, await readError(res, path));
   const etag = res.headers?.get("etag");
-  if (!etag) return (await res.json()) as T;
+  if (!etag || !mayHold) return (await res.json()) as T;
   const text = await res.text();
   const value = JSON.parse(text) as T;
   held.delete(path);
