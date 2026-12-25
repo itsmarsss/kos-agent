@@ -36,6 +36,19 @@ case $1 in
   iso-ext) r node .github/tmp/iso.mjs $X/extension.chrome.test.ts $X/extensionhanded.chrome.test.ts $X/extensionpanel.chrome.test.ts $U/widgets/artifact.chrome.test.ts ;;
   iso-fast) r node .github/tmp/iso.mjs packages/browser/src/page.test.ts $S/secrets/vault.test.ts $S/secrets/routes.test.ts $S/tools/browser.test.ts scripts/vm/setup.test.mjs scripts/vm/update.test.mjs scripts/vm/updateimages.test.mjs ;;
   breaks-*) r python3 .github/tmp/breaks.py ${1#breaks-} ;;
+  base-uimem) r $B base-uiartifact-mem 3 $U/widgets/artifact.chrome.test.ts ;;
+  new-uimem) for n in 3 4 6; do sed -i "s/^const LANES = [0-9]*/const LANES = $n/" $U/widgets/artifact.chrome.test.ts; r $B new-uiartifact-lanes$n 3 $U/widgets/artifact.chrome.test.ts; done ;;
+  voice-*|base-voice) bash .github/tmp/voice.sh 20 ;;
+  base-again)
+    python3 .github/tmp/breaks.py redirect
+    r $B base-setup 3 scripts/vm/setup.test.mjs
+    r $B base-update 3 scripts/vm/update.test.mjs ;;
+  new-again)
+    r $B new-setup 3 scripts/vm/setup.test.mjs
+    r $B new-update 3 scripts/vm/update.test.mjs scripts/vm/updateimages.test.mjs
+    r $B new-page 3 packages/browser/src/page.test.ts
+    r $B new-vault 3 $S/secrets/vault.test.ts $S/secrets/routes.test.ts
+    r $B new-toolsbrowser 3 $S/tools/browser.test.ts ;;
   parity)
     cp .github/tmp/artifactcheckparity.chrome.test.ts $S/systems/
     r pnpm exec vitest run $S/systems/artifactcheckparity.chrome.test.ts ;;

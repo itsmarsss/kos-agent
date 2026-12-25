@@ -4,6 +4,11 @@ H="packages/harness/src/"; B="packages/browser/src/"; X="packages/browser-extens
 AC=H+"systems/artifactcheck"; EX=H+"systems/artifactexport"
 P=[B+"page.test.ts"]; VT=[H+"secrets/vault.test.ts"]; RT=[H+"secrets/routes.test.ts"]
 G={
+"again":[],
+"redirect":[
+ ("tools/browser: a redirect to KOS is read, the tool's own check alone gone",H+"tools/browser.ts",'if (!(await onKos(tab))) return seen;','return seen;',[H+"tools/browser.test.ts"]),
+ ("tools/browser: a redirect to KOS is read, the hands' check gone",H+"tools/browser.ts",'offLimits: (url) => (reaches(url) ? KOS_PAGE_REFUSED : undefined),','offLimits: () => undefined,',[H+"tools/browser.test.ts"]),
+],
 "fast":[
  ("page: no longer wait while a request the action started is open",B+"page.ts",'if (at >= since) return "started";','if (at >= since) return false;',P),
  ("page: busy limit 2500 to 800",B+"page.ts",'SETTLE_BUSY_MS = 2_500','SETTLE_BUSY_MS = 800',P),
@@ -34,9 +39,10 @@ G={
  ("extension: a hidden site is open to KOS",X+"worker.ts",'return isHidden(url, settings.hiddenSites) || isKosPage(','return isKosPage(',[X+"extension.chrome.test.ts"]),
  ("extension: KOS's own pages are open to it",X+"worker.ts",' || isKosPage(url, pairings.map((p) => p.url));',';',[X+"extension.chrome.test.ts"]),
  ("handed tab: a batch goes on once the owner took the tab",X+"worker.ts",'if (err instanceof CallError && WHOLE_BATCH.has(err.code)) throw err;','',[X+"extensionhanded.chrome.test.ts"]),
- ("extension panel: KOS is not told of an unpairing",X+"worker.ts",'if (say) link?.unpair();','',[X+"extensionpanel.chrome.test.ts"]),
+ ("extension panel: KOS is not told of an unpairing",X+"worker.ts",'if (say) link?.unpair();','void say;',[X+"extensionpanel.chrome.test.ts"]),
  ("ui artifact: a page's own ground gets no mark",S+"artifactdoc.ts",'var now=own?"own":near','var now=near',[U+"widgets/artifact.chrome.test.ts"]),
 ]}
+G["again"]=[b for g in G.values() for b in g if "unpairing" in b[0]] + G["redirect"]
 def sh(c): return subprocess.run(c,shell=True,capture_output=True,text=True)
 bad=0
 for name,f,old,new,tests in G[sys.argv[1]]:

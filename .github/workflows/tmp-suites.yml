@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        job: [iso-ext, base-check, base-ui, base-rest, new-chrome, breaks-check, breaks-export, breaks-fast, base-iso, iso-check, iso-fast, open-rest]
+        job: [voice-new, base-voice, base-uimem, new-uimem, breaks-again, base-again, new-again]
     name: ${{ matrix.job }}
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - if: startsWith(matrix.job, 'iso-ext')
+      - if: startsWith(matrix.job, 'breaks-again')
         run: pnpm lint
       - run: pnpm -C packages/browser-extension build
       - run: pnpm -C packages/ui build
