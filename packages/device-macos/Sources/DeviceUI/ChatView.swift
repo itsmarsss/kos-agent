@@ -198,36 +198,32 @@ public struct ChatView: View {
         Text(hint).font(.kos(.tiny)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 2)
       }
       // Listening, what is heard stands where what is typed does; the draft waits under it, as it was.
-      HStack(alignment: .top, spacing: 6) {
-        ZStack(alignment: .topLeading) {
-          TextField("", text: $model.draft, axis: .vertical)
-            .textFieldStyle(.plain)
-            .lineLimit(1...12)
-            .focused($typing)
-            // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
-            .disabled(!model.usable || hearing)
-            .onSubmit(sendDraft)
-            .onChange(of: model.menu?.token.raw) { picked = 0 }
-            .onChange(of: typing) { if typing { model.readSelection() } }
-            .onChange(of: model.draft) { voice.note = nil }
-            .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape]) { press in menuKey(press) }
-            // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
-            .overlay(alignment: .topLeading) {
-              if model.draft.isEmpty && !hearing {
-                Text(voice.muted ? "Muted" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
-                  .foregroundStyle(Theme.faint)
-                  .lineLimit(1)
-                  .truncationMode(.tail)
-                  .allowsHitTesting(false)
-              }
+      ZStack(alignment: .topLeading) {
+        TextField("", text: $model.draft, axis: .vertical)
+          .textFieldStyle(.plain)
+          .lineLimit(1...12)
+          .focused($typing)
+          // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
+          .disabled(!model.usable || hearing)
+          .onSubmit(sendDraft)
+          .onChange(of: model.menu?.token.raw) { picked = 0 }
+          .onChange(of: typing) { if typing { model.readSelection() } }
+          .onChange(of: model.draft) { voice.note = nil }
+          .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape]) { press in menuKey(press) }
+          // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
+          .overlay(alignment: .topLeading) {
+            if model.draft.isEmpty && !hearing {
+              Text(voice.muted ? "Muted" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
+                .foregroundStyle(Theme.faint)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .allowsHitTesting(false)
             }
-            .opacity(hearing ? 0 : 1)
-          if hearing {
-            Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening)
           }
+          .opacity(hearing ? 0 : 1)
+        if hearing {
+          Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening)
         }
-        // On the first line, over the round buttons' column.
-        if model.draftHeard && !hearing { HeardIcon().frame(width: 30, height: 19) }
       }
       HStack(spacing: 6) {
         if let models = model.models, models.offered {
@@ -244,6 +240,7 @@ public struct ChatView: View {
           .help(models.labels == nil ? "The model KOS answers with, everywhere" : "This chat's model on Claude Code; Default follows KOS, Settings, Models")
         }
         ModeChip(mode: model.mode, open: modeMenu, cycle: { model.cycleMode() }, menu: { modeMenu.toggle() })
+        if model.draftHeard && !hearing { HeardChip() }
         Spacer(minLength: 4)
         // Always there beside the microphone, so the way to leave it on is not found only after a first press.
         IconButton(

@@ -4,68 +4,84 @@ import SwiftUI
 /// The chat's mode in the composer, as the dashboard's and the side panel's mode chip: the hand in Ask, the bolt
 /// and the accent in Auto, with how long Auto has left. A press on the words in Auto goes back to Ask, and in Ask
 /// opens `ModeMenu`, as the chevron does: going into Auto is a choice made in the menu, never one press or a key. The words count down each half minute, and an Auto whose time ran out reads as Ask.
+///
+/// A thumb's chip (`size`) is pressed over 44 points, more than it is drawn. In Ask it has no chevron: its press
+/// opens the same menu.
 public struct ModeChip: View {
   private let mode: ChatMode
   private let open: Bool
-  private let keys: Bool
-  private let height: CGFloat
+  private let size: ChipSize
   private let cycle: () -> Void
   private let menu: () -> Void
   @State private var hovering = false
 
-  /// `keys`: a pointer's, so the tooltip says press rather than tap. `height`: the row's, where the composer's controls are
-  /// taller than a chip (the phone's).
-  public init(mode: ChatMode, open: Bool = false, keys: Bool = true, height: CGFloat = 24, cycle: @escaping () -> Void, menu: @escaping () -> Void) {
+  /// The height a thumb's press takes.
+  private static let reach: CGFloat = 44
+
+  public init(mode: ChatMode, open: Bool = false, size: ChipSize = .desk, cycle: @escaping () -> Void, menu: @escaping () -> Void) {
     self.mode = mode
     self.open = open
-    self.keys = keys
-    self.height = height
+    self.size = size
     self.cycle = cycle
     self.menu = menu
   }
+
+  private var thumb: Bool { size == .thumb }
 
   public var body: some View {
     TimelineView(.periodic(from: .now, by: 30)) { context in
       let live = mode.live(now: context.date)
       let lit = live.mode == .auto
+      let chevron = lit || !thumb
       HStack(spacing: 0) {
         Button(action: lit ? cycle : menu) {
           HStack(spacing: 4) {
-            Image(systemName: lit ? "bolt.fill" : "hand.raised").font(.system(size: height > 30 ? 13 : 10, weight: .semibold))
+            Image(systemName: lit ? "bolt.fill" : "hand.raised").font(.system(size: size.symbol, weight: .semibold))
             Text(live.label(now: context.date)).lineLimit(1).fixedSize()
           }
-          .padding(.leading, height > 30 ? 16 : 10)
-          .padding(.trailing, 5)
+          .padding(.leading, size.ends)
+          .padding(.trailing, chevron ? 5 : size.ends)
           .frame(maxHeight: .infinity)
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Mode: \(live.label(now: context.date))")
         .accessibilityHint(lit ? "Goes back to Ask" : "Opens the modes to choose from")
-        Button(action: menu) {
-          Image(systemName: "chevron.down").font(.system(size: height > 30 ? 10 : 8, weight: .bold))
-            .rotationEffect(.degrees(open ? 180 : 0))
-            .padding(.leading, 3)
-            .padding(.trailing, height > 30 ? 16 : 9)
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
+        if chevron {
+          Button(action: menu) {
+            Image(systemName: "chevron.down").font(.system(size: size.chevron, weight: .bold))
+              .rotationEffect(.degrees(open ? 180 : 0))
+              .padding(.leading, 3)
+              .padding(.trailing, size.ends - 1)
+              // A thumb's reaches past the chip's end and over the words' last letters.
+              .frame(minWidth: thumb ? Self.reach : nil, maxHeight: .infinity)
+              .contentShape(Rectangle())
+              .padding(.horizontal, thumb ? -Self.spill : 0)
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Mode options")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Mode options")
       }
-      .font(.kos(height > 30 ? .dense : .detail))
+      .font(size.words)
       .foregroundStyle(lit ? Theme.accent : hovering ? Theme.text : Theme.muted)
-      .frame(height: height)
-      .background(Capsule().fill(lit ? Theme.accent.opacity(Theme.tint).blended(over: Theme.panel) : hovering ? Theme.line : Theme.panel2))
-      .contentShape(Capsule())
+      .frame(height: thumb ? max(Self.reach, size.height) : size.height)
+      .background {
+        Capsule()
+          .fill(lit ? Theme.accent.opacity(Theme.tint).blended(over: Theme.panel) : hovering ? Theme.line : Theme.panel2)
+          .frame(height: size.height)
+      }
+      .contentShape(Rectangle())
       .onHover { hovering = $0 }
       .pointingHand()
       .animation(Theme.hover, value: hovering)
       .animation(Theme.spring, value: open)
-      .help(live.tip(now: context.date, keys: keys))
+      .help(live.tip(now: context.date, keys: !thumb))
     }
     .fixedSize(horizontal: true, vertical: false)
   }
+
+  /// How far a thumb's chevron is pressed past where it is drawn, on each side.
+  private static let spill: CGFloat = 9
 }
 
 /// What the mode chip opens, as labels and controls alone: Ask or Auto; in Auto, how long it lasts and whether it
