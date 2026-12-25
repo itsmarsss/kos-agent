@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { domMax, LazyMotion } from "motion/react";
 import { useRef, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -196,6 +197,64 @@ describe("the one menu", () => {
       vi.runAllTimers();
     });
     expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Open" }));
+    vi.useRealTimers();
+  });
+
+  it("forgets a lift lost by another kind of pointer when a first pointer presses a row", () => {
+    const picked = vi.fn();
+    // A mouse's lift is lost, the menu is opened at a point, and a finger taps a row: the mouse is not waited for.
+    window.dispatchEvent(Object.assign(new Event("pointerdown"), { pointerId: 1, isPrimary: true, pointerType: "mouse" }));
+    render(<Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: picked }]} />);
+    tap(screen.getByRole("menuitem", { name: "Open" }), 31, true);
+    expect(picked).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(Object.assign(new Event("pointerup"), { pointerId: 1 }));
+  });
+
+  it("takes a click no pointer made, and on a menu hung from a button a pointer's only after its press on the menu", () => {
+    const picked = vi.fn();
+    render(<Opener onRename={picked} />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    // Assistive tech clicks with a detail and no pointer events: nothing pressed or lifted since the menu opened.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }), { detail: 1 });
+    expect(picked).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const row = screen.getByRole("menuitem", { name: "Rename" });
+    // A pointer is about: its click with no press on the menu is some other press's, and one after its own press is a choice.
+    press("pointerdown", 41);
+    press("pointerup", 41);
+    fireEvent.click(row, { detail: 1 });
+    expect(picked).toHaveBeenCalledTimes(1);
+    tap(row, 42, true);
+    expect(picked).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the focus where a choice put it: the lift of the tap that chooses does not pull it back into the closing menu", () => {
+    vi.useFakeTimers();
+    /** A menu held open at a point as a long press holds it, one verb of which focuses a field (an inline Rename). */
+    function Held(): ReactElement {
+      const [open, setOpen] = useState(true);
+      const field = useRef<HTMLInputElement>(null);
+      return (
+        <LazyMotion features={domMax}>
+          <input ref={field} aria-label="Name" defaultValue="notes.md" />
+          <Menu open={open} onClose={() => setOpen(false)} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: () => undefined }, { label: "Rename", act: () => field.current?.focus() }]} />
+        </LazyMotion>
+      );
+    }
+    press("pointerdown", 21);
+    render(<Held />);
+    act(() => {
+      press("pointerup", 21);
+      vi.advanceTimersByTime(200);
+    });
+    const field = screen.getByRole("textbox", { name: "Name" });
+    act(() => tap(screen.getByRole("menuitem", { name: "Rename" }), 22, true));
+    expect(document.activeElement).toBe(field);
+    // The menu's leaving takes longer than the wait after a lift: while it is still drawn, and once it is gone, the field keeps the focus.
+    act(() => void vi.advanceTimersByTime(160));
+    expect(document.activeElement).toBe(field);
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(document.activeElement).toBe(field);
     vi.useRealTimers();
   });
 
