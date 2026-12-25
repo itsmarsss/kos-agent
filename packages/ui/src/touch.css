@@ -613,6 +613,13 @@
   }
 }
 
+/* A chat in a short, narrow window, whose root is held: a long draft takes a quarter of the window, not two fifths, and the thread
+   gives up half its padding, so the bar, a finger's height of thread and the composer all end inside the window. At two fifths
+   six lines at 860 by 260 ended 2.6 px under its foot, where a held root cannot be scrolled to. */
+@media (max-width: 860px) and (max-height: 500px) {
+  .chats-composer textarea { max-height: 25vh; }
+  .chats-thread { padding-block: 0.5rem; }
+}
 /* A list's sheet in a short window scrolls as one, its actions and its Delete with it: pinned, they left its facts a strip of 50 px. */
 @media (max-height: 500px) {
   .list-pane--sheet { overflow-y: auto; overscroll-behavior: contain; }
