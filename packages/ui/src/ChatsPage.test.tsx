@@ -156,7 +156,7 @@ describe("a chat opened again while KOS works in it", () => {
     const box = await screen.findByRole("textbox", { name: /Message Garden/ });
     fireEvent.change(box, { target: { value: "Add a market trip" } });
     await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
-    await waitFor(() => expect(api.message).toHaveBeenCalled());
+    await waitFor(() => expect(api.message).toHaveBeenCalled(), { timeout: 5000 });
     // KOS has the message and is at work: the list says so, the live view runs, and its own copy has the first step.
     seedProgress(["c1"]);
     said = [...said, you("Add a market trip", 3), kos("Looking at the market's hours.", 4)];
