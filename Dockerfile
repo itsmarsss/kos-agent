@@ -5,6 +5,22 @@
 # the Google account server and the workspace's git and time MCP servers run through uvx.
 FROM ghcr.io/astral-sh/uv:0.12.17@sha256:10787c682e4184e4f290de1171fd4703dc63de99221f10fe1c99002ce7fa9acc AS uv
 
+# The sources with modes of their own. The checkout's modes never reach the
+# image: one written under a private umask (files 0600, folders 0700) would
+# leave /app closed to the runtime user, and KOS would not start. Readable and
+# traversable by all here, executables kept; what the install and the builds
+# below write is too (root's umask in a build is 022), and the runtime stage
+# checks it. The build stage copies from here, so two checkouts that differ
+# only in modes are one build to Docker's cache.
+FROM node:22-bookworm-slim AS sources
+WORKDIR /src
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json tsconfig.base.json ./
+COPY packages ./packages
+# /manifests is what the install reads and no more, so it is run again only when a dependency changes.
+RUN chmod -R a+rX /src \
+  && mkdir /manifests \
+  && cp --parents package.json pnpm-lock.yaml pnpm-workspace.yaml packages/*/package.json /manifests
+
 FROM node:22-bookworm-slim AS build
 WORKDIR /src
 # Native modules (better-sqlite3) build from source when a new Node has no
@@ -13,17 +29,10 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json tsconfig.base.json ./
-COPY packages ./packages
-# The checkout's modes never reach the image. One written under a private
-# umask (files 0600, folders 0700) would leave /app closed to the runtime
-# user, and KOS would not start. Readable and traversable by all here,
-# executables kept; what the install and the builds below write is too
-# (root's umask in a build is 022), and the runtime stage checks it.
-RUN chmod -R a+rX /src
+COPY --from=sources /manifests ./
 RUN pnpm install --frozen-lockfile
+COPY --from=sources /src ./
 RUN pnpm build
-RUN pnpm -C packages/ui build
 # The image holds no Claude Code. The Agent SDK's install brings a copy for
 # this platform; it is removed here, in the build stage, so no layer of the
 # image has it. The engine runs the host's shared copy (KOS_CLAUDE_BIN,
