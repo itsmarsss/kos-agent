@@ -48,8 +48,12 @@ export class BindingGoneError extends Error {
  */
 export class StoppedUnreadError extends Error {
   override name = "StoppedUnreadError";
-  constructor() {
-    super("Not sent: Stop was pressed before KOS read this.");
+  /** `words` are the message as it stood when the Stop landed: as the owner last edited it while it waited. `shut` when the kill switch was the Stop. */
+  constructor(
+    readonly words: string,
+    shut = false,
+  ) {
+    super(shut ? "Not sent: KOS was shut off before it read this." : "Not sent: Stop was pressed before KOS read this.");
   }
 }
 
@@ -502,7 +506,8 @@ export interface TurnPresence {
    * follows: only that it was heard is said here.
    */
   complete(reply: OutboundMessage, how?: { waiting?: boolean; heard?: boolean }): Promise<void>;
-  fail(message: string): Promise<void>;
+  /** `unread`: the turn never began, a Stop having taken the words first; they are these, as they stood, for a surface with a box to give them back to. */
+  fail(message: string, unread?: string): Promise<void>;
   /** Optional: the turn is over and its story is told; a surface that keeps it for a restart lets it go. */
   close?(): void;
 }

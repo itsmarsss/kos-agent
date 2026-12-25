@@ -389,7 +389,7 @@ describe("telling the turn's story on a surface with a presence", () => {
     const adapter = new InMemoryAdapter();
     adapter.withPresence = true;
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const runtime = new ChannelRuntime({ adapter, handleTurn: async () => { throw new StoppedUnreadError(); } });
+    const runtime = new ChannelRuntime({ adapter, handleTurn: async () => { throw new StoppedUnreadError("and another thing"); } });
     await runtime.start();
     await adapter.receive({ channel: "memory", senderId: "u1", text: "and another thing" });
     expect(adapter.completed).toEqual([{ text: "failed: Not sent: Stop was pressed before KOS read this." }]);

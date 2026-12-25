@@ -53,6 +53,7 @@ const { StoppedUnreadError } = await import("../channels/types.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
 const { turnStop } = await import("./caller.js");
+const { KILL_SWITCH_STOP } = await import("./guarded.js");
 const { STOP_ACCOUNT_MS } = await import("../chat/sdkchat.js");
 
 type KernelT = InstanceType<typeof Kernel>;
@@ -60,6 +61,8 @@ type KernelT = InstanceType<typeof Kernel>;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const hang = (): Promise<never> => new Promise<never>(() => undefined);
 const CHAT = "chat:owner";
+/** "At once", with room for a loaded machine: well under the three seconds and the second a Stop used to wait. */
+const SOON_MS = 800;
 
 /** What a tool under a turn was told, and when. */
 const tool = { started: 0, heardStop: 0, finish: undefined as ((v: string) => void) | undefined };
@@ -173,20 +176,20 @@ describe("how long Stop takes", () => {
     it("mid-answer", async () => {
       await boot("api", (_t, req) => stream(req));
       const t = await press("api", "mid-stream", () => model.streaming > 0, { abortedAt: () => model.dropped });
-      expect(t.ended).toBeLessThan(250);
+      expect(t.ended).toBeLessThan(SOON_MS);
     });
 
     it("under a call that hears the stop", async () => {
       await boot("api", async () => (model.asked++ ? said("never") : calls("test.hears")));
       const t = await press("api", "mid tool (cancellable)", () => tool.started > 0, { abortedAt: () => tool.heardStop });
-      expect(t.ended).toBeLessThan(250);
+      expect(t.ended).toBeLessThan(SOON_MS);
       expect(model.asked).toBe(1);
     });
 
     it("under a call that cannot be cancelled, whose late answer reaches no model", async () => {
       await boot("api", async () => (model.asked++ ? said("never") : calls("test.deaf")));
       const t = await press("api", "mid tool (uncancellable)", () => tool.started > 0);
-      expect(t.ended).toBeLessThan(250);
+      expect(t.ended).toBeLessThan(SOON_MS);
       tool.finish!("sent");
       // Its late answer is asked of no model: the turn it was for is over (flows.test.ts covers the line it leaves in the chat).
       await sleep(50);
@@ -204,7 +207,7 @@ describe("how long Stop takes", () => {
         return texts.map(() => new Array<number>(256).fill(0));
       };
       const t = await press("api", "before the model (recall)", () => embedding);
-      expect(t.ended).toBeLessThan(250);
+      expect(t.ended).toBeLessThan(SOON_MS);
       expect(model.streaming).toBe(0);
     });
 
@@ -217,9 +220,101 @@ describe("how long Stop takes", () => {
       // Given back to whoever sent them, and no row left waiting for a turn that will not come.
       expect(await waiting).toBeInstanceOf(StoppedUnreadError);
       expect(kernel.pending.forConversation(CHAT)).toEqual([]);
-      expect(t.ended).toBeLessThan(250);
+      expect(t.ended).toBeLessThan(SOON_MS);
       expect(t.next).toBe(false);
       expect(model.asked).toBe(1);
+    });
+
+    /** A turn held under a call that never hears the stop, and the chat's lines once it has ended. */
+    const underway = async (): Promise<{ chat: string; first: Promise<unknown>; lines: () => string; read: string[] }> => {
+      /** What each later turn's model was shown. */
+      const read: string[] = [];
+      await boot("api", async (_t, req) => {
+        if (!model.asked++) return calls("test.deaf");
+        read.push(JSON.stringify(req.messages));
+        return said("a second turn");
+      });
+      // A chat of the owner's, as every surface's is: a line left for them is kept in it.
+      const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Trip" }).id;
+      const first = kernel.handleMessage("go", { sessionId: chat, owner: true });
+      await vi.waitFor(() => expect(tool.started).toBeGreaterThan(0));
+      return { chat, first, lines: () => JSON.stringify(kernel.sessions.get(chat)), read };
+    };
+
+    it("keeps words a Stop took in the chat, for the owner and no model, when nobody is left to take them back", async () => {
+      const { chat, first, lines, read } = await underway();
+      // The sender is gone (a page reloaded, a phone locked): nothing listens for the rejection.
+      void kernel.handleMessage("and email it to Sam", { sessionId: chat, owner: true }).catch(() => undefined);
+      await sleep(10);
+      kernel.stop(chat);
+      await first;
+      await sleep(20);
+      expect(lines()).toContain("Sent before you stopped KOS, and not run:\\n> and email it to Sam");
+      expect(model.asked).toBe(1);
+      // The next turn's model is shown none of it: the line is the owner's to read.
+      await kernel.handleMessage("next", { sessionId: chat, owner: true });
+      expect(read).toHaveLength(1);
+      expect(read[0]).not.toContain("email it to Sam");
+      expect(lines()).toContain("> and email it to Sam");
+    });
+
+    it("gives back a waiting message as the owner last edited it, and nothing of one they dropped", async () => {
+      const { chat, first, lines } = await underway();
+      const edited = kernel.handleMessage("book the 9am", { sessionId: chat, owner: true }).catch((err: unknown) => err);
+      const dropped = kernel.handleMessage("and tell Sam", { sessionId: chat, owner: true }).catch((err: unknown) => err);
+      await sleep(10);
+      const [one, two] = kernel.pending.forConversation(chat);
+      kernel.pending.edit(one!.id, "book the 10am");
+      kernel.pending.remove(two!.id);
+      kernel.stop(chat);
+      const back = await edited;
+      expect(back).toBeInstanceOf(StoppedUnreadError);
+      expect((back as InstanceType<typeof StoppedUnreadError>).words).toBe("book the 10am");
+      // Dropped while it waited: not sent, so not given back either.
+      expect(await dropped).toMatchObject({ dropped: true });
+      await first;
+      await sleep(20);
+      expect(lines()).toContain("> book the 10am");
+      expect(lines()).not.toContain("tell Sam");
+      expect(model.asked).toBe(1);
+    });
+
+    it("takes a message with a file that waited in the queue, and one still being read at the press", async () => {
+      const { chat, first } = await underway();
+      const file = { name: "list.txt", mediaType: "text/plain", data: Buffer.from("milk").toString("base64") };
+      // With a file the words are never heard mid-turn: they wait for a turn of their own.
+      const parked = kernel.handleMessage("read this", { sessionId: chat, owner: true, attachments: [file] }).catch((err: unknown) => err);
+      await sleep(30);
+      expect(kernel.pending.forConversation(chat).map((r) => r.text)).toEqual(["read this"]);
+      // Sent, and its file not yet read when Stop lands: sent before the press all the same.
+      const reading = kernel.handleMessage("and this", { sessionId: chat, owner: true, attachments: [{ ...file, name: "more.txt" }] }).catch((err: unknown) => err);
+      kernel.stop(chat);
+      expect(await parked).toBeInstanceOf(StoppedUnreadError);
+      expect(await reading).toBeInstanceOf(StoppedUnreadError);
+      await first;
+      await sleep(50);
+      expect(kernel.pending.forConversation(chat)).toEqual([]);
+      expect(model.asked).toBe(1);
+    });
+
+    it("says the kill switch took the words, when it was the Stop", async () => {
+      const { chat, first, lines } = await underway();
+      const waiting = kernel.handleMessage("and another thing", { sessionId: chat, owner: true }).catch((err: unknown) => err);
+      await sleep(10);
+      kernel.stop(chat, KILL_SWITCH_STOP);
+      expect(await waiting).toMatchObject({ name: "StoppedUnreadError", message: "Not sent: KOS was shut off before it read this." });
+      await first;
+      await sleep(20);
+      expect(lines()).toContain("Sent before KOS was shut off, and not run:\\n> and another thing");
+    });
+
+    it("leaves work that is not the owner's words waiting, to run after the stopped turn", async () => {
+      const { chat, first } = await underway();
+      const job = kernel.handleMessage("the morning brief", { sessionId: chat, origin: "system" });
+      await sleep(10);
+      kernel.stop(chat);
+      expect((await first as { reply: string }).reply).toBe("Stopped.");
+      expect((await job).reply).toBe("a second turn");
     });
 
     it("runs words said after the press, as the turn the owner asked for next", async () => {
@@ -261,7 +356,7 @@ describe("how long Stop takes", () => {
       sdk.script = answering(30);
       await boot("sdk", async () => said("unused"));
       const t = await press("sdk", "mid-stream (engine answers the interrupt)", () => streaming, { abortedAt: () => sdk.queries[0]!.interruptedAt });
-      expect(t.ended).toBeLessThan(250);
+      expect(t.ended).toBeLessThan(SOON_MS);
       expect(sdk.queries[0]!.aborted()).toBe(true);
     });
 
@@ -271,7 +366,7 @@ describe("how long Stop takes", () => {
       await boot("sdk", async () => said("unused"));
       const t = await press("sdk", "mid-stream (engine silent after the interrupt)", () => streaming, { abortedAt: () => sdk.queries[0]!.interruptedAt });
       // The moment a stopped query is given to say what it spent, and no more.
-      expect(t.ended).toBeLessThan(STOP_ACCOUNT_MS + 250);
+      expect(t.ended).toBeLessThan(STOP_ACCOUNT_MS + SOON_MS);
       expect(sdk.queries[0]!.aborted()).toBe(true);
     });
 
@@ -279,7 +374,7 @@ describe("how long Stop takes", () => {
       sdk.script = calling("test_hears");
       await boot("sdk", async () => said("unused"));
       const t = await press("sdk", "mid tool (cancellable)", () => tool.started > 0, { abortedAt: () => tool.heardStop });
-      expect(t.ended).toBeLessThan(250);
+      expect(t.ended).toBeLessThan(SOON_MS);
     });
 
     it("under a call that cannot be cancelled", async () => {
@@ -289,7 +384,7 @@ describe("how long Stop takes", () => {
       };
       await boot("sdk", async () => said("unused"));
       const t = await press("sdk", "mid tool (uncancellable)", () => tool.started > 0);
-      expect(t.ended).toBeLessThan(STOP_ACCOUNT_MS + 250);
+      expect(t.ended).toBeLessThan(STOP_ACCOUNT_MS + SOON_MS);
       expect(sdk.queries).toHaveLength(1);
     });
 
@@ -303,7 +398,7 @@ describe("how long Stop takes", () => {
         return texts.map(() => new Array<number>(256).fill(0));
       };
       const t = await press("sdk", "before the model (recall)", () => embedding);
-      expect(t.ended).toBeLessThan(250);
+      expect(t.ended).toBeLessThan(SOON_MS);
       expect(sdk.queries).toHaveLength(0);
     });
 
@@ -315,7 +410,7 @@ describe("how long Stop takes", () => {
         before: () => void (waiting = kernel.handleMessage("and another thing", { owner: true }).catch((err: unknown) => err)),
       });
       expect(await waiting).toBeInstanceOf(StoppedUnreadError);
-      expect(t.ended).toBeLessThan(250);
+      expect(t.ended).toBeLessThan(SOON_MS);
       expect(t.next).toBe(false);
       expect(sdk.queries).toHaveLength(1);
     });

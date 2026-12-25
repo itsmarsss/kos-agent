@@ -503,7 +503,8 @@ export class ChannelRuntime {
       const said = err instanceof BindingGoneError || err instanceof StoppedUnreadError ? err.message : this.errorReply;
       try {
         if (presence) {
-          await presence.fail(this.scrub(said));
+          // Words a Stop took go back as they stood, for a surface with a box to put them in.
+          await presence.fail(this.scrub(said), err instanceof StoppedUnreadError ? this.scrub(err.words) : undefined);
         } else {
           await this.adapter.send(msg.senderId, { text: this.scrub(said) });
         }
