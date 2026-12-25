@@ -7,6 +7,7 @@
 //   node scripts/bench/agents.mjs --report bench-out/main.json bench-out/claude-in-chrome.json
 //   node scripts/bench/agents.mjs --trace bench-out/main.json [--tasks scroll] [--runners mac]
 //   node scripts/bench/agents.mjs --steps bench-out/main.json [--tasks scroll] [--runners mac]
+//   node scripts/bench/agents.mjs --live --label live --dir <scratch folder> --port 4551 [--runs 3] [--latency 300]
 //
 // It starts a scratch KOS of its own in --dir (a workspace, a HOME and a port of its own) and
 // stops it afterwards; it never talks to another host. See scripts/bench/README.md.
@@ -64,6 +65,15 @@ if (args.serve) {
   });
   log(`serving ${TASKS.map((t) => t.name).join(", ")} at ${site.url}; results in ${file}`);
   await new Promise(() => undefined);
+}
+
+// ---------------------------------------------------------------- the live plumbing, with no model
+
+if (args.live) {
+  // A scratch KOS whose live route is a script: what a live session's plumbing costs with the model's latency taken out.
+  const { benchLive } = await import("./lib/live.mjs");
+  await benchLive({ root: ROOT, args, out: OUT, label: LABEL, log });
+  process.exit(0);
 }
 
 // ---------------------------------------------------------------- a scratch KOS

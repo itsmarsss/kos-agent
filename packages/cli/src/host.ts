@@ -1054,6 +1054,8 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
 
   // A chat that borrowed the owner's Chrome browses there.
   kernel.setBrowserElsewhere(computer.chrome);
+  // The paired computers' screens, for a turn asked to run as a live session.
+  kernel.setLiveScreens(computer.live);
   // Each of the owner's turns knows what they have paired, so "on my Mac" is a device, not a guess.
   kernel.setPaired(() => computer.paired());
   // A yes on a secret's ask is never taken from where KOS's own hand is.

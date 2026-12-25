@@ -1230,6 +1230,32 @@ describe("handleApiRequest", () => {
     expect(unknown.status).toBe(404);
   });
 
+  it("sends a message asked to be live through its thread's own door: a project's and KOS's own are never run as a plain chat", async () => {
+    const project = kernel.manifest.createProject({ name: "Ledger", type: "budget" });
+    const asProject = vi.spyOn(kernel, "handleProjectTurn");
+    const asOrchestrator = vi.spyOn(kernel, "handleOrchestratorTurn");
+    const asChat = vi.spyOn(kernel, "handleMessage");
+    const turn = await handleApiRequest(kernel, { method: "POST", path: "/api/message", body: { text: "hello", sessionId: `project:${project.slug}`, live: true } });
+    expect(turn.status).toBe(200);
+    expect(asProject).toHaveBeenCalledWith(project.slug, "hello", expect.objectContaining({ live: true, owner: true, channel: "dashboard" }));
+    // The project's handler is what called the turn, in the project's thread, and the ask to be live went with it.
+    expect(asChat).toHaveBeenCalledTimes(1);
+    expect(asChat.mock.calls[0]![1]).toMatchObject({ sessionId: `project:${project.slug}`, live: true });
+    expect((turn.body as { conversationId: string }).conversationId).toBe(`project:${project.slug}`);
+    // With no live route the turn says so and runs as the thread's own.
+    expect((turn.body as { reply: string }).reply).toMatch(/^Not live: /);
+
+    const own = await handleApiRequest(kernel, { method: "POST", path: "/api/message", body: { text: "hello", sessionId: orchestratorId(kernel.profile.ownerId), live: true } });
+    expect(own.status).toBe(200);
+    expect(asOrchestrator).toHaveBeenCalledWith("hello", expect.objectContaining({ live: true, owner: true }));
+    // A plain chat still gets it directly.
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Plain" }).id;
+    await handleApiRequest(kernel, { method: "POST", path: "/api/message", body: { text: "hello", sessionId: chat, live: true } });
+    expect(asChat.mock.calls.at(-1)).toEqual(["hello", expect.objectContaining({ sessionId: chat, live: true, owner: true })]);
+    expect(asProject).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
+  });
+
   it("starts a conversation inside a project, and routes a project turn", async () => {
     const project = kernel.manifest.createProject({ name: "Budget", type: "budget" });
     const made = await handleApiRequest(kernel, { method: "POST", path: "/api/conversations/new", body: { title: "Receipts", projectSlug: project.slug } });

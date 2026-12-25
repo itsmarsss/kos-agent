@@ -1,5 +1,5 @@
 import { fenced } from "@kos/browser";
-import { isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
+import { approvalOf, callOrder, isAttended, isOwnerTurn, ownWordsOn, registerSecretType, SECRET_TYPE, turnStop, type AuditEntry, type KosModule, type LiveScreens, type ModuleContext, type SecretTypeDeps, type ToolRisk } from "@kos/harness";
 import { CLIPBOARD_READ, ScreenMemory, UNCHANGED, WAIT_BUDGET_MS, WaitBudget, abortable, actionsOf, digestOf, doneText, runActions, runRefusal, summarizeAction, withLines, type RunAdapter } from "@kos/shared";
 
 import type { OwnerChrome } from "./chrome.js";
@@ -11,6 +11,7 @@ import { elementOf, indexText, refOf, saying, withoutFenceIds, withoutScreen } f
 import { macSecrets } from "./secretmac.js";
 import { StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
 import { Stillness } from "./stillness.js";
+import { ScreenWatches, liveScreens } from "./watch.js";
 import { NO_REF, menuItemOf, readTarget, type StepTarget } from "./targetrisk.js";
 import { registerClipboardRead } from "./clipboard.js";
 
@@ -197,6 +198,8 @@ export interface ComputerModule extends KosModule {
   left(conversation: string, kind: "computer" | "browser"): void;
   /** What is paired, one line each, as computer.devices says it: for each of the owner's turns to know before it calls a tool. */
   paired(): string;
+  /** Its computers' screens, for a live session to watch (watch.ts). */
+  live: LiveScreens;
 }
 
 const SETTLE_MS = 450;
@@ -437,6 +440,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     at: async (chat, point) => readElementAt(await hub.act(chat, "element.at", { x: point.x, y: point.y }, undefined, turnStop.getStore())),
   });
   const looked = new Map<string, string>();
+  /** A screen watched by a live session: each change it streams is the chat's index from then, as a look's is. */
+  const watches = new ScreenWatches(hub, judge);
 
   /** A chat that has not seen the last look (a new turn, a new session): the next one is sent whole. */
   const unseen = (chat: string): void => {
@@ -763,11 +768,14 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       return acts ? (ask ? "this chat is set to Ask: each step on the screen asks first" : "a step on the screen, under Auto") : false;
     },
     // Each step's target as the chat's last look named it, whatever the model wrote there (stepjudge.ts).
-    stamp: (input) => judge.stamp(deps.caller(), input),
+    stamp: (input) => judge.stamp(deps.caller(), input, callOrder()),
     // The device refused typing into a password field in this session: typing again there is the owner's to allow.
     // And a step that cannot be taken back, by what it acts on (targetrisk.ts): a press of a control named for sending,
     // deleting or paying, a submit where a payment is being entered, the keys that do the same.
     beyondAuto: (input) => heldBy(deps.caller(), input),
+    // And beyond every saved rule: a standing "Always" for this tool covers a session's ordinary steps, never one held
+    // by what it acts on. That step raises its own card each time, and runs once on that card's yes.
+    held: (input) => heldBy(deps.caller(), input),
     why: "works the owner's screen: moves the pointer and types",
     audited: keptOfScreen,
     // The same scroll, key or press of Next is a new act on a screen that moved: a repeat is a loop only when the screen it came to is the same.
@@ -973,7 +981,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * its end instead (asked so to read what the run brought up); the run stops
    * at the first action that fails, saying what was done.
    */
-  const run = async (chat: string, session: Session, raw: unknown[], then: "look" | "picture" | "none", intent?: string): Promise<Look> => {
+  const run = async (chat: string, session: Session, input: Record<string, unknown>, raw: unknown[], then: "look" | "picture" | "none", intent?: string): Promise<Look> => {
     const isLook = (item: unknown): boolean => typeof item === "object" && item !== null && (item as Record<string, unknown>).action === "screenshot";
     const isRead = (item: unknown): boolean => typeof item === "object" && item !== null && (item as Record<string, unknown>).action === "read";
     const last = raw.at(-1);
@@ -985,7 +993,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // One budget for the call: its waits, and the settle before its picture.
     const waits = new WaitBudget();
     // On a computer that indexes its screen each step is judged again, or held to what was approved, as it comes up (stepjudge.ts).
-    const stepRun = judge.begin(chat, actions, intent, deps.inAuto?.(chat) === true || session.auto !== undefined);
+    // Approved only where the guard recorded the owner's yes for this very call: never read off the screen.
+    const regime = deps.inAuto?.(chat) === true || session.auto !== undefined ? "judged" : deps.asksEachStep?.(chat) === true ? "asked" : "unheld";
+    // The yes recorded for this very call, by what it was recorded for: never one a call around it runs on.
+    const yes = approvalOf("computer.act", input);
+    const stepRun = judge.begin(chat, input, actions, intent, { regime, ...(yes ? { approval: yes.id, ...(yes.askedOrder !== undefined ? { askedOrder: yes.askedOrder } : {}) } : {}) });
     const judged = indexed(chat) ? stepRun : undefined;
     const listed: string[] = [];
     let kept = 0;
@@ -1165,11 +1177,11 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           if (!session) throw new DeviceError("no_session", "no session");
           const then = input.then === "none" || input.then === "picture" ? input.then : "look";
           const intent = str(input.intent);
-          if (raw) return await run(chat, session, raw, then, intent);
+          if (raw) return await run(chat, session, input, raw, then, intent);
           // Asked for outright, the picture is sent: the model may not have the last one any more.
           if (action === "screenshot") return await look(chat, "", { always: true });
           if (action === "zoom") return await look(chat, "", { region: regionOf(session, input) });
-          return await run(chat, session, [input], then, intent);
+          return await run(chat, session, input, [input], then, intent);
         } catch (err) {
           if (err instanceof DeviceError) throw new Error(refusalText(err, hub.takeEnding(chat)));
           throw err;
@@ -1373,6 +1385,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const named = (): { ref: string; expect: StepTarget } => {
       const judged = readTarget(input.target);
       if (!ref || !judged || !elementOf(judge.indexOf(chat), ref)) throw new DeviceError("stale", `@${ref ?? ""} is not in your last look.`);
+      // A live session's act names what the model saw: a ref that reads differently since is not the one it chose.
+      if (!judge.asDecided(chat, ref)) throw new DeviceError("stale", `@${ref} is not as it was on the screen you decided this on.`);
       return { ref, expect: judged };
     };
     /**
@@ -1567,6 +1581,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     stopped,
     beginPanelChrome: (chat, signal) => beginPanelChrome(chat, signal),
     paired: () => pairedText(),
+    live: liveScreens(hub, watches, (chat) => deps.asksEachStep?.(chat) === true),
     left: (chat, kind) => {
       const session = hub.sessionOf(chat);
       if (!session || hub.list().find((d) => d.id === session.device)?.kind !== kind) return;

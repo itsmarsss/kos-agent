@@ -71,6 +71,45 @@ describe("GuardedTools", () => {
     ]);
   });
 
+  it("queues the same call once in a run nobody attends, and still counts each try: one Inbox row, and the third try is a repeat", async () => {
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "done", RISKY);
+    const tools = guarded({ conversationId: "c1", waitForApproval: false });
+    const first = await tools.execute("danger", { what: "x" });
+    expect(first.content).toMatch(/^Queued for approval \(#\d+\)/);
+    const id = approvals.pending()[0]!.id;
+    // Tried again while it waits: the same ask, not another row.
+    expect((await tools.execute("danger", { what: "x" })).content).toBe(`Already queued for approval (#${id}). Nothing was done. It runs if the owner approves it.`);
+    expect(approvals.pending()).toHaveLength(1);
+    // And a third time is the loop the repeat guard is for: queueing is a try, whether or not it ran.
+    const third = await tools.execute("danger", { what: "x" });
+    expect(third).toMatchObject({ isError: true });
+    expect(third.content).toMatch(/already called danger with these exact arguments 2 times/);
+    expect(approvals.pending()).toHaveLength(1);
+    // Another chat's identical call is its own ask, and so is this chat's with other arguments.
+    await guarded({ conversationId: "c2", waitForApproval: false }).execute("danger", { what: "x" });
+    await tools.execute("danger", { what: "y" });
+    expect(approvals.pending()).toHaveLength(3);
+  });
+
+  it("takes back the try of an attended ask the owner refused or let lapse, and no other: it may be asked again past the repeat limit", async () => {
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "done", RISKY);
+    const tools = guarded({ conversationId: "c1" });
+    const settle = async (how: (id: number) => void): Promise<string> => {
+      const call = tools.execute("danger", { what: "x" });
+      for (let i = 0; i < 100 && !approvals.pending().length; i += 1) await new Promise((r) => setTimeout(r, 5));
+      how(approvals.pending()[0]!.id);
+      return (await call).content;
+    };
+    await settle((id) => void approvals.deny(id, "owner", { via: "dashboard" }));
+    await settle((id) => void approvals.lapse(id, "stopped"));
+    await settle((id) => void approvals.deny(id, "owner", { via: "dashboard" }));
+    // The fourth is asked, approved and run: none of the three before it was a try at it.
+    expect(await settle((id) => void approvals.approve(id, "owner", { via: "dashboard" }))).toContain("done");
+    // It ran once and once more on a yes; a third run is a repeat.
+    await settle((id) => void approvals.approve(id, "owner", { via: "dashboard" }));
+    expect((await tools.execute("danger", { what: "x" })).content).toMatch(/with these exact arguments 2 times/);
+  });
+
   it("queues a risky call's ask with the run it is a step of, while that run is going", async () => {
     registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "done", RISKY);
     const runs = new RunsLog(ws.db);

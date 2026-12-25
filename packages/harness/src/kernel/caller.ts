@@ -140,7 +140,53 @@ export const underAuto = new AsyncLocalStorage<boolean>();
  * ask's id and who decided. A tool that records each use (a secret's)
  * names the approval it ran under.
  */
-export const approvedAs = new AsyncLocalStorage<{ id: number; by: string }>();
+export const approvedAs = new AsyncLocalStorage<{ id: number; by: string; call?: string; askedOrder?: number } | undefined>();
+
+/**
+ * One count for the order of things a yes is matched by: a call being read
+ * for its gate, an ask being raised. A counter, not the clock, which can be
+ * set back between the two.
+ */
+let ordered = 0;
+export const callOrder = (): number => (ordered += 1);
+
+/** Where in that order each ask was raised, by its id; the newest few thousand, which is every ask still answerable in one run of the host. */
+const askOrders = new Map<number, number>();
+const ASK_ORDERS_KEPT = 4_000;
+
+/** An ask was raised now. */
+export function askRaised(id: number): void {
+  askOrders.set(id, callOrder());
+  for (const old of askOrders.keys()) {
+    if (askOrders.size <= ASK_ORDERS_KEPT) break;
+    askOrders.delete(old);
+  }
+}
+
+/**
+ * Where an ask was raised, for matching its yes to what it was asked on. A
+ * copy asked again (`first` the ask it copies, back to the first) is placed
+ * where that first ask was: its card describes that ask's screen. 0, before
+ * everything, for an ask this run of the host did not raise.
+ */
+export function askOrder(id: number, first?: number): number {
+  const order = askOrders.get(first ?? id) ?? 0;
+  if (first !== undefined) askOrders.set(id, order);
+  return order;
+}
+
+/** A call as an approval is recorded for it: its tool and its arguments as run. */
+export const callKey = (tool: string, input: Record<string, unknown>): string => `${tool}\n${JSON.stringify(input)}`;
+
+/**
+ * The owner's yes for this very call, or undefined: the approval in
+ * context only when it was recorded for this tool with these arguments. A
+ * call made from inside an approved one runs on no yes of its own.
+ */
+export function approvalOf(tool: string, input: Record<string, unknown>): { id: number; by: string; askedOrder?: number } | undefined {
+  const yes = approvedAs.getStore();
+  return yes?.call === callKey(tool, input) ? yes : undefined;
+}
 
 /**
  * The scheduled job whose run is making the current call: a job's prompt

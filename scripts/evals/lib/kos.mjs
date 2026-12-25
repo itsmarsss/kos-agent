@@ -116,12 +116,12 @@ export class Kos {
    * Says something in a chat as the owner and waits until a new reply has landed and the chat
    * is idle. Polls; no request outlives 20 seconds. The orchestrator is reached by its route.
    */
-  async turn(chat, text, { limitMs = 600_000, orchestrator = false } = {}) {
+  async turn(chat, text, { limitMs = 600_000, orchestrator = false, live = false } = {}) {
     const id = orchestrator ? await this.orchestratorId() : chat;
     if (orchestrator) this.mine.add(id);
     const before = (await this.replies(id)).length;
     const t0 = Date.now();
-    void (orchestrator ? this.api("/api/orchestrator", { text }, limitMs) : this.api("/api/message", { sessionId: id, text }, limitMs)).catch(() => undefined);
+    void (orchestrator ? this.api("/api/orchestrator", { text }, limitMs) : this.api("/api/message", { sessionId: id, text, ...(live ? { live: true } : {}) }, limitMs)).catch(() => undefined);
     let answer = "";
     let timedOut = true;
     let quiet = 0;

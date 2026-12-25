@@ -1,7 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { runAgent, type Inference } from "../agent/loop.js";
+import { runAgent, type AgentResult, type Inference } from "../agent/loop.js";
+import type { LiveScreens } from "../live/screens.js";
+import { errorLine } from "../live/loop.js";
+import { afterLive, CHAT_LIVE_KEY, LIVE_SETTINGS_KEY, liveAgentResult, parseLiveSettings, runLiveTurn, stepwiseLine, stepwiseNote, withReply, type LiveTurnOutcome } from "./liveturn.js";
 import { PressRoutes } from "../channels/presses.js";
 import { BindingGoneError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
 import { DaemonStore } from "../daemons/store.js";
@@ -284,6 +287,9 @@ export interface HandleResult {
 
 /** How a turn that answered "waiting on you" ended: with its reply, or stopped short of it, and why. */
 export type TurnEnd = { reply: string } | { stopped: string };
+
+/** Where words are the owner's own typing: the dashboard and each device's own chat. A chat's live setting speaks for these alone. */
+const TYPED_SURFACES: ReadonlySet<string> = new Set(["dashboard", "chrome", "mac", "phone"]);
 
 /** What became of words said while a turn ran: heard by it, left for a turn of their own, or dropped while they waited. */
 type Heard = "heard" | "left" | "dropped";
@@ -777,6 +783,10 @@ export class Kernel {
   private elsewhere: BrowserElsewhere | undefined;
   /** What the owner has paired (their computers and Chromes), one line each, when computer use offers it. */
   private paired: (() => string | undefined) | undefined;
+  /** The screens a live session may watch, when a package offers them. */
+  private liveScreens: LiveScreens | undefined;
+  /** The chats with a live session now: one a chat. */
+  private readonly liveChats = new Set<string>();
   private handsOn: ((device: string | undefined, conversationId: string | null) => string | undefined) | undefined;
   /** The owner's Discord server, when KOS lives in one; what a "#channel" in a message is comes from here. */
   readonly discord: DiscordServices | undefined;
@@ -1285,6 +1295,8 @@ export class Kernel {
       tainted?: readonly TaintSource[];
       /** The comment on an artifact this turn was sent from: the one thread it may reply in (artifacts.note). */
       replyNote?: { artifact: string; note: number };
+      /** Run this turn as a live session where one can be held (kernel/liveturn.ts); stepwise, and said so, where not. */
+      live?: boolean;
     } = {},
   ): Promise<HandleResult> {
     if (this.killSwitch.halted) {
@@ -1454,6 +1466,8 @@ export class Kernel {
       masked?: string[];
       /** The vault was locked then, so only shapes and the scrub index were looked for. */
       maskedShut?: boolean;
+      /** Asked to run as a live session. */
+      live?: boolean;
     },
   ): Promise<HandleResult> {
     // Every turn starts here, however it came: a message queued before the switch was thrown, a dispatch, a handoff, a schedule's prompt.
@@ -1795,6 +1809,58 @@ export class Kernel {
           input = [{ role: "user", content: sentContent }];
         }
 
+        /*
+         * Asked to be live (on the turn, or the chat set so): a session on
+         * the live route first, every act through this turn's own guard.
+         * Where it cannot be held, or fails part way, the turn goes on
+         * stepwise below on the engine it would have run on, and says so.
+         */
+        const settleCtx = {
+          sessionId,
+          userId,
+          text,
+          ...(opts.origin ? { origin: opts.origin } : {}),
+          ...(opts.channel ? { channel: opts.channel } : {}),
+          ...(opts.kept?.length ? { kept: opts.kept } : {}),
+          ...(opts.from && !opts.guest ? { from: opts.from } : {}),
+          ...(opts.room?.kind === "dm" ? { dm: true } : {}),
+          runId,
+          useSession,
+          before,
+          ...(openedAt !== undefined ? { openedAt } : {}),
+          remembers: remembersTurn(opts),
+          ...(saidHere ? { said: saidHere } : {}),
+        };
+        // Asked for on the turn, a chat with no session asks the owner for one; set on the chat, it is live only once it has one,
+        // so a turn that needs no screen never asks for a computer.
+        const liveBarred = ownWords && attended && !guest && scheduledId === undefined && !opts.noSession ? undefined : "a live session starts only from the owner's own words in a chat";
+        // The chat's own setting speaks only for words typed on the dashboard or in a device's own chat: never for words
+        // that came by a channel (Discord, iMessage, a text), and never for a turn that could not be live anyway, which runs as it always did, unremarked.
+        const liveBySetting = !liveBarred && TYPED_SURFACES.has(opts.channel ?? "dashboard") && this.chatLive(sessionId) && this.liveScreens !== undefined && this.liveScreens.opening(sessionId, text) === undefined;
+        // Started where it is chained to the turn's own run, never before: nothing can leave a session acting with nobody to settle it.
+        const live: (() => Promise<LiveTurnOutcome>) | undefined =
+          opts.live === true || liveBySetting
+            ? () => this.liveTurn({ sessionId, text, tools, signal: stop.signal, mark, taint, barred: liveBarred })
+            : undefined;
+        /** Set when the live session gave way: why, and what the stepwise turn after it is told. */
+        let liveWhy: string | undefined;
+        let liveNote: string | undefined;
+        /** The live session's own end as the turn's result, or undefined where the turn goes on stepwise. */
+        const liveEnd = (outcome: LiveTurnOutcome): AgentResult | undefined => {
+          if (outcome.kind === "ran") return liveAgentResult(typeof input === "string" ? [{ role: "user", content: [{ type: "text", text: input }] }] : input, outcome);
+          const steps = outcome.messages.length / 2;
+          liveNote = stepwiseNote(outcome.why, steps);
+          this.progress.emit({ kind: "delta", conversationId: sessionId, of: "text", text: `${stepwiseLine(outcome.why)}\n\n` });
+          // What it did stays in the turn: sent to the model that carries on, and kept with the chat.
+          if (this.behaviour().engine === "sdk") {
+            if (useSession && outcome.messages.length) this.sessions.append(sessionId, outcome.messages);
+          } else input = afterLive(input, outcome.messages, liveNote);
+          liveWhy = outcome.why;
+          return undefined;
+        };
+        /** A stepwise answer after a live session that gave way opens with the line that says so. */
+        const afterLiveLine = (reply: string): string => (liveWhy === undefined ? reply : `${stepwiseLine(liveWhy)}\n\n${reply}`);
+
         // The subscription path. Same tools, same jail, same approvals; the
         // difference is which account pays for the thinking.
         if (this.behaviour().engine === "sdk") {
@@ -1839,6 +1905,7 @@ export class Kernel {
               ]),
               [
                 ...(turnContext ? [turnContext] : []),
+                ...(liveNote ? [liveNote] : []),
                 text,
                 ...(quoted ? [quoted] : []),
                 ...(roomTalk ? [roomTalk] : []),
@@ -1899,7 +1966,7 @@ export class Kernel {
            * the turn runs again on the engine's own default, and the owner
            * is told once per model, not on every message.
            */
-          const sdkRun = runOn(chosen)
+          const sdkStepwise = (): Promise<SdkChatResult> => runOn(chosen)
             .then(
               (r) => (chosen.model && r.calls.length === 0 && modelUnavailable(r.text) ? this.onChosenModelUnavailable(chosen.model, chosenLabel, () => runOn(onDefault())) : r),
               (err: unknown) => {
@@ -1920,10 +1987,11 @@ export class Kernel {
             }
             throw err;
           });
+          const sdkRun: Promise<SdkChatResult | AgentResult> = live ? live().then<SdkChatResult | AgentResult>((outcome) => liveEnd(outcome) ?? sdkStepwise()) : sdkStepwise();
 
           const settleSdk = async (sdk: SdkChatResult, resumed = false): Promise<string> => {
             // A turn the step limit or an error ended says so, as on the other engine.
-            const reply = replyLine(sdk.text, { stopped: stop.signal.aborted, stuck: sdk.stopped });
+            const reply = afterLiveLine(replyLine(sdk.text, { stopped: stop.signal.aborted, stuck: sdk.stopped }));
             if (useSession) {
               /*
                * The calls, then the reply.
@@ -1995,12 +2063,13 @@ export class Kernel {
           // the turn, and the caller is answered rather than held for as long
           // as the owner takes to decide.
           // A failed SDK turn that took steps closes its chat with a line of its own (above).
-          const outcome = await this.raceWithApproval(sdkRun, waiting, (r, resumed) => settleSdk(r, resumed), { sessionId, runId, signal: stop.signal, closesOwnFailure: useSession });
+          // A live session that ran to its own end is settled as the other engine's turn is: its calls are KOS's own messages.
+          const outcome = await this.raceWithApproval(sdkRun, waiting, (r, resumed) => ("messages" in r ? this.settleTurn(r, { ...settleCtx, ...(resumed || opts.replayed ? { resumed: true } : {}) }) : settleSdk(r, resumed)), { sessionId, runId, signal: stop.signal, closesOwnFailure: useSession });
           suspended = outcome.ended !== undefined;
           return { reply: outcome.reply, halted: false, sessionId, turnId, ...(outcome.ended ? { suspended: true, ended: outcome.ended } : {}) };
         }
 
-        const running = runAgent(this.inference, tools, input, {
+        const stepwise = (): Promise<AgentResult> => runAgent(this.inference, tools, input, {
           system,
           ...(this.screenRoute() ? { screen: true } : {}),
           ...(opts.task ? { task: opts.task } : {}),
@@ -2019,7 +2088,8 @@ export class Kernel {
               of: delta.kind,
               text: delta.text,
             }),
-        });
+        }).then((r) => (liveWhy === undefined ? r : withReply(r, afterLiveLine(r.finalText))));
+        const running = live ? live().then((outcome) => liveEnd(outcome) ?? stepwise()) : stepwise();
 
         /*
          * A turn that is waiting on the owner answers the owner.
@@ -2033,24 +2103,7 @@ export class Kernel {
         const outcome = await this.raceWithApproval(
           running,
           waiting,
-          (r, resumed) =>
-            this.settleTurn(r, {
-              sessionId,
-              userId,
-              text,
-              ...(opts.origin ? { origin: opts.origin } : {}),
-              ...(opts.channel ? { channel: opts.channel } : {}),
-              ...(opts.kept?.length ? { kept: opts.kept } : {}),
-              ...(resumed || opts.replayed ? { resumed: true } : {}),
-              ...(opts.from && !opts.guest ? { from: opts.from } : {}),
-              ...(opts.room?.kind === "dm" ? { dm: true } : {}),
-              runId,
-              useSession,
-              before,
-              ...(openedAt !== undefined ? { openedAt } : {}),
-              remembers: remembersTurn(opts),
-              ...(saidHere ? { said: saidHere } : {}),
-            }),
+          (r, resumed) => this.settleTurn(r, { ...settleCtx, ...(resumed || opts.replayed ? { resumed: true } : {}) }),
           { sessionId, runId, signal: stop.signal, closesOwnFailure: false },
         );
         suspended = outcome.ended !== undefined;
@@ -3033,7 +3086,7 @@ export class Kernel {
    */
   async handleOrchestratorTurn(
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number } } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureOrchestratorConversation().id;
     const res = await this.handleMessage(text, {
@@ -3043,6 +3096,7 @@ export class Kernel {
       allow: [...ORCHESTRATOR_SCOPE],
       ...(opts.channel ? { channel: opts.channel } : {}),
       ...(opts.attachments ? { attachments: opts.attachments } : {}),
+      ...(opts.live ? { live: true } : {}),
       // A guest's words in a project's channel were arriving as the owner's:
       // the guest was in opts and went no further than here.
       ...(opts.guest ? { guest: opts.guest } : {}),
@@ -3795,7 +3849,7 @@ export class Kernel {
   async handleProjectTurn(
     slug: string,
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number } } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureProjectConversation(slug).id;
     const res = await this.handleMessage(text, {
@@ -3805,6 +3859,7 @@ export class Kernel {
       allow: [...PROJECT_ORCHESTRATOR_SCOPE],
       ...(opts.channel ? { channel: opts.channel } : {}),
       ...(opts.attachments ? { attachments: opts.attachments } : {}),
+      ...(opts.live ? { live: true } : {}),
       // A guest's words in a project's channel were arriving as the owner's:
       // the guest was in opts and went no further than here.
       ...(opts.guest ? { guest: opts.guest } : {}),
@@ -5591,6 +5646,81 @@ export class Kernel {
     this.handsOn = judge;
   }
 
+  /** The screens a live session may watch, as a module offers them (computer use does); none, and no session is live. */
+  setLiveScreens(screens: LiveScreens): void {
+    this.liveScreens = screens;
+  }
+
+  /** Whether a chat is set to live: each of the owner's turns in it is tried as a live session first. */
+  chatLive(conversationId: string): boolean {
+    return (this.settings.get<string[]>(CHAT_LIVE_KEY) ?? []).includes(conversationId);
+  }
+
+  /** Set a chat to live, or back to stepwise. It grants nothing: a session still starts only as the device allows. */
+  setChatLive(conversationId: string, on: boolean): void {
+    const rest = (this.settings.get<string[]>(CHAT_LIVE_KEY) ?? []).filter((id) => id !== conversationId);
+    this.settings.set(CHAT_LIVE_KEY, on ? [...rest, conversationId] : rest);
+  }
+
+  /** One turn's live session (kernel/liveturn.ts), wired to this turn: its guard, its Stop, the owner's words, its asks. */
+  private async liveTurn(turn: { sessionId: string; text: string; tools: GuardedTools; signal: AbortSignal; mark: string; taint: Taint; barred: string | undefined }): Promise<LiveTurnOutcome> {
+    const { sessionId } = turn;
+    const route = this.inference.liveRoute?.();
+    const settings = parseLiveSettings(this.settings.get(LIVE_SETTINGS_KEY));
+    // Where the screen's words go, as written down: the provider's own endpoint, not only its name.
+    const sentTo = { route: route ? `${route.provider}/${route.spec.model}` : null, endpoint: this.inference.liveEndpoint?.() ?? null, pictures: settings.pictures };
+    const row = (result: string, isError: boolean, more: Record<string, unknown> = {}): void =>
+      void this.audit.record({ tool: "live.session", args: { ...sentTo, ...more }, result, isError, riskTier: "safe", userId: this.profile.ownerId, conversationId: sessionId });
+    // One live session a chat: a second, started while the first waits on the owner, would be two models on one screen.
+    if (this.liveChats.has(sessionId)) {
+      row("not live: this chat already has a live session", true);
+      return { kind: "stepwise", why: "this chat already has a live session, which is waiting on you or still working", messages: [] };
+    }
+    this.liveChats.add(sessionId);
+    try {
+      // Whatever goes wrong holding a session is the live route's failure, never the turn's: it goes on stepwise.
+      const outcome = await runLiveTurn({
+        conversation: sessionId,
+        task: turn.text,
+        barred: turn.barred,
+        inference: this.inference,
+        screens: this.liveScreens,
+        toolbox: turn.tools,
+        settings,
+        signal: turn.signal,
+        heard: () => this.hear(sessionId, turn.mark),
+        // An ask about one of this chat's acts stops the stream until it is settled, however it is.
+        onHold: (listener) => {
+          const asked = new Set<number>();
+          const offs = [
+            this.bus.on("approval:requested", (e) => {
+              if (e.conversationId !== sessionId) return;
+              asked.add(e.id);
+              listener(true);
+            }),
+            this.bus.on("approval:decided", (e) => {
+              if (asked.delete(e.id) && asked.size === 0) listener(false);
+            }),
+          ];
+          return () => offs.forEach((off) => off());
+        },
+        onSay: (text) => this.progress.emit({ kind: "delta", conversationId: sessionId, of: "text", text }),
+        read: () => turn.taint.mark({ kind: "page", where: "your screen" }),
+        scrub: (text) => this.secrets.scrub(text),
+        // Written before anything is sent: a host that dies mid-session still leaves the record that the screen went to this route.
+        onOpen: () => row("started: the screen streams to this route until the session ends", false),
+      }).catch((err: unknown): LiveTurnOutcome => ({ kind: "stepwise", why: `the live session failed: ${errorLine(err)}`, messages: [] }));
+      if (outcome.kind === "ran") {
+        const { result } = outcome;
+        row(`${result.outcome}${result.why ? `: ${result.why}` : ""}; ${result.acts} acts in ${Math.round(result.ms / 1000)} s`, result.outcome === "fallback", { screenChars: result.screenChars });
+        if (route) this.spend.record({ conversationId: sessionId, task: "live", provider: route.provider, model: route.spec.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens });
+      } else row(`not live: ${outcome.why}`, true);
+      return outcome;
+    } finally {
+      this.liveChats.delete(sessionId);
+    }
+  }
+
   /**
    * The owner's own Chrome, when a package offers it (KOS for Chrome,
    * through computer use): a conversation working in it browses there.
@@ -6393,6 +6523,12 @@ export class Kernel {
    * kept in a list here. A hard-coded list is how the OpenAI route sat on
    * gpt-4o long after better models existed.
    */
+  /** The providers the live route may name right now. */
+  liveProviderNames(): string[] {
+    const router = this.inference as { liveProviderNames?: () => string[] };
+    return router.liveProviderNames?.() ?? [];
+  }
+
   /** The providers a route may name right now. */
   providerNames(): string[] {
     const router = this.inference as { providerNames?: () => string[] };
