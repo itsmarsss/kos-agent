@@ -263,24 +263,24 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
       </div>
 
       <div className="set-pane-scroll" ref={paneScroll}>
-        {/* Keyed on the tab, so moving between them is a change you can follow. Not on the page's first frame. */}
-        <m.div className="set-pane" key={active} aria-busy={data === null && !error ? true : undefined} initial={paneShown.current ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
-          {data ? (
-            // Kept from an earlier visit, the pane reads as it did but nothing in it can be changed until KOS answers.
-            <Unconfirmed when={stale} failed={failed} whole {...(onRetry ? { onRetry } : {})}>
+        {/* Kept from an earlier visit, the pane reads as it did but nothing in it can be changed until KOS answers. */}
+        <Unconfirmed when={stale && data !== null} failed={failed} whole {...(onRetry ? { onRetry } : {})}>
+          {/* Keyed on the tab, so moving between them is a change you can follow. Not on the page's first frame. */}
+          <m.div className="set-pane" key={active} aria-busy={data === null && !error ? true : undefined} initial={paneShown.current ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
+            {data ? (
               <SettingsProvider data={data}>
                 <View sub={inner} />
               </SettingsProvider>
-            </Unconfirmed>
-          ) : error ? (
-            <p className="ops-alert ops-alert--err" role="alert">
-              {error}
-            </p>
-          ) : (
-            <SettingsLoading />
-          )}
-          {active === "general" && <p className="page-note">Changes save as you make them; each can be undone from its toast.</p>}
-        </m.div>
+            ) : error ? (
+              <p className="ops-alert ops-alert--err" role="alert">
+                {error}
+              </p>
+            ) : (
+              <SettingsLoading />
+            )}
+            {active === "general" && <p className="page-note">Changes save as you make them; each can be undone from its toast.</p>}
+          </m.div>
+        </Unconfirmed>
       </div>
     </div>
     </>
