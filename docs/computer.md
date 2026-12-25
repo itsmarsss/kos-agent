@@ -1740,7 +1740,8 @@ press or the key (hands-free, from their first word) the session of the
 chat they speak in pauses, `session.paused` as for a click, and the step in
 flight is not followed by another. Their words go as `chat.send`, which a
 running turn takes in at its next step, and then the session is handed back
-(`session.resumed`); a hand-back by voice starts no wait on the pointer. A
+(`session.resumed`); a hand-back by what hands-free heard starts no wait on
+the pointer, one under the button or the key the ordinary wait. A
 click or a key of theirs meanwhile makes the pause theirs, handed back by
 their hand (below). Another chat's session is left alone.
 
@@ -1754,7 +1755,9 @@ risky call of it that reaches outside the workspace rides Auto or a saved
 yes; each asks. A turn such words open is not the owner's own words
 either: no Auto, no browsing grant, no site named as theirs, no session
 started unasked. The model is told the words were heard by the microphone
-while KOS worked that device. The session's ordinary steps on the Mac,
+while KOS worked that device, and that stays with the message: wherever
+the chat's history is read again (a later turn, after a restart, in a
+summary) those words are marked heard, not typed. The session's ordinary steps on the Mac,
 under the grant the owner gave it, still run. The mark stays on the chat
 until the owner next types there, which lifts it (and nothing a page or a
 file left). They are never a command, never an approval, and never lift a
@@ -1763,7 +1766,8 @@ said that began or ended while the session was live is marked. The host
 marks them too, whichever device heard them, while any session on one of
 the owner's own devices is live and for a minute after one ends (the cloud
 browser's do not count). After a Stop, heard words that were still waiting
-for the turn are not run: the chat lists them as heard and not run.
+for the turn are not run: the chat lists them as heard and not run, for
+the owner to read; the line is no part of what the model reads.
 
 The owner may have hands-free hear only Stop meanwhile instead: Settings,
 Voice, **During a session, hear only Stop**, off by default. On, hands-free

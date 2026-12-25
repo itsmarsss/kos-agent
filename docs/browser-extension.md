@@ -253,7 +253,7 @@ Auto or a saved yes, until you next type in that chat.
 Words you type while you hold the chat's session ("You have it") hand it
 back with them, and so do words said under a press or a hold of the
 button. What hands-free hears then is sent and shown, and hands nothing
-back: the panel says "Heard. Hand back to continue." Stop, heard while the panel shows another chat
+back: the note under the box says "Heard. Hand back to continue." Stop, heard while the panel shows another chat
 than the one KOS works for, still ends that session, and is never posted
 to the chat shown.
 
