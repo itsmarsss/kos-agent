@@ -31,19 +31,41 @@ describe("Settings, Models' Claude Code row", () => {
     expect(screen.getByText("Shared copy, /opt/example/claude")).toBeTruthy();
   });
 
-  it("says why it cannot run under a warn pill, with no version", () => {
-    show({ source: "shared", path: "/opt/example/claude", version: "9.8.7", unavailable: "The host's shared copy at /opt/example/claude did not run." });
+  it("draws no version for a bundled copy that does not say one", () => {
+    show({ source: "bundled" });
+    expect(screen.getByText("Bundled with KOS")).toBeTruthy();
+    expect(document.querySelector(".setting-ctl")).toBeNull();
+    expect(pill()).toBeNull();
+  });
+
+  it("says why it cannot run under a warn pill, with no version, and still which copy", () => {
+    show({ source: "shared", path: "/opt/example/claude", unavailable: "The host's shared copy at /opt/example/claude did not run." });
     expect(pill()).toBe("Unavailable");
     expect(document.querySelector(".setting-pills .pill--warn")).toBeTruthy();
-    expect(screen.getByText("The host's shared copy at /opt/example/claude did not run.")).toBeTruthy();
+    expect(document.querySelector(".setting-desc")?.textContent).toBe("Shared copy, /opt/example/claude");
+    expect(document.querySelector(".setting-below")?.textContent).toBe("The host's shared copy at /opt/example/claude did not run.");
     expect(document.querySelector(".setting-ctl")).toBeNull();
   });
 
-  it("shows a warning beside the version, as words a phone keeps", () => {
+  it("names a shared copy with no path, and why it cannot run", () => {
+    show({ source: "shared", unavailable: "KOS_CLAUDE_BIN is not set." });
+    expect(document.querySelector(".setting-desc")?.textContent).toBe("Shared copy");
+    expect(document.querySelector(".setting-below")?.textContent).toBe("KOS_CLAUDE_BIN is not set.");
+    expect(document.querySelector(".setting-ctl")).toBeNull();
+  });
+
+  it("shows a warning as words under the row, beside the version and the copy", () => {
     show({ source: "shared", path: "/opt/example/claude", version: "9.8.7", warning: "Claude Code 9.8.7 is older than 9.9.0." });
     expect(value()?.textContent).toBe("9.8.7");
     expect(pill()).toBe("Check");
-    const words = screen.getByText("Claude Code 9.8.7 is older than 9.9.0.");
-    expect(words.closest(".kos-explain")).toBeNull();
+    expect(document.querySelector(".setting-desc")?.textContent).toBe("Shared copy, /opt/example/claude");
+    // Drawn as text in the row, not kept in a title or a tooltip.
+    expect(document.querySelector(".setting-below")?.textContent).toBe("Claude Code 9.8.7 is older than 9.9.0.");
+    expect(document.querySelector(".setting-row [title]")).toBeNull();
+  });
+
+  it("draws nothing under a row with nothing wrong", () => {
+    show({ source: "bundled", version: "9.8.7" });
+    expect(document.querySelector(".setting-below")).toBeNull();
   });
 });
