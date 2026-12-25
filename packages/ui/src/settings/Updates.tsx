@@ -20,18 +20,22 @@ function when(ms: number | null): string {
  * Whether the running commit is newer than what the updater saw at `at`. A
  * branch only moves forward, so a commit made after the updater looked is
  * past the head it saw: updated by hand since, and what it said of that head
- * (held, or waiting) is over. False when the commit's date is not known.
+ * (held, or waiting) is over. False when the commit's date is not known, or
+ * is ahead of the clock and so says nothing.
  */
 function newerThan(version: UpdateView["version"], at: number | null | undefined): boolean {
   const made = version?.date ? Date.parse(version.date) : NaN;
-  return at != null && made > at;
+  return at != null && made > at && made <= Date.now();
 }
 
 /** The update the updater holds for the owner's hand, by its commit; null when there is none, or KOS already runs past it. */
 export function heldCommit({ version, status, available }: Pick<UpdateView, "version" | "status" | "available">): string | null {
   if (available && available.held.length > 0 && !newerThan(version, status?.checkedAt)) return available.sha;
   const last = status?.last;
-  if (last?.result !== "held" || !last.to || last.to === version?.sha || newerThan(version, last.finished)) return null;
+  if (last?.result !== "held" || !last.to || last.to === version?.sha) return null;
+  // KOS runs what it ran when this was held (gone back to it, perhaps, after a hand update): still ahead, whatever was seen in between.
+  if (last.from && last.from === version?.sha) return last.to;
+  if (newerThan(version, last.finished)) return null;
   // Looked again since, and the head on origin is what KOS runs.
   if (status!.available === null && (status!.checkedAt ?? 0) > (last.finished ?? 0)) return null;
   return last.to;
@@ -144,7 +148,9 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
     void api.updateNow().then(
       (v) => {
         setView(v);
-        toast.success(available && !heldSha ? "Update asked for" : "Check asked for", { description: "Within a minute, once main's checks passed and no chat is running." });
+        if (available && !heldSha) toast.success("Update asked for", { description: "Within a minute, once main's checks passed and no chat is running." });
+        // The updater knows one request: a check that finds nothing held goes on to update.
+        else toast.success("Check asked for", { description: "Updates and restarts KOS if nothing is held." });
       },
       (err: unknown) => toast.error(err),
     );

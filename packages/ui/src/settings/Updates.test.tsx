@@ -2,11 +2,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { toast } from "@kos/kit";
 import { api, type UpdateStatus, type UpdateView } from "../api.js";
 import { heldCommit, UpdatesCard } from "./Updates.js";
 
 const OLD = "1111111111111111111111111111111111111111";
 const NEW = "2222222222222222222222222222222222222222";
+const BEFORE = "3333333333333333333333333333333333333333";
 const REPO = "https://github.com/example/kos-agent";
 const version = { sha: OLD, short: "1111111", date: "2026-12-16T09:00:00.000Z", branch: "main", repo: REPO };
 
@@ -117,7 +119,8 @@ describe("Settings, System's version and updates", () => {
 
   const HELD = { sha: NEW, count: 2, ci: "success" as const, held: ["Dockerfile"] };
   const at = (iso: string): number => Date.parse(iso);
-  const refused = { result: "held" as const, from: OLD, to: NEW, started: at("2026-12-16T04:00:00Z"), finished: at("2026-12-16T04:01:00Z"), error: "needs a hand update: it changes Dockerfile" };
+  // Held while KOS ran BEFORE; `version` (OLD) is what it runs since.
+  const refused = { result: "held" as const, from: BEFORE, to: NEW, started: at("2026-12-16T04:00:00Z"), finished: at("2026-12-16T04:01:00Z"), error: "needs a hand update: it changes Dockerfile" };
 
   it("no longer asks for a hand once KOS runs a commit made after the updater looked, and says the check is old", async () => {
     // Version's commit is of 09:00; the updater last looked at 08:30 and held the head it saw.
@@ -126,7 +129,30 @@ describe("Settings, System's version and updates", () => {
     expect(document.querySelector(".update-hand")).toBeNull();
     expect(screen.queryByText("Up to date")).toBeNull();
     expect(screen.getByText("Updated since the check")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Check now" }) as HTMLButtonElement).disabled).toBe(false);
+    const asked = vi.spyOn(api, "updateNow").mockResolvedValue(view({ installed: true, running: true, status: status() }));
+    const said = vi.spyOn(toast, "success");
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith("Check asked for", { description: "Updates and restarts KOS if nothing is held." }));
+    expect(asked).toHaveBeenCalledOnce();
+  });
+
+  it("still asks for a hand after KOS is put back on what it ran when the update was held", async () => {
+    // Held at 04:01 over BEFORE, updated to by hand, a check at 11:00 that found nothing newer, then gone back: checks stop on a detached checkout.
+    const back = { ...version, sha: BEFORE, date: "2026-12-15T09:00:00.000Z" };
+    const stale = status({ checkedAt: at("2026-12-16T11:00:00Z"), last: refused });
+    await show(view({ version: back, installed: true, running: true, status: stale }));
+    expect(screen.getByText("Needs a hand update")).toBeTruthy();
+    expect(screen.queryByText("Up to date")).toBeNull();
+    // Whatever its date says.
+    expect(heldCommit({ version: { ...back, date: "2026-12-16T12:00:00.000Z" }, status: stale, available: null })).toBe(NEW);
+  });
+
+  it("does not let a commit dated ahead of the clock hide an update", async () => {
+    const ahead = { ...version, date: new Date(Date.now() + 86_400_000).toISOString() };
+    expect(heldCommit({ version: ahead, status: status({ available: HELD }), available: HELD })).toBe(NEW);
+    const plain = { ...HELD, held: [] };
+    await show(view({ version: ahead, installed: true, running: true, status: status({ available: plain }), available: plain }));
+    expect(screen.getByText("Update available: 2 commits")).toBeTruthy();
   });
 
   it("knows a held commit only as long as it can be ahead", () => {
