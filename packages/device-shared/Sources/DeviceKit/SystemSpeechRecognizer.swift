@@ -190,7 +190,9 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   }
 
   public func finish() {
-    stopAudio()
+    // The engine first: what it hands over as it stops is the end of what was being said.
+    stopEngine()
+    closeIntake()
     request?.endAudio()
   }
 
@@ -202,7 +204,9 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   /// This listening is over: its audio stopped, and its number spent, so nothing still to come from it is heard.
   private func release() {
     run += 1
-    stopAudio()
+    // The intake first: from here on nothing the audio thread still holds is taken.
+    closeIntake()
+    stopEngine()
     request?.endAudio()
     request = nil
     task = nil
@@ -212,11 +216,14 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     #endif
   }
 
-  private func stopAudio() {
-    if let changeWatch { NotificationCenter.default.removeObserver(changeWatch) }
-    changeWatch = nil
+  private func closeIntake() {
     intake?.close()
     intake = nil
+  }
+
+  private func stopEngine() {
+    if let changeWatch { NotificationCenter.default.removeObserver(changeWatch) }
+    changeWatch = nil
     guard let engine else { return }
     if engine.isRunning { engine.stop() }
     engine.inputNode.removeTap(onBus: 0)
