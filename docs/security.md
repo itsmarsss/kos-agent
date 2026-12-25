@@ -570,6 +570,20 @@ could have triggered.
 | Dec 25 | MCP server, audit | M | M9. `memory_remember` with the global grant overwrote the owner's own claim. | A caller never replaces a claim it did not write (`callerRemember`), on `/api/caller/memory` too; what it adds stays `external`. Tested. |
 | Dec 25 | MCP server, fixing | M | A job's turn was given the owner's automatic recall: standing preferences, matched claims and exchanges from any chat, whatever memory tags the app was granted. An exchange quoting something the grant keeps back could be read out of a job's reply. Found in the scratch-host run, where one app's job was shown another app's words. | A caller's turn recalls what its key may recall (`callerRecall`) and nothing of the log (`Kernel.callersRecall`). `memory.recall` itself asks. Tested. |
 | Dec 25 | MCP server, audit | L | A `request_id` reused with other input returned the first answer; a claim left by a crash blocked its id for a day; a job's approved call ran outside the caller's context, so the account hold did not apply there; `connections.accounts` listed every account once one was granted; a safe-floored MCP server was read unasked by a job. | The id is bound to a hash of its input and a mismatch is refused; an unanswered claim frees after two minutes; an approved call runs as its caller's (`decisions.ts`); the account list needs every account granted; MCP tools are not on the unasked list. |
+| Dec 25 | MCP server, second audit | C | N1. A job, a schedule or a Fix chat in Maintenance read `kos.sqlite`, its journal and `mcp.json` unasked: the tools' fence was lifted by the project, whoever's work it was. Reproduced. Not shipped. | A ceiling for an app's work (`mcpserver/ceiling.ts`), read where every call runs and again below the tools: `Workspace.resolve`, the sql fence, the shell's sandbox. It never has Maintenance's or the root's reach, whatever chat it runs in and whoever says yes; a tool nobody listed is refused; Maintenance is refused as a project; its Fix chats are outside it. Tested through every tool. |
+| Dec 25 | MCP server, second audit | H | N2. A schedule a job made with an approved `cron.schedule` was nobody's: the maker was written by a listener on another instance of the store. It read mail unasked, was offered secrets, and was outside the budget and Revoke. Reproduced. | The stores write whose a row is with the row, in one transaction (`store/origins.ts`): chats, schedules, asks, artifacts, waiting messages. Any instance does. The whole turn runs as its app, so what is made anywhere in it is the app's. Tested through the tool. |
+| Dec 25 | MCP server, second audit | H | N3. Mail told to the owner with `notify` was kept in the main chat unmarked and given to a read grant in the chat list. Files and artifacts had the same gap. Reproduced. | An account's text marks the chat, file or artifact it is written to by KOS's own tools (`kernel/accounttext.ts`), through notices, answers sent back, forks and copies. A key without every account sees those by name only. What the mark cannot follow is in Residual 2. |
+| Dec 25 | MCP server, second audit | M, injection | N4. An app's schedule name and run reply reached the owner as KOS's own words, and `cron.list` left no taint. Reproduced. | Said as the app's, by name and quoted, in the main chat, on every surface and in push (`kernel/appvoice.ts`); no card, button or error text rides along; the main chat is marked `agent`; a run's reply stays in its thread; `cron.list` taints when it shows an app's schedule. |
+| Dec 25 | MCP server, second audit | M, injection | N5. Forking a job's chat, or deleting its schedule, dropped the outside rules. Reproduced. | Origin is copied with history (fork, retry, a waiting message taken out) and a schedule's thread keeps it after the schedule is gone. |
+| Dec 25 | MCP server, second audit | M | N6. Dollars were not a bound: 20 starts at once on $1, spend after midnight uncounted, a denial added a day's allowance. Reproduced. | Spend is recorded with its app and summed by when it was paid. A turn holds a share before it starts. The SDK engine is given that share as `maxBudgetUsd`. Only a yes extends. It can still pass by the model call under way (Residual 6). |
+| Dec 25 | MCP server, second audit | M | N7. Queued replies ran after Revoke; a job's ask ran with no grant; an ask asked again lost its app. Reproduced. | The live grant is read when a turn starts, at each call, at each approval and at each run of a schedule. Revoke drops waiting messages and stops turns its work set going elsewhere. A copied ask keeps its app. |
+| Dec 25 | MCP server, second audit | L | N8. What an app wrote with the owner's yes, outside its own folder (a file, a claim, a task, a table row), is not marked as the app's when read later. | Open. The docs no longer say otherwise; Residual 11. |
+| Dec 25 | MCP server, second audit | L | N9. An approved dispatch into the owner's cleared chat made it the app's for good. | A chat is an app's only if its work made it. |
+| Dec 25 | MCP server, second audit | L | N10. Memory is keyed by an app's name, so a new app under a revoked one's name reads and may replace the old one's claims. | Open; Residual 7. |
+| Dec 25 | MCP server, second audit | L | N11. `/api/caller/*` has no rate limit and is not in the audit log, and a `read` key may still keep claims and add events there. | Open; said in the docs. |
+| Dec 25 | MCP server, second audit | L | N12. `files.list`, a tool that does not exist, was on the unasked list, and `cron.schedule` was listed as unasked but asks. | The lists are held to the tools there are, by a test. |
+| Dec 25 | MCP server, second audit | L | N13. A clock set back locked a key out until it caught up. | Times ahead of the clock are not counted. |
+| Dec 25 | MCP server, second audit | M | Found while fixing, by reading: an app's approved `shell.run` could read `.env` in the workspace, and an app's work could make things that run on as KOS's own (a skill, a module, a daemon, a suggestion). | `.env` is shut with KOS's own files; those tools are past the ceiling. |
 
 ## Connected accounts
 
@@ -1184,20 +1198,27 @@ The rules, each one place in the code:
   and no other route. Nothing is concluded from a request's address. A
   request with an `Origin` is refused, and the dashboard's Host check
   runs first.
-- **Origin sticks.** What a caller makes is its own for good: a job's
-  chat, a schedule, a chat opened because of either (`ledger.ts`,
-  `Kernel.originOf`). Every turn there is tainted `agent`, unattended in
-  effect (asks queue), without the withheld tools, whoever speaks. A
-  caller's words are never shown as the owner's reference.
-- **Deny by default.** In a caller's turn only the calls listed in
-  `unasked.ts` run unasked, and only on what that caller made or what
-  its key reads anyway. Everything else asks in the Inbox, named as from
-  the app, and no saved yes or Auto covers it.
+- **Origin sticks.** Whose a chat, a schedule, an ask, an artifact, a
+  waiting message or a paid model call is, is written by the store with
+  the row (`store/origins.ts`) and copied with a copy. The whole of an
+  app's turn runs as that app (`Kernel.runTurn`), so what it makes is
+  the app's whoever speaks and whoever presses.
+- **A ceiling.** Every tool is `never`, `asks` or unasked by a rule in
+  `ceiling.ts`; one nobody listed is refused. `never`, KOS's own files
+  and tables, and Maintenance's reach are shut below the tools too, and
+  no yes opens them. A yes lets one held call by; no saved yes or Auto
+  covers an app's work.
+- **In its own voice.** An app's words reach the owner quoted, under its
+  name, on every surface.
+- **An account's text stays marked** through notices, answers, chats,
+  files and artifacts KOS writes, and a key without every account sees
+  those by name only.
 - **Ids are never reused.** A caller's id is its own for good; a
   schedule is matched by id and the moment it was made. Revoking stops
-  its turns, pauses its schedules and lapses its asks.
+  its turns, drops its waiting messages, pauses its schedules and lapses
+  its asks. A narrowed grant holds at once, for a running turn too.
 - **The budget is a bound.** Turns a day, dollars a day, schedules, asks
-  waiting, calls a minute. A running turn stops at the dollar cap.
+  waiting, calls a minute. A turn holds its dollars before it starts.
 - **A delete is what was shown.** The ask carries a mark of the thing;
   approval deletes that or nothing.
 - **A read grant is not shown** another ask's words, or a chat that read
@@ -1212,25 +1233,29 @@ Residual, accepted:
 1. **The token precondition.** A host with no dashboard token serves no
    MCP at all. A host whose token leaks has lost the owner's side, as it
    always had.
-2. **A read grant reads the owner's chats and files.** That is the
-   grant. A chat that used a connected account is kept back by the audit
-   row or the mark (taint `mail` or `doc`) that leaves. Text from an
-   account that reached a file, an artifact or a chat by another road
-   (the day's calendar note in a prompt) is not kept back.
-3. **What a job does unasked** is the list in `unasked.ts`: it reads
+2. **A read grant reads the owner's chats, files, artifacts and runs.**
+   That is the grant. An account's text is held back where KOS's own
+   tools put it. Not caught: a file a program wrote or copied in a chat
+   that was not itself marked, words the owner typed, a claim in memory
+   under a tag the key reads, a table's rows in an artifact, a calendar
+   title from the day's note, and what was written before the marks.
+3. **What a job does unasked** is the list in `ceiling.ts`: it reads
    what its key reads and writes in its own folder. It also sees the
    owner's name and time zone, the projects and KOS's own calendar and
    tasks for the day, which its key reads too.
 4. **Other MCP servers.** A job's call of another server's tool asks,
    whatever the owner floored it. In the owner's own chats a safe-floored
    server is read unasked, as before.
-5. **Titles and names.** A job's chat title starts with the app's name,
-   but a schedule's name is the app's words and reaches notices and
-   lists. It is text, never an instruction.
-6. **The dollar cap on the SDK engine** is checked when the turn's cost
-   is reported, at its end. The turn count bounds it there.
+5. **Titles and names.** The app's words are still what a job's chat and
+   a schedule are called in the dashboard's own lists. A name is text,
+   never an instruction.
+6. **Dollars can pass the cap** by the one model call under way, for each
+   turn running, on either engine; by a turn the owner had go on, up to a
+   day's dollars more; and without limit on a model KOS has no price for,
+   where the turn count is the bound.
 7. **A memory scope is by name.** An app made again under a revoked
-   app's name reads that app's own claims. Nothing else of it.
+   app's name reads and may replace that app's own claims. Nothing else
+   of it.
 8. **A secret the vault does not hold** is not scrubbed, as elsewhere.
 9. **The owner cannot yet lift the outside rules** from a job's chat.
    To work on it as themselves they start their own chat.
@@ -1242,10 +1267,16 @@ Residual, accepted:
     172,800 rows a day: revoke it. A schedule past its app's budget leaves
     one skipped run per firing, at most 7,200 a day at five schedules a
     minute apart.
+11. **What the owner approved becomes the owner's.** A file outside the
+    app's folder, a claim, a task or a row an app wrote with a yes is not
+    marked as the app's when a later chat reads it.
+12. **The caller routes** (`/api/caller/*`) have no rate limit and no
+    audit row, and a `read` key may keep claims and add events there.
 
-Defenses not taken, best first: (1) a per-project read scope on the
-grant; (2) an expiry on keys; (3) an owner action that adopts a job's
-chat as their own; (4) per-step cost on the SDK engine.
+Defenses not taken, best first: (1) the maker recorded with a file, a
+claim and a task too; (2) a per-project read scope on the grant; (3) an
+expiry on keys; (4) an owner action that adopts a job's chat as their
+own.
 
 ## Prompt injection
 

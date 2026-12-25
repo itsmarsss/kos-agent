@@ -7,8 +7,10 @@ port and no new process.
 
 Code: `packages/harness/src/mcpserver/` (`endpoint.ts` the gate,
 `tools.ts` the tools, `call.ts` the rules every call meets, `reads.ts`,
-`writes.ts`, `actions.ts`, `unasked.ts` what a job does without asking,
-`ledger.ts`, `budget.ts`, `fingerprint.ts`).
+`writes.ts`, `actions.ts`, `ceiling.ts` what an app's work may do,
+`ledger.ts`, `budget.ts`, `fingerprint.ts`), `store/origins.ts` (whose
+each thing is) and `kernel/accounttext.ts` (where a connected account's
+text has gone).
 
 ## Before anything: a dashboard token
 
@@ -47,17 +49,21 @@ POST /api/callers/revoke   { "id": 3 }
 
 A grant also takes `maxSchedules` (5), `maxAsks` (5) and `perMinute`
 (120): see Budget. A grant sent to `update` replaces the one the app had;
-`null` takes it away and leaves a memory-only app. A change holds from
-the app's next call.
+`null` takes it away and leaves a memory-only app. A change holds at
+once, for a turn already running too: with a grant that only reads, or
+none, no turn of the app's starts, no call of a running one is let by, no
+schedule of its runs and a yes to an old ask does nothing.
 
 ## Revoking
 
 Revoking a key ends what the app had going, at once:
 
-- its running jobs stop;
+- its running jobs stop, and any turn its work set going in another
+  chat;
+- the messages it has waiting to run are dropped;
 - its schedules pause;
-- every ask it left, and every ask a job of its raised, lapses. A yes
-  pressed afterwards does nothing;
+- every ask it left, every ask its work raised, and a copy of either
+  asked again from Runs, lapses. A yes pressed afterwards does nothing;
 - its request ids are forgotten.
 
 Its chats and schedules stay where they are, and stay marked as its own:
@@ -112,15 +118,35 @@ carries, so a caller cannot approve, deny or read the dashboard's API.
 Memory keeps its own grant: `memory_recall` shows the app's own claims
 and the owner's under the tags it was given, and `memory_remember` adds
 to global memory only if the app may. What it adds is kept as outside
-text, and it never replaces a claim it did not write.
+text, and it never replaces a claim it did not write. A `read` key may
+do that too, and add events, over `/api/caller/*`, which has no rate
+limit and is not in the audit log.
 
-A read grant is broad. It reads chats in full, one at a time, and any
-workspace file the file tools may read. One limit: a chat in which KOS
-used a connected account (read or sent mail, an account's files or
-calendar) is given by title only, and its runs by the names of their
-steps, unless the grant names every connected account. An act
-grant is broader still: a job can ask the owner for more. Give a grant
-only to a program you would let read KOS.
+A read grant is broad. It reads chats in full, one at a time, any
+workspace file the file tools may read, every artifact and every run,
+from every project. KOS's own files (its database, `mcp.json`, `.kos`,
+`profile.json`, a `.env`) are never among them.
+
+Text from a connected account (mail, an account's files or calendar) is
+held back unless the grant names every connected account:
+
+- a chat in which KOS used an account is given by title only, and by no
+  title at all where KOS wrote that title from its words; its runs by the
+  names of their steps, with no error text;
+- a chat such text was told to is held back the same way: the main chat
+  that keeps a notice, the chat an answer came back to, a fork;
+- a file or an artifact KOS wrote, edited or copied with its own tools
+  with such text in front of the turn is given by name only.
+
+What this does not catch, so what a read key may still see of an account:
+a file a shell or Python program wrote or copied in a chat that was not
+itself marked, words the owner typed or pasted, what KOS put in memory
+under a tag the key may read, a table's rows shown in an artifact, a
+calendar title KOS mentions from the day's note in its prompt, and
+anything written before this version, which left no mark. Give a read
+grant only to a program that may see those.
+
+An act grant is broader still: a job can ask the owner for more.
 
 ## Tools
 
@@ -168,48 +194,97 @@ A job is the app's request, not the owner's:
   when the words claim to quote the owner.
 - It is unattended. An ask does not hold the turn; it goes to the Inbox
   and the job carries on when the owner decides.
-- It is not offered `chats.handoff`, the computer and Chrome tools, the
-  secrets tools, or the app's own MCP server.
+- It is not offered what is past the ceiling (below), or the app's own
+  MCP server.
+- It is never in Maintenance, KOS's own repair project: naming it for a
+  job or a schedule is refused.
 - It is reminded of the claims its key may recall, and of no other
   memory and no other chat.
 - A name written as a mention (`@schedule:[...]`) looks nothing up.
 
 ### What a job does without asking
 
-Deny by default. A call runs unasked only if it is on this list
-(`unasked.ts`); every other call, of any tool, waits in the Inbox for the
-owner, and no saved yes covers it.
+Every tool is on one of three lists in `ceiling.ts`: never, asks, or
+unasked. A tool on none of them, one added to KOS later included, is
+refused.
+
+**Never**, whatever chat the work runs in, and whoever says yes. The
+check is made where every call runs (`ToolRegistry.execute`), and below
+the tools where a file is opened (`Workspace.resolve`), a table is read
+(`tools/fence.ts`) or a program's sandbox is drawn:
+
+- KOS's own files and tables, and Maintenance's or the root's reach;
+- secrets, the owner's computer and Chrome, a browsing grant;
+- handing work to another chat (`chats.handoff`);
+- KOS's log and status, and the memory job's own tools;
+- what would run on as KOS's own: a skill, a module, a build, a daemon,
+  a new blob, a suggestion;
+- Discord's own tools;
+- the shell, Python and TeX on a host with no sandbox of KOS's own around
+  each run (a container without one).
+
+**Asks**: everything else that is not in the table below. The owner's yes
+lets that one call by, and no saved yes covers it. An approved shell or
+Python run writes only the app's own folder and its job's project.
+
+**Unasked**:
 
 | Unasked | Limit |
 | --- | --- |
-| `files.read`, `files.ls`, `files.list`, `cron.list`, `artifacts.list`, `artifacts.get`, `artifacts.files`, `artifacts.guide`, `systems.project_list` | What a read grant reads anyway, through the tools' own fences. |
+| `files.read`, `files.ls`, `cron.list`, `artifacts.list`, `artifacts.get`, `artifacts.files`, `artifacts.guide`, `systems.project_list` | What a read grant reads anyway, through the tools' own fences. |
 | `files.write`, `files.edit`, `files.mkdir`, `files.cp`, `files.mv`, `files.rm` | Only inside the app's own folder, `scratch/apps/<name>-<id>`. |
-| `cron.schedule` | Up to the grant's `maxSchedules`. Never a `kos.` name. |
 | `cron.remove`, `cron.run` | Only a schedule the app made. |
 | `connections.mail_search`, `mail_read`, `files_search`, `file_read` | Only an account the grant names. |
 | `connections.accounts` | Only if the grant names every account. |
 
 So these all ask: a file anywhere else (a project's included), memory,
-the calendar, tasks, a notice to the owner, the shell and Python, the
+the calendar, tasks, a notice to the owner, a new schedule made from
+inside a job (up to the grant's `maxSchedules`, never a `kos.` name), the shell and Python, the
 web, another MCP server's tools, another chat, and any schedule the app
 did not make. KOS's own rules still apply on top of the list.
 
 ### Origin sticks
 
-What an app makes is marked as its own for good: its jobs' chats, the
-schedules it makes (through `schedule_create` or from inside a job), and
-any chat KOS opens because of them, such as a Fix chat for its failed
-schedule. Every turn in one runs under the rules above, whoever speaks:
-a run of the schedule, a turn resumed after an approval, and the owner
-typing in the job's chat. Nothing lifts this yet.
+Whose a thing is, is written with it, in one table (`caller_origins`) and
+by the stores that make it: a chat, a schedule, an ask, an artifact. A
+message waiting in a queue and a message in a chat carry it too, and each
+model call paid for is recorded with it. Everything a turn of an app's
+makes is that app's, by whatever tool, and so is a copy: a fork, a
+waiting message taken into a chat of its own, a message sent again
+(Retry), an ask asked again from Runs, a copy of an artifact.
 
-A schedule the app made that fails is reported like any failure, and KOS
-does not start a repair of its own for it. A repair the owner starts
-runs as the app's.
+So these all run under the app's rules, whoever speaks or presses the
+button: a job, a reply in it, a run of a schedule it made (through
+`schedule_create` or from inside a job, prompt or fixed steps), a repair
+of its schedule or of one of its runs, a turn resumed after an approval,
+the owner typing in its chat, an aside beside it, and work it sent to
+another chat. A schedule's thread stays the app's once the schedule is
+deleted. Nothing lifts this: to take the work on as your own, start a
+chat of your own.
+
+Two things are not marked. A chat of the owner's that an app's work was
+sent to stays the owner's; only the turn that work started is the app's.
+And a file outside the app's folder, a claim, a task or a table row that
+the owner approved is the owner's from then on.
+
+A schedule the app made that fails is reported, and KOS does not start a
+repair of its own for it. A repair the owner starts runs as the app's, in
+a chat outside Maintenance.
+
+### In whose voice
+
+What an app's work says to the owner is said as that app's. A notice it
+sent (each one asks) reads `helper, an outside app, says:` with every
+line quoted, on every surface, with no card, button or schedule's own
+thread. A failing schedule of its is told in KOS's words, with the name
+the app gave it in quotes and `made by helper, an outside app`, and the
+error left in Runs. What a run of its schedule answers stays in the
+schedule's thread and in Runs. The main chat is marked as holding outside
+text when it keeps an app's words.
 
 When the owner mentions something an app made (a schedule, a job chat, an
-ask, an artifact, a file in the app's folder) in their own chat, what it
-holds is quoted as outside text from that app.
+ask, an artifact, a file in the app's folder) in their own chat, or KOS
+lists its schedules there, what it holds is outside text from that app.
 
 ## Approvals
 
@@ -234,15 +309,28 @@ Per app, per day in the owner's time zone:
   schedule it made, a repair of one, a turn resumed after an approval,
   the owner typing in its chat. This is the bound when the model has no
   price.
-- **Dollars** (`dailyUsd`): the recorded cost of those chats today.
+- **Dollars** (`dailyUsd`): what its work cost today, by when each call
+  was paid for, in whatever chat and whenever the turn began.
+
+Before a turn starts, a share of the dollars is held for it: half of what
+is left and not already held, and all of it once that is 25 cents or
+less. Twenty jobs asked for at once share the day; those there is nothing
+left to hold for wait for the owner. What a turn did not use is free
+again when it ends.
 
 Whichever is reached first, `job_start` and `job_reply` become asks, and
 a scheduled run is skipped and shows in Runs as skipped. A running turn
-is checked against the dollar cap at each model call it pays for and
-stopped there; `job_status` then says `budget_spent`. A turn the owner
-had go on past the cap (approved the ask, or typed in the chat) may spend
-up to one more day's dollars. (On the SDK engine cost is reported when the turn ends, so
-there the turn count is the bound within a turn.)
+is checked against the day at each model call it pays for and stopped
+there; `job_status` then says `budget_spent`. On the SDK engine, which
+says what a turn cost only once it ends, the turn's share is handed to
+the engine as its own limit (`maxBudgetUsd`), which it checks after each
+step. A turn the owner had go on past the cap (approved an ask, or typed
+in the chat) may spend up to one more day's dollars. A no adds nothing.
+
+What can still overshoot: the one model call under way when a limit is
+reached, on either engine, for each turn running; a turn the owner had go
+on; and a model KOS has no price for, which adds no dollars at all, so
+there only the turn count is a bound.
 
 Also per app: `maxSchedules` live schedules (5), `maxAsks` asks waiting
 on the owner at once (5; past it a request is refused, not queued), and
