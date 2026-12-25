@@ -378,4 +378,19 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
       expect(await value("!!document.querySelector('.list-pane')")).toBe(false);
     }
   }, 60_000);
+
+  it("at a desk, opens a fold holding the room of the steps it is reading, so nothing moves when they come", async () => {
+    await open(390, "#/history", `document.querySelectorAll(${JSON.stringify(ROWS)}).length === 30`);
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await raw("Emulation.setDeviceMetricsOverride", { width: 1280, height: 780, deviceScaleFactor: 1, mobile: false });
+    await until(`getComputedStyle(document.querySelector(".list-row-fold-btn")).display !== "none"`, "the fold's button at a desk");
+    await value("window.stepsDelay = 800");
+    await value(`(document.querySelector(".list-row-fold-btn").click(), true)`);
+    await until(`!!document.querySelector(".list-row-fold [aria-busy='true']")`, "the fold reading");
+    await pause(300);
+    const reading = await value<number>(`Math.round(document.querySelector(".list-row-fold").getBoundingClientRect().height)`);
+    await until(`!document.querySelector(".list-row-fold [aria-busy='true']")`, "the steps");
+    await pause(100);
+    expect(await value<number>(`Math.round(document.querySelector(".list-row-fold").getBoundingClientRect().height)`)).toBe(reading);
+  }, 60_000);
 });

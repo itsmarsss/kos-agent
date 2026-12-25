@@ -120,9 +120,12 @@ document.documentElement.dataset.theme = "light";
 const answers = window.ANSWERS;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
-window.fetch = async (input) => {
+window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   const key = url.pathname + url.search;
+  // A read of a path the fixture does not hold is answered as the host answers one it does not serve: 404, which each reader handles; never an empty 200 a page would take for its data.
+  const known = key in answers || url.pathname in byPath;
+  if (!known && (init?.method ?? "GET") === "GET" && !(input instanceof Request && input.method !== "GET")) return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
   const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 };
@@ -484,6 +487,31 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   const middle = (selector: string): Promise<{ x: number; y: number } | null> =>
     value(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = (e.querySelector("[data-row-main]") ?? e).getBoundingClientRect(); return { x: Math.round(r.left + Math.min(r.width / 2, 120)), y: Math.round(r.top + r.height / 2) }; })()`);
   const items = (): Promise<string[]> => value(`[...document.querySelectorAll(".kos-menu [role^=menuitem], .kos-menu .kos-menu-row")].map((e) => e.textContent.trim())`);
+
+  // What an owner decides or acts by is never a desk's alone: a phone hides only what is marked as explanation (kit's Explain).
+  const SAID: readonly (readonly [string, readonly string[]])[] = [
+    ["/settings/behaviour", ["0 is off.", "0 stops them.", "then no answer counts as no."]],
+    ["/settings/memory", ["0 is no limit.", "It sees what KOS knows about you only under the tags you allow"]],
+    ["/settings/security", ["Sending anything to a site always asks.", "Revoke one and KOS asks again."]],
+    ["/settings/connections/channels", ["Post without asking to you and channels only you can see. Anywhere others read always asks."]],
+    ["/settings/extensions/mcp", ["KOS asks before each of a server's tools runs, until you mark that tool safe."]],
+    ["/settings/system", ["Stops every turn and scheduled job until you resume.", "Waits until no chat is mid-turn and no build is running, so nothing is cut."]],
+  ];
+  const seenText = (text: string): Promise<boolean> =>
+    value(`(() => { const want = ${JSON.stringify(text)}; for (const e of document.querySelectorAll("p, span, div, dd")) { if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.includes(want)) && e.textContent.trim() !== want) continue; const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden") return true; } return false; })()`);
+  for (const [route, lines] of SAID) {
+    it(`${route}: a phone still says what is decided by`, async () => {
+      await show(route);
+      for (const line of lines) expect(await seenText(line), line).toBe(true);
+    });
+  }
+
+  it("/settings/general: what only explains is a desk's, and comes back at a desk's width", async () => {
+    await show("/settings/general");
+    expect(await seenText("What KOS calls you.")).toBe(false);
+    await show("/settings/general", 1100);
+    expect(await seenText("What KOS calls you.")).toBe(true);
+  });
 
   for (const [what, route, tiled] of LISTS) {
     it(`${what}: one gutter, no square slab, one stack at a row's end, no ⋯ in a row, nothing under 13 px`, async () => {

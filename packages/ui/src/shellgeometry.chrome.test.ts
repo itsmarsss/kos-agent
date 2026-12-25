@@ -103,6 +103,9 @@ window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   while (window.HOLD && new RegExp(window.HOLD).test(url.pathname)) await new Promise((r) => setTimeout(r, 30));
   const key = url.pathname + url.search;
+  // A read of a path the fixture does not hold is answered as the host answers one it does not serve: 404, which each reader handles; never an empty 200 a page would take for its data.
+  const known = key in answers || url.pathname in byPath;
+  if (!known && (init?.method ?? "GET") === "GET" && !(input instanceof Request && input.method !== "GET")) return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
   let body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
   if (window.PATCH[url.pathname]) body = window.PATCH[url.pathname](body);
   if (url.pathname === "/api/status") body = { ...body, drawn: theme };
