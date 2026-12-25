@@ -1620,6 +1620,8 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]):has(.page-bar-title .count) :is(.list-pages .list-page[aria-current="page"] .count, .list-filter-bar .chips > button:first-child > .count) { display: none; }
   /* Compact: a chip's and a tab's count is a bare figure after the word, not a pill in a pill. */
   :where([data-phone]) :is(.list-filter-bar .chips > button, .list-pages .list-page) > .count, :where([data-phone]) .list-pages .list-page .count { padding: 0; background: none; }
+  :where([data-phone]) .list-filter-bar .chips > button { gap: 0.3rem; }
+  :where([data-phone]) .list-filter-bar .chips > button > .count { margin-left: 0; }
   /* What only explains (Explain, Settings.tsx) is a desk's, and so is the summary that repeats the rows under it. A line that says nothing else goes with it; what an owner decides or acts by is never marked, so it stays. */
   :where([data-phone]) :is(.kos-explain, :is(.setting-desc, .settings-card-sub, .sheet-sub, .hint):has(> .kos-explain:only-child)) { display: none; }
   /* The strip keeps the facts that wait on the owner (a warn or a danger tone): what follows from a state is never a desk's alone. */
