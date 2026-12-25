@@ -5,6 +5,7 @@ import type { GuestOrigin } from "../kernel/caller.js";
 import type { RiskTier } from "../risk/tiers.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
 import type { Db } from "../store/db.js";
+import { Origins } from "../store/origins.js";
 
 /** Expired: nobody decided in time. Reads as a refusal to the caller, and says why. */
 export type ApprovalStatus = "pending" | "approved" | "denied" | "expired";
@@ -324,12 +325,15 @@ export class ApprovalQueue {
     return () => this.listeners.delete(listener);
   }
 
+  private readonly origins: Origins;
+
   constructor(
     private readonly db: Db,
     private readonly secrets?: SecretsRegistry,
     private readonly now: () => number = Date.now,
   ) {
     this.db.exec(SCHEMA);
+    this.origins = new Origins(db, now);
     // Added in place so a workspace with queued actions keeps them; the check and the change in one IMMEDIATE transaction,
     // so two processes opening one workspace cannot both add a column.
     const have = (): Set<string> => new Set((this.db.prepare(`PRAGMA table_info(pending_actions)`).all() as { name: string }[]).map((c) => c.name));
@@ -423,12 +427,14 @@ export class ApprovalQueue {
   enqueue(input: EnqueueInput): PendingAction {
     const argsJson = JSON.stringify(input.args);
     const args = this.secrets ? this.secrets.redact(argsJson) : argsJson;
-    const info = this.db
+    const insert = this.db
       .prepare(
         `INSERT INTO pending_actions (tool, args, risk_tier, reason, user_id, conversation_id, requested_at, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
+      );
+    // Whose work asked goes in with the ask.
+    const id = this.db.transaction((): number => {
+      const { lastInsertRowid } = insert.run(
         input.tool,
         args,
         input.riskTier,
@@ -454,7 +460,10 @@ export class ApprovalQueue {
         input.runId ?? null,
         input.assessed ? JSON.stringify(input.assessed) : null,
       );
-    return this.get(Number(info.lastInsertRowid))!;
+      this.origins.mark("ask", Number(lastInsertRowid));
+      return Number(lastInsertRowid);
+    })();
+    return this.get(id)!;
   }
 
   /**
@@ -486,10 +495,15 @@ export class ApprovalQueue {
     const was = this.get(id);
     if (!was) return undefined;
     const kept = `tool, args, risk_tier, reason, user_id, conversation_id, rule, picture, why, owner, attended, guest, waits, yours, reached, beyond_auto, secret, job, taint, held_by_taint, targets, run_id, assessed`;
-    const info = this.db
-      .prepare(`INSERT INTO pending_actions (${kept}, requested_at, detached_at, again_of) SELECT ${kept}, ?, CASE WHEN waits = 1 THEN ? END, id FROM pending_actions WHERE id = ?`)
-      .run(this.now(), this.now(), id);
-    return this.get(Number(info.lastInsertRowid));
+    const insert = this.db
+      .prepare(`INSERT INTO pending_actions (${kept}, requested_at, detached_at, again_of) SELECT ${kept}, ?, CASE WHEN waits = 1 THEN ? END, id FROM pending_actions WHERE id = ?`);
+    // The copy is whoever's the first was: the owner pressing "Ask again" does not make it theirs.
+    const copy = this.db.transaction((): number => {
+      const { lastInsertRowid } = insert.run(this.now(), this.now(), id);
+      this.origins.copy("ask", id, Number(lastInsertRowid));
+      return Number(lastInsertRowid);
+    })();
+    return this.get(copy);
   }
 
   /** The copy of an ask that is waiting on the owner or was said yes to: while one is, the ask is not asked again. */

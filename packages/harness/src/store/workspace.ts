@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { resolvePath } from "../jail/resolvePath.js";
+import { outsideReach } from "../kernel/caller.js";
+import { shutToApps } from "../kernel/files.js";
 import { openDatabase, openReadOnlyDatabase, type Db, type Scrub } from "./db.js";
 
 /** The single SQLite file at the workspace root. */
@@ -56,9 +58,15 @@ export class Workspace {
     return new Workspace(root, db, scrub);
   }
 
-  /** Resolve a workspace-relative path through the jail gate. */
+  /**
+   * Resolve a workspace-relative path through the jail gate. For an outside
+   * app's call it is the ceiling too: KOS's own files are refused by where
+   * the path lands, whatever tool asked, in whatever chat, on whatever yes.
+   */
   resolve(requestPath: string): string {
-    return resolvePath(this.root, requestPath);
+    const abs = resolvePath(this.root, requestPath);
+    if (outsideReach.getStore() && shutToApps(this.root, relative(this.root, abs))) throw new Error("that is one of KOS's own files, which an outside app's work never opens");
+    return abs;
   }
 
   close(): void {

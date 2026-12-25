@@ -4,7 +4,7 @@ import type { Guest } from "../channels/types.js";
 import type { MessageFrom, MessageOrigin, MessageRoom, Quote } from "../models/types.js";
 import type { Db } from "../store/db.js";
 import type { Attachment } from "./attachments.js";
-import type { GuestOrigin } from "./caller.js";
+import { outsideCaller, type GuestOrigin, type OutsideCaller } from "./caller.js";
 
 /**
  * Messages sent while a turn was already running.
@@ -66,6 +66,8 @@ export interface PendingFlags {
   maxIterations?: number;
   /** Files a guest sent, by name: named to the turn, never kept. */
   guestFiles?: string[];
+  /** The outside app whose work sent it (store/origins.ts): its turn is that app's, and Revoke drops it. */
+  app?: OutsideCaller;
   /** The guest's room behind work a guest's turn passed on. */
   guested?: GuestOrigin;
   /** When the surface says it was sent, in ms: a restart judges its age by this, not by when it was queued. */
@@ -151,12 +153,16 @@ export class PendingMessages {
 
   /** Park a message. Returns its id so the turn can claim it. */
   add(conversationId: string, text: string, attachments: Attachment[] = [], origin?: MessageOrigin, flags?: PendingFlags): number {
+    // Whose work sent it is written with the row, by this store alone.
+    const { app: _given, ...said } = flags ?? {};
+    const by = outsideCaller();
+    const kept = by ? { ...said, app: by } : flags && said;
     const info = this.db
       .prepare(
         `INSERT INTO pending_messages (conversation_id, text, attachments_json, created_at, origin_json, flags_json)
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .run(conversationId, text, JSON.stringify(attachments), this.now(), origin ? JSON.stringify(origin) : null, flags ? JSON.stringify(flags) : null);
+      .run(conversationId, text, JSON.stringify(attachments), this.now(), origin ? JSON.stringify(origin) : null, kept ? JSON.stringify(kept) : null);
     return Number(info.lastInsertRowid);
   }
 
@@ -204,6 +210,11 @@ export class PendingMessages {
       )
       .all(conversationId) as Row[];
     return rows.map(toMessage);
+  }
+
+  /** Everything waiting that an app's work sent, in whatever chat. */
+  sentBy(app: number): PendingMessage[] {
+    return (this.db.prepare(`SELECT * FROM pending_messages ORDER BY id`).all() as Row[]).map(toMessage).filter((m) => m.flags?.app?.id === app);
   }
 
   /** How many are waiting in each conversation, for the chat list. */

@@ -227,13 +227,14 @@ export interface OutsideCaller {
 }
 
 /**
- * The caller the current work is for: a call of a turn in a chat that is
+ * The caller the current work is for: the whole of a turn in a chat that is
  * that caller's (one it started through the MCP endpoint, a run of a
  * schedule it made, a chat opened because of either), an approved call of
  * such a turn, or the caller's own request at the endpoint. Whatever is
- * made under it (a schedule, a chat, a turn set going) is that caller's
- * too, and what the owner's connected accounts hold is not its to read
- * unasked.
+ * made under it (a schedule, a chat, an ask, a turn set going) is written
+ * down as that caller's by the store that makes it (store/origins.ts), what
+ * it spends is counted as its, and it reaches no more than an app's work
+ * may (mcpserver/ceiling.ts) wherever it runs.
  */
 export const outsideJob = new AsyncLocalStorage<OutsideCaller | undefined>();
 
@@ -241,6 +242,14 @@ export const outsideJob = new AsyncLocalStorage<OutsideCaller | undefined>();
 export function outsideCaller(): OutsideCaller | undefined {
   return outsideJob.getStore();
 }
+
+/**
+ * True while a tool or a read runs for an outside app: the workspace's file
+ * gate refuses KOS's own files to it then (store/workspace.ts), whichever
+ * tool asked. Not for the whole of its turn: KOS keeps its own records
+ * around the calls.
+ */
+export const outsideReach = new AsyncLocalStorage<boolean>();
 
 /** The conversation the current call is made in, when inside one. */
 export function callerConversationOf(): string | undefined {

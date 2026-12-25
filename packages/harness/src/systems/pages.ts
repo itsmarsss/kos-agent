@@ -24,8 +24,10 @@ import {
 } from "@kos/shared";
 
 import { ROLE_NAME, RoleStore } from "../agents/roles.js";
+import { AccountText } from "../kernel/accounttext.js";
 import { caller } from "../kernel/caller.js";
 import type { Db } from "../store/db.js";
+import { Origins } from "../store/origins.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
 import { ownerOf, projectTable } from "./identifiers.js";
 import type { ProjectManifest } from "./manifest.js";
@@ -353,6 +355,8 @@ export class PageStore {
   /** Who hears of each version as it is kept. */
   private readonly watchers = new Set<(event: ArtifactVersionEvent) => void>();
   private readonly removers = new Set<(id: string) => void>();
+  private readonly origins: Origins;
+  private readonly accountText: AccountText;
   /** Which blob is which, by id. */
   readonly blobIds: BlobIds;
 
@@ -363,6 +367,8 @@ export class PageStore {
     private readonly now: () => number = Date.now,
   ) {
     this.db.exec(SCHEMA);
+    this.origins = new Origins(db, now);
+    this.accountText = new AccountText(db);
     // An HTML page's kind and declarations, added to a table that predates them.
     const cols = new Set((this.db.prepare(`PRAGMA table_info(pages)`).all() as { name: string }[]).map((c) => c.name));
     if (!cols.has("kind")) this.db.exec(`ALTER TABLE pages ADD COLUMN kind TEXT NOT NULL DEFAULT 'spec'`);
@@ -577,7 +583,11 @@ export class PageStore {
   }
 
   private removed(ids: string[]): void {
-    for (const id of ids) for (const listener of this.removers) listener(id);
+    for (const id of ids) {
+      this.origins.drop("artifact", id);
+      this.accountText.clear("artifact", id);
+      for (const listener of this.removers) listener(id);
+    }
   }
 
   /**
@@ -1109,7 +1119,7 @@ export class PageStore {
 
   /** An artifact's row, made or replaced: what it is, whose, and where its file is. */
   private writeRow(row: { id: string; projectSlug: string; title: string; path: string; ts: number; kind: PageKind; meta: string | null; blob: string | null; blobId: string | null }): void {
-    this.db
+    const write = this.db
       .prepare(
         `INSERT INTO pages (id, project_slug, title, path, updated_at, kind, meta, blob, blob_id)
          VALUES (@id, @projectSlug, @title, @path, @ts, @kind, @meta, @blob, @blobId)
@@ -1122,8 +1132,12 @@ export class PageStore {
            updated_at = excluded.updated_at,
            kind = excluded.kind,
            meta = excluded.meta`,
-      )
-      .run(row);
+      );
+    this.db.transaction(() => {
+      write.run(row);
+      // An app's work made or changed it: its words are in it from here on.
+      this.origins.mark("artifact", row.id);
+    })();
   }
 
   /** Where artifacts.check keeps an artifact's renders, which the gallery shows as its thumbnail. */
@@ -1433,7 +1447,11 @@ export class PageStore {
     const owner = ownerOfRecord(got.record);
     this.refuseRemovedBlob(owner);
     const source: LoadedPage = got.kind === "html" ? { ...got, page: (({ headline: _headline, ...page }) => page)(got.page) } : got;
-    return this.rewrite(source, owner, { id: this.copyId(id), title: `${got.record.title} copy` }, "all");
+    const copy = this.rewrite(source, owner, { id: this.copyId(id), title: `${got.record.title} copy` }, "all");
+    // Whoever's words are in the one are in the other.
+    this.origins.copy("artifact", id, copy.id);
+    this.accountText.carry("artifact", id, copy.id);
+    return copy;
   }
 
   /**

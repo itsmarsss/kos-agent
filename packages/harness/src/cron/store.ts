@@ -1,6 +1,7 @@
 import { isReadOnlyQuery } from "@kos/shared";
 
 import type { Db } from "../store/db.js";
+import { Origins, type Origin } from "../store/origins.js";
 import { TRUST_ROWS_OWNER_ONLY, type PostTemplate } from "./posttemplate.js";
 import type {
   CreateCronInput,
@@ -77,13 +78,14 @@ function toJob(row: Row): CronJob {
 /** Persistence for cron jobs. Jobs are data, portable and inspectable. */
 export class CronStore {
   private readonly removedListeners: ((id: number) => void)[] = [];
-  private readonly createdListeners: ((job: CronJob) => void)[] = [];
+  private readonly origins: Origins;
 
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
   ) {
     this.db.exec(SCHEMA);
+    this.origins = new Origins(db, now);
     /*
      * Added to a table that already exists elsewhere.
      *
@@ -124,12 +126,25 @@ export class CronStore {
     // A new job is a tool's or a blueprint's to make; trusting its rows is the owner's word, on setPostTemplate alone.
     if (input.postTemplate?.trustRows) throw new Error(TRUST_ROWS_OWNER_ONLY);
     const ts = this.now();
-    const info = this.db
+    // Whose work made it goes in with the row. Its number is past every one an app's schedule had, so the thread of one since deleted is never this one's.
+    const id = this.db.transaction((): number => {
+      const newest = (this.db.prepare(`SELECT MAX(id) FROM crons`).pluck().get() as number | null) ?? 0;
+      const next = Math.max(newest, this.origins.highest("schedule")) + 1;
+      this.insert(next, input, ts);
+      this.origins.mark("schedule", next, ts);
+      return next;
+    })();
+    return this.get(id)!;
+  }
+
+  private insert(id: number, input: CreateCronInput, ts: number): void {
+    this.db
       .prepare(
-        `INSERT INTO crons (name, schedule, type, query, condition_json, actions_json, prompt, project_slug, task, agent, tool_allow, post_template, enabled, created_at, updated_at)
-         VALUES (@name, @schedule, @type, @query, @condition, @actions, @prompt, @projectSlug, @task, @agent, @toolAllow, @postTemplate, @enabled, @ts, @ts)`,
+        `INSERT INTO crons (id, name, schedule, type, query, condition_json, actions_json, prompt, project_slug, task, agent, tool_allow, post_template, enabled, created_at, updated_at)
+         VALUES (@id, @name, @schedule, @type, @query, @condition, @actions, @prompt, @projectSlug, @task, @agent, @toolAllow, @postTemplate, @enabled, @ts, @ts)`,
       )
       .run({
+        id,
         name: input.name,
         schedule: input.schedule,
         type: input.type,
@@ -145,9 +160,6 @@ export class CronStore {
         enabled: input.enabled === false ? 0 : 1,
         ts,
       });
-    const made = this.get(Number(info.lastInsertRowid))!;
-    for (const listener of this.createdListeners) listener(made);
-    return made;
   }
 
   /**
@@ -217,15 +229,15 @@ export class CronStore {
     return this.get(id);
   }
 
+  /** The outside app whose work made a job, when one's did. */
+  makerOf(job: Pick<CronJob, "id" | "createdAt">): Origin | undefined {
+    return this.origins.scheduleMaker(job);
+  }
+
   setEnabled(id: number, enabled: boolean): void {
     this.db
       .prepare(`UPDATE crons SET enabled = ?, updated_at = ? WHERE id = ?`)
       .run(enabled ? 1 : 0, this.now(), id);
-  }
-
-  /** Told as a job is made, by any path, in the context of whoever made it. */
-  onCreated(listener: (job: CronJob) => void): void {
-    this.createdListeners.push(listener);
   }
 
   /** Told after a job is deleted, by any path, so what stood for it (its thread) can be let go. */

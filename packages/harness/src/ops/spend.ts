@@ -1,6 +1,8 @@
 import { RATE_PRICE_MAX, RATE_WINDOW_MAX } from "@kos/shared";
 
+import { outsideCaller } from "../kernel/caller.js";
 import type { Db } from "../store/db.js";
+import { ORIGINS_SCHEMA } from "../store/origins.js";
 
 /**
  * What KOS has spent, in tokens.
@@ -55,9 +57,10 @@ export interface UsageRecord {
   costUSD?: number;
 }
 
-/** What a slice of usage is kept to: one conversation, and within it a job's runs. */
+/** What a slice of usage is kept to: one conversation, and within it a job's runs; or one outside app's work, in whatever chat it ran. */
 export interface SliceScope {
   in?: string;
+  caller?: number;
   runs?: { kind: string; ref: string; since: number };
 }
 
@@ -95,7 +98,8 @@ CREATE TABLE IF NOT EXISTS token_usage (
   cache_read_tokens INTEGER NOT NULL DEFAULT 0,
   cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
   cost_usd REAL,
-  audio_seconds REAL NOT NULL DEFAULT 0
+  audio_seconds REAL NOT NULL DEFAULT 0,
+  caller_id INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_token_usage_at ON token_usage (at);
 CREATE INDEX IF NOT EXISTS idx_token_usage_conversation
@@ -118,6 +122,11 @@ export function slicesQuery(since: number, until: number, scope: SliceScope = {}
   if (scope.in !== undefined) {
     where.push("u.conversation_id = ?");
     args.push(scope.in);
+  }
+  if (scope.caller !== undefined) {
+    // What its work paid for, and all that was paid for in a chat of its: read whole, whenever its turn began.
+    where.push(`(u.caller_id = ? OR u.conversation_id IN (SELECT CASE kind WHEN 'chat' THEN ref ELSE 'cron:' || ref END FROM caller_origins WHERE caller_id = ? AND kind IN ('chat', 'schedule')))`);
+    args.push(scope.caller, scope.caller);
   }
   if (scope.runs) {
     if (scope.in === undefined) throw new Error("a job's runs are read in one conversation");
@@ -190,11 +199,14 @@ export class SpendStore {
       ["cache_creation_tokens", "INTEGER NOT NULL DEFAULT 0"],
       ["cost_usd", "REAL"],
       ["audio_seconds", "REAL NOT NULL DEFAULT 0"],
+      // The outside app whose work it was spent on; none for the owner's and KOS's own.
+      ["caller_id", "INTEGER"],
     ] as const) {
       if (!columns.has(name)) {
         this.db.exec(`ALTER TABLE token_usage ADD COLUMN ${name} ${decl}`);
       }
     }
+    this.db.exec(ORIGINS_SCHEMA);
     unzeroEngineCosts(this.db);
   }
 
@@ -210,8 +222,8 @@ export class SpendStore {
       .prepare(
         `INSERT INTO token_usage
            (at, conversation_id, task, provider, model, input_tokens,
-            output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, audio_seconds)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, audio_seconds, caller_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.at ?? this.now(),
@@ -225,6 +237,7 @@ export class SpendStore {
         input.cacheCreationTokens ?? 0,
         input.costUSD ?? null,
         input.audioSeconds ?? 0,
+        outsideCaller()?.id ?? null,
       );
     this.onRecorded?.(input.conversationId ?? null);
   }

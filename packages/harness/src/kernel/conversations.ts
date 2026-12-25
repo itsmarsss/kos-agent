@@ -1,4 +1,5 @@
 import type { Db } from "../store/db.js";
+import { Origins } from "../store/origins.js";
 import { withoutPrivate } from "./private.js";
 
 /**
@@ -176,6 +177,8 @@ export interface CreateConversationInput {
   channel?: string;
   /** Explicit id; otherwise one is derived from the clock and a counter. */
   id?: string;
+  /** The chat this one copies: the copy is whoever's that one is (store/origins.ts). */
+  copyOf?: string;
 }
 
 /**
@@ -311,6 +314,8 @@ export class ConversationStore {
     else tell();
   }
 
+  private readonly origins: Origins;
+
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
@@ -318,6 +323,7 @@ export class ConversationStore {
     private readonly report: (message: string) => void = (message) => console.error(`[chats] ${message}`),
   ) {
     this.db.exec(SCHEMA);
+    this.origins = new Origins(db, now);
     // Workspaces created before agent briefs existed get the columns added in
     // place rather than a migration step the owner has to run.
     const columns = this.db
@@ -392,16 +398,22 @@ export class ConversationStore {
       settingsVersion: 0,
     };
     const { readAt: _unread, titledBy: _untitled, settingsVersion: _unwritten, ...columns } = row;
-    const inserted = this.db
+    const insert = this.db
       .prepare(
         `INSERT INTO conversations (id, user_id, title, channel, created_at, updated_at, archived, brief, tool_allow, project_slug, role)
          VALUES (@id, @userId, @title, @channel, @createdAt, @updatedAt, 0, @brief, @toolAllow, @projectSlug, @role)
          ON CONFLICT(id) DO NOTHING`,
-      )
-      .run({
+      );
+    const inserted = this.db.transaction(() => {
+      const made = insert.run({
         ...columns,
         toolAllow: row.toolAllow === null ? null : JSON.stringify(row.toolAllow),
       });
+      // Whose work opened it goes in with the row. One made under a given id is a standing place (a project's, a blob's, a schedule's, a surface's), nobody's for having been first used by an app's work.
+      if (input.copyOf !== undefined) this.origins.copy("chat", input.copyOf, id);
+      else if (input.id === undefined) this.origins.mark("chat", id);
+      return made;
+    })();
     if (inserted.changes > 0) for (const listener of this.createdListeners) listener(id);
     return this.get(id) ?? row;
   }
