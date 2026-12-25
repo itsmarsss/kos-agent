@@ -4,9 +4,11 @@ import { BaseSequencer, type TestSpecification, type Vitest } from "vitest/node"
 
 /** Seconds each slow test file took in CI, by path from the root (scripts/ci/times.mjs writes it). */
 const TIMES = JSON.parse(readFileSync(new URL("./times.json", import.meta.url), "utf8")) as Record<string, number>;
-/** What starting a file's worker, its environment and its imports cost, and what an unlisted file is taken to need. */
+/** What starting a file's worker, its environment and its imports cost. */
 const START = 0.8;
+/** What a file with no recorded time is taken to need: only those over a second are recorded, and one that starts a Chrome is seldom quicker. */
 const UNLISTED = 0.5;
+const UNLISTED_CHROME = 10;
 
 /**
  * Splits a sharded run (`vitest run --shard=2/4`) by recorded time rather than
@@ -40,7 +42,8 @@ export default class ByTime extends BaseSequencer {
   }
 
   private seconds(file: TestSpecification): number {
-    return TIMES[this.path(file)] ?? UNLISTED;
+    const path = this.path(file);
+    return TIMES[path] ?? (path.includes(".chrome.test.") ? UNLISTED_CHROME : UNLISTED);
   }
 
   private path(file: TestSpecification): string {
