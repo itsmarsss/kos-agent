@@ -7,6 +7,7 @@ import { ConfirmButton } from "../kit.js";
 import { hrefFor } from "../routes.js";
 import { Select } from "../Select.js";
 import { money } from "../usage.js";
+import { ClaudeCodeRow } from "./ClaudeCodeRow.js";
 import { useSettings } from "./data.js";
 import { SecretRow, TextRow } from "./rows.js";
 import { TaskSheet, type TaskKey } from "./TaskSheet.js";
@@ -164,6 +165,7 @@ export function ModelsTab(): ReactElement {
         <SettingRow label="Engine" description={`${EngineName} uses your subscription to it. A model provider bills your API key by use. Either way, anything risky asks you first.`} wide>
           <Chips small label="Engine" options={[["api", "Model provider"], ["sdk", engineList?.name ?? "Chat engine"]] as const} selected={engine.value} onChoose={engine.set} />
         </SettingRow>
+        <ClaudeCodeRow status={s.status?.claudeCode} />
         {sdk && (
           <SettingRow label="Default model" description={`Every chat on ${engineName}, unless the chat picks its own beside its send button.`} wide>
             <Select label="Default model" value={pick.value.model ?? ""} options={pickOptions} onChange={(model) => pick.set({ ...(model ? { model } : {}), ...(pick.value.effort ? { effort: pick.value.effort } : {}) })} />
