@@ -228,6 +228,18 @@ describe("the one menu", () => {
     expect(picked).toHaveBeenCalledTimes(2);
   });
 
+  it("swallows the click of a finger that lifted before the menu it held open was drawn", () => {
+    const picked = vi.fn();
+    press("pointerdown", 51, window, true);
+    press("pointerup", 51);
+    render(<Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Dismiss", act: picked }]} />);
+    const row = screen.getByRole("menuitem", { name: "Dismiss" });
+    row.dispatchEvent(Object.assign(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }), { pointerType: "touch" }));
+    expect(picked).not.toHaveBeenCalled();
+    tap(row, 52, true);
+    expect(picked).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves the focus where a choice put it: the lift of the tap that chooses does not pull it back into the closing menu", () => {
     vi.useFakeTimers();
     /** A menu held open at a point as a long press holds it, one verb of which focuses a field (an inline Rename). */
