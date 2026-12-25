@@ -354,8 +354,9 @@ export function ArtifactsPage({
     const asks = verbs.filter((item) => item.confirm);
     return {
       label: a.title,
-      items: heldItems([{ label: "Open", act: () => onOpen(a.id) }, ...verbs.filter((item) => !item.confirm && !item.danger).map((item) => ({ ...item, divided: false }))], { danger: verbs.filter((item) => !item.confirm && item.danger) }),
-      rows: asks.map((item) => <ConfirmRow key={item.label} label={item.label} text={item.confirm!} onConfirm={item.act} />),
+      // While one is on its way no other is sent, as the card's own buttons hold.
+      items: heldItems([{ label: "Open", act: () => onOpen(a.id) }, ...verbs.filter((item) => !item.confirm && !item.danger).map((item) => ({ ...item, divided: false, disabled: ops.busy }))], { danger: verbs.filter((item) => !item.confirm && item.danger).map((item) => ({ ...item, disabled: ops.busy })) }),
+      rows: asks.map((item) => <ConfirmRow key={item.label} label={item.label} text={item.confirm!} disabled={ops.busy} onConfirm={item.act} onDone={() => held.close()} />),
     };
   });
   const card = (a: ArtifactSummary): ReactElement =>
@@ -392,6 +393,7 @@ export function ArtifactsPage({
         search={{ value: query, onChange: setQuery, noun: inTrash ? "the trash" : "artifacts" }}
         actions={actions}
       />
+      {inTrash && trash && trash.length > 0 && <p className="page-note">Nothing here is deleted until you empty the trash or delete it forever.</p>}
       {trashed && !inTrash && (
         <div className="ops-alert artifact-preview" role="status">
           <span>“{trashed.title}” is in the trash.</span>
@@ -444,11 +446,11 @@ export function ArtifactsPage({
       {source && source.length === 0 &&
         (inTrash ? (
           <div className="artifacts-empty">
-            <EmptyState title="The trash is empty" />
+            <EmptyState title="The trash is empty">What you move to the trash waits here until you restore it or delete it for good.</EmptyState>
           </div>
         ) : (
           <div className="artifacts-empty">
-            <EmptyState title="Nothing made yet" />
+            <EmptyState title="Nothing made yet">Ask KOS for a doc, a deck, a sheet or a page, and it shows up here.</EmptyState>
             {newArtifact}
           </div>
         ))}

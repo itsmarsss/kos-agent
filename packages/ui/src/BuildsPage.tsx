@@ -289,6 +289,7 @@ export function BuildsPage({
       <Drawer
         open={starting}
         title="Start a build"
+        subtitle="It works inside one folder, and asks before anything outside it"
         onClose={() => setStarting(false)}
       >
         <form
@@ -335,16 +336,24 @@ export function BuildsPage({
                 <Chips options={folders.slice(0, 8).map((f) => [f, f] as const)} selected={draft.dir} onChoose={(dir) => setDraft({ ...draft, dir })} />
               </div>
             )}
+            <span className="hint">
+              Workspace-relative, created if missing. The build works only in
+              here; anything outside it comes back to you for approval.
+            </span>
           </label>
           <label className="kos-field">
             <span className="kos-field-label">Task</span>
             <textarea
               className="ops-textarea"
               rows={5}
-              placeholder="What to build, in full. It sees no chat."
+              placeholder="What to build, in full."
               value={draft.task}
               onChange={(e) => setDraft({ ...draft, task: e.target.value })}
             />
+            <span className="hint">
+              It cannot see this page or any chat, so say everything it needs
+              to know.
+            </span>
           </label>
           <SheetFoot
             inline
@@ -367,11 +376,15 @@ export function BuildsPage({
       {/* Where the builds will be while they are read, never a blank page. */}
       {builds === null && !error && <EmptyState loading />}
       {builds && builds.length === 0 && (
-        <EmptyState title="Nothing running" />
+        <EmptyState title="Nothing running">
+          KOS starts one when a piece of work is bigger than editing a file, and it
+          appears here while it works. A build works in a folder of its own; any
+          command outside that folder asks you first.
+        </EmptyState>
       )}
 
       {active && active.length === 0 && builds && builds.length > 0 && (
-        <EmptyState variant="inline">Nothing running now</EmptyState>
+        <EmptyState variant="inline">Nothing running now. Recent builds below.</EmptyState>
       )}
 
       {phone ? (

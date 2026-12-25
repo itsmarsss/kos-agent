@@ -18,6 +18,7 @@ import {
   heldItems,
   useListKeys,
   usePaneMode,
+  useSheetMode,
   When,
   type ChipOption,
   type SubPages,
@@ -93,6 +94,7 @@ function chatOf(w: Waiting | undefined): string | null {
 export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenChat, onOpenBrowser, onDismissFailure, onOpenFailure, onFixFailure, onChanged }: InboxPageProps): ReactElement {
   /** A link to an ask no longer waiting: shown on Decided, which finds it there. */
   const [linkedDecided, setLinkedDecided] = useState(false);
+  const phone = useSheetMode();
   const sub: InboxSub = view === "decided" || (highlight !== undefined && linkedDecided) ? "decided" : "waiting";
   const [filter, setFilter] = useState<WaitFilter>("all");
   const [query, setQuery] = useState("");
@@ -366,8 +368,8 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     ],
     onGo: replaceHash,
   };
-  // The count is what waits: beside what was decided it would count rows that are not listed.
-  const bar = <PageBar title="Inbox" {...(items.length > 0 && sub === "waiting" ? { count: items.length } : {})} search={{
+  // On a phone the count is said only over what waits: beside what was decided it would count rows that are not listed.
+  const bar = <PageBar title="Inbox" {...(items.length > 0 && (sub === "waiting" || !phone) ? { count: items.length } : {})} search={{
         value: query,
         onChange: setQuery,
         noun: sub === "waiting" ? "what waits" : "what was decided",
@@ -462,7 +464,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
           }}
         >
           {state === "loading" && <RowsLoading label="What waits" />}
-          {state === "empty" && <EmptyState title="Nothing is waiting on you" />}
+          {state === "empty" && <EmptyState title="Nothing is waiting on you.">Tool calls that need a yes, memory questions Tidy could not settle, failing jobs and KOS's suggestions show up here.</EmptyState>}
           {state === "no-match" && (
             <EmptyState
               query={{

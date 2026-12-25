@@ -70,7 +70,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
   const owned = projects.filter((p) => p.type !== "system");
   const groups = useMemo(() => projectGroups(projects, query), [projects, query]);
   const ids = useMemo(() => groups.flatMap(([, items]) => items.map((p) => p.slug)), [groups]);
-  /** How many the page lists, KOS's own among them: the bar's count is what is under it. */
+  /** How many the page lists, KOS's own among them: on a phone the bar's count is what is under it. */
   const shownCount = ids.length;
   const shownProject = shown === null ? undefined : projects.find((p) => p.slug === shown);
   const keyAt = current !== null && ids.includes(current) ? current : (ids[0] ?? null);
@@ -151,7 +151,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         { label: "Open in Files", act: () => void (location.hash = hrefFor({ name: "files", path: `projects/${p.slug}` })) },
         own && { label: archived ? "Unarchive" : "Archive", act: () => void ops.setStatus(p, archived ? "active" : "archived") },
       ]),
-      rows: own ? <ConfirmRow label="Delete project" confirmLabel="Delete for good" text={deleteWords(p.name)} onConfirm={() => remove(p.slug)} /> : null,
+      rows: own ? <ConfirmRow label="Delete project" confirmLabel="Delete for good" text={deleteWords(p.name)} onConfirm={() => remove(p.slug)} onDone={() => held.close()} /> : null,
     };
   });
 
@@ -243,7 +243,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         bar={
           <PageBar
             title="Projects"
-            {...(loading ? {} : { count: shownCount })}
+            {...(loading ? {} : { count: phone ? shownCount : owned.length })}
             search={{ value: query, onChange: setQuery, noun: "projects", onEscape: () => focusCard(keyAt) }}
             primary={
               onCreate && (
@@ -272,7 +272,11 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
           )
         }
       >
-        {(loading ? owned.length === 0 : shownCount === 0 && !query.trim()) && <EmptyState loading={loading} shape="cards" title="No projects yet" />}
+        {(phone && !loading ? shownCount === 0 && !query.trim() : owned.length === 0) && (
+          <EmptyState loading={loading} shape="cards" title="No projects yet">
+            Ask KOS to build something, or make one with New project.
+          </EmptyState>
+        )}
         {query.trim() && groups.length === 0 && <EmptyState query={{ noun: "projects", onClear: () => setQuery("") }} />}
 
         {groups.map(([group, items]) => (

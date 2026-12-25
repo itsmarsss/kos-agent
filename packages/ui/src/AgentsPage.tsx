@@ -1,39 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import {
-  BulkBar,
-  ChatFlags,
-  ChatIcon,
-  Count,
-  DetailPane,
-  EditIcon,
-  EmptyState,
-  Face,
-  Facts,
-  FilterBar,
-  IconButton,
-  ListLayout,
-  listState,
-  moodOf,
-  PageBar,
-  PaneSection,
-  PauseIcon,
-  PlayIcon,
-  ResumeIcon,
-  Row,
-  RowGroup,
-  RowsLoading,
-  StatusChip,
-  StatusPill,
-  Tag,
-  toast,
-  useChoice,
-  useListKeys,
-  usePaneMode,
-  When,
-  type ChipOption,
-  heldItems,
-  useHeldMenu,
-} from "@kos/kit";
+import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Explain, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
 import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
@@ -410,7 +376,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         ],
         { select: () => choice.toggle(id) },
       ),
-      rows: <ConfirmRow label="Delete" confirmLabel="Delete for good" text={`Delete ${titleOf(a.name)}? Its thread stays as a chat.`} onConfirm={() => remove([a])} />,
+      rows: <ConfirmRow label="Delete" confirmLabel="Delete for good" text={`Delete ${titleOf(a.name)}? Its thread stays as a chat.`} onConfirm={() => remove([a])} onDone={() => held.close()} />,
     };
   });
   const rowActs = useMemo<RowActs>(
@@ -556,7 +522,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
 
       {/* A drawer, as the schedule editor has: the list stays beside it. */}
       {/* Opened by its address (#/blobs/new): shut by going back to the list's, made in place of it, so Back never comes back to it. */}
-      <Drawer open={open === "new"} title="New blob" subtitle="A helper that looks after one thing for you" wide backCloses={false} onClose={shutNew}>
+      <Drawer open={open === "new"} title="New blob" subtitle={<Explain>A helper that looks after one thing for you</Explain>} wide backCloses={false} onClose={shutNew}>
         <AgentEditor
           onSaved={(agent) => {
             toast.success(`Made ${titleOf(agent.name)}`);

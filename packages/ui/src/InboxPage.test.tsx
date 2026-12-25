@@ -127,7 +127,7 @@ describe("what waits", () => {
 
   it("says when nothing waits", () => {
     render(page(props({ data: inbox({ approvals: [] }) })));
-    expect(screen.getAllByText("Nothing is waiting on you")).toHaveLength(1);
+    expect(screen.getAllByText("Nothing is waiting on you.")).toHaveLength(1);
   });
 });
 
