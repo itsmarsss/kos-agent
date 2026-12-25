@@ -238,14 +238,14 @@ export function QuickAsk({
           <span className="quickask-context">
             {attachedTo ? (
               <>
-                about <b>{contextTitle ?? contextId}</b>, without adding to it
+                About <b>{contextTitle ?? contextId}</b>
               </>
             ) : contextId ? (
               <>
-                a question on its own, not about <b>{contextTitle ?? contextId}</b>
+                Not about <b>{contextTitle ?? contextId}</b>
               </>
             ) : (
-              "a question on its own, not about any chat"
+              "On its own"
             )}
           </span>
         </div>

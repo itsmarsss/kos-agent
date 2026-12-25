@@ -15,7 +15,7 @@ const LONG_SLOTS = new Set(["text", "placeholder", "confirmText", "body", "messa
 /** Elements whose children are a line of description. */
 const TAGS = new Set(["EmptyState", "Hint", "HowTo", "figcaption"]);
 /** Classes whose element holds a line of description. */
-const CLASSES = /(?:^|\s)(?:hint|muted|footnote|caption|inbox-bar|[\w-]+-(?:hint|sub|note|desc|about|blurb|steps|text|line|warn|tail|notice|detached|keys|reads|said))(?:\s|$)/;
+const CLASSES = /(?:^|\s)(?:hint|muted|footnote|caption|inbox-bar|[\w-]+-(?:hint|sub|note|desc|about|blurb|steps|text|line|warn|tail|notice|detached|keys|reads|said|intro|why|context))(?:\s|$)/;
 /** Attributes whose words are a name or are not drawn on the page: a label, a tooltip, a screen reader's line. */
 const UNSEEN = /^(?:title|alt|className|keywords|label|field|name|aria-[\w-]+|data-[\w-]+)$/;
 /** Calls whose words are said for a moment: a toast. Counted as one line each, past four words. */
@@ -86,6 +86,14 @@ export function proseOf(file: string, source: string): Prose[] {
     if (ts.isCallExpression(node) && TOAST.test(node.expression.getText(sf))) {
       for (const arg of node.arguments) take(arg, "toast", 4);
       return;
+    }
+    // A pane's danger row: the words beside its button.
+    if (ts.isJsxAttribute(node) && node.name.getText() === "danger" && node.initializer) {
+      const words = (n: ts.Node): void => {
+        if (ts.isJsxElement(n) && n.openingElement.tagName.getText(sf) === "span") for (const child of n.children) take(child, "danger");
+        else ts.forEachChild(n, words);
+      };
+      words(node.initializer);
     }
     if (ts.isPropertyAssignment(node) && SLOTS.has(node.name.getText(sf))) return take(node.initializer, node.name.getText(sf));
     // Words a search matches on, never drawn.

@@ -81,7 +81,9 @@ describe("the dashboard's copy", () => {
        const e = <Chips options={[["own", "Its own", "It still knows what KOS knows about you."]]} />;
        const f = on ? "Memory: Tidy writes them, and it is off: turn it on." : "ok";
        const g = el.closest("input, textarea, select, [role='menu'], [role='dialog'], .kos-pop");
-       const h = <input placeholder="A fact, or a rule such as never after ten" aria-label="What KOS should remember from now on" />;`,
+       const h = <input placeholder="A fact, or a rule such as never after ten" aria-label="What KOS should remember from now on" />;
+       const i = <DetailPane danger={<><span>Removes it for good.</span><button>Delete it now please</button></>} />;
+       const j = <p className="undo-intro">Done beyond KOS: never taken back.</p>;`,
     );
     expect(lines.map((l) => [l.slot, l.words])).toEqual([
       ["description", 3],
@@ -93,6 +95,8 @@ describe("the dashboard's copy", () => {
       ["option", 8],
       ["loose", 11],
       ["placeholder", 10],
+      ["danger", 4],
+      ["undo-intro", 6],
     ]);
   });
 });
