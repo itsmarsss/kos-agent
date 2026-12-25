@@ -51,6 +51,52 @@ describe("the settings pieces", () => {
     expect(container.querySelector(".settings-card-sub .kos-explain")).toBeNull();
   });
 
+  it("on a phone, moves More up beside the name when the line it hung from only explains", () => {
+    const was = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: /max-width: 640px/.test(q), media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    try {
+      const { container } = render(
+        <>
+          <SettingRow label="Catch up" description={<Explain>Runs a missed schedule late.</Explain>} more="Usually 12." />
+          <SettingRow label="Check in" description="0 is off." more="Usually 30." />
+          <SettingRow label="Name" description={<Explain>What KOS calls you.</Explain>} />
+        </>,
+      );
+      // No line is left holding a lone More; the one whose line says a thing keeps it there.
+      expect(screen.getAllByRole("button", { name: "More" })).toHaveLength(1);
+      expect(container.querySelector('[data-field="Catch up"] .setting-desc')).toBeNull();
+      expect(container.querySelector('[data-field="Name"] .setting-about')).toBeNull();
+      const about = screen.getByRole("button", { name: "About Catch up" });
+      expect(about.closest(".setting-name")).not.toBeNull();
+      expect(about.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(about);
+      // Opened, it says both, and the explanation is not hidden by its mark.
+      const told = container.querySelector('[data-field="Catch up"] .setting-desc')!;
+      expect(told.textContent).toBe("Runs a missed schedule late. Usually 12.");
+      expect(told.querySelector(".kos-explain")).toBeNull();
+      expect(about.getAttribute("aria-controls")).toBe(told.id);
+      fireEvent.click(about);
+      expect(container.querySelector('[data-field="Catch up"] .setting-desc')).toBeNull();
+    } finally {
+      window.matchMedia = was;
+    }
+  });
+
+  it("marks the facts that wait on the owner, which a phone keeps, but not one a card under it lists", () => {
+    const { container } = render(
+      <StatusStrip
+        facts={[
+          { label: "Token", value: "Not set", detail: "Anyone on this computer can open KOS", tone: "warn" },
+          { label: "Vault", value: "Open", tone: "ok" },
+          { label: "Browsers", value: "None remembered" },
+          { label: "Needs you", value: "1 thing", tone: "warn", listed: true },
+          { label: "Disk", value: "Full", tone: "danger" },
+        ]}
+      />,
+    );
+    expect([...container.querySelectorAll(".status-tile--waits")].map((t) => t.querySelector("dt")!.textContent)).toEqual(["Token", "Disk"]);
+  });
+
   it("greys a row KOS cannot act on here and leads an item with its mark", () => {
     render(
       <>

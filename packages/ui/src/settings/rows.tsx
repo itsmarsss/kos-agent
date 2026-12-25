@@ -59,27 +59,30 @@ export function NumberRow({ control, label, unit, range, after, ...rest }: Omit<
   };
   return (
     <Row label={label} {...rest}>
-      <input
-        className="kos-input setting-num"
-        inputMode="numeric"
-        aria-label={label}
-        disabled={!control}
-        value={shown}
-        {...(range ? { min: range[0], max: range[1], title: `${range[0].toLocaleString("en")} to ${range[1].toLocaleString("en")}` } : {})}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commit();
-          }
-          if (e.key === "Escape") setDraft(null);
-        }}
-      />
-      {/* Always there, so a column of numbers lines up whether each has a unit or not. */}
-      <span className="setting-unit" aria-hidden={unit ? undefined : true}>
-        {unit}
-      </span>
+      {/* One box on a phone, the unit inside it: a label, so a press on the unit is a press on the field. */}
+      <label className="setting-numbox">
+        <input
+          className="kos-input setting-num"
+          inputMode="numeric"
+          aria-label={label}
+          disabled={!control}
+          value={shown}
+          {...(range ? { min: range[0], max: range[1], title: `${range[0].toLocaleString("en")} to ${range[1].toLocaleString("en")}` } : {})}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            }
+            if (e.key === "Escape") setDraft(null);
+          }}
+        />
+        {/* Always there, so a column of numbers lines up whether each has a unit or not. */}
+        <span className="setting-unit" aria-hidden={unit ? undefined : true}>
+          {unit}
+        </span>
+      </label>
       {after}
     </Row>
   );

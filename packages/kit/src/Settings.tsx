@@ -1,6 +1,8 @@
-import { useId, useState, type ReactElement, type ReactNode } from "react";
+import { isValidElement, useId, useState, type ReactElement, type ReactNode } from "react";
 
+import { InfoIcon } from "./icons.js";
 import { Skeleton } from "./kit.js";
+import { useSheetMode } from "./sheetDrag.js";
 
 /**
  * The pieces a page of settings is drawn with, the same on every surface
@@ -55,6 +57,10 @@ export interface SettingRowProps {
 export function SettingRow({ label, field, pills, description, more, mark, wide = false, off = false, below, className, face, children }: SettingRowProps): ReactElement {
   const [open, setOpen] = useState(false);
   const moreId = useId();
+  const phone = useSheetMode();
+  // A phone leaves out a description that only explains, so a More after it would hang
+  // from nothing: the door moves up beside the name, and opens both.
+  const about = phone && Boolean(more) && isValidElement<{ children?: ReactNode }>(description) && description.type === Explain ? description.props.children : undefined;
   const classes = ["setting-row", wide && "setting-row--wide", mark !== undefined && "setting-row--item", off && "setting-row--off", className].filter(Boolean).join(" ");
   return (
     <div className={classes} data-field={field ?? (typeof label === "string" ? label : undefined)}>
@@ -62,11 +68,22 @@ export function SettingRow({ label, field, pills, description, more, mark, wide 
       {mark !== undefined && <span className="setting-mark">{mark}</span>}
       <div className="setting-text">
         <div className="setting-label">
-          <span className="setting-name">{label}</span>
+          <span className="setting-name">
+            {label}
+            {about !== undefined && (
+              <>
+                {/* A no-break space: the door never wraps away from the name's last word. */}
+                {"\u00a0"}
+                <button type="button" className="setting-about" aria-label={typeof label === "string" ? `About ${label}` : "About this setting"} aria-expanded={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)}>
+                  <InfoIcon size={15} />
+                </button>
+              </>
+            )}
+          </span>
           {/* One group: past the name's line they wrap together, never one by one. */}
           {pills && <span className="setting-pills">{pills}</span>}
         </div>
-        {description && (
+        {description && about === undefined && (
           <p className="setting-desc">
             {description}
             {more && (
@@ -80,7 +97,8 @@ export function SettingRow({ label, field, pills, description, more, mark, wide 
           </p>
         )}
         {more && open && (
-          <p className="setting-desc setting-desc--more" id={moreId}>
+          <p className={`setting-desc${about === undefined ? " setting-desc--more" : ""}`} id={moreId}>
+            {about !== undefined && <>{about} </>}
             {more}
           </p>
         )}
@@ -159,14 +177,20 @@ export interface StatusFact {
   detail?: ReactNode;
   /** A dot before the label: ok, or something waiting on the owner. */
   tone?: "ok" | "warn" | "danger";
+  /** A card right under the strip lists the same things: a phone does not say it twice. */
+  listed?: boolean;
 }
 
-/** A tab's state at a glance: three facts or so, each a tile, at the top of the tab. */
+/**
+ * A tab's state at a glance: three facts or so, each a tile, at the top of
+ * the tab. A phone's rows say their own state, so it keeps only the facts
+ * that wait on the owner (warn, danger): a consequence is never left out.
+ */
 export function StatusStrip({ facts, label = "At a glance" }: { facts: readonly StatusFact[]; label?: string }): ReactElement {
   return (
     <dl className="status-strip" aria-label={label}>
       {facts.map((f) => (
-        <div className="status-tile" key={f.label}>
+        <div className={`status-tile${(f.tone === "warn" || f.tone === "danger") && !f.listed ? " status-tile--waits" : ""}`} key={f.label}>
           <dt className="label status-tile-label">
             {f.tone && <span className={`status-tile-dot status-tile-dot--${f.tone}`} aria-hidden="true" />}
             {f.label}
