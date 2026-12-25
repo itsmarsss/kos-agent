@@ -186,6 +186,19 @@ export function updateWords(d: PairedDevice): { pill: string; tone: Tone; why?: 
   return { pill: "Behind", tone: "warn", ...(why ? { why } : {}) };
 }
 
+/**
+ * Copies a command to run by hand and says so. Where the page has no
+ * clipboard (a plain-HTTP origin that is not this computer, as over a
+ * tailnet) or the browser refuses, the command itself is said and stays
+ * until put away, to be read and typed.
+ */
+export function copyCommand(command: string): void {
+  const byHand = (): void => void toast.info("Run this on the device", { description: command, duration: null });
+  const wrote = navigator.clipboard?.writeText(command);
+  if (!wrote) return byHand();
+  void wrote.then(() => toast.success("Copied the update command"), byHand);
+}
+
 /** Whether Update now can do anything for it: a Chrome or a Mac on this computer that KOS has a newer build for. */
 export function canUpdate(d: PairedDevice): boolean {
   const u = d.update;
@@ -287,7 +300,7 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
                 ...(device.session ? [{ label: "Stop", act: () => void api.stopDevice(device.id).then(onChanged, onChanged) }] : []),
                 ...(canUpdate(device) ? [{ label: device.update?.reason === "signing" ? "Update anyway" : "Update now", act: () => void api.updateDevice(device.id).then(onChanged, onChanged) }] : []),
                 // One that only updates by hand: the note says why, this is how.
-                ...(command ? [{ label: "Copy the update command", act: () => void navigator.clipboard.writeText(command) }] : []),
+                ...(command ? [{ label: "Copy the update command", act: () => copyCommand(command) }] : []),
               ],
             },
           }

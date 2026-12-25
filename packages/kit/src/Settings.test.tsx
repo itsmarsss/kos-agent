@@ -29,7 +29,7 @@ describe("the settings pieces", () => {
     expect(screen.getByText("0 never runs a missed one.")).toBeTruthy();
     expect(screen.queryByText(/Weekly ones/)).toBeNull();
     const about = screen.getByRole("button", { name: "About Catch up" });
-    expect(about.closest(".setting-name")).not.toBeNull();
+    expect(about.previousElementSibling?.className).toBe("setting-name");
     expect(about.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(about);
     const told = container.querySelector(".setting-desc--about")!;

@@ -1,7 +1,10 @@
-import { useId, useState, type ReactElement, type ReactNode } from "react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import { useId, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
 
 import { InfoIcon } from "./icons.js";
 import { Skeleton } from "./kit.js";
+import { inPlace, spring } from "./motion.js";
+import { useSheetMode } from "./sheetDrag.js";
 
 /**
  * The pieces a page of settings is drawn with, the same on every surface
@@ -27,11 +30,9 @@ function useAbout(name: ReactNode, about: ReactNode): { mark: ReactNode; open: b
   const [open, setOpen] = useState(false);
   const id = useId();
   const mark = about ? (
-    <span className="setting-name-end">
-      <button type="button" className="setting-about" aria-label={typeof name === "string" ? `About ${name}` : "About this"} aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
-        <InfoIcon size={15} />
-      </button>
-    </span>
+    <button type="button" className="setting-about" aria-label={typeof name === "string" ? `About ${name}` : "About this"} aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+      <InfoIcon size={15} />
+    </button>
   ) : null;
   return { mark, open: open && Boolean(about), id };
 }
@@ -70,10 +71,8 @@ export function SettingRow({ label, field, pills, description, about, mark, wide
       {mark !== undefined && <span className="setting-mark">{mark}</span>}
       <div className="setting-text">
         <div className="setting-label">
-          <span className="setting-name">
-            {label}
-            {door.mark}
-          </span>
+          <span className="setting-name">{label}</span>
+          {door.mark}
           {/* One group: past the name's line they wrap together, never one by one. */}
           {pills && <span className="setting-pills">{pills}</span>}
         </div>
@@ -173,16 +172,29 @@ export interface StatusFact {
   listed?: boolean;
 }
 
+/** How many tabs' skeletons stand where a strip will be: a strip that takes one's place has cards to move, so it opens to its height. */
+let stripsWaiting = 0;
+
+const waits = (f: StatusFact): boolean => (f.tone === "warn" || f.tone === "danger") && !f.listed;
+
 /**
  * A tab's state at a glance: three facts or so, each a tile, at the top of
  * the tab. A phone's rows say their own state, so it keeps only the facts
  * that wait on the owner (warn, danger): a consequence is never left out.
+ * What a phone keeps comes and goes by opening to its height, never by
+ * moving the cards under it at once: when a read brings it after the tab's
+ * skeleton, when a later read does, and when what waited is settled. Drawn
+ * with the tab (from what was kept of an earlier visit), it is there from
+ * the first frame.
  */
 export function StatusStrip({ facts, label = "At a glance" }: { facts: readonly StatusFact[]; label?: string }): ReactElement {
-  return (
+  const phone = useSheetMode();
+  const still = useReducedMotion();
+  const [afterSkeleton] = useState(() => stripsWaiting > 0);
+  const strip = (
     <dl className="status-strip" aria-label={label}>
       {facts.map((f) => (
-        <div className={`status-tile${(f.tone === "warn" || f.tone === "danger") && !f.listed ? " status-tile--waits" : ""}`} key={f.label}>
+        <div className={`status-tile${waits(f) ? " status-tile--waits" : ""}`} key={f.label}>
           <dt className="label status-tile-label">
             {f.tone && <span className={`status-tile-dot status-tile-dot--${f.tone}`} aria-hidden="true" />}
             {f.label}
@@ -192,6 +204,21 @@ export function StatusStrip({ facts, label = "At a glance" }: { facts: readonly 
         </div>
       ))}
     </dl>
+  );
+  if (!phone) return strip;
+  return (
+    <AnimatePresence initial={afterSkeleton}>
+      {facts.some(waits) && (
+        <m.div
+          className="status-kept"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: "auto", opacity: 1, transition: still ? { duration: 0 } : { height: spring, opacity: inPlace.enter } }}
+          exit={{ height: 0, opacity: 0, transition: still ? { duration: 0 } : { height: spring, opacity: inPlace.exit } }}
+        >
+          {strip}
+        </m.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -236,6 +263,13 @@ export function SettingRowsLoading({ rows = 3, fact = false }: { rows?: number; 
  * a line under their value.
  */
 export function SettingsLoading({ strip = 3, cards = [4, 3], label = "Loading", detail = true }: { strip?: number; cards?: readonly number[]; label?: string; detail?: boolean }): ReactElement {
+  useLayoutEffect(() => {
+    if (strip === 0) return;
+    stripsWaiting += 1;
+    return () => {
+      stripsWaiting -= 1;
+    };
+  }, [strip]);
   return (
     <>
       {strip > 0 && (

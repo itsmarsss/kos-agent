@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Menu, menuPlace } from "./Menu.js";
@@ -115,32 +115,40 @@ describe("the one menu", () => {
     errors.mockRestore();
   });
 
-  const press = (type: "pointerdown" | "pointerup", pointerId: number): void => {
-    window.dispatchEvent(Object.assign(new Event(type), { pointerId }));
+  /** A pointer event as a browser sends it, to the window or on a row (from where it reaches the window too). */
+  const press = (type: "pointerdown" | "pointerup", pointerId: number, on: EventTarget = window, isPrimary = false): void => {
+    on.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { pointerId, isPrimary, pointerType: "touch" }));
   };
-  const waits = (): boolean => document.querySelector(".kos-menu")!.classList.contains("is-waiting");
+  /** A whole tap on a row: down, up, and the click that follows. */
+  const tap = (row: HTMLElement, pointerId: number, isPrimary = false): void => {
+    press("pointerdown", pointerId, row, isPrimary);
+    press("pointerup", pointerId, row);
+    fireEvent.click(row, { detail: 1 });
+  };
 
-  it("opened under a finger, takes no press until every finger has lifted", () => {
-    vi.useFakeTimers();
+  it("opened under a finger, takes no choice until every finger that was down has lifted", () => {
+    const picked = vi.fn();
     press("pointerdown", 1);
     press("pointerdown", 2);
-    render(<Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: () => undefined }]} />);
-    expect(waits()).toBe(true);
+    render(<Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: picked }]} />);
+    const row = screen.getByRole("menuitem", { name: "Open" });
+    // Another finger's tap on a row while the first holds is not a choice, and is not let through to what is under the menu.
+    const under = vi.fn();
+    document.body.addEventListener("click", under);
+    tap(row, 5);
+    expect(picked).not.toHaveBeenCalled();
+    expect(under).not.toHaveBeenCalled();
     // A second finger's lift is not the first's.
-    act(() => {
-      press("pointerup", 2);
-      vi.runAllTimers();
-    });
-    expect(waits()).toBe(true);
-    act(() => {
-      press("pointerup", 1);
-      vi.runAllTimers();
-    });
-    expect(waits()).toBe(false);
-    vi.useRealTimers();
+    press("pointerup", 2);
+    tap(row, 6);
+    expect(picked).not.toHaveBeenCalled();
+    press("pointerup", 1);
+    tap(row, 7);
+    expect(picked).toHaveBeenCalledTimes(1);
+    document.body.removeEventListener("click", under);
   });
 
-  it("takes the opening press's own click for no choice, however late it comes, and the next press's for one", () => {
+  it("takes the opening press's own click for no choice, however late it comes, and a tap at once after the lift for one", () => {
     const picked = vi.fn();
     press("pointerdown", 3);
     render(<Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: picked }]} />);
@@ -148,28 +156,46 @@ describe("the one menu", () => {
     const row = screen.getByRole("menuitem", { name: "Open" });
     fireEvent.click(row, { detail: 1 });
     expect(picked).not.toHaveBeenCalled();
-    press("pointerdown", 4);
-    press("pointerup", 4);
+    // No wait after the lift: the very next press begun on the menu chooses, and its click goes nowhere else.
+    tap(row, 4);
+    expect(picked).toHaveBeenCalledTimes(1);
+    // One press, one choice: a click with no press of its own after it is not another.
     fireEvent.click(row, { detail: 1 });
     expect(picked).toHaveBeenCalledTimes(1);
   });
 
-  it("does not wait for a lift that came before it could listen", () => {
+  it("does not wait for a lift it never heard: the same pointer pressing the menu, or a first finger coming down, ends it", () => {
+    const picked = vi.fn();
+    // A mouse's right button opens it and its lift is lost (a native menu took it): its next press, on a row, chooses.
+    press("pointerdown", 1);
+    const { unmount } = render(<Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: picked }]} />);
+    tap(screen.getByRole("menuitem", { name: "Open" }), 1);
+    expect(picked).toHaveBeenCalledTimes(1);
+    unmount();
+    // A finger whose lift was lost is forgotten when a first finger comes down again.
+    press("pointerdown", 8);
+    render(<Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: picked }]} />);
+    tap(screen.getByRole("menuitem", { name: "Open" }), 9, true);
+    expect(picked).toHaveBeenCalledTimes(2);
+    press("pointerup", 9);
+  });
+
+  it("has the focus again once the opening finger lifts, for a keyboard's arrows and Escape", () => {
     vi.useFakeTimers();
-    /** Lifts the finger after the menu's first draw and before its listener is on. */
-    function Lifter(): null {
-      useLayoutEffect(() => press("pointerup", 7), []);
-      return null;
-    }
-    press("pointerdown", 7);
+    press("pointerdown", 11);
     render(
       <>
+        <button type="button">A row</button>
         <Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: () => undefined }]} />
-        <Lifter />
       </>,
     );
-    act(() => void vi.runAllTimers());
-    expect(waits()).toBe(false);
+    // The lift moves the focus to the row that was under the finger.
+    screen.getByRole("button", { name: "A row" }).focus();
+    act(() => {
+      press("pointerup", 11);
+      vi.runAllTimers();
+    });
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Open" }));
     vi.useRealTimers();
   });
 

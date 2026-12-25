@@ -48,29 +48,29 @@ export interface MenuProps {
 }
 
 /**
- * The pointers that are down, each by its id. A menu opened at a point while
- * one is (a finger's long press, which draws it under the finger) takes no
- * press until every press has ended: the finger's lift would press whatever
- * row lay under it, and a second finger's lift is not the first's.
+ * The pointers that are down, each by its id and kind. A menu opened at a
+ * point while one is (a finger's long press, which draws it under the
+ * finger) takes no choice until every one of those presses has ended: the
+ * finger's lift would press whatever row lay under it, and a second finger's
+ * tap while the first holds is not a choice either.
  */
-const down = new Set<number>();
-/** How many presses have begun: a menu opened under one knows a later click for its own by a press begun since. */
-let presses = 0;
+const down = new Map<number, string>();
 if (typeof window !== "undefined") {
   window.addEventListener(
     "pointerdown",
     (e) => {
-      down.add(e.pointerId);
-      presses += 1;
+      // A first pointer of its kind coming down means none of that kind was: a lift the window never heard (a native menu took it) is forgotten here.
+      if (e.isPrimary) for (const [id, kind] of down) if (kind === e.pointerType) down.delete(id);
+      down.set(e.pointerId, e.pointerType);
     },
     true,
   );
   for (const lift of ["pointerup", "pointercancel"]) window.addEventListener(lift, (e) => void down.delete((e as PointerEvent).pointerId), true);
-  // A lift the window never heard (the page left mid-press) is not waited for.
+  // Nor is one the page left mid-press.
   window.addEventListener("blur", () => down.clear());
 }
 
-/** How long after the last finger lifts a menu opened under it takes a press: past the lift's own click. */
+/** How long after the opening finger lifts the focus is put back in the menu: past the lift's own click and the focus it moves. */
 const LIFT_MS = 150;
 const GAP = 6;
 const MARGIN = 8;
@@ -128,20 +128,21 @@ export function Menu({ open, onClose, label, anchor, at, side = "below", align =
 function MenuBox({ onClose, label, anchor, at, side, align, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "at" | "children" | "className">): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number; origin: string } | null>(null);
-  const [waiting, setWaiting] = useState(() => at !== undefined && down.size > 0);
-  /** The presses begun by the time a menu opened under one: that press's own click, whenever it comes, is not a choice. */
-  const under = useRef(at !== undefined && down.size > 0 ? presses : -1);
+  /** The presses down as it opened at a point: the long press that drew it under a finger, and any finger beside it. */
+  const openers = useRef<Set<number>>(new Set(at !== undefined ? down.keys() : []));
+  const held = (): boolean => [...openers.current].some((id) => down.has(id));
+  /** Whether the press now on the menu may choose: one begun on it with no opening press still down. */
+  const armed = useRef(false);
   useEffect(() => {
-    if (!waiting) return;
-    // After the lift's own click has gone where it was going, and only once no press is left. The click comes a task or more after
-    // the lift, in no fixed order with a timer of 0: LIFT_MS is longer than that and shorter than any finger's next tap.
+    if (openers.current.size === 0) return;
+    // The lift moves the focus to the row the finger was on: once it is over the menu has it again, for a keyboard's arrows and Escape.
     let timer: number | undefined;
     const lift = (): void => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => down.size === 0 && setWaiting(false), LIFT_MS);
+      timer = window.setTimeout(() => {
+        if (!held() && box.current && !box.current.contains(document.activeElement)) box.current.querySelector<HTMLElement>(ROWS)?.focus({ preventScroll: true });
+      }, LIFT_MS);
     };
-    // A finger that lifted between the menu's first draw and this listener is not waited for.
-    lift();
     window.addEventListener("pointerup", lift, true);
     window.addEventListener("pointercancel", lift, true);
     return () => {
@@ -149,7 +150,7 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
       window.removeEventListener("pointerup", lift, true);
       window.removeEventListener("pointercancel", lift, true);
     };
-  }, [waiting]);
+  }, []);
   useDismiss(true, onClose, { inside: [box, ...(anchor ? [anchor] : [])], escape: false });
   // Measured and placed before the first paint, then the focus goes in.
   useLayoutEffect(() => {
@@ -190,7 +191,7 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
   return (
     <m.div
       ref={box}
-      className={["kos-menu", "kos-pop", waiting && "is-waiting", className].filter(Boolean).join(" ")}
+      className={["kos-menu", "kos-pop", className].filter(Boolean).join(" ")}
       role="menu"
       aria-label={label}
       style={spot ? { left: spot.left, top: spot.top, transformOrigin: spot.origin } : { left: 0, top: 0, visibility: "hidden" }}
@@ -200,9 +201,19 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
       exit="hidden"
       transition={ease}
       onKeyDown={keys}
+      onPointerDownCapture={(e) => {
+        // A pointer pressing the menu has ended whatever press of its own opened it (a mouse's right button, then its left).
+        openers.current.delete(e.pointerId);
+        armed.current = !held();
+      }}
       onClickCapture={(e) => {
-        // A pointer's click with no press of its own since the menu opened is the lift of the press that opened it (a key's click has no detail).
-        if (e.detail === 0 || under.current !== presses) return;
+        // A key's click (no detail) chooses. A pointer's chooses only as the end of a press begun on the menu with no opening press still
+        // down: the opening finger's own lift, and a second finger's tap while the first holds, are swallowed here and go no further,
+        // never through to the row under the menu.
+        if (e.detail === 0) return;
+        const mine = armed.current;
+        armed.current = false;
+        if (mine) return;
         e.preventDefault();
         e.stopPropagation();
       }}

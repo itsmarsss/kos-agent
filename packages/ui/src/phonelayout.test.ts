@@ -5,6 +5,7 @@ const sheets = {
   "kit.css": readFileSync(new URL("../../kit/src/kit.css", import.meta.url), "utf8"),
   "page.css": readFileSync(new URL("../../kit/src/page.css", import.meta.url), "utf8"),
   "styles.css": readFileSync(new URL("./styles.css", import.meta.url), "utf8"),
+  "touch.css": readFileSync(new URL("./touch.css", import.meta.url), "utf8"),
 };
 /** A sheet's rules without its comments, which may name what is forbidden. */
 const rules = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -42,6 +43,22 @@ describe("a phone's layout", () => {
     expect(before).toMatch(/\.setting-about \{[^}]*display: inline-grid/);
     expect(before).toMatch(/\.setting-about::before \{[^}]*var\(--tap, 44px\)/);
     expect(before).toMatch(/\.setting-about:focus-visible \{/);
+  });
+
+  it("nests no :has() in a :has(): a browser drops the whole rule, silently", () => {
+    // The one-scroller rule for a page the window's height was written so, never applied, and its test passed without it.
+    const nested = Object.entries(sheets).flatMap(([name, css]) => {
+      const text = rules(css);
+      const found: string[] = [];
+      for (let at = text.indexOf(":has("); at >= 0; at = text.indexOf(":has(", at + 1)) {
+        let depth = 1;
+        let end = at + 5;
+        for (; end < text.length && depth > 0; end++) depth += text[end] === "(" ? 1 : text[end] === ")" ? -1 : 0;
+        if (text.slice(at + 5, end).includes(":has(")) found.push(`${name}: ${text.slice(at, end)}`);
+      }
+      return found;
+    });
+    expect(nested).toEqual([]);
   });
 
   it("keeps one gutter and the two surfaces' measures as tokens", () => {

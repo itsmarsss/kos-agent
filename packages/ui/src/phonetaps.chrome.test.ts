@@ -73,7 +73,7 @@ const FILES = `async (name, then) => {
 }`;
 
 const ROUTES: Array<[string, string, string?]> = [
-  ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
+  ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/memory", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
   ["a project's chat", "/project/bakery/project%3Abakery"],
   // Scrolled to its foot, so its files are whole: a sheet at rest cuts the row at its edge, as any scroller does.
   ["a project's panel, a sheet", "/project/bakery/project%3Abakery", `(async () => { document.querySelector(".chats-panel-toggle")?.click(); await new Promise((r) => setTimeout(r, 900)); const p = document.querySelector(".project-panel"); p.scrollTop = p.scrollHeight; })()`],
@@ -349,7 +349,7 @@ const SCROLLERS = `(() => {
     if (path.length > 1) two.add(path.join(" in "));
   }
   const thumb = document.querySelector(".kos-thumb--fixed");
-  return { two: [...two], doc, full: !!document.querySelector(".ops-page--full:not(.ops-page--files:has(.finder--phone))"), rootThumb: !!thumb && getComputedStyle(thumb).display !== "none" };
+  return { two: [...two], doc, rootHeld: getComputedStyle(root).overflowY, full: !!document.querySelector(".ops-page--full") && !document.querySelector(".ops-page--files .finder--phone"), rootThumb: !!thumb && getComputedStyle(thumb).display !== "none" };
 })()`;
 
 /** The list pages, and whether each is of tiles. */
@@ -500,10 +500,12 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       // most one thing scrolls, the document counted, and under a page the window's height the document is not it.
       await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 1, mobile: true });
       await pause(400);
-      const scroll = await value<{ two: string[]; doc: boolean; full: boolean; rootThumb: boolean }>(SCROLLERS);
+      const scroll = await value<{ two: string[]; doc: boolean; rootHeld: string; full: boolean; rootThumb: boolean }>(SCROLLERS);
       await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
       expect(scroll.two).toEqual([]);
       if (scroll.full) expect(scroll.doc).toBe(false);
+      // Held by rule, not by the page happening to fit: an installed app's window is measured short of its screen, and a root left to scroll does.
+      if (scroll.full) expect(scroll.rootHeld, "the root's overflow under a page the window's height").toBe("hidden");
       // And one indicator: the document's is the platform's under a finger, so ours is not drawn beside it.
       expect(scroll.rootThumb).toBe(false);
     }, 60_000);
@@ -568,6 +570,32 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     }, 30_000);
   }
 
+  // A count is state: a phone shows it, and leaves out only the one the page's title already says.
+  const counts = (selector: string): Promise<{ text: string; shown: boolean }[]> =>
+    value(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((c) => ({ text: c.textContent.trim(), shown: c.getBoundingClientRect().width > 0 }))`);
+  it("/inbox: each group says how many it holds, and what waits is counted from the Decided tab too", async () => {
+    await show("/inbox");
+    const bar = await counts(".page-bar-title .count");
+    expect(bar.map((c) => c.shown)).toEqual([true]);
+    const groups = await counts(".group-head .group-title > .count");
+    expect(groups.length).toBeGreaterThan(0);
+    expect(groups.every((c) => c.shown && Number(c.text) > 0)).toBe(true);
+    // Said beside the title, so not again on the tab that is the page.
+    expect((await counts('.list-pages .list-page[aria-current="page"] .count')).map((c) => c.shown)).toEqual([false]);
+    await show("/inbox/decided");
+    expect(await counts(".page-bar-title .count")).toEqual([]);
+    expect(await counts(".list-pages .list-page:not([aria-current]) .count")).toEqual([{ text: bar[0]!.text, shown: true }]);
+  });
+
+  it("/runs, /schedule, /secrets: a group's count shows", async () => {
+    for (const route of ["/runs", "/schedule", "/secrets"]) {
+      await show(route);
+      const groups = await counts(".group-head .group-title > .count");
+      expect(groups.length, route).toBeGreaterThan(0);
+      expect(groups.filter((c) => !c.shown), route).toEqual([]);
+    }
+  });
+
   // Placement on a settings page: where a row's door, its control's edge and a card's state sit.
   interface RowPlace { name: string; lines: number; end: number | null; box: boolean; open: boolean; about: boolean }
   const places = (): Promise<RowPlace[]> =>
@@ -597,7 +625,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     const door = `document.querySelector('[data-field="Chat length KOS rereads"] .setting-about')`;
     for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!${door}`)) && Date.now() < end; await pause(100));
     expect(await seenText("About 3,000 characters is a page.")).toBe(false);
-    const hit = await value<{ w: number; h: number; sameLine: boolean }>(`(() => { const b = ${door}; const s = getComputedStyle(b, "::before"); const n = b.closest(".setting-name").getBoundingClientRect(); const r = b.getBoundingClientRect(); return { w: parseFloat(s.width), h: parseFloat(s.height), sameLine: r.top >= n.top - 1 && r.bottom <= n.bottom + 1 && n.height < 30 }; })()`);
+    const hit = await value<{ w: number; h: number; sameLine: boolean }>(`(() => { const b = ${door}; const n = b.previousElementSibling.getBoundingClientRect(); const r = getComputedStyle(b, "::after"); const ink = b.querySelector("svg").getBoundingClientRect(); return { w: parseFloat(r.width), h: parseFloat(r.height), sameLine: ink.top >= n.top - 1 && ink.bottom <= n.bottom + 1 && n.height < 30 }; })()`);
     expect(hit.w).toBeGreaterThanOrEqual(43.5);
     expect(hit.h).toBeGreaterThanOrEqual(43.5);
     expect(hit.sameLine).toBe(true);
@@ -669,7 +697,9 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       await touch("touchStart", at!.x, at!.y);
       await pause(700);
       await touch("touchEnd", at!.x, at!.y);
-      await pause(400);
+      // Read at once, and pressed at once: a finger that taps a row of the menu a moment after it lifts chooses that row. It is
+      // never let through to the row under the menu, and never taken for the lift's own click.
+      await pause(60);
       const menu = await items();
       expect(menu[0]).toMatch(/^Open/);
       expect(menu.length).toBeGreaterThan(1);
@@ -677,11 +707,18 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(await value<string>("location.hash")).toBe(before);
       expect(menu.includes("Select")).toBe(selects);
       if (selects) {
-        await value(`([...document.querySelectorAll(".kos-menu [role^=menuitem]")].find((e) => e.textContent.trim() === "Select").click(), true)`);
-        await pause(400);
+        const row = await value<{ x: number; y: number }>(`(() => { const r = [...document.querySelectorAll(".kos-menu [role^=menuitem]")].find((e) => e.textContent.trim() === "Select").getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+        await touch("touchStart", row.x, row.y);
+        await pause(40);
+        await touch("touchEnd", row.x, row.y);
+        await pause(500);
+        expect(await items()).toEqual([]);
         expect(await value<number>(`document.querySelectorAll(".list-row.is-chosen, .list-bulk").length`)).toBeGreaterThan(0);
+        // Chosen, not opened: the press went to the menu's row, not through it.
+        expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).toBe(`${before}|0`);
         return;
       }
+      await pause(340);
       // The page afresh, its menu gone: a tap on the same row opens it.
       await show(route);
       expect(await items()).toEqual([]);

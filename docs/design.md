@@ -208,7 +208,7 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   content, a sheet and the composer. Groups read as groups: 24 over a
   group's caps head, 8 under it. Four sizes of type (12 a caps head, 13 a
   meta line, 15 body, 16 a row's or a tile's title; 13 is the floor in a
-  row). A count is said once, in the page bar; a filter chip with nothing
+  row). A count is state and shows (a group's, another tab's, a chip's); the one the page bar says is not said again on the current tab or on All; a filter chip with nothing
   in it is not drawn; an empty list is one short line and one action at
   most. Settings are labels and controls (see Copy): no rule hides a
   description, a card's sub, a sheet's subtitle or a hint at any width,
@@ -222,7 +222,13 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   card's state (a pill) ends its heading's line; its buttons take a row
   under the title. Of a tab's strip of facts a phone keeps the ones that
   wait on the owner (warn, danger) as a line at the top, value and
-  consequence, unless a card under it lists the same. A button on a
+  consequence, unless a card under it lists the same. That line never
+  moves the cards at once: drawn from what the page kept of its last
+  read it is there with the first frame, and when a read brings it or
+  settles it, it opens to its height or closes from it on the kit's
+  spring (at once under reduced motion). An explanation that says a
+  default or what to do is marked `door` and keeps an info mark beside
+  the name. A button on a
   field's line is the field's height. A
   dialog is a bottom sheet. A chat's state is one dot in one slot (the
   row's end, before its time) and an unread chat's name is heavier; read
@@ -242,7 +248,11 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   box inside it. The document's indicator is the platform's (nothing takes
   it off an iPhone), so the kit's own thumb is not drawn for it under a
   finger; a box's indicator is the kit's thumb, the platform's hidden.
-  `phonetaps.chrome.test.ts` walks every page for it.
+  `phonetaps.chrome.test.ts` walks every page for it and reads the
+  root's computed overflow under a full page; `phonelayout.test.ts`
+  refuses a `:has()` inside a `:has()`, which a browser drops whole.
+  A keyboard pans the visual viewport over a held root, as a zoomed
+  page does.
 - A phone is 640 px and under, the one line the CSS, `useSheetMode` and
   `paneModeOf` share. It draws no scrollbar track where the pointer is a
   finger; a narrow window under a mouse keeps its bars.

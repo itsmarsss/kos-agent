@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "@kos/kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type PairedDevice, type PushStatus } from "./api.js";
-import { buildWords, canUpdate, describeDevice, DevicesPanel, pairingLink, phoneLink, pushStanding, pushWords, updateWords } from "./DevicesPanel.js";
+import { buildWords, canUpdate, copyCommand, describeDevice, DevicesPanel, pairingLink, phoneLink, pushStanding, pushWords, updateWords } from "./DevicesPanel.js";
 import { secretsApi } from "./secrets.js";
 
 afterEach(() => {
@@ -300,5 +301,43 @@ describe("a phone's notifications", () => {
     expect(await screen.findByText("Push needs the bundle ID.")).toBeTruthy();
     await act(async () => {});
     expect(teamId.value).toBe("DEF1");
+  });
+});
+
+describe("the command that updates a device by hand", () => {
+  const withClipboard = async (clipboard: unknown, run: () => Promise<void>): Promise<void> => {
+    const was = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
+    try {
+      await run();
+    } finally {
+      if (was) Object.defineProperty(navigator, "clipboard", was);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  };
+
+  it("is copied, and says so", async () => {
+    const success = vi.spyOn(toast, "success");
+    const writeText = vi.fn(() => Promise.resolve());
+    await withClipboard({ writeText }, async () => {
+      copyCommand("scripts/bundle.sh --install");
+      await waitFor(() => expect(success).toHaveBeenCalledWith("Copied the update command"));
+    });
+    expect(writeText).toHaveBeenCalledWith("scripts/bundle.sh --install");
+  });
+
+  it("is said to be typed where the page has no clipboard, or the browser refuses", async () => {
+    const info = vi.spyOn(toast, "info");
+    const success = vi.spyOn(toast, "success");
+    // A plain-HTTP origin that is not this computer: no clipboard at all, and nothing thrown.
+    await withClipboard(undefined, async () => {
+      expect(() => copyCommand("scripts/bundle.sh --install")).not.toThrow();
+    });
+    expect(info).toHaveBeenLastCalledWith("Run this on the device", { description: "scripts/bundle.sh --install", duration: null });
+    await withClipboard({ writeText: () => Promise.reject(new Error("NotAllowedError")) }, async () => {
+      copyCommand("kos update");
+      await waitFor(() => expect(info).toHaveBeenLastCalledWith("Run this on the device", { description: "kos update", duration: null }));
+    });
+    expect(success).not.toHaveBeenCalled();
   });
 });

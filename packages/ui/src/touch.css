@@ -704,7 +704,7 @@ body::before {
      under it does not scroll as well: iOS measures an installed app's window short of the screen it draws on, the page stood that
      much past it, and the document's own indicator (which no rule takes off an iPhone) showed at the edge beside the list's. Files
      on a phone is a list page, which the window scrolls. */
-  html:has(.ops-page--full:not(.ops-page--files:has(.finder--phone))) { overflow: hidden; overscroll-behavior: none; }
+  html:has(.ops-page--full):not(:has(.ops-page--files .finder--phone)) { overflow: hidden; overscroll-behavior: none; }
   /* The same under what covers the page with a list of its own and holds no sheet's lock: the menu, a build's log. */
   html:has(.side.is-open, .term-wrap) { overflow: hidden; }
   .phonebar { top: var(--safe-top); }
