@@ -1,4 +1,4 @@
-import { AnimatePresence, m, type HTMLMotionProps } from "motion/react";
+import { AnimatePresence, m, useReducedMotionConfig, type HTMLMotionProps, type Transition } from "motion/react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
 import { formatDuration, STATE_WORDS, type State } from "@kos/shared";
@@ -67,7 +67,7 @@ export function StatusDot({ state, label }: { state: DotState; label: string }):
 }
 
 /** How many there are, beside a title or a group's name: a small capsule in the accent (or the card's tint). `more` says there are more than were counted ("500+"). */
-export function Count({ n, more = false, said = false }: { n: number; more?: boolean; /** The page's bar shows this same figure beside its title: a phone, which says a figure once, leaves this one out. Set from the two numbers, never assumed. */ said?: boolean }): ReactElement {
+export function Count({ n, more = false, said = false }: { n: number; more?: boolean; /** The page shows this same figure already, beside its title or on the chosen chip: a phone, which says a figure once, leaves this one out. Set from the two numbers, never assumed. */ said?: boolean }): ReactElement {
   return (
     <span className="count" data-n={n} data-said={said ? "" : undefined}>
       {more ? `${n}+` : n}
@@ -319,16 +319,18 @@ export function Section({ label, action, children }: { label: string; action?: R
   );
 }
 
-/** What is under a drawer: it opens to its height and closes from it, fading as it goes. */
+/** What is under a drawer: it opens to its height and closes from it, fading as it goes; at once where motion is reduced. */
 export function Collapse({ open, children }: { open: boolean; children: ReactNode }): ReactElement {
+  const still = useReducedMotionConfig() === true;
+  const moves = (fade: Transition): Transition => (still ? { duration: 0 } : { height: spring, opacity: fade });
   return (
     <AnimatePresence initial={false}>
       {open && (
         <m.div
           className="collapse"
           initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1, transition: { height: spring, opacity: inPlace.enter } }}
-          exit={{ height: 0, opacity: 0, transition: { height: spring, opacity: inPlace.exit } }}
+          animate={{ height: "auto", opacity: 1, transition: moves(inPlace.enter) }}
+          exit={{ height: 0, opacity: 0, transition: moves(inPlace.exit) }}
         >
           <div className="collapse-body">{children}</div>
         </m.div>

@@ -438,7 +438,7 @@ button.chip-ref:hover, a.chip-ref:hover { border-color: color-mix(in srgb, curre
 .empty-text { margin: 0; color: var(--muted); font-size: var(--text-base); max-width: 48ch; }
 .empty-line { margin: 0; color: var(--muted); font-size: var(--text-base); }
 .empty-line:has(.empty-clear) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; }
-.empty .empty-clear { margin-top: 0.35rem; }
+.empty > :is(.btn, .empty-clear) { margin-top: 0.4rem; }
 .empty-row > td { padding: 0.75rem; }
 
 /* —— what a page says when what it opens is not there (NotFound) —— */
@@ -681,6 +681,10 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 /* —— what a drawer opens to: no gap of its own until it has height —— */
 .collapse { overflow: hidden; margin-top: -10px; }
 .collapse-body { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
+:is(.setting-text, .settings-card-words, .howto) > .collapse { margin-top: 0; }
+/* Room for a field's focus ring at the fold's edge. */
+.howto > .collapse { margin-inline: -4px; padding-inline: 4px; }
+:is(.setting-text, .settings-card-words, .howto) > .collapse > .collapse-body { gap: 0; padding-top: 0; }
 
 /* —— an on/off switch in KOS's colours —— */
 .switch {
@@ -1107,7 +1111,7 @@ p.list-loading { padding: 4px 0; }
 .settings-card > .settings-card-head + .settings-card-body { border-top: 0; }
 
 /* The one row: words at the left, the control at the right, every control one height. */
-.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 1.25rem; min-height: 3.6rem; padding: 0.65rem 1.15rem; box-sizing: border-box; }
+.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 1.25rem; min-height: 4rem; padding: 0.65rem 1.15rem; box-sizing: border-box; }
 .setting-row + .setting-row { border-top: 1px solid var(--line); }
 .setting-row--item { grid-template-columns: auto minmax(0, 1fr) auto; }
 .setting-text { min-width: 0; }
@@ -1127,9 +1131,7 @@ p.list-loading { padding: 4px 0; }
 .setting-name { min-width: 0; overflow-wrap: anywhere; }
 .setting-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
 .setting-desc { margin: 0.15rem 0 0; color: var(--muted); font-size: var(--text-base); line-height: 1.4; }
-.setting-desc--more { margin-top: 0.35rem; }
-.setting-more { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 500; cursor: pointer; }
-.setting-more:hover { text-decoration: underline; }
+.setting-desc--about { margin-top: 0.3rem; }
 .setting-ctl { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.45rem; min-width: 0; }
 .setting-ctl :is(.sel-button, .kos-input, .btn) { height: var(--control-h-sm, 1.875rem); box-sizing: border-box; padding-block: 0; font-size: var(--text-base); }
 .setting-ctl .chips button { height: var(--control-h-sm, 1.875rem); box-sizing: border-box; padding: 0 0.65rem; }
@@ -1137,7 +1139,25 @@ p.list-loading { padding: 4px 0; }
 .setting-ctl .kos-input { width: 13rem; }
 .setting-ctl .kos-input.setting-num { width: 5.5rem; text-align: right; font-variant-numeric: tabular-nums; }
 .setting-numbox { display: contents; }
-.setting-about { display: none; }
+/* The door to how a setting or a group works, beside its name at every width: a small mark in a finger's box. Explanation is drawn nowhere else. */
+/* The mark is a control beside the name on its line, never wrapped under it: the name's own words wrap. */
+.setting-label:has(> .setting-about) { flex-wrap: nowrap; }
+/* Steps done elsewhere: one disclosure, shut until asked for (Settings.tsx, HowTo). */
+.howto-head { display: inline-flex; align-items: center; gap: 0.35rem; box-sizing: border-box; min-height: var(--control-h-sm, 2rem); cursor: pointer; color: var(--accent); font: inherit; font-size: var(--text-sm); font-weight: 500; text-align: left; padding: 0; border: 0; background: none; position: relative; }
+.howto-head::after { content: ""; width: 0.4rem; height: 0.4rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-0.12rem) rotate(45deg); transition: transform var(--hover); }
+.howto-head[aria-expanded="true"]::after { transform: translateY(0.08rem) rotate(225deg); }
+.howto-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.howto-body { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.35rem 0 0.5rem; color: var(--muted); font-size: var(--text-sm); line-height: 1.45; max-width: 46rem; }
+.howto-body :is(p, ol, ul) { margin: 0; }
+.howto-body :is(ol, ul) { padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.3rem; }
+@media (pointer: coarse) { .howto-head { min-height: var(--tap, 44px); } }
+.setting-about { position: relative; flex: none; display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); vertical-align: -0.18em; cursor: pointer; transition: color var(--hover); }
+.setting-about::before { content: ""; position: absolute; inset: calc((1.1rem - var(--tap, 44px)) / 2); }
+.settings-card-name > .setting-about { margin-left: 0.4rem; }
+.setting-about:hover { color: var(--text); }
+.setting-about[aria-expanded="true"] { color: var(--accent); }
+.setting-about:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-card-name { display: flex; align-items: center; }
 .setting-unit { min-width: 3.25rem; color: var(--muted); font-size: var(--text-base); white-space: nowrap; }
 .setting-value { color: var(--muted); font-size: var(--text-base); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22rem; }
 .setting-value--mono { font-family: var(--mono); font-size: var(--text-sm); }
@@ -1614,16 +1634,16 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) .card:not(.kblock, .tile):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
   :where([data-phone]) .card:not(.kblock, .tile) + .card:not(.kblock, .tile):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { border-top: 1px solid var(--line); }
   :where([data-phone]) .empty:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
-  /* An empty place says one short line and offers one thing at most: the sentence under its title is a desk's. */
-  :where([data-phone]) .empty:has(> .empty-title) > .empty-text:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
   /* A count is state and shows: a group's, a tab's, a chip's. Only one its page says is the very figure beside the page's title (Count's `said`) is left out, by what the page knows, never by where the count sits. */
   :where([data-phone]) .count[data-said]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  /* A group's head is as tall with its count as without, so one coming back moves nothing under it. */
+  :where([data-phone]) .group-head .group-title > .count:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-block: -0.25rem; }
+  /* While rows are chosen the bulk bar has the chips' place, and with them the figure: a group says its own again. */
+  :where([data-phone]) .list-under:has(> .list-bulk, > * > .list-bulk) .group-title > .count[data-said]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: inline-block; }
   /* Compact: a chip's and a tab's count is a bare figure after the word, not a pill in a pill. */
   :where([data-phone]) :is(.list-filter-bar .chips > button > .count, .list-pages .list-page .count):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding: 0; background: none; }
   :where([data-phone]) .list-filter-bar .chips > button { gap: 0.3rem; }
   :where([data-phone]) .list-filter-bar .chips > button > .count { margin-left: 0; }
-  /* What only explains (Explain, Settings.tsx) is a desk's, and so is the summary that repeats the rows under it. A line that says nothing else goes with it; what an owner decides or acts by is never marked, so it stays. */
-  :where([data-phone]) :is(.kos-explain, :is(.setting-desc, .settings-card-sub, .sheet-sub, .hint):has(> .kos-explain:only-child)) { display: none; }
   /* The strip keeps the facts that wait on the owner (a warn or a danger tone): what follows from a state is never a desk's alone. */
   /* A tab being read draws no strip on a phone, and still says Loading to a screen reader. */
   :where([data-phone]) dl.status-strip[role="status"]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
@@ -1635,11 +1655,10 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-label { grid-row: 1; }
   :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-detail { grid-column: 1 / -1; font-size: var(--text-base); white-space: normal; }
   /* A setting with words to read: its name and its control share the first line, and the words run the row's whole width under them, never a column squeezed beside a field. */
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { row-gap: 0.15rem; }
   :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text { display: contents; }
   :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-label { grid-column: 1; grid-row: 1; }
   :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-ctl { grid-column: 2; grid-row: 1; }
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-desc { grid-column: 1 / -1; margin-top: 0; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > :is(.setting-desc, .collapse) { grid-column: 1 / -1; }
   /* The name has the line first: the control is as wide as itself and no wider. */
   :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { column-gap: 0.75rem; }
   /* A number field is one box that ends on the gutter, its unit inside it at the box's end: fields with a unit and without share that edge down the page. The box is as wide as its number and its unit's word, so the name keeps the line. What sits beside it (Reset) comes before it. */
@@ -1650,12 +1669,6 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) .setting-ctl .setting-numbox > .setting-unit:empty { padding-inline-end: 0.35rem; }
   /* A borderless button that ends a row ends its word on the gutter, where the boxed controls end their boxes. */
   :where([data-phone]) .setting-ctl > .btn--ghost:last-child:not(.setting-numbox ~ *):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-inline-end: calc(-0.6rem - 1px); }
-  /* The door to a setting's explanation, beside its name: a small mark, a finger's box. */
-  :where([data-phone]) .setting-about { display: inline-grid; place-items: center; flex: none; width: 1.1rem; height: 1.1rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
-  /* Beside the name on its line, never wrapped under it: the name's own words wrap. */
-  :where([data-phone]) .setting-label:has(> .setting-about) { flex-wrap: nowrap; }
-  :where([data-phone]) .setting-about[aria-expanded="true"] { color: var(--accent); }
-  :where([data-phone]) .setting-about:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* A thing in settings (a device, an account): its name and state, two lines about it at most, and what it can be told on a row of their own under them. */
   :where([data-phone]) .setting-row--item:has(> .setting-ctl > :nth-child(2)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-template-columns: auto minmax(0, 1fr); }
   :where([data-phone]) .setting-row--item > .setting-ctl:has(> :nth-child(2)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { grid-column: 2; justify-self: start; }

@@ -208,20 +208,17 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   content, a sheet and the composer. Groups read as groups: 24 over a
   group's caps head, 8 under it. Four sizes of type (12 a caps head, 13 a
   meta line, 15 body, 16 a row's or a tile's title; 13 is the floor in a
-  row). A count is state and shows (a group's, a tab's, a chip's); only one a page marks as the very figure its bar shows is left out, by the page's own numbers and never by position; a filter chip with nothing
+  row). A count is state and shows (a group's, a tab's, a chip's); only one a page marks as the very figure it already says, beside its title or on the chosen chip, is left out (a group that is the whole list, All with nothing narrowing it), by the page's own numbers and never by position; a filter chip with nothing
   in it is not drawn; an empty list is one short line and one action at
-  most. Settings are labels and controls, and what is hidden is marked,
-  never guessed: words that only explain how a thing works are wrapped in
-  the kit's `Explain` and are a desk's; everything else shows, because a
-  description, a card's sub, a sheet's subtitle and a hint also carry
-  state, consent (what is posted or read without asking), what a number
-  means and what to type. No rule hides one of those slots. A setting
+  most. Settings are labels and controls (see Copy): no rule hides a
+  description, a card's sub, a sheet's subtitle or a hint at any width,
+  because what is drawn there is state, consent, what a number means or
+  what to type. A setting
   row places its parts by rule: the name has the first line and the
   control is as wide as itself; every control ends on the gutter (a
   number field is one box with its unit inside it, so fields with a unit
   and without share that edge; a borderless button ends its word there);
-  a More never hangs from nothing: when the line it followed only
-  explains, the door is an info mark beside the name that opens both. A
+  how a setting works is behind the info mark beside its name. A
   card's state (a pill) ends its heading's line; its buttons take a row
   under the title. Of a tab's strip of facts a phone keeps the ones that
   wait on the owner (warn, danger) as a line at the top, value and
@@ -229,9 +226,7 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   moves the cards at once: drawn from what the page kept of its last
   read it is there with the first frame, and when a read brings it or
   settles it, it opens to its height or closes from it on the kit's
-  spring (at once under reduced motion). An explanation that says a
-  default or what to do is marked `door` and keeps an info mark beside
-  the name. A button on a
+  spring (at once under reduced motion). A button on a
   field's line is the field's height. A
   dialog is a bottom sheet. A chat's state is one dot in one slot (the
   row's end, before its time) and an unread chat's name is heavier; read
@@ -336,8 +331,8 @@ and the dashboard's `styles.css` draw the same things.
   sits apart at the far left. A confirm is Cancel, then what it confirms,
   last, in danger.
 - **Empty.** A list with nothing in it says so (the kit's `EmptyState`): a
-  dashed box with a title on a page, one quiet line in a card or a rail, a
-  row across a table. A search or filter that finds nothing says "No <things>
+  dashed box with a title and at most its one action on a page, no sentence
+  under the title; one quiet line in a card or a rail, a row across a table. A search or filter that finds nothing says "No <things>
   match these words and filters." and offers one Clear filters, on every
   page. Something asked for that is not there says "No <kind> called
   “<name>”" with the way back (`NotFound`), never the server's words.
@@ -616,6 +611,56 @@ ago", "3h ago", "2d ago", "in 25m"; a clock time is `momentWords`'s ("Tomorrow
 ago or "Never run".
 An approval says who asks by that name, on the dashboard, in #needs-you, in
 the channel it was asked in and in a DM.
+
+## Copy
+
+The interface is labels and values. A control explains itself through its
+label, its grouping, its value, its placeholder, its unit and its state;
+a sentence under it is a failure of the control, so fix the control first
+(a better label, the default as the placeholder, the unit in the field, a
+state pill).
+
+- **No explainer prose, at any width.** No sentence that says what a
+  setting is, how a thing works, where else it is set or what the page is
+  for: not under a setting, a card's or a section's title, a page's or a
+  sheet's title, a field, or an empty list. No footnotes, no "saves as you
+  go" notes, no narrated headlines.
+- **What may stay, as one short line.** A state (Last update, what opens
+  the vault, "On, MacBook"); a warning; what a press does that the label
+  cannot say ("Sign-ins stay", "A new one signs out every remembered
+  browser"); consent, whole and at every width (what KOS reads, posts or
+  runs without asking, and what always asks); a limit that bites ("0 is
+  off", "Never fewer than the steps in a turn"); what to type when the
+  placeholder cannot show it.
+- **Steps done elsewhere go behind one How to.** Installing an app, making
+  a provider's app in its console, Add to Home Screen, pairing: one `HowTo`
+  disclosure per thing, shut until asked for, never paragraphs in the row.
+  What is typed or pasted here (a code, a command, a field) stays outside
+  it, and so does any warning or consent, except a warning about a step,
+  said in that step.
+- **How it works goes behind the info mark, or goes.** The few things worth
+  knowing that are none of the above sit behind the info mark beside the
+  name: `about` on the kit's `SettingRow` and `SettingsCard`, a button in a
+  44 px box, `aria-expanded` over the words it opens, in the Tab order. Most
+  rows have none. It is never the only place a warning or consent is said.
+- **A confirm** is a title that names the thing and the action ("Delete
+  Recap?"), one line of consequence only when it is for good or reaches
+  outside KOS, and a button that says the verb. **A toast** is a few words;
+  its second line only when it says what to do. **An error** says what
+  happened and the one thing to do.
+- **An empty list** is a title and at most its one action, at every width. A tab's strip of
+  facts is label and value; a line under a value only when it is a state or
+  a consequence.
+- **The ratchet.** `copy.test.ts` counts each source file's description
+  words (`copyscan.ts`: `description`, `sub`, `subtitle`, `hint`, `note`,
+  `detail`, an `EmptyState`'s body, `.hint` and its kin, a toast's and a
+  confirm's line, a long placeholder, an option's line, and any sentence
+  held loose in a constant or a function's answer) and its words behind
+  info marks and How tos against `copy.ceiling.json`. It reads source, so
+  a string the host sends is not seen: read the screen too. Writing
+  the file only lowers a ceiling and never lists a new or renamed file.
+  New copy that needs a line says which of the kinds above it is, in the
+  PR, and raises its file's ceiling by hand.
 
 ## The face
 

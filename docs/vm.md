@@ -382,6 +382,12 @@ kosc up -d
 symlink. Run without `--yes`, it asks first; if origin moved since you
 read the diff, it fast-forwards there too, so read again if a day passed.
 
+**Check now, in Settings, is the same request as Update now**: the updater
+knows one. While an update is held it looks again and stops there. When
+nothing is held any more it updates and restarts KOS: also when the held
+commit is in the checkout but not running (merged by hand and not built,
+or back on `main` after Going back).
+
 **The boot check.** Before KOS is moved to an image, the updater and
 `setup.sh` start that image in a container of its own, `kos-boot-check`:
 no network, no published port, no volume (the workspace and `/tmp` are

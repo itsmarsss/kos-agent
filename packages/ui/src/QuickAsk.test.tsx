@@ -63,16 +63,16 @@ describe("the quick question window", () => {
     const aside = vi.spyOn(api, "aside").mockResolvedValue({ reply: "ok" });
     open();
     const context = (): string => document.querySelector(".quickask-context")?.textContent ?? "";
-    expect(context()).toBe("about Main, without adding to it");
+    expect(context()).toBe("About Main");
     fireEvent.click(screen.getByRole("button", { name: "Detach" }));
-    expect(context()).toBe("a question on its own, not about Main");
+    expect(context()).toBe("Not about Main");
 
     fireEvent.change(screen.getByPlaceholderText("Ask KOS…"), { target: { value: "what is 2+2" } });
     fireEvent.submit(screen.getByPlaceholderText("Ask KOS…").closest("form")!);
     await waitFor(() => expect(aside).toHaveBeenCalledWith("what is 2+2", undefined, []));
 
     fireEvent.click(screen.getByRole("button", { name: "Attach" }));
-    expect(context()).toBe("about Main, without adding to it");
+    expect(context()).toBe("About Main");
   });
 
   it("leaves Enter to an input method while it composes, and sends on Enter after", async () => {
@@ -88,7 +88,7 @@ describe("the quick question window", () => {
 
   it("asks a plain question when no chat is open", () => {
     open({ contextId: undefined, contextTitle: undefined });
-    expect(screen.getByText("a question on its own, not about any chat")).toBeTruthy();
+    expect(screen.getByText("On its own")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Go to chat" })).toBeNull();
   });
 });

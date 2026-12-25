@@ -1,4 +1,4 @@
-import { Explain, Pill, SettingsCard, StatusStrip, toast, useInstantSetting } from "@kos/kit";
+import { Pill, SettingsCard, StatusStrip, toast, useInstantSetting } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api } from "../api.js";
@@ -25,9 +25,9 @@ export function ConnectionsTab({ sub }: { sub: InnerTab | undefined }): ReactEle
     <>
       <StatusStrip
         facts={[
-          { label: "Accounts", value: accounts.length ? `${connected} of ${accounts.length} connected` : "None yet", detail: waiting ? `${waiting} need${waiting === 1 ? "s" : ""} sign-in` : accounts.length ? "All read as they should be" : "Google or Microsoft", ...(waiting ? { tone: "warn" as const } : accounts.length ? { tone: "ok" as const } : {}) },
-          { label: "Channels", value: discord ? "Discord" : "Dashboard only", detail: discord ? "Online" : "No channel is connected" },
-          { label: "Calendars", value: s.status?.calendar === false ? "Off" : "On", detail: s.status?.calendar === false ? "Switched off under Extensions" : "Read from each account" },
+          { label: "Accounts", value: accounts.length ? `${connected} of ${accounts.length} connected` : "None yet", ...(waiting ? { detail: `${waiting} need${waiting === 1 ? "s" : ""} sign-in`, tone: "warn" as const } : accounts.length ? { tone: "ok" as const } : {}) },
+          { label: "Channels", value: discord ? "Discord" : "Dashboard only" },
+          { label: "Calendars", value: s.status?.calendar === false ? "Off" : "On", ...(s.status?.calendar === false ? { detail: "Switched off under Extensions" } : {}) },
         ]}
       />
       <PageTabs label="Connections" current={on} tabs={INNER.connections.map((t) => ({ id: t.id, label: t.label, href: hrefFor({ name: "settings", section: "connections", sub: t.id }) }))} />
@@ -67,24 +67,24 @@ function Channels(): ReactElement {
   return (
     <>
       <SettingsCard title="Discord" action={<Pill tone={discord ? "ok" : "muted"}>{discord ? "Online" : "Off"}</Pill>}>
-        {token && <SecretRow label="Bot token" masked={token.masked} description={<Explain>Kept in the vault where there is one. KOS shows the last four only.</Explain>} save={(v) => saveEnv("KOS_SECRET_DISCORD", v)} clear={clear("KOS_SECRET_DISCORD", "Discord bot token", "KOS leaves Discord when it next starts.")} />}
-        {owner && <SecretRow label="Your Discord id" masked={owner.masked} description="Your numeric user id, so KOS knows your DMs from anyone else's." save={(v) => saveEnv("KOS_OWNER_DISCORD", v)} clear={clear("KOS_OWNER_DISCORD", "Discord id", "KOS no longer knows your DMs from anyone else's.")} placeholder="123456789012345678" />}
-        {guild && <TextRow label="Server" mono pills={<Pill tone="warn">Applies after restart</Pill>} description="A server of yours: KOS lays out a channel per project and per blob in it." placeholder="Its numeric id" control={server} />}
-        <SwitchRow label="Scheduled posts where only you read" control={posts} description="Post without asking to you and channels only you can see. Anywhere others read always asks." {...(ownerOnly ? { more: ownerOnly } : {})} />
+        {token && <SecretRow label="Bot token" masked={token.masked} save={(v) => saveEnv("KOS_SECRET_DISCORD", v)} clear={clear("KOS_SECRET_DISCORD", "Discord bot token", "KOS leaves Discord when it next starts.")} />}
+        {owner && <SecretRow label="Your Discord id" masked={owner.masked} about="Your numeric user id, so KOS knows your DMs from anyone else's." save={(v) => saveEnv("KOS_OWNER_DISCORD", v)} clear={clear("KOS_OWNER_DISCORD", "Discord id", "KOS no longer knows your DMs from anyone else's.")} placeholder="123456789012345678" />}
+        {guild && <TextRow label="Server" mono pills={<Pill tone="warn">Applies after restart</Pill>} description="KOS lays out a channel per project and per blob in it." placeholder="Its numeric id" control={server} />}
+        <SwitchRow label="Scheduled posts where only you read" control={posts} description="Post without asking to you and channels only you can see. Anywhere others read always asks." {...(ownerOnly ? { about: ownerOnly } : {})} />
       </SettingsCard>
       <SettingsCard title="iMessage">
         <Row
           label="Messages thread"
           scope="mac-host"
           onVm="explain"
-          explain="Reads your note-to-self thread on the Mac KOS runs on. This KOS runs on a VM, so there is nothing to read."
-          description={imessage?.state === "failed" ? `Not running: ${imessage.detail ?? "it could not start"}.` : imessage?.state === "skipped" ? `Skipped: ${imessage.detail ?? "no thread is set"}.` : imessage ? "Watching your note-to-self thread in Messages." : "Set KOS_OWNER_IMESSAGE to your own handle to read your note-to-self thread on this Mac."}
+          explain="Nothing to read on a VM."
+          description={imessage?.state === "failed" ? `Not running: ${imessage.detail ?? "it could not start"}.` : imessage?.state === "skipped" ? `Skipped: ${imessage.detail ?? "no thread is set"}.` : imessage ? "Watching your note-to-self thread in Messages." : "Set KOS_OWNER_IMESSAGE to your handle to read your note-to-self thread."}
           {...(imessage ? { pills: <Pill tone={imessage.state === "watching" ? "ok" : imessage.state === "failed" ? "danger" : "muted"}>{imessage.state === "watching" ? "Watching" : imessage.state === "failed" ? "Failed" : "Skipped"}</Pill> } : {})}
         />
       </SettingsCard>
       {hook && (
         <SettingsCard title="Webhooks">
-          <SecretRow label="Hook secret" masked={hook.masked} description={<Explain door>What a webhook sends to start a job. KOS keeps only a check of it.</Explain>} save={(v) => saveEnv("KOS_HOOK_SECRET", v)} clear={clear("KOS_HOOK_SECRET", "hook secret", "Webhooks can no longer start a job.")} />
+          <SecretRow label="Hook secret" masked={hook.masked} about="What a webhook sends to start a job. KOS keeps only a check of it." save={(v) => saveEnv("KOS_HOOK_SECRET", v)} clear={clear("KOS_HOOK_SECRET", "hook secret", "Webhooks can no longer start a job.")} />
         </SettingsCard>
       )}
     </>

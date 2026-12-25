@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const sheets = {
@@ -25,16 +25,25 @@ describe("a phone's layout", () => {
     expect(readFileSync(new URL("./App.tsx", import.meta.url), "utf8")).toMatch(/className="app" data-phone=""/);
   });
 
-  it("hides a line of words by its mark alone, never by the slot it is in", () => {
-    // A setting's description, a card's sub, a sheet's subtitle and a field's hint carry state, consent and what to type as often as
-    // explanation: a rule that hid a slot hid those too. Only what is wrapped in the kit's Explain goes.
+  it("hides no line of words at any width: explanation is not drawn inline at all", () => {
+    // A setting's description, a card's sub, a sheet's subtitle and a field's hint carry state, consent and what to type: what is drawn
+    // there shows at every width. How a thing works is behind its info mark (kit's SettingRow and SettingsCard `about`), never hidden by a rule.
     const SLOT = /\.(?:setting-desc|settings-card-sub|sheet-sub|hint)(?![\w-])/;
     const hidden = Object.entries(sheets).flatMap(([name, css]) =>
       [...rules(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-        .filter(([, selector, body]) => /display:\s*none/.test(body!) && SLOT.test(selector!) && !selector!.includes(".kos-explain"))
+        .filter(([, selector, body]) => /display:\s*none/.test(body!) && SLOT.test(selector!))
         .map(([, selector]) => `${name}: ${selector!.trim()}`),
     );
     expect(hidden).toEqual([]);
+    expect(rules(sheets["kit.css"])).not.toMatch(/\.kos-explain/);
+  });
+
+  it("draws the info mark at every width, a finger's box round it", () => {
+    const kit = rules(sheets["kit.css"]);
+    const before = kit.slice(0, kit.indexOf("@media (max-width: 640px) {\n  :where([data-phone])"));
+    expect(before).toMatch(/\.setting-about \{[^}]*display: inline-grid/);
+    expect(before).toMatch(/\.setting-about::before \{[^}]*var\(--tap, 44px\)/);
+    expect(before).toMatch(/\.setting-about:focus-visible \{/);
   });
 
   it("nests no :has() in a :has(): a browser drops the whole rule, silently", () => {
@@ -64,20 +73,6 @@ describe("a phone's layout", () => {
     expect(kept.length).toBeGreaterThan(20);
     // Named by the scroller itself: the last of the selector, or a class of it.
     expect(kept.filter((one) => !named.some((n) => one.endsWith(n) || one.split(/[\s>]+/).at(-1)!.split(/(?=\.)/).includes(n)))).toEqual([]);
-  });
-
-  it("puts no bare words beside an Explain: the phone's rule would hide them with it", () => {
-    // `:only-child` does not count text, so "<Explain>…</Explain> 0 is off." would lose "0 is off." on a phone. Words that must
-    // show sit in an element of their own beside the mark, or the line is not marked at all. Read across line breaks: JSX text on
-    // the next line is a sibling all the same.
-    const sources = (dir: URL): [string, string][] =>
-      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-        e.isDirectory() ? sources(new URL(`${e.name}/`, dir)) : /\.tsx$/.test(e.name) && !/\.test\.tsx$/.test(e.name) ? [[e.name, readFileSync(new URL(e.name, dir), "utf8")] as [string, string]] : [],
-      );
-    const loose = [...sources(new URL("./", import.meta.url)), ...sources(new URL("../../kit/src/", import.meta.url))].flatMap(([name, text]) =>
-      [...text.matchAll(/<\/Explain>\s*(?:\{" "\}\s*)?[A-Za-z0-9“"'{]|[A-Za-z0-9.”"'}]\s*(?:\{" "\}\s*)?<Explain[ >]/g)].map((m) => `${name}: ${m[0]}`),
-    );
-    expect(loose).toEqual([]);
   });
 
   it("keeps one gutter and the two surfaces' measures as tokens", () => {

@@ -77,7 +77,7 @@ export function memoryNote(mem: HomeData["memory"], on: string[], latest: number
   if (on.length > 0) return `${on.join(", ")} on${latest ? `, last ran ${timeWords(latest)}` : ", never ran"}.`;
   if (!mem.extraction) return mem.unread > 0 ? "Its schedules are off, and nothing reads what was said." : "Its schedules are off.";
   if (failing) return "Its schedules are off. The background read failed last time, so those messages stay unread; see Runs.";
-  return "Its schedules are off. A background read takes what was said once enough is unread.";
+  return "Its schedules are off.";
 }
 
 /** One run as a tick: its colour is its outcome, its title the rest, in the words Runs uses. */
@@ -229,7 +229,7 @@ export function Panel({
         <div className={`panel${busy.some((a) => a.thread?.activity === "needs-you") ? " panel--attention" : ""}`}>
           <Head title={title ?? "Blobs"} count={busy.length} onMore={() => onGo("blobs")} />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">No blobs yet. Ask KOS to keep an eye on something.</EmptyState>
+            <EmptyState variant="inline">No blobs yet.</EmptyState>
           ) : (
             <ul className="panel-list">
               {rows.slice(0, limit).map((a) => {
@@ -276,7 +276,7 @@ export function Panel({
               {report.recent.total === 0 && steps === 0
                 ? "Nothing has run yet."
                 : stepsFailed > 0 || report.recent.errors > 0
-                  ? "Nothing is still failing. What failed earlier is counted below."
+                  ? "Nothing failing now."
                   : "Everything is working."}
             </EmptyState>
           ) : (
@@ -355,7 +355,7 @@ export function Panel({
         <div className="panel">
           <Head title={title ?? "Activity"} onMore={() => onGo("history")} />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">KOS has not done anything yet.</EmptyState>
+            <EmptyState variant="inline">Nothing yet.</EmptyState>
           ) : (
             <ul className="panel-list">
               {rows.map((t) => (
@@ -382,7 +382,7 @@ export function Panel({
             onMore={() => onGo("projects")}
           />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">No active projects. Ask KOS to build something.</EmptyState>
+            <EmptyState variant="inline">No active projects.</EmptyState>
           ) : (
             <div className="panel-chips">
               {rows.slice(0, limit).map((p) => (
@@ -441,7 +441,7 @@ export function Panel({
         <div className="panel">
           <Head title={title ?? "Schedule"} onMore={() => onGo("crons")} />
           {rows.length === 0 ? (
-            <EmptyState variant="inline">Nothing runs on its own yet.</EmptyState>
+            <EmptyState variant="inline">No schedules on.</EmptyState>
           ) : (
             <>
               <DayLine runs={data.upcoming} />
@@ -506,7 +506,7 @@ export function Panel({
               {/* Under the figures, not a figure among them; Set rates opens Usage's Rates pane. */}
               {!priced && (
                 <p className="panel-note hint panel-rates">
-                  No rates yet, so no cost.
+                  No rates yet.
                   <button type="button" className="btn btn--sm" onClick={() => onGo("usage", "rates")}>
                     Set rates
                   </button>
@@ -607,7 +607,7 @@ export function Panel({
           ) : panel.text ? (
             <p className="panel-note hint">{panel.text}</p>
           ) : (
-            <EmptyState variant="inline">Empty note. Press Arrange to write in it.</EmptyState>
+            <EmptyState variant="inline">Empty note.</EmptyState>
           )}
         </div>
       );

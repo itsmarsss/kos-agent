@@ -97,7 +97,7 @@ describe("the Artifacts page", () => {
     const sent = vi.spyOn(api, "message").mockResolvedValue({} as never);
     const asked = vi.fn();
     render(<ArtifactsPage projects={projects} onOpen={() => undefined} onAsked={asked} />);
-    await screen.findByText("Nothing made yet");
+    await screen.findByText("No artifacts yet");
     // In the head, and beside the empty gallery.
     const buttons = screen.getAllByRole("button", { name: "New artifact" });
     expect(buttons).toHaveLength(2);
@@ -108,7 +108,7 @@ describe("the Artifacts page", () => {
     expect(within(kinds).getByRole("radio", { name: /Doc/ }).getAttribute("aria-checked")).toBe("true");
     // Each named by its kind alone, what it is for read as its description.
     const deck = within(kinds).getByRole("radio", { name: "Deck" });
-    expect(document.getElementById(deck.getAttribute("aria-describedby")!)?.textContent).toBe("Slides to present, 16:9");
+    expect(document.getElementById(deck.getAttribute("aria-describedby")!)?.textContent).toBe("Slides, 16:9");
     fireEvent.keyDown(kinds, { key: "End" });
     expect(within(kinds).getByRole("radio", { name: "Page" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.keyDown(kinds, { key: "Home" });
@@ -306,7 +306,7 @@ describe("the Artifacts page", () => {
     cleanup();
     vi.spyOn(api, "artifacts").mockResolvedValue([]);
     render(<ArtifactsPage projects={projects} onOpen={open} />);
-    expect(await screen.findByText("Nothing made yet")).toBeTruthy();
+    expect(await screen.findByText("No artifacts yet")).toBeTruthy();
   });
 });
 
@@ -379,7 +379,7 @@ describe("one artifact, full size", () => {
     expect(screen.getByRole("menuitem", { name: "Move to…" })).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitem", { name: "Move to trash" }));
     await waitFor(() => expect(trashed).toHaveBeenCalledWith("notes"));
-    expect(await screen.findByText(/This artifact is in the trash/)).toBeTruthy();
+    expect(await screen.findByText(/^In the trash/)).toBeTruthy();
   });
 
   it("lists a removed blob's artifacts apart from a later blob of its name", async () => {

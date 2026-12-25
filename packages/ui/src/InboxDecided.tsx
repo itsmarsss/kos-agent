@@ -271,7 +271,7 @@ export function InboxDecided({ bar, pages, query, mark, highlight, onOpenChat }:
       <div ref={list} className="inbox-rows" tabIndex={-1}>
         {missing !== null && <p className="hint inbox-missing">No ask #{missing}.</p>}
         {!pageRead && listed.length === 0 && <RowsLoading label="What was decided" />}
-        {pageRead && listed.length === 0 && (filter === "all" && !q ? <EmptyState title="Nothing decided yet.">Every approval you or KOS settle is kept here, with where it was decided.</EmptyState> : <EmptyState query={{ noun: "decisions", words: q, onClear: () => choose("all") }} />)}
+        {pageRead && listed.length === 0 && (filter === "all" && !q ? <EmptyState title="Nothing decided yet." /> : <EmptyState query={{ noun: "decisions", words: q, onClear: () => choose("all") }} />)}
         {byDay(listed).map((g) => (
           // No count by the day: only the rows loaded are known here, not the day's.
           <RowGroup key={g.day} title={g.day}>
@@ -367,7 +367,7 @@ function DecidedPane({ a, onClose, onOpenChat }: { a: DecidedAction; onClose: ()
       {a.decidedBy === AUTO_DECIDER && (
         <PaneSection>
           <p className="inbox-pane-text">
-            <Tag>Auto mode</Tag> This chat was set to Auto, so KOS went ahead without asking you.
+            <Tag>Auto mode</Tag> KOS went ahead without asking you.
           </p>
         </PaneSection>
       )}

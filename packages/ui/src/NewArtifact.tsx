@@ -1,4 +1,4 @@
-import { Explain, Face, Field, NavIcon, SheetFoot } from "@kos/kit";
+import { Face, Field, NavIcon, SheetFoot } from "@kos/kit";
 import type { ArtifactKind } from "@kos/shared";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 
@@ -19,11 +19,11 @@ const FORM = "new-artifact-form";
  */
 
 /** The kinds, in the order the owner most often asks for them, each with what it is for and a sentence to start from. */
-const KINDS: readonly { kind: ArtifactKind; about: string; example: string }[] = [
-  { kind: "doc", about: "A report, plan, memo or guide", example: "A one-page plan for the spring garden, with what it costs" },
-  { kind: "deck", about: "Slides to present, 16:9", example: "Ten slides on how the quarter went, for Monday's review" },
-  { kind: "sheet", about: "A spreadsheet with totals and charts", example: "A monthly budget with totals by category" },
-  { kind: "page", about: "An app, dashboard or tool", example: "A habit tracker I can tick off each day" },
+const KINDS: readonly { kind: ArtifactKind; hint: string; example: string }[] = [
+  { kind: "doc", hint: "Report, plan, memo", example: "A one-page plan for the spring garden, with what it costs" },
+  { kind: "deck", hint: "Slides, 16:9", example: "Ten slides on how the quarter went, for Monday's review" },
+  { kind: "sheet", hint: "Tables and charts", example: "A monthly budget with totals by category" },
+  { kind: "page", hint: "App or dashboard", example: "A habit tracker I can tick off each day" },
 ];
 
 /** The owner picker's value for the workspace; a project is its slug, a blob `blob:<name>`. */
@@ -202,7 +202,7 @@ export function NewArtifactDialog({ open, projects, onClose, onAsked, onAskFaile
                   {KIND_WORD[k.kind]}
                 </span>
                 <span className="new-artifact-kind-about" id={`${ids}-${k.kind}-about`}>
-                  {k.about}
+                  {k.hint}
                 </span>
               </button>
             ))}
@@ -211,7 +211,7 @@ export function NewArtifactDialog({ open, projects, onClose, onAsked, onAskFaile
         <Field label="Owner">
           <Select className="new-artifact-owner" label="Owner" value={owner} options={owners} onChange={setOwner} />
         </Field>
-        <Field label="Describe it" hint={<Explain>In your own words, as you would ask KOS in a chat.</Explain>}>
+        <Field label="Describe it">
           <textarea
             className="kos-input"
             rows={3}

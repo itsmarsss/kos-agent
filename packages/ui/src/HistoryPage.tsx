@@ -379,7 +379,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
       >
         <div ref={list} className="runs-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Runs" />}
-          {state === "empty" && <EmptyState title="Nothing has run yet">Each reply KOS gives, each time a schedule or a blob runs, and KOS's own upkeep shows here, with the steps each took.</EmptyState>}
+          {state === "empty" && <EmptyState title="Nothing has run yet" />}
           {state === "no-match" && (
             <EmptyState
               query={{
@@ -397,7 +397,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
             const n = runsOf(dayRows);
             const outside = dayRows.length - n;
             return (
-              <RowGroup key={day} title={day} label={day} count={n} {...(outside > 0 ? { action: <span className="runs-group-note">{`${outside} outside a run`}</span> } : {})}>
+              <RowGroup key={day} title={day} label={day} count={n} said={filter === "failed" && n === failedCount} {...(outside > 0 ? { action: <span className="runs-group-note">{`${outside} outside a run`}</span> } : {})}>
                 {dayRows.flatMap((item) => {
                   const open = folded.has(item.id) && countOf(item) > 0;
                   const row =

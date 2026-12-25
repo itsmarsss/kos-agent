@@ -126,7 +126,7 @@ public enum CalendarWords {
     if let next = item.nextRun { lines.append("Next at \(time(next, clock))") }
     if let error = item.error, !error.isEmpty { lines.append(CalendarText.line(error)) }
     switch item.source {
-    case .cron: lines.append("Change the schedule to move this.")
+    case .cron: lines.append("Moves with its schedule.")
     case .google, .microsoft:
       lines.append("From \(provider(item.source)), may be someone else's invite.")
       lines.append("Read only here: change it in \(item.source == .google ? "Google Calendar" : "Outlook").")

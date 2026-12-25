@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Explain, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
+import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
 import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
@@ -240,6 +240,8 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   // The counts follow the search, so a chip never offers more than it shows.
   const count = (f: BlobFilter): number => views.filter((v) => blobShown(v, f, query)).length;
   const allCount = count("all") + (filter === "all" ? unreadable.length : invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)).length);
+  /** What the chosen chip says: a group that is the whole of it does not say it again. */
+  const told = filter === "all" ? allCount : count(filter);
   const chips: ChipOption<BlobFilter>[] = [
     ["all", <>All <Count n={allCount} said={agents !== null && allCount === agents.length + invalid.length} /></>],
     ["working", <>Working <Count n={count("working")} /></>],
@@ -441,7 +443,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         />
       </BulkBar>
     ) : (
-      all.length + invalid.length > 0 && <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} {...(mode === "beside" ? { tail: "Ask KOS for a new one in any chat" } : {})} />
+      all.length + invalid.length > 0 && <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} />
     );
 
   const paneBlob = shownView?.blob;
@@ -473,9 +475,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         <div ref={list} className="agents-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Blobs" />}
           {state === "empty" && (
-            <EmptyState title="No blobs yet" action={newBlob}>
-              A blob is a helper that looks after one thing for you, such as a weekly recap or watching a price, on a schedule or when asked. Ask KOS for one in a chat, or make one here.
-            </EmptyState>
+            <EmptyState title="No blobs yet" action={newBlob} />
           )}
           {state === "no-match" && (
             <EmptyState
@@ -490,14 +490,14 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
             />
           )}
           {rows.length > 0 && (
-            <RowGroup title="Yours" count={rows.length}>
+            <RowGroup title="Yours" count={rows.length} said={rows.length === told}>
               {rows.map((v) => (
                 <BlobRow key={v.blob.name} view={v} narrow={narrow} open={v.blob.name === shown} chosen={choice.chosen.has(v.blob.name)} choosing={choosing} current={v.blob.name === keyAt} busy={busy || running.has(v.blob.name)} acts={rowActs} onChoose={choice.toggle} />
               ))}
             </RowGroup>
           )}
           {unreadable.length > 0 && (
-            <RowGroup title="Can't be read" count={unreadable.length}>
+            <RowGroup title="Can't be read" count={unreadable.length} said={unreadable.length === told}>
               {unreadable.map((bad) => (
                 <Row
                   key={bad.path}
@@ -523,7 +523,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
 
       {/* A drawer, as the schedule editor has: the list stays beside it. */}
       {/* Opened by its address (#/blobs/new): shut by going back to the list's, made in place of it, so Back never comes back to it. */}
-      <Drawer open={open === "new"} title="New blob" subtitle={<Explain>A helper that looks after one thing for you</Explain>} wide backCloses={false} onClose={shutNew}>
+      <Drawer open={open === "new"} title="New blob" wide backCloses={false} onClose={shutNew}>
         <AgentEditor
           onSaved={(agent) => {
             toast.success(`Made ${titleOf(agent.name)}`);
@@ -533,7 +533,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
           onCancel={shutNew}
         />
       </Drawer>
-      <Drawer open={editing !== null} title={editing ? `Edit ${titleOf(editing.name)}` : "Edit"} subtitle="What you save, it follows from its next run" wide onClose={() => setEditing(null)}>
+      <Drawer open={editing !== null} title={editing ? `Edit ${titleOf(editing.name)}` : "Edit"} wide onClose={() => setEditing(null)}>
         {editing && (
           <AgentEditor
             initial={editing}
@@ -693,7 +693,7 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
       menu={[...(a.job ? [{ label: paused ? "Resume" : "Pause", act: () => onSetOn(paused) }] : []), { label: "Edit", act: onEdit }]}
       danger={
         <>
-          <span>Delete takes it away for good; its thread stays as a chat.</span>
+          <span>For good; its thread stays as a chat.</span>
           <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={onDelete} />
         </>
       }
@@ -723,7 +723,7 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
       {a.job && (
         <PaneSection label="Last runs">
           {runs.length === 0 ? (
-            <EmptyState variant="inline">It has not run yet.</EmptyState>
+            <EmptyState variant="inline">Not run yet.</EmptyState>
           ) : (
             <RowGroup bare label="Last runs">
               {runs.slice(0, 5).map((r) => {

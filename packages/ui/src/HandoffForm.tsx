@@ -79,7 +79,7 @@ export function HandoffForm({
       <Field label="To" required>
         <Select className="settings-select" label="Where it goes" value={to} options={[{ value: "", label: "pick a chat or project" }, ...targets]} onChange={setTo} />
       </Field>
-      <Field label="The brief" required hint="Drafted by KOS from this thread; change anything. It goes over as a message from this chat, at your request.">
+      <Field label="The brief" required>
         <textarea
           className="kos-input"
           rows={9}
@@ -89,7 +89,7 @@ export function HandoffForm({
           onChange={(e) => setBrief(e.target.value)}
         />
       </Field>
-      <Field label="What it should do with it" hint="Leave it empty to have the brief kept for later.">
+      <Field label="What it should do with it" hint="Empty keeps the brief for later.">
         <input className="kos-input" value={ask} placeholder="Check the lending table" onChange={(e) => setAsk(e.target.value)} />
       </Field>
       {error && <p className="ops-alert ops-alert--err">{error}</p>}

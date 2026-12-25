@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent, type ReactElement } from "react";
 
 import { checkName, errorWords, formatDuration, momentWords, stateOfRun, SYSTEM_SCHEDULE_ABOUT } from "@kos/shared";
-import { Explain, Field, SheetFoot, StatusPill, When } from "@kos/kit";
+import { Field, SheetFoot, StatusPill, When } from "@kos/kit";
 
 import { api, fieldErrorOf, type CronJob, type JobSpend, type RunRecord, type SkillInfo } from "./api.js";
 import { scriptIn, withScript } from "./cronscript.js";
@@ -37,7 +37,6 @@ export const TEMPLATES: {
   id: string;
   label: string;
   /** What it does, in a line, said under the pick once it is picked. */
-  about: string;
   name: string;
   schedule: string;
   /** A self-prompt job's instruction. */
@@ -47,7 +46,6 @@ export const TEMPLATES: {
 }[] = [
   {
     id: "brief",
-    about: "Reads your calendars and mail, once an account is connected under Settings, Connections, and sends you the day in a message.",
     label: "Morning brief",
     name: "Morning brief",
     schedule: "30 7 * * 1-5",
@@ -62,7 +60,6 @@ export const TEMPLATES: {
   },
   {
     id: "review",
-    about: "Looks back at last week's projects and schedules and sends you what to do first.",
     label: "Weekly review",
     name: "Weekly review",
     schedule: "0 8 * * 1",
@@ -76,7 +73,6 @@ export const TEMPLATES: {
   },
   {
     id: "watch",
-    about: "Reads a page and tells you when it changes. Needs no model, so it costs nothing to run.",
     label: "Watch a page",
     name: "Watch: example.com",
     schedule: "0 */6 * * *",
@@ -86,7 +82,6 @@ export const TEMPLATES: {
   },
   {
     id: "script",
-    about: "Runs a script KOS wrote and you promoted, picked below. Needs no model.",
     label: "Run a script",
     name: "Run a script",
     schedule: "0 9 * * *",
@@ -95,7 +90,6 @@ export const TEMPLATES: {
   },
   {
     id: "command",
-    about: "Runs a command in the workspace. It asks the first time; press Always and it never asks again.",
     label: "Run a command",
     name: "Run a command",
     schedule: "0 */6 * * *",
@@ -113,14 +107,14 @@ export const TEMPLATES: {
 export function spendWords(spend: JobSpend, thinks = false): string {
   const runs = `${spend.runs} run${spend.runs === 1 ? "" : "s"}`;
   // A job that asks KOS thinks on every run: none on record is a gap in the record, not a saving.
-  if (spend.calls === 0) return thinks ? `${runs}; no model use is on record for them.` : `${runs}, no model turn: they cost no tokens.`;
+  if (spend.calls === 0) return thinks ? `${runs}, no model use on record.` : `${runs}, no tokens.`;
   const each = (s: { inputTokens: number; outputTokens: number; cost?: number }): string =>
     `${tokens(s.inputTokens)} in, ${tokens(s.outputTokens)} out${s.cost !== undefined ? `, ${money(s.cost)}` : ""}`;
   const perRun = spend.cost !== undefined ? `, about ${money(spend.cost / spend.runs)} a run` : "";
   const last = spend.last && spend.last.calls > 0 ? ` Last run: ${each(spend.last)}.` : "";
   const unpriced =
     spend.cost === undefined
-      ? " Set the model's rate under Usage for a figure."
+      ? " No rate set in Usage."
       : spend.unpricedCalls
         ? ` ${spend.unpricedCalls} call${spend.unpricedCalls === 1 ? " has" : "s have"} no price and ${spend.unpricedCalls === 1 ? "is" : "are"} left out.`
         : "";
@@ -132,14 +126,14 @@ export function spendWords(spend: JobSpend, thinks = false): string {
  * Its runs, once it has some, say the rest.
  */
 export function notRunWords(job: Pick<CronJob, "enabled" | "nextRunAt">): string {
-  if (!job.enabled) return "It is off, so it does not run. Resume turns it back on.";
-  return job.nextRunAt ? `It has not run yet. Its first run is ${momentWords(job.nextRunAt)}.` : "It has not run yet.";
+  if (!job.enabled) return "Off.";
+  return job.nextRunAt ? `First run: ${momentWords(job.nextRunAt)}.` : "Not run yet.";
 }
 
 /** A run's line on its sheet: why it did not run, or what went wrong, in words. */
 export function runWhy(run: RunRecord): string | null {
   // A skip with a reason is a missed run left for the next; one without is its condition saying not now.
-  if (run.status === "skipped") return run.error ? errorWords(run.error) : "Its condition said not now, so it did nothing.";
+  if (run.status === "skipped") return run.error ? errorWords(run.error) : "Its condition said not now.";
   return run.error ? errorWords(run.error) : null;
 }
 
@@ -168,7 +162,7 @@ function JobRuns({ job }: { job: CronJob }): ReactElement {
           })}
         </ul>
       )}
-      {runs.length > 0 && (job.enabled ? job.nextRunAt && <p className="hint">Next run {momentWords(job.nextRunAt)}.</p> : <p className="hint">It is off now, so no run is coming. Resume turns it back on.</p>)}
+      {runs.length > 0 && (job.enabled ? job.nextRunAt && <p className="hint">Next run: {momentWords(job.nextRunAt)}.</p> : <p className="hint">Off.</p>)}
     </section>
   );
 }
@@ -375,8 +369,7 @@ export function CronEditor({
         <>
           <section className="set-group">
             <h3>What it does</h3>
-            <p className="hint">{SYSTEM_SCHEDULE_ABOUT[job.name] ?? "Part of how KOS looks after itself."}</p>
-            <p className="hint">One of KOS's own schedules: it can be paused or run now, and nothing else here changes it.</p>
+            {SYSTEM_SCHEDULE_ABOUT[job.name] && <p className="hint">{SYSTEM_SCHEDULE_ABOUT[job.name]}</p>}
           </section>
           <SheetFoot inline onCancel={onCancel} cancelLabel="Close" />
         </>
@@ -386,10 +379,7 @@ export function CronEditor({
       <div className="set-group">
         <h3>When it runs</h3>
         {!job && (
-          <Field
-            label="Start from"
-            hint={TEMPLATES.find((t) => t.id === template)?.about ?? "A ready-made schedule to change, or a blank one."}
-          >
+          <Field label="Start from">
             <Select
               className="settings-select"
               label="Start from a template"
@@ -419,11 +409,11 @@ export function CronEditor({
         )}
         {blobs ? (
           /* Named for its blob, which owns the name: shown as the lists show it, and not changed here, or the blob would lose its schedule. */
-          <Field label="Name" hint="A blob's schedule is named for the blob. Rename the blob to change it.">
+          <Field label="Name" hint="Rename the blob to change it.">
             <input className="kos-input" value={jobTitle(name)} readOnly aria-readonly="true" />
           </Field>
         ) : (
-        <Field label="Name" required hint={<Explain>How it is named in lists, and in a message if it fails.</Explain>} {...(nameError ? { error: nameError } : {})}>
+        <Field label="Name" required {...(nameError ? { error: nameError } : {})}>
           <input
             className="kos-input"
             value={name}
@@ -439,13 +429,13 @@ export function CronEditor({
         )}
 
         {!system && (
-          <Field label="Project" hint="Whose schedule this is. Its runs can use that project's files and tables, and show beside its chat.">
+          <Field label="Project" hint={projectSlug ? "Its runs can use the project's files and tables." : undefined}>
             <Select
               className="settings-select"
               label="Project"
               value={projectSlug}
               options={[
-                { value: "", label: "None", hint: "yours, outside any project" },
+                { value: "", label: "None" },
                 ...projects.map((p) => ({ value: p.slug, label: p.name })),
               ]}
               onChange={(v) => setProjectSlug(v)}
@@ -471,9 +461,6 @@ export function CronEditor({
 
       <div className="set-group">
         <h3>What it does</h3>
-        <p className="hint">
-          KOS decides what to do each time, or the same steps run unchanged.
-        </p>
         <Field label="Kind" group>
           <Select
             className="settings-select"
@@ -483,12 +470,11 @@ export function CronEditor({
               {
                 value: "self_prompt",
                 label: "Ask KOS",
-                hint: "it reads, decides, then acts",
               },
               {
                 value: "actions",
                 label: "Fixed steps",
-                hint: "exactly these, every time, no model",
+                hint: "no model",
               },
             ]}
             onChange={(v) =>
@@ -504,15 +490,15 @@ export function CronEditor({
               label="Model"
               value={task}
               options={[
-                { value: "reasoning", label: "The model for thinking", hint: "the one your chats use" },
-                { value: "cheap", label: "The cheap model", hint: "smaller and cheaper, for reading and filing" },
+                { value: "reasoning", label: "The model for thinking" },
+                { value: "cheap", label: "The cheap model" },
               ]}
               onChange={(v) => setTask(v === "cheap" ? "cheap" : "reasoning")}
             />
           </Field>
         )}
         {type === "self_prompt" ? (
-          <Field label="What to do" required hint={<Explain>Say it to KOS the way you would in a chat.</Explain>}>
+          <Field label="What to do" required>
             <textarea
               className="kos-input"
               rows={4}
@@ -528,19 +514,19 @@ export function CronEditor({
               label="Script"
               hint={
                 scripts.length
-                  ? "A promoted script skill runs without asking. Picked here, it is the first call below; what follows it (a notify with {column} from the query, say) stays."
-                  : "No promoted script skill yet. Ask KOS to write one and promote it, and it is a pick here."
+                  ? "A promoted script skill runs without asking."
+                  : "No promoted script skill yet."
               }
             >
               <Select
                 className="settings-select"
                 label="Script to run"
                 value={scripts.some((s) => s.name === scriptIn(actions)) ? scriptIn(actions) : ""}
-                options={[{ value: "", label: "None", hint: "the calls below, as written" }, ...scripts.map((s) => ({ value: s.name, label: s.name, hint: s.description }))]}
+                options={[{ value: "", label: "None" }, ...scripts.map((s) => ({ value: s.name, label: s.name, hint: s.description }))]}
                 onChange={(name) => setActions(withScript(actions, name))}
               />
             </Field>
-            <Field label="Steps" required hint="Advanced: the steps as KOS writes them, run in order. A command asks the first time; Always on that ask stops it asking.">
+            <Field label="Steps" required hint="A command asks the first time; Always on that ask stops it asking.">
               <textarea
                 className="kos-input kos-mono"
                 rows={7}
@@ -561,10 +547,7 @@ export function CronEditor({
           the form's end, apart from Save: in the foot beside it, it sat where
           a phone's thumb rests. It asks once. */}
       {job && (
-        <Field
-          label="Saved permissions"
-          hint={cleared ?? "When you press Always on one of this schedule's asks, its later runs stop asking for that step. Those stay when you edit what it does; clear them and its runs ask again. Settings, Permissions lists each one."}
-        >
+        <Field label="Saved permissions" hint={cleared ?? "Kept when you edit the schedule."}>
           <ConfirmButton
             label="Clear saved permissions"
             className="btn btn--sm"

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { tick } from "./resource.js";
-import { AgentFaces, Announcer, ease, Explain, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost } from "@kos/kit";
+import { AgentFaces, Announcer, ease, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost } from "@kos/kit";
 import { errorWords, fileRef, slugWords } from "@kos/shared";
 
 import {
@@ -917,7 +917,7 @@ export function App(): React.ReactElement {
           open={editingCron !== null}
           title={editingCron?.job ? jobTitle(editingCron.job.name) : "New schedule"}
           // What is saved, said as saved: the line in the form says the time being set, and this one read as stale beside it.
-          subtitle={editingCron?.job ? `Saved to run ${scheduleWords(editingCron.job.schedule).replace(/^./, (c) => c.toLowerCase())}` : <Explain>Pick when it runs and what it does</Explain>}
+          {...(editingCron?.job ? { subtitle: `Saved: ${scheduleWords(editingCron.job.schedule).replace(/^./, (c) => c.toLowerCase())}` } : {})}
           onClose={closeCron}
           // Opened by its address, the address's entry is what Back leaves: no entry of its own.
           backCloses={!editingCron?.fromRoute}

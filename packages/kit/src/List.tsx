@@ -293,7 +293,7 @@ export function Row(props: RowProps): ReactElement {
  * round the group, a hairline between rows. `bare` drops the frame, for rows
  * inside a pane or a card that is already the box.
  */
-export function RowGroup({ title, count, action, label, bare = false, children }: { title?: ReactNode; count?: number; action?: ReactNode; label?: string; bare?: boolean; children: ReactNode }): ReactElement {
+export function RowGroup({ title, count, said = false, action, label, bare = false, children }: { title?: ReactNode; count?: number; /** The page already says this same figure (Count's `said`): a group that is the whole list. */ said?: boolean; action?: ReactNode; label?: string; bare?: boolean; children: ReactNode }): ReactElement {
   const list = (
     <ul className={`list-rows${bare ? " list-rows--bare" : ""}`} aria-label={label ?? (typeof title === "string" ? title : undefined)}>
       {children}
@@ -302,7 +302,7 @@ export function RowGroup({ title, count, action, label, bare = false, children }
   if (title === undefined) return list;
   return (
     <section className="list-rows-section">
-      <GroupHead title={title} {...(count !== undefined ? { count } : {})} {...(action ? { action } : {})} />
+      <GroupHead title={title} {...(count !== undefined ? { count, said } : {})} {...(action ? { action } : {})} />
       {list}
     </section>
   );

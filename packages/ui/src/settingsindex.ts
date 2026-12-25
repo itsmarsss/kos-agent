@@ -11,15 +11,15 @@
 
 /** The rail, one flat list. */
 export const TABS = [
-  { id: "general", label: "General", blurb: "You, the look, and what needs you" },
-  { id: "models", label: "Models", blurb: "Engines, models and the keys they need" },
-  { id: "connections", label: "Connections", blurb: "Accounts, channels and calendars" },
-  { id: "devices", label: "Devices", blurb: "Macs, Chrome and phones KOS can work" },
-  { id: "behaviour", label: "Behaviour", blurb: "Limits for work nobody is watching" },
-  { id: "memory", label: "Memory & context", blurb: "What KOS rereads, remembers, keeps tidy, shares and can undo" },
-  { id: "security", label: "Security", blurb: "Who can reach KOS, and what it may reach" },
-  { id: "extensions", label: "Extensions", blurb: "Skills, MCP servers and modules" },
-  { id: "system", label: "System", blurb: "Workspace, version, updates, restart and halt" },
+  { id: "general", label: "General", blurb: "You, your time, the look" },
+  { id: "models", label: "Models", blurb: "Engines, models, keys" },
+  { id: "connections", label: "Connections", blurb: "Accounts, channels, calendars" },
+  { id: "devices", label: "Devices", blurb: "Macs, Chrome, phones" },
+  { id: "behaviour", label: "Behaviour", blurb: "Unwatched work, limits" },
+  { id: "memory", label: "Memory & context", blurb: "Chat limits, memory, undo" },
+  { id: "security", label: "Security", blurb: "Access, sites, approvals" },
+  { id: "extensions", label: "Extensions", blurb: "Skills, MCP servers, modules" },
+  { id: "system", label: "System", blurb: "Updates, restart, halt" },
 ] as const;
 
 export type SettingsTab = (typeof TABS)[number]["id"];
@@ -182,7 +182,7 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "behaviour", label: "Try to fix failures on its own", words: "autofix" },
   { tab: "behaviour", label: "Check in on its own", words: "heartbeat minutes timer" },
   { tab: "behaviour", label: "Schedules that ask KOS, per hour", words: "budget self prompt" },
-  { tab: "behaviour", label: "Run a missed schedule late, up to", words: "catch up missed late restart sleep skip hours" },
+  { tab: "behaviour", label: "Run a missed schedule within", words: "catch up missed late restart sleep skip hours" },
   { tab: "behaviour", label: "Wait for your approval", words: "approval timeout minutes" },
   { tab: "behaviour", label: "An unanswered ask keeps", words: "approval expiry expires hours" },
   { tab: "behaviour", label: "Steps in a turn", words: "max steps effort" },
@@ -199,7 +199,7 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "memory", label: "Set big results aside once read", words: "context recall pdf page long results tokens smart" },
   { tab: "memory", label: "Extract memory in the background", words: "memory extraction" },
   { tab: "memory", label: "Read new chat after", words: "memory extraction characters every" },
-  { tab: "memory", label: "Settle a question alone when", words: "confidence percent sure memory decide" },
+  { tab: "memory", label: "Settle a conflict alone when", words: "question disagree confidence percent sure memory decide" },
   { tab: "memory", label: "Days a turn can be undone", words: "undo journal keep" },
   { tab: "memory", label: "Upkeep", words: "memory schedules read tidy observe run now dream jobs" },
   { tab: "memory", label: "Other apps", words: "callers api key token share memory apps revoke" },

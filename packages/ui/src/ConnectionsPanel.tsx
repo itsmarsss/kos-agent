@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { Chips, Explain, Field, IconButton, Menu, type MenuItem, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type Tone, useSheetMode } from "@kos/kit";
+import { Chips, Field, HowTo, IconButton, Menu, type MenuItem, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type Tone, useSheetMode } from "@kos/kit";
 import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf } from "@kos/shared";
 
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
@@ -222,7 +222,8 @@ export function ConnectionsPanel(): ReactElement {
     <>
       <SettingsCard
         title="Accounts"
-        sub="Read only. KOS reads each account's mail, calendars and files, and never sends, changes or deletes anything in it. You sign in on Google's or Microsoft's own page; KOS never sees your password."
+        sub="Read only. KOS reads each account's mail, calendars and files, and never sends, changes or deletes anything in it."
+        about="You sign in on Google's or Microsoft's own page; KOS never sees your password."
         action={
           adding ? undefined : (
             <button type="button" className="btn btn--sm" disabled={held} data-field="Add account" onClick={() => setAdding(true)}>
@@ -245,7 +246,7 @@ export function ConnectionsPanel(): ReactElement {
             )}
           </div>
         )}
-        {view.accounts.length === 0 && !adding && <SettingRow label="No accounts yet" description={<Explain>Add your personal and school or work accounts, Google or Microsoft.</Explain>} />}
+        {view.accounts.length === 0 && !adding && <SettingRow label="No accounts yet" />}
         {view.accounts.map((a) => (
           <AccountCard key={a.id} account={a} busy={held} act={act} msClient={"id" in view.clients.microsoft ? view.clients.microsoft.id : undefined} />
         ))}
@@ -271,7 +272,7 @@ export function ConnectionsPanel(): ReactElement {
           </div>
         )}
       </SettingsCard>
-      <SettingsCard title="App setup" sub={<Explain>Each provider's app registration, set up once, before its first account.</Explain>} field="App setup">
+      <SettingsCard title="App setup" field="App setup">
         <div className="settings-card-body conn-setup">
           {(["google", "microsoft"] as const).map((p) => (
             <AppSetup key={p} provider={p} view={view} busy={held} open={setup[p]} onToggle={(open) => setSetup((s) => ({ ...s, [p]: open }))} run={run} />
@@ -473,14 +474,13 @@ function SignInStep({ account: a, busy, onCancel, onReturned }: { account: Accou
   if (!url)
     return (
       <div className="conn-step">
-        <p className="hint">Starting {a.label}'s server. The first time it downloads, which can take a few minutes.</p>
+        <p className="hint">Starting {a.label}'s server. The first time can take a few minutes.</p>
         {cancel}
       </div>
     );
   if (a.provider === "google")
     return (
       <div className="conn-step">
-        <p className="hint">Finish signing in on Google's page, as the account you mean to add.</p>
         <span className="set-inline">
           <a className="btn btn--sm btn--primary" href={url} target="_blank" rel="noopener noreferrer">
             Open Google's sign-in
@@ -497,7 +497,7 @@ function SignInStep({ account: a, busy, onCancel, onReturned }: { account: Accou
         <a className="link" href={url} target="_blank" rel="noopener noreferrer">
           {url.replace(/^https:\/\//, "")}
         </a>
-        , type this code, and sign in as the account you mean to add. This page moves on by itself once you have.
+         and type this code.
       </p>
       {a.signInCode ? (
         <SignInCode code={a.signInCode} />
@@ -525,7 +525,7 @@ function ReturnAddress({ busy, onReturned }: { busy: boolean; onReturned: (url: 
   const send = (): void => onReturned(text.trim(), () => setText(""));
   const form = (
     <div className="conn-return">
-      <p className="hint">If the page after signing in fails to load, copy its address from your browser and paste it here.</p>
+      <p className="hint">If the page after sign-in fails to load, paste its address here.</p>
       <span className="set-inline">
         <input
           className="kos-input conn-client"
@@ -547,12 +547,7 @@ function ReturnAddress({ busy, onReturned }: { busy: boolean; onReturned: (url: 
     </div>
   );
   if (!servedLocally()) return form;
-  return (
-    <details className="settings-more">
-      <summary>The page after signing in did not load?</summary>
-      {form}
-    </details>
-  );
+  return <HowTo label="The page after signing in did not load?">{form}</HowTo>;
 }
 
 /** Microsoft's code, large enough to read across the room, and Copy beside it. */
@@ -600,10 +595,12 @@ function AdminStep({ account: a, msClient }: { account: AccountView; msClient: s
   const url = msClient ? adminConsentUrl(a.adminConsentUrl, msClient) : undefined;
   return (
     <div className="conn-step">
-      <p className="hint">
-        Your organization lets only its admin approve apps that read mail, calendars and files. Send this address to your school's or employer's IT admin; it asks them to allow KOS's four read-only permissions and nothing more. Once they have, press Reconnect.
-      </p>
-      {url ? <AddressLine url={url} what="the approval address" /> : <p className="hint">KOS has no approval address for it yet: add the Microsoft app under App setup.</p>}
+      {url ? (
+        <>
+          <p className="hint">Send your organization's admin this address: it asks for KOS's four read-only permissions. Then press Reconnect.</p>
+          <AddressLine url={url} what="the approval address" />
+        </>
+      ) : <p className="hint">KOS has no approval address for it yet: add the Microsoft app under App setup.</p>}
       {a.error && <p className="hint">{a.error}</p>}
     </div>
   );
@@ -635,19 +632,19 @@ function AddAccount({
         <Chips label="Provider" small options={[["google", "Google"], ["microsoft", "Microsoft"]] as const} selected={provider} onChoose={setProvider} />
       </Field>
       {provider === "microsoft" && (
-        <Field group className="set-field" label="Kind of account" hint="Personal: outlook.com, hotmail.com or live.com. Work or school: Microsoft 365 from your school or employer.">
+        <Field group className="set-field" label="Kind of account">
           <Chips
             label="Kind of account"
             small
-            options={[["personal", "Personal"], ["work", "Work or school"]] as const}
+            options={[["personal", "Personal (Outlook.com)"], ["work", "Work or school (Microsoft 365)"]] as const}
             selected={kind}
             onChoose={setKind}
           />
         </Field>
       )}
-      {provider === "google" && <p className="hint">Personal or school is read from the address you sign in as.</p>}
+
       {provider && (
-        <Field className="set-field" label="Name" hint="What KOS and the calendar call it. Leave it empty for the provider's name.">
+        <Field className="set-field" label="Name">
           <input className="kos-input conn-name" maxLength={40} placeholder={kind === "work" ? "School" : "Personal"} value={label} onChange={(e) => setLabel(e.target.value)} />
         </Field>
       )}
@@ -720,14 +717,14 @@ function AppSetup({
           <>
             {"problem" in client && <p className="hint">Now: {client.problem}.</p>}
             {provider === "google" ? (
-              <Field label="OAuth client JSON" hint="The file Google Cloud downloads for a Desktop app client. It is kept in the vault, never in a file; delete the download once it is here.">
+              <Field label="OAuth client JSON" hint="Kept in the vault. Delete the download.">
                 <div className="set-install-json">
                   <textarea className="ops-textarea" rows={4} placeholder='{"installed": {"client_id": "….apps.googleusercontent.com", "client_secret": "…"}}' value={text} onChange={(e) => setText(e.target.value)} />
                   <input type="file" accept="application/json,.json" aria-label="Choose the client JSON file" onChange={(e) => readFile(e.target.files?.[0])} />
                 </div>
               </Field>
             ) : (
-              <Field label="Application (client) ID" hint="From the app registration's Overview in Azure. A public client: there is no secret to add.">
+              <Field label="Application (client) ID">
                 <input className="kos-input conn-client" spellCheck={false} autoComplete="off" placeholder="00000000-0000-0000-0000-000000000000" value={text} onChange={(e) => setText(e.target.value)} />
               </Field>
             )}
@@ -743,7 +740,7 @@ function AppSetup({
             </span>
           </>
         )}
-        <Field group className="set-field" label="Redirect URI" hint={provider === "google" ? "Only a Web application client needs it listed; a Desktop app client does not." : "Under Authentication, as a Public client/native (mobile & desktop) platform."}>
+        <Field group className="set-field" label="Redirect URI">
           <CommandLine command={view.redirectUris[provider]} what="the redirect URI" />
         </Field>
         {provider === "google" ? <GoogleSteps /> : <AzureSteps />}
@@ -754,24 +751,28 @@ function AppSetup({
 
 function GoogleSteps(): ReactElement {
   return (
-    <ol className="conn-steps hint">
-      <li>In Google Cloud (console.cloud.google.com), make a project and enable the Gmail, Google Calendar, Google Drive and Google Docs APIs.</li>
-      <li>OAuth consent screen: External, in Testing. Add every address you will connect, personal and school, as a test user. In Testing Google signs an account out after 7 days; reconnect it then.</li>
-      <li>Credentials: Create OAuth client ID, Desktop app, and download its JSON. One client serves every Google account.</li>
-      <li>Paste or choose the file above, then delete it. A school Google Workspace may block apps its admin has not allowed.</li>
-    </ol>
+    <HowTo label="How to make the Google app">
+      <ol>
+        <li>In Google Cloud (console.cloud.google.com), make a project and enable the Gmail, Google Calendar, Google Drive and Google Docs APIs.</li>
+        <li>OAuth consent screen: External, in Testing. Add every address you will connect, personal and school, as a test user. In Testing Google signs an account out after 7 days; reconnect it then.</li>
+        <li>Credentials: Create OAuth client ID, Desktop app, and download its JSON. One client serves every Google account.</li>
+        <li>Paste or choose the file above, then delete the download. Only a Web application client needs the redirect URI listed. A school Google Workspace may block apps its admin has not allowed.</li>
+      </ol>
+    </HowTo>
   );
 }
 
 function AzureSteps(): ReactElement {
   return (
-    <ol className="conn-steps hint">
-      <li>At portal.azure.com, open Microsoft Entra ID, App registrations, New registration. Name it KOS.</li>
-      <li>Supported account types: any organizational directory and personal Microsoft accounts (multitenant and personal).</li>
-      <li>Redirect URI: Public client/native (mobile &amp; desktop), the address above. Register.</li>
-      <li>Authentication: Allow public client flows, Yes. Add no client secret or certificate.</li>
-      <li>API permissions, Microsoft Graph, Delegated: User.Read, Mail.Read, Calendars.Read, Files.Read, offline_access. Remove anything else, Mail.Send and every ReadWrite above all.</li>
-      <li>Copy the Application (client) ID from Overview into the field above. One registration serves personal and every work or school account.</li>
-    </ol>
+    <HowTo label="How to register the Microsoft app">
+      <ol>
+        <li>At portal.azure.com, open Microsoft Entra ID, App registrations, New registration. Name it KOS.</li>
+        <li>Supported account types: any organizational directory and personal Microsoft accounts (multitenant and personal).</li>
+        <li>Redirect URI: Public client/native (mobile &amp; desktop), the address above. Register.</li>
+        <li>Authentication: Allow public client flows, Yes. Add no client secret or certificate.</li>
+        <li>API permissions, Microsoft Graph, Delegated: User.Read, Mail.Read, Calendars.Read, Files.Read, offline_access. Remove anything else, Mail.Send and every ReadWrite above all.</li>
+        <li>Copy the Application (client) ID from Overview into the field above. One registration serves personal and every work or school account.</li>
+      </ol>
+    </HowTo>
   );
 }

@@ -129,12 +129,12 @@ describe("what waits", () => {
     render(page(props()));
     const said = (): string[] => [...document.querySelectorAll<HTMLElement>(".count[data-said]")].map((c) => c.parentElement!.textContent!.trim().replace(/\s*\d+$/, ""));
     const bar = Number(document.querySelector(".page-bar-title .count")!.textContent);
-    expect(said()).toEqual(["Waiting", "All"]);
+    expect(said()).toEqual(["Waiting", "All", "Waiting on you"]);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "weekend" } });
     const all = [...document.querySelectorAll<HTMLElement>(".list-filter-bar .chips > button")].find((b) => b.textContent!.startsWith("All"))!.querySelector(".count")!;
-    // The bar still counts all that wait; All now counts what the search found, a figure nothing else shows.
+    // The bar still counts all that wait; All now counts what the search found, and says it for the one group under it.
     expect(Number(all.textContent)).toBeLessThan(bar);
-    expect(said()).toEqual(["Waiting"]);
+    expect(said()).toEqual(["Waiting", "Waiting on you"]);
   });
 
   it("says when nothing waits", () => {
