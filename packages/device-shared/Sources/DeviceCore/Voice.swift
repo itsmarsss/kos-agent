@@ -124,8 +124,8 @@ public struct HeardMark: Equatable, Sendable {
 }
 
 /// Whether the box holds heard words: from the moment they enter it until it is empty, whatever is typed, corrected
-/// or taken out meanwhile. The words themselves are read for one thing, an undo or a paste that brings them back
-/// whole after the box was emptied.
+/// or taken out meanwhile. The words themselves are read for one thing, an undo or a paste that brings two or more
+/// of them back whole after the box was emptied. One word alone is too common to tell from the owner's own.
 public struct HeardInBox: Equatable, Sendable {
   private struct Phrase: Equatable {
     let words: String
@@ -135,19 +135,20 @@ public struct HeardInBox: Equatable, Sendable {
   /// What a message sent from the box now is marked with; nil for the owner's own typing.
   public private(set) var mark: HeardMark?
   private var phrases: [Phrase] = []
+  private static let remembered = 20
 
   public init() {}
 
   /// Heard words now stand in the box.
   public mutating func add(_ words: String, _ mark: HeardMark) {
-    phrases.append(Phrase(words: words, mark: mark))
+    if words.split(whereSeparator: \.isWhitespace).count > 1 { phrases = phrases.suffix(Self.remembered - 1) + [Phrase(words: words, mark: mark)] }
     self.mark = mark.joined(self.mark)
   }
 
   /// The box changed, by any hand. Typed a letter at a time the same words are the owner's own.
   public mutating func changed(from old: String, to new: String) {
     if new.allSatisfy(\.isWhitespace) { return mark = nil }
-    guard new.count > old.count + 1 else { return }
+    guard new.count != old.count + 1 else { return }
     for phrase in phrases where new.contains(phrase.words) && !old.contains(phrase.words) { mark = phrase.mark.joined(mark) }
   }
 }

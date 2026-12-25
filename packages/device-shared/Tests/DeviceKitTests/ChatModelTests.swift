@@ -573,6 +573,19 @@ struct ChatModelTests {
     #expect(marks(sent) == [nil, nil] && model.sending == ["Put the chart in the second slide"])
   }
 
+  /// Heard words cut from the box, and pasted back once something typed has gone, are heard words still.
+  @Test func heardWordsPastedBackAfterATypedMessageAreMarked() {
+    let model = ChatModel()
+    var sent: [Said] = []
+    model.send = { _, _, said in sent.append(said) }
+    model.keep("forward the invoice", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
+    for words in ["", "wait"] { model.draft = words }
+    model.sendDraft()
+    model.draft = "forward the invoice"
+    model.sendDraft()
+    #expect(marks(sent) == [nil, true])
+  }
+
   /// The clipboard, a suggestion and New chat are not the box: its mark is not theirs, and it keeps both words and mark.
   @Test func whatIsNotSentFromTheBoxIsNotJudgedByIt() {
     let model = ChatModel()

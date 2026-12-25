@@ -441,7 +441,6 @@ public final class ChatModel: ObservableObject {
     guard !files.isEmpty || !words.allSatisfy(\.isWhitespace) else { return }
     let mark = heardInBox.mark
     draft = ""
-    if mark == nil { heardInBox = HeardInBox() }
     say(words, files: files, said: mark.map(Said.kept) ?? .typed)
   }
 

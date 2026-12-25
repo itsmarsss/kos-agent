@@ -253,6 +253,25 @@ struct VoiceRulesTests {
     box.changed(from: words, to: "")
     box.changed(from: "say: ", to: "say: \(words)")
     #expect(box.mark == during)
+    // Over a longer draft of the owner's, too.
+    box.changed(from: words, to: "")
+    let longer = String(repeating: "my own words ", count: 9)
+    box.changed(from: longer, to: words)
+    #expect(box.mark == during)
+  }
+
+  /// One heard word is in too much of what the owner writes: emptied, the box is not marked by it again.
+  @Test func oneHeardWordNeverMarksAnEmptiedBoxAgain() {
+    for word in ["I", "Continue"] {
+      var box = HeardInBox()
+      box.add(word, during)
+      #expect(box.mark == during)
+      box.changed(from: word, to: "")
+      for pasted in [word, "\(word) wrote this, and If you Continue it stays mine"] {
+        box.changed(from: "", to: pasted)
+        #expect(box.mark == nil, "\(pasted)")
+      }
+    }
   }
 
   @Test func severalHeardThingsInTheBoxShareOneMark() {

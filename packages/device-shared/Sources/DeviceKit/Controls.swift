@@ -375,8 +375,8 @@ public struct HeardIcon: View {
     Image(systemName: "waveform")
       .font(.kos(.small, .medium))
       .foregroundStyle(Theme.accent)
-      .help("Heard")
-      .accessibilityLabel("Heard")
+      .help("Heard, not typed")
+      .accessibilityLabel("Heard, not typed")
   }
 }
 
