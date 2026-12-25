@@ -91,6 +91,8 @@ jobs:
           name: shard-${{ github.job }}-${{ matrix.shard }}
           path: report.json
           if-no-files-found: error
+          # A shard run again replaces its report.
+          overwrite: true
           retention-days: 7
 
   # The suites that drive a real Chrome run apart, one file at a time: Chromes started
