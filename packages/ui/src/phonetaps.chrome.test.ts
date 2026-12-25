@@ -657,27 +657,55 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   });
 
   // Placement on a settings page: where a row's door, its control's edge and a card's state sit.
-  interface RowPlace { name: string; lines: number; end: number | null; box: boolean; open: boolean; about: boolean }
+  interface RowPlace { name: string; lines: number; needs: number; room: number; share: number; split: string[]; under: boolean; end: number | null; box: boolean; open: boolean; about: boolean }
   const places = (): Promise<RowPlace[]> =>
     value(`[...document.querySelectorAll(".setting-row")].filter((r) => r.querySelector(":scope > .setting-ctl")).map((r) => {
       const name = r.querySelector(".setting-name");
       const last = [...r.querySelectorAll(":scope > .setting-ctl > *")].filter((k) => k.getBoundingClientRect().width > 0).sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
       // A borderless button and a switch end their drawing inside their finger's box: the edge is where the ink ends.
       const ink = !last ? null : last.matches(".btn--ghost, .switch") ? null : Math.round(last.getBoundingClientRect().right);
-      return { name: name.textContent.trim(), lines: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)), end: ink, box: !!r.querySelector(".setting-numbox"), open: !!r.querySelector(".setting-desc--about"), about: !!r.querySelector(".setting-about") };
+      const at = name.getBoundingClientRect(), label = name.parentElement.getBoundingClientRect(), ctl = r.querySelector(":scope > .setting-ctl").getBoundingClientRect(), row = r.getBoundingClientRect();
+      const door = r.querySelector(".setting-about");
+      // What the name would take on one line, and the room its line has beside its door and its control.
+      const words = document.createRange();
+      words.selectNodeContents(name);
+      const white = name.style.whiteSpace;
+      name.style.whiteSpace = "nowrap";
+      const needs = words.getBoundingClientRect().width;
+      name.style.whiteSpace = white;
+      const room = label.width - (door ? door.getBoundingClientRect().width + parseFloat(getComputedStyle(name.parentElement).columnGap || 0) : 0);
+      const text = [...name.childNodes].find((k) => k.nodeType === 3);
+      const split = !text ? [] : [...text.data.matchAll(/\\S+/g)].filter((w) => { const one = document.createRange(); one.setStart(text, w.index); one.setEnd(text, w.index + w[0].length); return new Set([...one.getClientRects()].map((q) => Math.round(q.top))).size > 1; }).map((w) => w[0]);
+      const drawn = words.getBoundingClientRect();
+      return { name: name.textContent.trim(), lines: Math.round(at.height / parseFloat(getComputedStyle(name).lineHeight)), needs, room, share: label.width / row.width, split, under: drawn.right > ctl.left + 0.5 && drawn.bottom > ctl.top && drawn.top < ctl.bottom, end: ink, box: !!r.querySelector(".setting-numbox"), open: !!r.querySelector(".setting-desc--about"), about: !!r.querySelector(".setting-about") };
     })`);
+  // Whatever the phone's own font is, and however large the owner has its words: a name takes one line wherever it fits beside its
+  // control, and wraps between words, whole and clear of the control, only where it does not. How wide one font draws a name is no
+  // rule of ours.
+  const WORDS: Array<[string, string]> = [
+    ["its own font", ""],
+    ["a wide font", ".app { letter-spacing: 0.08em; }"],
+    ["larger words", ":root { font-size: 125%; }"],
+  ];
   for (const route of ["/settings/memory", "/settings/behaviour"]) {
-    it(`${route}: no explanation is drawn until its mark is pressed, every number box ends on the gutter, and a name keeps its line`, async () => {
-      await show(route);
-      for (const end = Date.now() + BOUND_MS; !(await places()).some((r) => r.box) && Date.now() < end; await pause(100));
-      const rows = await places();
-      const boxes = rows.filter((r) => r.box);
-      expect(boxes.length).toBeGreaterThan(3);
-      expect(rows.filter((r) => r.open).map((r) => r.name)).toEqual([]);
-      expect(rows.some((r) => r.about)).toBe(true);
-      expect([...new Set(boxes.map((r) => r.end))]).toEqual([390 - 16]);
-      expect(rows.filter((r) => r.lines > 1).map((r) => r.name)).toEqual([]);
-    });
+    for (const [what, css] of WORDS) {
+      it(`${route} in ${what}: no explanation is drawn until its mark is pressed, every number box ends on the gutter, and a name wraps only where it must`, async () => {
+        await show(route);
+        await value(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(css)}; document.head.append(s); return true; })()`);
+        for (const end = Date.now() + BOUND_MS; !(await places()).some((r) => r.box) && Date.now() < end; await pause(100));
+        const rows = await places();
+        const boxes = rows.filter((r) => r.box);
+        expect(boxes.length).toBeGreaterThan(3);
+        expect(rows.filter((r) => r.open).map((r) => r.name)).toEqual([]);
+        expect(rows.some((r) => r.about)).toBe(true);
+        const gutter = await value<number>(`Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--page-gutter")) * parseFloat(getComputedStyle(document.documentElement).fontSize))`);
+        expect([...new Set(boxes.map((r) => r.end))]).toEqual([390 - gutter]);
+        expect(rows.filter((r) => r.lines > 1 && r.needs <= r.room - 1), "wrapped with room to spare").toEqual([]);
+        expect(rows.filter((r) => r.split.length > 0 || r.under), "split in a word, or under its control").toEqual([]);
+        // The control leaves the name near half the row at the least, so what wraps is two lines, never a column.
+        expect(boxes.filter((r) => r.share < 0.45 || r.lines > 2)).toEqual([]);
+      });
+    }
   }
 
   it("/settings/memory: the mark beside a name opens how the setting works, under the name", async () => {

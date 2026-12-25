@@ -51,6 +51,7 @@ window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   if (init?.method === "POST") window.posted.push(url.pathname + " " + init.body);
   const key = url.pathname + url.search;
+  while (window.HOLD && key.includes(window.HOLD)) await new Promise((r) => setTimeout(r, 30));
   // A read of a path the fixture does not hold is answered as the host answers one it does not serve: 404, which each reader handles; never an empty 200 a page would take for its data.
   const known = key in answers || url.pathname in byPath;
   if (!known && (init?.method ?? "GET") === "GET" && !(input instanceof Request && input.method !== "GET")) return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
@@ -200,13 +201,34 @@ for (const width of [375, 390]) {
         const shown = (e) => { const r = e.getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; };
         const first = shown(document.querySelector('.project-ov [data-row-id^="chat:"]'));
         const jobs = document.querySelectorAll('.project-ov [data-row-id^="job:"]');
-        jobs[jobs.length - 1].scrollIntoView({ block: "end" });
+        // Brought to the window's middle, not to its edge: a scroll stops on a whole pixel and a row ends on a fraction of one, so a row
+        // laid along the foot is over it or under it by that fraction, as the font's line heights have it.
+        jobs[jobs.length - 1].scrollIntoView({ block: "center" });
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         return { first, last: shown(jobs[jobs.length - 1]), wide: document.documentElement.scrollWidth, window: innerWidth };
       })()`);
       expect(seen.first).toBe(true);
       expect(seen.last).toBe(true);
       expect(seen.wide).toBeLessThanOrEqual(seen.window);
+    }, 60_000);
+
+    it("a project's last words, landing late over a page already scrolled, leave it on the row it was on, with scroll anchoring or without", async () => {
+      for (const anchors of [true, false]) {
+        await open("/chats");
+        // Safari's page: it keeps no anchor, and says so.
+        if (!anchors) await value(`(() => { const s = document.createElement("style"); s.textContent = "* { overflow-anchor: none !important; }"; document.head.append(s); const real = CSS.supports.bind(CSS); CSS.supports = (...a) => a[0] !== "overflow-anchor" && real(...a); return true; })()`);
+        await value(`(window.HOLD = "/api/conversations/project%3Abakery/messages", location.hash = "#/project/bakery", true)`);
+        await until(`document.querySelectorAll('.project-ov [data-row-id^="job:"]').length > 0 && document.querySelectorAll(".project-ov .list-rows-section").length >= 4`);
+        await pause(300);
+        const row = `document.querySelector('.project-ov [data-row-id^="job:"]').getBoundingClientRect().top`;
+        const was = await value<{ top: number; past: boolean; words: boolean }>(`(async () => { document.querySelector('.project-ov [data-row-id^="job:"]').scrollIntoView({ block: "center" }); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return { top: ${row}, past: document.querySelector(".project-ov-top").getBoundingClientRect().bottom < 0, words: !!document.querySelector(".project-ov-last") }; })()`);
+        expect({ past: was.past, words: was.words }).toEqual({ past: true, words: false });
+        await value(`(window.HOLD = null, true)`);
+        await until(`!!document.querySelector(".project-ov-last")`);
+        await pause(200);
+        // To the pixel a scroll can stop on.
+        expect(Math.abs((await value<number>(row)) - was.top), anchors ? "anchored" : "not anchored").toBeLessThan(1);
+      }
     }, 60_000);
 
     it("the drawer's copy of the list holds the only New project form and the only row menu", async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { ChatIcon, ClockIcon, EmptyState, Face, faceLookOf, GroupHead, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, SendIcon, StatusChip, useCrumbsFolded, useKosLook, useListKeys, When, useSheetMode } from "@kos/kit";
 import { bytesWords, kindWord, momentWords, STATE_WORDS } from "@kos/shared";
 
@@ -58,6 +58,9 @@ const words = (err: unknown): string => (err instanceof Error ? err.message : St
 
 /** What was asked of a project and did not reach it, kept for its box. */
 const unsent = new Map<string, string>();
+
+/** Whether the browser keeps a scrolled page on what it shows as the page grows over it. */
+const anchorsScroll = (): boolean => typeof CSS !== "undefined" && CSS.supports?.("overflow-anchor", "auto") === true;
 
 /** What a project's page last read of it, so coming back does not pass through an empty page. */
 const remembered = new Map<string, ProjectDetail>();
@@ -137,6 +140,20 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
       stale = true;
     };
   }, [orchestratorId, standing, moved]);
+
+  // Those words come over all the rest, and may come late: a page already scrolled past them stays on the row it was on. Chrome holds
+  // it so by itself (scroll anchoring); Safari does not.
+  const top = useRef<HTMLElement>(null);
+  const tall = useRef(0);
+  useLayoutEffect(() => {
+    const box = top.current?.getBoundingClientRect();
+    if (!box) return;
+    const grew = box.height - tall.current;
+    const page = document.scrollingElement;
+    // Scrolled past where they end, as they were: over 0 only once drawn before.
+    if (tall.current > 0 && page && page.scrollTop > 0 && box.top + tall.current <= 0 && !anchorsScroll()) page.scrollTop += grew;
+    tall.current = box.height;
+  }, [last]);
 
   const chats = useMemo(() => chatsOf(conversations, slug), [conversations, slug]);
   const blobs = useMemo(() => blobsFor(conversations, slug), [conversations, slug]);
@@ -254,7 +271,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
       />
 
       <div className="project-ov-body">
-        <section className="project-ov-top" aria-label="Orchestrator">
+        <section className="project-ov-top" ref={top} aria-label="Orchestrator">
           {last && (
             <div className="project-ov-last">
               <Face seed={KOS_SEED} look={faceLookOf(kos)} size={28} mood={moodOf(orchestrator?.activity)} label="" />

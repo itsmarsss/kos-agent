@@ -435,7 +435,11 @@ fingertip does not scale with the density setting.
   `overscroll-behavior-x: none` on the root at 860 px and under, nothing
   wider than the window; a desk keeps the trackpad's Back and Forward); the menu drawer under a finger stops dead at
   open and at shut (`acrossAt`), and a swipe the browser takes for its own
-  Back (`touchcancel`) opens nothing. While any sheet
+  Back (`touchcancel`) opens nothing. A finger pans the page and its
+  scrollers up and down alone (`touch-action: pan-y pinch-zoom`, let go
+  while the page is pinched in): a scroller that contains its own
+  overscroll keeps a swipe across it from the root's rule, and Chrome on a
+  touch screen went Back with it. While any sheet
   is open, a drawer, a dialog, a list's sheet, Quick Look, recall, the menu
   drawer, the document does not scroll at all: every sheet opens a layer
   (`layers.ts`), and the layers hold one counted lock (`scrollLock.ts`),
