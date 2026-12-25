@@ -56,7 +56,7 @@ export function MemoryTab(): ReactElement {
         <BehaviourSwitch k="smartContext" label="Set big results aside once read" about="A long page stays whole for two messages, then the chat keeps an outline and looks the rest up again. Off, all of it is sent with every message." />
       </SettingsCard>
       <SettingsCard title="Background memory">
-        <BehaviourSwitch k="memoryExtraction" label="Extract memory from chats in the background" />
+        <BehaviourSwitch k="memoryExtraction" label="Extract memory in the background" />
         <BehaviourNumber k="extractEveryChars" label="Read new chat after" unit="chars" words="Background memory reads after" />
         <BehaviourNumber k="memoryDecideAbove" label="Settle a conflict alone when" unit="% sure" description="Less sure, it asks you in the Inbox." words="Memory settles alone at" />
       </SettingsCard>

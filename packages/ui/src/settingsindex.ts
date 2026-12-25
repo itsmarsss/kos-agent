@@ -197,7 +197,7 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "memory", label: "Messages KOS rereads", words: "exchanges kept" },
   { tab: "memory", label: "Longest single result", words: "tool result cap characters" },
   { tab: "memory", label: "Set big results aside once read", words: "context recall pdf page long results tokens smart" },
-  { tab: "memory", label: "Extract memory from chats in the background", words: "memory extraction" },
+  { tab: "memory", label: "Extract memory in the background", words: "memory extraction" },
   { tab: "memory", label: "Read new chat after", words: "memory extraction characters every" },
   { tab: "memory", label: "Settle a conflict alone when", words: "question disagree confidence percent sure memory decide" },
   { tab: "memory", label: "Days a turn can be undone", words: "undo journal keep" },

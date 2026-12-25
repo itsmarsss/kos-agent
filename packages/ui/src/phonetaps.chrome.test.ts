@@ -606,7 +606,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     ["what opens the vault", "/settings/security", [], ["Opens", "By passphrase"]],
     ["what wiping the vault asks to be typed", "/settings/security", ["Wipe vault"], ["Type wipe and the passphrase."]],
     ["what clearing a schedule's saved yeses did", "/schedule/Weekend%20menu%20post", ["Clear saved permissions", ".confirm-pop .btn--danger"], ["There was nothing saved."]],
-    ["that a blob's name is for good", "/blobs/new", [], ["It can't change later."]],
+    ["that a blob's name is for good", "/blobs/new", [], ["Letters, digits, dashes; can't change later."]],
   ];
   for (const [what, route, presses, lines] of SAID_AFTER) {
     it(`${route}: a phone says ${what}`, async () => {
