@@ -210,7 +210,12 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   meta line, 15 body, 16 a row's or a tile's title; 13 is the floor in a
   row). A count is said once, in the page bar; a filter chip with nothing
   in it is not drawn; an empty list is one short line and one action at
-  most; settings are labels and controls, their sentences a desk's. A
+  most. Settings are labels and controls, and what is hidden is marked,
+  never guessed: words that only explain how a thing works are wrapped in
+  the kit's `Explain` and are a desk's; everything else shows, because a
+  description, a card's sub, a sheet's subtitle and a hint also carry
+  state, consent (what is posted or read without asking), what a number
+  means and what to type. No rule hides one of those slots. A
   dialog is a bottom sheet. A chat's state is one dot in one slot (the
   row's end, before its time) and an unread chat's name is heavier; read
   is no dot.
@@ -219,8 +224,12 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   what destroys last in red after a rule. Every list row and tile with a
   verb has one, by the same handlers its desk buttons call; the calendar's
   grid, a chat's message and the page bar's back do not. A keyboard and a
-  screen reader reach it by the row's "More" button; a desk keeps its
-  hover buttons, ⋯ and right click.
+  screen reader reach it by the row's "More" button, in the Tab order and
+  ringed on its row; the menu shut, the focus is back where it was. A desk
+  keeps its hover buttons, ⋯ and right click.
+- A phone is 640 px and under, the one line the CSS, `useSheetMode` and
+  `paneModeOf` share. It draws no scrollbar track where the pointer is a
+  finger; a narrow window under a mouse keeps its bars.
 - The dashboard marks its root `data-phone` and `kit.css` draws all of
   this from a plain `@media (max-width: 640px)` on that mark, so a desk
   and KOS for Chrome keep their cards; `phonelayout.test.ts` fails if a
