@@ -583,6 +583,12 @@ async function answer(method: string, params: Record<string, unknown>, origin: s
     case "session.begin":
       return begin(params, origin);
     case "session.end": {
+      // The owner's Stop on the chat, pressed off this Chrome: remembered for that KOS as one pressed here is, so its
+      // next start asks, grant or not. Said by the KOS itself, it can only make its own next start ask.
+      if (params["stopped"] === true) {
+        stops = { ...stops, stoppedAt: { ...stops.stoppedAt, [origin]: Date.now() } };
+        await saveStops();
+      }
       // An ask KOS takes back (the owner pressed Stop in the chat): the prompt comes down, and the ask is answered as withdrawn.
       const asked = consents.get(str(params["session"]));
       if (asked?.origin === origin) {

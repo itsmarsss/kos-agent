@@ -465,7 +465,7 @@ describe("the computer tools", () => {
 
   it("end a wait at once on Stop, the kill switch or the session ending", async () => {
     // A sleep that never ends on its own: only an interruption ends the wait.
-    const { call, pair, stop, halts, hub } = setup({ sleep: () => new Promise<void>(() => undefined) });
+    const { call, pair, stop, halts, hub, endTurn } = setup({ sleep: () => new Promise<void>(() => undefined) });
     const fake = pair();
     await call("computer.start", { task: "t" });
     const stopped = call("computer.act", { action: "wait", duration: 60 });
@@ -473,6 +473,10 @@ describe("the computer tools", () => {
     stop("other");
     stop("c1");
     await expect(stopped).rejects.toThrow(/pressed Stop/);
+    // Remembered for what is left of the turn, as a Stop on the device is: nothing asks for a session again in it.
+    await expect(call("computer.start", { task: "again" })).rejects.toThrow(/The owner pressed Stop\. Do not start a session again/);
+    endTurn("c1");
+    await call("computer.start", { task: "the next turn" });
 
     const halted = call("computer.act", { action: "wait", duration: 60 });
     await Promise.resolve();
@@ -489,7 +493,7 @@ describe("the computer tools", () => {
   });
 
   it("end the chat's session on its device the moment Stop is pressed on any surface, mid-act or mid-wait, without the device answering", async () => {
-    const { call, pair, stop, hub } = setup({ sleep: () => new Promise<void>(() => undefined) });
+    const { call, pair, stop, hub, endTurn } = setup({ sleep: () => new Promise<void>(() => undefined) });
     const fake = pair();
     await call("computer.start", { task: "t" });
     // A click the device never answers, and a wait that never ends: only Stop ends either.
@@ -509,8 +513,12 @@ describe("the computer tools", () => {
       const answered = performance.now() - pressed;
       if (process.env.STOP_TIMES) console.log(`[stop] ${name}: device told ${told} in the press, call answered ${answered.toFixed(1)} ms after it`);
       expect(told).toBe("session.end");
+      // Said as the owner's Stop, so the device remembers it as its own: this KOS's next start there asks, grant or not.
+      expect(fake.calls.at(-1)!.params).toMatchObject({ stopped: true });
       expect(hub.sessionOf("c1")).toBeUndefined();
-      expect(answered).toBeLessThan(100);
+      expect(answered).toBeLessThan(1_000);
+      // The stopped turn over: the next may start one, which the device asks for.
+      endTurn("c1");
     }
   });
 

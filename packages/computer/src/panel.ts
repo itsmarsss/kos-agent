@@ -421,7 +421,10 @@ export class DevicePanel implements ChannelAdapter {
       // A wait on the owner, or words the running turn took in: true until the chat moves on.
       complete: (reply, how) => this.showFor(ended(), device, reply, how?.waiting === true || how?.heard === true, msg.text),
       // Said, then the chat as it stands: the owner's words may be in it or not, and the panel tells which.
-      fail: async (message) => {
+      // Words a Stop took before KOS read them (`unread`, as they stood) are one message given back: the turn that was
+      // stopped is still ending and says so itself, so nothing here ends it or draws the chat over it.
+      fail: async (message, unread) => {
+        if (unread !== undefined) return status({ error: message, unread });
         await status({ story: null, error: message });
         await this.showFor(ended(), device);
       },

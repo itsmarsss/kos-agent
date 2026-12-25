@@ -676,9 +676,14 @@ export class DeviceHub {
     return this.asks.has(conversation);
   }
 
-  /** Take down the conversation's ask on its device: answered as stopped here, the prompt withdrawn there. */
-  withdraw(conversation: string): boolean {
+  /**
+   * Take down the conversation's ask on its device: answered as stopped here, the prompt withdrawn there.
+   * `stopped`: the owner pressed Stop on the chat, somewhere off the device. The device is told so, and remembers it
+   * as it remembers its own Stop: this KOS's next start there asks, grant or not.
+   */
+  withdraw(conversation: string, stopped = false): boolean {
     const ask = this.asks.get(conversation);
+    if (ask && stopped) void this.links.get(ask.device)?.call("session.end", { session: ask.session, stopped: true }, 5_000).catch(() => undefined);
     ask?.withdraw();
     return ask !== undefined;
   }
@@ -856,16 +861,16 @@ export class DeviceHub {
   }
 
   /** End a session here and tell the device, without waiting on it: the overlay goes as soon as it hears. */
-  private release(session: Session, why: EndReason, by: string): void {
+  private release(session: Session, why: EndReason, by: string, stopped = false): void {
     this.drop(session, why, by);
-    void this.links.get(session.device)?.call("session.end", { session: session.id }, 5_000).catch(() => undefined);
+    void this.links.get(session.device)?.call("session.end", { session: session.id, ...(stopped ? { stopped: true } : {}) }, 5_000).catch(() => undefined);
   }
 
-  /** The conversation giving its computer back. */
-  end(conversation: string): boolean {
+  /** The conversation giving its computer back. `stopped`: because the owner pressed Stop on the chat off the device, which the device is told (withdraw). */
+  end(conversation: string, stopped = false): boolean {
     const session = this.sessionOf(conversation);
     if (!session) return false;
-    this.release(session, "host", "KOS (its chat ended it)");
+    this.release(session, "host", stopped ? "the owner (Stop on its chat)" : "KOS (its chat ended it)", stopped);
     this.changed();
     return true;
   }
