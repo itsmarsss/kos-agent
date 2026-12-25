@@ -14,6 +14,6 @@ P
 bad=0
 for i in $(seq 1 $1); do
   pnpm exec vitest run $f -t "carries a side panel|talks to KOS in the side panel" --reporter=json --outputFile=/tmp/o.json >/tmp/o.log 2>&1
-  node -e 'for (const t of JSON.parse(require("fs").readFileSync("/tmp/o.json")).testResults[0].assertionResults) if (t.status==="passed"||t.status==="failed") console.log("iso voice '$i' "+t.status+" "+t.title.slice(0,40)+" "+(t.failureMessages[0]||"").split("\n").filter((l,i)=>!i||/extension\w*\.chrome/.test(l)).join(" ").slice(0,300))'
+  node -e 'for (const t of JSON.parse(require("fs").readFileSync("/tmp/o.json")).testResults[0].assertionResults) if (t.status==="passed"||t.status==="failed") t.title.startsWith("talks")&&console.log("iso voice '$i' "+t.status+" "+t.title.slice(0,40)+" "+(t.failureMessages[0]||"").split("\n").filter((l,i)=>!i||/extension\w*\.chrome/.test(l)).join(" ").slice(0,300))'
   grep -a DUMP /tmp/o.log | sed 's/^/    /' | cut -c1-9000
 done

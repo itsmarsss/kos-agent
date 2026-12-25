@@ -38,7 +38,10 @@ case $1 in
   breaks-*) r python3 .github/tmp/breaks.py ${1#breaks-} ;;
   base-uimem) r $B base-uiartifact-mem 3 $U/widgets/artifact.chrome.test.ts ;;
   new-uimem) for n in 3 4 6; do sed -i "s/^const LANES = [0-9]*/const LANES = $n/" $U/widgets/artifact.chrome.test.ts; r $B new-uiartifact-lanes$n 3 $U/widgets/artifact.chrome.test.ts; done ;;
-  voice-*|base-voice) bash .github/tmp/voice.sh 20 ;;
+  voice-*|base-voice*)
+    # Other work on the machine, so what depends on timing shows.
+    for i in 1 2 3; do node -e 'for (;;) { const t = Date.now(); while (Date.now() - t < 300); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.random() * 300); }' & done
+    bash .github/tmp/voice.sh 40; kill $(jobs -p) ;;
   base-again)
     NAMES="history speculation" WIDES="0 2" bash .github/tmp/open.sh 0 1
     python3 .github/tmp/breaks.py redirect

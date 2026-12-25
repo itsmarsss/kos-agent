@@ -39,7 +39,7 @@ G={
  ("extension: a hidden site is open to KOS",X+"worker.ts",'return isHidden(url, settings.hiddenSites) || isKosPage(','return isKosPage(',[X+"extension.chrome.test.ts"]),
  ("extension: KOS's own pages are open to it",X+"worker.ts",' || isKosPage(url, pairings.map((p) => p.url));',';',[X+"extension.chrome.test.ts"]),
  ("handed tab: a batch goes on once the owner took the tab",X+"worker.ts",'if (err instanceof CallError && WHOLE_BATCH.has(err.code)) throw err;','',[X+"extensionhanded.chrome.test.ts"]),
- ("extension panel: KOS is not told of an unpairing",X+"worker.ts",'if (say) link?.unpair();','void say;',[X+"extensionpanel.chrome.test.ts"]),
+ ("extension panel: KOS is not told of an unpairing",X+"worker.ts",'if (say) link?.unpair();\n  else link?.stop();','link?.stop();',[X+"extensionpanel.chrome.test.ts"]),
  ("ui artifact: a page's own ground gets no mark",S+"artifactdoc.ts",'var now=own?"own":near','var now=near',[U+"widgets/artifact.chrome.test.ts"]),
 ]}
 G["again"]=[b for g in G.values() for b in g if "unpairing" in b[0]] + G["redirect"]
