@@ -89,14 +89,14 @@ export function UpkeepCard(): ReactElement {
 }
 
 type Reach = "memory" | CallerGrant["mode"];
-const REACH = [["memory", "Memory only"], ["read", "Read KOS"], ["act", "Read and act"]] as const;
+const REACH = [["memory", "Memory only"], ["read", "Read chats and files"], ["act", "Read and run jobs"]] as const;
 const NEW_APP = { name: "", tags: "", writeGlobal: false, reach: "memory" as Reach, dailyJobs: "20", dailyUsd: "5", accounts: [] as string[] };
 
 /** A grant in a few words, for its app's row. */
 function grantWords(grant: CallerGrant, accounts: AccountView[]): string {
-  if (grant.mode === "read") return "reads KOS";
+  if (grant.mode === "read") return "reads chats and files";
   const named = grant.accounts.map((id) => accounts.find((a) => a.id === id)?.label ?? id);
-  return `reads and acts · ${grant.dailyJobs} jobs or $${grant.dailyUsd} a day${named.length ? ` · ${named.join(", ")}` : ""}`;
+  return `reads chats and files, runs jobs · ${grant.dailyJobs} jobs or $${grant.dailyUsd} a day${named.length ? ` · ${named.join(", ")}` : ""}`;
 }
 
 /**
@@ -159,7 +159,7 @@ export function OtherAppsCard(): ReactElement {
           description={`Sees ${c.readTags.length ? c.readTags.join(", ") : "nothing of yours"}${c.writeGlobal ? " · may add to what KOS knows" : ""}${c.grant ? ` · ${grantWords(c.grant, accounts)}` : ""}${c.lastSeenAt ? ` · last seen ${momentWords(c.lastSeenAt)}` : " · never used"}`}
           {...(c.oddTags?.length ? { below: <p className="setting-warn">Its grant names {c.oddTags.join(", ")}, which no claim can carry now. It still reads by {c.oddTags.length === 1 ? "it" : "them"}; make it again to grant tags a claim can carry.</p> } : {})}
         >
-          <ConfirmButton label="Revoke" confirmLabel="Revoke its key" text={`Revoke ${c.name}'s key? It can no longer read or add to memory; a new key means making it again.`} onConfirm={() => revoke(c)} />
+          <ConfirmButton label="Revoke" confirmLabel="Revoke its key" text={c.grant ? `Revoke ${c.name}'s key? Its jobs stop, its schedules pause and its asks lapse.` : `Revoke ${c.name}'s key? It can no longer read or add to memory; a new key means making it again.`} onConfirm={() => revoke(c)} />
         </SettingRow>
       ))}
       <SettingRow

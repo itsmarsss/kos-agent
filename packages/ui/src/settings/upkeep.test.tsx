@@ -42,16 +42,19 @@ describe("Other apps", () => {
     vi.spyOn(api, "callers").mockResolvedValue({ callers: [{ id: 3, name: "helper", readTags: [], writeGlobal: false, lastSeenAt: null, grant: { mode: "act", accounts: ["acc_1"], dailyJobs: 20, dailyUsd: 5 } } as never] });
     const create = vi.spyOn(api, "createCaller").mockResolvedValue({ caller: { id: 5, name: "notes-app" } as never, token: "kos_made_up_token" });
     render(<OtherAppsCard />);
-    expect(await screen.findByText(/reads and acts · 20 jobs or \$5 a day · Work/)).toBeTruthy();
+    expect(await screen.findByText(/reads chats and files, runs jobs · 20 jobs or \$5 a day · Work/)).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: "Its name" }), { target: { value: "notes-app" } });
     // Memory only until said otherwise: no budget to set.
     expect(screen.queryByRole("spinbutton", { name: "Jobs a day" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Read and act" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read and run jobs" }));
     fireEvent.change(screen.getByRole("spinbutton", { name: "Jobs a day" }), { target: { value: "8" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Dollars a day" }), { target: { value: "2.5" } });
     fireEvent.click(screen.getByRole("switch", { name: "Its jobs may read Work" }));
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(create).toHaveBeenCalledWith("notes-app", [], false, { mode: "act", accounts: ["acc_1"], dailyJobs: 8, dailyUsd: 2.5 }));
+    // Revoking an app with a grant says what ends with its key.
+    fireEvent.click(screen.getAllByRole("button", { name: "Revoke" })[0]!);
+    expect(within(screen.getByRole("alertdialog")).getByText("Revoke helper's key? Its jobs stop, its schedules pause and its asks lapse.")).toBeTruthy();
   });
 
   it("puts a shown key away when its app is revoked", async () => {

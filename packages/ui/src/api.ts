@@ -664,6 +664,10 @@ export interface CallerGrant {
   accounts: string[];
   dailyJobs: number;
   dailyUsd: number;
+  /** Its own schedules at once, its asks waiting at once, its calls a minute: the host's defaults when left out. */
+  maxSchedules?: number;
+  maxAsks?: number;
+  perMinute?: number;
 }
 
 /** Another program that shares memory, within a grant. */
