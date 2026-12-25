@@ -131,7 +131,7 @@ import {
 } from "../memory/index.js";
 import type { ContentBlock, ModelMessage, ToolUseBlock } from "../models/types.js";
 import type { MessageFrom, MessageOrigin, MessageRoom, Quote } from "../models/types.js";
-import { saidText, textOf } from "../models/types.js";
+import { forModel, isOverheard, saidText, textOf } from "../models/types.js";
 import { type RouteSummary } from "../models/router.js";
 import { parseRates, RATES_KEY, SpendStore } from "../ops/spend.js";
 import { BuildRegistry } from "../builds/registry.js";
@@ -202,7 +202,7 @@ import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
 import { GO_AHEAD, OWNER_IN_ROOM, originOf, quoteText, SCHEDULE_FIRED } from "./origin.js";
-import { OVERHEARD, type HeardWords, type OwnerWords } from "../models/heard.js";
+import { OVERHEARD_BLOCK, OVERHEARD_SHORT, type HeardWords, type OwnerWords } from "../models/heard.js";
 import { replyLine } from "./voice.js";
 import { noOwnBrowserNote, pairedNote } from "./where.js";
 import { keepFile, readFile as readWorkspaceFile } from "./files.js";
@@ -588,6 +588,8 @@ function ownerWordsOf(message: ModelMessage): string[] {
   const from = message.origin?.from;
   if (from && from.owner !== true) return [];
   if (message.origin?.room) return [];
+  // Nor what a microphone heard while KOS worked: a site a video named is not one the owner wrote.
+  if (typeof message.content !== "string" && isOverheard(message)) return [];
   const words = (typeof message.content === "string" ? [message.content] : message.content.flatMap((b) => (b.type === "text" ? [b.text] : []))).filter((t) => !t.startsWith(COMPACTED_PREFIX));
   return words;
 }
@@ -1689,7 +1691,7 @@ export class Kernel {
         // Its tasks as the tasks tools fence them: a project's chat sees its own project's lists.
         const calendarReach = reachFilter({ project: conversation?.projectSlug ?? undefined, ...(conversation?.role ? { blob: { name: conversation.role, id: "" } } : {}), projects: [] });
         const scheduleText = ownersAlone && this.calendar && allowsTool(allow, CALENDAR_READ_TOOL) ? await scheduleNote(this.calendar, { now: Date.now(), accounts: allowsTool(allow, ACCOUNTS_GATE_TOOL), ...(calendarReach ? { reach: calendarReach } : {}) }) : undefined;
-        const pulled = [opts.context, overheard ? `How the owner's message came: ${OVERHEARD}` : null, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
+        const pulled = [opts.context, mentioned, keptNote, guestNote, membersNote, hearingNote, maskedNote, devicesNote, ownBrowserNote, accountsNote, scheduleText, quietNote, fixedNote].filter((part): part is string => Boolean(part)).join("\n\n");
         const formatting = channelGuidance(opts.channel, this.surfaceStyle(opts.channel, conversation?.projectSlug ?? undefined));
         // Say when the toolkit has been narrowed. Withheld tools are simply
         // absent, so a scoped agent asked for something outside its reach does
@@ -1762,6 +1764,8 @@ export class Kernel {
         const quoted = opts.quote ? quoteText(opts.quote) : null;
         const userContent: ContentBlock[] = [
           { type: "text", text },
+          // How heard words came stays with them: said at every later reading of the chat, not only to this turn.
+          ...(overheard ? [{ type: "text" as const, text: OVERHEARD_BLOCK, overheard: true as const }] : []),
           ...(quoted ? [{ type: "text" as const, text: quoted, quote: opts.quote! }] : []),
           ...(roomTalk ? [{ type: "text" as const, text: roomTalk, guestContext: true as const }] : []),
           ...attachmentBlocks(opts.attachments ?? []),
@@ -1811,7 +1815,7 @@ export class Kernel {
           // earlier asides, but nothing is recorded anywhere. The main thread
           // never learns the question was asked.
           input = [
-            ...quoteAnswers(this.sessions.historyForPrompt(opts.contextFrom)),
+            ...quoteAnswers(forModel(this.sessions.historyForPrompt(opts.contextFrom))),
             ...(opts.priorTurns ?? []),
             { role: "user", content: sentContent },
           ];
@@ -2579,7 +2583,7 @@ export class Kernel {
   /** The history as it is sent: big results older than the last turn set aside, when that is on. */
   /** History as a prompt carries it, on either engine: big old results set aside, other chats' answers quoted. */
   private async shelved(history: ModelMessage[]): Promise<ModelMessage[]> {
-    const quoted = quoteAnswers(history);
+    const quoted = quoteAnswers(forModel(history));
     return this.shelf && this.behaviour().smartContext ? shelveHistory(quoted, this.shelf) : quoted;
   }
 
@@ -2775,7 +2779,7 @@ export class Kernel {
       unrun.push(row.text);
       w.taken("dropped");
     }
-    if (unrun.length) this.noteIn(sessionId, heardNotRunNote(unrun));
+    if (unrun.length) this.noteForOwner(sessionId, heardNotRunNote(unrun));
     this.steered.delete(sessionId);
     if (turnId) {
       const stops = this.stops.get(sessionId);
@@ -3025,6 +3029,12 @@ export class Kernel {
   }
 
   /** Messages for a chat's transcript, held while a turn there is writing it. */
+  /** A line for the owner alone: shown in the chat and kept, and never part of what a model reads of it (`forModel`). */
+  private noteForOwner(conversationId: string, text: string): void {
+    this.progress.emit({ kind: "note", conversationId, text });
+    this.keepIn(conversationId, [{ role: "assistant", content: [{ type: "text", text, ownerOnly: true }] }]);
+  }
+
   private keepIn(conversationId: string, messages: ModelMessage[]): void {
     // A turn held on an approval is not working, but it is still writing its steps: a line between them would cut
     // its steps in two, the first half drawn again under the live ones.
@@ -3230,7 +3240,7 @@ export class Kernel {
     if (!conversation) throw new Error(`no such conversation: ${id}`);
     const turns = this.sessions
       .get(id)
-      .map((m) => ({ who: m.role === "user" ? "Owner" : "KOS", text: saidText(m.content).trim() }))
+      .map((m) => ({ who: m.role !== "user" ? "KOS" : isOverheard(m) ? `Owner (${OVERHEARD_SHORT})` : "Owner", text: saidText(m.content).trim() }))
       .filter((t) => t.text)
       .slice(-60);
     if (turns.length === 0) throw new Error("nothing in this chat to hand on yet");
@@ -4077,7 +4087,7 @@ export class Kernel {
 
       case "compact": {
         if (history.length === 0) return { reply: "Nothing to compact; this chat is empty." };
-        const result = await compactHistory(this.inference, history);
+        const result = await compactHistory(this.inference, forModel(history));
         if (!result) return { reply: "Not enough here to be worth compacting yet." };
         this.sessions.replace(conversationId, result.messages, "compacted");
         return {
