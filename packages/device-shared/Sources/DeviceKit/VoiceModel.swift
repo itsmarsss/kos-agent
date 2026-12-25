@@ -140,6 +140,8 @@ public final class VoiceModel: ObservableObject {
   public var active: Bool { listening || state == .asking }
   /// Hands-free, with KOS working the device and the owner's choice of Stop alone: the field says so.
   public var stopOnly: Bool { session && handsFree && onlyStopInSession }
+  /// Whether the listening now, or the one just ended, was the owner's press or key: hands-free, no hand was on it.
+  public var byHand: Bool { way != .open }
   /// Hands-free with nothing heard yet: the field is still the owner's to type in.
   public var waitingOpen: Bool { way == .open && active && words.isEmpty }
 

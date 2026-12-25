@@ -265,7 +265,7 @@ final class ChatController {
     switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere(), connected: model.usable) {
     case .stop: stopSaid()
     case .refused(let why): keep(words, why: why, inBox: true)
-    case .send: model.sayHeard(words, duringSession: duringSession, handsBack: byHand || hold.holding)
+    case .send: model.sayHeard(words, duringSession: duringSession, byHand: byHand, ownPause: hold.holding)
     }
   }
 
@@ -302,7 +302,8 @@ final class ChatController {
       let working = session.map { isMine(origin: $0.origin, conversation: $0.conversation) && !$0.paused } ?? false
       if hold.began(working: working) { pause() }
     } else if hold.ended() {
-      model.handBack(true)
+      // Under the button their pointer is leaving it, as after Hand back; hands-free, no hand was anywhere.
+      model.handBack(!voice.byHand)
     }
   }
 

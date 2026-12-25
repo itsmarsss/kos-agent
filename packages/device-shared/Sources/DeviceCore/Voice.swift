@@ -120,19 +120,27 @@ public struct Utterance: Equatable, Sendable {
 /// hand made is not, and hands nothing back.
 public enum Said: Equatable, Sendable {
   case typed
-  case heard(duringSession: Bool, handsBack: Bool)
+  case heard(duringSession: Bool, byHand: Bool, ownPause: Bool = false)
 
   public var spoken: Bool { self != .typed }
 
   public var duringSession: Bool {
-    if case .heard(true, _) = self { return true }
+    if case .heard(true, _, _) = self { return true }
     return false
   }
 
-  /// Whether these words may hand back a paused device.
+  /// Whether these words may hand back a paused device: typed, heard with the owner's hand on the button or the
+  /// key (`byHand`), or heard over a pause that is only the voice's own (`ownPause`).
   public var handsBack: Bool {
-    if case .heard(_, false) = self { return false }
+    if case .heard(_, false, false) = self { return false }
     return true
+  }
+
+  /// Whether a hand-back these words make is the voice's alone: no hand was on a button for them, so there is no
+  /// pointer leaving one to wait out.
+  public var byVoice: Bool {
+    if case .heard(_, false, _) = self { return true }
+    return false
   }
 }
 
