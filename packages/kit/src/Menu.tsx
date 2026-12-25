@@ -48,15 +48,17 @@ export interface MenuProps {
 }
 
 /**
- * Whether a pointer is down. A menu opened at a point while one is (a
- * finger's long press, which draws it under the finger) takes no press until
- * that press has ended: the finger's lift would press whatever row lay under
- * it.
+ * The pointers that are down, each by its id. A menu opened at a point while
+ * one is (a finger's long press, which draws it under the finger) takes no
+ * press until every press has ended: the finger's lift would press whatever
+ * row lay under it, and a second finger's lift is not the first's.
  */
-let pressed = false;
+const down = new Set<number>();
 if (typeof window !== "undefined") {
-  window.addEventListener("pointerdown", () => void (pressed = true), true);
-  for (const lift of ["pointerup", "pointercancel"]) window.addEventListener(lift, () => void (pressed = false), true);
+  window.addEventListener("pointerdown", (e) => void down.add(e.pointerId), true);
+  for (const lift of ["pointerup", "pointercancel"]) window.addEventListener(lift, (e) => void down.delete((e as PointerEvent).pointerId), true);
+  // A lift the window never heard (the page left mid-press) is not waited for.
+  window.addEventListener("blur", () => down.clear());
 }
 
 const GAP = 6;
@@ -115,11 +117,13 @@ export function Menu({ open, onClose, label, anchor, at, side = "below", align =
 function MenuBox({ onClose, label, anchor, at, side, align, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "at" | "children" | "className">): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number; origin: string } | null>(null);
-  const [waiting, setWaiting] = useState(() => at !== undefined && pressed);
+  const [waiting, setWaiting] = useState(() => at !== undefined && down.size > 0);
   useEffect(() => {
     if (!waiting) return;
-    // After the lift's own click has gone where it was going.
-    const lift = (): void => void window.setTimeout(() => setWaiting(false), 0);
+    // After the lift's own click has gone where it was going, and only once no press is left.
+    const lift = (): void => void window.setTimeout(() => down.size === 0 && setWaiting(false), 0);
+    // A finger that lifted between the menu's first draw and this listener is not waited for.
+    lift();
     window.addEventListener("pointerup", lift, true);
     window.addEventListener("pointercancel", lift, true);
     return () => {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useRef, useState, type ReactElement } from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Menu, menuPlace } from "./Menu.js";
@@ -113,6 +113,50 @@ describe("the one menu", () => {
     expect(picked).toHaveBeenCalledWith("acc_2");
     expect(errors.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
     errors.mockRestore();
+  });
+
+  const press = (type: "pointerdown" | "pointerup", pointerId: number): void => {
+    window.dispatchEvent(Object.assign(new Event(type), { pointerId }));
+  };
+  const waits = (): boolean => document.querySelector(".kos-menu")!.classList.contains("is-waiting");
+
+  it("opened under a finger, takes no press until every finger has lifted", () => {
+    vi.useFakeTimers();
+    press("pointerdown", 1);
+    press("pointerdown", 2);
+    render(<Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: () => undefined }]} />);
+    expect(waits()).toBe(true);
+    // A second finger's lift is not the first's.
+    act(() => {
+      press("pointerup", 2);
+      vi.runAllTimers();
+    });
+    expect(waits()).toBe(true);
+    act(() => {
+      press("pointerup", 1);
+      vi.runAllTimers();
+    });
+    expect(waits()).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("does not wait for a lift that came before it could listen", () => {
+    vi.useFakeTimers();
+    /** Lifts the finger after the menu's first draw and before its listener is on. */
+    function Lifter(): null {
+      useLayoutEffect(() => press("pointerup", 7), []);
+      return null;
+    }
+    press("pointerdown", 7);
+    render(
+      <>
+        <Menu open onClose={() => undefined} label="More" at={{ x: 10, y: 10 }} items={[{ label: "Open", act: () => undefined }]} />
+        <Lifter />
+      </>,
+    );
+    act(() => void vi.runAllTimers());
+    expect(waits()).toBe(false);
+    vi.useRealTimers();
   });
 
   it("hangs under what opened it, and above it when there is no room below", () => {
