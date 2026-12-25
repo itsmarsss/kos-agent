@@ -64,7 +64,9 @@ export function callerClaim(deps: CallerMemoryDeps, caller: Caller, raw: string)
 /**
  * Keep a claim for a caller: in its own scope, or global when it asks and
  * its grant allows. Always as outside text (trust "external"), under the
- * caller's name as its source.
+ * caller's name as its source. A global write adds, and changes what this
+ * caller added: a claim anyone else wrote, the owner above all, is never
+ * replaced by it.
  */
 export function callerRemember(deps: CallerMemoryDeps, caller: Caller, body: { key?: unknown; value?: unknown; scope?: unknown; kind?: unknown; tags?: unknown }): Fact {
   const raw = typeof body.key === "string" ? body.key : "";
@@ -75,7 +77,9 @@ export function callerRemember(deps: CallerMemoryDeps, caller: Caller, body: { k
   const key = namesOf(raw).reverse().find((k) => deps.facts.get(deps.ownerId, k, scope)) ?? normalizeKey(raw);
   if (!key || value === "") throw new CallerMemoryRefusal("a key with letters or numbers, and a value, required", 400);
   if (wantsGlobal && !caller.writeGlobal) throw new CallerMemoryRefusal("this caller may not write global memory", 403);
-  const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[], deps.facts.get(deps.ownerId, key, scope)?.tags ?? []) : undefined;
+  const had = deps.facts.get(deps.ownerId, key, scope);
+  if (had && had.source !== `caller:${caller.name}`) throw new CallerMemoryRefusal(`${key} is a claim this caller did not write, so it is not its to replace`, 403);
+  const tags = Array.isArray(body.tags) ? tagsOf(body.tags as unknown[], had?.tags ?? []) : undefined;
   if (typeof tags === "string") throw new CallerMemoryRefusal(tags, 400);
   return deps.facts.upsert(
     deps.ownerId,
