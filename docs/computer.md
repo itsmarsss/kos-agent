@@ -1895,17 +1895,29 @@ hands-free with no session on, follows what is in the box. What hands-free
 heard while KOS worked may be the room's, so on the Mac it never joins the
 owner's own words: like all that could not be sent, it takes only an empty
 box, and where the box has text the chat adds "Not kept: the box has
-text." Stop said as Stop is pressed is not kept. Only a press or the key
+text." The talk key held, or the microphone pressed, over words already being
+heard makes them the owner's by hand, so a Stop then does add them. Stop said as Stop is pressed is not kept. Only a press or the key
 taking a listening over drops what came before it, and says "Earlier words
 dropped."
 
-**Words sent from the box are still heard words.** On the Mac and the
-iPhone a message that still holds words the microphone put there, or that
-KOS gave back, goes marked as they were (`"voice": true`, and
-`"duringSession": true` where it was so), whatever the owner added or
-corrected (`HeardInBox`: two of the words still side by side). It hands a
-held session back, being sent by hand, and lifts no Stop. Written over, it
-is typed. In Chrome such words lose the mark when they are sent by hand.
+**A box with heard words in it is marked.** On the Mac and the iPhone, from
+the moment heard words enter the box, kept there or given back by KOS, until
+it is empty, whatever is sent from it goes as heard: `"voice": true`,
+`"duringSession": true` where any of it was, and `heardAgo` (below). What the
+owner adds, corrects or types over does not lift the mark, and a small
+waveform in the box shows it (`HeardIcon`, "Heard"). Emptying the box lifts it:
+deleted, cleared or sent. An undo or a paste that then brings the heard words
+back whole marks it again; the same words typed do not. A switch of chat or of
+KOS leaves the box as it is, mark and all. Neither is kept across a relaunch.
+A message from a marked box hands a held session back, being sent by hand,
+lifts no Stop and is no command, so the / menu stays shut. What is not sent
+from the box (the clipboard, a suggestion, New chat) is not judged by it
+(`ChatModel.sendDraft`, `HeardInBox`).
+
+A device gives back only words sent from it; another device's, shown here on
+their way, are that device's to give back. Words KOS returns by name that the
+app no longer knows it sent, as after a relaunch, go in marked. In Chrome
+words kept in the box lose the mark when they are sent by hand.
 
 **Hands-free is the owner's switch.** Once on, it stays on until the owner
 turns it off (the repeat button, the cross, **Stop listening** in the menu
@@ -2041,7 +2053,13 @@ Stop. That is judged as the words are heard, not as they are sent: a thing
 said that began or ended while the session was live is marked. The host
 marks them too, whichever device heard them, while any session on one of
 the owner's own devices is live and for a minute after one ends (the cloud
-browser's do not count). After a Stop, heard words that were still waiting
+browser's do not count). Words sent since from a box say how long ago each
+thing in it was heard (`heardAgo`, a list of milliseconds beside `voice`), and
+the host judges each by that moment (`DeviceHub.workedLately`). It keeps a
+day of sessions and none across a restart: of a moment it cannot answer for,
+it takes the words as heard over the work. A device that sends no `heardAgo` is judged as its
+words arrive, and a host from before it reads none and does the same.
+After a Stop, heard words that were still waiting
 for the turn are not run: the chat lists them as heard and not run, for
 the owner to read; the line is no part of what the model reads.
 
