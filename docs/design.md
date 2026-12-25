@@ -196,8 +196,11 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
 - **Phone: rows and tiles.** Under 640 px a page is built from two
   surfaces and nothing else. A ROW has no fill and one hairline from its
   words to the gutter; it is 64 high (52 with one line) and ends in one
-  thing: a state or a time, never both (the time joins the meta line), and
-  never a ⋯ or a column of icons. A TILE is for something rich (a project,
+  stack, centred on the row: its state, and its time under it (either
+  alone sits on the row's middle). The time is never cut: the words give
+  way. Never a ⋯ or a column of icons. An item in Settings (an account, a
+  device) is the same row: mark, name on one line, one meta line, state at
+  the end, at most one note line; a tap or a long press opens its verbs. A TILE is for something rich (a project,
   a build, an artifact, an ask): `--panel`, `--r-lg`, 14 inside, 12 apart,
   no rule inside, three lines at most. A state's fill (open, held, chosen)
   is inset 8 from the window's edges and rounded (`--r-md`): never a
