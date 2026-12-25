@@ -1935,10 +1935,15 @@ the same in any app. Only KOS for Mac has it.
 - Unmuted, it listens again as it did, on the microphone as it is then,
   asking for nothing. Only the mute button or its key does that: the talk
   key does not open a muted microphone, and KOS never presses ⌃⌥⌘M.
-- Stop, or the session on the Mac ending, while muted ends the listening,
-  hands-free too, and the mute with it: the microphone never opens by
-  itself, and the next listening is not muted. So does all that turns
-  hands-free off, above.
+- A session on the Mac that ends by itself (KOS done, its time up, its
+  line gone) changes nothing: hands-free stays on and muted, the chat
+  window and the menu bar say so, and the button, the row and ⌃⌥⌘M unmute
+  it.
+- The owner's Stop while muted, from anywhere, ends the listening,
+  hands-free too, and the mute with it, and so does all that turns
+  hands-free off, above: a sleep or a lock ends a muted listening as it
+  does a live one. The microphone never opens by itself afterwards, and
+  the next listening is not muted.
 
 While hands-free waits for a word the box is still the owner's to type in
 ("Listening, or type"); what is heard takes its place only while there

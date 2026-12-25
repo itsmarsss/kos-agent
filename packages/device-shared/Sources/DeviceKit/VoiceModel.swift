@@ -26,9 +26,10 @@ import Foundation
 /// been missed, for as long as the owner leaves it so. One rule for what was
 /// half heard: what had not been sent when they muted is not sent, and is
 /// handed to the device to keep (`dropped`). Only `unmute` opens it again, as
-/// it was; the button and the key do not. A Stop, or the session ending,
-/// while muted closes the listening, hands-free too: the mute goes with it,
-/// and the microphone never opens by itself.
+/// it was; the button and the key do not. A session ending by itself leaves
+/// it muted, hands-free on. A Stop of the owner's while muted closes the
+/// listening, hands-free too, and the mute goes with it: the microphone never
+/// opens by itself.
 ///
 /// While KOS works the device, for any chat (`setSession`), what is heard
 /// still goes, as the owner steering the work, and says it was heard during
@@ -265,7 +266,6 @@ public final class VoiceModel: ObservableObject {
     session = live
     log("session \(live ? "live" : "over")")
     if !words.isEmpty { during = true }
-    if !live, muted { return cancel("session over") }
     if !live, wasOnlyStop, active { takeOver(.open, dropping: .working) }
   }
 

@@ -838,14 +838,41 @@ struct VoiceModelTests {
     #expect(model.mic == .live)
   }
 
-  @Test func aSessionBeginningLeavesTheMuteAndItsEndResetsIt() async throws {
+  /// A session that ends by itself (KOS done, its time up) is not the owner's act: hands-free stays on and muted,
+  /// the microphone closed, until they unmute it.
+  @Test func aSessionBeginningOrEndingByItselfLeavesHandsFreeOnAndMuted() async throws {
+    for onlyStop in [false, true] {
+      let (model, speech, sleeps, heard) = try await open()
+      model.onlyStopInSession = onlyStop
+      model.setSession(true)
+      model.mute()
+      model.setSession(false)
+      sleeps.fire()
+      await settle()
+      #expect(model.mic == .muted && model.handsFree && speech.starts == 1 && sleeps.pending.isEmpty)
+      // Another, begun and ended, changes nothing either.
+      model.setSession(true)
+      model.setSession(false)
+      await settle()
+      #expect(model.mic == .muted && model.handsFree && speech.starts == 1)
+      model.toggleMute()
+      try await until("listening again") { model.state == .listening }
+      #expect(model.mic == .live && speech.starts == 2)
+      // Heard after the session, and sent as such.
+      speech.say("open the report", final: true)
+      #expect(heard.sent == ["open the report"] && heard.during == [false])
+    }
+  }
+
+  /// Stopped by the owner, it ends the session after: nothing of that opens the microphone or mutes the next listening.
+  @Test func theOwnersStopOfASessionEndsTheMute() async throws {
     let (model, speech, _, _) = try await open()
-    model.mute()
     model.setSession(true)
-    #expect(model.mic == .muted)
+    model.mute()
+    model.drop()
     model.setSession(false)
     await settle()
-    #expect(model.mic == .off && !model.handsFree && speech.starts == 1)
+    #expect(model.mic == .off && !model.handsFree && !model.muted && speech.starts == 1)
   }
 
   @Test func theOwnersOffAndTheDevicesShutOffsEndAMuteToo() async throws {

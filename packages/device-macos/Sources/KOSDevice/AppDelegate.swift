@@ -169,6 +169,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // KOS on this Mac: dialled on loopback, and its welcome proved it holds the secret only this computer's KOS keeps.
     controller.isHere = { [unowned self] origin in (try? pairing(origin)?.kosAddress().isLoopback) == true && lines[origin]?.isHere == true }
     controller.onOwnerStop = { [unowned self] origin, conversation in
+      // Whichever Stop it was, the bar's, Escape twice, the menu's: what the microphone was hearing goes with it.
+      chat.dropHeard()
       if chat.isMine(origin: origin, conversation: conversation) { chat.tellStop() }
     }
     chat.model.chooseKOS = { [unowned self] id in
@@ -532,6 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     if let origin, chat.isMine(origin: origin, conversation: conversation) {
       controller.stop()
     } else {
+      chat.dropHeard()
       chat.tellStop()
     }
   }
@@ -584,10 +587,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Whatever is live or asked for ends here, an idle session of the window's own chat too; its KOS is told by
     // the Stop itself. A turn of the window's chat that Stop did not reach is told as well (ShutOff.stop).
     let does = ShutOff.stop(sessionLive: session != nil, sessionIsChats: mine, chatBusy: chat.model.busy)
-    // Stop drops what the microphone was hearing too. Hands-free is the owner's switch, and stays as they left it,
-    // unless it was muted: that ends with it.
-    chat.dropHeard()
-    if does.endSession { controller.stop() }
+    // Stop drops what the microphone was hearing too, a session's by its own stop (`onOwnerStop`). Hands-free is the
+    // owner's switch, and stays as they left it, unless it was muted: that ends with it.
+    if does.endSession { controller.stop() } else { chat.dropHeard() }
     if does.tellChat { chat.tellStop() }
   }
 

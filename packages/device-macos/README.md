@@ -140,7 +140,8 @@ hoc.
 - Mute with the microphone button on the bar or in the chat window, Mute in
   the menu, or ⌃⌥⌘M in any app; the same unmutes. Muted, the microphone is
   off and KOS works on. What was half said is not sent: it waits in the box.
-  Stop, or the session ending, ends a muted listening.
+  It stays muted when a session ends by itself; your Stop, or the Mac
+  locking or sleeping, ends the listening and the mute.
 - A message sent while KOS works, typed or spoken, steers it at its next
   step. Typed while you have control, or said under the button or the talk
   key, it also hands the Mac back; what hands-free hears then is sent, and
@@ -202,7 +203,7 @@ which of them happened and why:
 
 | Line | It means |
 | --- | --- |
-| `handsFree on reason=owner`, `handsFree off reason=…` | Hands-free turned on, or off and why: `owner`, `locked or asleep: …`, `paused on this Mac`, `owner, the menu bar panel`, `stop`, `session over` (muted, both), `denied`, `unavailable`, `noStart`. |
+| `handsFree on reason=owner`, `handsFree off reason=…` | Hands-free turned on, or off and why: `owner`, `locked or asleep: …`, `paused on this Mac`, `owner, the menu bar panel`, `stop` (while muted), `denied`, `unavailable`, `noStart`. |
 | `began way=pressed|held|open` | A listening began: a press, the key held, or hands-free. |
 | `recognizer locale=… onDevice=… available=…` | The recognizer made at the first listen, and whether it can work on this Mac. |
 | `audio rate=… channels=… onDevice=…` | The microphone as it was tapped. A rate or channel count of 0 is no input (another app has it). |
