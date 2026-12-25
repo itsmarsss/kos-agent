@@ -606,9 +606,9 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     ["/settings/extensions/mcp", ["KOS asks before each of a server's tools runs, until you mark that tool safe."]],
     ["/settings/system", ["Stops every turn and scheduled job until you resume.", "Waits until no chat is mid-turn and no build is running."]],
     ["/settings/models", ["API key, billed by use", ", your subscription"]],
-    ["/settings/devices", ["Each asks before a session unless you chose Always there. Click or type on it to pause."]],
+    ["/settings/devices", ["Asks before a session, unless you chose Always allow or Auto's Start sessions too. Click or type on it to pause."]],
     ["/settings/extensions", ["KOS's own start on; ones you install start off."]],
-    ["/schedule/Weekend%20menu%20post", ["Kept when you edit the schedule.", "Posts without asking, even after reading what guests wrote. Other words or another place ask first."]],
+    ["/schedule/Weekend%20menu%20post", ["Kept when you edit the schedule.", "Posts without asking, even after reading what guests wrote. Where others read, other words or another place ask first."]],
   ];
   const seenText = (text: string): Promise<boolean> =>
     value(`(() => { const want = ${JSON.stringify(text)}; for (const e of document.querySelectorAll("p, span, div, dd, button")) { if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.includes(want)) && e.textContent.trim() !== want) continue; const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden") return true; } return false; })()`);
@@ -667,13 +667,26 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     expect(await counts(".list-pages .list-page:not([aria-current]) .count")).toEqual([{ text: bar[0]!.text, shown: true }]);
   });
 
-  for (const route of ["/runs", "/schedule", "/secrets", "/blobs", "/artifacts", "/memory", "/projects"]) {
+  for (const [route, drawsGroups] of [["/runs", true], ["/schedule", true], ["/secrets", true], ["/blobs", true], ["/memory", true], ["/projects", true], ["/artifacts", false]] as const) {
     it(`${route}: a group's count shows, unless it is the figure the page already says`, async () => {
       await show(route);
       // The bar's figure, or where the bar has none the chosen chip's: said once, above whatever groups there are.
       const told = await value<string>(`(document.querySelector(".page-bar-title .count") ?? document.querySelector('.list-filter-bar .chips > button[aria-pressed="true"] > .count'))?.textContent.trim() ?? ""`);
       const groups = await counts(".group-head .group-title > .count");
+      if (drawsGroups) expect(groups.length).toBeGreaterThan(0);
       expect(groups.filter((c) => c.shown === (c.text === told)), `${told} is said`).toEqual([]);
+    });
+  }
+
+  for (const route of ["/inbox", "/blobs", "/memory"]) {
+    it(`${route}: while rows are chosen, the bulk bar in the chips' place, every group says its count`, async () => {
+      await show(route);
+      expect(await value<boolean>(`(() => { const box = document.querySelector('.list-row-lead[role="checkbox"]'); box?.click(); return !!box; })()`)).toBe(true);
+      for (const end = Date.now() + 3000; !(await value<boolean>(`!!document.querySelector(".list-bulk")`)) && Date.now() < end; await pause(100));
+      expect(await value<boolean>(`!!document.querySelector(".list-bulk")`)).toBe(true);
+      const groups = await counts(".group-head .group-title > .count");
+      expect(groups.length).toBeGreaterThan(0);
+      expect(groups.filter((c) => !c.shown)).toEqual([]);
     });
   }
 

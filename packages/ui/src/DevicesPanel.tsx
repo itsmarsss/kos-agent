@@ -574,7 +574,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
       />
       <SettingsCard
         title="Devices"
-        sub="Each asks before a session unless you chose Always there. Click or type on it to pause."
+        sub="Asks before a session, unless you chose Always allow or Auto's Start sessions too. Click or type on it to pause."
         action={
           code ? undefined : (
             <>
@@ -605,7 +605,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
           <SettingRow label="KOS asks for" description="Each computer can allow less: its own longest session wins." wide>
             <Select label="KOS asks for" value={String(settings.askMinutes)} options={options.map((m) => ({ value: String(m), label: minutesLabel(m) }))} onChange={(v) => change({ askMinutes: Number(v) }, `KOS asks for ${minutesLabel(Number(v))}`)} />
           </SettingRow>
-          <SettingRow label="Work you did not start may use a computer" description="A schedule, a blob's own timer or a guest in a channel may ask for a session; the computer still asks you first." about="Off by default. On, the Inbox asks instead if you set the computer to.">
+          <SettingRow label="Work you did not start may use a computer" description="A schedule, a blob's own timer or a guest in a channel may ask for a session; the computer asks you first, unless you chose Always allow." about="Off by default. On, the Inbox asks instead if you set the computer to.">
             <Switch label="Work you did not start may use a computer" on={settings.unattended} onChange={(on) => change({ unattended: on }, `Work you did not start may use a computer: ${on ? "on" : "off"}`)} />
           </SettingRow>
         </SettingsCard>

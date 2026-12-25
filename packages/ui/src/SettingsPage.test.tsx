@@ -406,6 +406,17 @@ describe("one save model", () => {
     expect(row.previousElementSibling?.getAttribute("data-field")).toBe("Engine");
   });
 
+  it("says before the choice what each engine bills: the subscription, or the API key once one is in the host's environment", async () => {
+    page("models");
+    expect(await screen.findByRole("button", { name: "Engine One, your subscription" })).toBeTruthy();
+    cleanup();
+    const kept = payload(host, stored);
+    vi.spyOn(api, "settings").mockResolvedValue({ ...kept, secrets: { ...kept.secrets, ANTHROPIC_API_KEY: { label: "Anthropic", hint: "", masked: "••••1234", source: "env" } } });
+    page("models");
+    expect(await screen.findByRole("button", { name: "Engine One, billed to your API key" })).toBeTruthy();
+    expect(screen.queryByText(/your subscription/)).toBeNull();
+  });
+
   it("takes the build model from the engine's own list, naming no model of its own", async () => {
     page("models");
     fireEvent.click(await screen.findByRole("button", { name: "Build model" }));

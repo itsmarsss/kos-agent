@@ -215,7 +215,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
   const bar = (
     <PageBar
       title="Secrets"
-      // On a phone the group's head counts them: the title and the vault's state keep the bar's room.
+      // On a phone the chips count them, and a group that is only some of them: the title and the vault's state keep the bar's room.
       {...(ready && secrets && mode !== "page" ? { count: all.length } : {})}
       {...barState(status, unlocked, mode === "page")}
       detailsOpen={cardOpen}

@@ -145,6 +145,9 @@ export function ModelsTab(): ReactElement {
   const pickOptions = modelOptions(engineList, `${engineName}'s own`);
   if (pick.value.model && !known) pickOptions.push({ value: pick.value.model, label: pick.value.model });
 
+  // An API key in the host's environment signs the engine in before any subscription does (harness builds/runner.ts, credentials).
+  const engineBills = s.payload.secrets["ANTHROPIC_API_KEY"]?.source === "env" ? "billed to your API key" : "your subscription";
+
   return (
     <>
       <StatusStrip
@@ -164,7 +167,7 @@ export function ModelsTab(): ReactElement {
       />
       <SettingsCard title="Chat engine">
         <SettingRow label="Engine" wide>
-          <Chips small label="Engine" options={[["api", "API key, billed by use"], ["sdk", `${EngineName}, your subscription`]] as const} selected={engine.value} onChoose={engine.set} />
+          <Chips small label="Engine" options={[["api", "API key, billed by use"], ["sdk", `${EngineName}, ${engineBills}`]] as const} selected={engine.value} onChoose={engine.set} />
         </SettingRow>
         <ClaudeCodeRow status={s.status?.claudeCode} />
         {sdk && (
