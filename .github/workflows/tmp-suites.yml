@@ -1,0 +1,45 @@
+# Temporary: times and proofs of test/faster-suites only. Removed before the branch is reported.
+name: tmp-suites
+on:
+  push:
+    branches: [test/faster-suites]
+permissions:
+  contents: read
+concurrency:
+  group: tmp-suites
+  cancel-in-progress: true
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        job: [new-fast, new-chrome, parity, open-0, open-1, open-2]
+    name: ${{ matrix.job }}
+    steps:
+      - uses: actions/checkout@v4
+      # The temporary tools, kept aside so a baseline job has them too.
+      - run: cp -r .github/tmp /tmp/tools
+      - if: startsWith(matrix.job, 'base-')
+        run: git fetch -q --depth 1 origin "$(cat /tmp/tools/base)" && git checkout -q FETCH_HEAD
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - if: startsWith(matrix.job, 'new-fast')
+        run: pnpm lint
+      - run: pnpm -C packages/browser-extension build
+      - run: pnpm -C packages/ui build
+      - run: google-chrome --version && nproc
+      - run: mkdir -p .github/tmp && cp -r /tmp/tools/. .github/tmp/ && bash .github/tmp/jobs.sh ${{ matrix.job }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.job }}
+          path: /tmp/bench
+          if-no-files-found: ignore
