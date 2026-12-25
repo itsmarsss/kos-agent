@@ -36,6 +36,8 @@
    document does not scroll at all; each app keeps its sheets' own
    scrollers from carrying a swipe on into the page. */
 html, body { overscroll-behavior-y: none; }
+/* What is kept clear of a phone's home indicator at the window's foot: nothing (the owner's call; its bar is drawn over what ends there). The one number every foot, page end, sheet and toast here and in the dashboard is spaced by; no sheet reads the system's inset itself (the dashboard's touch.test.ts). */
+:root { --safe-bottom: 0px; }
 :root[data-scroll-lock] { overflow: hidden; }
 :root[data-scroll-lock="gutter"] { scrollbar-gutter: stable; }
 

@@ -67,8 +67,7 @@ describe("the home indicator's inset", () => {
     const raw: string[] = [];
     for (const sheet of sheets) {
       for (const line of readFileSync(sheet, "utf8").split("\n")) {
-        // The token's own definition, and the same cap said whole by a page that stands alone (a sheet's, the offline page).
-        if (line.replaceAll("min(env(safe-area-inset-bottom, 0px), 20px)", "").includes("safe-area-inset-bottom")) raw.push(`${sheet}: ${line.trim().slice(0, 120)}`);
+        if (line.includes("safe-area-inset-bottom")) raw.push(`${sheet}: ${line.trim().slice(0, 120)}`);
       }
     }
     expect(raw).toEqual([]);

@@ -165,12 +165,9 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
 - **A foot.** What is docked at a window's foot (a rail's foot row, the
   sidebar's status, a composer, Files' Trash, a project's strip) ends 8
   over the window's edge (`--foot-inset`), the same room as over it in its
-  row; the column it is in adds nothing under it. What KOS keeps clear of
-  the home indicator (`--safe-bottom`: the system's inset capped at 20, not
-  its whole 34) is added to that, once, on whatever reaches the window's
-  foot, at every width (a phone, an iPad, a phone on its side; 0 on a
-  computer). Nothing to press is drawn in that strip, a phone's page ends
-  12 over it, and no sheet reads the system's inset itself.
+  row; the column it is in adds nothing under it. Nothing is kept clear of
+  the home indicator (`--safe-bottom` is 0, the one number for it; no sheet
+  reads the system's inset), and a phone's page ends 12 under its last line.
   `shellgeometry.chrome.test.ts` holds every foot to it.
 - **The window's height** is `--window-h` for what fills it (the shell, a
   full page, a drawer, a dim): the dynamic viewport in a tab, the large

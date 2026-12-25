@@ -204,7 +204,7 @@ export const SHEET_CSS = String.raw`
 .sheet-detail-box h2 { flex: 1; min-width: 0; margin: 0; font: 600 17px / 1.3 var(--font-ui); overflow-wrap: anywhere; }
 .sheet-detail-box header button { flex: none; height: 32px; padding: 0 14px; font: 500 13px / 1 var(--font-ui); color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
 .sheet-detail-box header button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sheet-detail-box dl { margin: 0; padding: 0 16px calc(12px + min(env(safe-area-inset-bottom, 0px), 20px)); overflow-y: auto; overscroll-behavior: contain; }
+.sheet-detail-box dl { margin: 0; padding: 0 16px 12px; overflow-y: auto; overscroll-behavior: contain; }
 .sheet-detail-box dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .sheet-detail-box dl > div:last-child { border-bottom: 0; }
 .sheet-detail-box dt { flex: none; max-width: 45%; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
