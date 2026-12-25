@@ -65,7 +65,7 @@ public enum VoiceDrop: String, Equatable, Sendable {
 public enum HeardBox: Equatable, Sendable {
   /// Not kept there.
   case leave
-  /// Only in an empty box: what hands-free goes on hearing and not sending would otherwise pile up in their draft.
+  /// Only in an empty box: what may be the room's never joins the owner's own words, nor piles up under them.
   case ifEmpty
   /// After what is there: one press of theirs, and never lost.
   case append
@@ -78,17 +78,69 @@ public enum HeardBox: Equatable, Sendable {
   }
 }
 
-extension VoiceDrop {
+/// Words heard and not sent on purpose, with what the message they would have been was to say of them.
+public struct Unsent: Equatable, Sendable {
+  public let words: String
+  public let why: VoiceDrop
+  /// Any of them heard while KOS worked the device.
+  public let duringSession: Bool
+  /// The owner's hand was on the button or the key for them.
+  public let byHand: Bool
+
+  public init(words: String, why: VoiceDrop, duringSession: Bool, byHand: Bool) {
+    self.words = words
+    self.why = why
+    self.duringSession = duringSession
+    self.byHand = byHand
+  }
+
+  /// Under their press or their key the owner was speaking on purpose, so a Stop or a mute leaves the words after
+  /// what is in the box. Hands-free, what is heard while KOS works may be the room's or the computer's own sound.
   public var box: HeardBox {
-    switch self {
-    case .stopped, .muted: return .append
+    switch why {
+    case .stopped, .muted: return byHand || !duringSession ? .append : .ifEmpty
     case .working: return .ifEmpty
     case .tookOver: return .leave
     }
   }
 }
 
+/// Heard words put in the box, remembered until a message is sent from it: one that still holds them goes marked as
+/// heard, whoever pressed Send. They are still there while two words of theirs stand together in it (or the one,
+/// where one was all there was), so correcting them does not make them typed, and writing over them does.
+public struct HeardInBox: Equatable, Sendable {
+  private struct Kept: Equatable {
+    let words: [String]
+    let duringSession: Bool
+  }
+
+  private var kept: [Kept] = []
+
+  public init() {}
+
+  public mutating func add(_ words: String, duringSession: Bool) {
+    kept.append(Kept(words: Self.split(words), duringSession: duringSession))
+  }
+
+  /// How a message sent from the box by hand is marked.
+  public func said(_ text: String) -> Said {
+    let words = Self.split(text)
+    let pairs = Set(zip(words, words.dropFirst()).map { [$0, $1] })
+    let there = kept.filter { heard in
+      heard.words.count == 1 ? words.contains(heard.words[0]) : zip(heard.words, heard.words.dropFirst()).contains { pairs.contains([$0, $1]) }
+    }
+    return there.isEmpty ? .typed : .kept(duringSession: there.contains(where: \.duringSession))
+  }
+
+  private static func split(_ text: String) -> [String] {
+    text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+  }
+}
+
 extension VoiceWords {
+  /// After why words were not sent, where the box had words of the owner's own and did not take them.
+  public static let notKept = "Not kept: the box has text."
+
   public func reason(_ drop: VoiceDrop) -> String {
     switch drop {
     case .working: return working
@@ -154,15 +206,25 @@ public struct Utterance: Equatable, Sendable {
 public enum Said: Equatable, Sendable {
   case typed
   case heard(duringSession: Bool, byHand: Bool, ownPause: Bool = false)
+  /// Heard, not sent then, and sent since from the box by the owner's hand: marked as heard words are.
+  case kept(duringSession: Bool)
 
   public var spoken: Bool { self != .typed }
 
   public var duringSession: Bool {
-    if case .heard(true, _, _) = self { return true }
+    switch self {
+    case .typed: return false
+    case .heard(let duringSession, _, _), .kept(let duringSession): return duringSession
+    }
+  }
+
+  /// Sent by the voice and no key: typed and kept words end with a press of Return of their own.
+  public var aloud: Bool {
+    if case .heard = self { return true }
     return false
   }
 
-  /// Whether these words may hand back a paused device: typed, heard with the owner's hand on the button or the
+  /// Whether these words may hand back a paused device: typed, sent from the box, heard with the owner's hand on the button or the
   /// key (`byHand`), or heard over a pause that is only the voice's own (`ownPause`).
   public var handsBack: Bool {
     if case .heard(_, false, false) = self { return false }
@@ -340,7 +402,8 @@ public enum TalkKey {
   }
 
   /// Binds what is kept. `systemHas` says a macOS shortcut holds a combination, which registers and then never
-  /// fires; `register` asks macOS for it. The standard is dropped quietly when it cannot be had; a chosen one stays, as taken, and so does one kept from before it was the mute key.
+  /// fires; `register` asks macOS for it. The standard is dropped quietly when it cannot be had; a chosen one stays,
+  /// as taken, and so does one kept from before it was the mute key.
   public static func bind(kept: String?, systemHas: (KeyCombo) -> Bool, register: (KeyCombo) -> Bool) -> Binding {
     if let kept, (try? KeyCombo.parse(kept)) == OwnKeys.mute { return Binding(combo: OwnKeys.mute, held: false) }
     guard let combo = resolve(kept: kept, standardFree: !systemHas(standard)) else { return .none }

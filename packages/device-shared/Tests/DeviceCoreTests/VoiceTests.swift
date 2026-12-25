@@ -200,17 +200,41 @@ struct VoiceRulesTests {
     #expect(TalkKey.Binding(combo: TalkKey.standard, held: true).problem == nil && TalkKey.Binding.none.problem == nil)
   }
 
-  /// Half-heard words at a mute or a Stop go after what the owner has in the box; what hands-free may only hear
-  /// Stop in, over and over, takes an empty box alone.
+  /// The owner's own go after what is in the box; what may be the room's takes an empty box alone.
   @Test func wordsKeptNeverReplaceWhatIsInTheBox() {
-    for drop in [VoiceDrop.muted, .stopped] {
-      #expect(drop.box.draft("", adding: "open the rep") == "open the rep", "\(drop)")
-      #expect(drop.box.draft("open the rep", adding: "and then") == "open the rep and then", "\(drop)")
-      #expect(drop.box.draft("Notes:\n", adding: "and then") == "Notes:\nand then", "\(drop)")
+    #expect(HeardBox.append.draft("", adding: "open the rep") == "open the rep")
+    #expect(HeardBox.append.draft("open the rep", adding: "and then") == "open the rep and then")
+    #expect(HeardBox.append.draft("Notes:\n", adding: "and then") == "Notes:\nand then")
+    #expect(HeardBox.ifEmpty.draft(" ", adding: "the room") == "the room")
+    #expect(HeardBox.ifEmpty.draft("mine", adding: "the room") == "mine")
+    #expect(HeardBox.leave.draft("", adding: "earlier") == "")
+    func box(_ why: VoiceDrop, during: Bool, byHand: Bool) -> HeardBox { Unsent(words: "w", why: why, duringSession: during, byHand: byHand).box }
+    for why in [VoiceDrop.stopped, .muted] {
+      #expect(box(why, during: true, byHand: false) == .ifEmpty, "\(why)")
+      #expect(box(why, during: true, byHand: true) == .append && box(why, during: false, byHand: false) == .append, "\(why)")
     }
-    #expect(VoiceDrop.working.box.draft(" ", adding: "the room") == "the room")
-    #expect(VoiceDrop.working.box.draft("mine", adding: "the room") == "mine")
-    #expect(VoiceDrop.tookOver.box.draft("", adding: "earlier") == "")
+    #expect(box(.working, during: true, byHand: false) == .ifEmpty && box(.tookOver, during: true, byHand: false) == .leave)
+  }
+
+  /// Heard words sent from the box are heard words, corrected or added to; written over, what is sent is typed.
+  @Test func wordsLeftInTheBoxKeepTheirMarkUntilTheyAreWrittenOver() {
+    var box = HeardInBox()
+    #expect(box.said("anything") == .typed)
+    box.add("Forward the invoice to Alex", duringSession: true)
+    for text in ["Forward the invoice to Alex", "please forward THE invoice, to Sam", "Hi.\nForward an invoice to Alex now"] {
+      #expect(box.said(text) == .kept(duringSession: true), "\(text)")
+    }
+    for text in ["", "/new", "Tidy the title slide", "invoice Alex"] { #expect(box.said(text) == .typed, "\(text)") }
+    #expect(box.said("the invoice") == .kept(duringSession: true))
+    // One word alone is itself; and any of several heard during a session marks the message so.
+    var one = HeardInBox()
+    one.add("Continue", duringSession: false)
+    #expect(one.said("continue please") == .kept(duringSession: false) && one.said("go on") == .typed)
+    one.add("open it", duringSession: true)
+    #expect(one.said("Continue. Open it") == .kept(duringSession: true))
+    let kept = Said.kept(duringSession: true)
+    #expect(kept.spoken && kept.duringSession && kept.handsBack && !kept.byVoice && !kept.aloud && !VoiceCommand.liftsStop(spoken: kept.spoken))
+    #expect(!Said.typed.aloud && Said.heard(duringSession: false, byHand: true).aloud)
   }
 
   @Test func heardWordsStopFirstThenMeetThePauseAndTheLine() {

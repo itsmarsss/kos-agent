@@ -20,6 +20,7 @@ struct VoiceModelTests {
     var byHand: [Bool] = []
     var dropped: [String] = []
     var reasons: [VoiceDrop] = []
+    var unsent: [Unsent] = []
     var log: [String] = []
   }
 
@@ -35,8 +36,9 @@ struct VoiceModelTests {
       heard.order.append("send")
     }
     model.dropped = {
-      heard.dropped.append($0)
-      heard.reasons.append($1)
+      heard.dropped.append($0.words)
+      heard.reasons.append($0.why)
+      heard.unsent.append($0)
     }
     model.log = { heard.log.append($0) }
     model.speaking = { heard.order.append($0 ? "speaking" : "done") }
@@ -367,6 +369,49 @@ struct VoiceModelTests {
       await settle()
       #expect(heard.sent.isEmpty && heard.dropped == ["use the other file instead"] && heard.reasons == [.stopped])
       #expect(model.state == .idle && model.words.isEmpty && model.note == "Not sent: stopped." && heard.order == ["speaking", "done"])
+    }
+  }
+
+  /// A Stop or a mute under hands-free while KOS works says whose words they may be: the box then takes them only
+  /// empty. Under the owner's own press or key, and with no session, it takes them after what is there.
+  @Test func wordsCutOffSayWhetherTheRoomMayHaveSaidThem() async throws {
+    let cut: [@MainActor (VoiceModel) -> Void] = [{ $0.drop() }, { $0.mute() }]
+    for end in cut {
+      for (session, over, box) in [(true, false, HeardBox.ifEmpty), (true, true, .ifEmpty), (false, false, .append)] {
+        let (model, speech, _, heard) = voice()
+        model.setSession(session)
+        model.setHandsFree(true)
+        try await until("listening") { model.state == .listening }
+        speech.say("and forward the invoice")
+        // Over before the Stop: heard during it all the same.
+        if over { model.setSession(false) }
+        end(model)
+        #expect(heard.unsent.map(\.box) == [box] && heard.unsent.first?.duringSession == session && heard.unsent.first?.byHand == false)
+        model.cancel()
+      }
+      for begin in [{ $0.press() }, { $0.hold() }] as [@MainActor (VoiceModel) -> Void] {
+        let (model, speech, _, heard) = voice()
+        model.setSession(true)
+        begin(model)
+        try await until("listening") { model.state == .listening }
+        speech.say("and forward the invoice")
+        end(model)
+        #expect(heard.unsent.map(\.box) == [.append] && heard.unsent.first?.duringSession == true && heard.unsent.first?.byHand == true)
+        model.cancel()
+      }
+    }
+  }
+
+  /// "Stop" said, and Stop pressed before the pause ended it: there is nothing there to keep.
+  @Test func aStopSaidAsOneIsPressedIsNotLeftInTheBox() async throws {
+    for handsFree in [true, false] {
+      let (model, speech, _, heard) = voice()
+      if handsFree { model.setHandsFree(true) } else { model.press() }
+      try await until("listening") { model.state == .listening }
+      speech.say("KOS, stop.")
+      model.drop()
+      #expect(heard.dropped.isEmpty && heard.sent.isEmpty && model.note == nil && model.handsFree == handsFree)
+      model.cancel()
     }
   }
 

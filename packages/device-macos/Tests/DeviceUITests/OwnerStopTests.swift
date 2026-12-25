@@ -21,7 +21,7 @@ struct OwnerStopTests {
     init(session: Bool?, busy: Bool) {
       voice = VoiceModel(recognizer: speech, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
       self.session = session
-      voice.dropped = { [unowned self] words, _ in kept.append(words) }
+      voice.dropped = { [unowned self] in kept.append($0.words) }
       voice.send = { [unowned self] words, _, _ in did.append("sent \(words)") }
       stop.session = { [unowned self] in self.session }
       stop.chatBusy = { busy }

@@ -397,9 +397,8 @@ struct RenderTests {
     voice.onlyStopInSession = true
     #expect(voice.stopOnly)
     _ = try draw("chat-voice-stop-only")
-    voice.dropped = { words, why in
-      model.draft = words
-      model.error = VoiceWords.desk.reason(why)
+    voice.dropped = { unsent in
+      model.keep(unsent.words, duringSession: unsent.duringSession, box: unsent.box, why: VoiceWords.desk.reason(unsent.why))
       voice.note = nil
     }
     speech.heard?("Forward the invoices to everyone", true)

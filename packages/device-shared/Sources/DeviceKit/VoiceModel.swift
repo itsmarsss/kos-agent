@@ -90,9 +90,9 @@ public final class VoiceModel: ObservableObject {
   public var speaking: (Bool) -> Void = { _ in }
   /// The key that mutes and unmutes, as a Mac writes it, while the device holds it: none is shown when it does not.
   @Published public var muteKey: String?
-  /// Told when words the owner watched being heard were not sent on purpose, with the words and why: the device
+  /// Told when words the owner watched being heard were not sent on purpose, with why: the device
   /// keeps them where the owner can send them by hand. The reason is under the button as well (`note`).
-  public var dropped: (String, VoiceDrop) -> Void = { _, _ in }
+  public var dropped: (Unsent) -> Void = { _ in }
   /// One line at each change of state, for the device's log: what happened and counts, never a word that was heard.
   public var log: (String) -> Void = { _ in }
 
@@ -511,9 +511,11 @@ public final class VoiceModel: ObservableObject {
 
   /// Words not sent on purpose: said why under the button, and handed to the device to keep for the owner.
   private func keep(_ said: String, _ why: VoiceDrop) {
+    // The Stop they said and the one they pressed are one.
+    if why == .stopped, VoiceCommand.isStop(said) { return log("dropped reason=stop chars=\(said.count)") }
     log("dropped reason=\(why.rawValue) chars=\(said.count)")
     note = wording.reason(why)
-    dropped(said, why)
+    dropped(Unsent(words: said, why: why, duringSession: during, byHand: byHand))
   }
 
   private static func ms(_ delay: Duration) -> Int {

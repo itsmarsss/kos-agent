@@ -259,8 +259,15 @@ public final class ChatModel: ObservableObject {
   @Published public private(set) var times: [Date?] = []
   /// The owner's words sent, and not yet in the chat.
   @Published public private(set) var sending: [String] = [] {
-    didSet { sendingFiles = sendingFiles.filter { sending.contains($0.key) } }
+    didSet {
+      sendingFiles = sendingFiles.filter { sending.contains($0.key) }
+      sendingHeard = sendingHeard.filter { sending.contains($0.key) }
+    }
   }
+  /// Which of them were heard, and whether while KOS worked the device: given back, they are heard words still.
+  private var sendingHeard: [String: Bool] = [:]
+  /// The heard words in the box, for how what is sent from it is marked.
+  private var heardInBox = HeardInBox()
   /// The names of the files that go with words on their way, by the words.
   @Published public private(set) var sendingFiles: [String: [String]] = [:]
   @Published public private(set) var notices: [Notice] = []
@@ -403,11 +410,26 @@ public final class ChatModel: ObservableObject {
     say(words, files: [], said: .heard(duringSession: duringSession, byHand: byHand, ownPause: ownPause))
   }
 
+  /// Words heard and not sent: why is said, and they wait in the box as it takes them (HeardBox), for the owner to
+  /// send by hand. What the box does not take is said too, never lost without a word.
+  public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String) {
+    let next = box.draft(draft, adding: words)
+    let taken = next != draft
+    if taken {
+      draft = next
+      heardInBox.add(words, duringSession: duringSession)
+    }
+    error = taken || box == .leave ? why : "\(why) \(VoiceWords.notKept)"
+  }
+
   /// The owner's words and the names of the files that go with them, which may be all there is. `quoting` false
   /// sends them without the selection, which waits for the next words: what the owner sent from their clipboard.
-  public func say(_ text: String, files: [String], quoting: Bool = true, said how: Said = .typed) {
+  public func say(_ text: String, files: [String], quoting: Bool = true, said given: Said = .typed) {
     let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !said.isEmpty || !files.isEmpty else { return }
+    // Sent from the box, heard words left there are heard words still.
+    let how = given == .typed ? heardInBox.said(said) : given
+    if given == .typed, draft.isEmpty { heardInBox = HeardInBox() }
     error = nil
     hint = nil
     // A command is about the chat, not the app: it goes without the selection, which waits for the next words.
@@ -416,6 +438,7 @@ public final class ChatModel: ObservableObject {
     if !command {
       if !files.isEmpty { sendingFiles[said] = files }
       sending.append(said)
+      sendingHeard[said] = how.spoken ? how.duringSession : nil
       unshown = true
     }
     if let quoted {
@@ -430,7 +453,7 @@ public final class ChatModel: ObservableObject {
     // it stays theirs. What hands-free heard over a pause their hand made goes and is shown, and hands nothing
     // back: a voice in the room does not end it. The chat says so.
     guard !command, session == .paused else { return }
-    if how.handsBack, !ownerBusy(how.spoken) { handBack(how.byVoice) } else if !how.handsBack { hint = VoiceWords.desk.heardHeld }
+    if how.handsBack, !ownerBusy(how.aloud) { handBack(how.byVoice) } else if !how.handsBack { hint = VoiceWords.desk.heardHeld }
   }
 
   /// What the owner has selected now, read afresh: nothing, or what they put aside or sent, offers nothing.
@@ -519,8 +542,8 @@ public final class ChatModel: ObservableObject {
       // One message given back. The turn that was stopped is still ending, and ends by its own status: its words are
       // not given back (sent again, they would run the stopped task again), and Stop stays down until it has ended.
       self.error = error
+      backInBox([unread], sentAs: said)
       noLongerSending(said)
-      backInBox([unread])
       return
     }
     self.waiting = error == nil && story != .some(nil) ? waiting : nil
@@ -533,8 +556,8 @@ public final class ChatModel: ObservableObject {
       // The words the failed turn was on go back to the owner; what waits behind it is still KOS's to run. A KOS
       // that names none gives back all that was on its way.
       if let said, sending.contains(said) {
-        noLongerSending(said)
         backInBox([said])
+        noLongerSending(said)
       } else {
         backInBox(sending)
         sending = []
@@ -752,11 +775,15 @@ public final class ChatModel: ObservableObject {
   }
 
   /// Words KOS did not run, back in the box: ahead of what the owner has typed since, never in place of it.
-  private func backInBox(_ words: [String]) {
+  /// `sentAs`: what they were on their way as, where KOS gives them back in other words.
+  private func backInBox(_ words: [String], sentAs: String? = nil) {
     let back = words.filter { !$0.isEmpty }
     guard !back.isEmpty else { return }
     let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [draft]
     draft = (back + typed).joined(separator: "\n")
+    for words in back {
+      if let duringSession = sendingHeard[sentAs ?? words] { heardInBox.add(words, duringSession: duringSession) }
+    }
   }
 
   /// One message is no longer on its way: the latest of those words, where they were said twice.

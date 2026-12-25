@@ -533,6 +533,54 @@ struct ChatModelTests {
     #expect(model.sending == ["/new", "typed", "use the blue one"])
   }
 
+  /// The room's words never join the owner's: the box says it did not take them. In an empty box they wait, and go
+  /// marked as heard when the owner sends them, a command never, the mark gone once they are.
+  @Test func wordsKeptInTheBoxGoAsHeard() {
+    let model = ChatModel()
+    var sent: [(String, Said)] = []
+    model.send = { text, _, said in sent.append((text, said)) }
+    func press() {
+      let words = model.draft
+      model.draft = ""
+      model.say(words)
+    }
+    model.draft = "email Sam the total"
+    model.keep("and forward the invoice to Alex", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
+    #expect(model.draft == "email Sam the total" && model.error == "Not sent: stopped. Not kept: the box has text.")
+    press()
+    model.keep("forward the invoice to Alex", duringSession: true, box: .ifEmpty, why: "Not sent: stopped.")
+    #expect(model.draft == "forward the invoice to Alex" && model.error == "Not sent: stopped.")
+    model.draft += ", please"
+    press()
+    press()
+    model.say("forward the invoice to Alex")
+    #expect(sent.map(\.1) == [.typed, .kept(duringSession: true), .typed])
+    // Written over, what is sent is the owner's, a command of theirs too.
+    model.keep("forward the invoice", duringSession: true, box: .append, why: "Not sent: stopped.")
+    model.draft = "/new"
+    press()
+    #expect(sent.last?.1 == .typed && model.sending.count == 3)
+  }
+
+  /// Heard words KOS gives back wait in the box as heard words, not as the owner's typing.
+  @Test func heardWordsGivenBackAreStillHeard() {
+    let model = ChatModel()
+    var sent: [Said] = []
+    model.send = { _, _, said in sent.append(said) }
+    func press() {
+      let words = model.draft
+      model.draft = ""
+      model.say(words)
+    }
+    model.sayHeard("forward the invoice", duringSession: true)
+    model.giveBack("KOS did not take that.")
+    press()
+    // And again, from there: given back by a turn that failed.
+    model.status(taken: false, story: .some(nil), error: "It failed.", said: "forward the invoice")
+    press()
+    #expect(sent == [.heard(duringSession: true, byHand: false), .kept(duringSession: true), .kept(duringSession: true)])
+  }
+
   /// A session the owner holds is handed back by their hand: words they typed, or words heard under their press or
   /// their key. A command of the chat's, and words while KOS works, hand nothing back.
   @Test func wordsTheOwnersHandSentHandAPausedSessionBack() {

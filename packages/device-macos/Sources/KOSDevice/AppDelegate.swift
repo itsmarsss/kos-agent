@@ -32,9 +32,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private var chatKey: HotKey?
   /// Mutes the microphone and unmutes it, from any app: ⌃⌥⌘M, while KOS for Mac holds it.
   private var muteKey: (combo: KeyCombo, key: HotKey)?
+  private var muteKeyAsked = false
   /// The key held to talk as it stands, what was kept when it was bound, and the registration while KOS for Mac holds one.
   private var talkKey: (binding: TalkKey.Binding, kept: String?, key: HotKey?) = (.none, nil, nil)
   private var talkBound = false
+  /// KOS for Mac came to the front since the talk key was bound: what holds it may have changed.
+  private var talkKeyStale = false
   private var stopKey: HotKey?
   /// The KOS this Mac is paired with, in the order they were paired.
   private var pairings: [Pairing] = []
@@ -158,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.onMic = { [unowned self] mic in
       overlay.setMic(mic, muteKey: chat.voice.muteKey)
       menu.refresh()
+      if mic == .off, talkKeyStale { rebindTalkKeySoon() }
     }
     overlay.onToggleMute = { [unowned self] in chat.voice.toggleMute() }
     menu.mic = { [unowned self] in chat.mic }
@@ -246,9 +250,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationDidBecomeActive(_ notification: Notification) {
     bindMuteKey()
     // Not while the microphone is on or muted: the talk key may be down, and bound again its release would be lost.
-    guard chat.mic == .off else { return }
-    talkBound = false
-    bindTalkKey()
+    talkKeyStale = true
+    if chat.mic == .off { rebindTalkKeySoon() }
+  }
+
+  /// The talk key asked for again: now, once whatever turned the microphone off is over, which may be that key's own
+  /// release; and not if the microphone is on again by then, when its next off does it.
+  private func rebindTalkKeySoon() {
+    DispatchQueue.main.async { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self, self.talkKeyStale, self.chat.mic == .off else { return }
+        self.talkKeyStale = false
+        self.talkBound = false
+        self.bindTalkKey()
+      }
+    }
   }
 
   /// Opened again while it runs (Finder, Spotlight, `open`): the window, as Open in the menu gives it.
@@ -558,6 +574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// The key that mutes: held, it is shown beside the mute and is not the owner's hand taking over (OwnKeys.bindMute).
   private func bindMuteKey() {
+    let held = muteKey != nil
     muteKey?.key.release()
     var key: HotKey?
     let combo = OwnKeys.bindMute(systemHas: HotKey.takenBySystem) { [unowned self] combo in
@@ -565,7 +582,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       return key != nil
     }
     muteKey = combo.flatMap { combo in key.map { (combo, $0) } }
-    if muteKey == nil { Log.app.error("⌃⌥⌘M is taken by macOS or another app; the microphone is muted from the bar, the menu or the chat window") }
+    // Said once each time it is lost, not each time KOS for Mac comes to the front.
+    if muteKey == nil, held || !muteKeyAsked { Log.app.error("⌃⌥⌘M is taken by macOS or another app; the microphone is muted from the bar, the menu or the chat window") }
+    muteKeyAsked = true
     chat.voice.muteKey = combo?.label
     overlay.setMic(chat.mic, muteKey: chat.voice.muteKey)
   }
