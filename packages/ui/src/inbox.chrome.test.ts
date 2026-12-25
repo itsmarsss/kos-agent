@@ -13,7 +13,7 @@ import { stopChrome } from "./chrometest.js";
  * in its group, j and Enter open the ask in the 380 px pane under a short
  * head, a approves a plain ask only once it has been shown a moment, and an
  * ask that spends money or places a secret takes no key; at 390 the rows
- * are 60 px and the ask is the page, its Approve inside the window.
+ * are 64 px and the ask is the page, its Approve inside the window.
  * Skipped without Chrome.
  */
 
@@ -194,11 +194,11 @@ describe.skipIf(!CHROME)("the Inbox, in a real Chrome", () => {
     expect(await value<unknown[]>("window.decided")).toEqual([[33, false]]);
   });
 
-  it("on a phone, keeps 60 px rows inside the window and opens an ask as the page, its buttons inside the window", async () => {
+  it("on a phone, keeps 64 px rows inside the window and opens an ask as the page, its buttons inside the window", async () => {
     await open(390, 844);
     const rows = await value<{ h: number; right: number }[]>(`[...document.querySelectorAll(".list-row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right }))`);
     for (const r of rows) {
-      expect(r.h).toBe(60);
+      expect(r.h).toBe(64);
       expect(r.right).toBeLessThanOrEqual(390);
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);

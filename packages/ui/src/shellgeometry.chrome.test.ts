@@ -283,7 +283,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       const read = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
       expect(waiting.title).toBe(read.title);
       for (const part of ["bar", "side", "strip"] as const) {
-        if (size === PHONE && part === "side") continue;
+        // A phone draws neither the rail beside the pane nor the strip of facts over it.
+        if (size === PHONE && (part === "side" || part === "strip")) continue;
         for (const k of ["x", "y", "w", "h"] as const) expect(waiting[part]![k], `${part} ${k}`).toBeCloseTo(read[part]![k], 0);
       }
       // The first card starts where the read one does, as wide; how tall is its rows'.
@@ -346,10 +347,14 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       expect(m.rows).toHaveLength(3);
       for (const row of m.rows) {
         expect(row.words, "a row's words").toBeCloseTo(left, 0);
-        expect(row.action, "a row's action").toBeCloseTo(right, 0);
-        // How long, then the kit's gap, then what to do: never butted together.
-        expect(row.trail).toBeGreaterThan(0);
-        expect(row.gap).toBeCloseTo(row.trail, 0);
+        // A phone's row draws no button: what to do is in its long press menu (kit.css, a phone's rows).
+        if (size === PHONE) expect(row.action, "a row's action, not drawn").toBe(0);
+        else {
+          expect(row.action, "a row's action").toBeCloseTo(right, 0);
+          // How long, then the kit's gap, then what to do: never butted together.
+          expect(row.trail).toBeGreaterThan(0);
+          expect(row.gap).toBeCloseTo(row.trail, 0);
+        }
         if (row.line) {
           expect(row.line[0]).toBeCloseTo(left, 0);
           expect(row.line[1]).toBeCloseTo(right, 0);
@@ -387,7 +392,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     await pause(200);
     // Still open once the finger lifts, the page where it was, and its rows a finger's height.
     const menu = await value<{ rows: string[]; least: number; hash: string }>(`({ rows: [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.textContent), least: Math.min(...[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.getBoundingClientRect().height)), hash: location.hash })`);
-    expect(menu.rows).toEqual(["Open", "Dismiss"]);
+    expect(menu.rows).toEqual(["Open", "Put KOS on it", "Dismiss"]);
     expect(menu.least).toBeGreaterThanOrEqual(44);
     expect(menu.hash).toBe("#/home");
     const dismiss = await value<{ x: number; y: number }>(`(() => { const r = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((e) => e.textContent === "Dismiss").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);

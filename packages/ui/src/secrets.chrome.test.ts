@@ -169,11 +169,11 @@ describe.skipIf(!CHROME)("the Secrets page, in a real Chrome", () => {
     expect(await value<boolean>(`[...document.querySelectorAll(".page-bar .btn--primary")].find((b) => b.textContent === "New secret").disabled`)).toBe(true);
   }, 60_000);
 
-  it("on a phone, keeps 60 px rows inside the window with no column of verbs, and opens a secret as the page", async () => {
+  it("on a phone, keeps 64 px rows inside the window with no column of verbs, and opens a secret as the page", async () => {
     await open(390, 844);
     const rows = await value<{ h: number; right: number; acts: number }[]>(`[...document.querySelectorAll(".list-row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right, acts: r.querySelectorAll(".list-row-acts").length }))`);
     for (const r of rows) {
-      expect(r.h).toBe(60);
+      expect(r.h).toBe(64);
       expect(r.right).toBeLessThanOrEqual(390);
       expect(r.acts).toBe(0);
     }

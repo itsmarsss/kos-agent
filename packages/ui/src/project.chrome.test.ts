@@ -190,7 +190,8 @@ describe.skipIf(!CHROME)("Projects, a project's page and its panel, in a real Ch
   const pressRow = (id: string): Promise<unknown> => value(`(${rowOf(id)}.querySelector("[data-row-main]").click(), true)`);
   const hash = (): Promise<string> => value<string>("location.hash");
   const OVERVIEW = `document.querySelectorAll(".project-ov .list-rows-section").length >= 3 && !!${rowOf("job:41")}`;
-  const CARDS = `document.querySelectorAll(".project-card").length >= 3`;
+  // A desk draws cards, a phone tiles.
+  const CARDS = `document.querySelectorAll(".project-card, .project-grid .tile").length >= 3`;
 
   beforeAll(async () => {
     const { build } = await import("esbuild");
@@ -399,7 +400,10 @@ describe.skipIf(!CHROME)("Projects, a project's page and its panel, in a real Ch
     const w = await wide();
     expect(w.scroll).toBeLessThanOrEqual(w.window);
     expect(await value<string[]>(TAPS)).toEqual([]);
-    await value(`(document.querySelector('[aria-label="Details of Bakery"]').click(), true)`);
+    // A phone's tile draws no Details button: its held menu has it, which a keyboard reaches by More.
+    await value(`(document.querySelector('[aria-label="More for Bakery"]').click(), true)`);
+    await until(`[...document.querySelectorAll(".kos-menu-row")].some((r) => r.textContent.trim() === "Details")`, "the tile's menu");
+    await value(`([...document.querySelectorAll(".kos-menu-row")].find((r) => r.textContent.trim() === "Details").click(), true)`);
     await until(`!!document.querySelector(".list-pane--page")`, "the details as the page");
     await settled("the page at rest");
     expect(await value<string>(`document.querySelector(".list-pane--page .page-bar-title-text")?.textContent ?? ""`)).toBe("Bakery");

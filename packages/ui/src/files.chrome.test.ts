@@ -322,7 +322,7 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
   }, 60_000);
 
   for (const width of [390, 320]) {
-    it(`at ${width}, lists the places, pushes a folder and a file's page under a finger, picks on a long press, and Back shuts one layer`, async () => {
+    it(`at ${width}, lists the places, pushes a folder and a file's page under a finger, picks from a long press's menu, and Back shuts one layer`, async () => {
       await open(width, 780, "/files", `document.querySelectorAll(".finder-places .list-row").length >= 4`);
       const inner = await value<number>("innerWidth");
       expect(await value<boolean>(`matchMedia("(pointer: coarse)").matches`)).toBe(true);
@@ -377,9 +377,13 @@ describe.skipIf(!CHROME)("the Files page, in a real Chrome", () => {
       await until(`!document.querySelector(".list-pane--page") && ${settled} && document.querySelectorAll(".finder-list--phone .list-row").length === 5`, "the folder again");
       expect(await value<string>("location.hash")).toBe("#/files/projects%2Fbakery");
 
-      // A long press picks; the bulk bar holds the verbs, inside the window; a tap then picks more.
+      // A long press opens the file's menu, Select in it; the bulk bar holds the verbs, inside the window; a tap then picks more.
       await press(words("README.md"), 700);
-      await until(`!!document.querySelector(".list-bulk")`, "the bulk bar");
+      await until(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].some((e) => e.textContent.trim() === "Select")`, "the file's menu");
+      await pause(200);
+      await value(`([...document.querySelectorAll(".kos-menu [role=menuitem]")].find((e) => e.textContent.trim() === "Select").click(), true)`);
+      await until(`!!document.querySelector(".list-bulk") && !document.querySelector(".kos-menu")`, "the bulk bar");
+      await pause(200);
       await press(words("supplier-contacts.csv"));
       expect(await value<string>(`document.querySelector(".list-bulk-count").textContent`)).toBe("2 items chosen");
       expect(await value<boolean>(`!!document.querySelector(".list-pane--page")`)).toBe(false);

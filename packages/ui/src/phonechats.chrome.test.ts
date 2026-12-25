@@ -226,9 +226,13 @@ for (const width of [375, 390]) {
       await open("/chats/primary%3Aowner");
       await until(`!!document.querySelector(".chats-toggle")`);
       await tap(".chats-toggle");
-      await until(`!!document.querySelector(".chats-drawer .chats-more")`);
+      await until(`!!document.querySelector(".chats-drawer .chats-flat .chats-row")`);
       await pause(400);
-      await tap(".chats-drawer .chats-flat .chats-more");
+      // A phone's row draws no ⋯: a long press holds its menu.
+      const row = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chats-drawer .chats-flat .chats-row .chats-item").getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 }; })()`);
+      await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [row] });
+      await pause(700);
+      await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await until(`document.querySelectorAll('[role="menu"]').length > 0`);
       await pause(200);
       expect(await value<number>(`document.querySelectorAll('[role="menu"]').length`)).toBe(1);

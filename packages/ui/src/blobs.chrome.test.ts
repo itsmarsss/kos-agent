@@ -13,7 +13,7 @@ import { stopChrome } from "./chrometest.js";
  * one height, the actions take the time's place without moving anything,
  * j and k walk the rows with the focus, Enter opens the 380 px pane down to
  * the window's foot and Escape shuts it; between 640 and 1100 the pane is a
- * sheet over the list; at 390 the rows are 60 px and the pane is the page,
+ * sheet over the list; at 390 the rows are 64 px and the pane is the page,
  * its primary pair in a bar inside the window, back returning to the list.
  * Skipped without Chrome.
  */
@@ -211,12 +211,12 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     expect(await value<number>(`document.querySelectorAll(".list-row").length`)).toBe(4);
   });
 
-  it("on a phone, keeps 60 px rows inside the window and opens the pane as the page with its primary pair at the thumb", async () => {
+  it("on a phone, keeps 64 px rows inside the window and opens the pane as the page with its primary pair at the thumb", async () => {
     await open(390, 844);
     expect(await value<number>("innerWidth")).toBe(390);
     const rows = await value<{ h: number; right: number }[]>(`[...document.querySelectorAll(".list-row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right }))`);
     for (const r of rows) {
-      expect(r.h).toBe(60);
+      expect(r.h).toBe(64);
       expect(r.right).toBeLessThanOrEqual(390);
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
