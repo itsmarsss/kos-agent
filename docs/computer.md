@@ -1887,14 +1887,25 @@ before it. When the thing said ends, by the last result, by an error, by
 the wait for a last result running out, what was heard is sent. "Heard
 nothing" is said only when no word ever was. Words not sent on purpose are
 never dropped silently: the chat says why ("Not sent: KOS is working. Hold
-to talk.", "Not sent: stopped.", "Not sent: muted.", "KOS is paused on this Mac, so that was
-not sent.", "KOS is not connected, so that was not sent.") and the words
-wait in the box, unsent, for the owner to send by hand. Words a mute or a
-Stop left, under a press or a held key too, follow what is in the box;
-those hands-free may not send (KOS is working, paused or not connected)
-take only an empty one, or the room would fill the owner's draft. Only a
-press or the key taking a listening over drops what came before it, and says
-"Earlier words dropped."
+to talk.", "Not sent: stopped.", "Not sent: muted.", "KOS is paused on
+this Mac, so that was not sent.", "KOS is not connected, so that was not
+sent.") and the words wait in the box, unsent, for the owner to send by
+hand. What a mute or a Stop cut off under a press or a held key, or
+hands-free with no session on, follows what is in the box. What hands-free
+heard while KOS worked may be the room's, so on the Mac it never joins the
+owner's own words: like all that could not be sent, it takes only an empty
+box, and where the box has text the chat adds "Not kept: the box has
+text." Stop said as Stop is pressed is not kept. Only a press or the key
+taking a listening over drops what came before it, and says "Earlier words
+dropped."
+
+**Words sent from the box are still heard words.** On the Mac and the
+iPhone a message that still holds words the microphone put there, or that
+KOS gave back, goes marked as they were (`"voice": true`, and
+`"duringSession": true` where it was so), whatever the owner added or
+corrected (`HeardInBox`: two of the words still side by side). It hands a
+held session back, being sent by hand, and lifts no Stop. Written over, it
+is typed. In Chrome such words lose the mark when they are sent by hand.
 
 **Hands-free is the owner's switch.** Once on, it stays on until the owner
 turns it off (the repeat button, the cross, **Stop listening** in the menu
@@ -1924,8 +1935,9 @@ owner took it back. Nothing else turns it off:
 on the session's bar, in the chat window (where hands-free is on, the
 microphone is that button) and as a row of the menu bar's panel; ⌃⌥⌘M does
 the same in any app. The key is KOS for Mac's only while it really has it
-(`OwnKeys.bindMute`): with a macOS shortcut or another app on it, it is not
-shown beside Mute, and pressed it is the owner's hand like any key. It is a
+(`OwnKeys.bindMute`, asked at launch and each time KOS for Mac comes to
+the front): with a macOS shortcut or another app on it, it is not shown
+beside Mute, and pressed it is the owner's hand like any key. It is a
 place on the keyboard, the M of a US one: on AZERTY that is the key marked
 with a comma. Only KOS for Mac has a mute.
 
@@ -1934,8 +1946,8 @@ with a comma. Only KOS for Mac has a mute.
   the audio thread still held goes nowhere (`AudioIntake`). With no other
   app on the microphone, macOS's orange dot goes out.
 - What was half heard: whatever had not been sent when the owner muted is
-  not sent. It waits in the box, after anything already there, with "Not
-  sent: muted."
+  not sent. It waits in the box with "Not sent: muted.", as after a Stop
+  (Words heard are never lost, above).
 - Everything else goes on: hands-free stays the owner's choice, a session,
   its picture of the screen and a running turn carry on, and the box takes
   what they type. A pause made for their voice is handed back. Nothing is
