@@ -118,6 +118,21 @@ describe("what is drawn from a read not confirmed yet", () => {
     vi.useRealTimers();
   });
 
+  it("puts a whole pane out of reach while it waits, and back when confirmed", () => {
+    const pane = (when: boolean): React.ReactElement => (
+      <Unconfirmed when={when} whole>
+        <input aria-label="Port" defaultValue="4317" />
+      </Unconfirmed>
+    );
+    const view = render(pane(true));
+    const input = screen.getByLabelText("Port");
+    expect(input.closest("[inert]")).toBeTruthy();
+    view.rerender(pane(false));
+    // The same field, never drawn anew: only let go.
+    expect(screen.getByLabelText("Port")).toBe(input);
+    expect(input.closest("[inert]")).toBeNull();
+  });
+
   it("holds whatever decides something, busy, until it is confirmed", () => {
     const view = render(
       <Unconfirmed when>

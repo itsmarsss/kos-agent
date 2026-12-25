@@ -1,6 +1,6 @@
 import { m } from "motion/react";
 import { marksOfLetters } from "@kos/shared";
-import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, SearchField, SettingsLoading, useOverlayScroll } from "@kos/kit";
+import { ChevronRight, Count, ease, EmptyState, Marked, NavIcon, pageArrive, PageBar, SearchField, SettingsLoading, Unconfirmed, useOverlayScroll } from "@kos/kit";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { useHashParam } from "./hashparams.js";
@@ -60,8 +60,8 @@ export function SettingsPage({
   sub?: string;
   onPlace?: (tab: SettingsTab | undefined, sub?: InnerTab) => void;
 } = {}): ReactElement {
-  const { data, error } = useSettingsData();
-  return <SettingsShell data={data} error={error} {...(tab ? { tab } : {})} {...(sub ? { sub } : {})} onPlace={onPlace ?? (() => undefined)} />;
+  const { data, error, stale, failed, retry } = useSettingsData();
+  return <SettingsShell data={data} error={error} stale={stale} failed={failed} onRetry={retry} {...(tab ? { tab } : {})} {...(sub ? { sub } : {})} onPlace={onPlace ?? (() => undefined)} />;
 }
 
 /**
@@ -69,7 +69,7 @@ export function SettingsPage({
  * read (`data` null): the tabs are known, so only the pane waits, as
  * skeletons in its own column, and nothing moves when it is read.
  */
-function SettingsShell({ data, error, tab, sub, onPlace }: { data: SettingsData | null; error: string | null; tab?: SettingsTab; sub?: string; onPlace: (tab: SettingsTab | undefined, sub?: InnerTab) => void }): ReactElement {
+function SettingsShell({ data, error, stale = false, failed = false, onRetry, tab, sub, onPlace }: { data: SettingsData | null; error: string | null; stale?: boolean; failed?: boolean; onRetry?: () => void; tab?: SettingsTab; sub?: string; onPlace: (tab: SettingsTab | undefined, sub?: InnerTab) => void }): ReactElement {
   const active: SettingsTab = tab ?? "general";
   const inner = innerOf(active, sub);
   const [query, setQuery] = useState("");
@@ -266,9 +266,12 @@ function SettingsShell({ data, error, tab, sub, onPlace }: { data: SettingsData 
         {/* Keyed on the tab, so moving between them is a change you can follow. Not on the page's first frame. */}
         <m.div className="set-pane" key={active} aria-busy={data === null && !error ? true : undefined} initial={paneShown.current ? pageArrive.initial : false} animate={pageArrive.animate} transition={ease}>
           {data ? (
-            <SettingsProvider data={data}>
-              <View sub={inner} />
-            </SettingsProvider>
+            // Kept from an earlier visit, the pane reads as it did but nothing in it can be changed until KOS answers.
+            <Unconfirmed when={stale} failed={failed} whole {...(onRetry ? { onRetry } : {})}>
+              <SettingsProvider data={data}>
+                <View sub={inner} />
+              </SettingsProvider>
+            </Unconfirmed>
           ) : error ? (
             <p className="ops-alert ops-alert--err" role="alert">
               {error}

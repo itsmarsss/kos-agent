@@ -60,11 +60,26 @@ function readShowHidden(): boolean {
   }
 }
 
-/** Reads what the tabs share, and gives it to them; `null` while the settings themselves are unread. */
-export function useSettingsData(): { data: SettingsData | null; error: string | null } {
+/** What `useSettingsData` gives the page. */
+export interface SettingsRead {
+  /** What the tabs share; `null` while the settings themselves are unread. */
+  data: SettingsData | null;
+  error: string | null;
+  /** What is drawn was kept from an earlier visit, and KOS has not answered for it on this one: nothing is edited from it. */
+  stale: boolean;
+  /** The read behind a kept copy failed. */
+  failed: boolean;
+  retry: () => void;
+}
+
+/** Reads what the tabs share, and gives it to them. */
+export function useSettingsData(): SettingsRead {
   // Kept between visits (resource.ts): Settings opens on what it last read, and reads again behind it.
   const [payload, setPayload] = useKept<SettingsPayload | null>("settings:payload", null);
   const [error, setError] = useState<string | null>(null);
+  // Whether KOS answered for the settings since this page opened: until it does, a kept copy is only something to look at.
+  const [confirmed, setConfirmed] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [status, setStatus] = useKept<Status | null>("settings:status", null);
   const [how, setHowState] = useKept<Behaviour | null>("settings:behaviour", null);
   const [defaults, setDefaults] = useKept<Behaviour | null>("settings:behaviour-defaults", null);
@@ -83,10 +98,19 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
       (r) => {
         setPayload(r);
         setError(null);
+        setConfirmed(true);
+        setFailed(false);
       },
-      (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
+      (err: unknown) => {
+        setError(err instanceof Error ? err.message : String(err));
+        setFailed(true);
+      },
     );
-  }, []);
+  }, [setPayload]);
+  const retry = useCallback(() => {
+    setFailed(false);
+    reload();
+  }, [reload]);
   const reloadStatus = useCallback(() => {
     void api.status().then(setStatus, () => undefined);
   }, []);
@@ -109,8 +133,11 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
         setDefaults(r.defaults);
         setLimits(r.limits);
       },
-      // Unread, Behaviour's rows wait rather than show numbers that are not the ones in force.
-      () => undefined,
+      // Unread, Behaviour's rows wait rather than show numbers that may not be the ones in force: a kept copy goes too.
+      () => {
+        howRef.current = null;
+        setHowState(null);
+      },
     );
     void api.devices().then((r) => setDevices(r.devices), () => setDevices([]));
   }, [reload, reloadStatus, reloadVault, readAccounts]);
@@ -141,8 +168,12 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
     }
   }, []);
 
-  if (!payload) return { data: null, error };
+  const stale = !confirmed;
+  if (!payload) return { data: null, error, stale, failed: stale && failed, retry };
   return {
+    stale,
+    failed: stale && failed,
+    retry,
     data: {
       payload,
       reload,

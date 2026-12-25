@@ -97,8 +97,12 @@ export function Waiting({ children, onRetry, failed = false, className }: { chil
  * and a page's own such button asks `useUnconfirmed`. A read that is slow or
  * failed says so in one line with Retry, as `Waiting` does. Its box lays
  * nothing out (`display: contents`).
+ *
+ * `whole` is for a pane where every control decides (a form of settings):
+ * all of it is out of reach (`inert`) until the read confirms, so nothing
+ * is edited from, or merged with, values that may not be the ones in force.
  */
-export function Unconfirmed({ when, onRetry, failed = false, children }: { when: boolean; onRetry?: () => void; failed?: boolean; children: ReactNode }): ReactElement {
+export function Unconfirmed({ when, onRetry, failed = false, whole = false, children }: { when: boolean; onRetry?: () => void; failed?: boolean; whole?: boolean; children: ReactNode }): ReactElement {
   const slow = useSlow(when && !failed);
   return (
     <div className="unconfirmed" aria-busy={when || undefined}>
@@ -112,7 +116,15 @@ export function Unconfirmed({ when, onRetry, failed = false, children }: { when:
           )}
         </p>
       )}
-      <UnconfirmedContext.Provider value={when}>{children}</UnconfirmedContext.Provider>
+      <UnconfirmedContext.Provider value={when}>
+        {whole ? (
+          <div className="unconfirmed unconfirmed--whole" inert={when}>
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+      </UnconfirmedContext.Provider>
     </div>
   );
 }
