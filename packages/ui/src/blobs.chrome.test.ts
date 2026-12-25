@@ -220,8 +220,8 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
       expect(r.right).toBeLessThanOrEqual(390);
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
-    // A row with a state still says when, and its title keeps room to read.
-    const recap = await value<{ time: number; title: number; chip: string }>(`(() => { const r = document.querySelector('[data-row-id="recap"]'); return { time: r.querySelector(".list-row-time").getBoundingClientRect().width, title: r.querySelector(".list-row-title").getBoundingClientRect().width, chip: r.querySelector(".status-chip").textContent }; })()`);
+    // A row with a state still says when, on its second line: the state alone ends the row. Its title keeps room to read.
+    const recap = await value<{ time: number; title: number; chip: string }>(`(() => { const r = document.querySelector('[data-row-id="recap"]'); return { time: r.querySelector(".list-row-bit--when").getBoundingClientRect().width, title: r.querySelector(".list-row-title").getBoundingClientRect().width, chip: r.querySelector(".status-chip").textContent }; })()`);
     expect(recap.chip).toBe("Working");
     expect(recap.time).toBeGreaterThan(0);
     expect(recap.title).toBeGreaterThan(90);

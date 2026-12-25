@@ -1580,7 +1580,7 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   /* A sheet's title and a field's label say what they are: the sentence under each is a desk's. An error still shows. */
   :where([data-phone]) :is(.sheet-sub, .kos-field > .hint) { display: none; }
   /* A page's tabs, then its filters, each a row with room of its own: a finger's box on one never reaches the other. */
-  :where([data-phone]) .list-filter-bar--pages { --filter-row-gap: 16px; }
+  :where([data-phone]) { --filter-row-gap: 16px; }
   /* Nothing in a row or a tile is read under 13: a state's pill and a key in code are the meta line's size. */
   :where([data-phone]) :is(.list-row, .tile) :is(.pill, code, kbd, .mono) { font-size: var(--text-sm); }
   /* A row's More is for a keyboard and a screen reader: no finger meets it. */
