@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import type { HomePanel } from "@kos/shared";
 import { errorWords, momentWords, SERIES_TOKENS, STATE_WORDS, stateOfRun, stepLine, timeWords } from "@kos/shared";
-import { CloseIcon, ease, EmptyState, Face, GroupHead, heldItems, IconButton, moodOf, RefChip, rise, Row, RowGroup, StatusDot, useHeldMenu, When, useSheetMode } from "@kos/kit";
+import { CloseIcon, ease, EmptyState, Face, GroupHead, heldItems, IconButton, moodOf, RefChip, rise, Row, RowGroup, StatusDot, useHeldMenu, useSheetMode, useUnconfirmed, When } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 
 import { titleOf } from "./AgentEditor.js";
@@ -644,6 +644,8 @@ function FailureRows({
   onDismissFailure: (key: string) => void;
   onOpenChat: (id: string) => void;
 }): ReactElement {
+  // Rows kept from an earlier visit wait for KOS's answer before one is dismissed or looked into.
+  const unconfirmed = useUnconfirmed();
   const name = (f: FailingJob): string => (f.key.startsWith("cron:") ? jobTitle(f.label) : f.label);
   // A finger's long press: what the row's Fix and its hover's Dismiss do, by the same calls.
   const held = useHeldMenu((key) => {
@@ -652,7 +654,7 @@ function FailureRows({
     const fixing = f.fixing;
     return {
       label: name(f),
-      items: heldItems([{ label: "Open", act: () => onOpenFailure(f.key) }, fixing ? { label: "Open chat", act: () => onOpenChat(fixing.conversationId) } : { label: "Put KOS on it", act: () => onFixFailure(f) }], { danger: [{ label: "Dismiss", act: () => onDismissFailure(f.key) }] }),
+      items: heldItems([{ label: "Open", act: () => onOpenFailure(f.key) }, fixing ? { label: "Open chat", act: () => onOpenChat(fixing.conversationId) } : { label: "Put KOS on it", disabled: unconfirmed, act: () => onFixFailure(f) }], { danger: [{ label: "Dismiss", disabled: unconfirmed, act: () => onDismissFailure(f.key) }] }),
     };
   });
   return (
@@ -679,7 +681,7 @@ function FailureRows({
                  has already handled is to wait for the job to succeed,
                  which for a nightly job means a red header until
                  tomorrow. */
-              <IconButton tone="bare" label="Dismiss" onClick={() => onDismissFailure(f.key)}>
+              <IconButton tone="bare" label="Dismiss" disabled={unconfirmed} aria-busy={unconfirmed || undefined} onClick={() => onDismissFailure(f.key)}>
                 <CloseIcon size={12} title="" />
               </IconButton>
             }
@@ -692,7 +694,7 @@ function FailureRows({
                   Open
                 </button>
               ) : (
-                <button type="button" className="btn btn--sm" title="Open a chat where KOS looks into this" onClick={() => onFixFailure(f)}>
+                <button type="button" className="btn btn--sm" title="Open a chat where KOS looks into this" disabled={unconfirmed} aria-busy={unconfirmed || undefined} onClick={() => onFixFailure(f)}>
                   Fix
                 </button>
               )

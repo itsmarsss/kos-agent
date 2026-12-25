@@ -15,6 +15,9 @@
 }
 /* A control pressed, smaller by the one amount; a row that spans its list (an option, a menu's row) does not shrink. */
 :where(:is(button, [role="button"], summary):not(:disabled, [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="row"], [role="treeitem"], [data-row]):active) { transform: scale(var(--press-scale)); }
+/* What opens something (a row, a nav item, a card's name: every link inside the app) answers the press itself, in the frame it lands and before any
+   script has run: a wash, gone as the press ends. What it opens may be a round trip away; that it was pressed never is. */
+:where(a[href^="#/"], .list-row-main:is(a, button)):active { background-color: var(--press-wash, color-mix(in srgb, currentColor 10%, transparent)); transition-duration: 0s; }
 /* The one ring: 2 px of the accent, 1 px out. */
 :where(:is(a, button, summary, select, [role], [tabindex]):not(main, [role="dialog"], [role="alertdialog"], [role="presentation"], [role="menu"], [role="listbox"], :is(h1, h2, h3)[tabindex="-1"]):focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* A page's heading takes the focus by script when the page opens (landing.ts), so a screen reader starts there; it is no control, and draws no ring. */
@@ -754,10 +757,32 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
   border-radius: var(--r-sm);
   background: linear-gradient(90deg, var(--panel-2) 0%, color-mix(in srgb, var(--panel-2) 55%, var(--line)) 50%, var(--panel-2) 100%);
   background-size: 200% 100%;
-  animation: kos-skeleton 1.6s ease-in-out infinite;
+  /* In the page at once, holding its room, and seen only when the wait passes 150 ms (wait.tsx): a quick read shows no placeholder at all. */
+  animation: kos-skeleton 1.6s ease-in-out infinite, kos-wait-in 150ms linear 150ms both;
 }
 @keyframes kos-skeleton { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+@keyframes kos-wait-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: kos-wait-in 1ms linear 150ms both; } }
+/* —— a pane that waits (Waiting): its placeholder, and a line once it is slow —— */
+.waiting { display: grid; align-content: start; gap: 0.75rem; min-width: 0; }
+.waiting-note { display: flex; align-items: center; gap: 0.6rem; margin: 0; color: var(--muted); font-size: var(--text-sm); }
+/* A chat being read: the owner's words at the right, a reply's lines at the left. */
+.transcript-loading { display: grid; align-content: start; gap: 1.5rem; padding: 1rem 0; }
+.transcript-loading-turn { display: grid; gap: 0.6rem; }
+.transcript-loading-said { height: 2.25rem; margin: 0 0 0.4rem auto; border-radius: var(--r-lg); }
+.transcript-loading-line { height: 0.8em; }
+/* What waits to be confirmed (Unconfirmed): its box lays nothing out, and what decides something inside it is quiet until it is. */
+.unconfirmed { display: contents; }
+.unconfirmed--whole[inert] > * { opacity: 0.7; cursor: progress; }
+.unconfirmed[aria-busy="true"] :is(button, [role="switch"]):disabled[aria-busy="true"] { opacity: 0.55; cursor: progress; }
+/* The end of a long list's rows drawn so far (GrowMore): no room of its own. */
+.grow-more { display: block; height: 0; margin: 0; padding: 0; list-style: none; overflow: hidden; }
+/* A chart being read: bars on a floor. */
+.chart-loading { display: flex; align-items: flex-end; gap: 4px; }
+.chart-loading-bar { flex: 1; min-width: 0; border-top-left-radius: var(--r-xs); border-top-right-radius: var(--r-xs); }
+/* Figures being read: a label over a number. */
+.tiles-loading { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.75rem; }
+.tiles-loading-tile { display: grid; gap: 0.5rem; padding: 0.25rem 0; }
 /* A list being read: its rows' skeletons where the empty box would be. */
 .list-loading { display: grid; align-content: start; gap: 8px; margin: 0; }
 .list-loading--cards { gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }

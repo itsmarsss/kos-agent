@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentInfo, HomeData } from "./api.js";
+import { Unconfirmed } from "@kos/kit";
+
 import { agentSide, memoryNote, Panel, runTick } from "./HomePanels.js";
 
 /**
@@ -352,5 +354,44 @@ describe("Needs you", () => {
     screen.getByText(/2 memory decisions/).click();
     expect(go).toHaveBeenCalledWith("memory");
     expect(screen.queryByText("Nothing is waiting on you.")).toBeNull();
+  });
+});
+
+describe("panels drawn from what an earlier visit kept", () => {
+  const failure = { key: "cron:1", label: "Nightly", streak: 2, error: "boom", since: Date.now() - 3_600_000, lastAt: Date.now() };
+  const ask = { id: 7, tool: "sql", args: { sql: "DELETE FROM notes" }, conversationId: "c1", createdAt: Date.now(), tier: "write" } as unknown as HomeData["approvals"][number];
+  const panels = (stale: boolean): React.ReactElement => (
+    <Unconfirmed when={stale}>
+      {(["approvals", "failures"] as const).map((kind) => (
+        <Panel
+          key={kind}
+          panel={{ id: kind, kind, span: "half" }}
+          data={data({ approvals: [ask], health: { ok: false, failing: [failure], recent: { total: 2, errors: 2, rate: 1 } } })}
+          editing={false}
+          onChange={() => {}}
+          onOpenChat={() => {}}
+          onGo={() => {}}
+          onDecide={() => {}}
+          deciding={new Set()}
+          onDismissFailure={() => {}}
+          onOpenFailure={() => {}}
+          onFixFailure={() => {}}
+        />
+      ))}
+    </Unconfirmed>
+  );
+  const deciders = (): HTMLButtonElement[] => [/^Approve/, /^Deny/, "Fix", "Dismiss"].map((name) => screen.getByRole("button", { name }) as HTMLButtonElement);
+
+  it("hold an ask's Approve and Deny and a failure's Fix and Dismiss until KOS has answered, then let them go", () => {
+    const view = render(panels(true));
+    for (const button of deciders()) {
+      expect(button.disabled, button.textContent ?? "").toBe(true);
+      expect(button.getAttribute("aria-busy")).toBe("true");
+    }
+    view.rerender(panels(false));
+    for (const button of deciders()) {
+      expect(button.disabled, button.textContent ?? "").toBe(false);
+      expect(button.hasAttribute("aria-busy")).toBe(false);
+    }
   });
 });

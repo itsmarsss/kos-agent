@@ -2,6 +2,7 @@ import { Chips, DetailPane, ListLayout, NavIcon, PageBar, PaneSection, Skeleton,
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 
 import { api, type ModelRate, type SpendRead } from "./api.js";
+import { useKept } from "./resource.js";
 import { SpendPanel } from "./SpendPanel.js";
 import { draftErrors, draftOf, draftState, measureOf, RANGES, rankModels, rateModels, ratesFrom, sameRates, withoutRate, type Range, type RateDraft, type RateModel } from "./usage.js";
 
@@ -18,7 +19,8 @@ type Load = { state: "loading" } | { state: "ready"; read: SpendRead } | { state
  */
 export function UsagePage({ ratesOpen, onRates }: { ratesOpen: boolean; onRates: (open: boolean) => void }): ReactElement {
   const [days, setDays] = useState<Range>(30);
-  const [load, setLoad] = useState<Load>({ state: "loading" });
+  // Kept by its window between visits (resource.ts): Usage opens on the figures it last read, and reads again behind them.
+  const [load, setLoad] = useKept<Load>(`usage:${days}`, { state: "loading" });
   /**
    * The rates pane is the address's (#/usage/rates), so Back, a link from
    * Home and a reload all agree with it; this keeps only the model whose

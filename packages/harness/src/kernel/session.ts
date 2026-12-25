@@ -56,6 +56,8 @@ function earlierWhy(why: string): EarlierWhy {
 
 /** Stretches kept per chat; past this the oldest goes. */
 const EARLIER_MAX = 8;
+/** How many chats' set-aside stretches stay parsed between reads. */
+const EARLIER_KEPT = 4;
 
 export interface SessionStoreOptions {
   /**
@@ -234,6 +236,7 @@ export class SessionStore {
   private maxExchanges: number;
   private autoTrim: boolean;
   private onTrimmed: ((dropped: number, kept: number) => void) | undefined;
+  private readonly earlierKept = new Map<string, { sig: string; stretches: readonly EarlierHistory[] }>();
 
   constructor(
     private readonly db: Db,
@@ -436,8 +439,27 @@ export class SessionStore {
     this.write(sessionId, this.trim(sessionId, withoutPictures(this.stamped(messages))));
   }
 
-  /** What was set aside, oldest first. */
-  earlier(sessionId: string): EarlierHistory[] {
+  /**
+   * What was set aside, oldest first. Megabytes of JSON for a long chat,
+   * and asked for on every read of it, so the last few chats read are kept
+   * as parsed: dropped on any write here, and checked against the rows
+   * (how many, the newest, when it was last put aside) for a delete made
+   * elsewhere. The lists are shared: a caller reads them, never changes them.
+   */
+  earlier(sessionId: string): readonly EarlierHistory[] {
+    const mark = this.db.prepare(`SELECT COUNT(*) AS n, MAX(rowid) AS top, MAX(at) AS at FROM chat_session_earlier WHERE id = ?`).get(sessionId) as { n: number; top: number | null; at: number | null };
+    const sig = `${mark.n}:${mark.top ?? 0}:${mark.at ?? 0}`;
+    const kept = this.earlierKept.get(sessionId);
+    if (kept?.sig === sig) return kept.stretches;
+    const stretches = mark.n === 0 ? [] : this.readEarlier(sessionId);
+    this.earlierKept.delete(sessionId);
+    this.earlierKept.set(sessionId, { sig, stretches });
+    // The oldest read goes first: a Map keeps the order its keys were set in.
+    if (this.earlierKept.size > EARLIER_KEPT) this.earlierKept.delete(this.earlierKept.keys().next().value!);
+    return stretches;
+  }
+
+  private readEarlier(sessionId: string): EarlierHistory[] {
     const rows = this.db.prepare(`SELECT at, why, messages_json FROM chat_session_earlier WHERE id = ? ORDER BY at, rowid`).all(sessionId) as {
       at: number;
       why: string;
@@ -481,6 +503,7 @@ export class SessionStore {
       // A stretch that does not read is started afresh rather than lost with what joins it.
     }
     this.db.prepare(`UPDATE chat_session_earlier SET at = ?, messages_json = ? WHERE rowid = ?`).run(this.now(), JSON.stringify([...before, ...dropped]), last.rowid);
+    this.earlierKept.delete(sessionId);
   }
 
   /**
@@ -503,11 +526,13 @@ export class SessionStore {
     if (i < 0) return false;
     kept.splice(i, 1);
     this.db.prepare(`UPDATE chat_session_earlier SET messages_json = ? WHERE rowid = ?`).run(JSON.stringify(kept), last.rowid);
+    this.earlierKept.delete(sessionId);
     return true;
   }
 
   private putAside(sessionId: string, why: EarlierWhy, messages: ModelMessage[]): void {
     this.db.prepare(`INSERT INTO chat_session_earlier (id, at, why, messages_json) VALUES (?, ?, ?, ?)`).run(sessionId, this.now(), why, JSON.stringify(messages));
+    this.earlierKept.delete(sessionId);
     // The oldest stretch goes once there are too many; a chat cleared every
     // day is not a chat whose every day is worth keeping on the page.
     this.db

@@ -137,11 +137,20 @@ export function ensureAuditSchema(db: Db): void {
 /** The columns added since the table was first made, in the order they came. */
 const AUDIT_COLUMNS = ["conversation_id", "approved_by", "decided_via", "approval_id", "turn_id", "run_id"] as const;
 
+/** The hourly count's statement (`byHour`): read by `audit_log_at`, which the plan test holds it to. */
+export const BY_HOUR_SQL = `SELECT (created_at / 3600000) * 3600000 AS hour,
+                COUNT(*) AS calls,
+                SUM(is_error) AS errors
+         FROM audit_log WHERE created_at >= ?
+         GROUP BY hour ORDER BY hour`;
+
 function ensureAuditIndexes(db: Db): void {
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_run ON audit_log (run_id) WHERE run_id IS NOT NULL`);
   // Calls with no run, by chat and time (how a run from before run ids finds its steps), and by time alone (what ran outside any run).
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_unrun ON audit_log (conversation_id, created_at) WHERE run_id IS NULL`);
   db.exec(`CREATE INDEX IF NOT EXISTS audit_log_unrun_at ON audit_log (created_at) WHERE run_id IS NULL`);
+  // Every call by time: the Overview counts the last day's by the hour every few seconds, and without this it read the whole log to do it.
+  db.exec(`CREATE INDEX IF NOT EXISTS audit_log_at ON audit_log (created_at)`);
 }
 
 /**
@@ -260,15 +269,7 @@ export class AuditLog {
    * back; a chart pads the quiet ones. `hour` is the start of the hour in ms.
    */
   byHour(since: number): HourCount[] {
-    return this.db
-      .prepare(
-        `SELECT (created_at / 3600000) * 3600000 AS hour,
-                COUNT(*) AS calls,
-                SUM(is_error) AS errors
-         FROM audit_log WHERE created_at >= ?
-         GROUP BY hour ORDER BY hour`,
-      )
-      .all(since) as HourCount[];
+    return this.db.prepare(BY_HOUR_SQL).all(since) as HourCount[];
   }
 
   /** The newest call's id, 0 before any: a mark to count a run's own calls from. */

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { tick } from "./resource.js";
 import { AgentFaces, Announcer, ease, Explain, faceDataUrl, KOS_SEED, KosLook, lookOf, MentionNames, NotFound, overlayScroll, pageArrive, PageBar, PageBarShell, RowsLoading, sheetOpen, toast, ToastHost } from "@kos/kit";
 import { errorWords, fileRef, slugWords } from "@kos/shared";
 
@@ -292,6 +294,8 @@ export function App(): React.ReactElement {
     };
     // Runs and their steps are not polled here: History reads them a page at a time, and only while it is open.
     const stamp = themeStamp();
+    // What the open page keeps live (the Overview's panels) is read again on the same beat.
+    tick();
     const settled = await Promise.allSettled([
       api.status(),
       api.approvals(),

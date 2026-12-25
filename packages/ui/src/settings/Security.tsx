@@ -1,5 +1,5 @@
 import { toolWords } from "@kos/shared";
-import { DangerZone, Explain, Pill, SettingRow, SettingsCard, StatusStrip, Tag, toast, useInstantSetting } from "@kos/kit";
+import { DangerZone, Explain, Pill, SettingRow, SettingsCard, StatusStrip, Tag, toast, useInstantSetting, useUnconfirmed } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type BrowserSessions, type PermissionRule } from "../api.js";
@@ -44,9 +44,11 @@ export function SecurityTab(): ReactElement {
     return value;
   });
   const hostsRaw = env["KOS_ALLOWED_HOSTS"]?.value ?? "";
+  // The list is written whole, so it is only ever written from one KOS answered for on this visit: a kept copy could bring back a site removed elsewhere.
+  const unconfirmed = useUnconfirmed();
   const hosts = useInstantSetting<string[]>({
     value: hostsRaw.split(",").map((h) => h.trim()).filter(Boolean),
-    save: (list) => saveEnv("KOS_ALLOWED_HOSTS", list.join(", ")).then(() => list),
+    save: (list) => (unconfirmed ? Promise.reject(new Error("Settings are still loading")) : saveEnv("KOS_ALLOWED_HOSTS", list.join(", ")).then(() => list)),
     words: (list, _asked) => `Sites KOS may reach: ${list.length}`,
     note: () => "From the next time KOS starts.",
     same: (a, b) => a.join() === b.join(),

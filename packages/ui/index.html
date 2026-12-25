@@ -18,8 +18,30 @@
     <meta name="apple-mobile-web-app-title" content="KOS" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>KOS</title>
+    <!-- The theme this browser last drew, set before the sheet paints: the app's script is a second or more behind it on a slow link, and until it ran a light-theme owner saw the dark page. The same reading as theme.ts. -->
+    <script>
+      try {
+        var kept = localStorage.getItem("kos.theme");
+        var light = kept === "light" || (kept !== "dark" && matchMedia("(prefers-color-scheme: light)").matches);
+        document.documentElement.dataset.theme = light ? "light" : "dark";
+      } catch (e) {}
+    </script>
+    <!-- What shows until the sheet and the script arrive: the page's own ground (styles.css's --bg for each theme), and bars where the page will be.
+         The same waiting rule as the kit's placeholders (wait.tsx): nothing for the first 150 ms, so a fast load flashes none. It stays until KOS has taken this tab (TokenGate.tsx), which takes it away. -->
+    <style>
+      :root { background: #0c0e12; }
+      :root[data-theme="light"] { background: #f4f5f8; }
+      .boot { position: fixed; inset: 0; display: grid; align-content: start; gap: 14px; padding: 76px 16px 0; max-width: 720px; margin: 0 auto; animation: boot-in 150ms linear 150ms both; }
+      .boot i { display: block; height: 14px; border-radius: 6px; background: #181c26; }
+      :root[data-theme="light"] .boot i { background: #e3e6ec; }
+      .boot i:nth-child(1) { width: 38%; height: 20px; }
+      .boot i:nth-child(3) { width: 82%; }
+      .boot i:nth-child(4) { width: 64%; }
+      @keyframes boot-in { from { opacity: 0; } }
+    </style>
   </head>
   <body>
+    <div id="boot" class="boot" role="status" aria-busy="true" aria-label="Loading KOS"><i></i><i></i><i></i><i></i></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

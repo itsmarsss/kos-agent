@@ -8,6 +8,7 @@ import { readSecretValues, SecretField, clearSecretValues } from "./Secrets.js";
 import { useOverlayScroll } from "./OverlayScroll.js";
 import { Tooltip } from "./Tooltip.js";
 import { useSteadyPress } from "./useSteadyPress.js";
+import { useUnconfirmed } from "./unconfirmed.js";
 
 /**
  * An approval, as every web surface asks it: who asks and when it lapses,
@@ -101,6 +102,8 @@ function handFocusOn(next: HTMLElement | null): void {
 
 export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false, onDecide, labels, noRemember = false, bare = false, meta, extra, children, headless = false, untitled = false, pressRef }: AskCardProps): ReactElement {
   const [pressed, setPressed] = useState<"yes" | "always" | "no" | null>(null);
+  // Drawn from a read not confirmed yet (Unconfirmed), the card waits: the ask may have been decided since.
+  const unconfirmed = useUnconfirmed();
   // Past its time the card says so where its yes was, its buttons still: nothing moves under a pointer resting there.
   const [lapsed, setLapsed] = useState(() => expiresAt !== undefined && Date.now() >= expiresAt);
   useEffect(() => {
@@ -143,7 +146,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
   const [codeError, setCodeError] = useState<string>();
   const decide = (which: "yes" | "always" | "no"): void => {
     // One decision per card: a second press, or a key held down, sends nothing more.
-    if (busy || pressed) return;
+    if (busy || pressed || unconfirmed) return;
     // Past its time it has lapsed, whatever the host has not yet said: no press decides it.
     if (expiresAt !== undefined && Date.now() >= expiresAt) {
       setHeld("This ask has lapsed. Nothing will run.");
@@ -193,7 +196,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
    * Escape is not a no: it passes on, as it does everywhere.
    */
   const onKeyDown = (e: KeyboardEvent<HTMLElement>): void => {
-    if (busy || e.repeat || e.target !== e.currentTarget) return;
+    if (busy || unconfirmed || e.repeat || e.target !== e.currentTarget) return;
     if (e.key === "Enter") {
       if (tooLong || !keyboardFocused(e.currentTarget)) return;
       e.preventDefault();
@@ -320,7 +323,7 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           </span>
         )}
         {always && (
-          <button type="button" className="kos-ask-always" disabled={busy} onClick={() => decide("always")}>
+          <button type="button" className="kos-ask-always" disabled={busy || unconfirmed} aria-busy={unconfirmed || undefined} onClick={() => decide("always")}>
             {busy && pressed === "always" ? (
               working("always", always)
             ) : (
@@ -331,11 +334,11 @@ export function AskCard({ view, tool, args, why, asker, expiresAt, busy = false,
           </button>
         )}
         {extra}
-        <button type="button" className="btn kos-ask-no" disabled={busy || lapsed} title="Deny (⌘⌫)" onClick={() => decide("no")}>
+        <button type="button" className="btn kos-ask-no" disabled={busy || lapsed || unconfirmed} aria-busy={unconfirmed || undefined} title="Deny (⌘⌫)" onClick={() => decide("no")}>
           {working("no", labels?.no ?? "Deny")}
         </button>
         {!tooLong && (
-          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || lapsed || (asksCode && !codeReady)} title={lapsed ? "This ask has lapsed. Nothing will run." : "Approve (Enter)"} onClick={() => decide("yes")}>
+          <button type="button" className="btn btn--primary kos-ask-yes" disabled={busy || lapsed || unconfirmed || (asksCode && !codeReady)} aria-busy={unconfirmed || undefined} title={lapsed ? "This ask has lapsed. Nothing will run." : "Approve (Enter)"} onClick={() => decide("yes")}>
             {lapsed ? "Lapsed" : working("yes", labels?.yes ?? "Approve")}
           </button>
         )}
