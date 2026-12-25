@@ -272,6 +272,15 @@ struct SessionTimeTests {
     #expect(none == nil)
   }
 
+  @Test func moreTimeKeepsWhatTheSessionIsAt() throws {
+    var sessions = Sessions()
+    let start = Date(timeIntervalSince1970: 1_000)
+    try live(&sessions, at: start, minutes: 10)
+    _ = sessions.status(sessions.live!.id, from: sessions.origin!, step: "Reading", waiting: true)
+    _ = sessions.extend(now: start)
+    #expect(sessions.live?.waiting == true && sessions.live?.step == "Reading")
+  }
+
   private func why(_ sessions: Sessions, _ id: String) -> ErrorCode? {
     do {
       try sessions.standing(id)
@@ -292,6 +301,10 @@ struct SessionTimeTests {
       #expect(why(stopped, "s1") == .denied && !stopped.leftBehind("s1"))
       _ = sessions.ownerLeft()
       #expect(why(sessions, "s1") == .away && sessions.leftBehind("s1"))
+      // The lock, the display's sleep and the Mac's come one after another, and a Stop may follow.
+      let again = sessions.ownerLeft()
+      let stop = sessions.end()
+      #expect(again == nil && stop == nil && why(sessions, "s1") == .away)
       // The next one is its own.
       try sessions.ask("s2", from: "dev_home")
       _ = sessions.end()

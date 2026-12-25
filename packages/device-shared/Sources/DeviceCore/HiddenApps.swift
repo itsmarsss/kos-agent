@@ -54,6 +54,8 @@ public struct RulesKeeper {
   private var stored: Bool
   /// The store would not give the rules up: what is in hand stands in for them, and no change is kept until it does.
   public private(set) var refused: Bool
+  /// The owner's last change was read right and not taken.
+  private var unkept = false
   private let load: () -> Loaded
   private let save: (OwnerRules) -> Bool
   private let oldHidden: () -> [String]
@@ -89,6 +91,12 @@ public struct RulesKeeper {
     if loaded.stored { take(loaded) }
   }
 
+  /// What the owner is told while their rules are not theirs to change, wherever they change them.
+  public var problem: String? {
+    if refused { return "The Keychain would not give up your rules, so KOS is paused and nothing you change here is kept. Allow KOS for Mac its Keychain item, then turn the pause off." }
+    return unkept ? "The Keychain would not keep that. Allow KOS for Mac its Keychain item, then try again." : nil
+  }
+
   /// The owner's change, kept or not made: true when the rules in hand are others now, by the change or by the store
   /// giving up at last what it had refused. `edit` says what to do to the rules it is given, never what they were when
   /// a window drew them: those may have been standing in for the kept ones.
@@ -97,7 +105,7 @@ public struct RulesKeeper {
     askAgain()
     var next = rules
     edit(&next)
-    if next != rules { write(next) }
+    unkept = next != rules && !write(next)
     return rules != before
   }
 

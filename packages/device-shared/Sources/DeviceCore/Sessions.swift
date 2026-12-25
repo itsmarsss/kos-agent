@@ -31,7 +31,7 @@ public struct LiveSession: Equatable, Sendable {
   public let requester: String
   /// The chat that asked, by id, when KOS said.
   public let conversation: String?
-  public let until: Date
+  public fileprivate(set) var until: Date
   public let target: SessionTarget
   public fileprivate(set) var space: Space
   public fileprivate(set) var paused = false
@@ -89,7 +89,8 @@ public struct Sessions: Sendable {
 
   /// The owner left the Mac: what is live or asked for is over. Its id, when there was one.
   public mutating func ownerLeft() -> String? {
-    let id = end()
+    // Locking, the display's sleep and the Mac's each say so: only the one that ended something is remembered.
+    guard let id = end() else { return nil }
     leftBehind = id
     return id
   }
@@ -255,7 +256,7 @@ public struct Sessions: Sendable {
   /// Ends whatever is live or being asked for; the id it ended.
   @discardableResult
   public mutating func end() -> String? {
-    leftBehind = nil
+    if phase != .idle { leftBehind = nil }
     defer {
       phase = .idle
       origin = nil
@@ -277,12 +278,11 @@ public struct Sessions: Sendable {
 
   /// The owner gave the live session more time: its new end, or nothing when none is live.
   public mutating func extend(now: Date) -> Date? {
-    guard case .live(let session) = phase else { return nil }
-    let until = min(session.until.addingTimeInterval(Self.extension_), now.addingTimeInterval(Self.furthest))
-    phase = .live(LiveSession(
-      id: session.id, task: session.task, requester: session.requester, conversation: session.conversation,
-      until: until, target: session.target, space: session.space, paused: session.paused, lastActivity: now))
-    return until
+    guard case .live(var session) = phase else { return nil }
+    session.until = min(session.until.addingTimeInterval(Self.extension_), now.addingTimeInterval(Self.furthest))
+    session.lastActivity = now
+    phase = .live(session)
+    return session.until
   }
 
   /// The window the session works in moved or was resized: the same coordinates, over its new frame.

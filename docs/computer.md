@@ -854,16 +854,18 @@ steps.
   while the Mac is locked, its displays are asleep, its saver is up or
   another user is in front, granted or not (`away`), or a grant would undo
   the end a moment later. The app also looks once a second, for a notice
-  macOS did not give.
-- **The Mac does not lock by itself while KOS works.** KOS's own clicks and
-  keys are no input macOS counts, so an idle display would end every
-  session the owner is not touching. KOS for Mac keeps the display on
-  while a session is live, not paused and not waiting on the owner
-  (`DisplayAwake`), so for as long as that the Mac does not idle-lock
-  either: at most the session's time limit, and its idle limit when KOS
-  does nothing. It is let go the moment the session pauses, waits or ends,
-  and by macOS if the app quits or crashes. Locking by hand, a lid closed or
-  a hot corner still ends the session.
+  macOS did not give, and ends the session when two looks in a row find the
+  Mac so: a monitor switched over leaves it without one for a moment.
+- **The Mac does not lock by itself while a session is live.** Much of
+  KOS's work (a press by ref, a look, a wait) posts no input, so an idle
+  display would go off under it and end the session. KOS for Mac keeps the
+  display on while a session is live and not paused (`DisplayAwake`), so
+  for as long as that the Mac does not idle-lock either: at most the
+  session's time limit, and its idle limit when KOS does nothing. A wait
+  for the owner's yes keeps it, so they can give it from their phone; it
+  counts as idle. It is let go when the session pauses or ends, and by
+  macOS if the app quits or crashes. Locking by hand, a lid closed or a hot
+  corner still ends the session.
 - **Work the owner did not start stays off.** A schedule, a blob's own timer
   or a guest in a channel cannot start a session unless the owner allows it
   in Settings, Devices, and then the device still asks.
@@ -1271,8 +1273,9 @@ model on both devices; one table on each, keyed by the KOS and the target.
   apps hidden. If the Keychain refuses to
   keep a change, Settings says so beside the switch. If it refused to give
   the rules up, Settings shows what stands in for them (paused, the
-  password apps, no grants), says so there, and writes nothing until it
-  does; the owner's next change is then made to the rules it holds. A
+  password apps, no grants), says so beside the switch and the hidden
+  apps, and keeps no change until it does; the owner's next change is
+  then made to the rules it holds, and the stop key is armed again. A
   version from before the hidden list was kept there drops the list the
   first time it writes the rules; the password apps are hidden again on
   the way back up, and what else the owner hid is to be hidden again.
@@ -2177,5 +2180,7 @@ menu) and `partial` (stopped after part of the secret went in); for
 auto-generated) and `changed` (copied over since the preview); for
 `vault.key` and `vault.unwrap`, `not_here` (asked by a KOS not on this Mac)
 and, for `vault.unwrap`, `key` (the slot was sealed to another Mac's key);
-for `session.begin`, `away` (the Mac is locked, or another user is in front); in [Whole screen](#whole-screen), `refused`
-(an app it refuses, or work that is not the owner's own turn).
+for `session.begin`, `away` (the Mac is locked, its displays
+are asleep, its screen saver is up or another user is in front, now or
+before the session began); in [Whole screen](#whole-screen),
+`refused` (an app it refuses, or work that is not the owner's own turn).

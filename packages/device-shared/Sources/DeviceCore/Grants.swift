@@ -327,6 +327,20 @@ public enum ShutOff {
   public static func ends(pausing on: Bool) -> Bool { on }
 }
 
+/// One of the owner's rules that something is set up by (the stop key macOS holds): set up afresh whenever it is
+/// another, whether they changed it or the Keychain gave it up only now.
+public struct Followed<Rule: Equatable> {
+  private var last: Rule?
+
+  public init() {}
+
+  /// Whether `rule` is another than it was set up by; the first always is.
+  public mutating func changed(_ rule: Rule) -> Bool {
+    defer { last = rule }
+    return last != rule
+  }
+}
+
 /// What the owner let a session do without asking each step, said to KOS with the session: the target they allowed
 /// on this Mac, for this time or always. KOS's own holds (what a step acts on) are not this device's to lift.
 public struct SessionAuto: Encodable, Equatable, Sendable {

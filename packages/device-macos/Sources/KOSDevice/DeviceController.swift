@@ -71,6 +71,7 @@ final class DeviceController {
   private lazy var indexer = ScreenIndexer(tree)
   private var queue: Task<Void, Never>?
   private var ticker: Timer?
+  private var awayLooks = AwayLooks()
   /// While KOS works in one window: keeps the session's coordinates and the border on it.
   private var follower: Timer?
 
@@ -480,6 +481,7 @@ final class DeviceController {
     // Raising the window and the owner's typing take a while: a lock or a Stop meanwhile ended it, and it does not begin.
     try sessions.standing(params.session)
     owner.start(grace: Self.handOverGrace, takeover: settings.takeover)
+    awayLooks = AwayLooks()
     ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.tick() }
     }
@@ -635,8 +637,8 @@ final class DeviceController {
   }
 
   private func tick() {
-    // A notice macOS held back, or one missed, ends it a second late rather than never.
-    if OwnerAway.system.isAwayNow { return ownerLeft() }
+    // A notice missed ends it two seconds late rather than never.
+    if awayLooks.saw(away: OwnerAway.system.isAwayNow) { return ownerLeft() }
     if let reason = sessions.due(Date()) { end(reason) }
   }
 

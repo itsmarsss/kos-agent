@@ -110,6 +110,42 @@ struct HiddenAppsTests {
     }
   }
 
+  @Test("the stop key is armed again when the rules come back, and the owner is told what was not kept until then")
+  func backAgain() {
+    let kept = Kept()
+    kept.item = Self.before
+    kept.refuses = true
+    var keeper = kept.keeper()
+    var armed = Followed<StopKey>()
+    // At launch: the stand-in rules set none.
+    let first = armed.changed(keeper.rules.stopKey)
+    #expect(first && keeper.rules.stopKey == .none)
+    let hidden = keeper.change { $0.hide("com.apple.mail") }
+    let meanwhile = armed.changed(keeper.rules.stopKey)
+    #expect(!hidden && keeper.problem != nil && !meanwhile)
+    kept.refuses = false
+    // Turning the pause off changes nothing in the kept rules, and brings them back.
+    let back = keeper.change { $0.paused = false }
+    #expect(back && keeper.problem == nil)
+    let another = armed.changed(keeper.rules.stopKey)
+    #expect(another && keeper.rules.stopKey == .period)
+    let same = armed.changed(keeper.rules.stopKey)
+    #expect(!same)
+  }
+
+  @Test("a change the Keychain reads and will not keep is said, until one is kept")
+  func unkept() {
+    let kept = Kept()
+    kept.item = Self.before
+    var keeper = kept.keeper()
+    kept.refuses = true
+    let changed = keeper.change { $0.hide("com.apple.mail") }
+    #expect(!changed && keeper.problem != nil && !keeper.hiddenApps.contains("com.apple.mail"))
+    kept.refuses = false
+    let again = keeper.change { $0.hide("com.apple.mail") }
+    #expect(again && keeper.problem == nil)
+  }
+
   @Test("a store that refuses to be read is never written, though it would take a write")
   func neverOverRefused() {
     var saved = 0

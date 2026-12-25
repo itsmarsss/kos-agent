@@ -61,15 +61,16 @@ struct DisplayAwakeTests {
     #expect(holds.up == 1)
   }
 
-  @Test func letGoWhileKOSWaitsOnTheOwner() throws {
+  /// They may say yes from their phone; the idle limit ends a wait nobody answers, and the hold with it.
+  @Test func heldWhileKOSWaitsOnTheOwnerUntilTheIdleLimit() throws {
     let awake = awake()
     var sessions = try live()
-    awake.follow(sessions.live)
     _ = sessions.status("s1", from: "dev_home", step: nil, waiting: true)
     awake.follow(sessions.live)
-    #expect(holds.up == 0)
-    _ = sessions.status("s1", from: "dev_home", step: nil, waiting: false)
-    awake.follow(sessions.live)
     #expect(holds.up == 1)
+    #expect(sessions.due(now.addingTimeInterval(sessions.idleLimit)) == .idle)
+    _ = sessions.end()
+    awake.follow(sessions.live)
+    #expect(holds.up == 0)
   }
 }

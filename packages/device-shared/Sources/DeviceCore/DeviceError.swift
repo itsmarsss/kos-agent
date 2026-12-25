@@ -29,7 +29,8 @@ public enum ErrorCode: String, Codable, Sendable {
   case notHere = "not_here"
   /// vault.unwrap: the slot was sealed to another Mac's vault key.
   case key
-  /// session.begin: the Mac is locked, or another user is in front, so there is nobody's screen to share.
+  /// session.begin: the Mac is locked, its displays are asleep, its screen saver is up or another user is in front, or it came
+  /// to that before the session began: there is nobody's screen to share.
   case away
   /// Whole screen is on, and this is none of what it covers: an app it refuses, or work that is not the owner's turn.
   case refused
