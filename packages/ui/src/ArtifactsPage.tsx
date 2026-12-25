@@ -313,7 +313,8 @@ export function ArtifactsPage({
       KINDS.flatMap(([value, word]): ChipOption<ArtifactKind | "all">[] => {
         const n = value === "all" ? matching.length : matching.filter((a) => a.artifactKind === value).length;
         const held = value === "all" || value === kind || (source ?? []).some((a) => a.artifactKind === value);
-        return held ? [[value, <>{word}<Count n={n} /></>]] : [];
+        // All's figure is the bar's only while no search or project narrows it.
+        return held ? [[value, <>{word}<Count n={n} said={value === "all" && n === source?.length} /></>]] : [];
       }),
     [matching, kind, source],
   );
