@@ -259,8 +259,19 @@ describe("KOS served over MCP", () => {
       const second = await call(client, "files_read", { path: "docs/plan.md", more: first.more });
       expect((second.text as string).length).toBeGreaterThan(0);
       expect(second.more).toBeUndefined();
-      // The jail every file read goes through holds here too.
+      // The jail every file read goes through holds here too, and KOS's own files are neither listed nor read.
       expect((await call(client, "files_read", { path: "../outside" })).isError).toBe(true);
+      // A miss does not say where the workspace is on the host's disk.
+      expect(JSON.stringify(await call(client, "files_read", { path: "docs/missing.md" }))).not.toContain(root);
+      writeFileSync(join(root, "mcp.json"), JSON.stringify({ servers: { other: { headers: { authorization: "Bearer another-servers-key" } } } }));
+      const top = ((await call(client, "files_read")).items as { name: string }[]).map((e) => e.name);
+      expect(top).toContain("docs");
+      expect(top.filter((n) => ["mcp.json", "kos.sqlite", ".kos", "profile.json"].includes(n))).toEqual([]);
+      for (const path of ["mcp.json", "./MCP.json", "kos.sqlite", ".kos", "docs/../mcp.json"]) {
+        const refused = await call(client, "files_read", { path });
+        expect(refused.isError).toBe(true);
+        expect(JSON.stringify(refused)).not.toContain("another-servers-key");
+      }
 
       // Memory by the tags this key was granted: the other claim is not its to see.
       const claims = (await call(client, "memory_recall")).items as { key: string }[];

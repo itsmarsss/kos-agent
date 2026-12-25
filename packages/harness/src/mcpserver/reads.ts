@@ -1,6 +1,8 @@
+import { relative, sep } from "node:path";
+
 import { summarizeAction, taintLine } from "@kos/shared";
 
-import { listDirectory, readForText } from "../kernel/files.js";
+import { isReserved, listDirectory, readForText } from "../kernel/files.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { callerRecall } from "../memory/callermemory.js";
 import type { Caller } from "../memory/callers.js";
@@ -193,12 +195,20 @@ export function artifacts(kernel: Kernel, input: { id?: string; project?: string
   return { id: record.id, title: record.title, kind: view.kind, version: view.version, ...part(input.detail ? source : plainText(source), input.more) };
 }
 
-/** A workspace folder's entries, or a file's words, through the jail every file read goes through. */
+/**
+ * A workspace folder's entries, or a file's words, through the jail every
+ * file read goes through. The workspace's own files (its database, its
+ * state, mcp.json with other servers' keys) are neither listed nor read,
+ * as KOS's own file tools refuse them to a chat.
+ */
 export async function files(kernel: Kernel, input: { path?: string; more?: string }): Promise<Record<string, unknown>> {
-  const path = input.path?.trim() || ".";
+  // Named as the jail resolves it, so "a/../mcp.json" is tested as what it is.
+  const path = relative(kernel.workspace.root, kernel.workspace.resolve(input.path?.trim() || ".")).split(sep).join("/") || ".";
+  const own = (p: string): boolean => isReserved(kernel.workspace.root, p);
+  if (path !== "." && own(path)) throw new Refused("that is KOS's own file, not read from outside");
   let entries;
   try {
-    entries = listDirectory(kernel.workspace, path);
+    entries = listDirectory(kernel.workspace, path).filter((e) => !own(e.path));
   } catch (err) {
     // Not a folder: read as a file, whose own error is the one worth telling.
     if (path === ".") throw err;

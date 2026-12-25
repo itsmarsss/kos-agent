@@ -28,8 +28,9 @@ function scrubbed<T>(kernel: Kernel, value: T): T {
   return value;
 }
 
-function refusal(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+/** Why a call failed, without where the workspace is on the host's disk. */
+function refusal(kernel: Kernel, err: unknown): string {
+  return (err instanceof Error ? err.message : String(err)).split(kernel.workspace.root).join("the workspace");
 }
 
 export async function callTool(kernel: Kernel, caller: Caller, tool: ToolSpec, input: Record<string, unknown>): Promise<CallOutcome> {
@@ -57,6 +58,6 @@ export async function callTool(kernel: Kernel, caller: Caller, tool: ToolSpec, i
   } catch (err) {
     // It did nothing, so the id is free to try again with.
     if (requestId !== undefined) kernel.callerLedger.release(caller.id, requestId);
-    return refused(refusal(err));
+    return refused(refusal(kernel, err));
   }
 }
