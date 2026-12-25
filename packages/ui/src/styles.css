@@ -579,7 +579,7 @@ select {
  */
 body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
   top: auto;
-  bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + 1rem);
+  bottom: calc(var(--kb-inset, 0px) + var(--safe-bottom, 0px) + 1rem);
   right: auto;
   left: 1rem;
   width: min(22.5rem, calc(100vw - 2rem));
@@ -595,7 +595,7 @@ body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
 }
 body:has(:where(.drawer)) .kos-toasts {
   top: auto;
-  bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + var(--control-h) + 2rem);
+  bottom: calc(var(--kb-inset, 0px) + var(--safe-bottom, 0px) + var(--control-h) + 2rem);
   right: 1rem;
   left: auto;
   width: min(22.5rem, calc(100vw - 2rem));
@@ -604,21 +604,21 @@ body:has(:where(.drawer)) .kos-toasts {
 /* Where the window has room beside the drawer: in the bottom corner of the dimmed page, beside it. */
 @media (min-width: 62rem) {
   body:has(:where(.drawer:not(.drawer--wide))) .kos-toasts {
-    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    bottom: calc(1rem + var(--safe-bottom, 0px));
     right: 41rem;
     width: min(22.5rem, calc(100vw - 42rem));
   }
 }
 @media (min-width: 78rem) {
   body:has(:where(.drawer--wide)) .kos-toasts {
-    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    bottom: calc(1rem + var(--safe-bottom, 0px));
     right: 57rem;
     width: min(22.5rem, calc(100vw - 58rem));
   }
 }
 body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   top: auto;
-  bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + 1rem);
+  bottom: calc(var(--kb-inset, 0px) + var(--safe-bottom, 0px) + 1rem);
   right: auto;
   left: 1rem;
   width: min(22.5rem, calc(100vw - 2rem));
@@ -5240,7 +5240,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 /* A phone takes it as a sheet from the foot, over a dim page. */
 @media (max-width: 640px) {
   .recall-scrim { display: block; position: fixed; inset: 0; z-index: 999; background: rgb(0 0 0 / 0.4); }
-  .recall-pop { left: 0; right: 0; bottom: 0; width: auto; max-height: min(80dvh, calc(100% - 3rem)); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .recall-pop { left: 0; right: 0; bottom: 0; width: auto; max-height: min(80dvh, calc(100% - 3rem)); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: var(--safe-bottom, 0px); }
   .recall-open { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .recall-pop { animation: none; } .recall-item { transition: none; } }
@@ -7055,7 +7055,7 @@ html.has-presenter { overflow: hidden; }
 }
 /* A phone's comments are a sheet from the foot (kit .kos-sheet), edge to edge, over the home indicator's strip. */
 @media (max-width: 640px) {
-  .artifact-notes-panel.kos-sheet { inset: auto 0 0; border-width: 1px 0 0; padding: 1.1rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
+  .artifact-notes-panel.kos-sheet { inset: auto 0 0; border-width: 1px 0 0; padding: 1.1rem 0.75rem calc(0.75rem + var(--safe-bottom, 0px)); }
 }
 .versions-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .versions-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
@@ -7135,7 +7135,7 @@ html.has-presenter { overflow: hidden; }
 .lightbox-prev, .lightbox-next { position: absolute; top: 50%; z-index: 1; width: 2.5rem; height: 2.5rem; transform: translateY(-50%); }
 .lightbox-prev { left: 1rem; }
 .lightbox-next { right: 1rem; }
-.lightbox-caption { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 0.6rem; margin: 0; padding: 0.6rem 1rem max(0.9rem, env(safe-area-inset-bottom)); color: #f2f4f8; font-size: var(--text-base); text-align: center; }
+.lightbox-caption { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 0.6rem; margin: 0; padding: 0.6rem 1rem max(0.9rem, var(--safe-bottom, 0px)); color: #f2f4f8; font-size: var(--text-base); text-align: center; }
 .lightbox-time { color: color-mix(in srgb, #fff 60%, transparent); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .lightbox-img { transition: none; } }
 /* A phone: the picture edge to edge, the arrows over its foot, a swipe to move. */
@@ -7144,7 +7144,7 @@ html.has-presenter { overflow: hidden; }
   .lightbox-stage { padding: 0; }
   .lightbox-img { max-height: calc(100vh - 9rem); border-radius: 0; box-shadow: none; }
   /* The arrows sit either side of the words at the foot, clear of the picture. */
-  .lightbox-prev, .lightbox-next { top: auto; bottom: max(0.6rem, env(safe-area-inset-bottom)); transform: none; }
+  .lightbox-prev, .lightbox-next { top: auto; bottom: max(0.6rem, var(--safe-bottom, 0px)); transform: none; }
   .lightbox-caption { min-height: 3.2rem; align-items: center; padding-inline: 3.75rem; }
 }
 /* —— the file manager (finder/) ——

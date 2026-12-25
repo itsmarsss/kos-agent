@@ -632,10 +632,17 @@
  * an app opened from the Home Screen runs edge to edge in KOS's own
  * background; the shell keeps its controls clear of them. In a browser's
  * tab, and on a computer, every inset is 0 and nothing here moves.
+ *
+ * At the foot KOS keeps clear of the home indicator, not of the whole zone
+ * the system reserves for it (34 px on an iPhone, the bar itself 5 px high
+ * and 8 px up): --safe-bottom is that zone capped at 20 px, which no control
+ * is drawn in, and every foot, page end, sheet and toast is spaced by it.
+ * Grounds reach the screen's edge by padding inside them, so nothing reads
+ * the zone itself (touch.test.ts).
  */
 :root {
   --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-bottom: min(env(safe-area-inset-bottom, 0px), 20px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 }
@@ -703,7 +710,7 @@ body::before {
   html, body { overflow-x: clip; overscroll-behavior-x: none; }
   .phonebar { top: var(--safe-top); }
   .ops { min-height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top)); }
-  .ops-page { padding-bottom: calc(2rem + var(--safe-bottom)); }
+  .ops-page { padding-bottom: calc(0.75rem + var(--safe-bottom)); }
   /* A chat's composer sits above the home indicator, the page no taller than what is left. */
   .ops-page--full {
     height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top));
