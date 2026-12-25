@@ -38,8 +38,8 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.actions.pair = { [weak self] in self?.pair() }
     model.actions.grant = { [weak self] grant in self?.grant(grant) }
     model.actions.restart = { SystemPermissions.relaunch() }
-    model.actions.hide = { [weak self] id in self?.settings.hiddenApps.append(id) }
-    model.actions.unhide = { [weak self] id in self?.settings.hiddenApps.removeAll { $0.caseInsensitiveCompare(id) == .orderedSame } }
+    model.actions.hide = { [weak self] id in self?.settings.hide(id) }
+    model.actions.unhide = { [weak self] id in self?.settings.unhide(id) }
     model.actions.close = { [weak self] in self?.window.performClose(nil) }
     model.actions.minimize = { [weak self] in self?.window.miniaturize(nil) }
     model.actions.copyLog = { [weak self] in self?.copyLog() }
@@ -80,6 +80,9 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     refresher = nil
   }
 
+  /// Said beside the Pause switch, which is on by itself then.
+  private static let refused = "The Keychain would not give up your rules. Allow KOS for Mac its Keychain item, then turn this off."
+
   /// What macOS has granted and which apps are hidden or could be: read again while the window is open.
   func refreshSystem() {
     let now = SystemPermissions.current()
@@ -96,6 +99,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.onlyStopInSession = settings.onlyStopInSession
     model.timeInMenuBar = settings.timeInMenuBar
     model.pausedHere = settings.pausedHere
+    if settings.rulesRefused { model.pauseProblem = Self.refused } else if model.pauseProblem == Self.refused { model.pauseProblem = nil }
     model.stopKey = settings.stopKey
     let several = model.kos.count > 1
     let grants = settings.grants.grants.map { grant -> GrantEntry in

@@ -43,10 +43,36 @@ struct OwnerAwayTests {
     #expect(EndReason.away.rawValue == "away")
   }
 
-  @Test func theLockAndAnotherUserAreReadFromMacOSAtAStart() {
-    #expect(OwnerAway.isAway(session: ["CGSSessionScreenIsLocked": true, kCGSessionOnConsoleKey as String: true]))
-    #expect(OwnerAway.isAway(session: [kCGSessionOnConsoleKey as String: false]))
-    #expect(!OwnerAway.isAway(session: [kCGSessionOnConsoleKey as String: true]))
-    #expect(!OwnerAway.isAway(session: [:]))
+  /// A watch on a Mac whose login session and displays read as given.
+  private func watch(_ session: [String: Any]?, asleep: [Bool] = [false], distributed: NotificationCenter = NotificationCenter()) -> OwnerAway {
+    OwnerAway(centers: .init(workspace: NotificationCenter(), distributed: distributed)) { .init(session: session, displaysAsleep: asleep) }
+  }
+
+  private static let front: [String: Any] = [kCGSessionOnConsoleKey as String: true]
+
+  @Test func aStartIsRefusedBehindTheLockAndUnderAnotherUser() {
+    #expect(!watch(Self.front).isAwayNow)
+    #expect(watch(["CGSSessionScreenIsLocked": true, kCGSessionOnConsoleKey as String: true]).isAwayNow)
+    #expect(watch([kCGSessionOnConsoleKey as String: false]).isAwayNow)
+    // macOS says nothing of a session: not taken for one in front.
+    #expect(watch(nil).isAwayNow)
+  }
+
+  @Test func aStartIsRefusedWithEveryDisplayAsleepThoughNotLockedYet() {
+    #expect(watch(Self.front, asleep: [true]).isAwayNow)
+    #expect(watch(Self.front, asleep: [true, true]).isAwayNow)
+    #expect(watch(Self.front, asleep: []).isAwayNow)
+    #expect(!watch(Self.front, asleep: [true, false]).isAwayNow)
+  }
+
+  @Test func aStartIsRefusedWhileTheSaverIsUp() {
+    for gone in OwnerAway.saverGone {
+      let distributed = NotificationCenter()
+      let away = watch(Self.front, distributed: distributed)
+      distributed.post(name: Notification.Name("com.apple.screensaver.didstart"), object: nil)
+      #expect(away.isAwayNow)
+      distributed.post(name: gone, object: nil)
+      #expect(!away.isAwayNow)
+    }
   }
 }

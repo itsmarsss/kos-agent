@@ -29,13 +29,46 @@ public final class OwnerAway: NSObject {
   ]
   /// The screen locked, or its saver started: macOS says these to every app, by name.
   public static let distributedNotices: [Notification.Name] = [
-    Notification.Name("com.apple.screenIsLocked"), Notification.Name("com.apple.screensaver.didstart"),
+    Notification.Name("com.apple.screenIsLocked"), saverUpNotice,
   ]
 
-  private var told: [(String) -> Void] = []
+  /// The saver gone, by its own notice or by what cannot happen under it: a missed one never refuses starts for good.
+  static let saverGone: [Notification.Name] = [
+    Notification.Name("com.apple.screensaver.didstop"), Notification.Name("com.apple.screenIsUnlocked"),
+  ]
+  private static let saverUpNotice = Notification.Name("com.apple.screensaver.didstart")
 
-  public init(centers: Centers) {
+  private var told: [(String) -> Void] = []
+  private var saverUp = false
+  private let reading: () -> Reading
+
+  /// What macOS says of the Mac at one moment.
+  struct Reading {
+    /// The login session in front; none when macOS says nothing of one.
+    var session: [String: Any]?
+    /// Each display there is, and whether it is asleep.
+    var displaysAsleep: [Bool]
+
+    static func now() -> Reading {
+      var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+      var count: UInt32 = 0
+      let read = CGGetOnlineDisplayList(UInt32(ids.count), &ids, &count) == .success
+      return Reading(
+        session: CGSessionCopyCurrentDictionary() as? [String: Any],
+        displaysAsleep: read ? ids.prefix(Int(count)).map { CGDisplayIsAsleep($0) != 0 } : [])
+    }
+  }
+
+  public convenience init(centers: Centers) {
+    self.init(centers: centers, reading: Reading.now)
+  }
+
+  init(centers: Centers, reading: @escaping () -> Reading) {
+    self.reading = reading
     super.init()
+    for name in Self.saverGone {
+      centers.distributed.addObserver(self, selector: #selector(saverStopped(_:)), name: name, object: nil)
+    }
     for name in Self.workspaceNotices {
       centers.workspace.addObserver(self, selector: #selector(left(_:)), name: name, object: nil)
     }
@@ -49,14 +82,14 @@ public final class OwnerAway: NSObject {
     }
   }
 
-  /// Whether the screen is locked, or another user's session is in front, as macOS says it at this moment: what a
-  /// start is refused by, since one made while the owner is away would outlive the end their leaving brought.
-  public static var isAwayNow: Bool {
-    isAway(session: CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:])
-  }
-
-  static func isAway(session: [String: Any]) -> Bool {
-    session["CGSSessionScreenIsLocked"] as? Bool == true || session[kCGSessionOnConsoleKey] as? Bool == false
+  /// Whether the owner's eyes are off the Mac at this moment: the screen locked, another user's session in front, every
+  /// display asleep, or the saver up. What a start is refused by, since one made meanwhile would outlive the end their
+  /// leaving brought: no second notice comes for a display already dark. What cannot be read counts as away.
+  public var isAwayNow: Bool {
+    let now = reading()
+    guard !saverUp, let session = now.session else { return true }
+    return session["CGSSessionScreenIsLocked"] as? Bool == true || session[kCGSessionOnConsoleKey] as? Bool == false
+      || now.displaysAsleep.allSatisfy { $0 }
   }
 
   /// `act` is told each time the owner's eyes leave the Mac, with the notice that said so. Kept as long as the watch is.
@@ -66,6 +99,11 @@ public final class OwnerAway: NSObject {
 
   /// macOS says these on the main thread, before it sleeps or locks: what must end has ended when this returns.
   @objc private func left(_ note: Notification) {
+    if note.name == Self.saverUpNotice { saverUp = true }
     for act in told { act(note.name.rawValue) }
+  }
+
+  @objc private func saverStopped(_: Notification) {
+    saverUp = false
   }
 }

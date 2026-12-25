@@ -82,7 +82,33 @@ public struct Sessions: Sendable {
   /// The KOS the session is asked for by or live for, by its pairing's device id.
   public private(set) var origin: String?
 
+  /// The session or the ask the owner's leaving ended last, by its id: what its start is told of.
+  private var leftBehind: String?
+
   public init() {}
+
+  /// The owner left the Mac: what is live or asked for is over. Its id, when there was one.
+  public mutating func ownerLeft() -> String? {
+    let id = end()
+    leftBehind = id
+    return id
+  }
+
+  /// Whether the owner's leaving is what ended `id`.
+  public func leftBehind(_ id: String) -> Bool { leftBehind == id }
+
+  /// Whether a start under way still stands, asked after each wait in it: why not, as KOS is told, when it does not.
+  public func standing(_ id: String) throws {
+    switch phase {
+    case .asking(id): return
+    case .live(let session) where session.id == id: return
+    default: break
+    }
+    if leftBehind == id {
+      throw DeviceError(.away, "The Mac was locked, went to sleep, started its screen saver or changed user before the session began. Tell the owner what you needed it for.")
+    }
+    throw DeviceError(.denied, "It was stopped before the session began.")
+  }
 
   /// Whether `origin` asked for the session there is, or holds it.
   public func owns(_ origin: String) -> Bool {
@@ -229,6 +255,7 @@ public struct Sessions: Sendable {
   /// Ends whatever is live or being asked for; the id it ended.
   @discardableResult
   public mutating func end() -> String? {
+    leftBehind = nil
     defer {
       phase = .idle
       origin = nil

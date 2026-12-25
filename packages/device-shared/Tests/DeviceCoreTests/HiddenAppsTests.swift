@@ -15,7 +15,7 @@ struct HiddenAppsTests {
 
     func keeper(paired: Bool = true) -> RulesKeeper {
       RulesKeeper(
-        load: { self.refuses ? .init(Data()) : .init(self.item, paired: paired) },
+        load: { self.refuses ? .refused : .init(self.item, paired: paired) },
         save: { rules in
           guard !self.refuses else { return false }
           self.item = rules.kept()
@@ -77,23 +77,46 @@ struct HiddenAppsTests {
     }
   }
 
-  @Test("a Keychain that refused at launch is asked again before a change, so the change writes over nothing it holds")
-  func refusedThenGiven() {
-    let kept = Kept()
-    var rules = OwnerRules()
-    rules.hiddenApps = HiddenApps.standard + ["com.apple.MobileSMS"]
-    rules.stopKey = .period
-    kept.item = rules.kept()
-    kept.refuses = true
-    var keeper = kept.keeper()
-    #expect(keeper.rules.paused && keeper.hiddenApps == HiddenApps.standard)
-    let refused = keeper.change { $0.paused = false }
-    #expect(!refused && keeper.rules.paused)
-    kept.refuses = false
-    let changed = keeper.change { $0.hiddenApps?.append("com.apple.mail") }
-    #expect(changed)
-    #expect(keeper.hiddenApps == HiddenApps.standard + ["com.apple.MobileSMS", "com.apple.mail"])
-    #expect(keeper.rules.stopKey == .period && !keeper.rules.paused)
+  @Test("a Keychain that refused at launch is asked again before a change, and each edit is made to the rules it holds")
+  func refusedThenGiven() throws {
+    let now = Date(timeIntervalSince1970: 0)
+    let edits: [(inout OwnerRules) -> Void] = [
+      { $0.hide("com.apple.mail") }, { $0.unhide("com.1password.1password") }, { $0.paused = false }, { $0.stopKey = .period },
+      { $0.allow(.app(bundle: "com.apple.Notes", team: GrantTarget.appleSigner), for: "dev_home", name: "Notes", now: now) }, { $0.grants.remove(.screen, for: "dev_other") },
+    ]
+    for edit in edits {
+      let kept = Kept()
+      var rules = OwnerRules()
+      rules.hiddenApps = HiddenApps.standard + ["com.apple.MobileSMS"]
+      rules.stopKey = .period
+      rules.grants.allow(.screen, for: "dev_home", name: "", now: now, hidden: { _ in false })
+      kept.item = rules.kept()
+      kept.refuses = true
+      var keeper = kept.keeper()
+      // What a window draws meanwhile, and what its owner then changes.
+      #expect(keeper.refused && keeper.rules.paused && keeper.hiddenApps == HiddenApps.standard && keeper.rules.grants.grants.isEmpty)
+      let whileRefused = keeper.change(edit)
+      #expect(!whileRefused && keeper.rules.paused && kept.saves == 0)
+      kept.refuses = false
+      let changed = keeper.change(edit)
+      // Told as a change even when the edit makes none: the rules in hand are the kept ones now, not the stand-ins.
+      #expect(changed && !keeper.refused)
+      #expect(keeper.hiddenApps.contains("com.apple.MobileSMS"))
+      #expect(keeper.rules.grants.grants.contains { $0.kos == "dev_home" && $0.target == .screen })
+      #expect(keeper.rules.stopKey == .period && !keeper.rules.paused)
+      var expected = rules
+      edit(&expected)
+      #expect(keeper.rules == expected)
+    }
+  }
+
+  @Test("a store that refuses to be read is never written, though it would take a write")
+  func neverOverRefused() {
+    var saved = 0
+    var keeper = RulesKeeper(load: { .refused }, save: { _ in saved += 1; return true }, oldHidden: { [] }, moved: {})
+    let changed = keeper.change { $0.paused = false }
+    keeper.keep()
+    #expect(!changed && saved == 0 && keeper.rules.paused)
   }
 
   @Test("a Mac not paired yet makes no item for the list until the owner changes it or pairs")
