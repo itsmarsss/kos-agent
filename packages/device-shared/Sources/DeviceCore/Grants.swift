@@ -227,12 +227,16 @@ public struct Stops: Equatable, Sendable {
   }
 }
 
-/// What the owner keeps on this Mac that consent rests on: their grants, the pause and the stop key. Kept where
-/// only KOS for Mac writes (its Keychain item), since any program running as the owner can write a preference.
+/// What the owner keeps on this Mac that consent rests on: their grants, the pause, the stop key and the apps hidden
+/// from KOS. Kept where only KOS for Mac writes (its Keychain item), since any program running as the owner can write
+/// a preference.
 public struct OwnerRules: Codable, Equatable, Sendable {
   public var grants = GrantTable()
   public var paused = false
   public var stopKey = StopKey.none
+  /// The apps KOS never sees or acts on, by bundle id. None where none were kept: rules from before the list was
+  /// kept here, or ones that could not be read (RulesKeeper says what holds then).
+  public var hiddenApps: [String]?
 
   public init() {}
 
@@ -246,10 +250,15 @@ public struct OwnerRules: Codable, Equatable, Sendable {
       start.paused = paired
       return start
     }
-    if let rules = try? JSONDecoder().decode(OwnerRules.self, from: kept) { return rules }
+    if let rules = decoded(kept) { return rules }
     var locked = OwnerRules()
     locked.paused = true
     return locked
+  }
+
+  /// Rules that read as KOS for Mac writes them, else none.
+  static func decoded(_ kept: Data) -> OwnerRules? {
+    try? JSONDecoder().decode(OwnerRules.self, from: kept)
   }
 
   public func kept() -> Data? {
