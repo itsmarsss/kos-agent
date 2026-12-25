@@ -261,7 +261,12 @@ While KOS is in control:
   controls are the page's: a "copy" button a site puts beside a field is
   not KOS's to guard;
 - apps on the device's hidden list (password managers by default) are blanked
-  from what it sees, and it cannot act on them.
+  from what it sees, and it cannot act on them. The Mac keeps the list with
+  the grants (see [Standing grants](#standing-grants)). It was once a
+  preference: the first launch that finds it there moves it, keeping what
+  the owner added and hiding any password app missing from it again, since a
+  preference cannot say who took one off. A preference written after that
+  changes nothing.
 
 ## The clipboard
 
@@ -832,13 +837,22 @@ steps.
   a grant or widen one.
 - **A session is bounded**: one at a time across every KOS the device is
   paired with (another that asks is answered `busy`), ended at its time limit,
-  when idle, on Stop, when the app quits, and when the connection to the KOS
-  that owns it drops (KOS for Chrome alone waits 10 s for it to come back,
-  and KOS keeps a Chrome's session 20 s for it to say it still holds it; a
-  step taken meanwhile waits, and is never sent after Stop). Only that KOS
-  can act in it or end it. KOS's
-  kill switch ends every session. The device sets the longest session and the
-  idle limit; KOS only says how long it asks for.
+  when idle, on Stop, when the app quits, when the Mac leaves the owner's
+  eyes (next), and when the connection to the KOS that owns it drops (KOS
+  for Chrome alone waits 10 s for it to come back, and KOS keeps a Chrome's
+  session 20 s for it to say it still holds it; a step taken meanwhile
+  waits, and is never sent after Stop). Only that KOS can act in it or end
+  it. KOS's kill switch ends every session. The device sets the longest
+  session and the idle limit; KOS only says how long it asks for.
+- **No session goes on unseen.** On a Mac a session, or an ask for one,
+  ends when the screen locks or its saver starts, the display or the Mac
+  sleeps, or another user is switched to (`OwnerAway`, the watch the
+  microphone ends on). A button KOS holds is let go at once, the step in
+  flight ends, and KOS is told why (`away`). It is not a Stop: standing
+  grants stay as they are and the next start is not made to ask. Nothing
+  starts again by itself when the owner is back, and no session starts
+  while the Mac is locked or another user is in front, granted or not
+  (`away`), or a grant would undo the end a moment later.
 - **Work the owner did not start stays off.** A schedule, a blob's own timer
   or a guest in a channel cannot start a session unless the owner allows it
   in Settings, Devices, and then the device still asks.
@@ -1239,10 +1253,11 @@ model on both devices; one table on each, keyed by the KOS and the target.
   call adds, widens or lists a grant; `session.begin` carries no field
   the device reads as one; `auto` is only ever said by the device, and
   KOS reads it only from a device whose hello says `grants`. On the Mac
-  the grants, the pause and the stop key are kept in KOS for Mac's own
-  Keychain item, not in preferences, so another program running as the
-  owner cannot write them; what cannot be read there, or is missing on a
-  Mac that is paired, is no grant, and paused. If the Keychain refuses to
+  the grants, the pause, the stop key and the hidden list are kept in KOS
+  for Mac's own Keychain item, not in preferences, so another program
+  running as the owner cannot write them; what cannot be read there, or is
+  missing on a Mac that is paired, is no grant, paused, and the password
+  apps hidden. If the Keychain refuses to
   keep a change, Settings says so beside the switch.
 - **Shutting it off**, all on the device and all at once, mid-step too
   (the step in flight ends as with Stop): Stop on the bar; Escape twice;
@@ -1897,7 +1912,7 @@ the key taking a listening over drops what came before it, and says
 turns it off (the repeat button, the cross, **Stop listening** in the menu
 bar's panel), or one of exactly these happens: the display or the Mac
 sleeps, the screen locks or its saver starts, another user is switched to
-(`ListeningGuard`); **Pause KOS on this Mac** is turned on; or macOS
+(`ListeningGuard`, on the watch computer sessions end on, `OwnerAway`); **Pause KOS on this Mac** is turned on; or macOS
 refuses the microphone or speech recognition, at first or because the
 owner took it back. Nothing else turns it off:
 
@@ -2061,7 +2076,7 @@ Device: `{ "t": "event", "name": "session.paused", "data": { "session": "...", "
 | `session.resumed` | `session` |
 | `session.scrolled` | `session` (the owner scrolled without taking over; sent once until KOS takes a whole-screen picture, and until then KOS acts on nothing but a look) |
 | `session.extended` | `session`, `until` (the owner gave it more time on the device) |
-| `session.ended` | `session`, `reason` (`owner`, `expired`, `idle`, `quit`, `host`, `window`, `detached`: Chrome's debugging bar was closed, `restarted`: a Chrome's worker started again and lost it) |
+| `session.ended` | `session`, `reason` (`owner`, `expired`, `idle`, `quit`, `host`, `window`, `away`: the Mac was locked, slept, started its screen saver or changed user, `detached`: Chrome's debugging bar was closed, `restarted`: a Chrome's worker started again and lost it) |
 | `screen.changed` | `session`, `watch`, `seq`, `full`, `index?`, `picture?`, `masked?`, `app? {name?, bundle?}` (the app in front, as a look says it) (see [Watching the screen](#watching-the-screen)) |
 | `update.state` | `build` (the id KOS told of), `state` (`reloading`: a Chrome reloads into it now; `missing`: its folder never came to hold it, so it is loaded from another, and KOS settles it as still behind) |
 | `push.token` | A phone's only: `token` (APNs' device token, hex) and `env` (`sandbox`, `production`); with no `token`, notifications are off and KOS forgets the one it had (see [Push](#push)) |
@@ -2096,4 +2111,5 @@ menu) and `partial` (stopped after part of the secret went in); for
 `clipboard.read`, `concealed` (an item is marked concealed, transient or
 auto-generated) and `changed` (copied over since the preview); for
 `vault.key` and `vault.unwrap`, `not_here` (asked by a KOS not on this Mac)
-and, for `vault.unwrap`, `key` (the slot was sealed to another Mac's key).
+and, for `vault.unwrap`, `key` (the slot was sealed to another Mac's key);
+for `session.begin`, `away` (the Mac is locked, or another user is in front).
