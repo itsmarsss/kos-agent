@@ -305,7 +305,9 @@ const GEOMETRY = `(() => {
   }
   // Two hairlines with nothing between them: a row's own under one its group draws.
   const doubled = all(".list-rows > .list-row").filter((row) => parseFloat(getComputedStyle(row).borderBottomWidth) > 0 && getComputedStyle(row).backgroundImage !== "none").map((row) => row.dataset.rowId);
-  return { lefts, slabs, gaps: [...new Set(gaps)], tiles: [...new Set(tiles)], trailing, more: [...new Set(more)], small: [...new Set(small)], doubled, wide: document.documentElement.scrollWidth - innerWidth, rows: all(".list-row, .tile, .chats-row, .setting-row").length };
+  // A time is never what a long line cuts.
+  const cutTimes = all(".list-rows > .list-row .list-row-time").filter(seen).filter((t) => t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().right > innerWidth - 15).map((t) => t.textContent);
+  return { lefts, slabs, gaps: [...new Set(gaps)], tiles: [...new Set(tiles)], trailing, cutTimes, more: [...new Set(more)], small: [...new Set(small)], doubled, wide: document.documentElement.scrollWidth - innerWidth, rows: all(".list-row, .tile, .chats-row, .setting-row").length };
 })()`;
 
 interface Geometry {
@@ -314,6 +316,7 @@ interface Geometry {
   gaps: number[];
   tiles: string[];
   trailing: string[];
+  cutTimes: string[];
   more: string[];
   small: string[];
   doubled: string[];
@@ -490,6 +493,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(g.lefts.filter((left) => left !== 16)).toEqual([]);
       expect(g.slabs).toEqual([]);
       expect(g.trailing).toEqual([]);
+      expect(g.cutTimes).toEqual([]);
       expect(g.more).toEqual([]);
       expect(g.small).toEqual([]);
       expect(g.doubled).toEqual([]);
