@@ -580,7 +580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let mine = session.map { chat.isMine(origin: $0, conversation: conversation) } ?? false
     // Whatever is live or asked for ends here, an idle session of the window's own chat too; its KOS is told by
     // the Stop itself. A turn of the window's chat that Stop did not reach is told as well (ShutOff.stop).
-    let does = ShutOff.stop(sessionLive: session != nil, sessionIsChats: mine, chatBusy: chat.model.busy)
+    let does = ShutOff.stop(sessionLive: session != nil, wholeOn: controller.whole.phase != .off, sessionIsChats: mine, chatBusy: chat.model.busy)
     // Stop drops what the microphone was hearing too. Hands-free is the owner's switch, and stays as they left it.
     chat.dropHeard()
     if does.endSession { controller.stop() }

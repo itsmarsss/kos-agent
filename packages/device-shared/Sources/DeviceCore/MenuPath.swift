@@ -23,6 +23,22 @@ public enum MenuPath {
     return frame.contains(point)
   }
 
+  /// Whether the front app's Apple menu is open, however it came to be: a click, or an arrow key from the menu beside it.
+  /// Its rows are then the next keys' and the next click's.
+  public static func appleMenuOpen<Access: TreeAccess>(in app: Access.Element, _ access: Access) -> Bool {
+    guard let bar = access.element("AXMenuBar", of: app), let first = access.children(of: bar).first else { return false }
+    return access.facts(of: first)?.selected == true
+  }
+
+  /// Why nothing is pressed at a point in Whole screen, for the menus there: the Apple menu is open or under it, or a
+  /// password field has focus and a menu is under it, or something that does not say what it is.
+  public static func refusal<Access: TreeAccess>(at point: Point, in app: Access.Element, menus: DeviceError?, _ access: Access) -> DeviceError? {
+    if appleMenuOpen(in: app, access) || appleMenu(at: point, in: app, access) { return appleMenuRefusal }
+    guard let menus else { return nil }
+    guard let role = access.element(at: point).flatMap({ access.facts(of: $0) })?.role else { return menus }
+    return ["AXMenu", "AXMenuItem", "AXMenuBar", "AXMenuBarItem"].contains(role) ? menus : nil
+  }
+
   /// The refusal for it.
   public static var appleMenuRefusal: DeviceError {
     DeviceError(.target, "The Apple menu is this Mac's own; KOS picks nothing from it.")

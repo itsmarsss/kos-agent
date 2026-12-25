@@ -81,6 +81,12 @@ final class ScreenTree: TreeAccess, @unchecked Sendable {
     return AXUIElementGetPid(element, &pid) == .success ? pid : nil
   }
 
+  /// Who macOS says has the keyboard: the app, and the process of its focused element. Neither, when it does not say.
+  func keyboard() -> (app: Int32?, element: Int32?) {
+    guard let app = element(kAXFocusedApplicationAttribute, of: Self.system) else { return (nil, nil) }
+    return (pid(of: app), element(kAXFocusedUIElementAttribute, of: app).flatMap(pid))
+  }
+
   func press(_ element: AXUIElement) -> ActOutcome {
     perform(kAXPressAction, on: element)
   }

@@ -7,20 +7,35 @@ public protocol OwnerHandProving {
   func prove(_ reason: String) async -> Bool
 }
 
+/// One moment, by the clock on the wall and by one nobody can set, which runs on through sleep and never goes back.
+public struct Moment: Equatable, Sendable {
+  public let date: Date
+  public let steady: ContinuousClock.Instant
+
+  public init(date: Date, steady: ContinuousClock.Instant) {
+    self.date = date
+    self.steady = steady
+  }
+
+  public static var now: Moment { Moment(date: Date(), steady: .now) }
+
+  func after(_ seconds: TimeInterval) -> ContinuousClock.Instant { steady.advanced(by: .seconds(seconds)) }
+}
+
 /// The owner's hand, proven a moment ago. Only the ask makes one, so nothing KOS sends, no window and no voice can
 /// stand in for it.
 public struct HandProof: Sendable {
   /// How long a proof is good for: made and used at once, never kept for later.
   static let lifetime: TimeInterval = 5
 
-  let at: Date
+  let at: Moment
 
-  private init(at: Date) {
+  private init(at: Moment) {
     self.at = at
   }
 
   @MainActor
-  public static func ask(_ hand: OwnerHandProving, reason: String, now: () -> Date = Date.init) async -> HandProof? {
+  public static func ask(_ hand: OwnerHandProving, reason: String, now: () -> Moment = { .now }) async -> HandProof? {
     await hand.prove(reason) ? HandProof(at: now()) : nil
   }
 }
@@ -105,21 +120,22 @@ public struct WholeScreen: Equatable, Sendable {
   public private(set) var phase = Phase.off
   /// The one KOS it is for, by its pairing's device id.
   public private(set) var kos: String?
-  public private(set) var until: Date?
+  /// Its end, by the clock nobody can set.
+  private var deadline: ContinuousClock.Instant?
 
   public init() {}
 
   /// The one way on. `ready` is read again after the proof: the owner may have locked the Mac, or KOS been paused,
   /// while the sheet was up.
-  public mutating func turnOn(_ proof: HandProof, for kos: String?, minutes: Int = defaultMinutes, ready: Ready, now: Date) throws {
+  public mutating func turnOn(_ proof: HandProof, for kos: String?, minutes: Int = defaultMinutes, ready: Ready, now: Moment) throws {
     guard phase == .off else { throw Refusal.already }
     guard let kos, !kos.isEmpty else { throw Refusal.noKOS }
-    let age = now.timeIntervalSince(proof.at)
-    guard age >= 0, age <= HandProof.lifetime else { throw Refusal.oldProof }
+    let age = proof.at.steady.duration(to: now.steady)
+    guard age >= .zero, age <= .seconds(HandProof.lifetime) else { throw Refusal.oldProof }
     if let lacks = ready.lacks { throw Refusal.notReady(lacks) }
     phase = .on
     self.kos = kos
-    until = now.addingTimeInterval(TimeInterval(max(1, minutes) * 60))
+    deadline = now.after(TimeInterval(max(1, minutes) * 60))
   }
 
   /// The owner's hand, Take over, or their voice.
@@ -136,6 +152,13 @@ public struct WholeScreen: Equatable, Sendable {
     return true
   }
 
+  /// What KOS says of it with `session.end`: the owner's Stop off this Mac, or its kill switch. Its own KOS's word
+  /// counts, with a session or none, and all it can do is end it.
+  public func ended(by origin: String, stopped: Bool, halted: Bool) -> End? {
+    guard phase != .off, kos == origin else { return nil }
+    return halted ? .shutOff : stopped ? .owner : nil
+  }
+
   /// Off, whatever it was. True when it was on or paused: what else ends with it is the caller's.
   @discardableResult
   public mutating func end() -> Bool {
@@ -145,17 +168,26 @@ public struct WholeScreen: Equatable, Sendable {
   }
 
   /// Why it should end now, if it should: its time is out, or something it needs is gone. Paused does not stop the clock.
-  public func over(_ now: Date, ready: Ready) -> End? {
-    guard phase != .off, let until else { return nil }
-    return now >= until ? .limit : ready.lacks
+  public func over(_ now: Moment, ready: Ready) -> End? {
+    guard phase != .off else { return nil }
+    return isOut(now) ? .limit : ready.lacks
+  }
+
+  /// Whether its time is out: asked at each step, not left to a timer a napping app may hold up.
+  public func isOut(_ now: Moment) -> Bool {
+    deadline.map { now.steady >= $0 } ?? false
+  }
+
+  /// When it ends, on the wall's clock as it stands; none while it is off.
+  public func until(_ now: Moment) -> Date? {
+    deadline.map { now.date.addingTimeInterval(now.steady.duration(to: $0) / .seconds(1)) }
   }
 
   /// The owner gave it more time: its new end.
-  public mutating func extend(now: Date) -> Date? {
-    guard phase != .off, let until else { return nil }
-    let next = min(until.addingTimeInterval(Sessions.extension_), now.addingTimeInterval(Sessions.furthest))
-    self.until = next
-    return next
+  public mutating func extend(now: Moment) -> Date? {
+    guard let deadline, !isOut(now) else { return nil }
+    self.deadline = min(deadline.advanced(by: .seconds(Sessions.extension_)), now.after(Sessions.furthest))
+    return until(now)
   }
 
   // MARK: What it does for a session
@@ -173,8 +205,8 @@ public struct WholeScreen: Equatable, Sendable {
     case refused(DeviceError)
   }
 
-  public func start(for kos: String, turn: TurnKind?) -> Start {
-    guard phase != .off, kos == self.kos, let turn, let until else { return .asEver }
+  public func start(for kos: String, turn: TurnKind?, now: Moment) -> Start {
+    guard phase != .off, kos == self.kos, let turn, !isOut(now), let until = until(now) else { return .asEver }
     guard turn == .owner else {
       return .refused(DeviceError(.refused, "Whole screen is on for the owner's own turns. Work they did not start uses nothing on this Mac until it is off."))
     }
@@ -184,7 +216,7 @@ public struct WholeScreen: Equatable, Sendable {
 }
 
 /// Whose turn a session is asked in, as KOS says it: the owner's own, at the time, or any other (a schedule, a guest,
-/// a dispatch, another program's job). A KOS from before Whole screen says neither.
+/// another program's job). Neither is said by a KOS from before Whole screen, or of a dispatch, which is no part of it.
 public enum TurnKind: String, Decodable, Equatable, Sendable {
   case owner, other
 

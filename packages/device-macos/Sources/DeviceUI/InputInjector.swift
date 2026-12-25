@@ -8,41 +8,64 @@ import Foundation
 /// from the owner's. Pointer moves glide rather than jump, so the owner can
 /// follow them. Before every step the controller is asked whether to go on;
 /// an action stopped half way lets go of any button or key it was holding,
-/// so the owner never takes over with a stuck shift or a held drag.
+/// so the owner never takes over with a stuck shift or a held drag. In Whole screen each beat is also held to what
+/// the step began on (`hold`), right before it is posted.
 @MainActor
-final class InputInjector: SecretKeyboard {
+public final class InputInjector: SecretKeyboard {
+  /// Where the events go, to one app alone when a pid is given, and where the pointer is. Tests give their own.
+  public struct Outlet {
+    var post: (CGEvent, pid_t?) -> Void
+    var cursor: () -> CGPoint
+
+    public static let system = Outlet(
+      post: { event, pid in if let pid { event.postToPid(pid) } else { event.post(tap: .cghidEventTap) } },
+      cursor: { CGEvent(source: nil)?.location ?? .zero })
+  }
+
   static let stamp: Int64 = 0x4B4F_5344
 
+  private let outlet: Outlet
   private let source = CGEventSource(stateID: .hidSystemState)
   /// Where and when the pointer was last sent, for telling KOS's motion apart even if the stamp is lost.
   private var lastPointer: (point: CGPoint, at: Date)?
   /// A drag has the left button down.
   private var holdsLeft = false
   /// Each point the pointer passes, so KOS's cursor follows it.
-  var onPointer: ((CGPoint) -> Void)?
+  public var onPointer: ((CGPoint) -> Void)?
   /// Each burst of typing, so the cursor's tag can say KOS is typing.
-  var onKeys: (() -> Void)?
+  public var onKeys: (() -> Void)?
   /// Why to stop now, asked before each step; nothing to go on.
-  var interruption: () -> DeviceError? = { nil }
+  public var interruption: () -> DeviceError? = { nil }
   /// The owner would rather KOS's pointer got there than be watched getting there.
-  var quick: () -> Bool = { false }
+  public var quick: () -> Bool = { false }
+  /// Whether what the next beat lands on is still what the step may touch.
+  public var hold: (StepBeat) throws -> Void = { _ in }
+  /// Asked once the pointer is there and before it presses, for what is read away from the main thread.
+  public var arrived: @MainActor () async throws -> Void = {}
 
-  func move(to target: CGPoint, holding button: MouseButton? = nil) async throws {
-    let glide = Glide(from: Point(Displays.cursor()), to: Point(target), quick: quick())
+  public init(outlet: Outlet = .system) {
+    self.outlet = outlet
+  }
+
+  public func move(to target: CGPoint, holding button: MouseButton? = nil) async throws {
+    let start = outlet.cursor()
+    let glide = Glide(from: Point(x: start.x, y: start.y), to: Point(x: target.x, y: target.y), quick: quick())
     for point in glide.points {
-      try check()
+      try check(.passing)
       let type = button.map(Self.dragType) ?? .mouseMoved
-      post(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point.cg, mouseButton: Self.cgButton(button ?? .left)))
-      onPointer?(point.cg)
+      let at = CGPoint(x: point.x, y: point.y)
+      post(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: Self.cgButton(button ?? .left)))
+      onPointer?(at)
       try await wait(glide.interval)
     }
   }
 
-  func click(at point: CGPoint, button: MouseButton, count: Int, modifiers: Modifiers) async throws {
+  public func click(at point: CGPoint, button: MouseButton, count: Int, modifiers: Modifiers) async throws {
     try await move(to: point)
+    try await arrived()
     let flags = CGEventFlags(rawValue: modifiers.rawValue)
     for n in 1...count {
-      try check()
+      try check(.pressing)
       for down in [true, false] {
         let event = CGEvent(
           mouseEventSource: source, mouseType: down ? Self.downType(button) : Self.upType(button),
@@ -56,8 +79,10 @@ final class InputInjector: SecretKeyboard {
     }
   }
 
-  func drag(from start: CGPoint, to end: CGPoint) async throws {
+  public func drag(from start: CGPoint, to end: CGPoint) async throws {
     try await move(to: start)
+    try await arrived()
+    try check(.pressing)
     post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left))
     holdsLeft = true
     defer { letGo() }
@@ -68,17 +93,18 @@ final class InputInjector: SecretKeyboard {
 
   /// Lets go of the button a drag is holding, at once: a session that ends as the Mac sleeps cannot wait for the
   /// drag's next step to notice. The one thing held from one step to the next; keys go down and up in one.
-  func letGo() {
+  public func letGo() {
     guard holdsLeft else { return }
     holdsLeft = false
-    post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: Displays.cursor(), mouseButton: .left))
+    post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: outlet.cursor(), mouseButton: .left))
   }
 
   /// Lines, positive down and right, one notch at a time so it scrolls rather than leaps.
-  func scroll(at point: CGPoint, dx: Int, dy: Int) async throws {
+  public func scroll(at point: CGPoint, dx: Int, dy: Int) async throws {
     try await move(to: point)
+    try await arrived()
     for step in 0..<max(abs(dx), abs(dy)) {
-      try check()
+      try check(.passing)
       let vertical = step < abs(dy) ? Int32(-dy.signum()) : 0
       let horizontal = step < abs(dx) ? Int32(-dx.signum()) : 0
       post(CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: vertical, wheel2: horizontal, wheel3: 0))
@@ -86,22 +112,23 @@ final class InputInjector: SecretKeyboard {
     }
   }
 
-  func type(_ steps: [TypingStep]) async throws {
+  public func type(_ steps: [TypingStep]) async throws {
     for step in steps {
-      try check()
-      onKeys?()
       switch step {
-      case .text(let run): postText(run)
+      case .text(let run):
+        try check(.keys(nil))
+        onKeys?()
+        postText(run)
       case .key(let combo): try await press(combo, times: 1)
       }
       try await wait(0.012)
     }
   }
 
-  func press(_ combo: KeyCombo, times: Int) async throws {
+  public func press(_ combo: KeyCombo, times: Int) async throws {
     let held = Modifiers.pressable.filter { combo.modifiers.contains($0.0) }
     for n in 0..<times {
-      try check()
+      try check(.keys(combo))
       onKeys?()
       var flags: Modifiers = []
       var down: [(Modifiers, UInt16)] = []
@@ -124,7 +151,7 @@ final class InputInjector: SecretKeyboard {
 
   /// Whether an event seen system-wide is one this app posted: it carries the
   /// stamp, or it is the pointer arriving where KOS just sent it.
-  func posted(_ event: CGEvent) -> Bool {
+  public func posted(_ event: CGEvent) -> Bool {
     if event.getIntegerValueField(.eventSourceUserData) == Self.stamp { return true }
     guard let last = lastPointer, Date().timeIntervalSince(last.at) < 0.25 else { return false }
     return hypot(event.location.x - last.point.x, event.location.y - last.point.y) < 1
@@ -138,7 +165,7 @@ final class InputInjector: SecretKeyboard {
     if event.type != .keyDown, event.type != .keyUp, event.type != .scrollWheel {
       lastPointer = (event.location, Date())
     }
-    event.post(tap: .cghidEventTap)
+    outlet.post(event, nil)
   }
 
   private func postKey(_ code: UInt16, down: Bool, flags: Modifiers) {
@@ -162,7 +189,7 @@ final class InputInjector: SecretKeyboard {
       event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: base)
       if let pid {
         event.setIntegerValueField(.eventSourceUserData, value: Self.stamp)
-        event.postToPid(pid)
+        outlet.post(event, pid)
       } else {
         post(event)
       }
@@ -171,21 +198,22 @@ final class InputInjector: SecretKeyboard {
 
   // MARK: SecretKeyboard
 
-  var canPost: Bool { CGPreflightPostEventAccess() }
+  public var canPost: Bool { CGPreflightPostEventAccess() }
 
-  func post(_ units: UnsafeBufferPointer<UInt16>, to pid: Int32) throws {
+  public func post(_ units: UnsafeBufferPointer<UInt16>, to pid: Int32) throws {
     postUnits(units, to: pid)
   }
 
   /// After each character of a secret: the owner's hand or Stop halts it, and the characters are paced as typing is.
-  func between() async throws {
+  public func between() async throws {
     onKeys?()
-    try check()
+    if let reason = interruption() { throw reason }
     try await wait(0.012)
   }
 
-  private func check() throws {
+  private func check(_ beat: StepBeat) throws {
     if let reason = interruption() { throw reason }
+    try hold(beat)
   }
 
   private func wait(_ seconds: Double) async throws {

@@ -18,11 +18,16 @@ private final class FakeHand: OwnerHandProving {
 @MainActor
 @Suite("Whole screen")
 struct WholeScreenTests {
-  private let now = Date(timeIntervalSince1970: 1_700_000_000)
+  private let now = Moment(date: Date(timeIntervalSince1970: 1_700_000_000), steady: .now)
   private let home = "dev_home"
   private let ready = WholeScreen.Ready(unlocked: true, permitted: true, pausedHere: false, lineUp: true)
 
-  private func proof(at: Date? = nil) async -> HandProof {
+  /// So long after `now`; `wall`, by the clock on the wall alone, as one set by hand reads.
+  private func later(_ seconds: TimeInterval, wall: TimeInterval? = nil) -> Moment {
+    Moment(date: now.date.addingTimeInterval(wall ?? seconds), steady: now.steady.advanced(by: .seconds(seconds)))
+  }
+
+  private func proof(at: Moment? = nil) async -> HandProof {
     let when = at ?? now
     return await HandProof.ask(FakeHand(), reason: "test", now: { when })!
   }
@@ -44,8 +49,8 @@ struct WholeScreenTests {
   @Test("goes on by the owner's proven hand, for one KOS and thirty minutes")
   func turnsOn() async throws {
     let whole = try await on(minutes: WholeScreen.defaultMinutes)
-    #expect(whole.phase == .on && whole.kos == home && whole.until == now.addingTimeInterval(30 * 60))
-    #expect(whole.start(for: home, turn: .owner) == .allowed(until: whole.until!))
+    #expect(whole.phase == .on && whole.kos == home && whole.until(now) == now.date.addingTimeInterval(30 * 60))
+    #expect(whole.start(for: home, turn: .owner, now: now) == .allowed(until: whole.until(now)!))
   }
 
   @Test("a hand not given is no proof, so there is nothing to turn it on with")
@@ -81,8 +86,8 @@ struct WholeScreenTests {
     #expect(refusal("", ready, proof: given) == .noKOS)
     #expect(refusal(home, ready, proof: given) == nil)
     // A proof is used as it is made, not kept for later, nor made for one.
-    #expect(refusal(home, ready, proof: await proof(at: now.addingTimeInterval(-6))) == .oldProof)
-    #expect(refusal(home, ready, proof: await proof(at: now.addingTimeInterval(1))) == .oldProof)
+    #expect(refusal(home, ready, proof: await proof(at: later(-6))) == .oldProof)
+    #expect(refusal(home, ready, proof: await proof(at: later(1))) == .oldProof)
   }
 
   @Test("a second hand while it is on changes nothing: not its time, not its KOS")
@@ -103,7 +108,7 @@ struct WholeScreenTests {
     whole.pause()
     #expect(whole.phase == .paused)
     // Nothing starts while they have the Mac.
-    guard case .refused(let error) = whole.start(for: home, turn: .owner) else { return #expect(Bool(false), "started while paused") }
+    guard case .refused(let error) = whole.start(for: home, turn: .owner, now: now) else { return #expect(Bool(false), "started while paused") }
     #expect(error.code == .refused)
     let heard = whole.handBack(heard: true)
     #expect(!heard && whole.phase == .paused)
@@ -119,19 +124,51 @@ struct WholeScreenTests {
   @Test("a pause does not stop the clock, and more time is the owner's to give either way")
   func clock() async throws {
     for var whole in [try await on(), try await paused()] {
-      let end = now.addingTimeInterval(30 * 60)
-      #expect(whole.over(end.addingTimeInterval(-1), ready: ready) == nil)
+      let end = later(30 * 60)
+      #expect(whole.over(later(30 * 60 - 1), ready: ready) == nil)
       #expect(whole.over(end, ready: ready) == .limit)
       let more = whole.extend(now: now)
-      #expect(more == end.addingTimeInterval(15 * 60))
+      #expect(more == now.date.addingTimeInterval(45 * 60))
       #expect(whole.over(end, ready: ready) == nil)
       // Never further than a session may run.
       for _ in 0..<60 { _ = whole.extend(now: now) }
-      #expect(whole.until == now.addingTimeInterval(Sessions.furthest))
+      #expect(whole.until(now) == now.date.addingTimeInterval(Sessions.furthest))
     }
     var off = WholeScreen()
     let none = off.extend(now: now)
     #expect(none == nil)
+  }
+
+  @Test("the clock on the wall set back or forward changes neither its end nor what a step may do")
+  func wallClock() async throws {
+    var whole = try await on()
+    let setBack = later(30 * 60, wall: -86_400)
+    #expect(whole.isOut(setBack) && whole.over(setBack, ready: ready) == .limit)
+    #expect(whole.start(for: home, turn: .owner, now: setBack) == .asEver)
+    // Its time is up, so there is none to add to.
+    let more = whole.extend(now: setBack)
+    #expect(more == nil)
+    #expect(!whole.isOut(later(60, wall: 86_400)))
+  }
+
+  @Test("a Stop or the kill switch said by its own KOS ends it, with a session or none; another KOS's does not")
+  func toldToEnd() async throws {
+    for whole in [try await on(), try await paused()] {
+      #expect(whole.ended(by: home, stopped: true, halted: false) == .owner)
+      #expect(whole.ended(by: home, stopped: true, halted: true) == .shutOff)
+      #expect(whole.ended(by: home, stopped: false, halted: false) == nil)
+      #expect(whole.ended(by: "dev_work", stopped: true, halted: true) == nil)
+    }
+    #expect(WholeScreen().ended(by: home, stopped: true, halted: true) == nil)
+  }
+
+  @Test("the owner's Stop on the Mac reaches it with no session; one told of no session is kept only by a Mac it is on")
+  func stopWithNoSession() {
+    #expect(ShutOff.stop(sessionLive: false, wholeOn: true, sessionIsChats: false, chatBusy: false).endSession)
+    #expect(ShutOff.stop(sessionLive: false, wholeOn: true, sessionIsChats: false, chatBusy: true).tellChat)
+    #expect(!ShutOff.stop(sessionLive: false, wholeOn: false, sessionIsChats: false, chatBusy: true).endSession)
+    #expect(ShutOff.remembers(stopOf: "", wholeOn: true) && ShutOff.remembers(stopOf: "s1", wholeOn: false))
+    #expect(!ShutOff.remembers(stopOf: "", wholeOn: false))
   }
 
   // MARK: To Off
@@ -152,8 +189,8 @@ struct WholeScreenTests {
       let again = whole.end()
       #expect(ended && !again && whole == WholeScreen())
       // Off is off: nothing of it is left to come back to, and it has no say in a start.
-      #expect(whole.over(.distantFuture, ready: ready) == nil)
-      #expect(whole.start(for: home, turn: .owner) == .asEver && !whole.covers(home, turn: .owner))
+      #expect(whole.over(later(1e9), ready: ready) == nil)
+      #expect(whole.start(for: home, turn: .owner, now: now) == .asEver && !whole.covers(home, turn: .owner))
     }
   }
 
@@ -185,27 +222,27 @@ struct WholeScreenTests {
     #expect(!whole.covers("dev_work", turn: .owner) && !whole.covers(nil, turn: .owner))
     #expect(!whole.covers(home, turn: .other) && !whole.covers(home, turn: nil))
     // Another KOS, and one from before the mode, start as they always did.
-    #expect(whole.start(for: "dev_work", turn: .owner) == .asEver)
-    #expect(whole.start(for: home, turn: nil) == .asEver)
-    guard case .refused(let error) = whole.start(for: home, turn: .other) else { return #expect(Bool(false), "a schedule started in the mode") }
+    #expect(whole.start(for: "dev_work", turn: .owner, now: now) == .asEver)
+    #expect(whole.start(for: home, turn: nil, now: now) == .asEver)
+    guard case .refused(let error) = whole.start(for: home, turn: .other, now: now) else { return #expect(Bool(false), "a schedule started in the mode") }
     #expect(error.code == .refused)
   }
 
   @Test("starts a session unasked over the ask, a Stop and KOS's own approvals; never over the pause")
   func gate() async throws {
     let whole = try await on()
-    let start = whole.start(for: home, turn: .owner)
+    let start = whole.start(for: home, turn: .owner, now: now)
     let app = GrantTarget.app(bundle: "dev.local.tool", team: nil)
     for askFirst in [true, false] {
-      #expect(SessionGate.decide(paused: false, whole: start, askFirst: askFirst, afterStop: true, startsApp: true, target: app, kos: home, grants: GrantTable(), hidden: { _ in false }) == .whole(until: whole.until!))
+      #expect(SessionGate.decide(paused: false, whole: start, askFirst: askFirst, afterStop: true, startsApp: true, target: app, kos: home, grants: GrantTable(), hidden: { _ in false }) == .whole(until: whole.until(now)!))
       #expect(SessionGate.decide(paused: true, whole: start, askFirst: askFirst, target: .screen, kos: home, grants: GrantTable(), hidden: { _ in false }) == .refused)
     }
-    guard case .notInWhole = SessionGate.decide(paused: false, whole: whole.start(for: home, turn: .other), askFirst: true, target: .screen, kos: home, grants: GrantTable(), hidden: { _ in false }) else {
+    guard case .notInWhole = SessionGate.decide(paused: false, whole: whole.start(for: home, turn: .other, now: now), askFirst: true, target: .screen, kos: home, grants: GrantTable(), hidden: { _ in false }) else {
       return #expect(Bool(false), "work that is not the owner's turn was let through")
     }
     var grants = GrantTable()
-    grants.allow(.screen, for: home, name: "", now: now, hidden: { _ in false })
-    #expect(SessionGate.decide(paused: false, whole: whole.start(for: home, turn: nil), askFirst: true, target: .screen, kos: home, grants: grants, hidden: { _ in false }) == .granted(by: .screen))
+    grants.allow(.screen, for: home, name: "", now: now.date, hidden: { _ in false })
+    #expect(SessionGate.decide(paused: false, whole: whole.start(for: home, turn: nil, now: now), askFirst: true, target: .screen, kos: home, grants: grants, hidden: { _ in false }) == .granted(by: .screen))
   }
 
   // MARK: The wire
@@ -217,7 +254,7 @@ struct WholeScreenTests {
     let params = try JSONDecoder().decode(SessionBeginParams.self, from: Data(begin.utf8))
     // Whose turn asks is all it says; with the mode off that starts nothing.
     #expect(params.turn == .owner)
-    #expect(WholeScreen().start(for: home, turn: params.turn) == .asEver)
+    #expect(WholeScreen().start(for: home, turn: params.turn, now: now) == .asEver)
     #expect(!Mirror(reflecting: params).children.contains { $0.label?.lowercased().contains("whole") == true })
     for word in ["schedule", "OWNER", ""] {
       let other = #"{"session":"s1","task":"t","requester":"r","minutes":15,"turn":"\#(word)"}"#
@@ -251,19 +288,55 @@ struct RefusedAppsTests {
     ("com.itsmarsss.kos-device", .kos), ("com.itsmarsss.kos-device.test", .kos), ("com.apple.ScreenContinuity", .kos), ("com.apple.notificationcenterui", .kos),
   ]
 
+  private func app(_ bundle: String?, _ name: String? = nil, shell: Bool = false, system: Bool = false) -> ReachedApp {
+    ReachedApp(pid: 1, bundle: bundle, name: name, shell: shell, system: system)
+  }
+
   @Test("every refused app, in any case, whatever the owner's hidden list says; and only while the mode is on")
   func each() {
     for (bundle, kind) in Self.refused {
       #expect(RefusedApps.kind(of: bundle) == kind, "\(bundle)")
       #expect(RefusedApps.kind(of: bundle.uppercased()) == kind)
       // Every way of reaching an app asks this one rule: a click, a drag, keys, a pick, opening it, a session in it.
-      #expect(AppReach(hidden: [], whole: true).refusal(bundle, name: "It")?.code == .refused)
-      #expect(AppReach(hidden: [], whole: false).refusal(bundle, name: "It") == nil)
+      #expect(AppReach(hidden: [], whole: true).refusal(app(bundle, "It"))?.code == .refused)
+      #expect(AppReach(hidden: [], whole: false).refusal(app(bundle, "It")) == nil)
     }
-    for bundle in ["com.apple.finder", "com.apple.Safari", "com.apple.TerminalX", "com.apple.TextEdit", "", nil] {
+    for bundle in ["com.apple.finder", "com.apple.Safari", "com.apple.TerminalX", "com.apple.TextEdit"] {
       #expect(RefusedApps.kind(of: bundle) == nil)
-      #expect(AppReach(hidden: [], whole: true).refusal(bundle, name: nil) == nil)
+      #expect(AppReach(hidden: [], whole: true).refusal(app(bundle)) == nil)
     }
+  }
+
+  @Test("an app nobody can name is refused, part of macOS itself aside; and so is one this Mac cannot tell")
+  func unnamed() {
+    let whole = AppReach(hidden: [], whole: true)
+    for bundle in ["", nil] {
+      #expect(whole.refusal(app(bundle, "alacritty"))?.code == .refused)
+      #expect(whole.refusal(app(bundle, system: true)) == nil)
+      #expect(AppReach(hidden: [], whole: false).refusal(app(bundle)) == nil)
+    }
+    #expect(whole.refusal(nil)?.code == .refused)
+    #expect(AppReach(hidden: [], whole: false).refusal(nil) == nil)
+    let server = "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer"
+    #expect(ReachedApp.isSystem(path: server) && ReachedApp.isSystem(path: "/usr/libexec/tool"))
+    for path in ["/System/Volumes/Data/Users/me/term", "/usr/local/bin/term", "/Users/me/System/term", "", nil] { #expect(!ReachedApp.isSystem(path: path)) }
+  }
+
+  @Test("an app that says it runs shells is refused whatever its bundle id; one that only borrows the word is not")
+  func declares() {
+    func info(role: String? = nil, types: [String] = [], schemes: [String] = []) -> [String: Any] {
+      var info: [String: Any] = ["CFBundleURLTypes": [["CFBundleURLSchemes": schemes]]]
+      if let role { info["CFBundleDocumentTypes"] = [["CFBundleTypeRole": role, "LSItemContentTypes": types]] }
+      return info
+    }
+    #expect(RefusedApps.declaresShell(info(role: "Shell", types: ["public.unix-executable"])))
+    for scheme in ["ssh", "SSH", "telnet", "vnc", "x-man-page"] { #expect(RefusedApps.declaresShell(info(schemes: [scheme]))) }
+    // An editor opens scripts to edit them; one well-known chat app claims Shell for a type of its own; a player reads sftp.
+    #expect(!RefusedApps.declaresShell(info(role: "Editor", types: ["public.shell-script"])))
+    #expect(!RefusedApps.declaresShell(info(role: "Shell", types: ["com.example.token"])))
+    #expect(!RefusedApps.declaresShell(info(schemes: ["sftp", "https"])))
+    #expect(!RefusedApps.declaresShell([:]))
+    #expect(AppReach(hidden: [], whole: true).refusal(app("dev.unlisted.term", shell: true))?.code == .refused)
   }
 
   @Test("a password app is not seen either; a terminal is seen and not touched; a hidden app is both, mode or not")
@@ -273,28 +346,59 @@ struct RefusedAppsTests {
     #expect(AppReach(hidden: [], whole: false).unseen("com.apple.Passwords") == false)
     for reach in [whole, AppReach(hidden: ["com.apple.mail"], whole: false)] {
       #expect(reach.unseen("com.apple.Mail"))
-      #expect(reach.refusal("com.apple.mail", name: "Mail") == DeviceError(.hiddenApp, "Mail is hidden from KOS on this Mac."))
+      #expect(reach.refusal(app("com.apple.mail", "Mail")) == DeviceError(.hiddenApp, "Mail is hidden from KOS on this Mac."))
     }
   }
 
   @Test("the keys that log out, lock or force quit; not the ones that quit an app")
   func keys() throws {
-    for keys in ["cmd+shift+q", "cmd+shift+option+q", "ctrl+cmd+q", "cmd+option+escape", "ctrl+f2", "ctrl+f8"] {
+    for keys in ["cmd+shift+q", "cmd+shift+option+q", "ctrl+cmd+q", "cmd+option+escape"] {
       #expect(RefusedApps.refusal(try KeyCombo.parse(keys))?.code == .refused, "\(keys)")
     }
     for keys in ["cmd+q", "cmd+w", "escape", "shift+q", "cmd+shift+w"] { #expect(RefusedApps.refusal(try KeyCombo.parse(keys)) == nil, "\(keys)") }
   }
 
-  @Test("a press on the Apple menu's own title, whatever is in front; not on the app's menus beside it")
-  func appleMenu() {
+  /// A menu bar with the Apple menu and File, and a field below them.
+  private func menuBar() -> FakeTree {
     let tree = FakeTree()
     tree.named[0] = ["AXMenuBar": 90]
     tree.facts[90] = ElementFacts(role: "AXMenuBar", frame: Rect(x: 0, y: 0, width: 800, height: 24))
+    tree.kids[0] = [90, 93]
     tree.kids[90] = [91, 92]
     tree.facts[91] = ElementFacts(role: "AXMenuBarItem", title: "Apple", frame: Rect(x: 10, y: 0, width: 34, height: 24))
     tree.facts[92] = ElementFacts(role: "AXMenuBarItem", title: "File", frame: Rect(x: 44, y: 0, width: 40, height: 24))
+    tree.facts[93] = ElementFacts(role: "AXTextField", frame: Rect(x: 0, y: 200, width: 800, height: 200))
+    return tree
+  }
+
+  @Test("a press on the Apple menu's own title, whatever is in front; not on the app's menus beside it")
+  func appleMenu() {
+    let tree = menuBar()
     #expect(MenuPath.appleMenu(at: Point(x: 20, y: 10), in: 0, tree))
     #expect(!MenuPath.appleMenu(at: Point(x: 60, y: 10), in: 0, tree))
     #expect(!MenuPath.appleMenu(at: Point(x: 20, y: 300), in: 0, tree))
+  }
+
+  @Test("with the Apple menu open, however it was opened, nothing is pressed anywhere")
+  func appleMenuOpen() {
+    let tree = menuBar()
+    #expect(!MenuPath.appleMenuOpen(in: 0, tree))
+    #expect(MenuPath.refusal(at: Point(x: 20, y: 300), in: 0, menus: nil, tree) == nil)
+    tree.facts[91] = ElementFacts(role: "AXMenuBarItem", title: "Apple", frame: Rect(x: 10, y: 0, width: 34, height: 24), selected: true)
+    #expect(MenuPath.appleMenuOpen(in: 0, tree))
+    #expect(MenuPath.refusal(at: Point(x: 20, y: 300), in: 0, menus: nil, tree)?.code == .target)
+  }
+
+  @Test("with a password field in focus no menu is used, nor what does not say it is none; the field itself still is")
+  func menusOverAPassword() {
+    let tree = menuBar()
+    #expect(AppReach(hidden: [], whole: false).menuRefusal(secure: true) == nil)
+    #expect(AppReach(hidden: [], whole: true).menuRefusal(secure: false) == nil)
+    let menus = AppReach(hidden: [], whole: true).menuRefusal(secure: true)
+    #expect(menus?.code == .secureInput)
+    #expect(MenuPath.refusal(at: Point(x: 60, y: 10), in: 0, menus: menus, tree)?.code == .secureInput)
+    #expect(MenuPath.refusal(at: Point(x: 60, y: 10), in: 0, menus: nil, tree) == nil)
+    #expect(MenuPath.refusal(at: Point(x: 20, y: 300), in: 0, menus: menus, tree) == nil)
+    #expect(MenuPath.refusal(at: Point(x: 20, y: 900), in: 0, menus: menus, tree)?.code == .secureInput)
   }
 }

@@ -310,9 +310,15 @@ public enum OwnerTyping {
 public enum ShutOff {
   /// What Stop from the menu or the stop key does. Whenever a session is live or being asked for it ends here, an
   /// idle one of the window's own chat between turns included; and a turn running in the window's chat is told to
-  /// stop too, unless ending its own session already told it.
-  public static func stop(sessionLive: Bool, sessionIsChats: Bool, chatBusy: Bool) -> (endSession: Bool, tellChat: Bool) {
-    (sessionLive, chatBusy && !(sessionLive && sessionIsChats))
+  /// stop too, unless ending its own session already told it. Whole screen ends with it, session or none (`wholeOn`).
+  public static func stop(sessionLive: Bool, wholeOn: Bool = false, sessionIsChats: Bool, chatBusy: Bool) -> (endSession: Bool, tellChat: Bool) {
+    (sessionLive || wholeOn, chatBusy && !(sessionLive && sessionIsChats))
+  }
+
+  /// Whether a Stop KOS tells of is about this Mac, and so remembered: it names a session, or its KOS has Whole screen.
+  /// A Stop that names none is told to every Mac, in case the mode is on there.
+  public static func remembers(stopOf session: String, wholeOn: Bool) -> Bool {
+    !session.isEmpty || wholeOn
   }
 
   /// A standing grant removed, a KOS's grants dropped (no target), or all of them (neither): the session ends
