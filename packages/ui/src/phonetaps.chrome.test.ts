@@ -599,7 +599,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
 
   // What an owner decides or acts by is drawn at every width: only how a thing works waits behind a row's info mark.
   const SAID: readonly (readonly [string, readonly string[]])[] = [
-    ["/settings/behaviour", ["One try when a schedule starts failing; anything risky asks.", "Spends on a timer. 0 is off.", "0 stops them.", "0 is never. Any rarer than daily run however late.", "then no answer counts as no."]],
+    ["/settings/behaviour", ["One try when a schedule starts failing; anything risky asks.", "Spends on a timer. 0 is off.", "0 stops them.", "0 is never. Rarer than daily, it runs however late.", "then no answer counts as no."]],
     ["/settings/memory", ["0 is no limit.", "The cheap model reads your new messages.", "It sees what KOS knows about you only under the tags you allow"]],
     ["/settings/security", ["Sending anything to a site always asks.", "Revoke one and KOS asks again.", "Anyone on this computer can open KOS"]],
     ["/settings/connections/channels", ["Post without asking to you and channels only you can see. Anywhere others read always asks."]],
@@ -756,6 +756,8 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     await pause(700);
     expect(await seenText("Past the limits the oldest messages drop off")).toBe(true);
     expect(await value<string>(`${door}.getAttribute("aria-expanded")`)).toBe("true");
+    // The whole row's width, as the line of fact has: not a column beside the control.
+    expect(await value<number>(`Math.round(document.querySelector(".setting-desc--about").getBoundingClientRect().width)`)).toBe(390 - 32);
     // Shut again, its words go once they have closed.
     await value(`(${door}.click(), true)`);
     await pause(700);

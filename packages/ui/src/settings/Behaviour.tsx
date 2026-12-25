@@ -26,7 +26,7 @@ export function BehaviourTab(): ReactElement {
           k="catchUpHours"
           label="Run a missed schedule within"
           unit="h"
-          description="0 is never. Any rarer than daily run however late."
+          description="0 is never. Rarer than daily, it runs however late."
           about="Later than this it is skipped and noted under Runs. One due again within the hour waits for that run."
           words="Missed schedules run late up to"
         />
