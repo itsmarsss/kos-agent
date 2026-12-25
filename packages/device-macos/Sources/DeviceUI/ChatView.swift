@@ -237,10 +237,12 @@ public struct ChatView: View {
           .menuStyle(.button)
           .buttonStyle(.plain)
           .menuIndicator(.hidden)
+          // Its name before the mark's word, where the row has no room for both.
+          .layoutPriority(1)
           .help(models.labels == nil ? "The model KOS answers with, everywhere" : "This chat's model on Claude Code; Default follows KOS, Settings, Models")
         }
-        ModeChip(mode: model.mode, open: modeMenu, cycle: { model.cycleMode() }, menu: { modeMenu.toggle() })
-        if model.draftHeard && !hearing { HeardChip() }
+        ModeChip(mode: model.mode, open: modeMenu, caret: !marked, cycle: { model.cycleMode() }, menu: { modeMenu.toggle() })
+        if marked { HeardChip() }
         Spacer(minLength: 4)
         // Always there beside the microphone, so the way to leave it on is not found only after a first press.
         IconButton(
@@ -323,6 +325,9 @@ public struct ChatView: View {
   /// What is heard stands in the box's place: any listening but hands-free's with nothing heard yet, which leaves
   /// the box to the owner.
   private var hearing: Bool { voice.active && !voice.waitingOpen }
+
+  /// The box holds heard words, and they are what it shows.
+  private var marked: Bool { model.draftHeard && !hearing }
 
   /// What the empty box says while hands-free waits for a word.
   private var openHint: String {

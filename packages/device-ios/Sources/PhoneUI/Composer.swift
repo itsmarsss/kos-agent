@@ -87,7 +87,7 @@ struct Composer: View {
         words
         HStack(spacing: 0) {
           attach
-          ModeChip(mode: chat.mode, open: modeSheet, size: .thumb, cycle: { chat.cycleMode() }, menu: { modeSheet = true })
+          ModeChip(mode: chat.mode, open: modeSheet, size: .thumb, caret: false, cycle: { chat.cycleMode() }, menu: { modeSheet = true })
           // Where the words come from: heard now, or in the box since.
           if hearing {
             ListeningBars(on: voice.state == .listening, compact: true).padding(.leading, 10).transition(.opacity)
@@ -114,6 +114,8 @@ struct Composer: View {
     .animation(still ? nil : Theme.spring, value: voice.state)
     .animation(still ? nil : Theme.spring, value: chat.busy)
     .animation(still ? nil : Theme.spring, value: tray.files)
+    // It rides the keyboard as one, while what is in it moves on its own spring.
+    .geometryGroup()
   }
 
   private var hearing: Bool { voice.active }
@@ -133,30 +135,18 @@ struct Composer: View {
           .accessibilityLabel(voice.words.isEmpty ? "Listening" : "Heard: \(voice.words)")
           .transition(Self.swap)
       } else {
-        // The field's height is its words', measured as text: a field alone says none in a layout that asks how tall it
-        // would be. The mark of no width keeps the line a return just opened.
-        Text(chat.draft + "\u{200B}")
-          .lineLimit(limit)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .hidden()
-          .overlay(alignment: .topLeading) {
-            TextField("", text: $chat.draft, axis: .vertical)
-              .textFieldStyle(.plain)
-              .lineLimit(1...limit)
-              .focused($typing)
-              .submitLabel(.send)
-              .onSubmit(sendDraft)
-              .accessibilityLabel("Message KOS")
-          }
+        TextField("", text: $chat.draft, axis: .vertical)
+          .textFieldStyle(.plain)
+          .lineLimit(1...limit)
+          .focused($typing)
+          .submitLabel(.send)
+          .onSubmit(sendDraft)
           .overlay(alignment: .leading) {
             if chat.draft.isEmpty {
-              Text(voice.muted ? "Muted" : "Message KOS")
-                .foregroundStyle(Theme.faint)
-                .lineLimit(1)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+              Text(voice.muted ? "Muted" : "Message KOS").foregroundStyle(Theme.faint).lineLimit(1).allowsHitTesting(false)
             }
           }
+          .accessibilityLabel("Message KOS")
           .transition(Self.swap)
       }
     }

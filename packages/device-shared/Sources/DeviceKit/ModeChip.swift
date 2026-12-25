@@ -5,12 +5,13 @@ import SwiftUI
 /// and the accent in Auto, with how long Auto has left. A press on the words in Auto goes back to Ask, and in Ask
 /// opens `ModeMenu`, as the chevron does: going into Auto is a choice made in the menu, never one press or a key. The words count down each half minute, and an Auto whose time ran out reads as Ask.
 ///
-/// A thumb's chip (`size`) is pressed over 44 points, more than it is drawn. In Ask it has no chevron: its press
-/// opens the same menu.
+/// A thumb's chip (`size`) is pressed over 44 points, more than it is drawn. Where the row is narrow (`caret` false)
+/// it has no chevron in Ask, whose press opens the same menu.
 public struct ModeChip: View {
   private let mode: ChatMode
   private let open: Bool
   private let size: ChipSize
+  private let caret: Bool
   private let cycle: () -> Void
   private let menu: () -> Void
   @State private var hovering = false
@@ -18,10 +19,11 @@ public struct ModeChip: View {
   /// The height a thumb's press takes.
   private static let reach: CGFloat = 44
 
-  public init(mode: ChatMode, open: Bool = false, size: ChipSize = .desk, cycle: @escaping () -> Void, menu: @escaping () -> Void) {
+  public init(mode: ChatMode, open: Bool = false, size: ChipSize = .desk, caret: Bool = true, cycle: @escaping () -> Void, menu: @escaping () -> Void) {
     self.mode = mode
     self.open = open
     self.size = size
+    self.caret = caret
     self.cycle = cycle
     self.menu = menu
   }
@@ -32,7 +34,7 @@ public struct ModeChip: View {
     TimelineView(.periodic(from: .now, by: 30)) { context in
       let live = mode.live(now: context.date)
       let lit = live.mode == .auto
-      let chevron = lit || !thumb
+      let chevron = lit || caret
       HStack(spacing: 0) {
         Button(action: lit ? cycle : menu) {
           HStack(spacing: 4) {
