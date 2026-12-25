@@ -160,7 +160,7 @@ for (const width of [375, 390]) {
       const said = JSON.stringify(answers());
       host = createServer((req, res) => {
         if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-        res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${said};</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+        res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${said};</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
       });
       await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
       base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
