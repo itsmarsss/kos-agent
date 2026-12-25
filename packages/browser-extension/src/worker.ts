@@ -1995,7 +1995,10 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       }
       // Heard by the microphone, not typed: KOS reads no command in it, and it lifts no Stop above.
       // Heard while KOS worked this Chrome says so too: the turn that takes it is tainted, as by a page's text.
-      const spoken = message["voice"] === true ? { voice: true, ...(message["duringSession"] === true ? { duringSession: true } : {}) } : {};
+      // Sent since from the box, it says how long ago each thing was heard, for KOS to look back at its sessions then.
+      const heardAt = Array.isArray(message["heardAt"]) ? message["heardAt"] : undefined;
+      const now = Date.now();
+      const spoken = message["voice"] === true ? { voice: true, ...(message["duringSession"] === true ? { duringSession: true } : {}), ...(heardAt ? { heardAgo: heardAt.map((at) => Math.max(0, now - Number(at))) } : {}) } : {};
       link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });

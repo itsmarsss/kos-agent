@@ -1,5 +1,6 @@
 import { ASK, CHAT_COMMANDS, parseChatMode, type AskView, type ChatMode } from "@kos/shared";
 
+import type { HeardMark, Words } from "./draft.js";
 import { keep, frameOf, picturesOf, type Pictured } from "./frames.js";
 import type { ConsentRequest } from "./worker.js";
 
@@ -69,6 +70,8 @@ export interface Chat {
   lines: Line[];
   /** The owner's words on their way, until the chat has them. */
   sending: string[];
+  /** Which of them were sent from this panel, and how: only these are given back here, and heard ones as heard. */
+  own: Words[];
   /** While none is shown, the chat the first status about words on their way named: the one they are on their way to. */
   upcoming?: string;
   /** Words went since a chat was last shown: the next one shown from none is theirs, unless a status named another. */
@@ -82,7 +85,7 @@ export interface Chat {
   asks: Approval[];
   consent?: ConsentRequest;
   /** Words KOS did not run (a turn that failed, a Stop that took them first), back for the owner to send again: the box takes them, and says so (unsentTaken). */
-  unsent?: string;
+  unsent?: Words[];
   /** The chat's mode: Ask, or Auto within its bounds. */
   mode: ChatMode;
   /** The steps' pictures, by frame id: sent as each step ran, and with the chat as it stands. */
@@ -95,7 +98,7 @@ export interface Chat {
   held: boolean;
 }
 
-export const EMPTY: Chat = { conversation: null, title: "Chrome", lines: [], sending: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false };
+export const EMPTY: Chat = { conversation: null, title: "Chrome", lines: [], sending: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false };
 export const STEP = "› ";
 /** How a story's step line ends once it finished, or failed (TurnNarrator's marks). */
 export const DONE = " (done)";
@@ -122,10 +125,11 @@ export function isCommand(said: string): boolean {
  * The owner's words, sent. A command (/new, /switch) is never in the chat's
  * words, so it waits for nothing but its answer. The turn already running
  * keeps its story: these words go to it at its next step, or run after it.
+ * `mark`: they were heard, and are never a command.
  */
-export function sent(c: Chat, said: string): Chat {
-  if (isCommand(said)) return { ...c, working: true, unsent: undefined };
-  return { ...c, sending: [...c.sending, said], unshown: true, working: true, unsent: undefined };
+export function sent(c: Chat, said: string, mark?: HeardMark): Chat {
+  if (!mark && isCommand(said)) return { ...c, working: true, unsent: undefined };
+  return { ...c, sending: [...c.sending, said], own: [...c.own, { words: said, ...(mark ? { mark } : {}) }], unshown: true, working: true, unsent: undefined };
 }
 
 /** What a status may say beyond the chat's state: one with none of these says the state alone. */
@@ -204,6 +208,7 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     mode: parseChatMode(message["mode"]) ?? (message["auto"] === true ? { mode: "auto" } : ASK),
     lines,
     sending,
+    own: c.own.filter((o) => sending.includes(o.words)),
     extras,
     working: sending.length > 0 || (c.working && !answered),
     pictures: keep(fresh ? new Map() : c.pictures, picturesOf(message)),
@@ -229,7 +234,7 @@ export function asked(c: Chat, message: Record<string, unknown>): Chat {
  */
 function took(c: Chat, message: Record<string, unknown>): Chat {
   const said = typeof message["said"] === "string" ? message["said"] : undefined;
-  if (said !== undefined && tookAsCommand(message, said)) return { ...c, sending: c.sending.filter((t) => t !== said) };
+  if (said !== undefined && tookAsCommand(message, said)) return { ...c, sending: c.sending.filter((t) => t !== said), own: c.own.filter((o) => o.words !== said) };
   if (!said || message["conversation"] !== c.conversation) return c;
   const shown = c.sending.includes(said) || awaiting(c.lines, said);
   // When the turn began, as KOS says: a panel opened or found again mid-turn keeps its clock.
@@ -255,9 +260,19 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
   if (typeof message["error"] === "string") {
     // One message a Stop took before KOS read it, as it stood: it alone goes back. The turn that was stopped is not
     // this status's to end, and its own words are not given back: sent again, they would run the stopped task again.
-    if (typeof message["unread"] === "string") return { ...without(c, said), unsent: joined(c.unsent, message["unread"]) };
+    if (typeof message["unread"] === "string") {
+      const { chat, own } = without(c, said);
+      // Another panel of this Chrome's shows them on their way too, and they are not its to give back. Known to none
+      // here, as after the panel was opened again, how they were said is not known: they are taken for heard.
+      if (!own && said !== undefined && c.sending.includes(said)) return chat;
+      const mark = own ? own.mark : { duringSession: true, at: [Date.now()] };
+      return { ...chat, unsent: [...(c.unsent ?? []), { words: message["unread"], ...(mark ? { mark } : {}) }] };
+    }
     // A failed turn: its words go back to the owner. What waits behind it is still KOS's to run.
-    if (said !== undefined && c.sending.includes(said)) return { ...without(c, said), working: false, stories: [], live: [], unsent: joined(c.unsent, said) };
+    if (said !== undefined && c.sending.includes(said)) {
+      const { chat, own } = without(c, said);
+      return { ...chat, working: false, stories: [], live: [], ...(own ? { unsent: [...(c.unsent ?? []), own] } : {}) };
+    }
     return givenBack(c);
   }
   if (typeof story !== "string") return { ...c, working: false };
@@ -281,22 +296,22 @@ function framed(c: Chat, message: Record<string, unknown>): Chat {
   return { ...c, pictures: keep(c.pictures, [frame]), live: at >= 0 ? c.live.map((x, i) => (i === at ? next : x)) : [...c.live, next] };
 }
 
-/** Words that went and were never taken, back in the box for the owner to send again; nothing works on them. */
+/** Words that went from this panel and were never taken, back in the box for the owner to send again; nothing works on them. Another device's are that device's to give back. */
 export function givenBack(c: Chat): Chat {
-  return { ...c, working: false, stories: [], live: [], sending: [], ...(c.sending.length ? { unsent: joined(c.unsent, c.sending.join("\n")) } : {}) };
+  return { ...c, working: false, stories: [], live: [], sending: [], own: [], ...(c.own.length ? { unsent: [...(c.unsent ?? []), ...c.own] } : {}) };
 }
 
-/** The chat with one message no longer on its way: the latest of those words, where they were said twice. */
-function without(c: Chat, said: string | undefined): Chat {
+/**
+ * The chat with one message no longer on its way, the latest of those words
+ * where they were said twice, and how it went when it went from here: a
+ * heard one first, so that none given back loses its mark.
+ */
+function without(c: Chat, said: string | undefined): { chat: Chat; own?: Words } {
   const at = said === undefined ? -1 : c.sending.lastIndexOf(said);
-  return at < 0 ? c : { ...c, sending: c.sending.filter((_, i) => i !== at) };
-}
-
-const joined = (held: string | undefined, back: string): string => (held ? `${held}\n${back}` : back);
-
-/** The box with words given back: ahead of what the owner has typed since, never in place of it and never dropped. */
-export function backInBox(now: string, back: string): string {
-  return now.trim() ? `${back}\n${now}` : back;
+  if (at < 0) return { chat: c };
+  const ours = c.own.filter((o) => o.words === said);
+  const own = ours.filter((o) => o.mark).at(-1) ?? ours.at(-1);
+  return { chat: { ...c, sending: c.sending.filter((_, i) => i !== at), own: c.own.filter((o) => o !== own) }, ...(own ? { own } : {}) };
 }
 
 /** The box has the words given back: they are not given again. */

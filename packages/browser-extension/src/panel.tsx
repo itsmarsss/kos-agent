@@ -1,16 +1,17 @@
 import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { AskCard, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, IconButton, Markdown, MessageTime, ModeChip, PageIcon, Pill, QuoteLine, SendIcon, spring, StepPicture, StepsIcon, StepTime, StopIcon, stoppingWords, type Stopping, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots, useStopping } from "@kos/kit";
+import { AskCard, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HeardIcon, IconButton, Markdown, MessageTime, ModeChip, PageIcon, Pill, QuoteLine, SendIcon, spring, StepPicture, StepsIcon, StepTime, StopIcon, stoppingWords, type Stopping, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots, useStopping } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 
-import { asked, backInBox, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown, PANEL_COMMANDS, sent, shown, statused, STEP, storyStep, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
+import { asked, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown, PANEL_COMMANDS, sent, shown, statused, STEP, storyStep, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
 import { canRecord, chromeSpeech, voiceSource, type Recorded, type VoiceSource } from "./recognizers.js";
-import { isStop, VOICE_WORDS } from "./voice.js";
+import { backIn, changed, EMPTY_DRAFT, keptIn, type Draft, type Words } from "./draft.js";
+import { isStop, NOT_KEPT, VOICE_WORDS } from "./voice.js";
 import { Heard, useVoice, VoiceControls, VoiceNote } from "./voicepanel.js";
 import { isHidden } from "./settings.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
@@ -31,6 +32,8 @@ import type { ConsentRequest, KosState, PopupState } from "./worker.js";
 interface HeardHow {
   duringSession: boolean;
   byHand: boolean;
+  /** Sent since from the box: when each thing in it was heard. */
+  at?: number[];
 }
 
 interface ChatItem {
@@ -324,12 +327,12 @@ function useChat(windowId: number | undefined, online: boolean): {
       const said = text.trim();
       if (!said) return;
       if (about) setQuotes((q) => new Map(q).set(quoteKey(shownChat.current, said), about));
-      setChat((c) => sent(c, said));
+      setChat((c) => sent(c, said, heard && { duringSession: heard.duringSession, at: heard.at ?? [Date.now()] }));
       clearTimeout(taking.current);
       taking.current = setTimeout(() => giveBack("KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box."), TAKE_MS);
       // Typed in the box, or heard by the microphone: said which, since only typed words lift a Stop and KOS reads no command in heard ones.
       // Heard while KOS worked this Chrome says that too: KOS taints the turn that takes it, as with a page's text.
-      const how = heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), ...(heard.byHand ? { hand: true } : {}) } : { typed: true };
+      const how = heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), ...(heard.byHand ? { hand: true } : {}), ...(heard.at ? { heardAt: heard.at } : {}) } : { typed: true };
       say({ type: "send", ...how, text: said, ...(about ? { quote: { text: about.text } } : {}) });
     },
     [say],
@@ -1134,7 +1137,7 @@ function Composer({
   stop: () => void;
   /** Stop, heard by the microphone: this chat's turn, and a session at work in this Chrome whichever chat it is for. */
   stopSaid: () => void;
-  unsent: string | undefined;
+  unsent: Words[] | undefined;
   /** The box has what was given back. */
   unsentTaken: () => void;
   /** Stop was pressed and what was going has not ended yet. */
@@ -1160,7 +1163,15 @@ function Composer({
   micOpen: (on: boolean) => void;
   warn: (why: string) => void;
 }): ReactElement {
-  const [text, setText] = useState("");
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  /** The box as it stands, for what is heard or given back between two renders. */
+  const held = useRef(draft);
+  const put = (next: Draft): void => {
+    held.current = next;
+    setDraft(next);
+  };
+  const text = draft.text;
+  const setText = (next: string): void => put(changed(held.current, next));
   const [caret, setCaret] = useState(0);
   const [picked, setPicked] = useState(0);
   /** The token the owner closed the menu on, so it stays closed until they type on. */
@@ -1170,7 +1181,7 @@ function Composer({
   const box = useRef<HTMLTextAreaElement>(null);
   const quoting = selection.text && selection.text !== setAside ? selection : undefined;
   const token = tokenAt(text, caret);
-  const options = !token || token.raw === closedAt ? [] : token.kind === "command" ? commandsFor(token.q) : token.q === mentions.q ? mentions.list.map(mentionOption) : [];
+  const options = !token || token.raw === closedAt ? [] : token.kind === "command" ? (draft.mark ? [] : commandsFor(token.q)) : token.q === mentions.q ? mentions.list.map(mentionOption) : [];
   useEffect(() => {
     if (token?.kind !== "mention") return;
     const timer = setTimeout(() => askMentions(token.q), 120);
@@ -1179,16 +1190,18 @@ function Composer({
   useEffect(() => setPicked(0), [token?.raw]);
   useEffect(() => {
     if (!unsent) return;
-    setText((t) => backInBox(t, unsent));
+    put(backIn(held.current, unsent));
     unsentTaken();
   }, [unsent]);
   // Grows with what is typed, as the dashboard's composer does, then scrolls.
   useAutoGrow(box, text, COMPOSER_ROWS);
   const go = (): void => {
     if (!online || !text.trim()) return;
+    // Heard words left in the box go as heard, though the owner sent them: never a command, and lifting no Stop.
+    const mark = draft.mark;
     // A command is about the chat, not the page: it goes without the selection.
-    const about = quoting && !isCommand(text) ? quoting : undefined;
-    send(text, about);
+    const about = quoting && (mark || !isCommand(text)) ? quoting : undefined;
+    send(text, about, mark && { ...mark, byHand: true });
     if (about) setSetAside(about.text);
     setText("");
     setCaret(0);
@@ -1200,15 +1213,18 @@ function Composer({
       if ((busy || working) && isStop(words)) return stopSaid();
       // Hands-free stays on while KOS's line is down; what it hears then has nowhere to go: said, and kept in the box.
       if (!online) {
-        setText((t) => t || words);
-        return warn("KOS is not connected, so that was not sent.");
+        const kept = keptIn(held.current, { words, duringSession, byHand });
+        if (kept) put(kept);
+        return warn(`KOS is not connected, so that was not sent.${kept ? "" : ` ${NOT_KEPT}`}`);
       }
       send(words, quoting, { duringSession, byHand });
       if (quoting) setSetAside(quoting.text);
     },
     // Not sent on purpose: the note under the box says why, and the words wait in it, unsent, unless a press took over.
-    dropped: (words, why) => {
-      if (why !== "tookOver") setText((t) => t || words);
+    dropped: (unsent) => {
+      const kept = keptIn(held.current, unsent);
+      if (kept) put(kept);
+      return kept !== undefined || unsent.why === "tookOver";
     },
     speaking,
     transcribe,
@@ -1220,7 +1236,7 @@ function Composer({
   // Open for as long as it may hear: listening, about to, or hands-free between two things said.
   const open = voice !== undefined && (voice.view.active || voice.view.handsFree);
   useEffect(() => micOpen(open), [open]);
-  // Stop drops what was being heard with whatever else it stops. Hands-free, the owner's to turn off, stays on.
+  // Stop sends nothing of what was being heard, with whatever else it stops: it waits in the box. Hands-free, the owner's to turn off, stays on.
   const stopAll = (): void => {
     voice?.machine.drop();
     stop();
@@ -1243,7 +1259,7 @@ function Composer({
     if (voice) voice.machine.press();
     else warn("No speech to text. Set one in KOS: Settings, Models.");
   }, [talks]);
-  // KOS's line went while listening: what was being said could not be sent, and is dropped. Hands-free stays on.
+  // KOS's line went while listening: what was being said could not be sent, and waits in the box. Hands-free stays on.
   useEffect(() => {
     if (!online) voice?.machine.drop();
   }, [online]);
@@ -1307,6 +1323,7 @@ function Composer({
         )}
       </AnimatePresence>
       <textarea
+        data-heard={draft.mark ? "" : undefined}
         ref={box}
         rows={1}
         value={text}
@@ -1323,6 +1340,11 @@ function Composer({
         onKeyDown={keys}
         autoFocus
       />
+      {draft.mark && !listening && (
+        <span className="composer-heard" role="img" aria-label="Heard, not typed" title="Heard, not typed">
+          <HeardIcon size={15} />
+        </span>
+      )}
       {voice && listening && <Heard view={voice.view} />}
       {voice && <VoiceNote view={voice.view} />}
       <div className="composer-foot">

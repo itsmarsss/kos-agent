@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { asked, backInBox, EMPTY, givenBack, givenBackAsk, isCommand, sent, shown, statused, storyStep } from "./chat.js";
+import { asked, EMPTY, givenBack, givenBackAsk, isCommand, sent, shown, statused, storyStep } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -16,24 +16,50 @@ describe("the side panel's chat", () => {
     // Stop: KOS hands the waiting words back before the stopped turn has ended.
     c = statused(c, { chat: "c1", conversation: "c1", said: "use the Visa", error: "Not sent: Stop was pressed before KOS read this.", unread: "use the Visa on file" });
     // Never the stopped turn's own words: sent again, they would run the stopped task again.
-    expect(c.unsent).toBe("use the Visa on file");
+    expect(c.unsent).toEqual([{ words: "use the Visa on file" }]);
     expect(c.sending).toEqual(["book the flight"]);
     // Still unwinding: Stop stays down until the turn's own end comes.
     expect(c.working).toBe(true);
     expect(c.stories).toHaveLength(1);
     // A second message taken by the same Stop joins the first, not replaces it.
     c = statused(c, { chat: "c1", conversation: "c1", said: "and a window seat", error: "Not sent", unread: "and a window seat" });
-    expect(c.unsent).toBe("use the Visa on file\nand a window seat");
+    expect(c.unsent?.map((u) => u.words)).toEqual(["use the Visa on file", "and a window seat"]);
   });
 
   it("gives back the words a failed turn was on, not what waits behind it, and into a box never emptied of what is typed", () => {
     let c = statused(sent({ ...EMPTY, conversation: "c1" }, "book the flight"), taken("book the flight", "c1"));
     c = statused(sent(c, "use the Visa"), taken("use the Visa", "c1"));
     c = statused(c, { chat: "c1", conversation: "c1", said: "book the flight", story: null, error: "Something went wrong" });
-    expect(c.unsent).toBe("book the flight");
+    expect(c.unsent).toEqual([{ words: "book the flight" }]);
     expect(c.sending).toEqual(["use the Visa"]);
-    expect(backInBox("and pay", "book the flight")).toBe("book the flight\nand pay");
-    expect(backInBox("  ", "book the flight")).toBe("book the flight");
+  });
+
+  it("gives back only words sent from this panel: another device's are not put in its box", () => {
+    const start = { ...EMPTY, conversation: "c1" };
+    const theirs = statused(start, taken("forward the invoice", "c1"));
+    expect(theirs.sending).toEqual(["forward the invoice"]);
+    expect(givenBack(theirs)).toMatchObject({ sending: [], working: false });
+    expect(givenBack(theirs).unsent).toBeUndefined();
+    for (const how of [{ story: null }, { unread: "forward the invoice" }]) {
+      const failed = statused(theirs, { chat: "c1", conversation: "c1", said: "forward the invoice", error: "It failed", ...how });
+      expect(failed.unsent).toBeUndefined();
+      expect(failed.sending).toEqual([]);
+    }
+    expect(givenBack(sent(theirs, "and book it")).unsent).toEqual([{ words: "and book it" }]);
+    // Given back by name and known to nothing here, how they were said is not known: marked.
+    const unknown = statused(start, { chat: "c1", conversation: "c1", said: "use the Visa", error: "Not sent", unread: "use the Visa" });
+    expect(unknown.unsent).toMatchObject([{ words: "use the Visa", mark: { duringSession: true } }]);
+  });
+
+  it("gives heard words back as heard, in KOS's words too, and a heard one before a typed one", () => {
+    const mark = { duringSession: true, at: [100] };
+    let c = sent(sent({ ...EMPTY, conversation: "c1" }, "go on", mark), "go on");
+    expect(givenBack(c).unsent).toEqual([{ words: "go on", mark }, { words: "go on" }]);
+    c = statused(c, { chat: "c1", conversation: "c1", said: "go on", error: "Not sent", unread: "go on then" });
+    expect(c.unsent).toEqual([{ words: "go on then", mark }]);
+    expect(c.sending).toEqual(["go on"]);
+    // Heard, a slash is not a command.
+    expect(sent(EMPTY, "/new", mark).sending).toEqual(["/new"]);
   });
 
   it("starts a chat from none with /new, then is ready for the next words", () => {
@@ -110,7 +136,7 @@ describe("the side panel's chat", () => {
 
   it("gives words that name no command back to the box when KOS never takes them", () => {
     const c = givenBack(sent({ ...EMPTY, conversation: "c1" }, "/etc/hosts is broken"));
-    expect(c).toMatchObject({ sending: [], working: false, unsent: "/etc/hosts is broken" });
+    expect(c).toMatchObject({ sending: [], working: false, unsent: [{ words: "/etc/hosts is broken" }] });
   });
 
   it("knows a command by its name", () => {
@@ -178,7 +204,7 @@ describe("the side panel's chat", () => {
     c = shown(c, { conversation: "c1", title: "New conversation", messages: [], notice: { text: "Started 'New conversation'" } });
     expect(c).toMatchObject({ conversation: "c1", working: true, sending: ["Find the cheapest one"] });
     // Never taken, they still come back to the box.
-    expect(givenBack(c).unsent).toBe("Find the cheapest one");
+    expect(givenBack(c).unsent).toEqual([{ words: "Find the cheapest one" }]);
     c = shown(c, { conversation: "c1", title: "Find the cheapest one", messages: [you("Find the cheapest one")] });
     expect(c.sending).toEqual([]);
   });

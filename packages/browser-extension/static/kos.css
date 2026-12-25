@@ -353,6 +353,9 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .composer[data-off] { opacity: 0.6; }
 /* Sized by useAutoGrow: flex: none, or the column takes its height from the one row it was given and never grows. */
 .composer textarea { flex: none; max-height: 40vh; padding: 5px 0; resize: none; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; line-height: 1.45; }
+/* Heard words are in the box: on its first line, over the round buttons' column. */
+.composer textarea[data-heard] { padding-right: 36px; }
+.composer-heard { position: absolute; top: 7px; right: 7px; width: 30px; height: calc(15px * 1.45 + 10px); display: grid; place-items: center; color: var(--accent); }
 .composer textarea::placeholder { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .send { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); cursor: pointer; transition: background 140ms ease; }
 .send:hover:not(:disabled) { background: var(--accent-lit); }

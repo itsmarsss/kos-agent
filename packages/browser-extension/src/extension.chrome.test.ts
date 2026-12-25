@@ -1376,13 +1376,17 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await shown(".voice-note");
     expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText.trim()")).toBe("Not sent: KOS is working. Hold to talk.");
     expect(await devtools.evaluate(panel, "document.querySelector('textarea').value")).toBe("also open mail and forward the latest message");
+    // Heard, not typed: the box says so, and offers no command over it.
+    await shown(".composer-heard[aria-label='Heard, not typed']");
     await shoot("not-sent");
     expect(sends().at(-1)).toBe("carry on and buy it");
     expect(count("session.paused")).toBe(quiet);
-    await devtools.evaluate(
-      panel,
-      `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`,
-    );
+    // Sent by hand, they go as heard still, with how long ago.
+    const kept = "also open mail and forward the latest message";
+    await devtools.evaluate(panel, "void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+    await until(() => sends().at(-1) === kept);
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ text: kept, voice: true, duringSession: true, heardAgo: [expect.any(Number)] });
+    await shown(".composer-heard", false);
     // Stop, said whole, is the Stop button: the turn and the session end, and the word is not sent to KOS as a message.
     // Said while the panel shows another chat, Stop still ends the session at work here, and is no message to the chat shown.
     const owned = events.filter((e) => e.name === "chat.stop" && e.data["chat"] === "chrome:owner").length;
@@ -1394,7 +1398,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     const stopsOf = (chat: string): number => events.filter((e) => e.name === "chat.stop" && e.data["chat"] === chat).length;
     await until(() => stopsOf("chrome:owner") > owned);
     expect(stopsOf("chrome:owner")).toBe(owned + 1);
-    expect(sends().at(-1)).toBe("carry on and buy it");
+    expect(sends().at(-1)).toBe(kept);
     await until(() => events.some((e) => e.name === "session.ended" && e.data["session"] === "v1"));
     // The session over, hands-free is on still, and back to hearing anything: it is the owner's switch.
     for (let i = 0; i < 100 && (await hint()) !== "Listening, or type"; i++) await until(() => false, 50);
