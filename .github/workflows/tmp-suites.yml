@@ -11,12 +11,12 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       max-parallel: 6
       matrix:
-        job: [new-fast, new-chrome, parity, open-0, open-1, open-2]
+        job: [iso-ext, base-check, base-ui, base-rest, new-chrome, breaks-check, breaks-export, breaks-fast, base-iso, iso-check, iso-fast, open-rest]
     name: ${{ matrix.job }}
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
-      - if: startsWith(matrix.job, 'new-fast')
+      - if: startsWith(matrix.job, 'iso-ext')
         run: pnpm lint
       - run: pnpm -C packages/browser-extension build
       - run: pnpm -C packages/ui build

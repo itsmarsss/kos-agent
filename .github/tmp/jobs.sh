@@ -10,10 +10,32 @@ case $1 in
     r $B new-vault 3 $S/secrets/vault.test.ts $S/secrets/routes.test.ts
     r $B new-toolsbrowser 3 $S/tools/browser.test.ts ;;
   new-chrome)
-    r $B new-artifactcheck 1 $S/systems/artifactcheck.chrome.test.ts $S/systems/artifactcheckscripts.chrome.test.ts $S/systems/artifactcheckruntimes.chrome.test.ts
-    r $B new-uiartifact 1 $U/widgets/artifact.chrome.test.ts
-    r $B new-extension 1 $X/extension.chrome.test.ts $X/extensionpanel.chrome.test.ts
-    r $B new-export 1 $S/systems/artifactexport.chrome.test.ts $S/systems/artifactexportslow.chrome.test.ts ;;
+    r $B new-artifactcheck 3 $S/systems/artifactcheck.chrome.test.ts $S/systems/artifactcheckscripts.chrome.test.ts $S/systems/artifactcheckruntimes.chrome.test.ts
+    r $B new-uiartifact 3 $U/widgets/artifact.chrome.test.ts
+    r $B new-extension 3 $X/extension.chrome.test.ts $X/extensionhanded.chrome.test.ts $X/extensionpanel.chrome.test.ts
+    r $B new-export 3 $S/systems/artifactexport.chrome.test.ts $S/systems/artifactexportslow.chrome.test.ts ;;
+  base-check) r $B base-artifactcheck 3 $S/systems/artifactcheck.chrome.test.ts ;;
+  base-ui)
+    r $B base-uiartifact 3 $U/widgets/artifact.chrome.test.ts
+    r $B base-setup 3 scripts/vm/setup.test.mjs ;;
+  base-rest)
+    r $B base-extension 3 $X/extension.chrome.test.ts
+    r $B base-export 3 $S/systems/artifactexport.chrome.test.ts
+    r $B base-update 3 scripts/vm/update.test.mjs
+    r $B base-page 3 packages/browser/src/page.test.ts
+    r $B base-vault 3 $S/secrets/vault.test.ts $S/secrets/routes.test.ts
+    r $B base-toolsbrowser 3 $S/tools/browser.test.ts ;;
+  base-iso)
+    # main's own side panel tests, run without the forty seconds of tests before them
+    for i in 1 2 3; do pnpm exec vitest run $X/extension.chrome.test.ts -t "carries a side panel|talks to KOS in the side panel|never waits forever" --reporter=json --outputFile=/tmp/o.json >/dev/null 2>&1
+      node -e 'for (const t of JSON.parse(require("fs").readFileSync("/tmp/o.json")).testResults[0].assertionResults) if (t.status==="passed"||t.status==="failed") console.log("iso main panel tests only: "+t.status+" "+t.title.slice(0,60)+" "+(t.failureMessages[0]||"").split("\n")[0].slice(0,330))'; done
+    SHUFFLE_ONLY=1 node .github/tmp/iso.mjs $X/extension.chrome.test.ts $S/systems/artifactcheck.chrome.test.ts $S/systems/artifactexport.chrome.test.ts
+    NAMES="open anchorBlank top anchorTop parent history speculation" bash .github/tmp/open.sh 0 1 ;;
+  open-rest) NAMES="open anchorBlank top anchorTop parent history speculation" bash .github/tmp/open.sh 0 1 ;;
+  iso-check) r node .github/tmp/iso.mjs $S/systems/artifactcheck.chrome.test.ts $S/systems/artifactcheckscripts.chrome.test.ts $S/systems/artifactcheckruntimes.chrome.test.ts $S/systems/artifactexport.chrome.test.ts $S/systems/artifactexportslow.chrome.test.ts ;;
+  iso-ext) r node .github/tmp/iso.mjs $X/extension.chrome.test.ts $X/extensionhanded.chrome.test.ts $X/extensionpanel.chrome.test.ts $U/widgets/artifact.chrome.test.ts ;;
+  iso-fast) r node .github/tmp/iso.mjs packages/browser/src/page.test.ts $S/secrets/vault.test.ts $S/secrets/routes.test.ts $S/tools/browser.test.ts scripts/vm/setup.test.mjs scripts/vm/update.test.mjs scripts/vm/updateimages.test.mjs ;;
+  breaks-*) r python3 .github/tmp/breaks.py ${1#breaks-} ;;
   parity)
     cp .github/tmp/artifactcheckparity.chrome.test.ts $S/systems/
     r pnpm exec vitest run $S/systems/artifactcheckparity.chrome.test.ts ;;
