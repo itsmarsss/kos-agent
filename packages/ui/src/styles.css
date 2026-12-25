@@ -4561,7 +4561,7 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
   .term-fill { display: none; }
   :is(.term-task, .term-log, .term-usage, .term-asks) { padding-inline: var(--page-gutter); }
   .term-time { width: auto; }
-  .term-input { padding: 6px var(--page-gutter) calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .term-input { padding: 6px var(--page-gutter) calc(6px + var(--safe-bottom, 0px)); }
   .term-input input { min-height: var(--tap, 44px); font-size: var(--tap-text); }
 }
 /* A phone's builds are the kit's tiles: the state as a dot in the lead's place, the last line of output as the note. */
@@ -8405,7 +8405,7 @@ img.ov-shape { object-fit: fill; }
    the screen, the page's gutter inside it, its foot over the home indicator. */
 @media (max-width: 640px) {
   .modal-wrap { place-items: end stretch; padding: 0; }
-  .modal, .modal--sm { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 1.5rem); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing: border-box; }
+  .modal, .modal--sm { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 1.5rem); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: var(--safe-bottom, 0px); box-sizing: border-box; }
 }
 
 /* A phone's builds are tiles, the tiles' gap apart; a claim's key in its row is the meta line's size. */
