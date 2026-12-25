@@ -414,6 +414,9 @@ struct RenderTests {
     voice.onlyStopInSession = false
     try await until { voice.handsFree && voice.waitingOpen }
     _ = try draw("chat-voice-hands-free-waiting")
+    // Muted, the box says so and is still the owner's to type in; the microphone is struck through.
+    voice.mute()
+    _ = try draw("chat-voice-muted")
     voice.cancel()
     model.show(conversation: "mac:owner", title: "Q3 review", lines: lines + [.kos("The chart matches the deck now.")])
     #expect(!model.busy)
@@ -592,7 +595,7 @@ struct RenderTests {
       { _ in },
       { $0.step = "Open Chrome (open Google Chrome)" },
       { $0.step = "Click" },
-      { $0.step = "Find the quarterly report in the shared drive and export every page"; $0.listening = true },
+      { $0.step = "Find the quarterly report in the shared drive and export every page"; $0.mic = .live },
       { $0.paused = true },
     ]
     var frames: [CGRect] = []
@@ -625,10 +628,11 @@ struct RenderTests {
       ("working", { _ in }),
       ("paused", { $0.paused = true }),
       ("waiting", { $0.waiting = true }),
-      ("listening", { $0.listening = true }),
-      ("reconnecting", { $0.listening = true; $0.reconnecting = true }),
-      ("paused-listening", { $0.paused = true; $0.listening = true; $0.step = "Open Chrome (open Google Chrome)" }),
-      ("long", { $0.task = long; $0.paused = true; $0.listening = true }),
+      ("listening", { $0.mic = .live }),
+      ("reconnecting", { $0.mic = .reconnecting }),
+      ("muted", { $0.mic = .muted }),
+      ("paused-listening", { $0.paused = true; $0.mic = .live; $0.step = "Open Chrome (open Google Chrome)" }),
+      ("long", { $0.task = long; $0.paused = true; $0.mic = .muted }),
     ]
     let height = SessionBar.height + 28
     var widths: [CGFloat] = []
@@ -647,8 +651,8 @@ struct RenderTests {
       }
     }
     // The microphone has its place whether it is open or not, and the middle button is as wide either way: the bar
-    // is one width working, listening and reconnecting, and no state's words push it past what a small screen has.
-    #expect(widths[0] == widths[3] && widths[3] == widths[4])
+    // is one width working, listening, reconnecting and muted, and no state's words push it past what a small screen has.
+    #expect(widths[0] == widths[3] && widths[3] == widths[4] && widths[4] == widths[5])
     #expect(widths.allSatisfy { $0 <= 760 })
   }
 
@@ -672,6 +676,27 @@ struct RenderTests {
     // To the point: the window is a whole number of them wide (SessionBar.frame).
     #expect(fitted.last.map { $0.width.rounded(.up) } == afresh.width.rounded(.up))
     #expect(afresh.width > began.width + 100)
+  }
+
+  /// The mute button by itself, each state it is drawn in, at one size.
+  @Test func micButton() throws {
+    let states: [MicState] = [.live, .reconnecting, .muted]
+    #expect(Set(states.map(\.symbol)).count == states.count)
+    for state in states { #expect(NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil) != nil, "\(state)") }
+    #expect(MicButton(mic: .live) {}.help == "Mute ⌃⌥⌘M" && MicButton(mic: .muted) {}.help == "Unmute ⌃⌥⌘M")
+    let row = HStack(spacing: 12) { ForEach(states, id: \.self) { MicButton(mic: $0) {} } }.padding(12).background(Theme.panel)
+    #expect(try render("mic-button", row) == CGSize(width: 126, height: 50))
+  }
+
+  /// The menu bar's panel with the microphone on and muted.
+  @Test func statusPanelMicrophone() throws {
+    for (name, mic) in [("live", MicState.live), ("muted", .muted)] {
+      var state = StatusPanelState()
+      state.kos = [StatusLine(id: "1", host: "home.local", words: "Connected as Studio MacBook", tone: .ok)]
+      state.sessionLive = true
+      state.mic = mic
+      _ = try render("panel-mic-\(name)", StatusPanel(state: state, rows: StatusRow.rows(for: state), ask: nil, actions: StatusPanelActions(), placed: [:]))
+    }
   }
 
   @Test func sessionBar() throws {

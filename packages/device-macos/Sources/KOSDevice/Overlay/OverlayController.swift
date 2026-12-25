@@ -10,12 +10,12 @@ final class OverlayController {
   var onResume: (() -> Void)?
   var onStop: (() -> Void)?
   var onExtend: (() -> Void)?
+  var onToggleMute: (() -> Void)?
 
   private var screen: ScreenOverlay?
   private var hud: HUDPanel?
-  /// The chat's microphone is open: said on the bar, this one and the next shown.
-  private var listening = false
-  private var reconnecting = false
+  /// The chat's microphone: shown on the bar, this one and the next.
+  private var mic = MicState.off
 
   /// `window`, when given, is what the border wraps; the overlay is on the display it is on.
   func show(display: CGDirectDisplayID, task: String, until: Date, face: FaceLook, window: CGRect? = nil) {
@@ -27,10 +27,11 @@ final class OverlayController {
       pause: { [weak self] in self?.onPause?() },
       resume: { [weak self] in self?.onResume?() },
       stop: { [weak self] in self?.onStop?() },
-      extend: { [weak self] in self?.onExtend?() })
+      extend: { [weak self] in self?.onExtend?() },
+      toggleMute: { [weak self] in self?.onToggleMute?() })
     overlay.focus(on: window)
     overlay.show()
-    bar.setListening(listening, reconnecting: reconnecting)
+    bar.setMic(mic)
     bar.alphaValue = 0
     bar.orderFrontRegardless()
     bar.fade(to: 1)
@@ -54,11 +55,10 @@ final class OverlayController {
     hud?.setPaused(paused)
   }
 
-  /// The chat's microphone opened or closed: the bar carries a microphone for as long as it is open.
-  func setListening(_ on: Bool, reconnecting: Bool) {
-    listening = on
-    self.reconnecting = reconnecting
-    hud?.setListening(on, reconnecting: reconnecting)
+  /// The chat's microphone opened, closed or was muted: the bar carries it for as long as it is on.
+  func setMic(_ mic: MicState) {
+    self.mic = mic
+    hud?.setMic(mic)
   }
 
   func setUntil(_ until: Date) {

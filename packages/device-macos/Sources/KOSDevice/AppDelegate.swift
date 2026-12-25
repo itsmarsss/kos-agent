@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// The KOS the chat window talks to: chosen once, and kept while it is paired.
   private var chatKOS: String?
   private var chatKey: HotKey?
+  /// Mutes the microphone and unmutes it, from any app: ⌃⌥⌘M.
+  private var muteKey: HotKey?
   /// The key held to talk as it stands, what was kept when it was bound, and the registration while KOS for Mac holds one.
   private var talkKey: (binding: TalkKey.Binding, kept: String?, key: HotKey?) = (.none, nil, nil)
   private var talkBound = false
@@ -151,12 +153,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.voice.onlyStopInSession = settings.onlyStopInSession
     controller.onOwnerHand = { [unowned self] in chat.ownerTookOver() }
     controller.talkKey = { [unowned self] in talkKey.binding }
-    chat.onListening = { [unowned self] open, reconnecting in
-      overlay.setListening(open, reconnecting: reconnecting)
+    controller.muteKey = { [unowned self] in muteKey == nil ? nil : OwnKeys.mute }
+    chat.onMic = { [unowned self] mic in
+      overlay.setMic(mic)
       menu.refresh()
     }
-    menu.listening = { [unowned self] in chat.listening }
-    menu.reconnecting = { [unowned self] in chat.reconnecting }
+    overlay.onToggleMute = { [unowned self] in chat.voice.toggleMute() }
+    menu.mic = { [unowned self] in chat.mic }
+    menu.onToggleMute = { [unowned self] in chat.voice.toggleMute() }
     menu.onStopListening = { [unowned self] in chat.stopListening("owner, the menu bar panel") }
     controller.letThrough = { [unowned self] on in chat.letThrough(on) }
     controller.yieldKeys = { [unowned self] in await chat.yieldKeys() }
@@ -185,6 +189,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.onCalendar = { [unowned self] in openCalendar(nil) }
     chatKey = HotKey(code: HotKey.chat.code, modifiers: HotKey.chat.modifiers) { [unowned self] in chat.toggle() }
     if chatKey == nil { Log.app.error("⌥⌘K is taken by another app; the chat window opens from the menu") }
+    muteKey = HotKey(OwnKeys.mute, pressed: { [unowned self] in chat.voice.toggleMute() }, released: {})
+    if muteKey == nil { Log.app.error("⌃⌥⌘M is taken by another app; the microphone is muted from the bar, the menu or the chat window") }
     bindTalkKey()
     menu.onPause = { [unowned self] in controller.pause() }
     menu.onResume = { [unowned self] in controller.resume() }
@@ -578,7 +584,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Whatever is live or asked for ends here, an idle session of the window's own chat too; its KOS is told by
     // the Stop itself. A turn of the window's chat that Stop did not reach is told as well (ShutOff.stop).
     let does = ShutOff.stop(sessionLive: session != nil, sessionIsChats: mine, chatBusy: chat.model.busy)
-    // Stop drops what the microphone was hearing too. Hands-free is the owner's switch, and stays as they left it.
+    // Stop drops what the microphone was hearing too. Hands-free is the owner's switch, and stays as they left it,
+    // unless it was muted: that ends with it.
     chat.dropHeard()
     if does.endSession { controller.stop() }
     if does.tellChat { chat.tellStop() }

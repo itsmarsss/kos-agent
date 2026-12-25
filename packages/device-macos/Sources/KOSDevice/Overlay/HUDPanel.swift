@@ -23,7 +23,8 @@ final class HUDPanel: NSPanel {
 
   init(
     screen: NSScreen, task text: String, until: Date, face: FaceLook,
-    pause: @escaping () -> Void, resume: @escaping () -> Void, stop: @escaping () -> Void, extend: @escaping () -> Void
+    pause: @escaping () -> Void, resume: @escaping () -> Void, stop: @escaping () -> Void, extend: @escaping () -> Void,
+    toggleMute: @escaping () -> Void
   ) {
     visibleFrame = screen.visibleFrame
     bar = SessionBarModel(task: text, until: until, face: face)
@@ -31,6 +32,7 @@ final class HUDPanel: NSPanel {
     bar.resume = resume
     bar.stop = stop
     bar.extend = extend
+    bar.toggleMute = toggleMute
     let host = FirstClickHost(rootView: SessionBar(model: bar).kosWindowVisibility())
     self.host = host
     super.init(contentRect: CGRect(origin: .zero, size: host.fittingSize), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
@@ -60,9 +62,8 @@ final class HUDPanel: NSPanel {
     bar.paused = paused
   }
 
-  func setListening(_ listening: Bool, reconnecting: Bool) {
-    bar.listening = listening
-    bar.reconnecting = reconnecting
+  func setMic(_ mic: MicState) {
+    bar.mic = mic
   }
 
   func setUntil(_ until: Date) {

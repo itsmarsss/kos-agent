@@ -17,10 +17,8 @@ public final class SessionBarModel: ObservableObject {
   @Published public var step: String?
   /// KOS says the session's chat waits on the owner for an approval.
   @Published public var waiting = false
-  /// The chat's microphone is open, the chat window in sight or not: the bar says so for as long as it is.
-  @Published public var listening = false
-  /// Hands-free lost the recognizer and is trying it again.
-  @Published public var reconnecting = false
+  /// The chat's microphone, the chat window in sight or not: the bar shows it for as long as it is on, with its mute.
+  @Published public var mic = MicState.off
   /// When the session ends unless the owner gives it more.
   @Published public var until: Date
   /// The face of the KOS at work.
@@ -29,6 +27,7 @@ public final class SessionBarModel: ObservableObject {
   public var resume: () -> Void = {}
   public var stop: () -> Void = {}
   public var extend: () -> Void = {}
+  public var toggleMute: () -> Void = {}
 
   public init(task: String, until: Date, face: FaceLook = .kos) {
     self.task = task
@@ -102,14 +101,10 @@ public struct SessionBar: View {
       .layoutPriority(1)
       Spacer(minLength: 0)
       // The microphone's own place, there or not: the bar is the same width listening or not, and nothing moves.
-      Image(systemName: model.reconnecting ? "mic.slash.fill" : "mic.fill")
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(model.reconnecting ? Theme.warn : Theme.accent)
-        .frame(width: 16)
-        .opacity(model.listening ? 1 : 0)
-        .help(model.reconnecting ? "Microphone reconnecting" : "KOS is listening")
-        .accessibilityLabel(model.reconnecting ? "Microphone reconnecting" : "KOS is listening")
-        .accessibilityHidden(!model.listening)
+      MicButton(mic: model.mic, toggle: model.toggleMute)
+        .opacity(model.mic == .off ? 0 : 1)
+        .disabled(model.mic == .off)
+        .accessibilityHidden(model.mic == .off)
       // Each button at its own size on one line, whatever the bar is given.
       Group {
         Button("+15 min", action: model.extend)

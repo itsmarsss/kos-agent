@@ -12,7 +12,7 @@ import DeviceUI
 /// chat's is paused while they speak and handed back after, and Stop said
 /// whole is the Mac's own Stop. Hands-free is the owner's switch and stays on
 /// whatever this window does; what says the microphone is open is the menu
-/// bar, its panel and the session's bar (`onListening`), and the Mac locking
+/// bar, its panel and the session's bar (`onMic`), and the Mac locking
 /// or sleeping ends it (`ListeningGuard`). Hands-free during any session on
 /// this Mac takes only Stop.
 ///
@@ -31,10 +31,10 @@ final class ChatController {
   var stopSaid: () -> Void = {}
   /// "Pause KOS on this Mac" is on: nothing heard is sent.
   var pausedHere: () -> Bool = { false }
-  /// The microphone opened or closed, hands-free between words included, or lost its recognizer and is trying it
-  /// again: the menu bar and the session's bar say so.
-  var onListening: ((_ open: Bool, _ reconnecting: Bool) -> Void)?
-  private var listeningWatch: AnyCancellable?
+  /// Where the microphone stands, and that it changed: the menu bar and the session's bar show it.
+  private(set) var mic = MicState.off
+  var onMic: ((MicState) -> Void)?
+  private var micWatch: AnyCancellable?
   /// Ends listening when the Mac leaves the owner's eyes: the display asleep, the screen locked. Kept for the app's life.
   private let unseen: ListeningGuard
   private var hold = VoiceHold()
@@ -108,10 +108,14 @@ final class ChatController {
     voice.dropped = { [weak self] words, why in self?.keep(words, why: VoiceWords.desk.reason(why), inBox: why != .tookOver) }
     // Counts and reasons only: the model never hands a heard word to its log.
     voice.log = { Log.voice.notice("\($0, privacy: .public)") }
-    listeningWatch = voice.$state.combineLatest(voice.$handsFree, voice.$reconnecting)
-      .map { state, handsFree, reconnecting in [handsFree || state == .asking || state == .listening || state == .finishing, reconnecting] }
+    // Kept as it is told: the voice's own is still the old one while a change is being said.
+    micWatch = voice.$state.combineLatest(voice.$handsFree, voice.$reconnecting, voice.$muted)
+      .map(MicState.of)
       .removeDuplicates()
-      .sink { [weak self] now in self?.onListening?(now[0], now[1]) }
+      .sink { [weak self] now in
+        self?.mic = now
+        self?.onMic?(now)
+      }
     model.send = { [weak self] text, quote, said in self?.say(text, quote: quote, said: said) }
     model.readSelection = { [weak self] in self?.readSelection() }
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
@@ -279,22 +283,16 @@ final class ChatController {
     voice.note = nil
   }
 
-  /// The microphone is open: listening, about to, or hands-free between two things said.
-  var listening: Bool { voice.active || voice.handsFree }
-
   /// The owner's own off (the panel's Stop listening), or their pause of KOS on this Mac: the microphone closes,
   /// hands-free with it.
   func stopListening(_ why: String) {
     voice.cancel(why)
   }
 
-  /// The owner's Stop: what was being heard is dropped with whatever else stops. Hands-free, theirs to turn off, stays on.
+  /// The owner's Stop: what was being heard is dropped with whatever else stops. Hands-free, theirs to turn off, stays on, unless it was muted.
   func dropHeard() {
     voice.drop()
   }
-
-  /// Hands-free lost the recognizer and is trying it again.
-  var reconnecting: Bool { voice.reconnecting }
 
   /// Speaking pauses this chat's session as the owner's hand would; their words gone, the Mac is handed back.
   private func speaking(_ on: Bool) {

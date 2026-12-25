@@ -32,6 +32,8 @@ final class DeviceController {
   /// The key the owner holds to talk, and whether KOS for Mac holds it: held, it is theirs to KOS and never their
   /// hand taking over; held or not, KOS never presses it.
   var talkKey: () -> TalkKey.Binding = { .none }
+  /// The key that mutes the microphone, while KOS for Mac holds it: theirs to KOS as the talk key is.
+  var muteKey: () -> KeyCombo? = { nil }
   /// KOS for Mac's own windows beyond the overlay (the chat), stepping aside for KOS's pointer: true while it acts.
   var letThrough: ((Bool) -> Void)?
   /// KOS for Mac's own windows give up the keyboard, so what KOS types lands in the app it works in.
@@ -100,7 +102,7 @@ final class DeviceController {
       self?.ownerInput(kind)
     }
     owner.onDoubleEscape = { [weak self] in self?.stop() }
-    owner.talkKey = { [weak self] in self?.talkKey().exempt }
+    owner.voiceKeys = { [weak self] in [self?.talkKey().exempt, self?.muteKey()].compactMap { $0 } }
     owner.onOwnerScroll = { [weak self] in self?.scrolled() }
     owner.isFromKOS = { [weak injector] event in injector?.posted(event) ?? false }
     // Keys typed to KOS's own windows are no takeover, and are still the owner typing: KOS waits for them (OwnerTyping).
