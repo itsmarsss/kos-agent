@@ -205,15 +205,15 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
   };
   const box = (sel: string): Promise<Box | null> => value<Box | null>(`boxOf(${JSON.stringify(sel)})`);
   const touch = (type: string, x: number, y: number): Promise<Record<string, unknown>> => raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : [{ x, y }] });
-  /** A finger from `x0` across to `x1`, the menu read at the end of the move, still held, and again once it has let go and settled. */
-  const drag = async (x0: number, x1: number, end: "touchEnd" | "touchCancel" = "touchEnd"): Promise<{ held: MenuAt; after: MenuAt }> => {
-    await touch("touchStart", x0, 420);
+  /** A finger from `x0` across to `x1` at `y`, `fall` px down as it goes, the menu read at the end of the move, still held, and again once it has let go and settled. */
+  const drag = async (x0: number, x1: number, end: "touchEnd" | "touchCancel" = "touchEnd", y = 420, fall = 0): Promise<{ held: MenuAt; after: MenuAt }> => {
+    await touch("touchStart", x0, y);
     for (let i = 1; i <= 12; i++) {
-      await touch("touchMove", x0 + ((x1 - x0) * i) / 12, 420);
+      await touch("touchMove", x0 + ((x1 - x0) * i) / 12, y + (fall * i) / 12);
       await pause(16);
     }
     const held = await value<MenuAt>(MENU);
-    await touch(end, x1, 420);
+    await touch(end, x1, y + fall);
     await pause(500);
     return { held, after: await value<MenuAt>(MENU) };
   };
@@ -607,19 +607,34 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     expect(await value<number>(`POSTED.length`)).toBe(posted);
   }, 60_000);
 
-  it("a phone in a tab: a swipe across any page is never the browser's Back: from the edge it opens the menu, across the middle it goes nowhere", async () => {
+  it("a phone in a tab: a swipe across a list, a chat, the calendar's grid or a strip of chips is never the browser's Back; from the edge it opens the menu", async () => {
     await frame({ width: 375, height: 812 }, 0);
-    for (const [route, ready, pushed] of [["/home", ".panel", false], ["/chats", ".chats-foot-btn", false], ["/chats/primary%3Aowner", ".composer-box", true], ["/project/bakery", ".project-ov-ask", false], ["/inbox", ".list-row", false], ["/settings/general", ".settings-card", true], ["/files", ".finder .list-row", false]] as const) {
+    // Each route, what says it is drawn, what is swiped where that is not the middle of the window, and whether it is pushed over its list.
+    const PAGES: Array<{ route: string; ready: string; on?: string; pushed?: true }> = [
+      { route: "/home", ready: ".panel" },
+      { route: "/chats", ready: ".chats-foot-btn" },
+      { route: "/chats/primary%3Aowner", ready: ".composer-box", pushed: true },
+      { route: "/project/bakery", ready: ".project-ov-ask" },
+      { route: "/inbox", ready: ".list-row" },
+      { route: "/settings/general", ready: ".settings-card", pushed: true },
+      { route: "/files", ready: ".finder .list-row" },
+      { route: "/calendar?view=week", ready: ".cal-grid-scroll", on: ".cal-grid-scroll" },
+      { route: "/inbox", ready: ".list-filter-bar .chips", on: ".list-filter-bar .chips" },
+    ];
+    for (const { route, ready, on, pushed } of PAGES) {
       // A page before it to go Back to.
       await open("/usage", ".page-bar");
       await open(route, ready);
-      // Across the middle both ways, then in from the edge, where a page pushed over its list is pulled back instead (PagePush).
       const page = await value<string>(`location.href`);
-      for (const [x0, x1] of [[150, 370], [300, 10], ...(pushed ? [] : [[5, 370]])] as Array<[number, number]>) {
-        const swiped = await drag(x0, x1);
-        expect(swiped.after.page, `${route}, ${x0} to ${x1}`).toBe(page);
-        expect(swiped.after.ended, `${route}, ${x0} to ${x1}`).toBe("touchend");
-        expect(swiped.after.open, `${route}, ${x0} to ${x1}`).toBe(x0 === 5);
+      const at = !on ? 420 : await value<number>(`(() => { const r = document.querySelector(${JSON.stringify(on)}).getBoundingClientRect(); return Math.round(r.top + Math.min(r.height, innerHeight - r.top) / 2); })()`);
+      if (on) expect(await value<boolean>(`!!document.elementFromPoint(150, ${at})?.closest(${JSON.stringify(on)})`), `${on} under the finger`).toBe(true);
+      // Across the middle both ways and on a slant, then in from the edge, where a page pushed over its list is pulled back instead (PagePush).
+      for (const [x0, x1, fall] of [[150, 370, 0], [300, 10, 0], [150, 370, 60], ...(pushed ? [] : [[5, 370, 0]])] as Array<[number, number, number]>) {
+        const swiped = await drag(x0, x1, "touchEnd", at, fall);
+        const which = `${route}, ${x0} to ${x1}, ${fall} down`;
+        expect(swiped.after.page, which).toBe(page);
+        expect(swiped.after.ended, which).toBe("touchend");
+        expect(swiped.after.open, which).toBe(x0 === 5);
       }
     }
   }, 120_000);

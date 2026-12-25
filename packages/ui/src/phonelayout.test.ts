@@ -53,6 +53,19 @@ describe("a phone's layout", () => {
     expect(nested).toEqual([]);
   });
 
+  it("leaves a swipe across to the root's rule in every scroller that contains its ends: one that kept it went Back in Chrome", () => {
+    const rule = /html:root :is\(([^)]*)\) \{\s*overscroll-behavior-x: auto;/.exec(rules(sheets["touch.css"]));
+    const named = rule![1]!.split(",").map((n) => n.trim());
+    const kept = Object.values(sheets).flatMap((css) =>
+      [...rules(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter((m) => /overscroll-behavior(-x)?: contain/.test(m[2]!))
+        .flatMap((m) => m[1]!.replace(/:(?:where|is)\(([^)]*)\)/g, "$1").split(",").map((one) => one.trim())),
+    );
+    expect(kept.length).toBeGreaterThan(20);
+    // Named by the scroller itself: the last of the selector, or a class of it.
+    expect(kept.filter((one) => !named.some((n) => one.endsWith(n) || one.split(/[\s>]+/).at(-1)!.split(/(?=\.)/).includes(n)))).toEqual([]);
+  });
+
   it("puts no bare words beside an Explain: the phone's rule would hide them with it", () => {
     // `:only-child` does not count text, so "<Explain>…</Explain> 0 is off." would lose "0 is off." on a phone. Words that must
     // show sit in an element of their own beside the mark, or the line is not marked at all. Read across line breaks: JSX text on
