@@ -10,7 +10,7 @@ import { deletesData } from "../risk/learned.js";
 import { readFrom } from "../risk/untrusted.js";
 import { Taint } from "../risk/taint.js";
 import type { RowWrites } from "./rowmarks.js";
-import { approvedAs, askOrder, attendance, callKey, caller, guested, ownership, scheduled, tainting } from "./caller.js";
+import { approvedAs, askOrder, attendance, callKey, caller, guested, outsideJob, ownership, scheduled, tainting, type OutsideCaller } from "./caller.js";
 import { primarySessionId } from "./session.js";
 
 /**
@@ -214,6 +214,8 @@ export interface DecisionsDeps {
   codes?: { offer: (approval: number, typed: string) => string | undefined };
   /** Performs an approved ask a caller raised (OUTSIDE_ACTION_PREFIX), and says what came of it. */
   outside?: (action: PendingAction, input: Record<string, unknown>) => Promise<{ content: string; isError: boolean }>;
+  /** The caller an ask came from, when another program left it or a turn in a chat of its raised it, and whether its key still stands. */
+  outsideOrigin?: (action: PendingAction) => { caller: OutsideCaller; live: boolean } | undefined;
 }
 
 /**
@@ -343,6 +345,13 @@ export class Decisions {
     if (late) return late;
     // Nothing runs while the kill switch is thrown, whoever waits on it: the ask stays for after.
     if (d.halted?.()) return { ok: false, message: `The kill switch is thrown, so nothing runs: #${id} waits until it is lifted.` };
+    // An ask of another program's turn is run for that program, and not at all once its key is revoked.
+    const asker = d.outsideOrigin?.(action);
+    if (asker && !asker.live) {
+      d.approvals.lapse(id, "revoked");
+      return { ok: false, message: `#${id} lapsed: ${asker.caller.name}, the app that asked, was revoked, so nothing was done.` };
+    }
+    const origin = asker?.caller;
     const stored = JSON.parse(action.args) as Record<string, unknown>;
     const placing = usesSecret(action.tool, stored);
     // A call that places a secret is approved only where the owner is proved: the dashboard or a paired device, never a chat surface.
@@ -414,14 +423,15 @@ export class Decisions {
       const placed = placeSecrets(action.tool, stored, d.registry.secretSlots(action.tool), d.secrets, { conversationId: action.conversationId, attended: action.attended, guest: action.guest !== null && action.guest !== undefined });
       // Run as the turn that asked would have: in its chat, as the caller; the owner's reach only if it was the owner's own turn, a guest's room's if a guest's;
       // as its job's run when a schedule asked, with what that run had read.
+      // And for the caller whose chat it is, when it is another program's: what it makes is that caller's, and the accounts stay shut.
       const asAsked = <T>(work: () => Promise<T>): Promise<T> =>
-        scheduled.run(action.job ?? undefined, () => tainting.run(new Taint(action.taint ?? []), () => guested.run(action.guest ?? undefined, () =>
+        outsideJob.run(origin, () => scheduled.run(action.job ?? undefined, () => tainting.run(new Taint(action.taint ?? []), () => guested.run(action.guest ?? undefined, () =>
           attendance.run(action.attended, () =>
             ownership.run(action.owner && action.attended, () =>
               d.inConversation(action.conversationId, () => (action.conversationId ? caller.run(action.conversationId, work) : work())),
             ),
           ),
-        )));
+        ))));
       const ran = "refused" in placed
         ? { content: placed.refused, isError: true }
         : await asAsked(async () => {
@@ -461,7 +471,7 @@ export class Decisions {
       // The turn carried on is as tainted as the one that asked, and by what the approved call itself read.
       const read = readFrom(action.tool, stored, result.content, { guestTables: d.guestTables?.() ?? [] });
       const tainted = [...(action.taint ?? []), ...(read ? [read] : [])];
-      reply = (await d.handleMessage(this.resumeText(sessionId, outcome), { sessionId, userId: by, origin: "system", ...(action.attended ? {} : { unattended: true }), ...(tainted.length ? { tainted } : {}), ...(action.job != null ? { job: action.job } : {}) })).reply;
+      reply = (await outsideJob.run(origin, () => d.handleMessage(this.resumeText(sessionId, outcome), { sessionId, userId: by, origin: "system", ...(action.attended ? {} : { unattended: true }), ...(tainted.length ? { tainted } : {}), ...(action.job != null ? { job: action.job } : {}) }))).reply;
     } catch (err) {
       stuck = err instanceof Error ? err.message : String(err);
       reply = `Approved @approval:${id} but resume failed: ${stuck}`;
@@ -493,7 +503,7 @@ export class Decisions {
     let reply: string | undefined;
     let stuck: string | undefined;
     try {
-      reply = (await d.handleMessage(this.resumeText(sessionId, outcome), { sessionId, userId: decidedBy ?? d.ownerId, origin: "system", ...(denied.attended ? {} : { unattended: true }), ...(denied.taint ? { tainted: denied.taint } : {}), ...(denied.job != null ? { job: denied.job } : {}) })).reply;
+      reply = (await outsideJob.run(d.outsideOrigin?.(denied)?.caller, () => d.handleMessage(this.resumeText(sessionId, outcome), { sessionId, userId: decidedBy ?? d.ownerId, origin: "system", ...(denied.attended ? {} : { unattended: true }), ...(denied.taint ? { tainted: denied.taint } : {}), ...(denied.job != null ? { job: denied.job } : {}) }))).reply;
     } catch (err) {
       stuck = err instanceof Error ? err.message : String(err);
       reply = `Denied @approval:${id}.`;

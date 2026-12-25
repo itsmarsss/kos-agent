@@ -22,7 +22,10 @@ import { changed } from "./marks.js";
 import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
-import { allowsTool, approvedAs, askOrder, askRaised, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, outsideJob, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
+import { allowsTool, approvedAs, askOrder, askRaised, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, outsideJob, ownership, type OutsideCaller, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
+
+/** What holds a turn in another program's chat: see `GuardedToolsDeps.outside`. */
+export type OutsideRules = NonNullable<GuardedToolsDeps["outside"]>;
 
 export interface GuardedToolsDeps {
   /** A big result set aside as it comes back: whole with its handle, or its start and an outline when huge (in an SDK query). */
@@ -106,11 +109,13 @@ export interface GuardedToolsDeps {
   /** A run of KOS's own upkeep (a kos.* job): see `upkeepRun`. */
   upkeep?: boolean;
   /**
-   * The turn is part of a job another program handed KOS (mcpserver/): the
-   * caller's name, and why a call is the owner's to decide whatever its
-   * tier (a connected account the owner has not granted that caller).
+   * The turn runs in a chat that is another program's (mcpserver/): the
+   * caller, why a call is the owner's to decide whatever its tier (all but
+   * the few that touch only what that caller made), why no more may be
+   * asked for now (it has its fill of asks waiting), and where an ask it
+   * raises is kept as that caller's.
    */
-  outside?: { caller: string; holds: (tool: string, input: Record<string, unknown>) => string | undefined };
+  outside?: { caller: OutsideCaller; holds: (tool: string, input: Record<string, unknown>) => string | undefined; full: () => string | undefined; asked: (approval: number) => void };
   /**
    * Looks at what a call could change before it runs and returns the hook
    * that journals what it did, for the owner to undo the turn (undo/).
@@ -1021,6 +1026,9 @@ export class GuardedTools implements ToolBox {
         const waiting = approvals.pending().find((a) => a.conversationId === conversationId && a.tool === name && a.args === same && (a.runId ?? null) === audit.callingRun());
         if (waiting) return { content: `Already queued for approval (#${waiting.id}). Nothing was done. It runs if the owner approves it.`, isError: false };
       }
+      // Another program's turn leaves only so many asks waiting: past that nothing more is asked until the owner decides some.
+      const tooMany = this.deps.outside?.full();
+      if (tooMany) return refuse(tooMany, input);
       const action = approvals.enqueue({
         assessed,
         tool: name,
@@ -1050,6 +1058,7 @@ export class GuardedTools implements ToolBox {
         waits: this.deps.waitForApproval !== false,
         ...(context?.browser?.yours ? { yours: true } : {}),
       });
+      this.deps.outside?.asked(action.id);
       askRaised(action.id);
       this.deps.onQueued?.(action);
 

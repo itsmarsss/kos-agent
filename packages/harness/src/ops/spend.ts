@@ -198,6 +198,9 @@ export class SpendStore {
     unzeroEngineCosts(this.db);
   }
 
+  /** Told of each call kept, with the chat it was for: what a spending cap listens to. */
+  onRecorded?: (conversationId: string | null) => void;
+
   record(input: Omit<UsageRecord, "at"> & { at?: number }): void {
     // A response with no usage reported is not worth a row: it would show as a
     // call that cost nothing, which is a claim rather than an absence.
@@ -223,6 +226,7 @@ export class SpendStore {
         input.costUSD ?? null,
         input.audioSeconds ?? 0,
       );
+    this.onRecorded?.(input.conversationId ?? null);
   }
 
   /**

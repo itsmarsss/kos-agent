@@ -1,4 +1,8 @@
+import { existsSync, statSync } from "node:fs";
+
 import { titleFromText } from "../kernel/conversations.js";
+import type { OutsideCaller } from "../kernel/caller.js";
+import { managedPath, refuseLayout } from "../kernel/files.js";
 import { trashEntry } from "../kernel/filetrash.js";
 import type { Kernel } from "../kernel/kernel.js";
 import type { Caller } from "../memory/callers.js";
@@ -6,6 +10,7 @@ import { callerScope, GLOBAL_SCOPE } from "../memory/facts.js";
 import type { PendingAction } from "../ops/approvals.js";
 import { parseRates, RATES_KEY } from "../ops/spend.js";
 import { budgetUse, type BudgetUse } from "./budget.js";
+import { claimMark, fileMark, scheduleMark } from "./fingerprint.js";
 
 /**
  * What a caller does through the MCP endpoint that outlives the call: the
@@ -20,9 +25,9 @@ import { budgetUse, type BudgetUse } from "./budget.js";
  */
 
 /**
- * Tools a job never holds, whatever its chat's scope: handing its work to
- * another chat (which would shed these rules), a paired device or the
- * owner's Chrome, and the secrets tools.
+ * Tools a caller's turn never holds, whatever its chat's scope: handing its
+ * work to another chat, a paired device or the owner's Chrome, and the
+ * secrets tools.
  */
 export const OUTSIDE_WITHHELD: readonly string[] = ["chats.handoff", "computer", "chrome", "secrets"];
 
@@ -38,28 +43,61 @@ export const OUTSIDE = {
   replyJob: "outside.reply_job",
 } as const;
 
-export type CallerRef = Pick<Caller, "id" | "name">;
-
 /** A request that cannot be met, said to the caller as it is. */
 export class Refused extends Error {}
 
 /** What a caller's budget stands at now. */
 export function budgetOf(kernel: Kernel, caller: Pick<Caller, "id" | "grant">): BudgetUse {
-  return budgetUse(caller, { ledger: kernel.callerLedger, spend: kernel.spend, runs: kernel.runs, rates: parseRates(kernel.settings.get(RATES_KEY)), timezone: kernel.profile.timezone });
+  return budgetUse(caller, { ledger: kernel.callerLedger, spend: kernel.spend, rates: parseRates(kernel.settings.get(RATES_KEY)), timezone: kernel.profile.timezone });
+}
+
+/** The caller an ask came from: one it left itself, or one a turn in a chat of its raised. */
+export function askOrigin(kernel: Kernel, action: Pick<PendingAction, "id" | "conversationId">): OutsideCaller | undefined {
+  const left = kernel.callerLedger.askOf(action.id);
+  return left ? { id: left.callerId, name: left.caller } : kernel.originOf(action.conversationId);
+}
+
+/** Who asked, as the Inbox names it, for an ask that came from a caller. */
+export function outsideAsker(kernel: Kernel, action: Pick<PendingAction, "id" | "conversationId">): string | undefined {
+  const from = askOrigin(kernel, action);
+  return from === undefined ? undefined : `${from.name}, an outside app`;
+}
+
+/** A caller's asks that wait on the owner. */
+export function asksOf(kernel: Kernel, caller: OutsideCaller): PendingAction[] {
+  return kernel.approvals.pending().filter((a) => askOrigin(kernel, a)?.id === caller.id);
+}
+
+/** Why nothing more is asked of the owner for a caller: it holds no grant any more, or has as many asks waiting as its grant allows. */
+export function asksFull(kernel: Kernel, caller: OutsideCaller): string | undefined {
+  const grant = kernel.callers.get(caller.id)?.grant;
+  if (!grant) return `${caller.name} holds no grant now (revoked, or its grant taken away), so nothing is asked of the owner for it and nothing was done.`;
+  const most = grant.maxAsks;
+  const waiting = asksOf(kernel, caller).length;
+  return waiting >= most ? `${waiting} asks of ${caller.name}'s already wait on the owner, which is as many as it may leave. Nothing more is asked until some are decided.` : undefined;
+}
+
+/** Why a caller may make no more schedules: it has as many as its grant allows. */
+export function schedulesFull(kernel: Kernel, caller: OutsideCaller): string | undefined {
+  const most = kernel.callers.get(caller.id)?.grant?.maxSchedules ?? 0;
+  const has = kernel.schedulesOf(caller.id).length;
+  return has >= most ? `it already has ${has} schedules, as many as its grant allows` : undefined;
 }
 
 /** Say the caller's words in a job's chat, as that caller's and nobody else's. The turn runs behind; its end is read from the chat. */
-function sayInJob(kernel: Kernel, caller: CallerRef, job: string, text: string): void {
+function sayInJob(kernel: Kernel, caller: OutsideCaller, job: string, text: string): void {
+  // Counted now, as it is asked for: the day's count holds at the door, however many arrive at once.
+  kernel.callerLedger.countAhead(caller.id, job);
   void kernel
     .handleMessage(text, { sessionId: job, origin: "system", attended: false, via: JOB_CHANNEL, from: { kind: "app", name: caller.name } })
     .catch((err: unknown) => console.error(`job ${job}: ${err instanceof Error ? err.message : String(err)}`));
 }
 
-/** Start a job: a new chat, in a project when one is named, with the task as its first words. */
-export function startJob(kernel: Kernel, caller: CallerRef, input: { task: string; project?: string }): { job: string } {
+/** Start a job: a new chat, in a project when one is named, with the task as its first words. Its title says whose it is wherever it is listed. */
+export function startJob(kernel: Kernel, caller: OutsideCaller, input: { task: string; project?: string }): { job: string } {
   if (kernel.killSwitch.halted) throw new Refused("KOS is halted, so no job starts until the owner resumes it");
   if (input.project !== undefined && !kernel.manifest.get(input.project)) throw new Refused(`no project called ${input.project}`);
-  const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, channel: JOB_CHANNEL, title: titleFromText(input.task), ...(input.project !== undefined ? { projectSlug: input.project } : {}) });
+  const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, channel: JOB_CHANNEL, title: titleFromText(`${caller.name}: ${input.task}`), ...(input.project !== undefined ? { projectSlug: input.project } : {}) });
   kernel.callerLedger.addJob(chat.id, caller);
   if (input.project !== undefined) kernel.manifest.touchProject(input.project);
   sayInJob(kernel, caller, chat.id, input.task);
@@ -67,21 +105,24 @@ export function startJob(kernel: Kernel, caller: CallerRef, input: { task: strin
 }
 
 /** Say more in a job the caller started. */
-export function replyJob(kernel: Kernel, caller: CallerRef, input: { job: string; text: string }): { job: string } {
+export function replyJob(kernel: Kernel, caller: OutsideCaller, input: { job: string; text: string }): { job: string } {
   if (kernel.killSwitch.halted) throw new Refused("KOS is halted, so nothing is said until the owner resumes it");
   ownJob(kernel, caller, input.job);
   sayInJob(kernel, caller, input.job, input.text);
   return { job: input.job };
 }
 
-/** A job by its id, when it is this caller's and its chat is still there: any other id is unknown to it. */
-export function ownJob(kernel: Kernel, caller: CallerRef, job: string): string {
-  if (kernel.callerLedger.jobOf(job)?.callerId !== caller.id || !kernel.conversations.get(job)) throw new Refused(`no job ${job} of yours`);
+/** A job by its id, when this caller started it and its chat is still there: any other id is unknown to it. */
+export function ownJob(kernel: Kernel, caller: OutsideCaller, job: string): string {
+  const row = kernel.callerLedger.originOf(job);
+  if (row?.kind !== "job" || row.callerId !== caller.id || !kernel.conversations.get(job)) throw new Refused(`no job ${job} of yours`);
   return job;
 }
 
 /** Leave an ask in the owner's Inbox for a caller. Nothing is done until the owner says yes there. */
-export function askOwner(kernel: Kernel, caller: CallerRef, tool: string, args: Record<string, unknown>, reason: string): PendingAction {
+export function askOwner(kernel: Kernel, caller: OutsideCaller, tool: string, args: Record<string, unknown>, reason: string): PendingAction {
+  const full = asksFull(kernel, caller);
+  if (full) throw new Refused(full);
   const action = kernel.raiseAsk({
     tool,
     args: { caller: caller.name, ...args },
@@ -96,42 +137,74 @@ export function askOwner(kernel: Kernel, caller: CallerRef, tool: string, args: 
   return action;
 }
 
-/** Who asked, for an ask that came from a caller: one it left itself, or one raised inside a job of its. */
-export function outsideAsker(kernel: Kernel, action: Pick<PendingAction, "id" | "conversationId">): string | undefined {
-  const name = kernel.callerLedger.askOf(action.id)?.caller ?? (action.conversationId ? kernel.callerLedger.jobOf(action.conversationId)?.caller : undefined);
-  return name === undefined ? undefined : `${name}, an outside app`;
-}
-
 function text(input: Record<string, unknown>, key: string): string {
   const v = input[key];
   if (typeof v !== "string" || !v) throw new Refused(`the ask holds no ${key}`);
   return v;
 }
 
-/** The thing an approved ask does, through the functions the dashboard's own routes call. */
+/** What a delete would take, found again as the request named it, with the mark that stands for it as it is now. */
+export type DeleteTarget =
+  | { kind: "schedule"; id: number; name: string; schedule: string; mark: string }
+  | { kind: "memory"; key: string; scope: string; value: string; mark: string }
+  | { kind: "file"; path: string; what: "folder" | "file"; mark: string };
+
+export function scheduleTarget(kernel: Kernel, id: number): DeleteTarget | undefined {
+  const job = kernel.crons.get(id);
+  return job ? { kind: "schedule", id: job.id, name: job.name, schedule: job.schedule, mark: scheduleMark(job) } : undefined;
+}
+
+export function claimTarget(kernel: Kernel, key: string, scope: string): DeleteTarget | undefined {
+  const claim = kernel.facts.get(kernel.profile.ownerId, key, scope);
+  return claim ? { kind: "memory", key: claim.key, scope: claim.scope, value: claim.value, mark: claimMark(claim) } : undefined;
+}
+
+export function fileTarget(kernel: Kernel, path: string): DeleteTarget | undefined {
+  // Through the jail, and refused for what KOS keeps for itself or its layout, as the Files page's own trash is.
+  const { rel, abs } = managedPath(kernel.workspace, path);
+  refuseLayout(rel);
+  if (!existsSync(abs)) return undefined;
+  return { kind: "file", path: rel, what: statSync(abs).isDirectory() ? "folder" : "file", mark: fileMark(abs) };
+}
+
+const CHANGED = "what this would delete has changed since the owner was shown it, so nothing was done. Ask again.";
+
+/** The thing an approved ask does, through the functions the dashboard's own routes call, once what it names is still what the owner was shown. */
 function perform(kernel: Kernel, caller: Caller, tool: string, input: Record<string, unknown>): Record<string, unknown> {
+  const same = (now: DeleteTarget | undefined, gone: string): void => {
+    if (!now) throw new Refused(gone);
+    if (now.mark !== input.mark) throw new Refused(CHANGED);
+  };
   switch (tool) {
     case OUTSIDE.deleteSchedule: {
       const id = Number(input.id);
-      if (!kernel.deleteSchedule(id)) throw new Refused("that schedule is no longer there");
+      same(scheduleTarget(kernel, id), "that schedule is no longer there");
+      kernel.deleteSchedule(id);
       return { deleted: "schedule", id };
     }
     case OUTSIDE.forgetMemory: {
       const key = text(input, "key");
       const scope = input.scope === "global" ? GLOBAL_SCOPE : callerScope(caller.name);
+      same(claimTarget(kernel, key, scope), "that claim is no longer there");
       const gone = kernel.facts.delete(kernel.profile.ownerId, key, scope);
       if (gone.evidence.length) kernel.events.redact(gone.evidence);
-      if (!gone.removed) throw new Refused("that claim is no longer there");
       return { deleted: "memory", key };
     }
     case OUTSIDE.trashFile: {
+      same(fileTarget(kernel, text(input, "path")), "that file is no longer there");
       const item = trashEntry(kernel.workspace, text(input, "path"));
       return { deleted: "file", path: item.path, trash: item.id };
     }
-    case OUTSIDE.startJob:
-      return startJob(kernel, caller, { task: text(input, "task"), ...(typeof input.project === "string" ? { project: input.project } : {}) });
-    case OUTSIDE.replyJob:
-      return replyJob(kernel, caller, { job: text(input, "job"), text: text(input, "text") });
+    case OUTSIDE.startJob: {
+      const started = startJob(kernel, caller, { task: text(input, "task"), ...(typeof input.project === "string" ? { project: input.project } : {}) });
+      kernel.letPast(started.job);
+      return started;
+    }
+    case OUTSIDE.replyJob: {
+      const said = replyJob(kernel, caller, { job: text(input, "job"), text: text(input, "text") });
+      kernel.letPast(said.job);
+      return said;
+    }
     default:
       throw new Refused(`KOS does not know the request ${tool}`);
   }
@@ -139,8 +212,9 @@ function perform(kernel: Kernel, caller: Caller, tool: string, input: Record<str
 
 /**
  * Carry out an ask the owner approved (kernel/decisions.ts). Held to the
- * caller as it stands now: a key revoked, or a grant narrowed to reading,
- * since it asked does nothing. What came of it is kept for the caller.
+ * caller as it stands now: a grant narrowed to reading since it asked does
+ * nothing (a revoked caller's asks lapsed with its key, and are refused
+ * before they reach here). What came of it is kept for the caller.
  */
 export async function performOutsideAction(kernel: Kernel, action: PendingAction, input: Record<string, unknown>): Promise<{ content: string; isError: boolean }> {
   const ask = kernel.callerLedger.askOf(action.id);

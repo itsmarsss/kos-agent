@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+
+import { outsideJob } from "../kernel/caller.js";
 import type { Kernel } from "../kernel/kernel.js";
 import type { Caller } from "../memory/callers.js";
 import type { ToolSpec } from "./tools.js";
@@ -5,9 +8,10 @@ import type { ToolSpec } from "./tools.js";
 /**
  * One call of a served tool, held to the rules every call meets whatever
  * the tool: the grant (a key that only reads is refused an action), the
- * request id (a repeat answers what the first did and does nothing), the
- * secret scrub over everything that goes back, and the audit log, reads
- * included.
+ * request id (a repeat answers what the first did and does nothing; the
+ * same id with other input is refused), the secret scrub over everything
+ * that goes back, and the audit log, reads included. It runs as that
+ * caller's work, so what it makes is marked as that caller's.
  */
 
 export interface CallOutcome {
@@ -19,6 +23,23 @@ export interface CallOutcome {
 export const auditName = (tool: string): string => `caller.${tool}`;
 
 const SUMMARY_MAX = 300;
+
+/** A value with its keys in one order at every depth, so the same input is the same text however it was sent. */
+function ordered(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(ordered);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => [k, ordered(v)]));
+  return value;
+}
+
+/** What stands for a call's input beside its request id. */
+function inputHash(input: Record<string, unknown>): string {
+  return createHash("sha256").update(JSON.stringify(ordered(input))).digest("hex");
+}
+
+/** One row of the audit log for a call KOS's MCP endpoint answered or refused, under the caller's name. Of the answer it keeps a line, never the content. */
+export function logCall(kernel: Kernel, caller: Pick<Caller, "name">, tool: Pick<ToolSpec, "name" | "kind">, args: Record<string, unknown>, summary: string, isError: boolean): void {
+  kernel.audit.record({ tool: auditName(tool.name), args, result: summary.slice(0, SUMMARY_MAX), isError, riskTier: tool.kind === "action" ? "risky" : "safe", userId: `caller:${caller.name}` });
+}
 
 /** Every string in a result with the vault's secrets taken out, as a tool's result is scrubbed before a model reads it. */
 function scrubbed<T>(kernel: Kernel, value: T): T {
@@ -35,8 +56,8 @@ function refusal(kernel: Kernel, err: unknown): string {
 
 export async function callTool(kernel: Kernel, caller: Caller, tool: ToolSpec, input: Record<string, unknown>): Promise<CallOutcome> {
   const logged = (outcome: CallOutcome, summary: string): CallOutcome => {
-    // Arguments pass through the audit's own redaction; of the answer it keeps a line, not the content.
-    kernel.audit.record({ tool: auditName(tool.name), args: input, result: summary.slice(0, SUMMARY_MAX), isError: outcome.isError, riskTier: tool.kind === "action" ? "risky" : "safe", userId: `caller:${caller.name}` });
+    // Arguments pass through the audit's own redaction.
+    logCall(kernel, caller, tool, input, summary, outcome.isError);
     return outcome;
   };
   const refused = (why: string): CallOutcome => logged({ result: { error: kernel.secrets.scrub(why) }, isError: true }, `refused: ${why}`);
@@ -45,14 +66,14 @@ export async function callTool(kernel: Kernel, caller: Caller, tool: ToolSpec, i
 
   const requestId = tool.kind === "action" ? String(input.request_id) : undefined;
   if (requestId !== undefined) {
-    const claim = kernel.callerLedger.claim(caller.id, requestId, tool.name);
+    const claim = kernel.callerLedger.claim(caller.id, requestId, tool.name, inputHash(input));
     if (claim.state === "done") return logged({ result: JSON.parse(claim.result) as Record<string, unknown>, isError: false }, "repeat of a request already answered: nothing done again");
     if (claim.state === "running") return refused("this request_id is still being answered; ask again in a moment");
-    if (claim.state === "other") return refused(`this request_id was used for ${claim.tool}; use a new one`);
+    if (claim.state === "other") return refused(claim.tool === tool.name ? "this request_id was used before with other input, so nothing was done; use a new one" : `this request_id was used for ${claim.tool}; use a new one`);
   }
 
   try {
-    const result = scrubbed(kernel, await tool.run(kernel, caller, input as never));
+    const result = scrubbed(kernel, await outsideJob.run({ id: caller.id, name: caller.name }, async () => tool.run(kernel, caller, input as never)));
     if (requestId !== undefined) kernel.callerLedger.answer(caller.id, requestId, JSON.stringify(result));
     return logged({ result, isError: false }, tool.summary(result));
   } catch (err) {

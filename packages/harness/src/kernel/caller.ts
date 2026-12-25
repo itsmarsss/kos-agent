@@ -220,16 +220,25 @@ export function scopeWithholds(name: string): boolean {
   return withhold !== undefined && withhold.length > 0 && allowsTool(withhold, name);
 }
 
-/**
- * The caller whose job the current call is part of, when the turn making it
- * runs in a chat another program started through the MCP endpoint
- * (mcpserver/) and is not the owner's own. Its words are outside text, and
- * what the owner's connected accounts hold is not its to read unasked.
- */
-export const outsideJob = new AsyncLocalStorage<string | undefined>();
+/** Another program the owner gave a key (memory/callers.ts): its id, which is never another's, and its name. */
+export interface OutsideCaller {
+  id: number;
+  name: string;
+}
 
-/** The name of the caller behind the current call's job, when it is one's. */
-export function outsideCaller(): string | undefined {
+/**
+ * The caller the current work is for: a call of a turn in a chat that is
+ * that caller's (one it started through the MCP endpoint, a run of a
+ * schedule it made, a chat opened because of either), an approved call of
+ * such a turn, or the caller's own request at the endpoint. Whatever is
+ * made under it (a schedule, a chat, a turn set going) is that caller's
+ * too, and what the owner's connected accounts hold is not its to read
+ * unasked.
+ */
+export const outsideJob = new AsyncLocalStorage<OutsideCaller | undefined>();
+
+/** The caller behind the current work, when it is one's. */
+export function outsideCaller(): OutsideCaller | undefined {
   return outsideJob.getStore();
 }
 

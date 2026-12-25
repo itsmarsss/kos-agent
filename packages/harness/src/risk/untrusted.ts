@@ -45,8 +45,8 @@ const MEMORY_READS = new Set(["memory.recall", "memory.unread", "memory.review",
 /** Browser tools whose answer is KOS's own or the owner's, not a page's: a fresh tab, a handoff, a grant the owner gave. */
 const BROWSER_OWN = new Set(["browser.new_tab", "browser.handoff", "browser.grant"]);
 
-/** Workspace folders whose files came from outside: what the owner was sent, and what a browser downloaded. */
-const INBOUND = /(^|[\/:\s"'])(uploads|downloads)\//im;
+/** Workspace folders whose files came from outside: what the owner was sent, what a browser downloaded, and what outside apps' turns write. */
+const INBOUND = /(^|[\/:\s"'])(uploads|downloads|scratch\/apps)\//im;
 
 /** The first sender an email result names, an address alone. */
 export function senderIn(text: string): string | undefined {

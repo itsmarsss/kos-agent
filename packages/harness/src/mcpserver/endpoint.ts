@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import type { Kernel } from "../kernel/kernel.js";
 import type { Caller } from "../memory/callers.js";
-import { callTool } from "./call.js";
+import { callTool, logCall } from "./call.js";
 import { TOOLS } from "./tools.js";
 
 /**
@@ -18,6 +18,10 @@ import { TOOLS } from "./tools.js";
  * nothing here, and nothing is concluded from the address a request comes
  * from (behind a proxy or a container's gateway it is not the client's).
  * A browser page is refused outright: a page has no business holding a key.
+ * A host with no dashboard token serves nobody here: there the dashboard's
+ * own routes are open to whatever reaches the listener, and a key could
+ * not be held apart from the owner. Each key calls only so often a minute,
+ * and every refusal at this door is logged.
  *
  * Stateless: each request gets a server and a transport of its own and a
  * plain JSON answer, so nothing is kept between calls and a revoked key or
@@ -53,16 +57,60 @@ function serverFor(kernel: Kernel, caller: Caller): McpServer {
   return server;
 }
 
-export async function serveMcp(kernel: Kernel, req: IncomingMessage, res: ServerResponse, read: ReadBody): Promise<void> {
-  if (req.headers.origin !== undefined) return answer(res, 403, "KOS's MCP endpoint is for programs, not for a page in a browser");
+/** The audit's name for a request the endpoint's door refused, whoever sent it. */
+export const REFUSED = "caller.refused";
+
+/** Put a refusal on the record, while there is room for one (ledger.refusal). */
+function logRefusal(kernel: Kernel, caller: Caller | undefined, why: string): void {
+  const kept = kernel.callerLedger.refusal(caller?.id ?? null);
+  if (kept === "drop") return;
+  kernel.audit.record({ tool: REFUSED, args: {}, result: kept === "last" ? "more refusals, not logged one by one" : why, isError: true, riskTier: "safe", ...(caller ? { userId: `caller:${caller.name}` } : {}) });
+}
+
+/** The tool calls a body asks for: one message, or a batch of them. */
+function callsIn(body: unknown): { name: string; args: unknown }[] {
+  return (Array.isArray(body) ? body : [body]).flatMap((message: unknown) => {
+    const m = message as { method?: unknown; params?: { name?: unknown; arguments?: unknown } } | null;
+    return m && m.method === "tools/call" ? [{ name: typeof m.params?.name === "string" ? m.params.name : "", args: m.params?.arguments ?? {} }] : [];
+  });
+}
+
+/**
+ * Serve one request. `guarded` says whether this host has a dashboard
+ * token set: without one, anything that reaches the listener can also
+ * press the owner's buttons, so a caller could approve its own asks, and
+ * the endpoint answers nobody.
+ */
+export async function serveMcp(kernel: Kernel, req: IncomingMessage, res: ServerResponse, host: { guarded: boolean; read: ReadBody }): Promise<void> {
   const bearer = bearerOf(req);
   const caller = bearer ? kernel.callers.authenticate(bearer) : undefined;
-  if (!caller) return answer(res, 401, "unauthorized", { "www-authenticate": "Bearer" });
-  if (!caller.grant) return answer(res, 403, "this key shares memory only: it holds no grant to use KOS over MCP");
+  // Every refusal is on the record, under the caller when the key is one's: a line and no body, and only so many a minute.
+  const refuse = (status: number, error: string, headers: Record<string, string> = {}): void => {
+    logRefusal(kernel, caller, `${status}: ${error}`);
+    answer(res, status, error, headers);
+  };
+  if (!host.guarded) return refuse(503, "KOS answers over MCP only on a host with a dashboard token set (KOS_DASHBOARD_TOKEN): without one, a key here could not be kept apart from the owner");
+  if (req.headers.origin !== undefined) return refuse(403, "KOS's MCP endpoint is for programs, not for a page in a browser");
+  if (!caller) return refuse(401, "unauthorized", { "www-authenticate": "Bearer" });
+  const grant = caller.grant;
+  if (!grant) return refuse(403, "this key shares memory only: it holds no grant to use KOS over MCP");
   // No stream is held open and no session kept, so only a call is answered.
-  if (req.method !== "POST") return answer(res, 405, "POST only", { allow: "POST" });
-  const sent = await read();
-  if ("error" in sent) return answer(res, sent.status, sent.error);
+  if (req.method !== "POST") return refuse(405, "POST only", { allow: "POST" });
+  const sent = await host.read();
+  if ("error" in sent) return refuse(sent.status, sent.error);
+  // A batch is as many calls as it holds.
+  const calls = callsIn(sent.body);
+  if (!kernel.callerLedger.withinRate(caller.id, grant.perMinute, Math.max(1, calls.length))) return refuse(429, `more than ${grant.perMinute} calls a minute: wait and try again`, { "retry-after": "60" });
+  // A call the server will refuse before any tool sees it (no such tool, input its schema refuses) is logged here: nothing else would.
+  for (const call of calls) {
+    const tool = TOOLS.find((t) => t.name === call.name);
+    if (!tool) {
+      logRefusal(kernel, caller, `unknown tool ${call.name.replace(/[^a-z0-9_.-]/gi, "?").slice(0, 60)}`);
+      continue;
+    }
+    const parsed = z.object(tool.input).safeParse(call.args);
+    if (!parsed.success && kernel.callerLedger.refusal(caller.id) !== "drop") logCall(kernel, caller, tool, {}, `refused: invalid input (${parsed.error.issues.map((issue) => issue.path.join(".") || "input").join(", ")})`, true);
+  }
 
   const server = serverFor(kernel, caller);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

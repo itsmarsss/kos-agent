@@ -3910,6 +3910,7 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/callers") {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const readTags = Array.isArray(body.readTags) ? (body.readTags as unknown[]).filter((t): t is string => typeof t === "string") : [];
+    if (body.grant !== undefined && body.grant !== null && !options.token) return { status: 400, body: { error: NO_GRANT_UNGUARDED } };
     try {
       const made = kernel.callers.create(name, { readTags, writeGlobal: body.writeGlobal === true, ...(body.grant !== undefined && body.grant !== null ? { grant: grantOf(body.grant) } : {}) });
       return ok(made);
@@ -3920,6 +3921,7 @@ export async function handleApiRequest(
   if (method === "POST" && path === "/api/callers/update") {
     const id = Number(body.id);
     const readTags = Array.isArray(body.readTags) ? (body.readTags as unknown[]).filter((t): t is string => typeof t === "string") : undefined;
+    if (body.grant !== undefined && body.grant !== null && !options.token) return { status: 400, body: { error: NO_GRANT_UNGUARDED } };
     try {
       // A grant given replaces the one it had; null takes it away, leaving a memory-only caller.
       const grant = body.grant === undefined ? {} : { grant: body.grant === null ? null : grantOf(body.grant) };
@@ -3932,7 +3934,7 @@ export async function handleApiRequest(
   }
   if (method === "POST" && path === "/api/callers/revoke") {
     const id = Number(body.id);
-    return ok({ id, revoked: kernel.callers.revoke(id) });
+    return ok({ id, revoked: kernel.revokeCaller(id) });
   }
 
   /** The log: what was said, by words and meaning when asked, the latest otherwise. */
@@ -4102,6 +4104,9 @@ function hookAuthorized(req: ApiRequest, options: DashboardServerOptions): boole
   const given = bearerOf(req) ?? header(req.headers ?? {}, "x-kos-token");
   return given !== undefined && options.verifiers?.matches("hook", given) === true;
 }
+
+/** Said when a grant is asked for on a host that could not hold a key apart from the owner. */
+const NO_GRANT_UNGUARDED = "Set a dashboard token first (KOS_DASHBOARD_TOKEN). Without one, whatever reaches this host can press your buttons, so a grant to use KOS over MCP is not given.";
 
 /**
  * Whether a request carries a caller's key, as a bearer or where the
@@ -4759,6 +4764,11 @@ export function servesWriteKey(headers: Record<string, string | string[] | undef
   return loopbackName(header(headers, "host")) && (site === undefined || site === "same-origin" || site === "none");
 }
 
+/** Whether a request for the page says it is a caller's: the write key is the owner's page's, and is never handed to one. */
+function bearsCallerKey(headers: Record<string, string | string[] | undefined>): boolean {
+  return [header(headers, "authorization")?.replace(/^Bearer\s+/i, ""), header(headers, "x-kos-token")].some((sent) => sent?.startsWith(CALLER_KEY_PREFIX) === true);
+}
+
 /** Whether a Host header names this machine by a loopback name or address. */
 function loopbackName(hostHeader: string | undefined): boolean {
   const host = (hostHeader ?? "").trim().toLowerCase().replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
@@ -4914,12 +4924,15 @@ export function createDashboardServer(
 
       // KOS as an MCP server for a program holding a caller's key (mcpserver/endpoint.ts): its own gate, ahead of the dashboard's.
       if (path === MCP_PATH) {
-        await serveMcp(kernel, req, res, async () => {
-          try {
-            return { body: JSON.parse((await readCapped(req, MCP_BODY_MAX)).toString("utf8")) as unknown };
-          } catch (err) {
-            return err instanceof BodyTooLarge ? { status: 413, error: `a request here is at most ${MCP_BODY_MAX / 1024} KB` } : { status: 400, error: "the body is not JSON" };
-          }
+        await serveMcp(kernel, req, res, {
+          guarded: Boolean(options.token),
+          read: async () => {
+            try {
+              return { body: JSON.parse((await readCapped(req, MCP_BODY_MAX)).toString("utf8")) as unknown };
+            } catch (err) {
+              return err instanceof BodyTooLarge ? { status: 413, error: `a request here is at most ${MCP_BODY_MAX / 1024} KB` } : { status: 400, error: "the body is not JSON" };
+            }
+          },
         });
         return;
       }
@@ -4975,7 +4988,7 @@ export function createDashboardServer(
       }
 
       if (options.staticDir && (method === "GET" || method === "HEAD")) {
-        if (await tryStatic(options.staticDir, path, res, options.writeKey, servesWriteKey(req.headers), req.headers["accept-encoding"])) return;
+        if (await tryStatic(options.staticDir, path, res, options.writeKey, servesWriteKey(req.headers) && !bearsCallerKey(req.headers), req.headers["accept-encoding"])) return;
       }
 
       res.writeHead(404, { "content-type": "application/json", ...corsHeaders(req, options) });

@@ -3,6 +3,7 @@ import cron from "node-cron";
 import { checkName, nameRefusal, type FieldRefusal } from "@kos/shared";
 
 import type { CreateCronInput, CronJob, ToolCall } from "../cron/types.js";
+import { outsideCaller } from "./caller.js";
 import type { Kernel } from "./kernel.js";
 
 /**
@@ -11,6 +12,9 @@ import type { Kernel } from "./kernel.js";
  * (mcpserver/), so both meet the same rules about names, schedule lines and
  * what a job must hold.
  */
+
+/** kos.* names KOS's own upkeep, which runs apart from every other job (tools/cron.ts refuses a turn the same name). */
+const UPKEEP_NAME = /^\s*kos\./i;
 
 /** A schedule line refused, in the owner's words, under the When field. */
 export const BAD_SCHEDULE: FieldRefusal = {
@@ -79,6 +83,8 @@ export function saveSchedule(kernel: Kernel, body: Record<string, unknown>, id?:
   const input = parseCronInput(body);
   if (typeof input === "string") return { status: 400, refused: { error: input } };
   if ("field" in input) return { status: 400, refused: input };
+  // Never a name another program gives or takes.
+  if (outsideCaller() && UPKEEP_NAME.test(input.name)) return { status: 400, refused: { error: "names starting with kos. are KOS's own upkeep jobs; choose another name" } };
   const others = kernel.crons.list().filter((j) => j.id !== id);
   const clash = checkName(input.name, { noun: "schedule", taken: others.map((j) => j.name) });
   if (clash) return { status: 400, refused: nameRefusal(clash) };

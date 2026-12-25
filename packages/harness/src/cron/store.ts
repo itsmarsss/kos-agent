@@ -77,6 +77,7 @@ function toJob(row: Row): CronJob {
 /** Persistence for cron jobs. Jobs are data, portable and inspectable. */
 export class CronStore {
   private readonly removedListeners: ((id: number) => void)[] = [];
+  private readonly createdListeners: ((job: CronJob) => void)[] = [];
 
   constructor(
     private readonly db: Db,
@@ -144,7 +145,9 @@ export class CronStore {
         enabled: input.enabled === false ? 0 : 1,
         ts,
       });
-    return this.get(Number(info.lastInsertRowid))!;
+    const made = this.get(Number(info.lastInsertRowid))!;
+    for (const listener of this.createdListeners) listener(made);
+    return made;
   }
 
   /**
@@ -218,6 +221,11 @@ export class CronStore {
     this.db
       .prepare(`UPDATE crons SET enabled = ?, updated_at = ? WHERE id = ?`)
       .run(enabled ? 1 : 0, this.now(), id);
+  }
+
+  /** Told as a job is made, by any path, in the context of whoever made it. */
+  onCreated(listener: (job: CronJob) => void): void {
+    this.createdListeners.push(listener);
   }
 
   /** Told after a job is deleted, by any path, so what stood for it (its thread) can be let go. */

@@ -168,7 +168,7 @@ export class Caretaker {
    * recovery, said only after a failure was told, is said silently: the
    * failure was the news, and this only closes it.
    */
-  report(key: string, label: string, ok: boolean, error: string | null, place?: string): void {
+  report(key: string, label: string, ok: boolean, error: string | null, place?: string, repair = true): void {
     const notice = this.deps.health.observe(key, label, ok, error);
     if (!notice) return;
     const failing = notice.kind === "failing";
@@ -180,7 +180,7 @@ export class Caretaker {
      * so a job failing every morning is one ping, not one a run.
      */
     this.tell(text, { ...(place ? { place } : {}), ...(notice.ping ? { ping: true } : { silent: true }), ...(failing && notice.standing ? { notice: `health:${key}` } : {}) });
-    if (notice.kind === "failing" && notice.streak === 1 && !transient && this.deps.behaviour().autoFix && !this.deps.isHalted()) {
+    if (repair && notice.kind === "failing" && notice.streak === 1 && !transient && this.deps.behaviour().autoFix && !this.deps.isHalted()) {
       void this.startFix({ label, error: error ?? "no error given", what: "scheduled job", ref: key }).catch(() => undefined);
     }
   }
@@ -324,12 +324,15 @@ export class Caretaker {
     return { conversationId: conversation.id, title, prompt };
   }
 
+  /** The schedule a failure is of, when it is one's: by name, then by the id the failure fired. */
+  scheduleOf(input: Pick<FixRequest, "label" | "ref">): { id: number; name: string } | undefined {
+    const byId = input.ref?.match(/(\d+)/);
+    return this.deps.crons.list().find((c) => c.name === input.label) ?? (input.ref?.startsWith("cron") && byId ? this.deps.crons.get(Number(byId[1])) : undefined);
+  }
+
   /** What the failure is about, as something the owner can click. */
   private subjectOf(input: FixRequest): string | null {
-    const byId = input.ref?.match(/(\d+)/);
-    const job =
-      this.deps.crons.list().find((c) => c.name === input.label) ??
-      (input.ref?.startsWith("cron") && byId ? this.deps.crons.get(Number(byId[1])) : undefined);
+    const job = this.scheduleOf(input);
     if (job) return writeMention("schedule", job.name);
     const haystack = `${input.label} ${input.error}`;
     const project = this.deps.manifest

@@ -20,7 +20,7 @@ import { momentWords } from "./chattime.js";
 export type DecidedVia = LapseVia | "auto" | "rule" | "grant" | `typed:${string}` | (string & Record<never, never>);
 
 /** How an ask settles with nobody deciding. */
-export type LapseVia = "timeout" | "stopped" | "kill-switch" | "chat-deleted" | "restart" | "shutdown" | "turn-gone";
+export type LapseVia = "timeout" | "stopped" | "kill-switch" | "chat-deleted" | "restart" | "shutdown" | "turn-gone" | "revoked";
 
 /** The surfaces by the names the owner knows them by; any other is said as it is stored. */
 const SURFACE_NAMES: Readonly<Record<string, string>> = {
@@ -42,6 +42,7 @@ const LAPSE_WORDS: Readonly<Record<Exclude<LapseVia, "timeout">, string>> = {
   restart: "its chat stopped before you decided, when KOS restarted",
   shutdown: "its chat stopped before you decided, when KOS shut down",
   "turn-gone": "its chat stopped before you decided",
+  revoked: "the app that asked was revoked",
 };
 
 /** The typed form of a decision taken on a surface. */
