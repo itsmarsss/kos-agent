@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { caller, turn } from "../kernel/caller.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Workspace } from "../store/workspace.js";
-import { AuditLog, ensureAuditSchema } from "./audit.js";
+import { BY_HOUR_SQL, AuditLog, ensureAuditSchema } from "./audit.js";
 
 describe("AuditLog", () => {
   let root: string;
@@ -144,7 +144,7 @@ describe("AuditLog", () => {
     new AuditLog(ws.db);
     ws.db.exec(`DROP INDEX audit_log_at`);
     const plan = (): string =>
-      (ws.db.prepare(`EXPLAIN QUERY PLAN SELECT COUNT(*) FROM audit_log WHERE created_at >= ? GROUP BY created_at / 3600000`).all(0) as { detail: string }[]).map((r) => r.detail).join("; ");
+      (ws.db.prepare(`EXPLAIN QUERY PLAN ${BY_HOUR_SQL}`).all(0) as { detail: string }[]).map((r) => r.detail).join("; ");
     expect(plan()).toContain("SCAN audit_log");
     ensureAuditSchema(ws.db);
     expect(plan()).toContain("audit_log_at");
