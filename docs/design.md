@@ -227,6 +227,14 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   screen reader reach it by the row's "More" button, in the Tab order and
   ringed on its row; the menu shut, the focus is back where it was. A desk
   keeps its hover buttons, ⋯ and right click.
+- **One scroller to a phone's screen, one indicator.** A list page scrolls
+  with the window; a page the window's height (a chat, the chats' list)
+  scrolls inside itself and holds the document still (`touch.css`), as do
+  the menu and a build's log over a page; a sheet scrolls as one, never a
+  box inside it. The document's indicator is the platform's (nothing takes
+  it off an iPhone), so the kit's own thumb is not drawn for it under a
+  finger; a box's indicator is the kit's thumb, the platform's hidden.
+  `phonetaps.chrome.test.ts` walks every page for it.
 - A phone is 640 px and under, the one line the CSS, `useSheetMode` and
   `paneModeOf` share. It draws no scrollbar track where the pointer is a
   finger; a narrow window under a mouse keeps its bars.
