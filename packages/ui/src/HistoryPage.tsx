@@ -1,5 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
+  heldItems,
+  useHeldMenu,
   ChatIcon,
   CheckIcon,
   ClockIcon,
@@ -274,9 +276,27 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
     });
   };
 
+  // A finger's long press on a run: what its pane's buttons and ⋯ do, by the same calls.
+  const held = useHeldMenu((id) => {
+    const item = byId(id);
+    if (!item) return undefined;
+    if (item.kind !== "run") return undefined;
+    const v = item.view;
+    const { chat, job } = v;
+    return {
+      label: v.name,
+      items: heldItems([
+        { label: "Open", act: () => latest.current?.open(id) },
+        chat !== undefined && chat !== null && { label: "Open its chat", act: () => onOpenChat(chat) },
+        job && { label: "Open the schedule", act: () => onOpenSchedule(job) },
+        job && { label: "Run again", act: () => again(job), disabled: busy !== null || job.running === true },
+      ]),
+    };
+  });
   // The rows' verbs, the same functions every render, so a row redraws only when what it shows changes.
   const latest = useRef<RowActs | null>(null);
   latest.current = {
+    hold: held.onHold,
     open: (id) => {
       setCurrent(id);
       setShown(id);
@@ -293,6 +313,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
       fold: (id) => latest.current?.fold(id),
       openChat: (id) => latest.current?.openChat(id),
       openStep: (id) => latest.current?.openStep(id),
+      hold: (id, at) => latest.current?.hold(id, at),
     }),
     [],
   );
@@ -381,7 +402,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
                   const open = folded.has(item.id) && countOf(item) > 0;
                   const row =
                     item.kind === "run" ? (
-                      <RunRow key={item.id} view={item.view} open={item.id === shown} folded={open} current={item.id === keyAt} narrow={narrow} acts={acts} />
+                      <RunRow key={item.id} view={item.view} open={item.id === shown} held={held.held === item.id} folded={open} current={item.id === keyAt} narrow={narrow} acts={acts} />
                     ) : (
                       <LooseRow key={item.id} view={item.view} open={item.id === shown} folded={open} current={item.id === keyAt} narrow={narrow} acts={acts} />
                     );
@@ -414,6 +435,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
           )}
         </div>
       </ListLayout>
+      {held.menu}
     </div>
   );
 }
@@ -425,6 +447,7 @@ interface RowActs {
   fold: (id: string) => void;
   openChat: (conversationId: string) => void;
   openStep: (id: number) => void;
+  hold: (id: string, at: { x: number; y: number }) => void;
 }
 
 /** A run's mark: a blob's face, else its kind's icon on its tone. */
@@ -456,11 +479,12 @@ function ProjectBit({ project }: { project: Project }): ReactElement {
 function runMeta(v: RunView, narrow: boolean): ReactNode[] {
   const r = v.run;
   const project = v.project && <ProjectBit project={v.project} />;
-  if (narrow) return [project];
+  // Narrow, what tells one run of a chat from the next: how much it did.
+  if (narrow) return [project, r.steps > 0 ? stepsWords(r.steps, r.failedSteps) : null];
   return [project, KIND_WORDS[v.kind], v.kind === "blob" && v.job ? scheduleWords(v.job.schedule) : null, r.steps > 0 ? stepsWords(r.steps) : null, r.durationMs ? tookWords(r.durationMs) : null];
 }
 
-const RunRow = memo(function RunRow({ view: v, open, folded, current, narrow, acts }: { view: RunView; open: boolean; folded: boolean; current: boolean; narrow: boolean; acts: RowActs }): ReactElement {
+const RunRow = memo(function RunRow({ view: v, open, held, folded, current, narrow, acts }: { view: RunView; open: boolean; held: boolean; folded: boolean; current: boolean; narrow: boolean; acts: RowActs }): ReactElement {
   const id = String(v.run.id);
   const chat = v.chat;
   return (
@@ -486,6 +510,8 @@ const RunRow = memo(function RunRow({ view: v, open, folded, current, narrow, ac
         : {})}
       {...(v.run.steps > 0 ? { fold: { open: folded, controls: foldIdOf(id), label: `${stepsWords(v.run.steps)} of ${v.name}`, onToggle: acts.fold } } : {})}
       open={open}
+      held={held}
+      onHold={acts.hold}
       current={current}
       onOpen={acts.open}
       onFocus={acts.focus}

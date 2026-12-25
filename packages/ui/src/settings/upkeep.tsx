@@ -1,4 +1,4 @@
-import { SettingRow, SettingsCard, Switch, toast } from "@kos/kit";
+import { Explain, SettingRow, SettingsCard, Switch, toast } from "@kos/kit";
 import { momentWords, SYSTEM_SCHEDULE_ABOUT } from "@kos/shared";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
@@ -65,7 +65,7 @@ export function UpkeepCard(): ReactElement {
   return (
     <SettingsCard
       title="Upkeep"
-      sub="KOS keeps its memory itself, on these schedules. Switch them on or off, or run one now."
+      sub={<Explain>KOS keeps its memory itself, on these schedules. Switch them on or off, or run one now.</Explain>}
       {...(unread ? { note: `Unread by memory: ${unread.count.toLocaleString("en")} messages, ${charsWords(unread.chars)}. Behaviour can also start Memory: Read whenever enough is unread.` } : {})}
     >
       {crons !== null && jobs.length === 0 && <SettingRow label="Not set up" description="Memory's schedules are not on this host." />}

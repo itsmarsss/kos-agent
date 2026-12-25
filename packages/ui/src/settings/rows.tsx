@@ -1,4 +1,4 @@
-import { IconButton, InfoIcon, Menu, MoreIcon, Pill, ScopePill, SettingRow, Switch, type InstantControl, type SettingRowProps } from "@kos/kit";
+import { IconButton, InfoIcon, Menu, MoreIcon, Pill, ScopePill, SettingRow, Switch, useSheetMode, type InstantControl, type SettingRowProps } from "@kos/kit";
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import type { RowScope } from "../settingsindex.js";
@@ -59,27 +59,30 @@ export function NumberRow({ control, label, unit, range, after, ...rest }: Omit<
   };
   return (
     <Row label={label} {...rest}>
-      <input
-        className="kos-input setting-num"
-        inputMode="numeric"
-        aria-label={label}
-        disabled={!control}
-        value={shown}
-        {...(range ? { min: range[0], max: range[1], title: `${range[0].toLocaleString("en")} to ${range[1].toLocaleString("en")}` } : {})}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commit();
-          }
-          if (e.key === "Escape") setDraft(null);
-        }}
-      />
-      {/* Always there, so a column of numbers lines up whether each has a unit or not. */}
-      <span className="setting-unit" aria-hidden={unit ? undefined : true}>
-        {unit}
-      </span>
+      {/* One box on a phone, the unit inside it: a label, so a press on the unit is a press on the field. */}
+      <label className="setting-numbox">
+        <input
+          className="kos-input setting-num"
+          inputMode="numeric"
+          aria-label={label}
+          disabled={!control}
+          value={shown}
+          {...(range ? { min: range[0], max: range[1], title: `${range[0].toLocaleString("en")} to ${range[1].toLocaleString("en")}` } : {})}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            }
+            if (e.key === "Escape") setDraft(null);
+          }}
+        />
+        {/* Always there, so a column of numbers lines up whether each has a unit or not. */}
+        <span className="setting-unit" aria-hidden={unit ? undefined : true}>
+          {unit}
+        </span>
+      </label>
       {after}
     </Row>
   );
@@ -204,23 +207,63 @@ export interface RowAction {
   confirm?: { text: string; yes: string };
 }
 
+/** A phone's form of a row: one meta line, at most one note line, and the verbs its controls would have been, first in its menu. */
+export interface PhoneRow {
+  meta?: ReactNode;
+  note?: ReactNode;
+  actions?: RowAction[];
+}
+
 /**
  * A row of a list (a skill, a server, a module) with its control at the
  * right and the rest in a ⋯ menu. What cannot be undone asks first, in the
  * row, with Cancel first and focused.
  */
-export function MenuRow({ actions, children, below, ...rest }: SettingRowProps & { label: string; actions: RowAction[] }): ReactElement {
+export function MenuRow({ actions, children, below, phone, ...rest }: SettingRowProps & { label: string; actions: RowAction[]; phone?: PhoneRow }): ReactElement {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState<RowAction | null>(null);
   const more = useRef<HTMLButtonElement>(null);
+  const face = useRef<HTMLButtonElement>(null);
   const label = rest.label;
+  const narrow = useSheetMode() && phone !== undefined;
+  const verbs = narrow ? [...(phone.actions ?? []), ...actions] : actions;
+  const menu = (
+    <Menu
+      open={open}
+      onClose={() => setOpen(false)}
+      anchor={narrow ? face : more}
+      label={`${label}'s actions`}
+      items={verbs.map((a, i) => ({
+        label: a.confirm ? `${a.label}…` : a.label,
+        ...(a.danger ? { danger: true, divided: true } : {}),
+        ...(a.disabled ? { disabled: true } : {}),
+        ...(narrow && !a.danger && i === (phone.actions?.length ?? 0) && i > 0 ? { divided: true } : {}),
+        act: () => {
+          setOpen(false);
+          if (a.confirm) setAsking(a);
+          else a.act();
+        },
+      }))}
+    />
+  );
   return (
     <SettingRow
       {...rest}
+      {...(narrow
+        ? {
+            description: phone.meta ?? rest.description,
+            face: (
+              <>
+                <button type="button" ref={face} className="setting-face" aria-haspopup="menu" aria-expanded={open} aria-label={`${label}: actions`} onClick={() => setOpen(true)} onContextMenu={(e) => e.preventDefault()} />
+                {menu}
+              </>
+            ),
+          }
+        : {})}
       below={
-        asking || below ? (
+        asking || (narrow ? phone.note : below) ? (
           <>
-            {below}
+            {narrow ? phone.note && <p className="setting-note">{phone.note}</p> : below}
             {asking?.confirm && (
               <div className="setting-confirm" role="alertdialog" aria-label={asking.label}>
                 <p className="hint">{asking.confirm.text}</p>
@@ -246,26 +289,15 @@ export function MenuRow({ actions, children, below, ...rest }: SettingRowProps &
         ) : undefined
       }
     >
-      {children}
-      <IconButton tone="bare" ref={more} label={`More for ${label}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <MoreIcon size={14} title="" />
-      </IconButton>
-      <Menu
-        open={open}
-        onClose={() => setOpen(false)}
-        anchor={more}
-        label={`${label}'s actions`}
-        items={actions.map((a) => ({
-          label: a.confirm ? `${a.label}…` : a.label,
-          ...(a.danger ? { danger: true, divided: true } : {}),
-          ...(a.disabled ? { disabled: true } : {}),
-          act: () => {
-            setOpen(false);
-            if (a.confirm) setAsking(a);
-            else a.act();
-          },
-        }))}
-      />
+      {!narrow && (
+        <>
+          {children}
+          <IconButton tone="bare" ref={more} label={`More for ${label}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            <MoreIcon size={14} title="" />
+          </IconButton>
+          {menu}
+        </>
+      )}
     </SettingRow>
   );
 }

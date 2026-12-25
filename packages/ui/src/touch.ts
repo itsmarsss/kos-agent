@@ -81,9 +81,20 @@ export function watchKeyboard(win: Window = window): () => void {
   };
 }
 
-/** Whether the page itself is held still: a sheet's lock (scrollLock.ts), or a deck presented over it. */
+/** Say on the root that the page is pinched in (`data-zoomed`): a finger then pans it every way, not up and down alone (touch.css). */
+export function watchZoom(win: Window = window): () => void {
+  const vv = win.visualViewport;
+  const say = (): void => void win.document.documentElement.toggleAttribute("data-zoomed", (vv?.scale ?? 1) > 1.01);
+  say();
+  vv?.addEventListener("resize", say);
+  return () => vv?.removeEventListener("resize", say);
+}
+
+/** Whether the page itself is held still: a sheet's lock (scrollLock.ts), a deck presented over it, or a page that fills the window. */
 function pageHeld(doc: Document): boolean {
-  return doc.documentElement.hasAttribute("data-scroll-lock") || doc.documentElement.classList.contains("has-presenter");
+  const root = doc.documentElement;
+  // Held by name, or by its own overflow (a page the window's height, touch.css): a hidden root still scrolls when told to.
+  return root.hasAttribute("data-scroll-lock") || root.classList.contains("has-presenter") || /hidden|clip/.test(doc.defaultView?.getComputedStyle(root).overflowY ?? "");
 }
 
 /** Whether `el` can still scroll down the page (`by` over 0) or up it: the page's own scroller always scrolls, a box only when its overflow says so. */

@@ -52,6 +52,15 @@ describe("a composer that grows", () => {
     expect(box.style.overflowY).toBe("hidden");
   });
 
+  it("is sized again as the window is: a ceiling that comes down over a draft makes it scroll", () => {
+    const { container } = render(<Box lines={6} />);
+    const box = container.querySelector("textarea")!;
+    expect([box.style.height, box.style.overflowY]).toEqual(["130px", "hidden"]);
+    box.style.maxHeight = "97px";
+    window.dispatchEvent(new Event("resize"));
+    expect([box.style.height, box.style.overflowY]).toEqual(["97px", "auto"]);
+  });
+
   it("takes its height in KOS for Chrome's column, under the same ceiling as the dashboard's", () => {
     const rule = (file: string, selector: RegExp): string => selector.exec(readFileSync(join(__dirname, file), "utf8"))?.[1] ?? "";
     const panel = rule("../../browser-extension/static/kos.css", /\.composer textarea \{([^}]*)\}/);

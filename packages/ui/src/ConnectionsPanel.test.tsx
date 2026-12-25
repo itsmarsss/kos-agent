@@ -91,6 +91,28 @@ describe("an account's state", () => {
     expect(screen.getByText(/^Read only\. KOS reads each account's mail, calendars and files, and never sends/)).toBeTruthy();
   });
 
+  it("on a phone, is one press that opens its verbs, and steps aside while the account is renamed", async () => {
+    const was = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: /max-width: 640px/.test(q), media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    try {
+      vi.spyOn(api, "connections").mockResolvedValue(view([PERSONAL]));
+      render(<ConnectionsPanel />);
+      const personal = await waitFor(() => card(/^Personal/));
+      const face = personal.querySelector<HTMLButtonElement>(".setting-face")!;
+      expect(face).not.toBeNull();
+      fireEvent.click(face);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      // The field is in the row's words, which a face would cover: no face while it is typed in.
+      const field = await waitFor(() => within(card(/^Personal/)).getByRole("textbox"));
+      expect(card(/^Personal/).querySelector(".setting-face")).toBeNull();
+      fireEvent.click(field);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(within(card(/^Personal/)).getByRole("textbox")).toBe(field);
+    } finally {
+      window.matchMedia = was;
+    }
+  });
+
   it("says why an account needs reconnecting, and makes Reconnect the press", async () => {
     vi.spyOn(api, "connections").mockResolvedValue(view([{ ...PERSONAL, status: "needs_reconnect", error: "Google signed it out after 7 days in Testing" }]));
     const signIn = vi.spyOn(api, "accountSignIn").mockResolvedValue(view([{ ...PERSONAL, status: "signing_in" }]));

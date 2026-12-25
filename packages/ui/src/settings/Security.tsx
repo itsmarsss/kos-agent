@@ -1,5 +1,5 @@
 import { toolWords } from "@kos/shared";
-import { DangerZone, Pill, SettingRow, SettingsCard, StatusStrip, Tag, toast, useInstantSetting, useUnconfirmed } from "@kos/kit";
+import { DangerZone, Explain, Pill, SettingRow, SettingsCard, StatusStrip, Tag, toast, useInstantSetting, useUnconfirmed } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type BrowserSessions, type PermissionRule } from "../api.js";
@@ -78,7 +78,7 @@ export function SecurityTab(): ReactElement {
     <>
       <StatusStrip
         facts={[
-          { label: "Token", value: token?.masked ? "Set" : "Not set", detail: token?.masked ? "Every request carries it" : host.contained ? "A VM needs one" : "Anyone on this computer can open KOS", ...(token?.masked ? { tone: "ok" as const } : host.contained ? { tone: "warn" as const } : {}) },
+          { label: "Token", value: token?.masked ? "Set" : "Not set", detail: token?.masked ? "Every request carries it" : host.contained ? "A VM needs one" : "Anyone on this computer can open KOS", tone: token?.masked ? "ok" : "warn" },
           { label: "Browsers", value: listed?.on ? `${listed.sessions.length} remembered` : "None remembered", detail: listed?.current ? "This one included" : "Kept signed in by a cookie" },
           { label: "Vault", value: vaultWord(vault), detail: vault?.state === "locked" ? "Keys and logins wait" : vault?.state === "ready" ? "Keys and logins at hand" : "Made on the Secrets page", ...(vault?.state === "locked" ? { tone: "warn" as const } : vault?.state === "ready" ? { tone: "ok" as const } : {}) },
         ]}
@@ -137,7 +137,7 @@ export function SecurityTab(): ReactElement {
             }
           : {})}
       >
-        {rules?.length === 0 && <SettingRow label="Nothing kept yet" description="When KOS asks before a risky step, Always lets it take that same step again without asking." />}
+        {rules?.length === 0 && <SettingRow label="Nothing kept yet" description={<Explain door>When KOS asks before a risky step, Always lets it take that same step again without asking.</Explain>} />}
         {shownRules.map((r) => (
           <SettingRow
             key={r.id}

@@ -742,7 +742,28 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
     pickedAt.current = at;
     setLead(at);
   };
+  /** A finger's long press on a row: the menu a right click opens for it, with Select where rows can be chosen, before what trashes it. */
+  const holdRow = (path: string, at: { x: number; y: number }): void => {
+    const entry = byPath.get(path);
+    if (!entry) return;
+    const items = itemsFor([entry]);
+    const select: MenuItem[] = entry.reserved
+      ? []
+      : [
+          {
+            label: "Select",
+            divided: true,
+            act: () => {
+              setSelecting(true);
+              choice.toggle(entry.path);
+            },
+          },
+        ];
+    const last = items.findIndex((item) => item.danger);
+    setMenu({ at, items: last < 0 ? [...items, ...select] : [...items.slice(0, last), ...select, ...items.slice(last)], label: `Actions for ${entry.name}` });
+  };
   const h: RowHandlers = {
+    hold: holdRow,
     lead: lead?.path ?? null,
     chosen: choice.chosen,
     choosing,
@@ -1139,11 +1160,12 @@ export function Finder({ root = ".", rootName = "Workspace", path, focus, focusL
         if (!(e.target as Element).closest("[data-row-id], button, input, [role='separator']")) clearChoice();
       }}
       onContextMenu={(e: MouseEvent) => {
-        if ((e.target as Element).closest("input")) return;
+        // At a phone's width the row opened its own menu (Select in it) and said so: this one would only replace it.
+        if (e.defaultPrevented || (e.target as Element).closest("input")) return;
         const entry = byPath.get(rowAt(e.target) ?? "");
         if (entry) {
           e.preventDefault();
-          // A long press chose the row already; its menu is the bulk bar's.
+          // A long press opened the row's own menu already.
           if (finger.current) return;
           const keep = heldPaths.includes(entry.path);
           const entries = keep ? held : [entry];

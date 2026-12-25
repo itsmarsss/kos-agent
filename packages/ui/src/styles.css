@@ -178,6 +178,20 @@ select {
 }
 /* A row that spans its list answers the pointer with its fill, not by shrinking (kit.css's press is for controls). */
 :where(.finder-side-item, .set-rail-item, .trash-row-open, .drawer-row, .place-row, .recall-item, .side-link):active { transform: none; }
+/* A list that takes you somewhere (the side menu, Settings' rail, Files' places), one rule at every width, so the page you are on
+   and the row under the pointer are never two dark fills. CURRENT: the accent's tint, its icon in the accent, its words in --text
+   at 500, the same under the pointer. HOVER, where there is a pointer: no fill, the words and icon brighten. PRESSED: the faint
+   fill. The keyboard's ring is drawn inside the row's edge: these lists scroll, and a ring outside it was cut at both sides. */
+:is(.side-link, .set-rail-item, .finder-side-item):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) {
+  :is(.side-link, .set-rail-item, .finder-side-item):hover { color: var(--text); }
+  :is(.set-rail-item, .finder-side-item):hover :is(.set-rail-ico, .finder-side-icon) { color: var(--text); }
+}
+:is(.side-link, .set-rail-item, .finder-side-item):active { background: var(--panel-2); color: var(--text); }
+:is(.side-link.is-active, .set-rail-item.is-on, .finder-side-item.is-current),
+:is(.side-link.is-active, .set-rail-item.is-on, .finder-side-item.is-current):is(:hover, :active) { background: var(--accent-dim); color: var(--text); font-weight: 500; }
+:is(.side-link.is-active > svg, .set-rail-item.is-on .set-rail-ico, .finder-side-item.is-current .finder-side-icon),
+:is(.side-link.is-active, .set-rail-item.is-on, .finder-side-item.is-current):hover :is(.set-rail-ico, .finder-side-icon) { color: var(--accent); }
 /* The page's region takes the focus a sheet or a page move hands back; it is not a control, so no ring. */
 .ops:focus { outline: none; }
 
@@ -2313,6 +2327,9 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   }
   /* The sheet is as tall as what it holds up to its bound, then scrolls: nothing in it is squeezed to fit. */
   .chats.is-project.is-panel-drawer .project-panel > * { flex-shrink: 0; }
+  /* Its files are as long as they are: the sheet is the one thing that scrolls, not a box of files inside it. */
+  .chats.is-project.is-panel-drawer .project-files .finder { max-height: none; }
+  .chats.is-project.is-panel-drawer .project-files .finder-main { overflow: visible; }
 }
 @keyframes panel-drawer-in { from { opacity: 0; transform: translateX(16px); } }
 @keyframes panel-backdrop-in { from { opacity: 0; } }
@@ -3102,8 +3119,8 @@ li:hover .chats-more,
    field sits close over its row, the thinking chip's choices in the model's
    menu (ModelPicker). */
 @media (max-width: 640px) {
-  .chats-thread { --thread-gap: 0.3125rem; margin-inline: calc(-1 * var(--page-gutter)); padding-inline: calc(var(--page-gutter) + 2px); }
-  .chats-composer { padding-inline: 2px; }
+  .chats-thread { --thread-gap: 0.3125rem; margin-inline: calc(-1 * var(--page-gutter)); padding-inline: var(--page-gutter); }
+  .chats-composer { padding-inline: 0; }
   .composer-box { gap: 0; padding: 0.375rem 0.375rem 0.375rem 0.5rem; }
   .composer-box .hl-mirror,
   .composer-box .hl textarea.hl-area { padding-block: 0.15rem; }
@@ -3467,8 +3484,15 @@ li:hover .chats-more,
 .projects-page { --stack: var(--stack-gap, 14px); display: flex; flex-direction: column; gap: var(--stack); min-width: 0; }
 .projects-group { display: flex; flex-direction: column; gap: 10px; }
 .projects-group + .projects-group { margin-top: 10px; }
+/* A phone's projects are the kit's tiles (kit.css, a phone): the mark at the row lead's size, a group's head 8 over its tiles and 24 under the last group. */
+.project-tile-mark.hero-mark--sm { width: 32px; height: 32px; border-radius: var(--r-sm); }
+@media (max-width: 640px) {
+  .projects-page { --stack: 0px; }
+  .projects-group { gap: 8px; }
+  .projects-group + .projects-group { margin-top: 8px; }
+}
 .projects-group-head { display: flex; align-items: center; gap: 0.4rem; }
-.project-grid { display: grid; gap: var(--stack-gap, 12px); grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); list-style: none; margin: 0; padding: 0; }
+.project-grid { display: grid; gap: var(--tile-gap, var(--stack-gap, 12px)); grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); list-style: none; margin: 0; padding: 0; }
 /* The card whose details the pane shows, as an open row is marked. */
 .project-card.is-open { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .project-status { min-width: 8.5rem; }
@@ -3486,7 +3510,7 @@ li:hover .chats-more,
 .project-ov-who a { color: var(--muted); text-decoration: none; }
 .project-ov-who a:hover { color: var(--accent); text-decoration: underline; }
 /* Its first lines, under a fade: the whole of it is in its chat. */
-.project-ov-words { max-height: 4.5em; overflow: hidden; overflow-wrap: anywhere; }
+.project-ov-words { max-height: 4.5em; max-height: 3lh; overflow: hidden; overflow-wrap: anywhere; }
 .project-ov-words.is-cut { mask-image: linear-gradient(to bottom, #000 60%, transparent); }
 .project-ov-ask { position: relative; display: flex; align-items: center; }
 .project-ov-ask .kos-input { flex: 1; min-width: 0; height: 44px; padding-right: 46px; border-radius: var(--r-lg); background: var(--panel); }
@@ -3757,15 +3781,8 @@ li:hover .chats-more,
 .set-result { flex-direction: column; align-items: stretch; gap: 0.1rem; padding: 0.45rem 0.7rem; }
 .set-rail-ico { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--faint); }
 .set-rail-ico svg { width: 16px; height: 16px; }
-.set-rail-item.is-on .set-rail-ico { color: var(--accent); }
 .set-rail-meta { margin-left: auto; display: inline-flex; align-items: center; }
 .set-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
-.set-rail-item:hover { background: var(--panel-2); color: var(--text); }
-.set-rail-item.is-on {
-  background: var(--accent-dim);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  color: var(--text);
-}
 .set-rail-label { font-size: var(--text-md); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-rail-blurb { font-size: var(--text-sm); color: var(--faint); line-height: 1.35; }
 
@@ -4408,18 +4425,15 @@ body.is-arranging { user-select: none; }
   border-radius: var(--r-lg);
 }
 .panel--bad { border-color: var(--danger); }
-/* What floats over the page keeps the desk's look inside it (kit.css, flush, not boxed): a drawer, a dialog, Quick Look, the palette. */
-:where(.drawer, .modal, .preview, .pal) { --flush: off; }
-/* A phone: the Overview's panels run flush (kit.css, flush, not boxed), a hairline between one and the next. */
-@container style(--flush: on) {
-  .panel { padding: 12px 0; border: 0; border-radius: 0; background: none; }
-  /* A hairline between one panel and the next, never over the first, whichever that is (Today's strip, or the grid's first when the calendar is off). */
-  .home-cell + .home-cell > .panel,
-  .panel ~ .home-grid > .home-cell:first-child > .panel { border-top: 1px solid var(--line); }
-  /* The head a small caps line, its All's finger box (touch.css, 12 px past the line each way) wholly in the head's own padding, which the panel's takes back above: clear of the first row under it. */
-  .panel .panel-head { padding-block: 12px; margin: -12px 0 0; }
+/* A phone: the Overview's panels are sections on the page's ground (kit.css, a phone), a caps head over rows, apart by room and not by boxes. */
+@media (max-width: 640px) {
+  :where([data-phone]) .panel:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding: 0; border: 0; border-radius: 0; background: none; }
+  /* The head a small caps line, its All's finger box wholly in the head's own padding: clear of the first row under it. */
+  :where([data-phone]) .panel .panel-head:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-block: 12px 8px; margin: 0; }
+  /* The map is a desk's picture: at a phone's width its words cannot be read, and the projects are a list a tap away. */
+  .home-cell:has(> .panel--map) { display: none; }
   /* With no border to turn red, a failing panel says so in its head. */
-  .panel--bad .panel-head .group-title { color: var(--danger); }
+  :where([data-phone]) .panel--bad .panel-head .group-title:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { color: var(--danger); }
 }
 .panel-head { margin-bottom: 0.6rem; }
 .panel-more { font-size: var(--text-sm); }
@@ -4549,6 +4563,29 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
   font-size: var(--text-base);
 }
 .term-input input::placeholder { color: var(--faint); }
+/* A phone's build log is the whole window: its head clear of the status bar on two lines (what it is and Close, then its verbs side by side, none past the window's edge), its sides on the page's gutter, and its field a finger tall over the home indicator. */
+@media (max-width: 640px) {
+  .term { width: 100%; border-left: 0; }
+  .term-head { flex-wrap: wrap; gap: 8px; padding: calc(var(--safe-top, 0px) + 8px) var(--page-gutter) 10px; }
+  .term-dir { flex: 1 1 40%; min-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .term-status { margin-right: 0; }
+  .term-close { order: 1; }
+  .term-head > .btn:not(.term-close, .term-fill) { order: 2; flex: 1 1 calc(50% - 4px); min-width: calc(50% - 4px); box-sizing: border-box; }
+  /* Already the window. */
+  .term-fill { display: none; }
+  :is(.term-task, .term-log, .term-usage, .term-asks) { padding-inline: var(--page-gutter); }
+  .term-time { width: auto; }
+  .term-input { padding: 6px var(--page-gutter) calc(6px + var(--safe-bottom, 0px)); }
+  .term-input input { min-height: var(--tap, 44px); font-size: var(--tap-text); }
+}
+/* A phone's builds are the kit's tiles: the state as a dot in the lead's place, the last line of output as the note. */
+.build-tile-dot { width: 10px; height: 10px; margin: 6px 0 0; border-radius: 50%; background: var(--faint); }
+.build-tile-dot[data-tone="ok"] { background: var(--ok); }
+.build-tile-dot[data-tone="warn"] { background: var(--warn); }
+.build-tile-dot[data-tone="danger"] { background: var(--danger); }
+.build-tile-dot[data-tone="accent"] { background: var(--accent); }
+.build-tile .tile-title { font-family: var(--mono); font-size: var(--text-md); }
+.build-tile .tile-note { font-family: var(--mono); }
 .agent-asked { margin: 0; padding-left: 1.35rem; color: var(--warn); font-size: var(--text-sm); }
 
 .agent-quiet {
@@ -5294,8 +5331,6 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
   cursor: pointer;
   transition: background var(--hover), color var(--hover);
 }
-.side-link:hover { background: var(--panel-2); color: var(--text); }
-.side-link.is-active { background: var(--accent-dim); color: var(--text); font-weight: 500; }
 .side-badge {
   margin-left: auto;
   min-width: 1.3rem;
@@ -5484,18 +5519,32 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
    words their size: only the room round them shrinks. */
 @media (max-width: 640px) {
   :root {
-    --page-gutter: 0.625rem;
+    /* One gutter: every page, sheet, composer and opened file starts its words 16 from the window's edge. */
+    --page-gutter: 1rem;
     --page-top: 0.25rem;
-    --stack-gap: 0.5rem;
-    --card-pad-y: 0.5rem;
-    --card-pad-x: 0.625rem;
-    --empty-pad: 0.75rem 0.625rem;
-    --sheet-x: 0.625rem;
+    --stack-gap: 1.5rem;
+    --card-pad-y: 0.75rem;
+    --card-pad-x: 1rem;
+    --empty-pad: 1.5rem 1rem;
+    --sheet-x: 1rem;
     /* A finger's target and 2 px over and under it. */
     --page-bar-h: 48px;
-    --group-head-gap: 4px;
-    /* What holds a page's content draws no box (kit.css, a phone: flush, not boxed). */
-    --flush: on;
+    --group-head-gap: 8px;
+    /* A row: two lines, one line. */
+    --row-h: 64px;
+    --row-h-one: 52px;
+    /* A tile: its inset, the room between two. */
+    --tile-pad: 14px;
+    --tile-gap: 12px;
+    /* A state's fill: how far in from the window's edges, and its corner. */
+    --fill-inset: 8px;
+    /* A phone's type: four sizes on a screen, nothing read under 13 (docs/design.md, Phone). */
+    --text-xs: 0.75rem;
+    --text-sm: 0.8125rem;
+    --text-base: 0.8125rem;
+    --text-md: 0.9375rem;
+    --text-lg: 1rem;
+    --text-xl: 1.0625rem;
   }
 }
 
@@ -6852,6 +6901,19 @@ html.has-presenter { overflow: hidden; }
 .artifacts-trash svg { width: 15px; height: 15px; }
 .artifacts-bar-end .artifacts-trash { margin-left: 4px; position: relative; }
 .artifacts-bar-end .artifacts-trash::before { content: ""; position: absolute; left: -6px; top: 6px; bottom: 6px; border-left: 1px solid var(--line); }
+/* A phone's gallery: tiles (kit.css), each artifact's capture small in the lead's place; its filters over them with no rule under. */
+.artifact-tile .artifact-thumb { width: 56px; height: 42px; aspect-ratio: auto; padding: 0; border: 0; border-radius: var(--r-sm); overflow: hidden; }
+.artifact-tile .artifact-thumb:has(img) { padding: 0; }
+.artifact-tile .artifact-thumb img { border-radius: 0; }
+.artifact-tile .artifact-thumb-mark svg { width: 20px; height: 20px; }
+.artifact-tile .tile-words { align-self: center; }
+.artifact-tile .artifact-card-owner { display: inline-flex; vertical-align: bottom; }
+.artifact-tile .artifact-card-owner::before { content: none; }
+@media (max-width: 640px) {
+  .artifacts-bar { border-bottom: 0; padding-bottom: 4px; }
+  .artifact-groups { gap: 24px; }
+  .artifact-group { gap: 8px; }
+}
 .artifacts-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; }
 .artifact-groups { display: flex; flex-direction: column; gap: 24px; }
 .artifact-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -7263,13 +7325,10 @@ button.finder-crumb:hover { background: color-mix(in srgb, var(--text) 7%, trans
   font-size: var(--text-base);
   text-align: left;
   cursor: pointer;
-  transition: background var(--hover);
+  transition: background var(--hover), color var(--hover);
 }
-.finder-side-item:hover { background: var(--panel-2); color: var(--text); }
-.finder-side-item.is-current { background: var(--accent-dim); color: var(--text); font-weight: 500; }
 .finder-side-item.is-drop { background: var(--accent-dim); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .finder-side-icon { flex: none; width: 16px; display: grid; place-items: center; color: var(--faint); }
-.finder-side-item.is-current .finder-side-icon { color: var(--accent); }
 .finder-side-icon svg { width: 15px; height: 15px; }
 .finder-side-icon .project-mark { width: 16px; height: 16px; font-size: 0.55rem; border-radius: var(--r-xs); }
 .finder-side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -7515,7 +7574,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
 
 /* The Files page on a phone: a list page as the others are. The page
    scrolls, not a box in it; the root lists the places, a folder is pushed,
-   and the rows run flush from the gutter (kit.css, --flush). No container
+   and the rows run flush from the gutter (kit.css, [data-phone]). No container
    of its own: a page pushed over it floats on the window, not on this box. */
 .ops-page.ops-page--files:has(.finder--phone) { height: auto; min-height: calc(var(--window-h) - var(--safe-top, 0px)); padding: 0 var(--page-gutter) calc(var(--page-end) + var(--safe-bottom, 0px)); --bar-bleed: var(--page-gutter); }
 .finder.finder--phone { container: none; display: block; height: auto; overflow: visible; }
@@ -7978,8 +8037,9 @@ img.ov-shape { object-fit: fill; }
 
 /* A phone's week over its list: seven days a column each, the list's day raised and today in the accent. */
 .cal-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
-/* Out to the window's edges, so each day keeps a finger's width down to a 320 px phone. */
+/* Past the gutter on a phone: seven days each a finger's box (44) need the whole window at 320; a day's figure, centred in its box, still starts near the gutter. */
 @media (max-width: 640px) { .cal-week-strip { margin-inline: calc(-1 * var(--page-gutter, 10px)); } }
+/* Out to the window's edges, so each day keeps a finger's width down to a 320 px phone. */
 .cal-week-day { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: var(--tap, 44px); border-radius: var(--r-md); color: var(--muted); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .cal-week-day-name { font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; }
 .cal-week-day-num { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; color: var(--text); font-size: var(--text-md); font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -8171,6 +8231,8 @@ img.ov-shape { object-fit: fill; }
 .conn-reads .tag { font-size: var(--text-xs); padding: 0.1rem 0.5rem; }
 .conn-reads .tag.is-off { color: var(--faint); text-decoration: line-through; }
 .conn-card .setting-below:empty { display: none; }
+/* What is wrong with an account is a line under its row, in the state's colour: not a box hung from it. */
+.setting-row:has(> .setting-face) .conn-notes .ops-alert { padding: 0; border: 0; border-radius: 0; background: none; color: var(--danger); }
 .conn-confirm { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: var(--r-sm); background: var(--danger-dim); }
 .conn-confirm .hint { margin: 0; color: var(--text); }
 .conn-confirm .set-inline { justify-content: flex-end; }
@@ -8305,4 +8367,106 @@ img.ov-shape { object-fit: fill; }
   .usage-figures > .stat { padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
   .usage-card { padding: 12px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
   .usage-figures + .usage-card { border-top: 0; }
+}
+
+/* —— a phone's menu ——
+   Its head is a page bar's height, with KOS's name where a page's title is;
+   what follows the pages follows them (no gap to the foot of the screen); the
+   state at its foot is one line: the model is in Settings. */
+@media (max-width: 640px) {
+  .side .side-brand-row { min-height: var(--page-bar-h, 48px); padding: 0 var(--page-gutter); box-sizing: border-box; }
+  .side .side-brand-row .side-brand { margin: 0; padding: 0; background: none; }
+  .side .side-foot { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); flex: 1 1 auto; }
+  .side .side-health { margin-top: auto; }
+  .side .side-health .side-model { display: none; }
+}
+
+/* —— a phone's chats list: one mark, one place ——
+   A chat's state is one dot in one slot, at the row's end before its time:
+   needs you, working, failed, unread. Read is no dot at all, and an unread
+   chat's name is heavier. No ⋯ column: a long press holds the row's menu. */
+@media (max-width: 640px) {
+  .chats-list .chats-row > .chats-more { display: none; }
+  /* The list's rows are fills, inset 8 from the window, so their words start on the page's gutter: the frame that clips them
+     runs to the window's edges, and the chat pushed over it keeps the gutter it had. */
+  .ops-page--full > .chats.is-narrow:has(> .chats-list--root) { margin-inline: calc(-1 * var(--page-gutter)); }
+  .chats.is-narrow:has(> .chats-list--root) > .chats-view { inset: 0 var(--page-gutter); }
+  .chats > .chats-list.chats-list--root { padding-inline: var(--fill-inset, 8px); }
+  /* What scrolls runs to the window's edges too, so a finger's box at a row's end is not cut by it. */
+  .chats-list--root > .chats-scroll { margin-inline: calc(-1 * var(--fill-inset, 8px)); padding-inline: var(--fill-inset, 8px); }
+  .chats-list--root > :is(.chats-rail-bar, .chats-list-head) { margin-inline: 0; padding-inline: var(--fill-inset, 8px); }
+  /* With no ⋯ the row keeps no room for one: its time ends at the gutter. */
+  .chats-list .chats-row > .chats-item { padding-right: 0.5rem; }
+  .chats-list .chats-item-top > .chats-lead:has(> .status-dot) { order: 4; width: auto; }
+  .chats-list .chats-item-top > .status-dot { order: 4; margin-right: 0; }
+  .chats-list .chats-item-top > :is(.chats-item-when, .chats-queued) { order: 5; }
+  .chats-list .chats-item-top > .chats-lead:has(> .status-dot--read) { display: none; }
+  .chats-list .chats-item:has(.status-dot--unread) .chats-item-title { font-weight: 600; }
+  /* The composer's tools are attach, mic, model, mode and send, and what KOS recalled as one small chip when it recalled something: its sheet says how full the chat is, so the meter's bar is not drawn beside it. Nothing recalled draws nothing, unless the chat is nearly full. */
+  .composer-box .sheet-composer-bar :is(.ctx, .recall--none:not(:has(.recall-meter))) { display: none; }
+  /* In a box up to 22.5rem what was remembered is its glyph alone (the total is in its name and its sheet), so the model keeps enough of its name to be told by. */
+  @container (max-width: 22.5rem) {
+    .sheet-composer-bar .recall-chip { justify-content: center; min-width: var(--composer-row-h); padding-inline: 0.5rem; }
+    .sheet-composer-bar .recall-chip .recall-count { display: none; }
+    .sheet-composer-bar .recall-chip .recall-glyph { margin-right: 0; }
+  }
+}
+
+/* —— a phone's chat: steps are quiet lines, not a wall of boxes ——
+   A step is a line in the thread like a thought (no box until it is opened
+   or has failed); Jump to latest takes a row of its own over the composer
+   rather than lying on the words. */
+@media (max-width: 640px) {
+  .chats-thread .toolcall:not(.is-error, .is-queued, :has(.toolcall-caret.is-open)) { border-color: transparent; background: none; }
+  .chats-thread .toolcall:not(.is-error, .is-queued, :has(.toolcall-caret.is-open)) > .toolcall-head { padding-inline: 0; }
+  .chat-jump-dock:has(> .chat-jump) { height: auto; display: flex; justify-content: center; padding-block: 0.25rem; }
+  .chat-jump-dock > .chat-jump { position: static; transform: none; box-shadow: none; }
+  .chat-jump-dock > .chat-jump:active { transform: scale(var(--press-scale)); }
+}
+
+/* —— a phone's dialog is a bottom sheet ——
+   One shape for whatever asks something over the page: against the foot of
+   the screen, the page's gutter inside it, its foot over the home indicator. */
+@media (max-width: 640px) {
+  .modal-wrap { place-items: end stretch; padding: 0; }
+  .modal, .modal--sm { width: 100%; max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 1.5rem); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: var(--safe-bottom, 0px); box-sizing: border-box; }
+}
+
+/* A phone's builds are tiles, the tiles' gap apart; a claim's key in its row is the meta line's size. */
+@media (max-width: 640px) {
+  .builds-list.tiles { gap: var(--tile-gap, 12px); }
+  /* Memory's tabs, filters and subject: rows with a finger's room between them. */
+  .mem .list-filter-bar { row-gap: 16px; }
+  .list-row .mem-row-key { font-size: var(--text-sm); }
+}
+
+/* A page that threw: its bar and way back kept, what went wrong in a line that wraps. */
+.page-crash-why { overflow-wrap: anywhere; }
+
+/* A phone draws no scrollbar track: what scrolls moves under the finger, and a track over a card's edge or a field reads as a seam (nested scrollers too).
+   A phone is its layout and a finger: a narrow window under a mouse keeps its bars, the only way it has to scroll a code block, a wide table or a log sideways. */
+@media (max-width: 640px) and (pointer: coarse) {
+  :is([data-phone], [data-phone] *) { scrollbar-width: none; }
+  :is([data-phone], [data-phone] *)::-webkit-scrollbar { display: none; }
+}
+
+/* A phone's card head puts its buttons on one row: two of them are two of one shape, not a button and a link. */
+@media (max-width: 640px) {
+  .settings-card-action > .btn--ghost { border-color: var(--line); background: var(--panel-2); color: var(--text); }
+  /* A button on a field's line is the field's height: two boxes, one top and one bottom edge. */
+  :is(.set-token, .set-inline, .setting-add, .origin-add) > .kos-input ~ .btn { align-self: stretch; height: auto; }
+}
+
+/* A phone's page keeps one gutter and one rhythm. */
+@media (max-width: 640px) {
+  /* The build log's usage strip on the gutter, as its task and log are. */
+  .term .term-usage { padding-inline: var(--page-gutter); }
+  /* Tabs alone, then the page's first thing: the bar is the tabs' height, and the column's own gap is not added to the bar's. */
+  .builds > .list-filter-bar--pages { min-height: 0; margin-bottom: calc(var(--stack-gap) - var(--stack)); }
+  /* The range's chips one filter gap over the figures: the column's gap is already under the bar, and a chip's face ends 4 px inside its finger box. */
+  .usage-range-row { margin-bottom: calc(var(--filter-row-gap, 16px) - var(--stack-gap) - 4px); }
+  /* App setup's lines are rows of the same card: a row's height, a hairline between, nothing looser. */
+  .conn-setup { gap: 0; padding-block: 0; }
+  .conn-app > summary { min-height: var(--row-h, 64px); padding: 0; box-sizing: border-box; }
+  .conn-app + .conn-app { border-top: 1px solid var(--line); }
 }
