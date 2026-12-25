@@ -2266,7 +2266,11 @@ export class Kernel {
           if (!ctx.closesOwnFailure) this.noteIn(ctx.sessionId, `${STOPPED_BEFORE} ${why}`);
           return { stopped: why };
         })
-        .finally(() => this.endTurn(ctx.sessionId, String(ctx.runId)));
+        .finally(() => {
+          // An ask nobody waits on is decided after its turn has ended: a lapse then must not leave the chat marked working.
+          resumedAt();
+          this.endTurn(ctx.sessionId, String(ctx.runId));
+        });
       return {
         reply: `Waiting on you: ${first.action.tool} needs approval (@approval:${first.action.id}). I will carry on as soon as you decide.`,
         ended,
