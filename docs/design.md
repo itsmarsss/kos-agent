@@ -263,6 +263,15 @@ and the dashboard's `styles.css` draw the same things.
   border, 17% and 45% under the pointer. Pressed, any button scales to 0.97;
   disabled, it is at 45% opacity. Approve is a primary button, not a green
   one: green says how something went, not what to press.
+- **A row that takes you somewhere** (the side menu, Settings' rail,
+  Files' places; one rule in `styles.css`, every width). Current: the
+  accent's tint (`--accent-dim`), its icon in `accent`, its words in
+  `text` at 500, and the same under the pointer. Hover, where there is a
+  pointer: no fill, the words and icon go `text`. Pressed: `panel-2`.
+  Focus: the 2 px ring inside the row's edge, since these lists scroll.
+  The page you are on and the row under the pointer are never two fills.
+  On the tint, `text` is 12:1 and the accent icon 5.7:1 dark, 14:1 and
+  4.9:1 light.
 - **Icon button.** A 26 px circle holding one symbol, `muted`, `panel-2` and
   a `line` border under the pointer.
 - **Switch.** A 34 by 20 capsule with a 14 px knob. Off is `line-strong`

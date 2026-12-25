@@ -178,6 +178,20 @@ select {
 }
 /* A row that spans its list answers the pointer with its fill, not by shrinking (kit.css's press is for controls). */
 :where(.finder-side-item, .set-rail-item, .trash-row-open, .drawer-row, .place-row, .recall-item, .side-link):active { transform: none; }
+/* A list that takes you somewhere (the side menu, Settings' rail, Files' places), one rule at every width, so the page you are on
+   and the row under the pointer are never two dark fills. CURRENT: the accent's tint, its icon in the accent, its words in --text
+   at 500, the same under the pointer. HOVER, where there is a pointer: no fill, the words and icon brighten. PRESSED: the faint
+   fill. The keyboard's ring is drawn inside the row's edge: these lists scroll, and a ring outside it was cut at both sides. */
+:is(.side-link, .set-rail-item, .finder-side-item):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) {
+  :is(.side-link, .set-rail-item, .finder-side-item):hover { color: var(--text); }
+  :is(.set-rail-item, .finder-side-item):hover :is(.set-rail-ico, .finder-side-icon) { color: var(--text); }
+}
+:is(.side-link, .set-rail-item, .finder-side-item):active { background: var(--panel-2); color: var(--text); }
+:is(.side-link.is-active, .set-rail-item.is-on, .finder-side-item.is-current),
+:is(.side-link.is-active, .set-rail-item.is-on, .finder-side-item.is-current):is(:hover, :active) { background: var(--accent-dim); color: var(--text); font-weight: 500; }
+:is(.side-link.is-active > svg, .set-rail-item.is-on .set-rail-ico, .finder-side-item.is-current .finder-side-icon),
+:is(.side-link.is-active, .set-rail-item.is-on, .finder-side-item.is-current):hover :is(.set-rail-ico, .finder-side-icon) { color: var(--accent); }
 /* The page's region takes the focus a sheet or a page move hands back; it is not a control, so no ring. */
 .ops:focus { outline: none; }
 
@@ -3764,15 +3778,8 @@ li:hover .chats-more,
 .set-result { flex-direction: column; align-items: stretch; gap: 0.1rem; padding: 0.45rem 0.7rem; }
 .set-rail-ico { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--faint); }
 .set-rail-ico svg { width: 16px; height: 16px; }
-.set-rail-item.is-on .set-rail-ico { color: var(--accent); }
 .set-rail-meta { margin-left: auto; display: inline-flex; align-items: center; }
 .set-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
-.set-rail-item:hover { background: var(--panel-2); color: var(--text); }
-.set-rail-item.is-on {
-  background: var(--accent-dim);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  color: var(--text);
-}
 .set-rail-label { font-size: var(--text-md); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-rail-blurb { font-size: var(--text-sm); color: var(--faint); line-height: 1.35; }
 
@@ -5319,8 +5326,6 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
   cursor: pointer;
   transition: background var(--hover), color var(--hover);
 }
-.side-link:hover { background: var(--panel-2); color: var(--text); }
-.side-link.is-active { background: var(--accent-dim); color: var(--text); font-weight: 500; }
 .side-badge {
   margin-left: auto;
   min-width: 1.3rem;
@@ -7315,13 +7320,10 @@ button.finder-crumb:hover { background: color-mix(in srgb, var(--text) 7%, trans
   font-size: var(--text-base);
   text-align: left;
   cursor: pointer;
-  transition: background var(--hover);
+  transition: background var(--hover), color var(--hover);
 }
-.finder-side-item:hover { background: var(--panel-2); color: var(--text); }
-.finder-side-item.is-current { background: var(--accent-dim); color: var(--text); font-weight: 500; }
 .finder-side-item.is-drop { background: var(--accent-dim); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .finder-side-icon { flex: none; width: 16px; display: grid; place-items: center; color: var(--faint); }
-.finder-side-item.is-current .finder-side-icon { color: var(--accent); }
 .finder-side-icon svg { width: 15px; height: 15px; }
 .finder-side-icon .project-mark { width: 16px; height: 16px; font-size: 0.55rem; border-radius: var(--r-xs); }
 .finder-side-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
