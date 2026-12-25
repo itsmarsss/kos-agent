@@ -10,7 +10,7 @@ import type { Inference } from "../agent/loop.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Kernel } from "./kernel.js";
 import { createDashboardServer } from "./server.js";
-import { acceptedEncodings, compressible, etagOf, holds, mixesOutsideText, packedFile } from "./wire.js";
+import { acceptedEncodings, compressible, etagOf, holds, mixesOutsideText, packedCount, packedFile } from "./wire.js";
 
 const stub: Inference = {
   async generate() {
@@ -41,9 +41,9 @@ describe("what goes over the wire", () => {
 });
 
 describe("reads that hold outside words beside private ones", () => {
-  it("are a chat's messages and the Overview, and no list of KOS's own making", () => {
-    for (const path of ["/api/home", "/api/conversations/primary%3Aowner", "/api/conversations/primary%3Aowner/messages"]) expect(mixesOutsideText(path), path).toBe(true);
-    for (const path of ["/api/conversations", "/api/crons", "/api/status", "/api/conversations/c1/messages/extra", "/api/homework"]) expect(mixesOutsideText(path), path).toBe(false);
+  it("are a chat's messages, the Overview and the pending asks, and no list of KOS's own making", () => {
+    for (const path of ["/api/home", "/api/approvals", "/api/conversations/primary%3Aowner", "/api/conversations/primary%3Aowner/messages"]) expect(mixesOutsideText(path), path).toBe(true);
+    for (const path of ["/api/conversations", "/api/crons", "/api/status", "/api/conversations/c1/messages/extra", "/api/homework", "/api/approvals/7"]) expect(mixesOutsideText(path), path).toBe(false);
   });
 });
 
@@ -160,5 +160,17 @@ describe("the dashboard's answers over a slow link", () => {
     writeFileSync(file, `${script}\nexport const more = 1;`);
     const next = await packedFile(file, "br");
     expect(brotliDecompressSync(next!.body).toString()).toContain("export const more = 1;");
+  });
+
+  it("lets go of what it kept of a file the next build took away", async () => {
+    const old = join(root, "ui", "assets", "index-abc.js");
+    await packedFile(old, "gzip");
+    const kept = packedCount();
+    // The next build: the script under a new name, the old one gone.
+    const built = join(root, "ui", "assets", "index-def.js");
+    writeFileSync(built, script);
+    rmSync(old);
+    await packedFile(built, "gzip");
+    expect(packedCount()).toBeLessThanOrEqual(kept);
   });
 });

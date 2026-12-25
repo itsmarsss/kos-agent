@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { brotliCompress, constants, gzip } from "node:zlib";
@@ -71,6 +71,11 @@ interface Packed {
 /** The dashboard's built files, compressed once each: a few megabytes in all, and the same bytes until the next build. */
 const packed = new Map<string, Packed>();
 
+/** How many files are kept compressed, for tests. */
+export function packedCount(): number {
+  return packed.size;
+}
+
 async function pack(file: string, encoding: Encoding): Promise<Buffer> {
   const raw = await readFile(file);
   return encoding === "br" ? brotliAsync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_SIZE_HINT]: raw.byteLength } }) : gzipAsync(raw, { level: 9 });
@@ -91,6 +96,8 @@ export async function packedFile(file: string, accept: string | string[] | undef
   if (size < MIN_BYTES) return undefined;
   let entry = packed.get(file);
   if (!entry || entry.mtimeMs !== mtimeMs || entry.size !== size) {
+    // A file not seen before is a new build's: what was kept of files the build took away goes.
+    if (!entry) for (const kept of packed.keys()) if (!existsSync(kept)) packed.delete(kept);
     entry = { mtimeMs, size, made: {} };
     packed.set(file, entry);
   }
@@ -112,9 +119,12 @@ export async function packedFile(file: string, accept: string | string[] | undef
  * not (BREACH). A chat's messages and the Overview hold words from outside
  * (a text message, a mail's subject, an invite's title, a fetched page)
  * beside the owner's private ones, and whoever sends the outside words can
- * resend them to try guesses. Those reads are sent as they are; what they
- * cost is in docs/security.md. Lists of KOS's own making stay compressed.
+ * resend them to try guesses. So do the pending asks: a tool's arguments,
+ * which a turn an outside message started can fill with its words, beside
+ * another ask's private ones, polled every few seconds. Those reads are
+ * sent as they are; what they cost is in docs/security.md. Lists of KOS's
+ * own making stay compressed.
  */
 export function mixesOutsideText(path: string): boolean {
-  return path === "/api/home" || /^\/api\/conversations\/[^/]+(\/messages)?$/.test(path);
+  return path === "/api/home" || path === "/api/approvals" || /^\/api\/conversations\/[^/]+(\/messages)?$/.test(path);
 }
