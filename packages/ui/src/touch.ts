@@ -41,6 +41,77 @@ export function swipedOpen(startX: number, dx: number, dy: number): boolean {
 
 const EDITABLE = "input, textarea, select, [contenteditable='true']";
 
+/** What scrolls down the page under `el`: the nearest box that scrolls and has more than it shows, or the page itself. */
+function scrollerOf(el: Element | null, win: Window): Element | null {
+  for (let at = el; at && at !== win.document.documentElement; at = at.parentElement) {
+    if (at.scrollHeight > at.clientHeight && /auto|scroll/.test(win.getComputedStyle(at).overflowY)) return at;
+  }
+  return win.document.scrollingElement;
+}
+
+/**
+ * Take a phone's side edges from the system, for an installed app (main.tsx
+ * asks; in a tab the edges stay the browser's): iOS reads a finger that comes
+ * down there as its Back (or Forward) and slides the whole page away, over
+ * and over, and no CSS stops it. A touch that begins within
+ * EDGE of either side is prevented as it starts, which is the one thing that
+ * does, and with that the browser gives the touch nothing of its own: so a
+ * tap there is clicked here, and a drag down scrolls what is under it by the
+ * finger's travel (no glide after it lifts). A drag across is the menu's
+ * (watchEdgeSwipe), which hears the touch's moves as before.
+ */
+export function takeEdges(win: Window = window): () => void {
+  let at: { x: number; y: number; target: Element | null; moved: boolean; scrolls: Element | null } | null = null;
+  const down = (e: TouchEvent): void => {
+    const t = e.touches[0];
+    at = null;
+    if (!t || e.touches.length !== 1 || !e.cancelable || !win.matchMedia(PHONE).matches) return;
+    if (t.clientX > EDGE && t.clientX < win.innerWidth - EDGE) return;
+    // preventDefault on the edge's touchstart blocks iOS's navigation swipe since 13.4: pqina.nl/blog/blocking-navigation-gestures-on-ios-13-4
+    e.preventDefault();
+    at = { x: t.clientX, y: t.clientY, target: e.target instanceof Element ? e.target : null, moved: false, scrolls: null };
+  };
+  const move = (e: TouchEvent): void => {
+    const t = e.touches[0];
+    if (!at || !t) return;
+    const dx = t.clientX - at.x;
+    const dy = t.clientY - at.y;
+    if (!at.moved) {
+      if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
+      at.moved = true;
+      // Down more than across, and no sheet holding the page still: it scrolls.
+      if (Math.abs(dy) > Math.abs(dx)) at.scrolls = scrollerOf(at.target, win);
+      if (at.scrolls === win.document.scrollingElement && win.document.documentElement.hasAttribute("data-scroll-lock")) at.scrolls = null;
+    }
+    if (!at.scrolls) return;
+    at.scrolls.scrollTop -= dy;
+    at.y = t.clientY;
+  };
+  const up = (e: TouchEvent): void => {
+    const was = at;
+    const t = e.changedTouches[0];
+    at = null;
+    if (!was || was.moved || !t) return;
+    const under = win.document.elementFromPoint(t.clientX, t.clientY);
+    if (!under) return;
+    if (under instanceof HTMLElement && under.matches(EDITABLE)) under.focus();
+    under.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: win, clientX: t.clientX, clientY: t.clientY }));
+  };
+  const drop = (): void => {
+    at = null;
+  };
+  win.document.addEventListener("touchstart", down, { passive: false });
+  win.document.addEventListener("touchmove", move, { passive: true });
+  win.document.addEventListener("touchend", up, { passive: true });
+  win.document.addEventListener("touchcancel", drop, { passive: true });
+  return () => {
+    win.document.removeEventListener("touchstart", down);
+    win.document.removeEventListener("touchmove", move);
+    win.document.removeEventListener("touchend", up);
+    win.document.removeEventListener("touchcancel", drop);
+  };
+}
+
 /**
  * Keep what is being typed into in sight while the keyboard comes and goes:
  * `--kb-inset` on the root says how much it covers, so a sheet can end above
