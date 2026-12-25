@@ -1618,6 +1618,8 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) .empty:has(> .empty-title) > .empty-text:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
   /* A count is state and shows: a group's, another tab's, a chip's. Only the one the page's title already says beside it is not said twice, on the tab that is the page and on All. */
   :where([data-phone]):has(.page-bar-title .count) :is(.list-pages .list-page[aria-current="page"] .count, .list-filter-bar .chips > button:first-child > .count) { display: none; }
+  /* Compact: a chip's and a tab's count is a bare figure after the word, not a pill in a pill. */
+  :where([data-phone]) :is(.list-filter-bar .chips > button, .list-pages .list-page) > .count, :where([data-phone]) .list-pages .list-page .count { padding: 0; background: none; }
   /* What only explains (Explain, Settings.tsx) is a desk's, and so is the summary that repeats the rows under it. A line that says nothing else goes with it; what an owner decides or acts by is never marked, so it stays. */
   :where([data-phone]) :is(.kos-explain, :is(.setting-desc, .settings-card-sub, .sheet-sub, .hint):has(> .kos-explain:only-child)) { display: none; }
   /* The strip keeps the facts that wait on the owner (a warn or a danger tone): what follows from a state is never a desk's alone. */
@@ -1648,8 +1650,9 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   /* A borderless button that ends a row ends its word on the gutter, where the boxed controls end their boxes. */
   :where([data-phone]) .setting-ctl > .btn--ghost:last-child:not(.setting-numbox ~ *):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { margin-inline-end: calc(-0.6rem - 1px); }
   /* The door to a setting's explanation, beside its name: a small mark, a finger's box. */
-  :where([data-phone]) .setting-about { position: relative; display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); vertical-align: -0.18em; cursor: pointer; }
-  :where([data-phone]) .setting-about::before { content: ""; position: absolute; inset: calc((1.1rem - var(--tap, 44px)) / 2); }
+  :where([data-phone]) .setting-about { display: inline-grid; place-items: center; flex: none; width: 1.1rem; height: 1.1rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+  /* Beside the name on its line, never wrapped under it: the name's own words wrap. */
+  :where([data-phone]) .setting-label:has(> .setting-about) { flex-wrap: nowrap; }
   :where([data-phone]) .setting-about[aria-expanded="true"] { color: var(--accent); }
   :where([data-phone]) .setting-about:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* A thing in settings (a device, an account): its name and state, two lines about it at most, and what it can be told on a row of their own under them. */

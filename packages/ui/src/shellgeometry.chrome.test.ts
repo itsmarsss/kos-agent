@@ -294,9 +294,11 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       const waiting = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
       // Nothing that waits is in the rail's column or over the whole window: it is the pane's.
       expect(await value<boolean>(`[...document.querySelectorAll(".skeleton")].every((s) => !!s.closest(".set-pane"))`)).toBe(true);
+      // Where the first card is on each frame from the one the read page is first drawn in.
+      await value(`(window.__way = [], (function frame() { const card = document.querySelector(".set-pane .settings-card:not([aria-hidden], [role])"); if (card && !document.querySelector('.set-pane [role="status"][aria-label="Loading"]')) window.__way.push(card.getBoundingClientRect().top); if (window.__way.length < 90) requestAnimationFrame(frame); })(), true)`);
       await value(`(window.HOLD = null, true)`);
-      await until(`!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') && !!document.querySelector(".set-pane > .status-strip")`, "the settings read");
-      await pause(400);
+      await until(`!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') && !!document.querySelector(".set-pane .status-strip")`, "the settings read");
+      await pause(900);
       const read = { bar: await box(".page-bar"), side: await box(".set-side"), strip: await box(".set-pane > .status-strip"), card: await value<Box>(FIRST_CARD), title: await value<string>(`document.querySelector(".page-bar").textContent`) };
       expect(waiting.title).toBe(read.title);
       for (const part of ["bar", "side", "strip"] as const) {
@@ -304,12 +306,36 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
         if (size === PHONE && (part === "side" || part === "strip")) continue;
         for (const k of ["x", "y", "w", "h"] as const) expect(waiting[part]![k], `${part} ${k}`).toBeCloseTo(read[part]![k], 0);
       }
-      // The first card starts where the read one does, as wide; how tall is its rows'. A phone keeps of the strip only
-      // a fact that waits on the owner, known once read: that leads the pane from where the first card waited, the cards under it.
-      const kept = size === PHONE && (read.strip?.h ?? 0) > 0;
+      // The first card starts where the read one does, as wide; how tall is its rows'.
       for (const k of ["x", "w"] as const) expect(waiting.card![k], `card ${k}`).toBeCloseTo(read.card![k], 0);
-      expect(waiting.card!.y, "card y").toBeCloseTo(kept ? read.strip!.y : read.card!.y, 0);
-      if (kept) expect(read.card!.y).toBeGreaterThan(read.strip!.y + read.strip!.h - 1);
+      if (size !== PHONE) {
+        expect(waiting.card!.y, "card y").toBeCloseTo(read.card!.y, 0);
+        return;
+      }
+      // A phone keeps of the strip only a fact that waits on the owner, known once read (here, no provider key). It never
+      // moves the cards at once. Read for the first time, it opens to its height from where the first card waited: the card
+      // is first drawn where it waited, and is seen on its way down before it rests under the strip.
+      const kept = (await box(".set-pane .status-kept"))!;
+      expect(kept.h).toBeGreaterThan(20);
+      expect(kept.y).toBeCloseTo(waiting.card!.y, 0);
+      expect(read.card!.y).toBeCloseTo(kept.y + kept.h, 0);
+      const way = await value<number[]>("window.__way");
+      expect(way[0], "the card's first frame").toBeLessThan(waiting.card!.y + 8);
+      expect(way.filter((y) => y > waiting.card!.y + 2 && y < read.card!.y - 2).length, "frames on the way").toBeGreaterThanOrEqual(2);
+      // Opened again, the page is drawn from what it kept: the strip is there with the first frame, before KOS answers, and nothing moves when it does.
+      await value(`(location.hash = "#/chats", true)`);
+      await until(`!document.querySelector(".set-pane")`, "Settings left");
+      await value(`(window.HOLD = "^/api/(settings|secrets|connections|devices)", location.hash = "#/settings/models", true)`);
+      await until(`!!document.querySelector(".set-pane .settings-card")`, "the kept page");
+      // The strip is in the page as it is first drawn; where things rest is read once the page's own arrival is over, the reads still held.
+      expect(await value<boolean>(`!!document.querySelector(".set-pane .status-kept") && !document.querySelector('.set-pane [role="status"][aria-label="Loading"]')`)).toBe(true);
+      await pause(600);
+      const first = await value<{ kept: number; card: number }>(`({ kept: document.querySelector(".set-pane .status-kept")?.getBoundingClientRect().height ?? 0, card: ${FIRST_CARD}.y })`);
+      expect(first.kept, "the kept strip, before the read").toBeCloseTo(kept.h, 0);
+      expect(first.card).toBeCloseTo(read.card!.y, 0);
+      await value(`(window.HOLD = null, true)`);
+      await pause(600);
+      expect((await value<Box>(FIRST_CARD)).y, "card y, once read again").toBeCloseTo(read.card!.y, 0);
     }, 60_000);
 
     it(`Settings on ${name}: a tab's own late reads hold their place too (Devices, Connections' accounts, System's version)`, async () => {
@@ -317,7 +343,10 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       // From another page, so Settings reads its devices as the tab opens: once the page has them the tab draws them at once, with nothing to wait for.
       await open("/chats", ".chats-foot-btn");
       for (const [tab, hold, waitingSel, readSel] of [
-        ["devices", "^/api/devices", '.set-pane > .status-strip[role="status"]', ".set-pane > .status-strip:not([role])"],
+        // A phone draws no strip where nothing waits on the owner (no device is behind): its first card is what holds its place.
+        size === PHONE
+          ? ["devices", "^/api/devices", ".set-pane .settings-card[aria-hidden]", ".set-pane .settings-card:not([role]):not([aria-hidden])"]
+          : ["devices", "^/api/devices", '.set-pane > .status-strip[role="status"]', ".set-pane > .status-strip:not([role])"],
         ["connections", "^/api/connections", '.set-pane .settings-card[role="status"]', ".set-pane .settings-card:not([role]):not([aria-hidden])"],
       ] as const) {
         await value(`(window.HOLD = ${JSON.stringify(hold)}, location.hash = "#/settings/${tab}", true)`);
@@ -330,7 +359,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
         const read = await value<Box>(`(() => { const r = document.querySelector(${JSON.stringify(readSel)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
         for (const k of ["x", "y", "w"] as const) expect(waiting[k], `${tab} ${k}`).toBeCloseTo(read[k], 0);
         // A strip is the same tiles: as tall too.
-        if (tab === "devices") expect(waiting.h).toBeCloseTo(read.h, 0);
+        if (tab === "devices" && size !== PHONE) expect(waiting.h).toBeCloseTo(read.h, 0);
       }
       // System: the Version card keeps its frame, so the Restart card under it does not move as it is read.
       const restartTop = `(() => { const c = [...document.querySelectorAll(".set-pane .settings-card")].find((x) => x.querySelector(".settings-card-title")?.textContent === "Restart"); return c ? c.getBoundingClientRect().top + document.querySelector(".set-pane-scroll").scrollTop + scrollY : null; })()`;

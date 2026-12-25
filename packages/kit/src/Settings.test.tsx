@@ -71,7 +71,7 @@ describe("the settings pieces", () => {
       expect(container.querySelector('[data-field="Catch up"] .setting-desc')).toBeNull();
       expect(container.querySelector('[data-field="Name"] .setting-about')).toBeNull();
       const about = screen.getByRole("button", { name: "About Catch up" });
-      expect(about.closest(".setting-name")).not.toBeNull();
+      expect(about.previousElementSibling?.className).toBe("setting-name");
       expect(about.getAttribute("aria-expanded")).toBe("false");
       fireEvent.click(about);
       // Opened, it says both, and the explanation is not hidden by its mark.

@@ -219,6 +219,10 @@
     min-width: var(--tap);
     text-align: start;
   }
+  /* Its own padding is its finger's box: a second one round it lay over the line above and the row below. */
+  .setting-more::after {
+    content: none;
+  }
   /* A link in a line is as tall as its font, not its line. */
   :is(a.link, a.setting-value) {
     --link-pad: calc((var(--tap) - 1em) / 2 + 2px);

@@ -71,18 +71,12 @@ export function SettingRow({ label, field, pills, description, more, mark, wide 
       {mark !== undefined && <span className="setting-mark">{mark}</span>}
       <div className="setting-text">
         <div className="setting-label">
-          <span className="setting-name">
-            {label}
-            {about !== undefined && (
-              <>
-                {/* A no-break space: the door never wraps away from the name's last word. */}
-                {"\u00a0"}
-                <button type="button" className="setting-about" aria-label={typeof label === "string" ? `About ${label}` : "About this setting"} aria-expanded={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)}>
-                  <InfoIcon size={15} />
-                </button>
-              </>
-            )}
-          </span>
+          <span className="setting-name">{label}</span>
+          {about !== undefined && (
+            <button type="button" className="setting-about" aria-label={typeof label === "string" ? `About ${label}` : "About this setting"} aria-expanded={open} aria-controls={moreId} onClick={() => setOpen((v) => !v)}>
+              <InfoIcon size={15} />
+            </button>
+          )}
           {/* One group: past the name's line they wrap together, never one by one. */}
           {pills && <span className="setting-pills">{pills}</span>}
         </div>
