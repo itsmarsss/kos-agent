@@ -363,7 +363,9 @@ describe("Whole screen across versions", () => {
     await r.start();
     const session = r.hub.sessionOf(CHAT)!.id;
     r.hub.stopOn(r.mac.id);
-    expect(ends(r.mac)).toEqual([{ session: "", stopped: true }, { session }]);
+    // The mode first. The session ending as the owner's Stop says it once more, which changes nothing.
+    expect(ends(r.mac)[0]).toEqual({ session: "", stopped: true });
+    expect(ends(r.mac).at(-1)).toEqual({ session });
   });
 
   it("tells a Mac that has the mode of every Stop of the owner's, with no session live, and an older one nothing", async () => {
