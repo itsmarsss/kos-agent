@@ -246,7 +246,7 @@ While KOS is in control:
   (`target`): the menu bar item and its menu, Home, the consent panel and
   alerts, so KOS never decides its own ask there. Keys are refused while KOS
   for Mac has the keyboard, its menu is open or an alert is up, and the keys
-  into the menu bar (Control-F2, Control-F8) and ⌥⌘K always are;
+  into the menu bar (Control-F2, Control-F8), ⌥⌘K and the mute key ⌃⌥⌘M always are;
 - on the Mac, it does not act on a page of KOS's dashboard (the paired KOS's
   addresses, and every name the session's KOS answers to, sent as
   `session.begin` `kosHosts`; a loopback one on any loopback name at its
@@ -1887,7 +1887,7 @@ before it. When the thing said ends, by the last result, by an error, by
 the wait for a last result running out, what was heard is sent. "Heard
 nothing" is said only when no word ever was. Words not sent on purpose are
 never dropped silently: the chat says why ("Not sent: KOS is working. Hold
-to talk.", "Not sent: stopped.", "KOS is paused on this Mac, so that was
+to talk.", "Not sent: stopped.", "Not sent: muted.", "KOS is paused on this Mac, so that was
 not sent.", "KOS is not connected, so that was not sent.") and the words
 wait in the box, unsent, for the owner to send by hand; only a press or
 the key taking a listening over drops what came before it, and says
@@ -1905,16 +1905,40 @@ owner took it back. Nothing else turns it off:
   silence and at its own time limit; that is its ordinary end, and it is
   started again a moment later with nothing said and nothing counted;
 - a recognizer that fails is tried again after 1 s, 2 s, 5 s, then every
-  10 s, and meanwhile the indicators say **reconnecting** (a struck
-  microphone in the menu bar and on the session's bar, "Reconnecting…" in
+  10 s, and meanwhile the indicators say **reconnecting** (a
+  microphone with a small cross in the menu bar and on the session's bar, "Reconnecting…" in
   the box);
 - a session beginning or ending changes nothing (where the owner chose
   "During a session, hear only Stop", its end returns it to hearing
   anything);
 - Stop, said, pressed on the bar or in the panel, or by the stop key, ends
-  what it ends and drops whatever was being heard; hands-free listens on;
+  what it ends and drops whatever was being heard; hands-free listens on
+  (unless it is muted, below);
 - the chat window closing, stepping aside for a session, or KOS for Mac
   being hidden changes nothing.
+
+**Mute.** While the microphone is on, one button mutes it and unmutes it:
+on the session's bar, in the chat window (where hands-free is on, the
+microphone is that button) and as a row of the menu bar's panel; ⌃⌥⌘M does
+the same in any app. Only KOS for Mac has it.
+
+- Muted, nothing is captured: the audio engine is stopped, its tap taken
+  off and the engine let go, the recognizer's task cancelled, and a buffer
+  the audio thread still held goes nowhere (`AudioIntake`). With no other
+  app on the microphone, macOS's orange dot goes out.
+- What was half heard: whatever had not been sent when the owner muted is
+  not sent. It waits in the box, with "Not sent: muted."
+- Everything else goes on: hands-free stays the owner's choice, a session,
+  its picture of the screen and a running turn carry on, and the box takes
+  what they type. A pause made for their voice is handed back. Nothing is
+  timed while muted, so nothing is given up or "heard".
+- Unmuted, it listens again as it did, on the microphone as it is then,
+  asking for nothing. Only the mute button or its key does that: the talk
+  key does not open a muted microphone, and KOS never presses ⌃⌥⌘M.
+- Stop, or the session on the Mac ending, while muted ends the listening,
+  hands-free too, and the mute with it: the microphone never opens by
+  itself, and the next listening is not muted. So does all that turns
+  hands-free off, above.
 
 While hands-free waits for a word the box is still the owner's to type in
 ("Listening, or type"); what is heard takes its place only while there
@@ -1922,8 +1946,8 @@ are words.
 
 **Never unseen.** The microphone is open only while the Mac says so, in
 places no window of KOS for Mac's can take away: KOS for Mac's own mark in
-the menu bar is a microphone for as long as the chat's is open
-(`StatusIcon`), its panel has a **Stop listening** row at the top, the
+the menu bar is a microphone for as long as the chat's is on, struck
+through while it is muted (`StatusIcon`), its panel has **Mute** and **Stop listening** rows at the top, the
 session's bar carries a microphone while a session runs, and macOS shows
 its own orange dot. The Mac leaving the owner's eyes ends it, as above.
 
@@ -1998,7 +2022,8 @@ pauses nothing for what it hears during a session and says "Say Stop, or
 hold to talk"; anything else heard then is not sent, the session over
 since or not, and the chat says so with the words in the box. The talk key
 held, or the button pressed, sends words as before, from a listening begun
-afresh: nothing hands-free had heard goes with them. When the session ends
+afresh: nothing hands-free had heard goes with them. In KOS for Mac's
+chat window the microphone is the mute then, so it is the talk key. When the session ends
 hands-free listens afresh, for anything again.
 
 **A message never waits for the turn.** Words sent while a turn runs,
