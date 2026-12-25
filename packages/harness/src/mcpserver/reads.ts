@@ -1,0 +1,274 @@
+import { summarizeAction, taintLine } from "@kos/shared";
+
+import { listDirectory, readForText } from "../kernel/files.js";
+import type { Kernel } from "../kernel/kernel.js";
+import { callerRecall } from "../memory/callermemory.js";
+import type { Caller } from "../memory/callers.js";
+import { textOf, type ModelMessage } from "../models/types.js";
+import { parseRates, RATES_KEY } from "../ops/spend.js";
+import { spendWindow } from "../ops/spendwindow.js";
+import { runSteps } from "../ops/timeline.js";
+import { budgetOf, outsideAsker, Refused } from "./actions.js";
+import { scheduleOf } from "./budget.js";
+
+/**
+ * What a caller reads of KOS through the MCP endpoint. Each read is built on
+ * the stores, never on a dashboard route: reading a chat here does not mark
+ * it read, and listing nothing makes anything. Results are short: a list is
+ * a page with a `more` cursor to ask for the next, and long text comes a
+ * part at a time.
+ *
+ * Out of reach by design: connected accounts' content (the calendar here is
+ * KOS's own), secrets, settings, and the arguments of asks waiting on the
+ * owner (their summary only).
+ */
+
+const PAGE = 20;
+const LINE = 160;
+const TEXT_PART = 6000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** One page of a list; `more`, passed back, asks for the next, and is absent on the last. */
+type Page<T> = { items: T[]; more?: string };
+
+function cursor(more: string | undefined): number {
+  if (more === undefined || more === "") return 0;
+  const at = Number(more);
+  if (!Number.isInteger(at) || at < 0) throw new Refused("more is a cursor an earlier answer gave");
+  return at;
+}
+
+function page<T>(all: readonly T[], more: string | undefined, size = PAGE): Page<T> {
+  const from = cursor(more);
+  const items = all.slice(from, from + size);
+  return { items, ...(from + size < all.length ? { more: String(from + size) } : {}) };
+}
+
+/** Long text a part at a time. */
+function part(text: string, more: string | undefined): { text: string; more?: string } {
+  const from = cursor(more);
+  return { text: text.slice(from, from + TEXT_PART), ...(from + TEXT_PART < text.length ? { more: String(from + TEXT_PART) } : {}) };
+}
+
+function line(text: string, max = LINE): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** A message's own words: no tool call, tool result or file. */
+function wordsOf(m: ModelMessage): string {
+  return typeof m.content === "string" ? m.content : textOf(m.content.filter((b) => b.type === "text"));
+}
+
+function lastSaid(messages: readonly ModelMessage[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const said = messages[i]!.role === "assistant" ? line(wordsOf(messages[i]!)) : "";
+    if (said) return said;
+  }
+  return null;
+}
+
+type Activity = "working" | "needs-owner" | "error" | "idle";
+
+/** What each chat is doing now, read once for a whole list. */
+function activityOf(kernel: Kernel): (id: string) => Activity {
+  const busy = new Set(kernel.busyConversations());
+  const waiting = new Set(kernel.approvals.pending().map((a) => a.conversationId));
+  const failed = kernel.failedConversations();
+  return (id) => (busy.has(id) ? "working" : waiting.has(id) ? "needs-owner" : failed.has(id) ? "error" : "idle");
+}
+
+export function health(kernel: Kernel): Record<string, unknown> {
+  const report = kernel.health.report();
+  return {
+    ok: !kernel.killSwitch.halted && report.ok,
+    halted: kernel.killSwitch.halted,
+    working_chats: kernel.busyConversations().length,
+    waiting_on_owner: kernel.approvals.pending().length,
+    failing_jobs: report.failing.length,
+  };
+}
+
+/** Chats by title and last line, or one chat's words in full: the one read that returns a whole conversation, and only one at a time. */
+export function chats(kernel: Kernel, input: { id?: string; query?: string; more?: string }): Record<string, unknown> {
+  if (input.id !== undefined) {
+    const chat = kernel.conversations.get(input.id);
+    if (!chat) throw new Refused(`no chat ${input.id}`);
+    const said = kernel.sessions
+      .get(chat.id)
+      .map((m) => ({ from: m.role === "assistant" ? "kos" : (m.origin?.from?.name ?? "owner"), text: wordsOf(m).trim() }))
+      .filter((m) => m.text !== "");
+    const outside = taintLine(kernel.chatTaint(chat.id));
+    return { id: chat.id, title: chat.title, ...(outside ? { holds_outside_text: outside } : {}), messages: page(said, input.more) };
+  }
+  const activity = activityOf(kernel);
+  const wanted = input.query?.trim().toLowerCase();
+  const listed = kernel.conversations
+    .list(kernel.profile.ownerId)
+    .filter((c) => !wanted || c.title.toLowerCase().includes(wanted))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  const shown = page(listed, input.more);
+  return {
+    ...shown,
+    items: shown.items.map((c) => ({
+      id: c.id,
+      title: c.title,
+      ...(c.projectSlug ? { project: c.projectSlug } : {}),
+      activity: activity(c.id),
+      updated_at: c.updatedAt,
+      summary: lastSaid(kernel.sessions.get(c.id)),
+    })),
+  };
+}
+
+/** What waits on the owner: each ask in words (never its arguments), failing jobs, and how much else. */
+export function inbox(kernel: Kernel): Record<string, unknown> {
+  return {
+    approvals: kernel.approvals.pending().map((a) => ({
+      id: a.id,
+      summary: line(summarizeAction(a.tool, a.args)),
+      asked_by: outsideAsker(kernel, a) ?? kernel.askerOf(a.conversationId)?.name ?? "KOS",
+      asked_at: a.requestedAt,
+    })),
+    failures: kernel.health.report().failing.map((f) => ({ job: f.label, error: f.error ? line(f.error) : null, since: f.since })),
+    memory_questions: kernel.review.pending().length,
+    suggestions: kernel.suggestions.pending().length,
+  };
+}
+
+export function projects(kernel: Kernel, input: { project?: string; more?: string }): Record<string, unknown> {
+  if (input.project === undefined) {
+    return page(kernel.manifest.list().map((p) => ({ slug: p.slug, name: p.name, status: p.status, ...(p.description ? { description: line(p.description) } : {}) })), input.more);
+  }
+  const project = kernel.manifest.get(input.project);
+  if (!project) throw new Refused(`no project ${input.project}`);
+  return {
+    slug: project.slug,
+    name: project.name,
+    status: project.status,
+    type: project.type,
+    description: project.description,
+    artifacts: kernel.pages.list().filter((p) => p.projectSlug === project.slug).map((p) => ({ id: p.id, title: p.title, kind: p.artifactKind })),
+    schedules: kernel.crons.list().filter((j) => j.projectSlug === project.slug).map((j) => ({ id: j.id, name: j.name, enabled: j.enabled })),
+    chats: kernel.conversations.list(kernel.profile.ownerId).filter((c) => c.projectSlug === project.slug).map((c) => ({ id: c.id, title: c.title })),
+  };
+}
+
+/** A document's words: scripts, styles and markup out, a sheet's own data (kept as JSON in the page) left in. */
+function plainText(html: string): string {
+  return html
+    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script\b(?![^>]*application\/json)[\s\S]*?<\/script>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Artifacts by title, or one artifact's words (its source with `detail`), a part at a time. */
+export function artifacts(kernel: Kernel, input: { id?: string; project?: string; detail?: boolean; more?: string }): Record<string, unknown> {
+  if (input.id === undefined) {
+    const listed = kernel.pages
+      .list()
+      .filter((p) => input.project === undefined || p.projectSlug === input.project)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const shown = page(listed, input.more);
+    return {
+      ...shown,
+      items: shown.items.map((p) => ({ id: p.id, title: p.title, kind: p.artifactKind, ...(p.projectSlug ? { project: p.projectSlug } : {}), ...(p.blob ? { blob: p.blob } : {}), ...(p.description ? { description: line(p.description) } : {}), updated_at: p.updatedAt })),
+    };
+  }
+  const record = kernel.pages.list().find((p) => p.id === input.id);
+  const view = record ? kernel.pages.view(record.id) : undefined;
+  if (!record || !view) throw new Refused(`no artifact ${input.id}`);
+  const source = Object.entries(view.files)
+    .filter(([name]) => name.endsWith(".html"))
+    .map(([, content]) => content)
+    .join("\n");
+  return { id: record.id, title: record.title, kind: view.kind, version: view.version, ...part(input.detail ? source : plainText(source), input.more) };
+}
+
+/** A workspace folder's entries, or a file's words, through the jail every file read goes through. */
+export async function files(kernel: Kernel, input: { path?: string; more?: string }): Promise<Record<string, unknown>> {
+  const path = input.path?.trim() || ".";
+  let entries;
+  try {
+    entries = listDirectory(kernel.workspace, path);
+  } catch (err) {
+    // Not a folder: read as a file, whose own error is the one worth telling.
+    if (path === ".") throw err;
+    const file = await readForText(kernel.workspace, path);
+    return { path: file.path, ...(file.extracted ? { read_as: file.extracted } : {}), ...part(file.text, input.more) };
+  }
+  const shown = page(entries, input.more, 50);
+  return { path, ...shown, items: shown.items.map((e) => ({ name: e.name, path: e.path, kind: e.kind, size: e.size, modified_at: e.modifiedAt })) };
+}
+
+/** The claims this caller may see: its own, and the owner's under the tags it was granted. */
+export function memory(kernel: Kernel, caller: Caller, input: { query?: string; more?: string }): Record<string, unknown> {
+  const claims = callerRecall({ facts: kernel.facts, ownerId: kernel.profile.ownerId }, caller, input.query?.trim() ?? "", 500);
+  const shown = page(claims, input.more);
+  return { ...shown, items: shown.items.map((f) => ({ key: f.key, value: f.value, kind: f.kind, scope: f.scope === "global" ? "global" : "yours", tags: f.tags, updated_at: f.updatedAt })) };
+}
+
+/** Schedules with when each runs next, and, when days are asked for, KOS's own calendar over them. */
+export async function schedules(kernel: Kernel, caller: Caller, input: { calendar_days?: number; more?: string }): Promise<Record<string, unknown>> {
+  const mine = new Set(kernel.callerLedger.jobsOf(caller.id).flatMap((j) => scheduleOf(j.conversationId) ?? []));
+  const shown = page(kernel.crons.list(), input.more);
+  const listed = {
+    ...shown,
+    items: shown.items.map((j) => ({
+      id: j.id,
+      name: j.name,
+      schedule: j.schedule,
+      kind: j.type === "self_prompt" ? "prompt" : "steps",
+      enabled: j.enabled,
+      ...(j.projectSlug ? { project: j.projectSlug } : {}),
+      ...(mine.has(j.id) ? { made_by_you: true } : {}),
+      next_run_at: j.enabled ? (kernel.cronNextRuns(j.id, 1)[0] ?? null) : null,
+      last_run_at: j.lastRunAt,
+    })),
+  };
+  if (input.calendar_days === undefined || !kernel.calendar) return listed;
+  const now = Date.now();
+  // The owner's connected accounts are never read here: KOS's own events, schedules' runs and due tasks.
+  const feed = await kernel.calendar.read({ range: { from: now, to: now + input.calendar_days * DAY_MS }, accounts: false, cachedOnly: true });
+  return { ...listed, calendar: feed.items.slice(0, 100).map((i) => ({ title: i.title, start: i.start, end: i.end, all_day: i.allDay, source: i.source })) };
+}
+
+/** Recent runs, newest first, or one run with its steps in words. */
+export function runs(kernel: Kernel, input: { id?: number; more?: string }): Record<string, unknown> {
+  const shape = (r: { id: number; kind: string; ref: string | null; status: string; error: string | null; startedAt: number; durationMs: number | null }): Record<string, unknown> => ({
+    id: r.id,
+    kind: r.kind,
+    ...(r.ref ? { of: r.ref } : {}),
+    status: r.status,
+    ...(r.error ? { error: line(r.error) } : {}),
+    started_at: r.startedAt,
+    duration_ms: r.durationMs,
+  });
+  if (input.id === undefined) {
+    const shown = page(kernel.runs.recent(200), input.more);
+    return { ...shown, items: shown.items.map(shape) };
+  }
+  const run = runSteps(kernel.workspace.db, input.id, { limit: 50 });
+  if (!run) throw new Refused(`no run ${input.id}`);
+  return { ...shape(run.run), steps: run.steps.map((s) => ({ step: s.title, ...(s.detail ? { on: line(s.detail) } : {}), failed: s.isError, ...(s.error ? { error: line(s.error) } : {}) })), steps_in_all: run.total };
+}
+
+/** What KOS spent over the last days, by day's tokens and by model, and what this caller's own budget stands at. */
+export function usage(kernel: Kernel, caller: Caller, input: { days?: number }): Record<string, unknown> {
+  const window = spendWindow(kernel.spend, parseRates(kernel.settings.get(RATES_KEY)), kernel.profile.timezone, input.days ?? 7);
+  return {
+    days: window.dates.length,
+    spent_usd: Math.round(window.spent * 100) / 100,
+    by_model: window.models.map((m) => ({ model: m.model, calls: m.calls, ...(m.cost !== undefined ? { usd: Math.round(m.cost * 100) / 100 } : {}), ...(m.unpricedCalls ? { unpriced_calls: m.unpricedCalls } : {}) })),
+    by_day: window.byDay.map((d) => ({ day: d.day, input_tokens: d.inputTokens, output_tokens: d.outputTokens })),
+    your_budget_today: budgetOf(kernel, caller),
+  };
+}

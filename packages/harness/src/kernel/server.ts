@@ -47,7 +47,9 @@ import {
 import { BUILD_SETTINGS_KEY, orchestratorId } from "./kernel.js";
 import { FILE_MAX_BYTES, parseAttachments } from "./attachments.js";
 import cron from "node-cron";
-import type { CreateCronInput, ToolCall } from "../cron/types.js";
+import { BAD_SCHEDULE, saveSchedule } from "./schedules.js";
+import { outsideAsker } from "../mcpserver/actions.js";
+import { MCP_BODY_MAX, MCP_PATH, serveMcp } from "../mcpserver/endpoint.js";
 import { findMentions, type MentionKind,
   walkFolders,
 } from "./mentions.js";
@@ -81,7 +83,7 @@ import type { ReviewItem } from "../memory/review.js";
 import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/roles.js";
 import type { BlobJob } from "../tools/agents.js";
 import { saidText, type ModelMessage } from "../models/types.js";
-import { grantOf, oddGrantTags } from "../memory/callers.js";
+import { CALLER_KEY_PREFIX, grantOf, oddGrantTags } from "../memory/callers.js";
 import { callerClaim, callerRecall, callerRemember, CallerMemoryRefusal, namesOf, tagsOf, visibleTo } from "../memory/callermemory.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
@@ -471,7 +473,7 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
     ...action,
     // It places a secret: asked about every time, never remembered.
     ...(asksAlways ? { asksAlways: true } : {}),
-    asker: kernel.askerOf(a.conversationId)?.name,
+    asker: outsideAsker(kernel, a) ?? kernel.askerOf(a.conversationId)?.name,
     barred,
     label: askLabel({ tool: a.tool, args: a.args, rule: a.rule, secret, barred }),
     expiresAt: approvalExpiry(a, kernel.behaviour(), kernel.approvals.isAwaited(a.id)),
@@ -487,7 +489,7 @@ function decidedView(kernel: Kernel, a: PendingAction): Omit<PendingAction, "arg
   const { args, ...rest } = a;
   return {
     ...rest,
-    asker: kernel.askerOf(a.conversationId)?.name,
+    asker: outsideAsker(kernel, a) ?? kernel.askerOf(a.conversationId)?.name,
     label: askLabel({ tool: a.tool, args, rule: a.rule, secret: a.secret }),
     summary: summarizeAction(a.tool, args, (kind, id) => kernel.labelFor(kind, id), kernel.actionHome(a.conversationId)),
   };
@@ -929,6 +931,9 @@ export async function handleApiRequest(
     }
     return { status: 404, body: { error: "not found" } };
   }
+
+  // A caller's key opens its own routes above and the MCP endpoint, and nothing else: no read, no change, no decision on an ask.
+  if (holdsCallerKey(kernel, req)) return { status: 403, body: { error: "a caller's key opens only the caller routes and the MCP endpoint" } };
 
   const extension = options.extensions?.find((e) => path === e.prefix || path.startsWith(`${e.prefix}/`));
   const notFound: ApiResponse = { status: 404, body: { error: "not found" } };
@@ -1771,29 +1776,8 @@ export async function handleApiRequest(
     // The owner writing a schedule by hand is not the agent proposing one, so
     // it takes effect without the approval queue. It still goes through the
     // same validation, including the read-only rule on the query.
-    const input = parseCronInput(body);
-    if (typeof input === "string") {
-      return { status: 400, body: { error: input } };
-    }
-    if ("field" in input) return { status: 400, body: input };
-    // A schedule's name is how it is named everywhere, so two of one name are refused as a project's are.
-    const others = kernel.crons.list().filter((j) => path !== "/api/crons/update" || j.id !== Number(body.id));
-    const clash = checkName(input.name, { noun: "schedule", taken: others.map((j) => j.name) });
-    if (clash) return { status: 400, body: nameRefusal(clash) };
-    try {
-      const job =
-        path === "/api/crons/update"
-          ? kernel.crons.update(Number(body.id), input)
-          : kernel.crons.create(input);
-      if (!job) return { status: 404, body: { error: "no such job" } };
-      kernel.reloadCron();
-      return ok(job);
-    } catch (err) {
-      return {
-        status: 400,
-        body: { error: err instanceof Error ? err.message : String(err) },
-      };
-    }
+    const saved = saveSchedule(kernel, body, path === "/api/crons/update" ? Number(body.id) : undefined);
+    return "refused" in saved ? { status: saved.status, body: saved.refused } : ok(saved);
   }
 
   /*
@@ -3927,7 +3911,7 @@ export async function handleApiRequest(
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const readTags = Array.isArray(body.readTags) ? (body.readTags as unknown[]).filter((t): t is string => typeof t === "string") : [];
     try {
-      const made = kernel.callers.create(name, { readTags, writeGlobal: body.writeGlobal === true });
+      const made = kernel.callers.create(name, { readTags, writeGlobal: body.writeGlobal === true, ...(body.grant !== undefined && body.grant !== null ? { grant: grantOf(body.grant) } : {}) });
       return ok(made);
     } catch (err) {
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
@@ -3937,7 +3921,9 @@ export async function handleApiRequest(
     const id = Number(body.id);
     const readTags = Array.isArray(body.readTags) ? (body.readTags as unknown[]).filter((t): t is string => typeof t === "string") : undefined;
     try {
-      const updated = kernel.callers.update(id, { ...(readTags ? { readTags } : {}), ...(typeof body.writeGlobal === "boolean" ? { writeGlobal: body.writeGlobal } : {}) });
+      // A grant given replaces the one it had; null takes it away, leaving a memory-only caller.
+      const grant = body.grant === undefined ? {} : { grant: body.grant === null ? null : grantOf(body.grant) };
+      const updated = kernel.callers.update(id, { ...(readTags ? { readTags } : {}), ...(typeof body.writeGlobal === "boolean" ? { writeGlobal: body.writeGlobal } : {}), ...grant });
       if (!updated) return { status: 404, body: { error: "no such caller" } };
       return ok(updated);
     } catch (err) {
@@ -4115,6 +4101,17 @@ function hookAuthorized(req: ApiRequest, options: DashboardServerOptions): boole
   if (options.hookSecret !== undefined) return authorized(req, options.hookSecret);
   const given = bearerOf(req) ?? header(req.headers ?? {}, "x-kos-token");
   return given !== undefined && options.verifiers?.matches("hook", given) === true;
+}
+
+/**
+ * Whether a request carries a caller's key, as a bearer or where the
+ * dashboard's token goes. Such a request is that caller's, whatever else it
+ * carries (a write key it read off the disk, say), and is held to the
+ * caller's own doors.
+ */
+function holdsCallerKey(kernel: Kernel, req: ApiRequest): boolean {
+  const sent = [bearerOf(req), header(req.headers ?? {}, "x-kos-token")];
+  return sent.some((token) => token?.startsWith(CALLER_KEY_PREFIX) === true && kernel.callers.authenticate(token) !== undefined);
 }
 
 /** The bearer a request carries, if any. */
@@ -4514,6 +4511,8 @@ export function mayReadBody(kernel: Kernel, req: ApiRequest, options: DashboardS
     const bearer = bearerOf(req);
     return !!bearer && kernel.callers.authenticate(bearer) !== undefined;
   }
+  // Refused from its headers, as the route refuses it.
+  if (holdsCallerKey(kernel, req)) return false;
   if (options.extensions?.some((e) => e.open?.includes(req.path))) return true;
   // In the order the routes check it: another site's page in the owner's browser is refused before the token.
   if (crossSiteWrite(req, options.allowedOrigins)) return false;
@@ -4713,57 +4712,6 @@ function parseRoleInput(body: Record<string, unknown>): Role | FieldRefusal | st
   };
 }
 
-/** A schedule line refused, in the owner's words, under the When field. */
-const BAD_SCHEDULE: FieldRefusal = {
-  error: "That isn't a schedule KOS can read. Pick when it runs from the choices, or check the line: minute, hour, day of the month, month, day of the week.",
-  field: "schedule",
-  problem: "invalid",
-};
-
-function parseCronInput(body: Record<string, unknown>): CreateCronInput | FieldRefusal | string {
-  const name = typeof body.name === "string" ? body.name.trim() : "";
-  const schedule = typeof body.schedule === "string" ? body.schedule.trim() : "";
-  const named = checkName(name, { noun: "schedule" });
-  if (named) return nameRefusal(named);
-  if (!cron.validate(schedule)) return BAD_SCHEDULE;
-
-  const type = body.type === "self_prompt" ? "self_prompt" : "actions";
-  const input: CreateCronInput = { name, schedule, type };
-  if (typeof body.query === "string" && body.query.trim()) input.query = body.query;
-  if (typeof body.projectSlug === "string" && body.projectSlug) {
-    input.projectSlug = body.projectSlug;
-  }
-
-  if (body.task === "cheap" || body.task === "reasoning") input.task = body.task;
-  // A role's own schedule keeps its binding through an edit on the Schedule page.
-  if (typeof body.agent === "string" && body.agent) input.agent = body.agent;
-  if (type === "self_prompt") {
-    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-    if (!prompt) return "Say what KOS should do each time it runs.";
-    input.prompt = prompt;
-    return input;
-  }
-
-  if (!Array.isArray(body.actions) || body.actions.length === 0) {
-    return "Add at least one step for it to run.";
-  }
-  const actions: ToolCall[] = [];
-  for (const [i, entry] of body.actions.entries()) {
-    if (typeof entry !== "object" || entry === null) return `actions[${i}] must be an object`;
-    const call = entry as Record<string, unknown>;
-    if (typeof call.tool !== "string" || !call.tool) return `actions[${i}] needs a tool`;
-    const args = call.args;
-    if (args !== undefined && (typeof args !== "object" || args === null || Array.isArray(args))) {
-      return `actions[${i}]: args must be an object`;
-    }
-    actions.push({
-      tool: call.tool,
-      args: (args as Record<string, unknown> | undefined) ?? {},
-    });
-  }
-  input.actions = actions;
-  return input;
-}
 
 /** When an artifact was last captured by artifacts.check, in ms; undefined before its first check. */
 function captureTime(dir: string): number | undefined {
@@ -4961,6 +4909,18 @@ export function createDashboardServer(
         }
         res.writeHead(200, { "content-type": "text/xml" });
         res.end("<Response></Response>");
+        return;
+      }
+
+      // KOS as an MCP server for a program holding a caller's key (mcpserver/endpoint.ts): its own gate, ahead of the dashboard's.
+      if (path === MCP_PATH) {
+        await serveMcp(kernel, req, res, async () => {
+          try {
+            return { body: JSON.parse((await readCapped(req, MCP_BODY_MAX)).toString("utf8")) as unknown };
+          } catch (err) {
+            return err instanceof BodyTooLarge ? { status: 413, error: `a request here is at most ${MCP_BODY_MAX / 1024} KB` } : { status: 400, error: "the body is not JSON" };
+          }
+        });
         return;
       }
 

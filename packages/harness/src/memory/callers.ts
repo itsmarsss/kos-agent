@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS memory_callers (
 `;
 
 export const CALLER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/** How every caller's key begins, so one is known for what it is wherever it is sent. */
+export const CALLER_KEY_PREFIX = "kosc_";
 /** A name an MCP server can go by in mcp.json. */
 const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -142,7 +144,7 @@ export class CallerStore {
   create(name: string, grant: CallerSettings = {}): { caller: Caller; token: string } {
     if (!CALLER_NAME.test(name)) throw new Error(`not a caller name: ${name}`);
     if (this.byName(name)) throw new Error(`a caller named ${name} already exists`);
-    const token = `kosc_${randomBytes(24).toString("base64url")}`;
+    const token = `${CALLER_KEY_PREFIX}${randomBytes(24).toString("base64url")}`;
     const tags = grantTags(grant.readTags ?? []);
     const info = this.db
       .prepare(`INSERT INTO memory_callers (name, token_hash, read_tags, write_global, grants, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
