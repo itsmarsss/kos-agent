@@ -229,7 +229,7 @@ describe("adding an account", () => {
     const returned = vi.spyOn(api, "returnAccountSignIn").mockResolvedValue(view([waiting]));
     render(<ConnectionsPanel />);
     // On this machine Google's return reaches KOS by itself: the paste is folded away, there for when it does not.
-    expect(await screen.findByText("The page after signing in did not load?")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "The page after signing in did not load?" }));
     expect(screen.getByText("If the page after sign-in fails to load, paste its address here.")).toBeTruthy();
     const field = screen.getByRole("textbox", { name: "The address the page failed to load" }) as HTMLInputElement;
     const finish = screen.getByRole("button", { name: "Finish sign-in" }) as HTMLButtonElement;
@@ -350,6 +350,7 @@ describe("adding an account", () => {
     const setup = document.querySelectorAll<HTMLDetailsElement>("details.conn-app")[1]!;
     expect(setup.open).toBe(true);
     expect(within(setup).getByText("https://login.microsoftonline.com/common/oauth2/nativeclient")).toBeTruthy();
+    fireEvent.click(within(setup).getByRole("button", { name: "How to register the Microsoft app" }));
     expect(within(setup).getByText(/Allow public client flows, Yes/)).toBeTruthy();
   });
 });

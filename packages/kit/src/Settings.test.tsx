@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { domMax, LazyMotion } from "motion/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DangerZone, ScopePill, SettingRow, SettingsCard, SettingsLoading, StatusStrip } from "./Settings.js";
+import { DangerZone, HowTo, ScopePill, SettingRow, SettingsCard, SettingsLoading, StatusStrip } from "./Settings.js";
 
 afterEach(cleanup);
 
@@ -40,6 +40,19 @@ describe("the settings pieces", () => {
     fireEvent.click(about);
     expect(container.querySelector(".setting-desc--about")).toBeNull();
     expect(screen.getByText("0 never runs a missed one.")).toBeTruthy();
+  });
+
+  it("opens a How to from its button and shuts it again, its steps drawn only while it is open", () => {
+    render(<HowTo label="How to pair"><p>Open KOS for Mac.</p></HowTo>);
+    const head = screen.getByRole("button", { name: "How to pair" });
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Open KOS for Mac.")).toBeNull();
+    fireEvent.click(head);
+    expect(head.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById(head.getAttribute("aria-controls")!)!.textContent).toBe("Open KOS for Mac.");
+    fireEvent.click(head);
+    expect(head.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Open KOS for Mac.")).toBeNull();
   });
 
   it("draws no info mark and no line for a row that has neither", () => {

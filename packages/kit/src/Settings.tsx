@@ -2,7 +2,7 @@ import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { useId, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
 
 import { InfoIcon } from "./icons.js";
-import { Skeleton } from "./kit.js";
+import { Collapse, Skeleton } from "./kit.js";
 import { inPlace, spring } from "./motion.js";
 import { useSheetMode } from "./sheetDrag.js";
 
@@ -30,7 +30,7 @@ function useAbout(name: ReactNode, about: ReactNode): { mark: ReactNode; open: b
   const [open, setOpen] = useState(false);
   const id = useId();
   const mark = about ? (
-    <button type="button" className="setting-about" aria-label={typeof name === "string" ? `About ${name}` : "About this"} aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+    <button type="button" className="setting-about" aria-label={typeof name === "string" ? `About ${name}` : "About this"} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((v) => !v)}>
       <InfoIcon size={15} />
     </button>
   ) : null;
@@ -44,11 +44,19 @@ function useAbout(name: ReactNode, about: ReactNode): { mark: ReactNode; open: b
  * command, a field) stays outside it.
  */
 export function HowTo({ label = "How to", children }: { label?: string; children: ReactNode }): ReactElement {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
-    <details className="howto">
-      <summary>{label}</summary>
-      <div className="howto-body">{children}</div>
-    </details>
+    <div className="howto">
+      <button type="button" className="howto-head" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((v) => !v)}>
+        {label}
+      </button>
+      <Collapse open={open}>
+        <div className="howto-body" id={id}>
+          {children}
+        </div>
+      </Collapse>
+    </div>
   );
 }
 
@@ -92,11 +100,11 @@ export function SettingRow({ label, field, pills, description, about, mark, wide
           {pills && <span className="setting-pills">{pills}</span>}
         </div>
         {description && <p className="setting-desc">{description}</p>}
-        {door.open && (
+        <Collapse open={door.open}>
           <p className="setting-desc setting-desc--about" id={door.id}>
             {about}
           </p>
-        )}
+        </Collapse>
       </div>
       {children !== undefined && children !== null && children !== false && <div className="setting-ctl">{children}</div>}
       {below && <div className="setting-below">{below}</div>}
@@ -153,11 +161,11 @@ export function SettingsCard({ title, sub, about, action, note, foot, danger = f
             {door.mark}
           </div>
           {sub && <p className="settings-card-sub">{sub}</p>}
-          {door.open && (
+          <Collapse open={door.open}>
             <p className="settings-card-sub" id={door.id}>
               {about}
             </p>
-          )}
+          </Collapse>
         </div>
         {action && <div className="settings-card-action">{action}</div>}
       </header>

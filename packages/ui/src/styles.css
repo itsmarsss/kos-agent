@@ -4100,7 +4100,6 @@ li:hover .chats-more,
 .home-add-item:hover:not(:disabled) { border-color: var(--accent); }
 .home-add-item:disabled { opacity: 0.4; cursor: default; }
 .home-add-name { font-size: var(--text-md); }
-.home-add-blurb { color: var(--faint); font-size: var(--text-sm); }
 .panel-stat--lead { color: var(--series-1); }
 
 /* A head's actions: small, quiet, each with a glyph, the same height as the
@@ -8192,7 +8191,6 @@ img.ov-shape { object-fit: fill; }
 .conn-client.kos-input { width: 24rem; max-width: 100%; font-family: var(--mono); }
 .conn-return { display: flex; flex-direction: column; gap: 0.4rem; width: 100%; }
 .conn-return .conn-client.kos-input { width: 32rem; }
-.conn-steps { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.3rem; line-height: 1.45; max-width: 46rem; }
 @media (max-width: 640px) {
   /* The state and the switch on one line under the name. */
   .conn-colours { padding-left: 0; }

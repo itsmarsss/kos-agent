@@ -128,10 +128,10 @@
    * in a message, a paragraph, a list, a table): a 44 box round it lay over
    * the lines and the links next to it.
    */
-  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .tile-open, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold, .howto) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref)) {
+  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .tile-open, .chats-gutter, .finder-divider, .artifact-outline-cell, .howto-head, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref)) {
     position: relative;
   }
-  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .tile-open, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold, .howto) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref))::after {
+  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .tile-open, .chats-gutter, .finder-divider, .artifact-outline-cell, .howto-head, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref))::after {
     position: absolute;
     top: 50%;
     left: 50%;
