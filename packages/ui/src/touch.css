@@ -190,6 +190,10 @@
     border: var(--switch-pad) solid transparent;
     background-clip: padding-box;
   }
+  /* Beside a button (Run now), the two boxes meet at the row's gap, not over it. */
+  .setting-ctl > .btn + .switch {
+    margin-inline-start: -0.45rem;
+  }
   /* An attachment's ×: a 24 px circle on its tile's corner, centred on it,
      inside a clear 44 px box, so the box takes a corner of the picture and
      not the half of it a 44 px circle on top did. */

@@ -4293,6 +4293,8 @@ body.is-arranging { user-select: none; }
 .home-ghost > .panel { background: var(--panel-2); border-color: var(--line-strong); }
 /* The kit's IconButton (danger), floating over a panel's corner while the home is arranged. */
 .home-remove { position: absolute; top: -0.45rem; right: -0.45rem; width: 1.45rem; height: 1.45rem; background: var(--panel-2); border-color: var(--line-strong); }
+/* On a phone a panel has no border to float over: its remove takes the corner its link had. */
+@media (max-width: 720px) { .home-grid.is-editing .home-cell:has(> .home-remove) .panel-more { visibility: hidden; } }
 /* The edge you pull: a pill on the right border, lit when it can be taken. */
 .home-grip {
   position: absolute;
