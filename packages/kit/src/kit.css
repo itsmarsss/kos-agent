@@ -1381,6 +1381,8 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
    drawn where it rests (the layout's box) over the list, which is not to be pressed under it. */
 /* Its own box for margins, so the page measured floating starts where it rests: the list's bar's pull upward stays inside it. */
 .list-layout--page { display: flow-root; }
+/* A row's page reaches the window's edges, its words still on the gutter: the finger that pulls it back starts in the gutter, which has to be the page's. */
+.list-layout--page.has-pane { margin-inline: calc(-1 * var(--page-gutter, 0px)); padding-inline: var(--page-gutter, 0px); }
 .list-over { display: contents; }
 .list-over.is-floating { position: fixed; inset: 0; z-index: 25; display: flex; flex-direction: column; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); box-shadow: 0 0 0 1px var(--line), var(--float); will-change: transform; }
 /* Placed by its margin, not the layer's padding, which would hold its sticky bar that far under the window's top. */
