@@ -1,10 +1,13 @@
 import type { AskSecret, AskTargets, TaintSource } from "@kos/shared";
 
+import { outsideCaller, outsideReach } from "../kernel/caller.js";
+import { pastCeiling } from "../mcpserver/ceiling.js";
 import type { ToolDef } from "../models/types.js";
 import type { HeardWords } from "../models/heard.js";
 import type { ToolImage } from "../models/types.js";
 import { classifyRisk, SAFE, type RiskAssessment, type ToolRisk } from "../risk/tiers.js";
 import type { ReadContext } from "../risk/untrusted.js";
+import { ownJail } from "../sandbox/jail.js";
 import type { SecretSlots } from "../secrets/inject.js";
 
 /**
@@ -132,8 +135,8 @@ export class ToolRegistry {
 
   /** Why a call is refused outright, before its tier is judged; nothing for a call that may be judged. */
   async refusal(name: string, input: Record<string, unknown>): Promise<string | undefined> {
-    const refused = await this.tools.get(name)?.risk.refuse?.(this.shaped(name, input));
-    return refused || undefined;
+    const refused = outsideCaller() ? pastCeiling(name, ownJail()) : undefined;
+    return refused ?? ((await this.tools.get(name)?.risk.refuse?.(this.shaped(name, input))) || undefined);
   }
 
   /** Whether a call that asks every time runs on a yes its tool keeps itself; see ToolRisk.granted. */
@@ -200,6 +203,11 @@ export class ToolRegistry {
     return this.tools.size;
   }
 
+  /** Every tool there is, those granted by name among them. */
+  names(): string[] {
+    return [...this.tools.keys()];
+  }
+
   /** All unrestricted tool definitions, for passing to the model. */
   defs(): ToolDef[] {
     return [...this.tools.values()].filter((t) => !t.restricted).map((t) => t.def);
@@ -237,8 +245,12 @@ export class ToolRegistry {
     if (!tool) {
       return { content: `unknown tool: ${name}`, isError: true };
     }
+    // The ceiling on an outside app's work, read where every run passes: a turn's, an approved call's, a schedule's fixed steps.
+    const app = outsideCaller() !== undefined;
+    const refused = app ? pastCeiling(name, ownJail()) : undefined;
+    if (refused) return { content: refused, isError: true };
     try {
-      const out = await tool.handler(this.shaped(name, input));
+      const out = await outsideReach.run(app, async () => tool.handler(this.shaped(name, input)));
       if (typeof out === "string") return { content: out, isError: false };
       return { content: out.text, isError: false, ...(out.images?.length ? { images: out.images } : {}), ...(out.endUnseen ? { endUnseen: true } : {}), ...(out.page ? { page: out.page } : {}) };
     } catch (err) {

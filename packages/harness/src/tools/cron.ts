@@ -1,14 +1,16 @@
-import { allowsTool, caller, guestCannot, isOwnerTurn, scopeAllow } from "../kernel/caller.js";
+import type { TaintSource } from "@kos/shared";
 import cron from "node-cron";
 
 import { conditionSql } from "../cron/conditions.js";
 import { parsePostTemplate, TRUST_ROWS_OWNER_ONLY } from "../cron/posttemplate.js";
 import { CronStore } from "../cron/store.js";
 import type { CreateCronInput, ToolCall } from "../cron/types.js";
+import { allowsTool, caller, guestCannot, isOwnerTurn, outsideCaller, scopeAllow, type OutsideCaller } from "../kernel/caller.js";
 import { checkJobPost, type JobPostDeps } from "../kernel/jobposts.js";
+import { outsideName } from "../kernel/appvoice.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
-import { fence } from "./fence.js";
+import { fence, MAINTENANCE_SLUG } from "./fence.js";
 import { parseTarget } from "./notify.js";
 import { reachOf } from "./sql.js";
 
@@ -23,6 +25,9 @@ import { reachOf } from "./sql.js";
  * again on every run), and the chat's allow-list for its actions and its
  * turns. Scheduling as another project asks the owner, and never under Auto.
  */
+
+/** Said to an outside app that names Maintenance for its work. */
+export const NOT_MAINTENANCE = "Maintenance is where KOS repairs itself, never an outside app's to work in";
 
 export interface CronToolDeps {
   /**
@@ -39,6 +44,15 @@ export interface CronToolDeps {
   projectOf?: (conversationId: string) => string | null;
   /** How a fixed post's query is judged and run: the kernel's, under its time limit. Absent, it reads on the module's own handle. */
   postDeps?: () => JobPostDeps;
+}
+
+/** Who made a schedule, on its line of the list, when it was not the owner or KOS. */
+const madeBy = (app: OutsideCaller | undefined): { made_by?: string } => (app ? { made_by: outsideName(app.name) } : {});
+
+/** The list holds an outside app's words when one made a schedule on it: its name is that app's to choose. */
+function appsIn(store: CronStore): TaintSource | undefined {
+  const app = store.list().map((job) => store.makerOf(job)).find((maker) => maker !== undefined);
+  return app ? { kind: "agent", where: app.name } : undefined;
 }
 
 /** The project the calling chat is in, when it is in one. */
@@ -153,8 +167,9 @@ export const cronModule: KosModule = {
 };
 
 function activate(ctx: ModuleContext, deps: CronToolDeps): void {
-  const { db } = requireServices(ctx);
-  const store = new CronStore(db);
+  const { db, crons } = requireServices(ctx);
+  // The host's own store where there is one, so a job deleted here lets go of all that stood for it; its thread, its learned yeses.
+  const store = crons ?? new CronStore(db);
 
   ctx.registerTool(
     {
@@ -232,7 +247,7 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
     {
       floor: "safe",
       // kos.* names KOS's own upkeep, made at boot and held apart (no asks once tainted, kept to itself): never one a turn makes.
-      refuse: (input) => guestCannot("A schedule") || (typeof input["name"] === "string" && /^\s*kos\./i.test(input["name"]) ? "names starting with kos. are KOS's own upkeep jobs; choose another name" : false) ||
+      refuse: (input) => guestCannot("A schedule") || (outsideCaller() && input.projectSlug === MAINTENANCE_SLUG ? NOT_MAINTENANCE : false) || (typeof input["name"] === "string" && /^\s*kos\./i.test(input["name"]) ? "names starting with kos. are KOS's own upkeep jobs; choose another name" : false) ||
         // Its runs post it unasked, so only the owner's own turn sets one.
         (hasPostTemplate(input) && !isOwnerTurn() ? "a job's fixed post is the owner's to set, from their own turn or on the schedule in the dashboard" : false) ||
         // Posting rows a run wrote from the web unasked is the owner's word on their own surfaces, never a tool call's, their turn or not.
@@ -262,9 +277,11 @@ function activate(ctx: ModuleContext, deps: CronToolDeps): void {
           schedule: j.schedule,
           type: j.type,
           enabled: j.enabled,
+          // Named and timed by an outside app, and never said as the owner's own.
+          ...madeBy(store.makerOf(j)),
         })),
       ),
-    { floor: "safe" },
+    { floor: "safe", untrusted: () => appsIn(store) },
   );
 
   ctx.registerTool(

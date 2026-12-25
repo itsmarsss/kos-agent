@@ -3,7 +3,9 @@ import { join, relative, sep } from "node:path";
 
 import { foldName, outsideHome, placePath, reachWords, ROOT_HOME, type FileHome, type PlacedPath } from "@kos/shared";
 
-import { MAINTENANCE } from "../kernel/caretaker.js";
+import { outsideCaller } from "../kernel/caller.js";
+import { inMaintenance } from "../kernel/caretaker.js";
+import { ownFolder } from "../mcpserver/ceiling.js";
 import type { ModuleContext } from "../modules/loader.js";
 import type { Reach } from "../risk/tiers.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
@@ -63,7 +65,8 @@ function homeKey(home: FileHome): string {
  * cannot plant what a different project then runs.
  */
 export function homeDirs(ws: Workspace, ctx: ModuleContext): { tmp: string; cache: string } {
-  const key = homeKey(callerHome(ctx));
+  const app = outsideCaller();
+  const key = app ? `app-${app.id}` : homeKey(callerHome(ctx));
   return { tmp: join(ws.root, ".kos", "tmp", "homes", key), cache: join(ws.root, ".kos", "cache", "homes", key) };
 }
 
@@ -71,12 +74,15 @@ export function homeDirs(ws: Workspace, ctx: ModuleContext): { tmp: string; cach
  * Where a program run for the calling turn may write, as the sandbox's write
  * scope: its own folders, the shared scratch area, and its home's own temp
  * and cache folders. Undefined, the whole workspace, at the root and for
- * Maintenance, which reaches as the root does.
+ * Maintenance, which reaches as the root does. An outside app's work never
+ * writes the whole of it: its named project, its own folder and its own temp.
  */
 export function writeScope(ws: Workspace, ctx: ModuleContext): string[] | undefined {
   const home = callerHome(ctx);
-  if (home.folder === "" || ctx.services?.callerProject?.() === MAINTENANCE.slug) return undefined;
   const { tmp, cache } = homeDirs(ws, ctx);
+  const app = outsideCaller();
+  if (app) return [...[...(home.folder === "" ? [] : [home.folder]), ownFolder(app)].map((folder) => join(ws.root, folder)), tmp, cache];
+  if (home.folder === "" || inMaintenance(ctx.services?.callerProject?.())) return undefined;
   return [...[home.folder, ...(home.also ?? []), "scratch"].map((folder) => join(ws.root, folder)), tmp, cache];
 }
 
@@ -99,7 +105,7 @@ export function intoAnother(home: FileHome, path: string): boolean {
  */
 export function reachOutside(ws: Workspace, ctx: ModuleContext, changes: (input: Record<string, unknown>) => unknown[]): (input: Record<string, unknown>) => Reach | false {
   return (input) => {
-    if (ctx.services?.callerProject?.() === MAINTENANCE.slug) return false;
+    if (inMaintenance(ctx.services?.callerProject?.())) return false;
     const home = callerHome(ctx);
     if (home.folder === "") return false;
     for (const raw of changes(input)) {

@@ -11,6 +11,7 @@ import { heardWith, ownerLines } from "../models/heard.js";
 import type { ModelMessage } from "../models/types.js";
 import { isAnswer, quoteAnswer } from "../kernel/answers.js";
 import { COMPACTED_PREFIX } from "../kernel/compact.js";
+import { reachesAll } from "../kernel/caretaker.js";
 import { historySize, toExchanges } from "../kernel/session.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
@@ -161,7 +162,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     const project = deps.currentProject?.() ?? reach.project;
     const scope = deps.currentScope?.();
     const maintenance = maintains({ ...reach, project });
-    const root = !project && !scope && !reach.blob && !reach.guest;
+    const root = !project && !scope && !reach.blob && reachesAll(project, reach.guest);
     return {
       ...(project ? { project } : {}),
       here: scope ?? (project ? projectScope(project) : GLOBAL_SCOPE),

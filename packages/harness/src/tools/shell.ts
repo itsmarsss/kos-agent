@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { guestOrigin, turnStop, underAuto } from "../kernel/caller.js";
-import { MAINTENANCE } from "../kernel/caretaker.js";
-import { foldName, RESERVED } from "../kernel/files.js";
+import { outsideCaller, turnStop, underAuto } from "../kernel/caller.js";
+import { inMaintenance } from "../kernel/caretaker.js";
+import { foldName, RESERVED, SHUT_TO_APPS } from "../kernel/files.js";
 import { BACKUP_GIT_DIR, DB_SNAPSHOT } from "../ops/backup.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
@@ -134,7 +134,7 @@ export function cacheEnv(cache: string): Record<string, string> {
  * What a read-only run may not read although it is in the workspace: KOS's
  * own state and settings, and a .env the host may have been started beside.
  */
-const UNREAD = [...RESERVED, ".env"];
+const UNREAD = SHUT_TO_APPS;
 
 /**
  * The jail of a line a chat's Auto let run. It writes where an approved run
@@ -285,8 +285,9 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           const dirs = narrowed ? homeDirs(ws, ctx) : undefined;
           for (const dir of writes ?? []) mkdirSync(dir, { recursive: true });
           // The database is unreadable to every command but Maintenance's own, whatever spelling or glob names it.
-          const repairs = ctx.services?.callerProject?.() === MAINTENANCE.slug && guestOrigin() === undefined;
-          const hidden = repairs ? undefined : DATABASE_FILES.map((name) => join(ws.root, name));
+          const repairs = inMaintenance(ctx.services?.callerProject?.());
+          // An outside app's command opens none of KOS's own files, its settings and state included.
+          const hidden = repairs ? undefined : (outsideCaller() ? SHUT_TO_APPS : DATABASE_FILES).map((name) => join(ws.root, name));
           // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives.
           const line = readOnly(command);
           const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
@@ -338,8 +339,9 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           refuse: (input) => {
             if (typeof input["command"] !== "string") return false;
             if (namesHarnessConfig(input["command"])) return CONFIG_REFUSED;
+            if (outsideCaller() && wide(input)) return "the whole workspace is not an outside app's work to write: its own folder and its project's are.";
             if (contained && namesContainerSecret(input["command"])) return CONTAINER_SECRET_REFUSED;
-            return namesDatabase(input["command"]) && (ctx.services?.callerProject?.() !== MAINTENANCE.slug || guestOrigin() !== undefined) ? DATABASE_REFUSED : false;
+            return namesDatabase(input["command"]) && !inMaintenance(ctx.services?.callerProject?.()) ? DATABASE_REFUSED : false;
           },
         },
       );

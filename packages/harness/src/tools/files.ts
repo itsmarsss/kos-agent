@@ -21,7 +21,8 @@ import { PDF_TEXT_MAX, isPdf, pdfText } from "../files/pdftext.js";
 
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
-import { firstSegment, foldName, isReserved } from "../kernel/files.js";
+import { outsideCaller } from "../kernel/caller.js";
+import { firstSegment, foldName, isReserved, shutToApps } from "../kernel/files.js";
 import { SAFE, type Escalation, type ToolRisk } from "../risk/tiers.js";
 import { gitControlRefusal } from "../sandbox/githold.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
@@ -351,7 +352,10 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       const { abs, rel } = usable(ws, ctx, optStr(input, "path") ?? ".");
       const reserved = reservedReadRefusal(ws, rel, reachOf(ctx));
       if (reserved) throw new Error(reserved);
+      const app = outsideCaller() !== undefined;
       return readdirSync(abs)
+        // What an outside app's work may not open is not named to it either.
+        .filter((name) => !app || !shutToApps(ws.root, rel ? `${rel}/${name}` : name))
         .map((name) => {
           const s = statSync(ws.resolve(rel ? `${rel}/${name}` : name));
           return s.isDirectory() ? `${name}/` : name;

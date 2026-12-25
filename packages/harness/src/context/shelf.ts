@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { outsideCaller } from "../kernel/caller.js";
 import { defang } from "../models/heard.js";
 import type { ContentBlock, ModelMessage } from "../models/types.js";
 
@@ -199,7 +200,7 @@ export class ResultShelf {
   recall(handle: string, opts: { search?: string; from?: number; to?: number }, who: Owner = {}): string {
     const r = this.get(handle);
     if (!r) return `no kept result ${handle}`;
-    const mine = (r.conversationId !== undefined && r.conversationId === who.conversationId) || (r.projectSlug !== undefined && r.projectSlug === who.projectSlug) || who.projectSlug === MAINTENANCE;
+    const mine = (r.conversationId !== undefined && r.conversationId === who.conversationId) || (r.projectSlug !== undefined && r.projectSlug === who.projectSlug) || (who.projectSlug === MAINTENANCE && !outsideCaller());
     if (!mine) return `${handle} was kept in another chat${r.projectSlug ? ` of the ${r.projectSlug} project` : ""} and is not this chat's to read; ask there, or hand the question to Maintenance`;
     const search = opts.search?.trim();
     if (search) {

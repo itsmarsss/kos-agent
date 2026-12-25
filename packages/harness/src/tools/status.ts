@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { guestOrigin } from "../kernel/caller.js";
-import { MAINTENANCE } from "../kernel/caretaker.js";
+import { inMaintenance } from "../kernel/caretaker.js";
 import type { ApprovalQueue } from "../ops/approvals.js";
 import type { RunsLog } from "../ops/runs.js";
 import { spendByModel, sumSpend, type Rates, type SpendStore } from "../ops/spend.js";
@@ -268,7 +268,7 @@ export function createStatusModule(deps: StatusToolDeps): KosModule {
           refuse: () =>
             guestOrigin() !== undefined
               ? "KOS's log is the owner's to read, and a guest's words started this work."
-              : ctx.services?.callerProject?.() !== MAINTENANCE.slug
+              : !inMaintenance(ctx.services?.callerProject?.())
                 ? "KOS's log is read in Maintenance, where repairs are made: hand the question there."
                 : false,
         },

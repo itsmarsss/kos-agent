@@ -277,6 +277,13 @@ export function isReserved(root: string, rel: string): boolean {
   return isReservedName(firstSegment(rel)) || isReservedName(firstSegment(foldedPath(root, rel)));
 }
 
+/** What an outside app's work never opens, at the workspace's root: KOS's own files, and an env file's keys. */
+export const SHUT_TO_APPS: readonly string[] = [...RESERVED, ".env"];
+
+export function shutToApps(root: string, rel: string): boolean {
+  return isReserved(root, rel) || [rel, foldedPath(root, rel)].some((path) => foldName(firstSegment(path)) === ".env");
+}
+
 /** A workspace-relative path's first name, past any "." or empty segment, either slash. */
 export function firstSegment(path: string): string {
   return path.replace(/\\/g, "/").split("/").find((s) => s !== "" && s !== ".") ?? "";

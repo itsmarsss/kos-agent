@@ -1,5 +1,5 @@
 import { MAINTENANCE } from "../kernel/caretaker.js";
-import type { GuestOrigin } from "../kernel/caller.js";
+import { outsideCaller, type GuestOrigin } from "../kernel/caller.js";
 import type { Db } from "../store/db.js";
 
 /**
@@ -37,6 +37,7 @@ import type { Db } from "../store/db.js";
 export const KERNEL_TABLES = new Set([
   "artifact_note_replies",
   "artifact_notes",
+  "account_text",
   "audit_log",
   "blob_ids",
   "browse_grants",
@@ -49,8 +50,8 @@ export const KERNEL_TABLES = new Set([
   "calendar_account_spans",
   "calendar_reminders_sent",
   "calendar_schema",
-  "caller_asks",
-  "caller_jobs",
+  "caller_answers",
+  "caller_origins",
   "caller_requests",
   "caller_turns",
   "chat_sessions",
@@ -95,7 +96,7 @@ export const KERNEL_TABLE_PREFIXES = ["memory_", "sqlite_"];
  * what each outside app may do, and the `caller_*` ledger which chats are
  * an app's jobs, what it asked and what it has spent.
  */
-export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses", "memory_callers", "caller_asks", "caller_jobs", "caller_requests", "caller_turns"]);
+export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses", "memory_callers", "account_text", "caller_answers", "caller_origins", "caller_requests", "caller_turns"]);
 
 /** The one project that reaches everything, by its slug, for the tools that judge reach. */
 export const MAINTENANCE_SLUG = MAINTENANCE.slug;
@@ -292,12 +293,13 @@ export interface Reach {
 /** The projects a chat's statements and schema changes may reach: its own, and those this turn made; for a guest's, its room's alone. */
 export function reachable(reach: Reach): string[] {
   if (reach.guest) return reach.project && reach.project === reach.guest.project && reach.project !== MAINTENANCE_SLUG ? [reach.project] : [];
-  return [...new Set([...(reach.project ? [reach.project] : []), ...(reach.made ?? [])])];
+  const own = [...new Set([...(reach.project ? [reach.project] : []), ...(reach.made ?? [])])];
+  return outsideCaller() ? own.filter((slug) => slug !== MAINTENANCE_SLUG) : own;
 }
 
-/** Maintenance, on work the owner or KOS started: what reaches KOS's own tables and the schema. */
+/** Maintenance, on work the owner or KOS started: what reaches KOS's own tables and the schema. Never an outside app's, wherever it runs. */
 export function maintains(reach: Reach): boolean {
-  return reach.project === MAINTENANCE_SLUG && !reach.guest;
+  return reach.project === MAINTENANCE_SLUG && !reach.guest && !outsideCaller();
 }
 
 export interface FenceVerdict {
