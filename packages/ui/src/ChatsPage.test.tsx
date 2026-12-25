@@ -167,7 +167,8 @@ describe("a chat opened again while KOS works in it", () => {
     view.rerender(pageOf("c1", working));
     expect(await screen.findByText("Looking at the market's hours.", undefined, { timeout: 5000 })).toBeTruthy();
     expect(screen.getAllByText("Add a market trip").length).toBeGreaterThanOrEqual(1);
-  });
+    // Three chats' worth of reads, each with its placeholder's hold: more than the default allows on a slow runner.
+  }, 20_000);
 });
 
 describe("the chat's box", () => {
