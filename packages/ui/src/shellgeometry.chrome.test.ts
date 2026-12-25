@@ -14,8 +14,9 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
  *
  * - What is docked at a window's foot (a rail's foot row, the sidebar's
  *   status, a composer, Files' Trash) ends one foot inset over the window's
- *   edge, the same room as over it in its row, and a phone adds the home
- *   indicator's inset to that once.
+ *   edge, the same room as over it in its row, and a phone adds what KOS
+ *   keeps clear of the home indicator (--safe-bottom: the system's inset,
+ *   capped at 20 px) to that once. Nothing to press is in that strip.
  * - Settings holds its place while it is read: the bar, the rail and the
  *   pane's strip and cards are where the read page has them.
  * - The Overview's Failed card: its rows, its strip and its foot share the
@@ -27,6 +28,9 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
  *   sideways. Chrome cannot be an installed app (its display mode is not
  *   emulated), so what an installed app is given is read from the sheet's
  *   own cascade.
+ * - An installed app (said to the page as iOS says it, navigator.standalone)
+ *   takes its side edges from the system: a touch that starts there is
+ *   prevented, and still opens the menu, taps a row and scrolls the page.
  *
  * Nothing here leans on hover: every figure is read from boxes, with the
  * pointer wherever the last test left it. Skipped without Chrome.
@@ -76,6 +80,8 @@ import { createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { LazyMotion, domMax } from "motion/react";
 import { App } from "./App.js";
+import { isStandalone } from "./pwa.js";
+import { takeEdges } from "./touch.js";
 import kitCss from "@kos/kit/kit.css";
 import barsCss from "@kos/kit/scrollbars.css";
 import appCss from "./styles.css";
@@ -104,6 +110,8 @@ window.fetch = async (input, init) => {
 };
 window.EventSource = class { close() {} addEventListener() {} };
 window.WebSocket = class { close() {} addEventListener() {} send() {} };
+// As main.tsx does.
+if (isStandalone()) takeEdges();
 createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
 `;
 
@@ -130,6 +138,12 @@ interface Box {
 const PAGE = `
 window.boxOf = (sel) => { const e = [...document.querySelectorAll(sel)].filter((x) => x.getBoundingClientRect().height > 0).at(-1); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
 window.footInset = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--foot-inset"));
+// An installed app, as iOS says it; and each touch's start, with whether the page prevented it (heard on the window, after the document's own).
+if (new URLSearchParams(location.search).has("installed")) Object.defineProperty(navigator, "standalone", { value: true });
+window.STARTS = [];
+addEventListener("touchstart", (e) => window.STARTS.push({ x: e.touches[0].clientX, prevented: e.defaultPrevented }), { passive: true });
+// What can be pressed in the window's last 20 px, sampled across it: the strip the home indicator's swipe owns.
+window.pressedAtFoot = () => { const found = new Set(); for (let y = innerHeight - 19.5; y < innerHeight; y += 6) for (let x = 2; x < innerWidth; x += 6) { const e = document.elementFromPoint(x, y)?.closest("button, a[href], input, textarea, select, summary, [role='button'], [role='tab'], [role='switch'], [role='menuitem'], [data-row-main]"); if (e) found.add(e.className || e.tagName); } return [...found]; };
 `;
 
 const DESK = { width: 1280, height: 800 };
@@ -140,6 +154,8 @@ const WIDE = { width: 1024, height: 768 };
 const FIRST_CARD = `(() => { const r = document.querySelector(".set-pane .settings-card").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`;
 /** A home indicator's inset, as an iPhone's. */
 const SAFE = 34;
+/** What KOS keeps clear of it (touch.css, --safe-bottom). */
+const kept = (safe: number): number => Math.min(safe, 20);
 
 describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
   let host: Server;
@@ -173,8 +189,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     await raw("Emulation.setEmulatedMedia", { features: phone ? [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] : [] });
   };
   /** A page of the dashboard, drawn: its reads in and its boxes still. */
-  const open = async (route: string, ready: string, theme = "light"): Promise<void> => {
-    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}&theme=${theme}#${route}` });
+  const open = async (route: string, ready: string, theme = "light", installed = false): Promise<void> => {
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}&theme=${theme}${installed ? "&installed" : ""}#${route}` });
     await until(`typeof window.boxOf === "function" && !!document.querySelector(${JSON.stringify(ready)})`, `${route} drawn`);
     let last = "";
     for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(150)) {
@@ -256,7 +272,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
         const dock = foot.dock ? (await box(foot.dock))! : { x: 0, y: 0, w: size.width, h: size.height };
         // What it is docked in reaches the window's foot.
         expect(dock.y + dock.h).toBeCloseTo(size.height, 0);
-        expect(dock.y + dock.h - (last.y + last.h), "under the last control").toBeCloseTo(inset + safe, 0);
+        expect(dock.y + dock.h - (last.y + last.h), "under the last control").toBeCloseTo(inset + kept(safe), 0);
+        if (safe) expect(await value<string[]>("pressedAtFoot()"), "to press in the home indicator's strip").toEqual([]);
         if (foot.row) {
           // The same room over it, inside its row's own edge (a hairline, when it draws one).
           const over = await value<number>(`(() => { const row = [...document.querySelectorAll(${JSON.stringify(foot.row)})].filter((x) => x.getBoundingClientRect().height > 0).at(-1); const top = row.getBoundingClientRect().top + parseFloat(getComputedStyle(row).borderTopWidth); return boxOf(${JSON.stringify(foot.last)}).y - top; })()`);
@@ -448,6 +465,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     const rest = await value<{ hold: number; sheet: number; top: number }>(at);
     expect(rest.hold).toBeCloseTo(PHONE.height, 0);
     expect(rest.sheet).toBeCloseTo(PHONE.height, 0);
+    // Its ground runs to the window's foot; what it holds to press ends over the home indicator's strip.
+    expect(await value<string[]>("pressedAtFoot()")).toEqual([]);
     // The keyboard up, as watchKeyboard says it (iOS shrinks only the visible viewport, which Chrome's window cannot).
     const keyboard = 300;
     await value(`(document.documentElement.style.setProperty("--kb-inset", "${keyboard}px"), true)`);
@@ -458,6 +477,57 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     // Still on screen, under the status bar's strip.
     expect(typing.top).toBeGreaterThanOrEqual(0);
     await value(`(document.documentElement.style.removeProperty("--kb-inset"), true)`);
+  }, 60_000);
+
+  it("a phone's page ends 0.75rem and what is kept clear of the home indicator under its last line, nothing to press in the strip", async () => {
+    await frame(PHONE, SAFE);
+    await open("/home", ".panel");
+    await value(`(document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight, true)`);
+    await pause(200);
+    const end = await value<{ page: number; pad: number; last: number }>(`(() => { const p = boxOf(".ops-page"); const kids = [...document.querySelector(".ops-page").querySelectorAll("*")].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0); return { page: p.y + p.h, pad: parseFloat(getComputedStyle(document.querySelector(".ops-page")).paddingBottom), last: Math.max(...kids.map((r) => r.bottom)) }; })()`);
+    expect(end.pad).toBe(12 + kept(SAFE));
+    expect(end.page).toBeCloseTo(PHONE.height, 0);
+    expect(PHONE.height - end.last).toBeCloseTo(12 + kept(SAFE), 0);
+    expect(await value<string[]>("pressedAtFoot()")).toEqual([]);
+  }, 60_000);
+
+  it("an installed app takes its side edges from the system: the touch is prevented, and still opens the menu, taps a row and scrolls", async () => {
+    await frame(PHONE, SAFE);
+    await open("/chats", ".chats-foot-btn", "light", true);
+    const last = (): Promise<{ x: number; prevented: boolean }> => value(`STARTS.at(-1)`);
+
+    // From the left edge across: the menu comes out with the finger, as in a tab.
+    const out = await drag(5, 370);
+    expect(await last()).toEqual({ x: 5, prevented: true });
+    expect(out.held.left).toBe(0);
+    expect(out.after).toMatchObject({ open: true, left: 0, held: "" });
+    const back = await drag(250, -300);
+    expect(back.after).toMatchObject({ open: false, held: "" });
+    // From the right edge too (the system's Forward); from the page's middle, nothing is taken.
+    await drag(PHONE.width - 5, 200);
+    expect(await last()).toEqual({ x: PHONE.width - 5, prevented: true });
+    await drag(150, 160);
+    expect(await last()).toEqual({ x: 150, prevented: false });
+
+    // A tap that starts in the strip still presses what is under it: the browser sends no click for a prevented touch, so the page does.
+    // At 20 px, where a row's own gutter has ended: nothing to press is drawn nearer the edge.
+    const row = await value<{ y: number; hash: string }>(`(() => { for (let y = 120; y < innerHeight; y += 4) if (document.elementFromPoint(20, y)?.closest("[data-row-main], a[href]")) return { y: y + 8, hash: location.hash }; })()`);
+    await touch("touchStart", 20, row.y);
+    await touch("touchEnd", 20, row.y);
+    expect(await last()).toEqual({ x: 20, prevented: true });
+    await until(`location.hash !== ${JSON.stringify(row.hash)}`, "the row under the edge pressed");
+
+    // A drag down from the strip scrolls the page by the finger's travel (the page's own, so with no glide after).
+    await open("/home", ".panel", "light", true);
+    expect(await value<number>(`document.scrollingElement.scrollHeight - innerHeight`)).toBeGreaterThan(300);
+    await touch("touchStart", 5, 600);
+    for (let i = 1; i <= 10; i++) {
+      await touch("touchMove", 5, 600 - 30 * i);
+      await pause(16);
+    }
+    await touch("touchEnd", 5, 300);
+    expect(await last()).toEqual({ x: 5, prevented: true });
+    expect(await value<number>(`document.scrollingElement.scrollTop`)).toBeCloseTo(300, 0);
   }, 60_000);
 
   for (const [name, safe] of [["in a tab", 0], ["with a home indicator", SAFE]] as const) {
@@ -480,7 +550,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       expect(out.after.dimFoot).toBeCloseTo(size.height, 0);
       // Its last line: the foot inset over the menu's own foot, the home indicator's inset under it once.
       const last = (await box(".side-foot > :last-child"))!;
-      expect(size.height - (last.y + last.h)).toBeCloseTo((await value<number>("footInset()")) + safe, 0);
+      expect(size.height - (last.y + last.h)).toBeCloseTo((await value<number>("footInset()")) + kept(safe), 0);
 
       // Open, a finger going on to the right moves nothing: from the edge again, on the menu, on the dim.
       for (const [x0, x1] of [[5, 370], [120, 360], [310, 372]] as const) {
@@ -505,6 +575,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       // A swipe the browser takes for itself (iOS's Back from the same edge) opens nothing and leaves nothing held.
       const taken = await drag(5, 300, "touchCancel");
       expect(taken.after).toMatchObject({ open: false, held: "" });
+      // In a tab the edge is the browser's: no touch that started there was prevented.
+      expect(await value<boolean>("STARTS.length > 0 && STARTS.every((s) => !s.prevented)")).toBe(true);
 
       // And the page itself, swiped across its middle either way, does not move.
       for (const [x0, x1] of [[150, 370], [300, 10]] as const) {
