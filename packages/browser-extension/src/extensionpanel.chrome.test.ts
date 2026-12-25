@@ -170,9 +170,14 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       await devtools.evaluate(panel, `void (document.documentElement.dataset.theme = ${JSON.stringify(was)})`);
       await devtools.send("Emulation.clearDeviceMetricsOverride", {}, panel);
     };
+    /** Waits for it to be drawn, or gone, at two looks running: what the last pause drew may be on its way out at the first. */
     const shown = async (selector: string, there = true): Promise<void> => {
-      for (let i = 0; i < 100 && (await devtools.evaluate(panel, `!!document.querySelector(${JSON.stringify(selector)})`)) !== there; i++) await until(() => false, 50);
-      expect(await devtools.evaluate(panel, `!!document.querySelector(${JSON.stringify(selector)})`)).toBe(there);
+      let looks = 0;
+      for (let i = 0; i < 100 && looks < 2; i++) {
+        looks = (await devtools.evaluate(panel, `!!document.querySelector(${JSON.stringify(selector)})`)) === there ? looks + 1 : 0;
+        if (looks < 2) await until(() => false, 50);
+      }
+      expect(looks, `${selector} ${there ? "drawn" : "gone"}`).toBe(2);
     };
     // Nothing to listen with: Chrome's recognizer is off until the owner turns it on, and this KOS has no speech to text.
     await until(() => events.some((e) => e.name === "voice.ask"));
@@ -332,6 +337,8 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     // Speaking paused the session for the words, and they handed it back.
     await until(() => count("session.resumed") > steered);
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and wrap it as a gift" }, { role: "kos", text: "Wrapped." }] })).toMatchObject({ ok: true });
+    // The voice's own pause is off the panel, so the one waited for below is their hand's.
+    await shown(".working--held", false);
     // The owner's hand takes the tab. What hands-free hears then still goes and is shown, and never hands it back:
     // a voice in the room does not end a pause their hand made. The panel says what would.
     const took = count("session.paused");
