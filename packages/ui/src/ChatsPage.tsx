@@ -14,7 +14,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NavIcon, NotFound, PageBar, rise, toast, useAutoGrow } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, Menu, ModeChip, NavIcon, NotFound, PageBar, rise, stoppingWords, toast, useAutoGrow, useStopping } from "@kos/kit";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
@@ -1357,26 +1357,23 @@ export function ChatsPage({
     [agents, activeId],
   );
 
-  const [stopping, setStopping] = useState(false);
+  // Said here the moment it is pressed, before KOS answers, and until the turn's end arrives (useStopping).
+  const stopFlag = useStopping(running, activeId);
+  const stopping = stopFlag.stopping;
 
-  /**
-   * Ask the running turn in this conversation to stop.
-   *
-   * It said nothing either way: the button looked identical before and
-   * after, the answer went on arriving for as long as the model took, and a
-   * request the server refused because nothing was running was swallowed
-   * whole. Pressing it now says so, and says when there was nothing to stop.
-   */
+  /** Ask the running turn in this conversation to stop. A request the server refused because nothing was running says so. */
   function stop(): void {
-    if (!activeId || stopping) return;
-    setStopping(true);
+    if (!activeId || !stopFlag.press()) return;
+    const failed = (text: string): void => {
+      stopFlag.clear();
+      setNotes((n) => [...n, { id: Date.now(), text }]);
+    };
     void api
       .stopConversation(activeId)
       .then((res) => {
-        if (!res.stopping) setNotes((n) => [...n, { id: Date.now(), text: "Nothing is running in this chat." }]);
+        if (!res.stopping) failed("Nothing is running in this chat.");
       })
-      .catch((err: unknown) => setNotes((n) => [...n, { id: Date.now(), text: `Could not stop: ${err instanceof Error ? err.message : String(err)}` }]))
-      .finally(() => setStopping(false));
+      .catch((err: unknown) => failed(`Could not stop: ${err instanceof Error ? err.message : String(err)}`));
   }
 
 
@@ -2520,6 +2517,7 @@ export function ChatsPage({
                   <LiveTurn
                     live={live}
                     waiting={activeId !== undefined && (waitingOn.has(activeId) || active?.activity === "needs-you")}
+                    {...(stopping ? { stopping } : {})}
                   />
                 ) : (
                   sendingIn === activeId && (
@@ -2528,8 +2526,8 @@ export function ChatsPage({
                     // colour and read as a different kind of thing.
                     <div className="bubble bubble--kos live">
                       <div className="live-head">
-                        <WorkingDots />
-                        <span className="live-what">Sending</span>
+                        {!stopping && <WorkingDots />}
+                        <span className="live-what">{stopping ? stoppingWords(stopping) : "Sending"}</span>
                       </div>
                     </div>
                   )
@@ -2864,9 +2862,9 @@ export function ChatsPage({
                     <button
                       type="button"
                       className="send send--stop"
-                      aria-label={stopping ? "Stopping" : "Stop"}
+                      aria-label={stopping === "pressed" ? "Stopping" : "Stop"}
                       title="Stop (Cmd+Enter)"
-                      disabled={stopping}
+                      disabled={stopping === "pressed"}
                       onClick={stop}
                     >
                       <StopIcon />

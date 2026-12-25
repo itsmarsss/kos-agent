@@ -101,6 +101,21 @@ describe("LiveTurn states", () => {
     expect(container.textContent).toContain("Building page 1 now.");
   });
 
+  it("says Stopping once Stop is pressed, with no dots or clock, and that KOS has not answered when it is late", () => {
+    const live: Live = { ...base, text: "Half an essay", steps: [{ kind: "tool", tool: "shell.run", summary: "sleep 60", done: false, isError: false }] };
+    const { container, rerender } = render(<LiveTurn live={live} stopping="pressed" />);
+    const foot = (): Element | null | undefined => container.lastElementChild?.querySelector(".live-head");
+    expect(foot()?.textContent).toBe("Stopping");
+    expect(foot()?.children).toHaveLength(1);
+    // What it had said and done stays on screen.
+    expect(container.textContent).toContain("Half an essay");
+    rerender(<LiveTurn live={live} stopping="late" />);
+    expect(foot()?.textContent).toBe("Stopping, no answer from KOS yet");
+    // Over the wait on the owner too: they pressed Stop on it.
+    rerender(<LiveTurn live={live} waiting stopping="pressed" />);
+    expect(foot()?.textContent).toBe("Stopping");
+  });
+
   it("says it waits on the owner, with no dots or clock, while held on them", () => {
     // Suspended on an approval the turn is not running: a counting clock
     // under "Running ..." says KOS is busy when it is the owner's move.

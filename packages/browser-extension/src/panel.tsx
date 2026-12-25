@@ -1,6 +1,6 @@
 import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { AskCard, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, IconButton, Markdown, MessageTime, ModeChip, PageIcon, Pill, QuoteLine, SendIcon, spring, StepPicture, StepsIcon, StepTime, StopIcon, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots } from "@kos/kit";
+import { AskCard, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, IconButton, Markdown, MessageTime, ModeChip, PageIcon, Pill, QuoteLine, SendIcon, spring, StepPicture, StepsIcon, StepTime, StopIcon, stoppingWords, type Stopping, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots, useStopping } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -247,6 +247,7 @@ function useChat(windowId: number | undefined, online: boolean): {
 
   const say = useCallback((message: Record<string, unknown>) => {
     setError("");
+    if (message["type"] === "stop") for (const told of stopPresses) told();
     post(message);
   }, []);
   const send = useCallback(
@@ -370,6 +371,10 @@ function Panel(): ReactElement {
   const held = chat.held || session?.paused === true;
   // Something to stop: a turn running, a session at work, or an ask up for one.
   const busy = chat.working || chat.consent !== undefined || session !== undefined;
+  // Stop, said here at once and until what was running ends (useStopping), whichever button said it; the sheet dims the box's by this mark.
+  const stopFlag = useStopping(busy, chat.conversation);
+  useEffect(() => void (stopFlag.stopping ? (document.body.dataset.stopping = stopFlag.stopping) : delete document.body.dataset.stopping), [stopFlag.stopping]);
+  useEffect(() => (stopPresses.add(stopFlag.press), () => void stopPresses.delete(stopFlag.press)), [stopFlag.press]);
   // When it was pressed goes with it: a Stop that waited for the worker is not for a turn begun since.
   const stop = (): void => say({ type: "stop", at: Date.now() });
   useEffect(() => setKosId(kos), [kos]);
@@ -435,9 +440,11 @@ function Panel(): ReactElement {
         <Silent />
       ) : (
         <>
+          <Stopped.Provider value={stopFlag.stopping}>
           <Pictures.Provider value={{ cache: chat.pictures, hidden: state?.settings.hiddenSites ?? [] }}>
             <Thread chat={chat} online={online} send={send} answer={answer} reads={reads} answerRead={answerRead} quotes={quotes} held={held} say={say} />
           </Pictures.Provider>
+          </Stopped.Provider>
           <AnimatePresence>
             {error && (
               <m.p className="error panel-error" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={ease}>
@@ -823,6 +830,11 @@ function workingWhat(stories: Extra[]): string {
   return last.startsWith(STEP) && !last.endsWith(FAILED) ? last.slice(STEP.length) : "Working";
 }
 
+/** Stop was pressed in this panel and what was running has not ended: the foot says so, with no dots and no clock. */
+const Stopped = createContext<Stopping | undefined>(undefined);
+/** Told when any of the panel's Stops is said, as it is said and before the worker has it: the panel that draws the press. */
+const stopPresses = new Set<() => void>();
+
 /**
  * The running turn's foot, the dashboard's: the dots, what it is at, and for how long.
  * Counted from when its words were taken, or from when the foot came if that is later:
@@ -831,9 +843,12 @@ function workingWhat(stories: Extra[]): string {
  */
 function Working({ stories, since, waiting }: { stories: Extra[]; since: number | undefined; waiting: boolean }): ReactElement {
   const [shown] = useState(() => Date.now());
+  const stopping = useContext(Stopped);
   return (
     <m.div className="working" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={ease}>
-      {waiting ? (
+      {stopping ? (
+        <span className="working-what">{stoppingWords(stopping)}</span>
+      ) : waiting ? (
         <span className="working-what">Waiting on you</span>
       ) : (
         <>

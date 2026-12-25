@@ -41,6 +41,18 @@ export class BindingGoneError extends Error {
   override name = "BindingGoneError";
 }
 
+/**
+ * Words still waiting behind a turn when the owner pressed Stop: not run, and
+ * its message is said to whoever sent them, since it is the answer, and each
+ * surface gives the words back for it.
+ */
+export class StoppedUnreadError extends Error {
+  override name = "StoppedUnreadError";
+  constructor() {
+    super("Not sent: Stop was pressed before KOS read this.");
+  }
+}
+
 /** A channel's name for a title, the way the layout names one: "My Garden" is my-garden. */
 export function channelName(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 90) || "channel";

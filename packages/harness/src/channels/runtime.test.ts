@@ -9,7 +9,7 @@ import {
   type UserMapping,
 } from "./identity.js";
 import { InMemoryAdapter } from "./memory.js";
-import { BindingGoneError } from "./types.js";
+import { BindingGoneError, StoppedUnreadError } from "./types.js";
 import {
   ChannelRuntime,
   createAgentTurnHandler,
@@ -383,6 +383,16 @@ describe("telling the turn's story on a surface with a presence", () => {
     await runtime.start();
     await adapter.receive({ channel: "memory", senderId: "u1", text: "hi" });
     expect(adapter.completed).toEqual([{ text: "failed: no project called garden; this channel is bound to one that is gone" }]);
+  });
+
+  it("says words a Stop took before they were read were not sent, as a failure, so their surface gives them back", async () => {
+    const adapter = new InMemoryAdapter();
+    adapter.withPresence = true;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const runtime = new ChannelRuntime({ adapter, handleTurn: async () => { throw new StoppedUnreadError(); } });
+    await runtime.start();
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "and another thing" });
+    expect(adapter.completed).toEqual([{ text: "failed: Not sent: Stop was pressed before KOS read this." }]);
   });
 
   it("shows nothing for a turn that takes no step", async () => {

@@ -1091,6 +1091,17 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await devtools.evaluate(panel, "document.querySelector('.send--stop').click()");
     await until(() => events.some((e) => e.name === "chat.stop"));
     expect(events.find((e) => e.name === "chat.stop")?.data).toMatchObject({ chat: "chrome:owner", waited: expect.any(Number) });
+    // Said in the panel at once, with nothing heard back from KOS: the foot says Stopping with no dots and no clock, and the button is down.
+    for (let i = 0; i < 50 && (await devtools.evaluate(panel, `${foot}?.innerText ?? ''`)) !== "Stopping"; i++) await until(() => false, 20);
+    expect(await devtools.evaluate(panel, `${foot}?.innerText ?? ''`)).toBe("Stopping");
+    expect(await devtools.evaluate(panel, `!!${foot}?.querySelector('.live-dots')`)).toBe(false);
+    expect(await devtools.evaluate(panel, "getComputedStyle(document.querySelector('.send--stop')).pointerEvents")).toBe("none");
+    // The turn's end, as KOS pushes it, takes the word away; the next turn's foot is its own.
+    expect(await call("chat.status", { conversation: "chrome:owner", said: "Summarize this page", story: null })).toMatchObject({ ok: true });
+    for (let i = 0; i < 50 && (await devtools.evaluate(panel, `!!${foot}`)); i++) await until(() => false, 20);
+    expect(await devtools.evaluate(panel, "document.body.dataset.stopping ?? ''")).toBe("");
+    expect(await call("chat.status", { conversation: "chrome:owner", said: "Summarize this page", story: "› Read the page\nChecking the prices now." })).toMatchObject({ ok: true });
+    for (let i = 0; i < 50 && !(await devtools.evaluate(panel, `!!${foot}?.querySelector('.live-dots')`)); i++) await until(() => false, 100);
     // Another chat's status, from a turn the owner moved away from, is not drawn here.
     expect(await call("chat.status", { chat: "cm1:owner", conversation: "cm1:owner", said: "elsewhere", story: "› Not here" })).toMatchObject({ ok: true });
     await until(() => false, 200);

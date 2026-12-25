@@ -935,6 +935,27 @@ describe("a Chrome's side panel", () => {
     expect(stopped).toEqual(["chrome:owner", "cm1:owner"]);
   });
 
+  it("answers a Stop that finds nothing running, so the device is not left saying Stopping", async () => {
+    const { pair, setChat, panel } = setup();
+    const chrome = pair();
+    panel.onStop(() => undefined);
+    setChat({ id: "chrome:owner", title: "Chrome" });
+    const ends = (from: number): unknown[] => chrome.calls.slice(from).filter((c) => c.method === "chat.status" && c.params.story === null);
+    chrome.event("chat.stop", {});
+    await flush();
+    expect(ends(0)).toEqual([expect.objectContaining({ params: expect.objectContaining({ chat: "chrome:owner", story: null }) })]);
+    // A turn running: its own end is what tells the device, when it comes.
+    panel.watch({ kind: "turn-start", conversationId: "chrome:owner", said: "go", from: "dashboard" });
+    await flush();
+    const before = chrome.calls.length;
+    chrome.event("chat.stop", {});
+    await flush();
+    expect(ends(before)).toEqual([]);
+    panel.watch({ kind: "turn-end", conversationId: "chrome:owner" });
+    await flush();
+    expect(ends(before)).toHaveLength(1);
+  });
+
   it("keeps a turn to its own chat when the owner switches away mid-turn, and its session until the turn ends", async () => {
     const { pair, setChat, panel, setHeld } = setup();
     setHeld("chrome:owner", false);

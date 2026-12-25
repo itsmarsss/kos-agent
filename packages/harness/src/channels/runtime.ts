@@ -8,7 +8,7 @@ import type { ToolRegistry } from "../agent/registry.js";
 import { scrubDeep } from "../secrets/scrub.js";
 import { SingleOwnerMapping, type UserMapping } from "./identity.js";
 import { TurnNarrator } from "./narrate.js";
-import { BindingGoneError } from "./types.js";
+import { BindingGoneError, StoppedUnreadError } from "./types.js";
 import { surfaceQuote } from "../kernel/origin.js";
 import type {
   ApprovalDecided,
@@ -493,8 +493,8 @@ export class ChannelRuntime {
        * took the host down with it. There is nowhere left to report to by
        * this point, so it goes to the log and the process stays up.
        */
-      // A room bound to something gone is told so, in the kernel's words.
-      const said = err instanceof BindingGoneError ? err.message : this.errorReply;
+      // A room bound to something gone is told so, in the kernel's words; so are words a Stop took before they were read.
+      const said = err instanceof BindingGoneError || err instanceof StoppedUnreadError ? err.message : this.errorReply;
       try {
         if (presence) {
           await presence.fail(this.scrub(said));

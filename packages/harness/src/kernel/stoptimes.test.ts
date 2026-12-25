@@ -48,7 +48,8 @@ vi.mock("@anthropic-ai/claude-agent-sdk", async (actual) => ({
   },
 }));
 
-const { Kernel, STOPPED_UNREAD } = await import("./kernel.js");
+const { Kernel } = await import("./kernel.js");
+const { StoppedUnreadError } = await import("../channels/types.js");
 const { SecretsRegistry } = await import("../secrets/secrets.js");
 const { BEHAVIOUR_KEY } = await import("./behaviour.js");
 const { turnStop } = await import("./caller.js");
@@ -214,7 +215,7 @@ describe("how long Stop takes", () => {
         before: () => void (waiting = kernel.handleMessage("and another thing", { owner: true }).catch((err: unknown) => err)),
       });
       // Given back to whoever sent them, and no row left waiting for a turn that will not come.
-      expect(await waiting).toEqual(new Error(STOPPED_UNREAD));
+      expect(await waiting).toBeInstanceOf(StoppedUnreadError);
       expect(kernel.pending.forConversation(CHAT)).toEqual([]);
       expect(t.ended).toBeLessThan(250);
       expect(t.next).toBe(false);
@@ -313,7 +314,7 @@ describe("how long Stop takes", () => {
       const t = await press("sdk", "words queued before the press", () => tool.started > 0, {
         before: () => void (waiting = kernel.handleMessage("and another thing", { owner: true }).catch((err: unknown) => err)),
       });
-      expect(await waiting).toEqual(new Error(STOPPED_UNREAD));
+      expect(await waiting).toBeInstanceOf(StoppedUnreadError);
       expect(t.ended).toBeLessThan(250);
       expect(t.next).toBe(false);
       expect(sdk.queries).toHaveLength(1);

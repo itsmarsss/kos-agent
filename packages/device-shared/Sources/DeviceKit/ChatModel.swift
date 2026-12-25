@@ -265,8 +265,21 @@ public final class ChatModel: ObservableObject {
   @Published public private(set) var sendingFiles: [String: [String]] = [:]
   @Published public private(set) var notices: [Notice] = []
   @Published public private(set) var working = false {
-    didSet { if working != oldValue { workingSince = working ? Date() : nil } }
+    didSet {
+      guard working != oldValue else { return }
+      workingSince = working ? Date() : nil
+      // A turn over, or a new one begun: the last press of Stop is answered, or was for another turn.
+      stopPressed = nil
+      stopLate = false
+    }
   }
+  /// When Stop was pressed on what is going here, until its turn ends: the foot says so at once, before KOS answers.
+  @Published public private(set) var stopPressed: Date?
+  /// The press has waited `stopLateAfter` and nothing has ended: the foot says KOS has not answered, and Stop can be pressed again.
+  @Published public private(set) var stopLate = false
+  /// How long a pressed Stop waits for the turn's end before the window says so (the dashboard's STOP_LATE_MS).
+  var stopLateAfter: TimeInterval = 2
+  private var stopWait: Task<Void, Never>?
   /// When the running turn began, as this window saw it: what the foot counts from.
   @Published public private(set) var workingSince: Date?
   /// The words of the turn KOS last took: a turn queued behind another starts its own clock.
@@ -749,14 +762,37 @@ public final class ChatModel: ObservableObject {
   /// Something of this chat's is going: a turn, a session, or an ask for one. The box's button stops it.
   public var busy: Bool { working || session != nil || consent != nil }
 
-  /// The foot counts the turn's time: it is not waiting on the owner.
-  public var footLive: Bool { !waitingOnOwner && !heldByOwner }
+  /// Stop was pressed and what was going has not ended yet.
+  public var stopping: Bool { stopPressed != nil && busy }
+
+  /// The button is down: pressed, and not yet so late that it can be pressed again.
+  public var stopDown: Bool { stopping && !stopLate }
+
+  /// Stop was pressed for this chat, in its box or on the bar, the menu or the key: said now, as KOS is told and
+  /// whatever it takes to answer. Whoever tells KOS calls this (the Mac's `ChatController.tellStop`).
+  public func stopTold() {
+    guard busy else { return }
+    let pressed = Date()
+    stopPressed = pressed
+    stopLate = false
+    stopWait?.cancel()
+    let wait = stopLateAfter
+    stopWait = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+      guard !Task.isCancelled, let self, self.stopPressed == pressed else { return }
+      self.stopLate = true
+    }
+  }
+
+  /// The foot counts the turn's time: it is not waiting on the owner, and the owner has not stopped it.
+  public var footLive: Bool { !waitingOnOwner && !heldByOwner && !stopping }
 
   /// What the running turn's foot says it is at, for as long as it runs, whatever came last; nil once it ends.
   /// Paused while the owner has the Mac, waiting on you while an ask is up, thinking before it has shown anything and
   /// after a step that finished, its latest step while that runs, else working.
   public var foot: String? {
     guard working || heldByOwner || consent != nil else { return nil }
+    if stopping { return stopLate ? "Stopping, no answer from KOS yet" : "Stopping" }
     if heldByOwner { return "Paused, you have control" }
     if waitingOnOwner { return "Waiting on you" }
     let last = story?.components(separatedBy: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""

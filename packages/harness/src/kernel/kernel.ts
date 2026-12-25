@@ -6,7 +6,7 @@ import type { LiveScreens } from "../live/screens.js";
 import { errorLine } from "../live/loop.js";
 import { afterLive, CHAT_LIVE_KEY, LIVE_SETTINGS_KEY, liveAgentResult, parseLiveSettings, runLiveTurn, stepwiseLine, stepwiseNote, withReply, type LiveTurnOutcome } from "./liveturn.js";
 import { PressRoutes } from "../channels/presses.js";
-import { BindingGoneError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
+import { BindingGoneError, StoppedUnreadError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
 import { DaemonStore } from "../daemons/store.js";
 import { DaemonSupervisor } from "../daemons/supervisor.js";
 import { ToolRegistry, type ToolExecution } from "../agent/registry.js";
@@ -294,8 +294,6 @@ const TYPED_SURFACES: ReadonlySet<string> = new Set(["dashboard", "chrome", "mac
 /** What became of words said while a turn ran: heard by it, left for a turn of their own, dropped while they waited, or still waiting when the owner pressed Stop. */
 type Heard = "heard" | "left" | "dropped" | "stopped";
 
-/** Said to whoever sent words that were still waiting when the owner pressed Stop: they are not run, and each surface gives them back. */
-export const STOPPED_UNREAD = "Not sent: Stop was pressed before KOS read this.";
 
 /** How long a button KOS sent stays pressable. */
 /** Owner settings for build sub-agents. */
@@ -1392,7 +1390,7 @@ export class Kernel {
       if (how === "dropped") return dropped;
       if (how === "stopped") {
         this.pending.remove(waiting);
-        throw new Error(STOPPED_UNREAD);
+        throw new StoppedUnreadError();
       }
       // The turn ended before hearing it: it runs as a turn of its own, and
       // waits as it is when another is queued ahead of it.
@@ -1416,7 +1414,7 @@ export class Kernel {
         if (!row) return dropped;
         if (pressedBefore !== undefined && this.pressed.get(sessionId) !== pressedBefore) {
           this.pending.remove(parked);
-          throw new Error(STOPPED_UNREAD);
+          throw new StoppedUnreadError();
         }
         this.pending.take(parked);
         ran = parked;
