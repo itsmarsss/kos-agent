@@ -6,9 +6,10 @@ import { ConfirmButton } from "../kit.js";
 import { useSettings } from "./data.js";
 import { Note, Row } from "./rows.js";
 import { onMacHost } from "./scope.js";
+import { ScreenCard } from "./ScreenCard.js";
 import { UpdatesCard } from "./Updates.js";
 
-/** Where KOS runs, its version and updates, restarting it, and halting it. */
+/** Where KOS runs, its version and updates, what this device measures of its screen, restarting it, and halting it. */
 export function SystemTab(): ReactElement {
   const s = useSettings();
   const { payload, host } = s;
@@ -66,6 +67,7 @@ export function SystemTab(): ReactElement {
         </Row>
       </SettingsCard>
       <UpdatesCard contained={host.contained} />
+      <ScreenCard />
       <SettingsCard
         title="Restart"
         {...(restart?.pending

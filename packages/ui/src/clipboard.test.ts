@@ -24,6 +24,7 @@ const COPIES: Record<string, string> = {
   "ui/src/Lightbox.tsx": "a step's picture",
   "ui/src/MessageActions.tsx": "a message's words",
   "ui/src/settings/General.tsx": "the owner's id, which names them on every channel",
+  "ui/src/settings/ScreenCard.tsx": "what the device measures of its screen, and its user agent",
 };
 
 const packages = fileURLToPath(new URL("../..", import.meta.url));

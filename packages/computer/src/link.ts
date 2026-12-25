@@ -119,6 +119,8 @@ export class DeviceLink {
   index = 0;
   /** The version of standing grants it said it keeps; 0 for a device that asks every session. */
   grants = 0;
+  /** The version of `screen.watch` it said it streams by; 0 for a device that is only looked at. */
+  watch = 0;
   private here = false;
   state: DeviceState | undefined;
   /** The session the device said in its hello it holds, or lost while away and why. */
@@ -204,6 +206,7 @@ export class DeviceLink {
       this.install = frame.install;
       this.index = frame.index ?? 0;
       this.grants = frame.grants ?? 0;
+      this.watch = frame.watch ?? 0;
       this.held = frame.session;
       // A Mac is reinstalled from here, so its word alone is not enough: it proves it can read this computer's secret.
       const mac = device.platform === "macos";

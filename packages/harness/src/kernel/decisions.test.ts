@@ -139,7 +139,8 @@ describe("approving", () => {
       registry: { execute: async () => { seen = { caller: caller.getStore(), yes: approvedAs.getStore() }; return { content: "ok", isError: false }; }, secretSlots: () => undefined },
     });
     await new Decisions(d).approve(5, "owner", { surface: "dashboard" });
-    expect(seen).toEqual({ caller: "c1", yes: { id: 5, by: "owner" } });
+    // The yes names the call it was recorded for: the tool run, with the arguments it ran with.
+    expect(seen).toMatchObject({ caller: "c1", yes: { id: 5, by: "owner", call: expect.stringMatching(/^\S+\n\{/) as string } });
   });
 
   it("refuses an orphaned action its tool now refuses, judged as the turn that asked", async () => {

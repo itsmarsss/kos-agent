@@ -1,5 +1,5 @@
 export { GuardedTools, type GuardedToolsDeps } from "./guarded.js";
-export { attendance, guestOrigin, isAttended, isOwnerTurn, origin, ownWordsOn, ownership, turnOrigin, turnStop, type TurnOrigin } from "./caller.js";
+export { approvalOf, approvedAs, askOrder, askRaised, attendance, callKey, callOrder, guestOrigin, isAttended, isOwnerTurn, origin, ownWordsOn, ownership, turnOrigin, turnStop, type TurnOrigin } from "./caller.js";
 export {
   ensureProfile,
   loadProfile,

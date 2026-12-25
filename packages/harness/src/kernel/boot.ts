@@ -17,6 +17,9 @@ import {
   EventLog,
   type EmbeddingProvider,
 } from "../memory/index.js";
+import { readFileSync } from "node:fs";
+
+import { ScriptedLiveProvider, readScripts } from "../live/scripted.js";
 import { createDefaultRouter } from "../models/router.js";
 import { parseRates, RATES_KEY, SpendStore } from "../ops/spend.js";
 import { BuildRegistry } from "../builds/registry.js";
@@ -888,6 +891,13 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
   const router = options.inference
     ? undefined
     : createDefaultRouter(secrets, undefined, custom ? { customBaseUrl: custom.baseUrl } : {});
+  // A scripted live provider, for the bench and the demo: it replays a file and runs no model (live/scripted.ts).
+  const liveScript = process.env["KOS_LIVE_SCRIPT"]?.trim();
+  if (router && liveScript) {
+    // Said loudly: with it set, a live route can be pointed at a script that acts with no model reading the screen.
+    console.warn(`[live] KOS_LIVE_SCRIPT is set: the provider "scripted" replays ${liveScript} and runs no model. For the bench and the demo only.`);
+    router.addLiveProvider(new ScriptedLiveProvider(readScripts(JSON.parse(readFileSync(liveScript, "utf8"))), { latencyMs: Number(process.env["KOS_LIVE_SCRIPT_LATENCY_MS"]) || 0 }));
+  }
   // Saved model choices are applied before anything runs, so the first turn
   // after a restart uses what the owner picked rather than the default.
   if (router) {

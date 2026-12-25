@@ -19,9 +19,17 @@ export interface TaskModelSetting {
   model?: string;
   effort?: Effort;
   maxTokens?: number;
+  /**
+   * On the `live` route alone: the owner's acknowledgement that while a
+   * live session runs, the words on their screen stream continuously to
+   * this provider. A provider that is not on this computer or the owner's
+   * own network is not set without it.
+   */
+  sendsScreen?: true;
 }
 
-export type ModelSettings = Partial<Record<Task, TaskModelSetting>>;
+/** `live` is the route a live session is held on: no task falls back to it and it falls back to none. */
+export type ModelSettings = Partial<Record<Task | "live", TaskModelSetting>>;
 
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -33,7 +41,7 @@ export function parseModelSettings(raw: unknown): ModelSettings {
   const input = raw as Record<string, unknown>;
   const out: ModelSettings = {};
 
-  for (const task of TASKS) {
+  for (const task of [...TASKS, "live" as const]) {
     const entry = input[task];
     if (typeof entry !== "object" || entry === null) continue;
     const e = entry as Record<string, unknown>;
@@ -52,6 +60,7 @@ export function parseModelSettings(raw: unknown): ModelSettings {
     if (typeof max === "number" && Number.isInteger(max) && max > 0) {
       setting.maxTokens = max;
     }
+    if (task === "live" && e["sendsScreen"] === true) setting.sendsScreen = true;
     if (Object.keys(setting).length > 0) out[task] = setting;
   }
   return out;
@@ -102,6 +111,20 @@ export function applyModelSettings(
       },
     });
   }
+  // The live route is set only whole, a provider and a model both named, and unset otherwise: it has no default to borrow from.
+  const live = settings.live;
+  const endpoint = live?.provider ? router.liveEndpointOf(live.provider) : undefined;
+  const whole = live?.provider !== undefined && live.model !== undefined && endpoint !== undefined;
+  // Anywhere but this computer or the owner's own network, only on their word that the screen's words may stream there.
+  const allowed = whole && (live.sendsScreen === true || localEndpoint(endpoint));
+  if (whole && allowed) {
+    router.setLiveRoute({ provider: live.provider!, spec: { model: live.model!, ...(live.effort ? { effort: live.effort } : {}), ...(live.maxTokens ? { maxTokens: live.maxTokens } : {}) } });
+  } else {
+    router.setLiveRoute(undefined);
+    if (whole) warnings.push(`live: ${live.provider} answers at ${endpoint}, which is not this computer or your own network. A live session streams the words on your screen there continuously while it runs. Send "sendsScreen": true with the live route to accept that; until then no session is live`);
+    else if (live?.provider && live.model) warnings.push(`live: the saved model ${live.model} is on provider "${live.provider}", which holds no live session here; no session is live`);
+    else if (live) warnings.push("live: a live route needs a provider and a model; no session is live");
+  }
   return warnings;
 }
 
@@ -137,4 +160,25 @@ export function parseClassifierEndpoint(raw: unknown, env: NodeJS.ProcessEnv = p
     return undefined;
   }
   return { url };
+}
+
+/**
+ * Whether a live provider's endpoint is the owner's own: in this process,
+ * on this computer, or at an address only their own network reaches
+ * (private ranges, link-local, a `.local` name, a tailnet's range). Anything
+ * else is somebody else's computer, and unreadable is taken as that.
+ */
+export function localEndpoint(endpoint: string): boolean {
+  if (endpoint === "in-process") return true;
+  let host: string;
+  try {
+    host = new URL(endpoint).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  } catch {
+    return false;
+  }
+  if (host === "localhost" || host === "::1" || host.endsWith(".local") || host.endsWith(".localhost")) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  if (!m) return /^f[cd][0-9a-f]{2}:/.test(host) || host.startsWith("fe80:");
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
 }

@@ -1,5 +1,6 @@
 import { NOT_RUN_PREFIX } from "@kos/shared";
 
+import type { LiveOpen, LiveSession } from "../live/types.js";
 import type { Route, Task } from "../models/router.js";
 import { toolUse } from "../kernel/caller.js";
 import type {
@@ -26,6 +27,12 @@ export interface Inference {
   endpointFor?(task: Task): string | undefined;
   /** Whether a task can be asked at all, where the inference can say. */
   ready?(task: Task): boolean;
+  /** What holds a live session, when the owner named one (live/types.ts); and why one cannot be opened now. */
+  liveRoute?(): Route | undefined;
+  liveUnready?(): string | undefined;
+  /** Where the live route's sessions send what they are sent. */
+  liveEndpoint?(): string | undefined;
+  openLive?(open: LiveOpen): Promise<LiveSession>;
 }
 
 /**
