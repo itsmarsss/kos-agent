@@ -8388,10 +8388,13 @@ img.ov-shape { object-fit: fill; }
    chat's name is heavier. No ⋯ column: a long press holds the row's menu. */
 @media (max-width: 640px) {
   .chats-list .chats-row > .chats-more { display: none; }
+  /* The list's rows are fills: inset 8 from the window, so their words start on the page's gutter. */
+  .chats-list--root { margin-inline: calc(var(--fill-inset, 8px) - var(--page-gutter)); padding-inline: 0; }
+  .chats-list--root > :is(.chats-rail-bar, .chats-list-head) { margin-inline: 0; padding-inline: var(--fill-inset, 8px); }
   /* With no ⋯ the row keeps no room for one: its time ends at the gutter. */
   .chats-list .chats-row > .chats-item { padding-right: 0.5rem; }
   .chats-list .chats-item-top > .chats-lead:has(> .status-dot) { order: 4; width: auto; }
-  .chats-list .chats-item-top > .status-dot { order: 4; }
+  .chats-list .chats-item-top > .status-dot { order: 4; margin-right: 0; }
   .chats-list .chats-item-top > :is(.chats-item-when, .chats-queued) { order: 5; }
   .chats-list .chats-item-top > .chats-lead:has(> .status-dot--read) { display: none; }
   .chats-list .chats-item:has(.status-dot--unread) .chats-item-title { font-weight: 600; }
