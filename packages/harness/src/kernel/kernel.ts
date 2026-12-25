@@ -1933,6 +1933,7 @@ export class Kernel {
                 ...(turnContext ? [turnContext] : []),
                 ...(liveNote ? [liveNote] : []),
                 text,
+                ...(overheard ? [OVERHEARD_BLOCK] : []),
                 ...(quoted ? [quoted] : []),
                 ...(roomTalk ? [roomTalk] : []),
                 ...userContent.filter((b): b is Extract<ContentBlock, { type: "file" }> => b.type === "file").map((f) => `[${f.name}]\n${f.text}`),
