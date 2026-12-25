@@ -40,6 +40,7 @@ case $1 in
   new-uimem) for n in 3 4 6; do sed -i "s/^const LANES = [0-9]*/const LANES = $n/" $U/widgets/artifact.chrome.test.ts; r $B new-uiartifact-lanes$n 3 $U/widgets/artifact.chrome.test.ts; done ;;
   voice-*|base-voice) bash .github/tmp/voice.sh 20 ;;
   base-again)
+    NAMES="history speculation" WIDES="0 2" bash .github/tmp/open.sh 0 1
     python3 .github/tmp/breaks.py redirect
     r $B base-setup 3 scripts/vm/setup.test.mjs
     r $B base-update 3 scripts/vm/update.test.mjs ;;
