@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type UpdateStatus, type UpdateView } from "../api.js";
-import { UpdatesCard } from "./Updates.js";
+import { heldCommit, UpdatesCard } from "./Updates.js";
 
 const OLD = "1111111111111111111111111111111111111111";
 const NEW = "2222222222222222222222222222222222222222";
@@ -99,7 +99,9 @@ describe("Settings, System's version and updates", () => {
     const held = ["docker-compose.yml", "scripts/vm/update.sh"];
     await show(view({ installed: true, running: true, status: status({ available: { sha: NEW, count: 2, ci: "success", held } }), available: { sha: NEW, count: 2, held } }));
     expect(screen.getByText("Needs a hand update")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Update now" }) as HTMLButtonElement).disabled).toBe(true);
+    // Never offered as an update; the updater can still be asked to look again, for after the hand update.
+    expect(screen.queryByRole("button", { name: "Update now" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Check now" }) as HTMLButtonElement).disabled).toBe(false);
     const steps = document.querySelector(".update-hand-steps")?.textContent ?? "";
     // Generic: no commit and no file from the status, which the container writes.
     expect(steps).not.toContain(NEW);
@@ -110,7 +112,37 @@ describe("Settings, System's version and updates", () => {
     expect(steps).toContain("setup.sh --print-deploy");
     expect(steps).toMatch(/setup\.sh --auto-update\n/);
     expect(steps).not.toContain("--yes");
-    expect(screen.getByText(/Read it on the VM, from GitHub, not here/)).toBeTruthy();
+    expect(screen.getByText(/Changes the VM's setup, or what builds or runs as root/)).toBeTruthy();
+  });
+
+  const HELD = { sha: NEW, count: 2, ci: "success" as const, held: ["Dockerfile"] };
+  const at = (iso: string): number => Date.parse(iso);
+  const refused = { result: "held" as const, from: OLD, to: NEW, started: at("2026-12-16T04:00:00Z"), finished: at("2026-12-16T04:01:00Z"), error: "needs a hand update: it changes Dockerfile" };
+
+  it("no longer asks for a hand once KOS runs a commit made after the updater looked, and says the check is old", async () => {
+    // Version's commit is of 09:00; the updater last looked at 08:30 and held the head it saw.
+    await show(view({ installed: true, running: true, status: status({ checkedAt: at("2026-12-16T08:30:00Z"), available: HELD, last: refused }), available: HELD }));
+    expect(screen.queryByText("Needs a hand update")).toBeNull();
+    expect(document.querySelector(".update-hand")).toBeNull();
+    expect(screen.queryByText("Up to date")).toBeNull();
+    expect(screen.getByText("Updated since the check")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Check now" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("knows a held commit only as long as it can be ahead", () => {
+    const held = (extra: Partial<UpdateStatus>, v: typeof version | null = version): string | null => heldCommit({ version: v, status: status(extra), available: extra.available ?? null });
+    // Seen after the running commit was made: still ahead.
+    expect(held({ checkedAt: at("2026-12-16T09:30:00Z"), available: HELD })).toBe(NEW);
+    // Held in the night, and KOS runs what came later.
+    expect(held({ checkedAt: null, last: refused })).toBeNull();
+    // Held after the running commit: ahead until a later look finds nothing newer than what runs.
+    const later = { ...refused, finished: at("2026-12-16T10:00:00Z") };
+    expect(held({ checkedAt: at("2026-12-16T10:00:00Z"), last: later })).toBe(NEW);
+    expect(held({ checkedAt: at("2026-12-16T11:00:00Z"), last: later })).toBeNull();
+    // KOS runs the held commit itself.
+    expect(held({ checkedAt: null, last: later }, { ...version, sha: NEW })).toBeNull();
+    // Its date unknown: held, and Check now settles it.
+    expect(held({ checkedAt: at("2026-12-16T08:30:00Z"), available: HELD }, { ...version, date: null as unknown as string })).toBe(NEW);
   });
 
   it("says when the updater has gone quiet", async () => {
