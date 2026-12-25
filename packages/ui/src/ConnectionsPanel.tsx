@@ -600,10 +600,12 @@ function AdminStep({ account: a, msClient }: { account: AccountView; msClient: s
   const url = msClient ? adminConsentUrl(a.adminConsentUrl, msClient) : undefined;
   return (
     <div className="conn-step">
-      <p className="hint">
-        Send your organization's admin this address: it asks for KOS's four read-only permissions. Then press Reconnect.
-      </p>
-      {url ? <AddressLine url={url} what="the approval address" /> : <p className="hint">KOS has no approval address for it yet: add the Microsoft app under App setup.</p>}
+      {url ? (
+        <>
+          <p className="hint">Send your organization's admin this address: it asks for KOS's four read-only permissions. Then press Reconnect.</p>
+          <AddressLine url={url} what="the approval address" />
+        </>
+      ) : <p className="hint">KOS has no approval address for it yet: add the Microsoft app under App setup.</p>}
       {a.error && <p className="hint">{a.error}</p>}
     </div>
   );

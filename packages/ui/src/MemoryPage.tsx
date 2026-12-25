@@ -280,7 +280,7 @@ function MemoryNotes({ pages, menu, projectNames }: SubPageProps): ReactElement 
               title="No notes yet"
               action={
                 <a className="btn btn--sm" href="#/settings/memory">
-                  Settings, Memory
+                  Memory settings
                 </a>
               }
             >

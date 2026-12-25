@@ -720,7 +720,7 @@ function BlobPane({ view, busy, running, onClose, onOpenChat, onRun, onSetOn, on
       {a.job && (
         <PaneSection label="Last runs">
           {runs.length === 0 ? (
-            <EmptyState variant="inline">It has not run yet.</EmptyState>
+            <EmptyState variant="inline">Not run yet.</EmptyState>
           ) : (
             <RowGroup bare label="Last runs">
               {runs.slice(0, 5).map((r) => {

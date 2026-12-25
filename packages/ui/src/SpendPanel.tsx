@@ -53,7 +53,7 @@ export function SpendPanel({ read, phone, onRates }: { read: SpendRead; phone: b
 
   if (read.models.length === 0) {
     return (
-      <EmptyState title="Nothing spent yet">No calls in the last {days} days.</EmptyState>
+      <EmptyState title={`No calls in the last ${days} days`} />
     );
   }
 

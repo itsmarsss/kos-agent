@@ -444,14 +444,9 @@ export function ArtifactsPage({
       )}
       {source && source.length === 0 &&
         (inTrash ? (
-          <div className="artifacts-empty">
-            <EmptyState title="The trash is empty" />
-          </div>
+          <EmptyState title="The trash is empty" />
         ) : (
-          <div className="artifacts-empty">
-            <EmptyState title="Nothing made yet" />
-            {newArtifact}
-          </div>
+          <EmptyState title="No artifacts yet" action={newArtifact} />
         ))}
       {source && source.length > 0 && shown.length === 0 && <EmptyState query={{ noun: inTrash ? "items in the trash" : "artifacts", onClear: clearFilters }} />}
       {shown.length > 0 && inTrash && phone && (

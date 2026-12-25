@@ -5561,6 +5561,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .inbox-more { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: -10px 0 0 -0.5rem; }
 /* In the pane: the card's own words, then what the keys do, then when it lapses. */
 .list-pane-section > .kos-ask--bare { padding: 0; }
+.inbox-pane-text .countdown { color: inherit; }
 .inbox-pane-text { margin: 0; font-size: var(--text-base); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .inbox-pane-quote { color: var(--muted); }
 .inbox-pane-faint { color: var(--faint); font-size: var(--text-sm); }
@@ -6537,7 +6538,7 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 /* The Files page shows the preview window's body in place: the page's width, the page's height. */
 
 .toolpick-wrap { display: flex; flex-direction: column; gap: 0.5rem; }
-.toolpick-wrap > .sched-toggle { align-self: flex-start; }
+:is(.toolpick-wrap, .agent-editor-ident) > .sched-toggle { align-self: flex-start; }
 .toolpick-failed { margin: 0; }
 /* On a phone the rows run flush in their sheet: no box, hairlines from the words. */
 @media (max-width: 640px) {
@@ -6907,7 +6908,6 @@ html.has-presenter { overflow: hidden; }
   .artifact-groups { gap: 24px; }
   .artifact-group { gap: 8px; }
 }
-.artifacts-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; }
 .artifact-groups { display: flex; flex-direction: column; gap: 24px; }
 .artifact-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .artifact-group > .label { display: flex; align-items: center; gap: 0.4rem; }

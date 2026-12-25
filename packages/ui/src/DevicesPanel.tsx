@@ -422,7 +422,7 @@ function PairingCode({ code, now, mac, onDone }: { code: DeviceCode; now: number
           </ol>
         </HowTo>
       )}
-      {code.lan && left > 0 && (
+      {code.lan && !code.cloud && left > 0 && (
         <p className="hint">
           iPhone on this Wi-Fi: {code.lan.url}. Check it shows <strong>{code.lan.words}</strong> before you pair.
         </p>

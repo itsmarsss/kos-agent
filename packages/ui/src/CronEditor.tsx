@@ -127,7 +127,7 @@ export function spendWords(spend: JobSpend, thinks = false): string {
  */
 export function notRunWords(job: Pick<CronJob, "enabled" | "nextRunAt">): string {
   if (!job.enabled) return "Paused.";
-  return job.nextRunAt ? `First run ${momentWords(job.nextRunAt)}.` : "Not run yet.";
+  return job.nextRunAt ? `First run: ${momentWords(job.nextRunAt)}.` : "Not run yet.";
 }
 
 /** A run's line on its sheet: why it did not run, or what went wrong, in words. */
@@ -162,7 +162,7 @@ function JobRuns({ job }: { job: CronJob }): ReactElement {
           })}
         </ul>
       )}
-      {runs.length > 0 && (job.enabled ? job.nextRunAt && <p className="hint">Next run {momentWords(job.nextRunAt)}.</p> : <p className="hint">Paused.</p>)}
+      {runs.length > 0 && (job.enabled ? job.nextRunAt && <p className="hint">Next run: {momentWords(job.nextRunAt)}.</p> : <p className="hint">Paused.</p>)}
     </section>
   );
 }
@@ -370,7 +370,6 @@ export function CronEditor({
           <section className="set-group">
             <h3>What it does</h3>
             {SYSTEM_SCHEDULE_ABOUT[job.name] && <p className="hint">{SYSTEM_SCHEDULE_ABOUT[job.name]}</p>}
-            <p className="hint">KOS's own: pause it or run it now, nothing else.</p>
           </section>
           <SheetFoot inline onCancel={onCancel} cancelLabel="Close" />
         </>

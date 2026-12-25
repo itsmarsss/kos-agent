@@ -97,7 +97,7 @@ describe("the Artifacts page", () => {
     const sent = vi.spyOn(api, "message").mockResolvedValue({} as never);
     const asked = vi.fn();
     render(<ArtifactsPage projects={projects} onOpen={() => undefined} onAsked={asked} />);
-    await screen.findByText("Nothing made yet");
+    await screen.findByText("No artifacts yet");
     // In the head, and beside the empty gallery.
     const buttons = screen.getAllByRole("button", { name: "New artifact" });
     expect(buttons).toHaveLength(2);
@@ -306,7 +306,7 @@ describe("the Artifacts page", () => {
     cleanup();
     vi.spyOn(api, "artifacts").mockResolvedValue([]);
     render(<ArtifactsPage projects={projects} onOpen={open} />);
-    expect(await screen.findByText("Nothing made yet")).toBeTruthy();
+    expect(await screen.findByText("No artifacts yet")).toBeTruthy();
   });
 });
 
