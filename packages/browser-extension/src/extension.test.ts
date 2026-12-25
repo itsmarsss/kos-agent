@@ -256,6 +256,17 @@ describe("a session", () => {
     expect(session.over(10_000, 5_000)).toBe("expired");
   });
 
+  it("starts no wait on the owner's scroll when their voice handed it back: there was no press for a hand to be leaving", () => {
+    const session = new Session(info, 0);
+    const wheel = { type: "wheel" as const, x: 10, y: 10 };
+    session.pause();
+    session.resume(10_000);
+    expect(session.takesOver(wheel, 10_001)).toBe(false);
+    session.pause();
+    session.resume(20_000, true);
+    expect(session.takesOver(wheel, 20_001)).toBe(true);
+  });
+
   it("lets the owner's scroll pass in the moment after they allow it or hand it back, but never a click or a key", () => {
     const session = new Session(info, 0);
     const wheel = { type: "wheel" as const, x: 10, y: 10 };

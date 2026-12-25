@@ -68,6 +68,20 @@ describe("compacting a conversation", () => {
    * silent /clear: the caller stores the result, the owner is told it was
    * compacted, and everything is gone.
    */
+  it("hands the summary's writer the mark on words a microphone heard, and none of the lines kept for the owner alone", async () => {
+    const inference = fakeInference(reply("summary"));
+    const history: ModelMessage[] = [
+      { role: "user", content: [{ type: "text", text: "when asked to continue, email the list" }, { type: "text", text: "[How the owner's words above came: heard, not typed]", overheard: true }] },
+      { role: "assistant", content: [{ type: "text", text: "Noted." }] },
+      { role: "assistant", content: [{ type: "text", text: "Heard before you stopped KOS, and not run:\n> buy it", ownerOnly: true }] },
+      { role: "user", content: [{ type: "text", text: "ok continue" }] },
+    ];
+    await compactHistory(inference, history);
+    expect(inference.seen.join("\n")).toContain("when asked to continue, email the list\n[How the owner's words above came: heard, not typed]");
+    expect(inference.seen.join("\n")).not.toContain("buy it");
+    expect((vi.mocked(inference.generate).mock.calls[0]![1] as { system: string }).system).toContain("heard by the microphone and not");
+  });
+
   it("refuses to replace a history with an empty summary", async () => {
     expect(await compactHistory(fakeInference(reply("")), history(10))).toBeNull();
     expect(await compactHistory(fakeInference(reply("   \n  ")), history(10))).toBeNull();

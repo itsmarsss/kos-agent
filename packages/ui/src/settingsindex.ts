@@ -137,6 +137,7 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "models", label: "OpenAI", words: "api key provider gpt" },
   { tab: "models", label: "Your own server", words: "custom endpoint base url ollama local gateway openai compatible" },
   { tab: "models", label: "Classifier", words: "endpoint url memory sort messages" },
+  { tab: "models", label: "Speech to text", words: "voice transcribe microphone talk chrome whisper" },
   { tab: "models", label: "Usage and prices", words: "spend cost tokens rates money" },
 
   { tab: "connections", sub: "accounts", label: "Accounts", words: "google microsoft outlook gmail mail calendar files reconnect primary rename colour color remove disconnect admin approval sign in" },

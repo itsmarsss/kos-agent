@@ -44,7 +44,7 @@ extension Phone {
   /// A phone over stand-ins that reach nothing, its chat filled by hand: for previews and renders.
   public static func preview(recognizer: SpeechRecognizer? = nil, preferences: Preferences = MemoryPreferences()) -> Phone {
     Phone(
-      vault: MemoryVault(), pairer: NetworkPairer(), recognizer: recognizer ?? NoSpeech(), speaker: QuietSpeaker(), haptics: NoHaptics(),
+      vault: MemoryVault(), pairer: NetworkPairer(), recognizer: recognizer ?? NoSpeech.phone, speaker: QuietSpeaker(), haptics: NoHaptics(),
       preferences: preferences, line: { QuietLine() })
   }
 }

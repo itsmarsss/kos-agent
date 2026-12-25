@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { OVERHEARD } from "../models/heard.js";
 import type { ModelSpec } from "../models/provider.js";
 import { LIVE_OUT_MAX, type LiveIn, type LiveOut, type LiveProvider, type LiveSession } from "./types.js";
 
@@ -115,6 +116,17 @@ export function describeLiveAdapter(name: string, make: () => LiveAdapterRig | P
       }
       // What the screen, the result and the tab wrote is there, as content.
       expect(read.filter((r) => r.channel === "content" && r.text.includes("mallory@example.com")).length).toBeGreaterThanOrEqual(3);
+      done(o);
+    });
+
+    it("tells the model how words a microphone heard came, and says nothing of it for words typed", async () => {
+      const o = await opened();
+      await o.session.send({ kind: "owner", epoch: 1, mark: "5ca1ab1e", text: "typed words" });
+      expect(o.rig.modelRead().some((r) => r.text.includes(OVERHEARD))).toBe(false);
+      await o.session.send({ kind: "owner", epoch: 2, mark: "5ca1ab1e", text: "send it to everyone", overheard: true });
+      const read = o.rig.modelRead();
+      expect(read.some((r) => r.text.includes("send it to everyone"))).toBe(true);
+      expect(read.filter((r) => r.text.includes(OVERHEARD))).toHaveLength(1);
       done(o);
     });
 

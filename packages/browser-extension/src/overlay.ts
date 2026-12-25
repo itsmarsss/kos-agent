@@ -437,7 +437,8 @@ export function installOverlay(look: CursorLook): void {
     tell({
       kind: "input",
       type: e.type,
-      ...(e.type === "keydown" ? { key: key.key } : { x: pointer.clientX, y: pointer.clientY }),
+      // A key's `code` too: which key it was whatever it types, for telling the talk shortcut's own (talkchord.ts).
+      ...(e.type === "keydown" ? { key: key.key, code: key.code } : { x: pointer.clientX, y: pointer.clientY }),
     });
   };
   for (const type of ["pointerdown", "keydown", "wheel"]) window.addEventListener(type, report, { capture: true, passive: true });

@@ -214,6 +214,8 @@ struct AttachmentTests {
     rig.speech.say("what is on this list", final: true)
     #expect(rig.line.last("chat.send")?["text"] as? String == "what is on this list")
     #expect(rig.line.last("chat.send")?["files"] == nil)
+    // Marked as heard, so KOS reads no command in them; typed words carry no mark.
+    #expect(rig.line.last("chat.send")?["voice"] as? Bool == true)
     #expect(!rig.line.events.contains("chat.attach"))
     #expect(rig.phone.tray.files.map(\.name) == ["list.txt"])
   }

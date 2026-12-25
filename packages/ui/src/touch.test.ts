@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { acrossAt, keyboardInset, swipedOpen, swipedShut } from "./touch.js";
@@ -53,5 +55,21 @@ describe("acrossAt", () => {
   it("stops at shut, its own width off the edge, however far the finger goes on to the left", () => {
     expect(acrossAt(-300, 300)).toBe(-300);
     expect(acrossAt(-450, 300)).toBe(-300);
+  });
+});
+
+describe("the home indicator's inset", () => {
+  it("is read in one place: every sheet spaces by --safe-bottom, never by the system's whole zone", () => {
+    const ui = join(import.meta.dirname, "..");
+    const dirs = [join(ui, "src"), join(ui, "pagelib"), join(ui, "sw"), join(ui, "..", "kit", "src")];
+    const sheets = dirs.flatMap((dir) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => /\.(css|css\.ts|html)$/.test(f)).map((f) => join(dir, f)));
+    expect(sheets.length).toBeGreaterThan(4);
+    const raw: string[] = [];
+    for (const sheet of sheets) {
+      for (const line of readFileSync(sheet, "utf8").split("\n")) {
+        if (line.includes("safe-area-inset-bottom")) raw.push(`${sheet}: ${line.trim().slice(0, 120)}`);
+      }
+    }
+    expect(raw).toEqual([]);
   });
 });

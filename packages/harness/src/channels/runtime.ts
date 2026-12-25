@@ -47,6 +47,10 @@ export interface TurnContext {
   context?: string;
   /** That context only says where: it rides with the words into a turn already running. */
   contextRides?: true;
+  /** The words were heard by a device's microphone, not typed. */
+  spoken?: true;
+  /** Heard while KOS worked that device: the turn that takes them is tainted with them. */
+  duringSession?: true;
   /** What the context quoted that the owner did not write. */
   contextTaint?: TaintSource;
   /** What the owner quoted with the words, and where from. */
@@ -441,6 +445,8 @@ export class ChannelRuntime {
         ...(msg.members?.length ? { members: msg.members } : {}),
         ...(msg.context ? { context: msg.context } : {}),
         ...(msg.contextRides ? { contextRides: true as const } : {}),
+        ...(msg.spoken ? { spoken: true as const } : {}),
+        ...(msg.spoken && msg.duringSession ? { duringSession: true as const } : {}),
         ...(msg.contextTaint ? { contextTaint: msg.contextTaint } : {}),
         ...(msg.quote ? { quote: surfaceQuote(msg.quote) } : {}),
         ...(msg.roomTalk ? { roomTalk: msg.roomTalk } : {}),

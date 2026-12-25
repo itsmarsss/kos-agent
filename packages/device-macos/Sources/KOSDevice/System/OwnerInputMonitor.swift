@@ -12,7 +12,8 @@ import DeviceUI
 /// chose any move; it still moves what KOS last saw, so it is told
 /// (`onOwnerScroll`) and KOS looks again before it acts. For a few seconds after the owner hands control over
 /// (Allow, Hand back) the pointer is not watched at all. What takes over is
-/// the owner's choice (`Takeover`).
+/// the owner's choice (`Takeover`). Escape twice within a second is their
+/// Stop, and the key they hold to talk is KOS for Mac's own, not their hand.
 @MainActor
 final class OwnerInputMonitor {
   private static let travelWindow: TimeInterval = 0.5
@@ -23,13 +24,18 @@ final class OwnerInputMonitor {
   private var graceUntil = Date.distantPast
   private var travelled: CGFloat = 0
   private var travelStarted = Date.distantPast
+  private var escapes = DoubleEscape()
 
   /// The owner's own hand, by what it was: a takeover, and while paused what tells an answer from work.
   var onOwnerInput: ((OwnerHand.Kind) -> Void)?
   /// The owner scrolled without taking over.
   var onOwnerScroll: (() -> Void)?
+  /// Escape, twice in a row: the owner's Stop.
+  var onDoubleEscape: (() -> Void)?
   /// Whether an event is KOS's own, posted by the injector.
   var isFromKOS: (CGEvent) -> Bool = { _ in false }
+  /// The key held to talk, which speaks to KOS and takes nothing over.
+  var talkKey: () -> KeyCombo? = { nil }
   /// Whether the pointer is over one of KOS for Mac's own windows that takes it, and whether one has the keyboard:
   /// input there is the owner talking to KOS, never a takeover (`OwnerHand`).
   var overOwnWindow: () -> Bool = { false }
@@ -84,8 +90,25 @@ final class OwnerInputMonitor {
       }
       travelled += hypot(event.deltaX, event.deltaY)
       if travelled >= travel { onOwnerInput?(kind) }
+    case .keyDown:
+      // The talk key is the owner speaking, not taking over, only while it is KOS's own: one another app has is a key like any other.
+      if let talk = talkKey(), event.keyCode == talk.code, Self.held(event) == talk.modifiers { return }
+      if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() } else { onOwnerInput?(kind) }
     default:
       onOwnerInput?(kind)
     }
+  }
+
+  /// A key typed to one of KOS for Mac's own windows, which the watch over other apps never hears: no takeover,
+  /// but Escape twice is still the owner's Stop.
+  func ownKey(_ event: NSEvent) {
+    if escapes.pressed(escape: event.keyCode == Self.escape, at: Date()) { onDoubleEscape?() }
+  }
+
+  private static let escape: UInt16 = 53
+
+  /// The modifier keys held with a key, as DeviceCore names them: AppKit's flags are the same bits.
+  private static func held(_ event: NSEvent) -> Modifiers {
+    Modifiers(rawValue: UInt64(event.modifierFlags.intersection([.command, .control, .option, .shift]).rawValue))
   }
 }

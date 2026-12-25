@@ -1,7 +1,8 @@
-import OpenAI from "openai";
+import OpenAI, { toFile } from "openai";
 
 import { resultText } from "../heard.js";
 import type { Effort, ModelSpec, Provider } from "../provider.js";
+import type { SpeechAudio, Transcript } from "../transcribe.js";
 import type {
   ContentBlock,
   GenerateRequest,
@@ -256,12 +257,32 @@ export function fromResponsesResponse(
   };
 }
 
+/** A file name the endpoint can tell the format by. */
+function nameOf(type: string): string {
+  const kind = /^audio\/([a-z0-9]+)/i.exec(type)?.[1]?.toLowerCase() ?? "webm";
+  return `speech.${kind === "mpeg" ? "mp3" : kind === "x-m4a" ? "m4a" : kind}`;
+}
+
+/** The transcription call every OpenAI-shaped endpoint takes: the audio as a file, a model, words back. */
+export async function transcribeWith(client: OpenAI, audio: SpeechAudio, model: string, signal?: AbortSignal): Promise<Transcript> {
+  const file = await toFile(audio.bytes, nameOf(audio.type), { type: audio.type });
+  const heard = await client.audio.transcriptions.create({ file, model }, ...(signal ? [{ signal }] : []));
+  // A model billed by the token says how many; one billed by the second says the seconds, and no tokens are made up for it.
+  const said = heard.usage;
+  const used = said?.type === "tokens" ? { usage: { inputTokens: said.input_tokens, outputTokens: said.output_tokens } } : said?.type === "duration" ? { usage: { audioSeconds: said.seconds } } : {};
+  return { text: heard.text.trim(), ...used };
+}
+
 export class OpenAIProvider implements Provider {
   readonly name = "openai";
   readonly keyName = "openai";
 
   endpoint(): string {
     return process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1";
+  }
+
+  transcribe(audio: SpeechAudio, model: string, apiKey: string, signal?: AbortSignal): Promise<Transcript> {
+    return transcribeWith(new OpenAI({ apiKey }), audio, model, signal);
   }
 
   async generate(

@@ -68,6 +68,34 @@ describe("what KOS has spent", () => {
       expect(byModel()).toEqual([]);
     });
 
+    it("keeps a transcription billed by the second as seconds, unpriced", () => {
+      usage({ task: "transcribe", model: "whisper-1", inputTokens: 0, outputTokens: 0, audioSeconds: 7.5 });
+      const slices = spend.slices(0, Number.MAX_SAFE_INTEGER);
+      expect(slices).toMatchObject([{ model: "whisper-1", audioSeconds: 7.5, calls: 1, priced: false }]);
+      expect(sumSpend(slices, {})).toMatchObject({ calls: 1, unpricedCalls: 1 });
+    });
+
+    it("adds the seconds column to a table made before it, and keeps the rows already there", () => {
+      // The table as it was before transcription was counted: no audio_seconds.
+      ws.db.exec(`DROP TABLE token_usage;
+        CREATE TABLE token_usage (
+          id INTEGER PRIMARY KEY, at INTEGER NOT NULL, conversation_id TEXT, task TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+          input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
+          cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_creation_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL);
+        INSERT INTO token_usage (at, conversation_id, task, provider, model, input_tokens, output_tokens) VALUES (${clock}, 'chat:1', 'reasoning', 'openai', 'gpt-5.6-terra', 1000, 200);`);
+      const columns = (): string[] => (ws.db.prepare(`PRAGMA table_info(token_usage)`).all() as { name: string }[]).map((c) => c.name);
+      expect(columns()).not.toContain("audio_seconds");
+      const upgraded = new SpendStore(ws.db, () => clock);
+      expect(columns()).toContain("audio_seconds");
+      // Opened again, it is left as it is.
+      new SpendStore(ws.db, () => clock);
+      expect(columns().filter((c) => c === "audio_seconds")).toHaveLength(1);
+      upgraded.record({ conversationId: "chat:1", task: "transcribe", provider: "openai", model: "whisper-1", inputTokens: 0, outputTokens: 0, audioSeconds: 12 });
+      const slices = upgraded.slices(0, Number.MAX_SAFE_INTEGER);
+      expect(slices.find((s) => s.model === "gpt-5.6-terra")).toMatchObject({ inputTokens: 1000, outputTokens: 200, audioSeconds: 0, calls: 1 });
+      expect(slices.find((s) => s.model === "whisper-1")).toMatchObject({ audioSeconds: 12, calls: 1 });
+    });
+
     it("keeps usage with no conversation to attribute it to", () => {
       usage({ conversationId: null, task: "cheap" });
       expect(byModel()[0]?.calls).toBe(1);
@@ -132,7 +160,7 @@ describe("what KOS has spent", () => {
       expect(costOf(total, {})).toBeUndefined();
     });
 
-    const slice = (over: Partial<UsageSlice> = {}): UsageSlice => ({ provider: "openai", model: "gpt-5.6-terra", at: 0, priced: false, inputTokens: 1_000_000, outputTokens: 500_000, cacheReadTokens: 0, cacheCreationTokens: 0, reportedCostUSD: 0, calls: 3, ...over });
+    const slice = (over: Partial<UsageSlice> = {}): UsageSlice => ({ provider: "openai", model: "gpt-5.6-terra", at: 0, priced: false, inputTokens: 1_000_000, outputTokens: 500_000, cacheReadTokens: 0, cacheCreationTokens: 0, audioSeconds: 0, reportedCostUSD: 0, calls: 3, ...over });
     const rates = parseRates({ "openai:gpt-5.6-terra": { inputPerMillion: 1, outputPerMillion: 2 } });
 
     it("adds up the priced calls, counts the unpriced ones apart, and never takes them as free", () => {

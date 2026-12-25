@@ -372,6 +372,13 @@ export const MicIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   </Glyph>
 );
 
+/** Again and again: two arrows chasing each other, for what goes on until it is turned off (hands-free listening). */
+export const RepeatIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" />
+  </Glyph>
+);
+
 export const PaperclipIcon = ({ size = 17 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>
     <path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.2-9.19a4 4 0 0 1 5.65 5.66l-9.2 9.19a2 2 0 0 1-2.82-2.83l8.49-8.48" />

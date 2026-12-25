@@ -26,7 +26,7 @@ export function keyboardInset(windowHeight: number, visibleHeight: number, visib
 /** How far, in px, a finger travels across before a drawer from the left edge shuts or opens. */
 const SWIPE = 56;
 
-/** How near the left edge, in px, a finger comes down for a swipe in to open the drawer from there. */
+/** How near the left edge, in px, a finger comes down for a swipe in to open the drawer from there; the strip an installed app takes from the system (takeEdges). */
 const EDGE = 24;
 
 /** Whether a finger's travel (`dx` left is negative) is a swipe back to the left edge: far enough, and more across than down. */
@@ -38,6 +38,12 @@ export function swipedShut(dx: number, dy: number): boolean {
 export function swipedOpen(startX: number, dx: number, dy: number): boolean {
   return startX <= EDGE && dx >= SWIPE && Math.abs(dx) > 1.5 * Math.abs(dy);
 }
+
+/** The width under which the shell is a phone's: a bar at the top and the nav a drawer (styles.css, 860px). */
+export const PHONE = "(max-width: 860px)";
+
+/** How far, in px, a finger moves before its swipe is read as across or as down. */
+const SLOP = 8;
 
 const EDITABLE = "input, textarea, select, [contenteditable='true']";
 
@@ -75,8 +81,98 @@ export function watchKeyboard(win: Window = window): () => void {
   };
 }
 
-/** The width under which the shell is a phone's: a bar at the top and the nav a drawer (styles.css, 860px). */
-export const PHONE = "(max-width: 860px)";
+/** Whether the page itself is held still: a sheet's lock (scrollLock.ts), or a deck presented over it. */
+function pageHeld(doc: Document): boolean {
+  return doc.documentElement.hasAttribute("data-scroll-lock") || doc.documentElement.classList.contains("has-presenter");
+}
+
+/** Whether `el` can still scroll down the page (`by` over 0) or up it: the page's own scroller always scrolls, a box only when its overflow says so. */
+function scrollsOn(el: Element, by: number, win: Window): boolean {
+  const room = el.scrollHeight - el.clientHeight;
+  if (room <= 1 || (by > 0 ? el.scrollTop >= room - 1 : el.scrollTop <= 0)) return false;
+  return el === win.document.scrollingElement || /auto|scroll/.test(win.getComputedStyle(el).overflowY);
+}
+
+/** Scroll what is under `from` by `by` px: the nearest box that has that way left to go, on to the page at a box's end, unless the page is held. How far it went. */
+function scrollUnder(from: Element | null, by: number, win: Window): number {
+  const page = win.document.scrollingElement;
+  for (let el = from; el; el = el.parentElement) {
+    if (el === win.document.documentElement || el === win.document.body || !scrollsOn(el, by, win)) continue;
+    const was = el.scrollTop;
+    el.scrollTop = was + by;
+    return el.scrollTop - was;
+  }
+  if (!page || pageHeld(win.document) || !scrollsOn(page, by, win)) return 0;
+  const was = page.scrollTop;
+  page.scrollTop = was + by;
+  return page.scrollTop - was;
+}
+
+/**
+ * Take a phone's left edge from the system, for an app on an iPhone's Home
+ * Screen (main.tsx asks; in a tab the edge stays the browser's): iOS reads a
+ * finger that comes down there as its Back and slides the whole page away,
+ * over and over, and no CSS stops it. A touch that begins within EDGE of the
+ * left side is prevented as it starts, which is the one thing that does, and
+ * with that the browser gives the touch nothing of its own: so a tap there
+ * is clicked here, on what was pressed, and a drag down scrolls what is
+ * under it by the finger's travel (no glide after it lifts). A drag across
+ * is the menu's (watchEdgeSwipe) or a pushed page's (kit, PagePush), which
+ * hear the touch's moves as before. Heard as the touch is captured: a pushed
+ * page keeps its edge's touchstart from going further up.
+ */
+export function takeEdges(win: Window = window): () => void {
+  const doc = win.document;
+  let at: { x: number; y: number; target: Element | null; moved: boolean; down: boolean; went: number } | null = null;
+  const down = (e: TouchEvent): void => {
+    const t = e.touches[0];
+    at = null;
+    if (!t || e.touches.length !== 1 || !e.cancelable || t.clientX > EDGE || !win.matchMedia(PHONE).matches) return;
+    // preventDefault on the edge's touchstart blocks iOS's navigation swipe since 13.4: pqina.nl/blog/blocking-navigation-gestures-on-ios-13-4
+    e.preventDefault();
+    at = { x: t.clientX, y: t.clientY, target: e.target instanceof Element ? e.target : null, moved: false, down: false, went: 0 };
+  };
+  const move = (e: TouchEvent): void => {
+    const t = e.touches[0];
+    if (!at || !t) return;
+    const dx = t.clientX - at.x;
+    const dy = t.clientY - at.y;
+    if (!at.moved) {
+      if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
+      at.moved = true;
+      at.down = Math.abs(dy) > Math.abs(dx);
+    }
+    if (!at.down) return;
+    // By what is left of the finger's whole travel: what a box at its end did not take goes to the next move, what nothing took is spent.
+    const by = -dy - at.went;
+    at.went += scrollUnder(at.target, by, win) || by;
+  };
+  const up = (e: TouchEvent): void => {
+    const was = at;
+    const t = e.changedTouches[0];
+    at = null;
+    if (!was || was.moved || !was.target || !t) return;
+    // Only what was pressed is clicked: a menu a long press opened under the finger is not.
+    const under = doc.elementFromPoint(t.clientX, t.clientY);
+    if (!under || !(under === was.target || under.contains(was.target) || was.target.contains(under))) return;
+    if (under instanceof HTMLElement && under.matches(EDITABLE)) under.focus();
+    // A finger's click, as the browser's own says it (pointerType): a calendar's cell asks.
+    under.dispatchEvent(new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, clientX: t.clientX, clientY: t.clientY, pointerType: "touch", isPrimary: true }));
+  };
+  const drop = (): void => {
+    at = null;
+  };
+  doc.addEventListener("touchstart", down, { capture: true, passive: false });
+  doc.addEventListener("touchmove", move, { capture: true, passive: true });
+  doc.addEventListener("touchend", up, { capture: true, passive: true });
+  doc.addEventListener("touchcancel", drop, { capture: true, passive: true });
+  return () => {
+    doc.removeEventListener("touchstart", down, { capture: true });
+    doc.removeEventListener("touchmove", move, { capture: true });
+    doc.removeEventListener("touchend", up, { capture: true });
+    doc.removeEventListener("touchcancel", drop, { capture: true });
+  };
+}
 
 /** The width under which the page takes a phone's density (the tokens in styles.css's 640px block): its gutter, its composer row. */
 export const PHONE_DENSITY = "(max-width: 640px)";
@@ -101,9 +197,6 @@ export function holdAcross(panel: HTMLElement, offset: number | null): void {
   panel.style.transition = "none";
   panel.style.transform = `translateX(${acrossAt(offset, panel.offsetWidth)}px)`;
 }
-
-/** How far, in px, a finger moves before its swipe is read as across or as down. */
-const SLOP = 8;
 
 /**
  * Open the menu drawer when a finger swipes in from the window's left edge,

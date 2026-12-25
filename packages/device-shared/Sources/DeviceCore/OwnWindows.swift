@@ -54,8 +54,13 @@ public enum OwnKeys {
   /// The chat window's own key, ⌥⌘K, which KOS for Mac registers as its hot key.
   public static let chat = KeyCombo(code: 40, modifiers: [.option, .command])
 
-  public static func refusal(_ combo: KeyCombo) -> DeviceError? {
+  /// `talk` is the key the owner holds to talk, held by KOS for Mac or not: pressed by KOS it would open the
+  /// microphone, or ask macOS for it, with no hand of the owner's on a key.
+  public static func refusal(_ combo: KeyCombo, talk: KeyCombo? = nil) -> DeviceError? {
     let mods = combo.modifiers.subtracting([.function, .numericPad])
+    if let talk, mods == talk.modifiers.subtracting([.function, .numericPad]), combo.code == talk.code {
+      return DeviceError(.target, "That is the key the owner holds to talk to KOS; KOS never presses it.")
+    }
     if mods.contains(.control), combo.code == menuBar || combo.code == statusMenus {
       return DeviceError(.target, "That moves the keyboard into the menu bar, where KOS for Mac's own menu is; KOS never presses it.")
     }

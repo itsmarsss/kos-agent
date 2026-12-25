@@ -56,6 +56,8 @@ export type LiveIn = { epoch: number } & (
       mark: string;
       text: string;
       where?: string;
+      /** A microphone heard them while KOS worked the device: the model is told they may not be the owner's. */
+      overheard?: true;
     }
   | {
       /** What an act came to, by the id the model gave it. `after` is the last screen event sent before the act ended. */
@@ -142,6 +144,8 @@ export interface LiveSession {
  *    to the model as the owner speaking. `screen`, `result` and an owner
  *    event's `where` are content and never ride in the owner's channel; a
  *    provider with one channel carries the owner's words under `mark`.
+ *    An `overheard` one is told with how it came (models/heard.ts,
+ *    OVERHEARD), in whichever channel.
  * 2. Say on each act the epoch and the screen `seq` the model had read
  *    when it began that act: never a later one.
  * 3. Cancel the answer the model is writing when an event with a newer

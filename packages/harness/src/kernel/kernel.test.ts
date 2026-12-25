@@ -245,6 +245,106 @@ describe("Kernel", () => {
     expect(events.find((e) => e.kind === "tool")).toMatchObject({ result: expect.not.stringContaining("are you stuck") });
   });
 
+  it("lets the owner steer a running turn from a device, typed or heard, twice in a row, and taints the turn with what came along", async () => {
+    const step = (id: string): ModelResponse => ({ content: [{ type: "tool_use", id, name: "files.write", input: { path: `scratch/${id}.txt`, content: "a" } }], stopReason: "tool_use", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });
+    const said = (text: string): ModelResponse => ({ content: [{ type: "text", text }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });
+    const requests: GenerateRequest[] = [];
+    const sent: Promise<{ reply: string; steered?: boolean }>[] = [];
+    const before: unknown[] = [];
+    let chat = "";
+    kernel = await boot({
+      async generate(_t, r) {
+        requests.push(r);
+        if (requests.length === 1) {
+          before.push(kernel.chatTaint(chat));
+          // Typed in the Mac's chat, a window beside it: its title is not the owner's, and used to hold the words until the turn ended.
+          sent.push(kernel.handleMessage("use the blue one", { sessionId: chat, owner: true, channel: "mac", context: "Said beside Keynote", contextRides: true, contextTaint: { kind: "doc", where: "Keynote's window" } }));
+          await new Promise((done) => setTimeout(done, 30));
+          return step("t1");
+        }
+        if (requests.length === 2) {
+          // Heard by the microphone while KOS worked the device, and one more typed straight after.
+          sent.push(kernel.handleMessage("and make it bigger", { sessionId: chat, owner: true, channel: "mac", spoken: true, duringSession: true }));
+          sent.push(kernel.handleMessage("then save it", { sessionId: chat, owner: true, channel: "mac" }));
+          await new Promise((done) => setTimeout(done, 30));
+          return step("t2");
+        }
+        return said("Blue, bigger, saved.");
+      },
+    });
+    chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Deck" }).id;
+    const first = await kernel.handleMessage("restyle the chart", { sessionId: chat });
+    expect(first.reply).toBe("Blue, bigger, saved.");
+    // Each was taken by the running turn at its next step: none waited for it to end, and no turn ran after it.
+    expect(await Promise.all(sent)).toEqual([expect.objectContaining({ steered: true }), expect.objectContaining({ steered: true }), expect.objectContaining({ steered: true })]);
+    expect(requests).toHaveLength(3);
+    expect(resultsSent(requests[1]!)).toMatch(/while you work · [0-9a-f]{8}\]\nuse the blue one/);
+    expect(resultsSent(requests[2]!)).toMatch(/while you work · [0-9a-f]{8}\]\nand make it bigger[\s\S]*then save it/);
+    // The turn is told which words a microphone heard, under its own mark, and says nothing of the kind about typed ones.
+    expect(resultsSent(requests[1]!)).not.toContain("Heard by the microphone");
+    expect(resultsSent(requests[2]!)).toMatch(/and make it bigger\n\n\[how those words came · [0-9a-f]{8}\]\nHeard by the microphone while KOS worked that device, not typed[^\n]*\n\n\[the owner, while you work · [0-9a-f]{8}\]\nthen save it$/);
+    // Clean until it took them; from then on it has read what they brought, so nothing it does rides Auto or a saved yes.
+    expect(before).toEqual([[]]);
+    expect(kernel.chatTaint(chat)).toEqual([{ kind: "doc", where: "Keynote's window" }, { kind: "speech" }]);
+    const events = conversationEvents(kernel.sessions.get(chat));
+    expect(events.filter((e) => e.kind === "message" && e.role === "you").map((e) => (e as { text: string }).text)).toEqual(["restyle the chart", "use the blue one", "and make it bigger", "then save it"]);
+  });
+
+  it("opens no turn as the owner's own words on what a microphone heard over a session", async () => {
+    kernel = await boot(stubInference([]));
+    const built = vi.spyOn(kernel as unknown as { guardedTools(deps: { ownWords?: boolean; said?: string; origin?: { surface: string; said?: string } }): unknown }, "guardedTools");
+    const chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Video" }).id;
+    await kernel.handleMessage("go to shop.test", { sessionId: chat, owner: true, channel: "mac", spoken: true });
+    // Heard with no session under it: the owner's words, naming the site and able to start a session there.
+    expect(built.mock.calls.at(-1)?.[0]).toMatchObject({ ownWords: true, said: "go to shop.test", origin: { surface: "mac", said: "go to shop.test" } });
+    await kernel.handleMessage("go to shop.test", { sessionId: chat, owner: true, channel: "mac", spoken: true, duringSession: true });
+    // Heard while KOS worked the device: a video saying it is not the owner naming it. Auto, a browsing grant and a start with no ask all need ownWords.
+    const heard = built.mock.calls.at(-1)?.[0];
+    expect(heard?.ownWords).toBe(false);
+    expect(heard?.said).toBeUndefined();
+    expect(heard?.origin).toEqual({ surface: "mac" });
+  });
+
+  it("runs no turn on words a microphone heard that were still waiting when the owner stopped, and says so", async () => {
+    const said = (text: string): ModelResponse => ({ content: [{ type: "text", text }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });
+    const sent: Promise<{ reply: string; steered?: boolean }>[] = [];
+    let calls = 0;
+    let chat = "";
+    const read: string[] = [];
+    kernel = await boot({
+      async generate(_t, r) {
+        calls += 1;
+        read.push(JSON.stringify(r.messages));
+        if (calls > 1) return said("Saved.");
+        sent.push(kernel.handleMessage("buy the first one", { sessionId: chat, owner: true, channel: "mac", spoken: true, duringSession: true }));
+        sent.push(kernel.handleMessage("then save it", { sessionId: chat, owner: true, channel: "mac" }));
+        await new Promise((done) => setTimeout(done, 30));
+        kernel.stop(chat);
+        return said("never said");
+      },
+    });
+    chat = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Shop" }).id;
+    await kernel.handleMessage("compare the two", { sessionId: chat });
+    await Promise.all(sent);
+    // The typed words run as the turn they would have been; the heard ones never do.
+    expect(calls).toBe(2);
+    expect(kernel.pending.forConversation(chat)).toEqual([]);
+    const events = conversationEvents(kernel.sessions.get(chat));
+    expect(events.filter((e) => e.kind === "message" && e.role === "you").map((e) => (e as { text: string }).text)).toEqual(["compare the two", "then save it"]);
+    expect(JSON.stringify(kernel.sessions.get(chat))).toContain("Heard before you stopped KOS, and not run:\\n> buy the first one");
+    expect(kernel.chatTaint(chat)).toEqual([]);
+    // The line is the owner's to read in the chat, and no model's: the words KOS did not run are not handed to the
+    // next turn as something KOS itself said, in a chat that is not tainted by them.
+    expect(events.some((e) => e.kind === "message" && e.role === "kos" && (e as { text: string }).text.includes("> buy the first one"))).toBe(true);
+    await kernel.handleMessage("and the receipt?", { sessionId: chat });
+    expect(read).toHaveLength(3);
+    expect(read[1]).toContain("then save it");
+    expect(read[2]).toContain("then save it");
+    for (const request of read.slice(1)) expect(request).not.toContain("buy the first one");
+    // Kept through the turns that followed, which rewrite the chat's history.
+    expect(JSON.stringify(kernel.sessions.get(chat))).toContain("> buy the first one");
+  });
+
   it("hears words said beside a device's chat mid-turn with where they were said, but not as their words", async () => {
     const step: ModelResponse = { content: [{ type: "tool_use", id: "t1", name: "files.write", input: { path: "scratch/a.txt", content: "a" } }], stopReason: "tool_use", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
     const said = (text: string): ModelResponse => ({ content: [{ type: "text", text }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" });

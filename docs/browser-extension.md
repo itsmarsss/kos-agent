@@ -68,6 +68,8 @@ line you can open, and an approval the chat asks for is decided in place.
   open on that chat, and never on a hidden site. The first time, the panel
   asks you to let KOS read pages (Chrome's grant, one press); Not now, or no
   answer in your wait, is a no that KOS hears and says.
+- **Talking to KOS.** A microphone beside Send, when there is something to
+  listen with ([Talking to KOS](#talking-to-kos)).
 - **Working in the tab.** When you speak in the panel, the turn's first
   browser call asks in the panel, not in a window, showing your words as
   the task, and the session works in the tab beside it, where you are
@@ -234,6 +236,97 @@ While KOS works in your Chrome:
   back within 10 s, and when Chrome stops the extension's worker: the
   worker keeps the session's id beside its memory, and the next one to
   start lets its tabs go and tells KOS (`restarted`) in its hello.
+
+### Talking to KOS
+
+The side panel's microphone is the one KOS for Mac has
+([computer.md](computer.md), Voice): press to listen and press to send (a
+pause sends too), or hold the button and let go; the words so far take the
+box's place, the cross drops them, and nothing is sent or acted on before
+you finish. Speaking while KOS works this Chrome for the chat pauses its
+session and your words hand it back, and "stop", said whole, is Stop.
+What is heard while KOS works this Chrome, for any chat, steers the work:
+it is sent as your words and says it was heard during a session
+(`voice` and `duringSession`), and KOS taints the turn that takes it as it
+does with a page's text, so nothing it leads to that reaches outside rides
+Auto or a saved yes, until you trust the chat again (/trust).
+Words you type while you hold the chat's session ("You have it") hand it
+back with them, and so do words said under a press or a hold of the
+button. What hands-free hears then is sent and shown, and hands nothing
+back: the note under the box says "Heard. Hand back to continue." Stop, heard while the panel shows another chat
+than the one KOS works for, still ends that session, and is never posted
+to the chat shown.
+
+The extension's settings have **During a session, hear only Stop**, off by
+default. On, hands-free takes only Stop while KOS works this Chrome and
+says so ("Say Stop, or hold to talk"): anything else it hears then is not
+sent, even if the session ends before you pause, the note under the box
+says why and the words wait in the box; the button gives KOS anything
+else, from a listening begun afresh. When the session ends hands-free
+listens afresh, for anything again.
+
+Words heard are never lost to a later, emptier result of the recognizer's,
+and go when the thing said ends by any route, an error included. A press
+waits twenty seconds for a first word before it stops with "Heard
+nothing". The hands-free button is there before any press.
+
+Hands-free is your switch: on, it stays on until you turn it off (the
+repeat button or the cross), Chrome refuses the microphone, or you close
+the side panel, which is the page that holds the microphone (the button's
+tooltip says so). Silence never turns it off, nor Chrome's recognizer
+ending by itself, nor a session ending, nor Stop, which only drops what
+was being heard, nor KOS's line going down ("KOS is not connected, so
+that was not sent."). A recognizer that fails is tried again after 1 s,
+2 s, 5 s, then every 10 s, and the box says "Reconnecting…". While it
+waits for a word the box is yours to type in ("Listening, or type"). The
+KOS icon in the toolbar is badged **MIC** for as long as a panel's
+microphone is open.
+What was heard goes to KOS marked as heard (`chat.send` with
+`"voice": true`), and KOS reads no chat command in it.
+
+Two shortcuts, yours to change at `chrome://extensions/shortcuts` (Settings,
+Voice shows them): **Open the side panel** (suggested Alt+Shift+K) and
+**Talk to KOS** (suggested Alt+Shift+Space), which opens the panel if it is
+closed and presses the microphone. Chrome tells an extension when a
+shortcut goes down and never when it comes up, so the shortcut is press and
+press, not hold; holding is the button's. Pressed on a tab KOS works in, the
+shortcut's keys take the tab over as any key of yours does, a lone Shift
+included. When the talk command then fires and those keys, within the two
+seconds before it, were all you pressed there, that is given back (the
+session goes on, or a pause your voice held stays the voice's), and
+speaking pauses it as it does from the button. Any other key or a click
+among them, and the pause stays yours (`talkchord.ts`).
+
+**What listens.** Chrome has no speech recognition that stays on your
+computer, so there are two, and with neither there is no microphone at all:
+
+- **Your KOS**, the default when it has a speech to text route (Settings,
+  Models, Advanced, as `provider:model`, or `KOS_TRANSCRIBE_MODEL`; none is
+  set to begin with). The panel records while you talk (Opus, up to two
+  minutes), sends the recording down the paired line (`voice.transcribe`),
+  and KOS gives it to that one provider and sends back the words, which
+  the panel sends as your message. A recording that runs to the two
+  minutes stops there and is dropped, sent to no one ("Stopped at the
+  limit. Not sent."): a press you forgot gives nobody the room. KOS keeps
+  no audio, and its log has only that a recording came, how many
+  characters were heard, and why a provider failed (one line, clipped).
+  KOS hears thirty recordings in ten minutes at most, counts what the
+  provider says each used under Usage as `transcribe`, for the chat the
+  panel shows (tokens, or seconds of audio where it bills by those, which
+  stay unpriced), and stops asking
+  the provider the moment the kill switch is thrown. A
+  recording has no words until it is sent, so the box says "Listening…"
+  then "Transcribing…", a pause cannot send, and hands-free is not
+  offered.
+- **Chrome's speech recognition**, only if you turn it on in Settings,
+  Voice, where the row says, off and on, that it sends your voice to
+  Google. It shows the words as you say them and offers hands-free (the
+  repeat button: it listens again after each thing said, until you turn
+  it off or close the panel).
+
+The microphone needs Chrome's leave, and a side panel cannot show Chrome's
+prompt: the first press says "Microphone access is off" with **Allow**,
+which opens a page of the extension's that asks and closes itself.
 
 ## Security model
 
@@ -476,6 +569,8 @@ beside it when the chat asks.
 | `chat.chats` | `chats [{ id, title, updatedAt }]`, `current`; sent for `chat.list`, and unasked when one of the panel's chats gets a new title (with a `chat.show` too when it is the chat shown) | `{}` |
 | `chat.models` | `current`, `choices`, `fixed?` (an engine that chooses its own), `error?` | `{}` |
 | `chat.mentions` | `q`, `mentions [{ kind, id, label, hint? }]` | `{}` |
+| `chat.voice` | `transcribe` (whether KOS has a speech to text route, set and ready); sent for `voice.ask` | `{}` |
+| `chat.heard` | `call`, and `text` (the words) or `error` (why there are none, in KOS's words, never the provider's); sent for `voice.transcribe` | `{}` |
 | `page.read` | `conversation` | `url`, `title`, `selection`, `text` |
 
 The KOS for Mac chat window takes the same calls and sends the same
@@ -521,7 +616,7 @@ Events, besides `session.paused`, `session.resumed` and `session.ended`
 | `tab.closed` | `session`, `tab` |
 | `tab.handed` | `tab`, `url`, `title`, `focus?` (sent outside a session too; `focus` when the owner spoke from the side panel beside it) |
 | `chat.open` | `{}`: a panel opened on this KOS, and asks to be shown the chat |
-| `chat.send` | `text`: the owner's words in the panel; `beside?`: the tab they were said beside, `{ kind: "page", url, title }`, `{ kind: "hidden" }` or `{ kind: "other" }` (not a web page), told to that turn (and taken into a running one with the words) and not kept; `quote? { text, from }`: what they selected on that page and its address, kept with the message; `files? [id]`: files sent ahead with `chat.attach`, to go with the words ([computer.md](computer.md), A phone) |
+| `chat.send` | `text`: the owner's words in the panel; `beside?`: the tab they were said beside, `{ kind: "page", url, title }`, `{ kind: "hidden" }` or `{ kind: "other" }` (not a web page), told to that turn (and taken into a running one with the words) and not kept; `quote? { text, from }`: what they selected on that page and its address, kept with the message; `files? [id]`: files sent ahead with `chat.attach`, to go with the words ([computer.md](computer.md), A phone); `voice? true`: the words were heard by the microphone, so KOS reads no chat command in them and keeps the mark with the message |
 | `chat.attach` | `id`, `name`, `mediaType`, `part`, `parts`, `data`: one part of a file's base64, ahead of the `chat.send` that names it |
 | `chat.stop` | `chat?`: the owner pressed Stop for that chat, or the one shown; `waited?`: how many ms ago it was pressed, when it waited on the way (KOS ignores it when the chat's running turn began after the press): its turn stops, its sessions end on every device, an ask for one is withdrawn, and the rest of the turn asks for none |
 | `chat.decide` | `approval`, `approved`: taken only for an ask this panel was shown (`chat.ask`) for the chat it shows now, and never from KOS's cloud browser, whose panel events KOS ignores |
@@ -530,6 +625,8 @@ Events, besides `session.paused`, `session.resumed` and `session.ended`
 | `chat.models` | `{}`: asks for `chat.models` |
 | `chat.model` | `model`: KOS answers with it from now on, as the dashboard's picker sets it |
 | `chat.mentions` | `q`, `kind?`: asks what an @ can name |
+| `voice.ask` | `{}`: asks for `chat.voice`, which says no under the kill switch |
+| `voice.transcribe` | `call` (a number the answer repeats), `audio` (base64, at most 4 MiB decoded), `type` (its media type): a recording of the owner talking, one at a time for a device, given to KOS's speech to text route and kept nowhere; refused while KOS is halted, before any provider is asked, and past thirty in ten minutes; one in flight when the kill switch is thrown is abandoned. The words come back as `chat.heard` and start no turn: the panel sends them as `chat.send`, as it does typed ones |
 | `chat.mode` | `mode` (`ask` or `auto`), `until?` (epoch ms, or `task`: until the chat's running or next turn ends), `sessions?` (true: Auto also starts sessions a device leaves to KOS's approvals): sets the shown chat's mode, made now if there is none yet; anything else is ignored |
 | `chat.auto` | `on`: a device from before modes; ignored, since Auto now covers far more than that switch did |
 

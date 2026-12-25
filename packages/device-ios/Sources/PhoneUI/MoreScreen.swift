@@ -78,6 +78,10 @@ struct SettingsScreen: View {
           }
           Card {
             SwitchRow("Speak replies", "Read KOS's answers aloud as they land.", isOn: reader.on) { reader.on = $0 }
+            Hairline()
+            SwitchRow(
+              "Apple's servers for speech", phone.speechServers ? "Sends your voice to Apple where this iPhone cannot transcribe." : "Off. On, it may send your voice to Apple.",
+              isOn: phone.speechServers) { phone.speechServers = $0 }
           }
           NotificationsCard(push: phone.push)
           KOSSection("Paired with") {
