@@ -51,7 +51,7 @@ export class FakeDevice {
   /** The owner has Whole screen on here: what a session of theirs is given, as KOS for Mac answers it, and its apps refused. */
   whole = false;
   /** Apps refused in Whole screen, by name. */
-  refused: string[] = ["Terminal"];
+  refused: string[] = ["Terminal", "KOS for Mac"];
   /** The version of `screen.watch` this device says it streams by; 0 for one that is only looked at, as KOS for Mac is today. */
   watchVersion = 0;
   /** The app in front is on the owner's hidden list: nothing of it is indexed or pictured. */

@@ -42,7 +42,7 @@ struct WholeScreenTests {
   // MARK: Off to On
 
   @Test("goes on by the owner's proven hand, for one KOS and thirty minutes")
-  func on() async throws {
+  func turnsOn() async throws {
     let whole = try await on(minutes: WholeScreen.defaultMinutes)
     #expect(whole.phase == .on && whole.kos == home && whole.until == now.addingTimeInterval(30 * 60))
     #expect(whole.start(for: home, turn: .owner) == .allowed(until: whole.until!))
