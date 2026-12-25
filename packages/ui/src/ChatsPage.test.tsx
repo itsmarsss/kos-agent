@@ -6,6 +6,7 @@ import { api, type AgentInfo, type ChatEvent, type Conversation } from "./api.js
 import { chatRowWords, ChatsPage } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { clearProgress, seedProgress } from "./progress.js";
+import { resetReach } from "./reach.js";
 
 /**
  * The chat as a screen reader and a keyboard meet it: a log of who said
@@ -45,6 +46,8 @@ afterEach(() => {
   clearToasts();
   cleanup();
   vi.restoreAllMocks();
+  // A long test's unanswered side reads add up to "KOS is not answering", which would hold the next test's send.
+  resetReach();
 });
 
 function pageOf(activeId: string | null = "c1", conversations: Conversation[] = [chat]): React.ReactElement {
@@ -168,6 +171,111 @@ describe("a chat opened again while KOS works in it", () => {
     expect(await screen.findByText("Looking at the market's hours.", undefined, { timeout: 5000 })).toBeTruthy();
     expect(screen.getAllByText("Add a market trip").length).toBeGreaterThanOrEqual(1);
     // Three chats' worth of reads, each with its placeholder's hold: more than the default allows on a slow runner.
+  }, 20_000);
+});
+
+describe("a chat opened again on the copy kept of it", () => {
+  /** Opens the chat, lets it read, and leaves. */
+  const visit = async (events: ChatEvent[], more: { earlier?: number; ownerAbove?: number } = {}): Promise<void> => {
+    serve(() => ({ events, ...more }));
+    const first = page();
+    await screen.findByText(events.at(-1)!.kind === "message" ? (events.at(-1) as { text: string }).text : "", undefined, { timeout: 5000 });
+    first.unmount();
+  };
+
+  it("says so when it cannot be read again, and reads again on Retry", async () => {
+    await visit([you("Plan the weekend", 1), kos("Here is a plan.", 2)]);
+    let fails = true;
+    vi.spyOn(api, "conversation").mockImplementation(async () => {
+      if (fails) throw new Error("offline");
+      return { id: "c1", messages: [], pending: [], events: [you("Plan the weekend", 1), kos("Here is a plan.", 2), you("Add a market trip", 3), kos("Added.", 4)] };
+    });
+    page();
+    // What was kept stays up, marked.
+    expect(await screen.findByText("Couldn't load")).toBeTruthy();
+    expect(screen.getByText("Here is a plan.")).toBeTruthy();
+    fails = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Added.", undefined, { timeout: 5000 })).toBeTruthy();
+    expect(screen.queryByText("Couldn't load")).toBeNull();
+  }, 20_000);
+
+  it("reads again by itself after a failed read", async () => {
+    await visit([you("Plan the weekend", 1), kos("Here is a plan.", 2)]);
+    let fails = true;
+    vi.spyOn(api, "conversation").mockImplementation(async () => {
+      if (fails) throw new Error("offline");
+      return { id: "c1", messages: [], pending: [], events: [you("Plan the weekend", 1), kos("Here is a plan.", 2), kos("Added.", 4)] };
+    });
+    page();
+    await screen.findByText("Couldn't load");
+    // Nothing is pressed: the page asks again.
+    fails = false;
+    expect(await screen.findByText("Added.", undefined, { timeout: 9000 })).toBeTruthy();
+  }, 20_000);
+
+  it("lights the message a search opened it at only once this visit's read is in, counted from its cut", async () => {
+    // Kept: two messages below a cut of two. Since then two more were said, so the cut is four.
+    await visit([you("Third", 3), kos("Fourth", 4)], { earlier: 2, ownerAbove: 1 });
+    let land: () => void = () => undefined;
+    vi.spyOn(api, "conversation").mockImplementation(
+      () =>
+        new Promise((ok) => {
+          land = () => ok({ id: "c1", messages: [], pending: [], events: [you("Fifth", 5), kos("Sixth", 6)], earlier: 4, ownerAbove: 2 });
+        }),
+    );
+    window.location.hash = "#/chats/c1?at=5";
+    page();
+    await screen.findByText("Fourth");
+    // Index 5 is "Sixth"; against the kept cut it would have been "Fourth"'s neighbour, or nothing.
+    expect(document.querySelector(".bubble.is-found")).toBeNull();
+    expect(window.location.hash).toContain("at=5");
+    await act(async () => land());
+    await waitFor(() => expect(document.querySelector(".bubble.is-found")?.textContent).toContain("Sixth"), { timeout: 5000 });
+    expect(window.location.hash).not.toContain("at=");
+    window.location.hash = "";
+  }, 20_000);
+
+  it("keeps the longer stretch Show earlier read when the read behind the kept copy lands after it", async () => {
+    const short = { events: [you("Message 9", 3), kos("New.", 4)], earlier: 2, ownerAbove: 1 };
+    const long = { events: [you("Message 0", 1), kos("Old.", 2), you("Message 9", 3), kos("New.", 4)] };
+    await visit(short.events, { earlier: 2, ownerAbove: 1 });
+    const lands: (() => void)[] = [];
+    const asked: (number | undefined)[] = [];
+    vi.spyOn(api, "conversation").mockImplementation((_id: string, last?: number) => {
+      asked.push(last);
+      const got = { id: "c1", messages: [], pending: [], ...(last && last > 60 ? long : short) };
+      // The first read (behind the kept copy) is slow; those after it answer at once.
+      return asked.length === 1 ? new Promise((ok) => lands.push(() => ok(got))) : Promise.resolve(got);
+    });
+    page();
+    await act(async () => void fireEvent.click(await screen.findByRole("button", { name: "Show earlier messages (2)" })));
+    expect(await screen.findByText("Message 0")).toBeTruthy();
+    await act(async () => lands[0]!());
+    await waitFor(() => expect(asked.length).toBeGreaterThanOrEqual(3));
+    await act(async () => Promise.resolve());
+    expect(screen.getByText("Message 0")).toBeTruthy();
+    expect(asked.at(-1)).toBe(120);
+  }, 20_000);
+
+  it("keeps what the read after a send brought, for the next time it opens", async () => {
+    let said: ChatEvent[] = [you("Plan the weekend", 1), kos("Here is a plan.", 2)];
+    vi.spyOn(api, "conversation").mockImplementation(async () => ({ id: "c1", messages: [], pending: [], events: said }));
+    vi.spyOn(api, "message").mockImplementation(async () => {
+      said = [...said, you("Add a market trip", 3), kos("Added.", 4)];
+      return { reply: "Added.", conversationId: "c1" } as never;
+    });
+    const first = page();
+    await screen.findByText("Here is a plan.");
+    const box = await screen.findByRole("textbox", { name: /Message Garden/ });
+    fireEvent.change(box, { target: { value: "Add a market trip" } });
+    await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
+    await screen.findByText("Added.", undefined, { timeout: 5000 });
+    first.unmount();
+    // Opened again with KOS not answering: the kept copy already has the answer.
+    vi.spyOn(api, "conversation").mockReturnValue(new Promise(() => undefined));
+    page();
+    expect(await screen.findByText("Added.", undefined, { timeout: 5000 })).toBeTruthy();
   }, 20_000);
 });
 

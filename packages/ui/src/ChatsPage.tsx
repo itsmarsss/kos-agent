@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, Menu, ModeChip, NavIcon, NotFound, PageBar, rise, showAt, toast, TranscriptLoading, useAutoGrow, useGrowing, Waiting } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, Menu, ModeChip, NavIcon, NotFound, PageBar, rise, showAt, toast, TranscriptLoading, Unconfirmed, useAutoGrow, useGrowing, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
@@ -539,7 +539,14 @@ export function ChatsPage({
    */
   const shownRef = useRef(CHAT_WINDOW);
   const [cut, setCut] = useState<{ earlier: number; ownerAbove: number }>({ earlier: 0, ownerAbove: 0 });
-  const readChat = (id: string): ReturnType<typeof api.conversation> => api.conversation(id, shownRef.current);
+  /** Reads a chat's newest stretch as far back as is shown. Every read of the newest window is what opening the chat again draws first, whoever asked. */
+  const readChat = (id: string): ReturnType<typeof api.conversation> => {
+    const asked = shownRef.current;
+    return api.conversation(id, asked).then((got) => {
+      if (asked === CHAT_WINDOW) keep<KeptChat>(chatKey(id), { events: got.events, earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 });
+      return got;
+    });
+  };
   const showChat = (got: Awaited<ReturnType<typeof api.conversation>>): void => {
     setEvents(got.events);
     const next = { earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 };
@@ -804,7 +811,9 @@ export function ChatsPage({
       return;
     }
     let cancelled = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
     const id = activeId;
+    const asked = shownRef.current;
     void readChat(id)
       .then((got) => {
         const waiting = got.pending;
@@ -827,17 +836,19 @@ export function ChatsPage({
          * the fetch happens again once the turn is over.
          */
         if (holdTranscript) return;
+        // Show earlier was pressed on the kept copy while this was out: it is read again as far back as is shown now,
+        // never drawn over the longer stretch.
+        if (kept && asked < shownRef.current) return setRetries((n) => n + 1);
         const show = (): void => {
           if (cancelled) return;
           showChat(got);
+          setUnread((u) => (u === id ? null : u));
           setLoadedFor({ id, stamp });
           // The transcript now holds what the live view was holding, so the
           // handover is done and the steps can go. Doing this on turn-end
           // instead left the screen without either for the length of a fetch.
           settleProgress(id);
         };
-        // The newest window is what opening the chat again draws first.
-        if (shownRef.current === CHAT_WINDOW) keep<KeptChat>(chatKey(id), { events: got.events, earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 });
         // A copy kept from an earlier visit is on screen: what was read takes its place quietly.
         if (kept) return startTransition(show);
         // A chat already on screen takes what was read at once.
@@ -853,10 +864,17 @@ export function ChatsPage({
         // Emptying the transcript on a failed fetch turned one dropped
         // request into a chat that looks deleted. What is on screen is
         // still the last thing that was true. A chat never read says so, with Retry.
-        if (!cancelled && !mine) setUnread(id);
+        if (cancelled) return;
+        if (!mine) return setUnread(id);
+        // A copy kept from an earlier visit is not the last thing that was true: it says it could not be read, and is
+        // read again, at the pace of the page's own poll, until it is.
+        if (!kept) return;
+        setUnread(id);
+        again = setTimeout(() => setRetries((n) => n + 1), KEPT_RETRY_MS);
       });
     return () => {
       cancelled = true;
+      clearTimeout(again);
     };
   }, [activeId, stamp, sendingIn, loadedFor, justEnded, turnRunningHere, retries]);
 
@@ -870,7 +888,8 @@ export function ChatsPage({
   const [foundAt, setFoundAt] = useState<number | null>(null);
   useEffect(() => setFoundAt(null), [activeId]);
   useEffect(() => {
-    if (at === undefined || !activeId || loadedFor?.id !== activeId) return;
+    // A copy kept from an earlier visit counts its messages from where it was cut then: wait for this visit's read.
+    if (at === undefined || !activeId || loadedFor?.id !== activeId || Number.isNaN(loadedFor.stamp)) return;
     const index = Number(at);
     if (!Number.isInteger(index) || index < 0) return void clearAt();
     // Above what is read: read back to it first, and come here again when it is in.
@@ -2789,6 +2808,12 @@ export function ChatsPage({
                     </m.div>
                   ))}
                 </AnimatePresence>
+                {/* Kept from an earlier visit and not read again yet: under its newest message it says so if the read is slow or failed. */}
+                {active && loadedFor?.id === active.id && Number.isNaN(loadedFor.stamp) && (
+                  <Unconfirmed when failed={unread === active.id} onRetry={() => (setUnread(null), setRetries((n) => n + 1))}>
+                    {null}
+                  </Unconfirmed>
+                )}
               </div>
               </PictureGallery>
               </MentionNames>
@@ -3060,6 +3085,8 @@ const FRESH_TURN_MS = 15_000;
  * the first message showed.
  */
 const CHAT_WINDOW = 60;
+/** How long before a kept chat whose read failed is read again. */
+const KEPT_RETRY_MS = 5000;
 
 /** A chat as last read, kept between visits (resource.ts), so opening it again draws it at once. */
 interface KeptChat {
