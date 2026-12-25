@@ -142,7 +142,7 @@ describe("a chat opened again while KOS works in it", () => {
     seedProgress(["c1"]);
     serve(() => ({ events: [you("Plan the weekend", 1), kos("Here is a plan.", 2), you("Add a market trip", 3)] }));
     page("c1", [{ ...chat, activity: "working" }]);
-    expect(await screen.findByText("Add a market trip")).toBeTruthy();
+    expect(await screen.findByText("Add a market trip", undefined, { timeout: 5000 })).toBeTruthy();
   });
 
   it("draws it though the message sent there is still being answered: left for another chat and come back to", async () => {
@@ -162,9 +162,10 @@ describe("a chat opened again while KOS works in it", () => {
     said = [...said, you("Add a market trip", 3), kos("Looking at the market's hours.", 4)];
     const working = [{ ...chat, activity: "working" as const }, other];
     view.rerender(pageOf("c2", working));
-    await screen.findByText("Ordered.");
+    // Each first read holds its placeholder its minimum (the kit's waiting rule): given the time a busy machine needs.
+    await screen.findByText("Ordered.", undefined, { timeout: 5000 });
     view.rerender(pageOf("c1", working));
-    expect(await screen.findByText("Looking at the market's hours.")).toBeTruthy();
+    expect(await screen.findByText("Looking at the market's hours.", undefined, { timeout: 5000 })).toBeTruthy();
     expect(screen.getAllByText("Add a market trip").length).toBeGreaterThanOrEqual(1);
   });
 });
