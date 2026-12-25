@@ -156,6 +156,11 @@ export function rememberedWords(s: RememberedBrowser, now = Date.now()): string 
 
 type Gate = "checking" | "open" | "locked";
 
+/** Take away the bars the page itself draws while it loads (index.html, #boot): whatever draws in their place calls this. */
+export function clearBoot(): void {
+  document.getElementById("boot")?.remove();
+}
+
 /**
  * Nothing of the dashboard until KOS takes this tab: a KOS that asks for a
  * token answers 401 to everything, so the prompt for it comes first, and
@@ -180,7 +185,7 @@ export function TokenGate({ children }: { children: ReactNode }): ReactElement |
   }, [gate]);
   // The page's own bars (index.html) stay until the gate has its answer, so the wait for it is not a bare page.
   useEffect(() => {
-    if (gate !== "checking") document.getElementById("boot")?.remove();
+    if (gate !== "checking") clearBoot();
   }, [gate]);
   if (gate === "checking") return null;
   if (gate === "locked") {
