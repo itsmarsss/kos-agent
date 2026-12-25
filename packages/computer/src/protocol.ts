@@ -163,7 +163,9 @@ export type ErrorCode =
   | "stale"
   | "not_here"
   | "key"
-  | "away";
+  | "away"
+  /** Whole screen is on, and this is none of what it covers: an app it refuses, or work that is not the owner's turn. */
+  | "refused";
 
 export interface Reply {
   t: "reply";
@@ -173,9 +175,9 @@ export interface Reply {
   error?: { code: ErrorCode | string; message: string };
 }
 
-export type EventName = "session.paused" | "session.resumed" | "session.scrolled" | "session.extended" | "session.ended";
+export type EventName = "session.paused" | "session.resumed" | "session.scrolled" | "session.extended" | "session.whole" | "session.ended";
 
-export type EndReason = "owner" | "expired" | "idle" | "quit" | "host" | "window" | "away" | "detached" | "restarted";
+export type EndReason = "owner" | "expired" | "idle" | "quit" | "host" | "window" | "away" | "permission" | "detached" | "restarted";
 
 export interface DeviceEvent {
   t: "event";
@@ -287,15 +289,21 @@ export interface Grant {
  * by a standing grant kept there: the whole screen, or one app by bundle
  * id. Only the device says it; KOS sends nothing that makes or widens one.
  */
-export type SessionAuto = { screen: true } | { app: string };
+export type SessionAuto = { screen: true; whole?: true } | { app: string };
 
-/** The version of standing grants this KOS reads in a hello and in `session.begin`'s `auto`. */
-export const GRANTS_VERSION = 1;
+/**
+ * The version of standing grants this KOS reads in a hello and in `session.begin`'s `auto`.
+ * 2: the session may be in Whole screen (`auto.whole`, `session.whole`), read only from a device that says 2.
+ */
+export const GRANTS_VERSION = 2;
+
+/** Whose turn a session is asked in: the owner's own, at the time, or any other. What the device's Whole screen starts one by. */
+export type TurnKind = "owner" | "other";
 
 /** `auto` as a computer sent it: the screen, or one app; anything else is none. */
 export function readSessionAuto(v: unknown): SessionAuto | undefined {
   if (!isObject(v)) return undefined;
-  if (v.screen === true) return { screen: true };
+  if (v.screen === true) return { screen: true, ...(v.whole === true ? { whole: true as const } : {}) };
   return isString(v.app) && v.app.length > 0 && v.app.length <= 200 && !/\s/.test(v.app) ? { app: v.app } : undefined;
 }
 
@@ -515,7 +523,7 @@ function groupOf(raw: Record<string, unknown>): { dialog?: string; menu?: string
   return { ...(dialog ? { dialog } : {}), ...(menu ? { menu } : {}) };
 }
 
-const END_REASONS: readonly string[] = ["owner", "expired", "idle", "quit", "host", "window", "away", "detached", "restarted"] satisfies EndReason[];
+const END_REASONS: readonly string[] = ["owner", "expired", "idle", "quit", "host", "window", "away", "permission", "detached", "restarted"] satisfies EndReason[];
 
 /** Why a device says a session ended; any other word is KOS's own end of it, `host`. */
 export function readEndReason(v: unknown): EndReason {

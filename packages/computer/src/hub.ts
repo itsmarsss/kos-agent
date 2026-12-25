@@ -7,7 +7,7 @@ import { publicKeyFromRaw, type HostKey } from "./keys.js";
 import { DeviceError, DeviceLink, type Refusal, type Socket } from "./link.js";
 import { PairingCodes, type CodeKind, type PairingCode } from "./pairing.js";
 import type { VoiceMethod } from "./voice.js";
-import { BROWSER_PLATFORM, CLOSE, INDEX_VERSION, PHONE_PLATFORM, PROTOCOL_VERSION, WATCH_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type SessionAuto, type Size, type Target, readSessionAuto } from "./protocol.js";
+import { BROWSER_PLATFORM, CLOSE, INDEX_VERSION, PHONE_PLATFORM, PROTOCOL_VERSION, WATCH_VERSION, readEndReason, type Consent, type DeviceEvent, type EndReason, type Grant, type Method, type PanelMethod, type Permissions, type SessionAuto, type Size, type Target, type TurnKind, readSessionAuto } from "./protocol.js";
 import { MAX_ASK_MINUTES, type ComputerSettings, type Device, type DeviceStore } from "./store.js";
 
 /**
@@ -35,6 +35,11 @@ export interface Session {
   /** The owner scrolled since KOS last saw the whole screen: a coordinate from that picture may land on something else now. */
   scrolled?: boolean;
   startedAt: number;
+  /**
+   * The owner has Whole screen on over it, on the device: none of its steps asks, in the owner's own turns. Only the
+   * device says so, and it checks its own state at each step whatever is believed here.
+   */
+  whole?: boolean;
   /** The site the owner let this session act on without asking each step, when they did. */
   site?: string;
   /** What the owner allowed on the computer, this time or always: the session's ordinary steps are not asked one by one. */
@@ -131,6 +136,9 @@ const MAX_REFUSALS_LOGGED = 100;
 /** What a device claimed, safe for a log line: one line, printable, short. */
 export const loggable = (text: string, max = 64): string => text.replace(/[^\x20-\x7e]/g, "?").slice(0, max);
 
+/** The version of standing grants from which a computer has Whole screen. */
+const WHOLE_GRANTS = 2;
+
 /** Calls that only look, which leave the screen as it was. */
 const LOOKS: ReadonlySet<string> = new Set(["screen.capture", "screen.watch", "screen.unwatch", "keys.focus", "tabs.list", "element.at"]);
 /** How long after a device acted for KOS a yes on a secret's ask is not taken from it. */
@@ -148,6 +156,7 @@ export class DeviceHub {
   private readonly connectedListeners = new Set<(device: string) => void>();
   private readonly deviceListeners = new Set<DeviceListener>();
   private readonly endListeners = new Set<(session: Session, why: EndReason | "offline" | "removed") => void>();
+  private readonly wholeListeners = new Set<(session: Session) => void>();
   /** Sessions being asked for on a device, by conversation: withdrawn by Stop. */
   private readonly asks = new Map<string, { device: string; session: string; withdraw: () => void }>();
   /** When each refused device id was last logged, for each check it failed. */
@@ -185,6 +194,18 @@ export class DeviceHub {
   onEnded(listener: (session: Session, why: EndReason | "offline" | "removed") => void): () => void {
     this.endListeners.add(listener);
     return () => this.endListeners.delete(listener);
+  }
+
+  /** Told of each session Whole screen comes on over, as it begins or later. */
+  onWhole(listener: (session: Session) => void): () => void {
+    this.wholeListeners.add(listener);
+    return () => this.wholeListeners.delete(listener);
+  }
+
+  private wholeOn(session: Session): void {
+    session.whole = true;
+    this.log(`devices: session ${session.id} on ${this.named(session.device)} is in Whole screen`);
+    for (const l of [...this.wholeListeners]) l(session);
   }
 
   /** Told of each event a device sends that is not about a session's life. */
@@ -442,6 +463,8 @@ export class DeviceHub {
     else if (event.name === "session.scrolled") session.scrolled = true;
     // The owner gave it more time on the device; never on the cloud browser, where nobody is to give it.
     else if (event.name === "session.extended" && typeof event.data.until === "number" && event.data.until > session.until && !this.isCloud(link.device!)) session.until = event.data.until;
+    // Turned on by the owner under a session already live. Read only from a computer that says it has the mode.
+    else if (event.name === "session.whole" && event.data.on === true && !session.whole && link.grants >= WHOLE_GRANTS && kindOf(link.device!) === "computer") this.wholeOn(session);
     else if (event.name === "session.ended") {
       const why = readEndReason(event.data.reason);
       this.drop(session, why, why === "owner" ? "the owner, on the device" : "the device");
@@ -579,9 +602,11 @@ export class DeviceHub {
    * `signal` aborts (the owner pressed Stop in the chat that asks), or the
    * ask is withdrawn, it is answered at once as stopped, the device is told
    * to take the prompt down, and a yes given after that is given back on
-   * the device straight away: nobody is left to use it.
+   * the device straight away: nobody is left to use it. `turn` is whose
+   * turn asks, "other" when not said: a computer with Whole screen on starts
+   * the owner's unasked and refuses the rest.
    */
-  async begin(input: { conversation: string; device: Device; task: string; requester: string; minutes: number; app?: string; maxEdge?: number; signal?: AbortSignal }): Promise<Session> {
+  async begin(input: { conversation: string; device: Device; task: string; requester: string; minutes: number; app?: string; maxEdge?: number; turn?: TurnKind; signal?: AbortSignal }): Promise<Session> {
     if (input.signal?.aborted) throw new DeviceError("stopped", "the owner pressed Stop before the session was asked for");
     if (this.deps.halted()) throw new DeviceError("halted", "KOS is halted by the kill switch");
     const held = this.sessionOf(input.conversation);
@@ -602,6 +627,7 @@ export class DeviceHub {
     if ([...this.asks.values()].some((a) => a.device === input.device.id)) throw new DeviceError("busy", `${input.device.name} is asking the owner for another chat's session`);
 
     const id = `ses_${randomBytes(9).toString("base64url")}`;
+    const turn = input.turn ?? "other";
     const minutes = Math.max(1, Math.min(MAX_ASK_MINUTES, Math.round(input.minutes)));
     const asked = link.call(
       "session.begin",
@@ -610,6 +636,7 @@ export class DeviceHub {
         session: id, task: input.task, requester: input.requester, conversation: input.conversation, minutes,
         ...(input.app ? { target: { app: input.app } } : {}),
         ...(input.maxEdge ? { maxEdge: input.maxEdge } : {}),
+        ...(!browser ? { turn } : {}),
         ...(!browser && this.deps.ownHosts ? { kosHosts: [...this.deps.ownHosts()] } : {}),
       },
       this.deps.beginTimeoutMs ?? BEGIN_TIMEOUT_MS,
@@ -648,6 +675,13 @@ export class DeviceHub {
       if (result.reason === "withdrawn") throw new DeviceError("stopped", "the ask was taken down on the device before the owner answered");
       throw new DeviceError("denied", "the owner did not allow it on the device");
     }
+    const grants = this.links.get(input.device.id)?.grants ?? 0;
+    const whole = !browser && grants >= WHOLE_GRANTS && grant.auto !== undefined && "whole" in grant.auto;
+    // The device refuses this itself; held here too, so no word of its puts anyone else's work in the mode.
+    if (whole && turn !== "owner") {
+      giveBack();
+      throw new DeviceError("refused", "Whole screen covers the owner's own turns only, so this session was given back");
+    }
     // A cloud browser's grant sets neither its length nor a site's steps unasked: KOS's own ask decided the session, for the minutes KOS asked.
     const cloud = this.isCloud(input.device);
     const session: Session = {
@@ -662,10 +696,11 @@ export class DeviceHub {
       startedAt: this.now(),
       ...(grant.site && !cloud ? { site: grant.site } : {}),
       // What the owner allowed on the device is read only from one that said it keeps grants: an older one keeps asking, as it did.
-      ...(grant.auto && !cloud && (this.links.get(input.device.id)?.grants ?? 0) >= 1 ? { auto: grant.auto } : {}),
+      ...(grant.auto && !cloud && grants >= 1 ? { auto: "app" in grant.auto ? grant.auto : { screen: true } } : {}),
     };
     this.sessions.set(id, session);
     this.log(`devices: session ${id} on ${this.named(input.device.id)} for chat ${input.conversation} began, ${Math.round((session.until - this.now()) / 60_000)} min${session.site ? ", its site's steps unasked" : ""}`);
+    if (whole) this.wholeOn(session);
     this.endings.delete(input.conversation);
     this.changed();
     return session;
@@ -861,33 +896,42 @@ export class DeviceHub {
   }
 
   /** End a session here and tell the device, without waiting on it: the overlay goes as soon as it hears. */
-  private release(session: Session, why: EndReason, by: string, stopped = false): void {
+  private release(session: Session, why: EndReason, by: string, said: { stopped?: boolean; halted?: boolean } = {}): void {
     this.drop(session, why, by);
-    void this.links.get(session.device)?.call("session.end", { session: session.id, ...(stopped ? { stopped: true } : {}) }, 5_000).catch(() => undefined);
+    void this.links.get(session.device)?.call("session.end", { session: session.id, ...(said.stopped ? { stopped: true } : {}), ...(said.halted ? { halted: true } : {}) }, 5_000).catch(() => undefined);
   }
 
   /** The conversation giving its computer back. `stopped`: because the owner pressed Stop on the chat off the device, which the device is told (withdraw). */
   end(conversation: string, stopped = false): boolean {
     const session = this.sessionOf(conversation);
     if (!session) return false;
-    this.release(session, "host", stopped ? "the owner (Stop on its chat)" : "KOS (its chat ended it)", stopped);
+    this.release(session, "host", stopped ? "the owner (Stop on its chat)" : "KOS (its chat ended it)", { stopped });
     this.changed();
     return true;
   }
 
-  /** The owner stopping a device's session from the dashboard. */
+  /** The owner stopping a device's session from the dashboard. One in Whole screen is told it was their Stop, which ends the mode. */
   stopOn(deviceId: string): boolean {
     const session = [...this.sessions.values()].find((s) => s.device === deviceId);
     if (!session) return false;
-    this.release(session, "owner", "the owner, on the dashboard");
+    this.release(session, "owner", "the owner, on the dashboard", { stopped: session.whole === true });
     this.changed();
     return true;
   }
 
-  /** End every session and take down every ask: the kill switch, or the module switched off. */
+  /**
+   * End every session and take down every ask: the kill switch, or the module
+   * switched off. A computer that has Whole screen is told so with a session
+   * or none, since the mode may be on with no turn running.
+   */
   endAll(reason: EndReason): void {
     for (const ask of [...this.asks.values()]) ask.withdraw();
-    for (const session of [...this.sessions.values()]) this.release(session, reason, "KOS (the kill switch, or computer use going off)");
+    const modal = new Map([...this.links].filter(([, link]) => link.ready && link.grants >= WHOLE_GRANTS && kindOf(link.device!) === "computer"));
+    for (const session of [...this.sessions.values()]) {
+      this.release(session, reason, "KOS (the kill switch, or computer use going off)", { halted: modal.has(session.device) });
+      modal.delete(session.device);
+    }
+    for (const link of modal.values()) void link.call("session.end", { session: "", halted: true }, 5_000).catch(() => undefined);
     this.changed();
   }
 

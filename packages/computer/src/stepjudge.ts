@@ -53,6 +53,9 @@ export const heldNowText = (index: number): string => `Step ${index + 1} was not
 export const movedText = (index: number): string => `Step ${index + 1} was not done: the screen has moved since the owner approved this, and KOS no longer has what they approved it on. Call it again: it asks them to approve it again.`;
 export const notApprovedText = (index: number): string => `Step ${index + 1} was not done: what is there now is not what the owner approved.`;
 
+/** Why opening an app that is not running is held. */
+export const STARTS_APP = "starts an app that is not running";
+
 const NOTHING_LISTED: StepTarget = { role: "none" };
 
 const same = (a: StepTarget | undefined, b: StepTarget | undefined): boolean => a?.role === b?.role && (a?.name ?? "") === (b?.name ?? "");
@@ -74,9 +77,12 @@ const spotKey = (p: Point): string => `${p.x},${p.y}`;
  * granted on the device: each step runs unasked unless held, and a held one
  * only on the owner's recorded yes. `asked`: a chat set to Ask, where every
  * step is the owner's to approve. `unheld`: neither, where the device's own
- * consent covers the session's steps and none is asked or judged.
+ * consent covers the session's steps and none is asked or judged. `whole`:
+ * the owner has Whole screen on: each step is judged as under `judged`, so
+ * it lands only on what is there now, and one that would be held goes,
+ * with why it would have asked kept (`StepRun.skipped`).
  */
-export type StepRegime = "judged" | "asked" | "unheld";
+export type StepRegime = "judged" | "asked" | "unheld" | "whole";
 
 /** How a call is run: its regime, and the id of the owner's approval it runs on, when the guard recorded one for this call. */
 export interface RunUnder {
@@ -312,7 +318,7 @@ export class StepJudge {
 
   /** Why one step is held: by what it acts on, or because it would start an app the computer said is not running. */
   private held(chat: string | undefined, step: Record<string, unknown>, facts: ScreenFacts | undefined, intent: string | undefined): string | false {
-    if (step.action === "open" && chat && this.closed.get(chat)?.has(appKey(step.text))) return "starts an app that is not running";
+    if (step.action === "open" && chat && this.closed.get(chat)?.has(appKey(step.text))) return STARTS_APP;
     return stepGate(step, facts, intent);
   }
 
@@ -354,7 +360,7 @@ export class StepJudge {
     const card = yes ? { facts, unmoved: at.rev === this.rev(chat) && this.current.has(chat) } : undefined;
     // Where nothing is asked, the call was judged on the chat's last look: its facts, kept for the run while nothing was done since.
     const look = under.regime === "unheld" && this.current.has(chat) ? { facts: factsOf(this.indexes.get(chat)) } : undefined;
-    return new StepRun(this, chat, actions, intent, approved, card, look, lost);
+    return new StepRun(this, chat, actions, intent, approved, card, look, lost, under.regime === "whole");
   }
 
   /** Whether nothing was done on the chat's screen since its last look was read. */
@@ -414,7 +420,25 @@ export class StepRun {
     private readonly look: { facts: ScreenFacts | undefined } | undefined,
     /** Run on the owner's yes with the screen it was given on no longer kept. */
     private readonly lost = false,
+    /** In Whole screen: nothing is held, and what would have been is kept. */
+    private readonly whole = false,
   ) {}
+
+  /** Why each step that went in Whole screen would have asked, in the order they went. */
+  readonly skipped: { step: number; hold: string }[] = [];
+
+  /** What a step the gate holds is told; in Whole screen nothing, the hold kept as one skipped. */
+  private holds(index: number, gate: string | false): string | undefined {
+    if (!gate) return undefined;
+    if (!this.whole) return this.heldText(index);
+    this.skip(index, gate);
+    return undefined;
+  }
+
+  /** One more hold skipped, by a step only its doing could tell of (an app it started). */
+  skip(index: number, hold: string): void {
+    this.skipped.push({ step: index + 1, hold });
+  }
 
   /** What a step that is the owner's to approve, and is not covered here, is told. */
   private heldText(index: number): string {
@@ -457,10 +481,11 @@ export class StepRun {
     }
     const onScreen = needsScreen(step);
     // A step held by what it names (a press of "Send" by ref, a purchase in its intent) needs no screen to be judged: no yes, no press.
-    if (!points.length && !onScreen) return stepGate(step, undefined, this.intent) ? this.heldText(index) : undefined;
+    if (!points.length && !onScreen) return this.holds(index, stepGate(step, undefined, this.intent));
     // What the device cannot check itself (what is beside a point, the default button under a field named by ref) is read again.
     const facts = onScreen ? await this.judge.factsNow(this.chat, points.length > 0 || byRef(raw)) : undefined;
-    if (stepGate(step, facts, this.intent)) return this.heldText(index);
+    const held = this.holds(index, stepGate(step, facts, this.intent));
+    if (held) return held;
     // Keys go where the keyboard is: what had it, and what Return would press, are checked again as they are pressed.
     if (facts && !points.length && !byRef(raw)) expect.keys = keysOf(facts);
     this.expects.set(raw, expect);

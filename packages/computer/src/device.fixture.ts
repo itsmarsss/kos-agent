@@ -48,6 +48,10 @@ export class FakeDevice {
   indexVersion: number = INDEX_VERSION;
   /** The version of standing grants this device says it keeps; 0 for one that asks every session. */
   grants = 0;
+  /** The owner has Whole screen on here: what a session of theirs is given, as KOS for Mac answers it, and its apps refused. */
+  whole = false;
+  /** Apps refused in Whole screen, by name. */
+  refused: string[] = ["Terminal"];
   /** The version of `screen.watch` this device says it streams by; 0 for one that is only looked at, as KOS for Mac is today. */
   watchVersion = 0;
   /** The app in front is on the owner's hidden list: nothing of it is indexed or pictured. */
@@ -79,7 +83,8 @@ export class FakeDevice {
     // A session asked for an app is that app's window, open or not (it is brought up); a name nothing answers to
     // shares nothing. Asked for no app, it is the screen. As KOS for Mac scopes one (DeviceCore, AskedScope).
     this.answers.set("session.begin", (params) => {
-      const granted = { granted: true, until: Date.now() + 15 * 60_000, space: { width: 1232, height: 800 } };
+      if (this.whole && params.turn === "other") return { ok: false, code: "refused", message: "Whole screen is on for the owner's own turns." };
+      const granted = { granted: true, until: Date.now() + 15 * 60_000, space: { width: 1232, height: 800 }, ...(this.whole && params.turn === "owner" ? { auto: { screen: true, whole: true } } : {}) };
       const asked = (params.target as { app?: unknown } | undefined)?.app;
       if (typeof asked !== "string" || !asked.trim()) return { ok: true, result: granted };
       const app = this.apps.find((a) => a.toLowerCase() === asked.trim().toLowerCase());
@@ -123,10 +128,11 @@ export class FakeDevice {
     }
     // An app by name, as KOS for Mac opens one: those in `apps`, and said as it went.
     this.answers.set("app.open", (params) => {
+      if (this.whole && this.refused.some((a) => a.toLowerCase() === String(params.app).toLowerCase())) return { ok: false, code: "refused", message: `${String(params.app)} is refused while Whole screen is on.` };
       const app = this.apps.find((a) => a.toLowerCase() === String(params.app).toLowerCase());
       if (!app) return { ok: false, code: "bad_request", message: "No app on this Mac answers to that name." };
       // One that is not running is started only when KOS says the owner approved it, as on the Mac with no grant for it.
-      if (!this.running.has(app) && params.start !== true) return { ok: true, result: { app, launched: false, front: false, running: false } };
+      if (!this.running.has(app) && params.start !== true && !this.whole) return { ok: true, result: { app, launched: false, front: false, running: false } };
       const launched = !this.running.has(app);
       this.running.add(app);
       return { ok: true, result: { app, launched, front: true } };

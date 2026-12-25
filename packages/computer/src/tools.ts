@@ -9,7 +9,7 @@ import { DeviceError } from "./link.js";
 import { readElementAt, readIndex, type Capture, type Point, type Region, type ScreenIndex } from "./protocol.js";
 import { elementOf, indexText, refOf, saying, withoutFenceIds, withoutScreen } from "./screenindex.js";
 import { macSecrets } from "./secretmac.js";
-import { StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
+import { STARTS_APP, StepJudge, type StepExpect, type StepRun } from "./stepjudge.js";
 import { Stillness } from "./stillness.js";
 import { ScreenWatches, liveScreens } from "./watch.js";
 import { NO_REF, menuItemOf, readTarget, type StepTarget } from "./targetrisk.js";
@@ -157,6 +157,8 @@ interface Reads {
 
 /** One action of a run on a computer, checked. */
 interface DeviceAction {
+  /** Its place in the run, from 0. */
+  index: number;
   action: Action;
   input: Record<string, unknown>;
   /** Once it is done: whether the computer saw it change something before answering, so nothing need wait for it to land. */
@@ -175,6 +177,8 @@ interface StepCall {
   expect: StepExpect;
   /** The owner approved this step. */
   approved: boolean;
+  /** Told when the step started an app nobody was asked about: only in Whole screen. */
+  started(): void;
   /** The chat's last look is still of the screen as KOS left it. */
   looked: boolean;
   /** The turn's Stop. */
@@ -217,6 +221,8 @@ const AROUND = {
   dialog_closed: "A dialog closed.",
   focus_moved: "The keyboard moved.",
 } as const;
+/** What let a step go in Whole screen, as the audit names it. */
+const WHOLE_SCREEN = "whole screen";
 /** What a chat is told in place of an index of a screen that has not changed since it was last listed. */
 const UNCHANGED_LOOK = "The screen has not changed since your last look; its refs still hold.";
 /** As much of the owner's words as a session's prompt shows for a task KOS did not write. */
@@ -361,6 +367,8 @@ export function endingText(why: string, kind: "computer" | "browser" = "computer
       return "the window it was given closed";
     case "away":
       return "the Mac was locked, went to sleep, started its screen saver or changed user";
+    case "permission":
+      return "a permission KOS for Mac needs was taken from it";
     case "detached":
       return "the owner closed Chrome's debugging bar";
     case "restarted":
@@ -478,9 +486,12 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    */
   const passing = new Map<string, string>();
 
+  /** The owner's own turn, with them at it: never a guest, a schedule, a dispatch or another program's job. */
+  const ownTurn = (): boolean => isOwnerTurn() && isAttended();
+
   /** How long a session started now lasts: past its turn when the owner's own turn started it, or `keep` asked. */
   const lasts = (chat: string, session: Session, keep: boolean | undefined): boolean => {
-    const lasting = keep === true || (isOwnerTurn() && isAttended());
+    const lasting = keep === true || ownTurn();
     if (lasting) passing.delete(chat);
     else passing.set(chat, session.id);
     return lasting;
@@ -751,6 +762,15 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     return judge.gate(chat, input, str(input.intent));
   };
 
+  /** The same for the calling chat's session; nothing is held in Whole screen. */
+  const heldHere = (input: Record<string, unknown>): string | false => {
+    const chat = deps.caller();
+    return chat && hub.sessionOf(chat)?.whole ? false : heldBy(chat, input);
+  };
+
+  /** The calls Whole screen let go, as they were made, each with the holds it skipped, until the audit has them. */
+  const wentWhole = new Map<string, StepRun["skipped"]>();
+
   const actRisk: ToolRisk = {
     floor: "safe",
     // An action written as a line is its object form before anything below reads the call.
@@ -760,6 +780,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     escalate: (input) => {
       const chat = deps.caller();
       if (!chat || !hub.sessionOf(chat)) return false;
+      // Whole screen: none of its steps asks. A turn that is not the owner's is refused as the call runs, with no card either.
+      if (hub.sessionOf(chat)?.whole) return false;
       // The owner allowed this session on the computer itself (its ask, or a standing grant there): its ordinary steps
       // are not asked one by one, whoever's turn it is. What is held by what it acts on still asks, in Ask and in Auto.
       if (hub.sessionOf(chat)?.auto) return heldBy(chat, input);
@@ -774,12 +796,19 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     // The device refused typing into a password field in this session: typing again there is the owner's to allow.
     // And a step that cannot be taken back, by what it acts on (targetrisk.ts): a press of a control named for sending,
     // deleting or paying, a submit where a payment is being entered, the keys that do the same.
-    beyondAuto: (input) => heldBy(deps.caller(), input),
+    beyondAuto: (input) => heldHere(input),
     // And beyond every saved rule: a standing "Always" for this tool covers a session's ordinary steps, never one held
     // by what it acts on. That step raises its own card each time, and runs once on that card's yes.
-    held: (input) => heldBy(deps.caller(), input),
+    held: (input) => heldHere(input),
     why: "works the owner's screen: moves the pointer and types",
-    audited: keptOfScreen,
+    // In Whole screen the log says what let each call go, and why each step of it would have asked.
+    audited: (input, result) => {
+      const kept = keptOfScreen(input, result);
+      const key = JSON.stringify(input);
+      const skipped = wentWhole.get(key);
+      wentWhole.delete(key);
+      return skipped ? { ...kept, args: { ...kept.args, approvedBy: WHOLE_SCREEN, skipped } } : kept;
+    },
     // The same scroll, key or press of Next is a new act on a screen that moved: a repeat is a loop only when the screen it came to is the same.
     outcome: (result) => `${withoutFenceIds(result.content)}\n${(result.images ?? []).map((image) => digestOf(image.data)).join(" ")}`,
   };
@@ -827,7 +856,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       // A new session's first look is always sent whole, and its computer says again whether it settles.
       gone(chat);
       settling.delete(chat);
-      session = await ask({ conversation: chat, device, task: input.task, requester: deps.titleOf(chat), minutes: input.minutes ?? settings.askMinutes, maxEdge: SCREEN_EDGE, ...(input.app ? { app: input.app } : {}), ...(signal ? { signal } : {}) });
+      session = await ask({ conversation: chat, device, task: input.task, requester: deps.titleOf(chat), minutes: input.minutes ?? settings.askMinutes, maxEdge: SCREEN_EDGE, turn: ownTurn() ? "owner" : "other", ...(input.app ? { app: input.app } : {}), ...(signal ? { signal } : {}) });
     } catch (err) {
       remember(chat, err);
       // Offline: what is paired and on, so the next step can be the right one without asking.
@@ -947,7 +976,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       if (input.ref !== undefined && !refOf(input.ref)) throw new Error(`step ${i + 1}: ref is a @ref from your last look, like @e12`);
       if (action === "read" && !indexed(chat)) throw new Error(`step ${i + 1}: this computer lists nothing in words; a screenshot shows its screen`);
       if (REF_ONLY.has(action) && input.ref === undefined) throw new Error(`step ${i + 1}: ${action} needs a ref from your last look`);
-      return { action, input };
+      return { index: i, action, input };
     },
     name: (a) => a.action,
     perform: async (a, ctx) => {
@@ -957,7 +986,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       const looked = judge.isCurrent(chat);
       // Whatever the step does, the screen is no longer known to be as the last look left it.
       judge.acted(chat);
-      const done = await perform({ chat, session, action: a.action, input: a.input, waits: ctx.waits, expect: judged.expectOf(a.input), approved: judged.wasApproved(a.input), looked, ...(ctx.signal ? { signal: ctx.signal } : {}) });
+      const done = await perform({ chat, session, action: a.action, input: a.input, waits: ctx.waits, expect: judged.expectOf(a.input), approved: judged.wasApproved(a.input), looked, started: () => judged.skip(a.index, STARTS_APP), ...(ctx.signal ? { signal: ctx.signal } : {}) });
       a.landed = typeof done !== "string";
       // A click or a key that went through moves focus on from the password field the computer reported.
       if (a.action !== "type" && a.action !== "fill" && a.action !== "wait" && a.action !== "mouse_move") secureFocus.delete(chat);
@@ -996,11 +1025,12 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const waits = new WaitBudget();
     // On a computer that indexes its screen each step is judged again, or held to what was approved, as it comes up (stepjudge.ts).
     // Approved only where the guard recorded the owner's yes for this very call: never read off the screen.
-    const regime = deps.inAuto?.(chat) === true || session.auto !== undefined ? "judged" : deps.asksEachStep?.(chat) === true ? "asked" : "unheld";
+    const regime = session.whole && ownTurn() ? "whole" : deps.inAuto?.(chat) === true || session.auto !== undefined ? "judged" : deps.asksEachStep?.(chat) === true ? "asked" : "unheld";
     // The yes recorded for this very call, by what it was recorded for: never one a call around it runs on.
     const yes = approvalOf("computer.act", input);
     const stepRun = judge.begin(chat, input, actions, intent, { regime, ...(yes ? { approval: yes.id, ...(yes.askedOrder !== undefined ? { askedOrder: yes.askedOrder } : {}) } : {}) });
     const judged = indexed(chat) ? stepRun : undefined;
+    if (regime === "whole") wentWhole.set(JSON.stringify(input), stepRun.skipped);
     const listed: string[] = [];
     let kept = 0;
     const reads: Reads = {
@@ -1168,6 +1198,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
             if (looking) return begun;
             const note = "Nothing else was done: you had not seen this screen. Act on this picture.";
             return typeof begun === "string" ? `${begun} ${note}` : { ...begun, text: `${begun.text} ${note}` };
+          }
+          // Whole screen is for the owner's own turns: any other does nothing in it, a look included, but what they said yes to.
+          if (hub.sessionOf(chat)?.whole && !ownTurn() && !approvalOf("computer.act", input)) {
+            throw new Error("Whole screen is on over this session, for the owner's own turns only. Nothing was done and nobody was asked; tell the owner what this needs.");
           }
           // The step under way, on the device's bar and in its menu, as the owner reads it in the chat.
           hub.tellStatus(chat, { step: summarizeAction("computer.act", input), waiting: deps.waitingOn?.(chat) ?? false });
@@ -1374,7 +1408,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
    * a device call cannot be taken back once sent, so the runner stops
    * waiting on it rather than on the device.
    */
-  const perform = async ({ chat, session, action, input, waits, expect, approved, looked, signal }: StepCall): Promise<Done> => {
+  const perform = async ({ chat, session, action, input, waits, expect, approved, looked, started, signal }: StepCall): Promise<Done> => {
     const call = (method: Parameters<DeviceHub["act"]>[1], params: Record<string, unknown>): Promise<unknown> => abortable(hub.act(chat, method, params, undefined, signal), signal);
     const at = pair(input.coordinate, "coordinate");
     const ref = refOf(input.ref);
@@ -1467,6 +1501,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         const name = (typeof r.app === "string" && r.app.trim() ? r.app : app).replace(/\s+/g, " ").trim().slice(0, 80);
         judge.notRunning(chat, app, r.running === false);
         if (r.running === false) throw new Error(`${name} is not running, and starting an app is the owner's to approve. Nothing was started.`);
+        if (r.launched === true && !approved && session.whole) started();
         return `${r.launched === true ? "Started" : "Opened"} ${name}.${r.front === false ? " It has not come to the front." : ""}`;
       }
       case "mouse_move": {
@@ -1583,6 +1618,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     hub.end(chat, true);
   };
 
+  /** Whole screen coming on over a chat's session, or ending with it, and why, in the audit log. */
+  const recordWhole = (session: Session, on: boolean, why: string): void =>
+    deps.audit?.({ tool: "computer.whole", args: { on, device: session.device, session: session.id }, result: `${on ? "on" : "off"}: ${why}`, isError: false, riskTier: "safe", conversationId: session.conversation });
+
   /** The owner's Stop on a device: everything the chat holds or asks for there ends, and the turn with it. */
   const stopped = (chat: string): void => {
     denied.set(chat, STOPPED_TEXT);
@@ -1591,7 +1630,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     passing.delete(chat);
     settling.delete(chat);
     gone(chat);
-    hub.end(chat);
+    // Pressed on another device, the computer in Whole screen is told it was their Stop, which ends the mode there.
+    hub.end(chat, hub.sessionOf(chat)?.whole === true);
     // No turn to stop: nothing is left to remember it for, and the next turn may ask.
     if (!deps.stopTurn?.(chat)) {
       denied.delete(chat);
@@ -1648,8 +1688,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         hub.onEnded((session, why) => {
           judge.forget(session.conversation);
           looked.delete(session.conversation);
+          if (session.whole) recordWhole(session, false, endingText(why));
           if (why === "owner") stopped(session.conversation);
         }),
+        hub.onWhole((session) => recordWhole(session, true, "the owner turned it on, on the computer")),
       ];
     },
     deactivate() {
