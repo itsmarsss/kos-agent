@@ -49,7 +49,7 @@ export function SystemTab(): ReactElement {
         ]}
       />
       <SettingsCard title="Workspace" sub={<Explain>One folder holds everything KOS owns. KOS cannot see outside it.</Explain>}>
-        <Row label="Workspace" description={<Explain>Chosen when the host starts, with --workspace: another folder is a restart, not a setting.</Explain>} wide>
+        <Row label="Workspace" description={<Explain door>Chosen when the host starts, with --workspace: another folder is a restart, not a setting.</Explain>} wide>
           <span className="setting-value setting-value--mono" title={payload.workspace}>
             {payload.workspace}
           </span>

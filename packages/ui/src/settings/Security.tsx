@@ -137,7 +137,7 @@ export function SecurityTab(): ReactElement {
             }
           : {})}
       >
-        {rules?.length === 0 && <SettingRow label="Nothing kept yet" description={<Explain>When KOS asks before a risky step, Always lets it take that same step again without asking.</Explain>} />}
+        {rules?.length === 0 && <SettingRow label="Nothing kept yet" description={<Explain door>When KOS asks before a risky step, Always lets it take that same step again without asking.</Explain>} />}
         {shownRules.map((r) => (
           <SettingRow
             key={r.id}

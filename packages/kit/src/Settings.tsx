@@ -1,7 +1,9 @@
-import { isValidElement, useId, useState, type ReactElement, type ReactNode } from "react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import { isValidElement, useId, useLayoutEffect, useState, type ReactElement, type ReactNode } from "react";
 
 import { InfoIcon } from "./icons.js";
 import { Skeleton } from "./kit.js";
+import { inPlace, spring } from "./motion.js";
 import { useSheetMode } from "./sheetDrag.js";
 
 /**
@@ -25,7 +27,7 @@ import { useSheetMode } from "./sheetDrag.js";
  * with a clause of explanation stays whole. For a setting's description, a card's sub, a sheet's
  * subtitle and a field's hint alike.
  */
-export function Explain({ children }: { children: ReactNode }): ReactElement {
+export function Explain({ children }: { children: ReactNode; /** It says a default or what to do, not only how a thing works: as a setting's description, a phone keeps a door to it beside the name. */ door?: boolean }): ReactElement {
   return <span className="kos-explain">{children}</span>;
 }
 
@@ -59,8 +61,9 @@ export function SettingRow({ label, field, pills, description, more, mark, wide 
   const moreId = useId();
   const phone = useSheetMode();
   // A phone leaves out a description that only explains, so a More after it would hang
-  // from nothing: the door moves up beside the name, and opens both.
-  const about = phone && Boolean(more) && isValidElement<{ children?: ReactNode }>(description) && description.type === Explain ? description.props.children : undefined;
+  // from nothing: the door moves up beside the name, and opens both. A line marked as a door has one with no More.
+  const explained = isValidElement<{ children?: ReactNode; door?: boolean }>(description) && description.type === Explain ? description.props : undefined;
+  const about = phone && explained && (Boolean(more) || explained.door) ? explained.children : undefined;
   const classes = ["setting-row", wide && "setting-row--wide", mark !== undefined && "setting-row--item", off && "setting-row--off", className].filter(Boolean).join(" ");
   return (
     <div className={classes} data-field={field ?? (typeof label === "string" ? label : undefined)}>
@@ -96,9 +99,10 @@ export function SettingRow({ label, field, pills, description, more, mark, wide 
             )}
           </p>
         )}
-        {more && open && (
+        {(more || about !== undefined) && open && (
           <p className={`setting-desc${about === undefined ? " setting-desc--more" : ""}`} id={moreId}>
-            {about !== undefined && <>{about} </>}
+            {about}
+            {about !== undefined && more ? " " : null}
             {more}
           </p>
         )}
@@ -181,16 +185,29 @@ export interface StatusFact {
   listed?: boolean;
 }
 
+/** How many tabs' skeletons stand where a strip will be: a strip that takes one's place has cards to move, so it opens to its height. */
+let stripsWaiting = 0;
+
+const waits = (f: StatusFact): boolean => (f.tone === "warn" || f.tone === "danger") && !f.listed;
+
 /**
  * A tab's state at a glance: three facts or so, each a tile, at the top of
  * the tab. A phone's rows say their own state, so it keeps only the facts
  * that wait on the owner (warn, danger): a consequence is never left out.
+ * What a phone keeps comes and goes by opening to its height, never by
+ * moving the cards under it at once: when a read brings it after the tab's
+ * skeleton, when a later read does, and when what waited is settled. Drawn
+ * with the tab (from what was kept of an earlier visit), it is there from
+ * the first frame.
  */
 export function StatusStrip({ facts, label = "At a glance" }: { facts: readonly StatusFact[]; label?: string }): ReactElement {
-  return (
+  const phone = useSheetMode();
+  const still = useReducedMotion();
+  const [afterSkeleton] = useState(() => stripsWaiting > 0);
+  const strip = (
     <dl className="status-strip" aria-label={label}>
       {facts.map((f) => (
-        <div className={`status-tile${(f.tone === "warn" || f.tone === "danger") && !f.listed ? " status-tile--waits" : ""}`} key={f.label}>
+        <div className={`status-tile${waits(f) ? " status-tile--waits" : ""}`} key={f.label}>
           <dt className="label status-tile-label">
             {f.tone && <span className={`status-tile-dot status-tile-dot--${f.tone}`} aria-hidden="true" />}
             {f.label}
@@ -200,6 +217,21 @@ export function StatusStrip({ facts, label = "At a glance" }: { facts: readonly 
         </div>
       ))}
     </dl>
+  );
+  if (!phone) return strip;
+  return (
+    <AnimatePresence initial={afterSkeleton}>
+      {facts.some(waits) && (
+        <m.div
+          className="status-kept"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: "auto", opacity: 1, transition: still ? { duration: 0 } : { height: spring, opacity: inPlace.enter } }}
+          exit={{ height: 0, opacity: 0, transition: still ? { duration: 0 } : { height: spring, opacity: inPlace.exit } }}
+        >
+          {strip}
+        </m.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -241,6 +273,13 @@ export function SettingRowsLoading({ rows = 3 }: { rows?: number }): ReactElemen
  * many rows each card holds.
  */
 export function SettingsLoading({ strip = 3, cards = [4, 3], label = "Loading" }: { strip?: number; cards?: readonly number[]; label?: string }): ReactElement {
+  useLayoutEffect(() => {
+    if (strip === 0) return;
+    stripsWaiting += 1;
+    return () => {
+      stripsWaiting -= 1;
+    };
+  }, [strip]);
   return (
     <>
       {strip > 0 && (

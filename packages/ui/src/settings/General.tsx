@@ -131,13 +131,13 @@ export function GeneralTab(): ReactElement {
             <input className="kos-input" aria-label="Time zone" defaultValue={zone.value} onBlur={(e) => zone.set(e.target.value.trim())} />
           )}
         </Row>
-        <Row label="Owner id" description={<Explain>Who you are on every channel. Set at first run.</Explain>}>
+        <Row label="Owner id" description={<Explain door>Who you are on every channel. Set at first run.</Explain>}>
           <span className="setting-value setting-value--mono">{payload.profile.ownerId}</span>
           <button type="button" className="btn btn--sm btn--ghost" onClick={() => void navigator.clipboard.writeText(payload.profile.ownerId).then(() => toast.success("Copied your owner id"), (err: unknown) => toast.error(err))}>
             Copy
           </button>
         </Row>
-        <Row label="Standing rules" description={<Explain>{STANDING_RULES_HINT}</Explain>}>
+        <Row label="Standing rules" description={<Explain door>{STANDING_RULES_HINT}</Explain>}>
           <a className="link" href={hrefFor({ name: "memory" })}>
             Open Memory
           </a>
@@ -164,7 +164,7 @@ export function GeneralTab(): ReactElement {
         <Row label="Density" scope="this-browser" description={<Explain>Comfortable is larger type and spacing, for a phone.</Explain>} wide>
           <Chips small label="Density" options={DENSITIES} selected={density.value} onChoose={density.set} />
         </Row>
-        <Row label="KOS's face" description={<Explain>The blob in the sidebar, the chats and the tab icon. Left alone, it comes from the name.</Explain>} below={faceOpen ? <FaceEditor seed={KOS_SEED} value={face.value} onChange={face.set} label="KOS's face" /> : undefined}>
+        <Row label="KOS's face" description={<Explain door>The blob in the sidebar, the chats and the tab icon. Left alone, it comes from the name.</Explain>} below={faceOpen ? <FaceEditor seed={KOS_SEED} value={face.value} onChange={face.set} label="KOS's face" /> : undefined}>
           {!faceOpen && <Face seed={KOS_SEED} look={face.value} size={24} label="" />}
           <button type="button" className="btn btn--sm" aria-expanded={faceOpen} onClick={() => setFaceOpen((v) => !v)}>
             {faceOpen ? "Done" : "Change"}

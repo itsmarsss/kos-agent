@@ -60,8 +60,12 @@ describe("the settings pieces", () => {
           <SettingRow label="Catch up" description={<Explain>Runs a missed schedule late.</Explain>} more="Usually 12." />
           <SettingRow label="Check in" description="0 is off." more="Usually 30." />
           <SettingRow label="Name" description={<Explain>What KOS calls you.</Explain>} />
+          <SettingRow label="Owner id" description={<Explain door>Set at first run.</Explain>} />
         </>,
       );
+      // A line marked as a door has one with no More behind it, and opens to its own words.
+      fireEvent.click(screen.getByRole("button", { name: "About Owner id" }));
+      expect(container.querySelector('[data-field="Owner id"] .setting-desc')!.textContent).toBe("Set at first run.");
       // No line is left holding a lone More; the one whose line says a thing keeps it there.
       expect(screen.getAllByRole("button", { name: "More" })).toHaveLength(1);
       expect(container.querySelector('[data-field="Catch up"] .setting-desc')).toBeNull();

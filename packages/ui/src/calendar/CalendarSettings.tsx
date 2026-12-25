@@ -156,9 +156,9 @@ export function CalendarRows(): ReactElement {
         <Row label="Reminders for your accounts' events" description="None by default: Google and Outlook remind you themselves. Set some and KOS messages you too." wide>
           <ReminderList value={theirs.value} onChange={theirs.set} />
         </Row>
-        <NumberRow label="Read your accounts every" unit="min" range={LIMITS.refreshMinutes} control={ready ? refresh : null} description={<Explain>How often KOS reads each account's calendars again. Usually 15.</Explain>} />
+        <NumberRow label="Read your accounts every" unit="min" range={LIMITS.refreshMinutes} control={ready ? refresh : null} description={<Explain door>How often KOS reads each account's calendars again. Usually 15.</Explain>} />
         <NumberRow label="Days back KOS keeps" unit="days" range={LIMITS.pastDays} control={ready ? past : null} description={<Explain>How far into the past KOS keeps the accounts' events at hand.</Explain>} />
-        <NumberRow label="Days ahead KOS keeps" unit="days" range={LIMITS.futureDays} control={ready ? ahead : null} description={<Explain>How far ahead it keeps them; a day past these is read when it is opened.</Explain>} />
+        <NumberRow label="Days ahead KOS keeps" unit="days" range={LIMITS.futureDays} control={ready ? ahead : null} description={<Explain door>How far ahead it keeps them; a day past these is read when it is opened.</Explain>} />
       </SettingsCard>
     </>
   );

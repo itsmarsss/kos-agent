@@ -195,7 +195,7 @@ export function ModelsTab(): ReactElement {
           </SettingRow>
         ))}
       </SettingsCard>
-      <SettingsCard title="Provider keys" sub={<Explain>Write-only: KOS shows the last four characters, never the key. Each saves on its own Save.</Explain>}>
+      <SettingsCard title="Provider keys" sub={<><Explain>Write-only: KOS shows the last four characters, never the key.</Explain> <span>Each saves on its own Save.</span></>}>
         {keys.map((k) => {
           const meta = s.payload.secrets[k]!;
           return (

@@ -84,7 +84,7 @@ function Channels(): ReactElement {
       </SettingsCard>
       {hook && (
         <SettingsCard title="Webhooks">
-          <SecretRow label="Hook secret" masked={hook.masked} description={<Explain>What a webhook sends to start a job. KOS keeps only a check of it.</Explain>} save={(v) => saveEnv("KOS_HOOK_SECRET", v)} clear={clear("KOS_HOOK_SECRET", "hook secret", "Webhooks can no longer start a job.")} />
+          <SecretRow label="Hook secret" masked={hook.masked} description={<Explain door>What a webhook sends to start a job. KOS keeps only a check of it.</Explain>} save={(v) => saveEnv("KOS_HOOK_SECRET", v)} clear={clear("KOS_HOOK_SECRET", "hook secret", "Webhooks can no longer start a job.")} />
         </SettingsCard>
       )}
     </>
