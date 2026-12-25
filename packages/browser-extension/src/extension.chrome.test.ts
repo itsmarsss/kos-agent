@@ -1405,7 +1405,7 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     expect(await hint()).toBe("Listening, or type");
     await shown(".voice-controls > button[aria-label='Hands-free on']");
     expect(await badge()).toBe("MIC");
-    expect(sends().at(-1)).toBe("carry on and buy it");
+    expect(sends().at(-1)).toBe(kept);
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { onlyStopInSession: false } })`)).toMatchObject({ ok: true });
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and wrap it as a gift" }, { role: "kos", text: "Wrapped." }] })).toMatchObject({ ok: true });
     // Chrome's recognizer ending by itself on silence, again and again, changes nothing.

@@ -1193,8 +1193,6 @@ function Composer({
     put(backIn(held.current, unsent));
     unsentTaken();
   }, [unsent]);
-  // Grows with what is typed, as the dashboard's composer does, then scrolls.
-  useAutoGrow(box, text, COMPOSER_ROWS);
   const go = (): void => {
     if (!online || !text.trim()) return;
     // Heard words left in the box go as heard, though the owner sent them: never a command, and lifting no Stop.
@@ -1231,6 +1229,8 @@ function Composer({
   }, working, onlyStop);
   // What is heard takes the box's place. Hands-free with nothing heard yet leaves the box the owner's to type in.
   const listening = voice?.view.active === true && !voice.view.waitingOpen;
+  // Grows with what is typed, as the dashboard's composer does, then scrolls. Words kept while it was hidden are sized as it comes back.
+  useAutoGrow(box, text, COMPOSER_ROWS, listening);
   const waiting = voice?.view.waitingOpen === true;
   const waitingWords = voice?.view.reconnecting ? "Reconnecting…" : voice?.view.stopOnly ? "Say Stop, or hold to talk" : "Listening, or type";
   // Open for as long as it may hear: listening, about to, or hands-free between two things said.
