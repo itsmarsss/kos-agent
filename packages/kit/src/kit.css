@@ -1636,6 +1636,8 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) .empty:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding-inline: 0; }
   /* A count is state and shows: a group's, a tab's, a chip's. Only one its page says is the very figure beside the page's title (Count's `said`) is left out, by what the page knows, never by where the count sits. */
   :where([data-phone]) .count[data-said]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: none; }
+  /* While rows are chosen the bulk bar has the chips' place, and with them the figure: a group says its own again. */
+  :where([data-phone]) .list-under:has(> .list-bulk, > * > .list-bulk) .group-title > .count[data-said]:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { display: inline-block; }
   /* Compact: a chip's and a tab's count is a bare figure after the word, not a pill in a pill. */
   :where([data-phone]) :is(.list-filter-bar .chips > button > .count, .list-pages .list-page .count):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { padding: 0; background: none; }
   :where([data-phone]) .list-filter-bar .chips > button { gap: 0.3rem; }
@@ -1651,11 +1653,10 @@ body:has(.list-pane--beside) .kos-toasts { right: calc(380px + 2.5rem); }
   :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-label { grid-row: 1; }
   :where([data-phone]) dl.status-strip:not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .status-tile > .status-tile-detail { grid-column: 1 / -1; font-size: var(--text-base); white-space: normal; }
   /* A setting with words to read: its name and its control share the first line, and the words run the row's whole width under them, never a column squeezed beside a field. */
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { row-gap: 0.15rem; }
   :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text { display: contents; }
   :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > .setting-label { grid-column: 1; grid-row: 1; }
   :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-ctl { grid-column: 2; grid-row: 1; }
-  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > :is(.setting-desc, .collapse) { grid-column: 1 / -1; margin-top: 0; }
+  :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) > .setting-text > :is(.setting-desc, .collapse) { grid-column: 1 / -1; }
   /* The name has the line first: the control is as wide as itself and no wider. */
   :where([data-phone]) .setting-row:not(.setting-row--item, .setting-row--wide):has(> .setting-ctl):not(:has(> .setting-face)):not(:where(.list-pane, .kos-sheet, .kos-pop, .details-card, .drawer, .modal, .preview, .pal) *) { column-gap: 0.75rem; }
   /* A number field is one box that ends on the gutter, its unit inside it at the box's end: fields with a unit and without share that edge down the page. The box is as wide as its number and its unit's word, so the name keeps the line. What sits beside it (Reset) comes before it. */
