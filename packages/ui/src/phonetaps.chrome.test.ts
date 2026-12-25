@@ -527,7 +527,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   const SAID: readonly (readonly [string, readonly string[]])[] = [
     ["/settings/behaviour", ["0 is off.", "0 stops them.", "then no answer counts as no."]],
     ["/settings/memory", ["0 is no limit.", "It sees what KOS knows about you only under the tags you allow"]],
-    ["/settings/security", ["Sending anything to a site always asks.", "Revoke one and KOS asks again."]],
+    ["/settings/security", ["Sending anything to a site always asks.", "Revoke one and KOS asks again.", "Anyone on this computer can open KOS"]],
     ["/settings/connections/channels", ["Post without asking to you and channels only you can see. Anywhere others read always asks."]],
     ["/settings/extensions/mcp", ["KOS asks before each of a server's tools runs, until you mark that tool safe."]],
     ["/settings/system", ["Stops every turn and scheduled job until you resume.", "Waits until no chat is mid-turn and no build is running, so nothing is cut."]],
@@ -567,6 +567,65 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       }
     }, 30_000);
   }
+
+  // Placement on a settings page: where a row's door, its control's edge and a card's state sit.
+  interface RowPlace { name: string; lines: number; end: number | null; box: boolean; lone: boolean; about: boolean }
+  const places = (): Promise<RowPlace[]> =>
+    value(`[...document.querySelectorAll(".setting-row")].filter((r) => r.querySelector(":scope > .setting-ctl")).map((r) => {
+      const name = r.querySelector(".setting-name");
+      const last = [...r.querySelectorAll(":scope > .setting-ctl > *")].filter((k) => k.getBoundingClientRect().width > 0).sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
+      // A borderless button and a switch end their drawing inside their finger's box: the edge is where the ink ends.
+      const ink = !last ? null : last.matches(".btn--ghost, .switch") ? null : Math.round(last.getBoundingClientRect().right);
+      const more = r.querySelector(".setting-more");
+      const said = more ? [...more.parentElement.childNodes].some((n) => n !== more && (n.nodeType === 3 ? n.textContent.trim() : n.getBoundingClientRect && n.getBoundingClientRect().width > 0)) : true;
+      return { name: name.textContent.trim(), lines: Math.round(name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)), end: ink, box: !!r.querySelector(".setting-numbox"), lone: !said, about: !!r.querySelector(".setting-about") };
+    })`);
+  for (const route of ["/settings/memory", "/settings/behaviour"]) {
+    it(`${route}: no More hangs from nothing, every number box ends on the gutter, and a name keeps its line`, async () => {
+      await show(route);
+      for (const end = Date.now() + BOUND_MS; !(await places()).some((r) => r.box) && Date.now() < end; await pause(100));
+      const rows = await places();
+      const boxes = rows.filter((r) => r.box);
+      expect(boxes.length).toBeGreaterThan(3);
+      expect(rows.filter((r) => r.lone).map((r) => r.name)).toEqual([]);
+      expect(rows.some((r) => r.about)).toBe(true);
+      expect([...new Set(boxes.map((r) => r.end))]).toEqual([390 - 16]);
+      expect(rows.filter((r) => r.lines > 1).map((r) => r.name)).toEqual([]);
+    });
+  }
+
+  it("/settings/memory: the door beside a name opens what the phone left out", async () => {
+    await show("/settings/memory");
+    const door = `document.querySelector('[data-field="Chat length KOS rereads"] .setting-about')`;
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!${door}`)) && Date.now() < end; await pause(100));
+    expect(await seenText("About 3,000 characters is a page.")).toBe(false);
+    const hit = await value<{ w: number; h: number; sameLine: boolean }>(`(() => { const b = ${door}; const s = getComputedStyle(b, "::before"); const n = b.closest(".setting-name").getBoundingClientRect(); const r = b.getBoundingClientRect(); return { w: parseFloat(s.width), h: parseFloat(s.height), sameLine: r.top >= n.top - 1 && r.bottom <= n.bottom + 1 && n.height < 30 }; })()`);
+    expect(hit.w).toBeGreaterThanOrEqual(43.5);
+    expect(hit.h).toBeGreaterThanOrEqual(43.5);
+    expect(hit.sameLine).toBe(true);
+    await value(`(${door}.click(), true)`);
+    await pause(200);
+    expect(await value<string>(`document.querySelector('[data-field="Chat length KOS rereads"] .setting-desc').textContent`)).toBe("About 3,000 characters is a page. Usually 128,000.");
+  });
+
+  it("/settings/security: a card's state ends its heading's line, and the fact that waits on the owner leads the page", async () => {
+    await show("/settings/security");
+    const head = `[...document.querySelectorAll(".settings-card-head")].find((h) => h.querySelector(".settings-card-title").textContent === "Vault")`;
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${head})?.querySelector(".settings-card-action")`)) && Date.now() < end; await pause(100));
+    const at = await value<{ title: number[]; pill: number[] }>(`(() => { const h = ${head}; const t = h.querySelector(".settings-card-title").getBoundingClientRect(); const a = h.querySelector(".settings-card-action").getBoundingClientRect(); return { title: [t.top, t.bottom], pill: [a.top, a.bottom, a.right] }; })()`);
+    expect(Math.abs((at.title[0]! + at.title[1]!) / 2 - (at.pill[0]! + at.pill[1]!) / 2)).toBeLessThan(3);
+    expect(Math.round(at.pill[2]!)).toBe(390 - 16);
+    const tiles = await value<string[]>(`[...document.querySelectorAll(".status-tile")].filter((t) => t.getBoundingClientRect().height > 0).map((t) => t.querySelector("dt").textContent.trim())`);
+    expect(tiles).toEqual(["Token"]);
+  });
+
+  it("/settings/general: a borderless button ends its word on the gutter the boxed controls end on", async () => {
+    await show("/settings/general");
+    const copy = `[...document.querySelectorAll('[data-field="Owner id"] .setting-ctl button')].find((b) => b.textContent.trim() === "Copy")`;
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${copy})`)) && Date.now() < end; await pause(100));
+    const ink = await value<number>(`(() => { const b = ${copy}; const r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right; })()`);
+    expect(Math.abs(ink - (390 - 16))).toBeLessThanOrEqual(1);
+  });
 
   it("/settings/general: what only explains is a desk's, and comes back at a desk's width", async () => {
     await show("/settings/general");

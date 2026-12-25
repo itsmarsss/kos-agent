@@ -304,8 +304,12 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
         if (size === PHONE && (part === "side" || part === "strip")) continue;
         for (const k of ["x", "y", "w", "h"] as const) expect(waiting[part]![k], `${part} ${k}`).toBeCloseTo(read[part]![k], 0);
       }
-      // The first card starts where the read one does, as wide; how tall is its rows'.
-      for (const k of ["x", "y", "w"] as const) expect(waiting.card![k], `card ${k}`).toBeCloseTo(read.card![k], 0);
+      // The first card starts where the read one does, as wide; how tall is its rows'. A phone keeps of the strip only
+      // a fact that waits on the owner, known once read: that leads the pane from where the first card waited, the cards under it.
+      const kept = size === PHONE && (read.strip?.h ?? 0) > 0;
+      for (const k of ["x", "w"] as const) expect(waiting.card![k], `card ${k}`).toBeCloseTo(read.card![k], 0);
+      expect(waiting.card!.y, "card y").toBeCloseTo(kept ? read.strip!.y : read.card!.y, 0);
+      if (kept) expect(read.card!.y).toBeGreaterThan(read.strip!.y + read.strip!.h - 1);
     }, 60_000);
 
     it(`Settings on ${name}: a tab's own late reads hold their place too (Devices, Connections' accounts, System's version)`, async () => {
