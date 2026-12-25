@@ -66,7 +66,7 @@ export { STOP_LATE_MS, stoppingWords, useStopping, type Stopping } from "./stopp
 export { COMPOSER_ROWS, grownHeight, useAutoGrow } from "./autogrow.js";
 export { overlayScroll, useOverlayScroll } from "./OverlayScroll.js";
 export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";
-export { DangerZone, ScopePill, SCOPE_WORDS, SettingRow, SettingRowsLoading, SettingsCard, SettingsLoading, StatusStrip, type ScopeKind, type SettingRowProps, type SettingsCardProps, type StatusFact } from "./Settings.js";
+export { DangerZone, HowTo, ScopePill, SCOPE_WORDS, SettingRow, SettingRowsLoading, SettingsCard, SettingsLoading, StatusStrip, type ScopeKind, type SettingRowProps, type SettingsCardProps, type StatusFact } from "./Settings.js";
 export { useInstantSetting, type InstantControl, type InstantSetting } from "./instant.js";
 export { MonthPicker, type MonthPickerProps } from "./MonthPicker.js";
 export { BulkBar, FilterBar, Row, RowFold, RowGroup, RowsLoading, LONG_PRESS_MS, LONG_PRESS_SLOP, PHONE_WIDTH, useChoice, useLongPress, type Choice, type ListChoice, type ListToggles, type RowFoldControl, type RowProps, type RowSize, type RowTone, type SubPages } from "./List.js";

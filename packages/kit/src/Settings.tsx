@@ -37,6 +37,21 @@ function useAbout(name: ReactNode, about: ReactNode): { mark: ReactNode; open: b
   return { mark, open: open && Boolean(about), id };
 }
 
+/**
+ * Steps a person follows somewhere else (a provider's console, an app's
+ * install, a phone's Home Screen): one disclosure, shut until it is asked
+ * for, never paragraphs in the row. What is typed or pasted here (a code, a
+ * command, a field) stays outside it.
+ */
+export function HowTo({ label = "How to", children }: { label?: string; children: ReactNode }): ReactElement {
+  return (
+    <details className="howto">
+      <summary>{label}</summary>
+      <div className="howto-body">{children}</div>
+    </details>
+  );
+}
+
 export interface SettingRowProps {
   label: ReactNode;
   /** What a search names the row by, for the page to find and light it. */

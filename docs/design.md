@@ -226,9 +226,7 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   moves the cards at once: drawn from what the page kept of its last
   read it is there with the first frame, and when a read brings it or
   settles it, it opens to its height or closes from it on the kit's
-  spring (at once under reduced motion). An explanation that says a
-  default or what to do is marked `door` and keeps an info mark beside
-  the name. A button on a
+  spring (at once under reduced motion). A button on a
   field's line is the field's height. A
   dialog is a bottom sheet. A chat's state is one dot in one slot (the
   row's end, before its time) and an unread chat's name is heavier; read
@@ -621,21 +619,32 @@ state pill).
   browser"); consent, whole and at every width (what KOS reads, posts or
   runs without asking, and what always asks); a limit that bites ("0 is
   off", "Never fewer than the steps in a turn"); what to type when the
-  placeholder cannot show it. Steps the owner follows elsewhere (a
-  provider's console, pairing a device) are instructions, not explanation,
-  and stay where they are done.
+  placeholder cannot show it.
+- **Steps done elsewhere go behind one How to.** Installing an app, making
+  a provider's app in its console, Add to Home Screen, pairing: one `HowTo`
+  disclosure per thing, shut until asked for, never paragraphs in the row.
+  What is typed or pasted here (a code, a command, a field) stays outside
+  it, and so does any warning or consent.
 - **How it works goes behind the info mark, or goes.** The few things worth
   knowing that are none of the above sit behind the info mark beside the
   name: `about` on the kit's `SettingRow` and `SettingsCard`, a button in a
   44 px box, `aria-expanded` over the words it opens, in the Tab order. Most
   rows have none. It is never the only place a warning or consent is said.
-- **An empty list** is a title and at most its one action. A tab's strip of
+- **A confirm** is a title that names the thing and the action ("Delete
+  Recap?"), one line of consequence only when it is for good or reaches
+  outside KOS, and a button that says the verb. **A toast** is a few words;
+  its second line only when it says what to do. **An error** says what
+  happened and the one thing to do.
+- **An empty list** is a title and at most its one action, at every width. A tab's strip of
   facts is label and value; a line under a value only when it is a state or
   a consequence.
 - **The ratchet.** `copy.test.ts` counts each source file's description
   words (`copyscan.ts`: `description`, `sub`, `subtitle`, `hint`, `note`,
-  `detail`, an `EmptyState`'s body, `.hint` and its kin) and its words
-  behind info marks against `copy.ceiling.json`. A ceiling only goes down.
+  `detail`, an `EmptyState`'s body, `.hint` and its kin, a toast's and a
+  confirm's line, a long placeholder, an option's line, and any sentence
+  held loose in a constant or a function's answer) and its words behind
+  info marks and How tos against `copy.ceiling.json`. It reads source, so
+  a string the host sends is not seen: read the screen too. A ceiling only goes down.
   New copy that needs a line says which of the kinds above it is, in the
   PR, and raises its file's ceiling by hand.
 
