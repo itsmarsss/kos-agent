@@ -66,8 +66,9 @@ public final class VoiceModel: ObservableObject {
   /// Hands-free lost the recognizer and is trying it again: said where the listening is shown.
   @Published public private(set) var reconnecting = false
 
-  /// Where the words heard go: to KOS, as the owner's, with whether any of them were heard while KOS worked the device.
-  public var send: (_ words: String, _ duringSession: Bool) -> Void = { _, _ in }
+  /// Where the words heard go: to KOS, as the owner's, with whether any of them were heard while KOS worked the
+  /// device, and whether the owner's hand was on the button or the key for them (hands-free, it was not).
+  public var send: (_ words: String, _ duringSession: Bool, _ byHand: Bool) -> Void = { _, _, _ in }
   /// Told as listening starts, so a reply being read aloud stops for the owner's voice.
   public var willListen: () -> Void = {}
   /// Opens where the owner allows the microphone, once `denied`: the system's settings, which only the device can open.
@@ -303,19 +304,23 @@ public final class VoiceModel: ObservableObject {
       failed: { [weak self] why in self?.failed(why, round: mine) })
   }
 
-  /// A press or a key whose recognizer ended by itself before any word (its own wait for speech is a few seconds):
-  /// the listening is still the owner's, so the recognizer is started again in a moment and the press's own long
-  /// wait for a first word runs on. One that will not start again ends the listening, and says so.
+  /// A press or a key whose recognizer ended by itself before any word (its own wait for speech is a few seconds),
+  /// or a key still held whose recognizer ended with words (a long pause, its own time limit): the listening is
+  /// still the owner's, so the recognizer is started again in a moment. A press's long wait for a first word runs
+  /// on; a key's words are kept, and what it hears next follows them. One that will not start again ends the
+  /// listening: with what was heard sent, or saying so.
   private func listenOn(round mine: Int) {
     log("restart afterMs=\(Self.ms(Self.again)) way=\(way)")
     let sleep = self.sleep
     reopening?.cancel()
     reopening = Task { [weak self] in
       await sleep(Self.again)
-      guard !Task.isCancelled, let self, mine == self.round, self.state == .listening, self.words.isEmpty else { return }
+      guard !Task.isCancelled, let self, mine == self.round, self.state == .listening, self.words.isEmpty || self.way == .held else { return }
       do {
         try self.open(round: mine)
       } catch {
+        // Words a held key had already heard go, as they would by any other end.
+        if !self.words.isEmpty { return self.deliver(route: "noStart") }
         self.log("ended route=noStart")
         self.round += 1
         self.timer?.cancel()
@@ -367,6 +372,11 @@ public final class VoiceModel: ObservableObject {
     if !words.isEmpty, !onlyStop { mark() }
     // Ended by itself with nothing heard, under a press or a key: the owner has not finished, so it listens on.
     if final, words.isEmpty, way != .open, state == .listening { return listenOn(round: mine) }
+    // A key still held is the owner still speaking, whatever the recognizer ended on: only letting go sends.
+    if final, way == .held, state == .listening {
+      utterance.close()
+      return listenOn(round: mine)
+    }
     if final { return deliver(route: "final") }
     // Words still coming: the pause starts again from now. Before any word, a press keeps its long first wait and
     // hands-free times nothing.
@@ -401,7 +411,7 @@ public final class VoiceModel: ObservableObject {
   /// The thing said has ended, by `route`: the recognizer's last result, its error, the wait for a last result
   /// running out. Whatever was heard goes, or is kept with why it did not.
   private func deliver(route: String) {
-    log("ended route=\(route) chars=\(words.count)")
+    log("ended route=\(route) chars=\(words.count) segments=\(utterance.segments)")
     round += 1
     timer?.cancel()
     // Words for KOS, never a slash command: nothing heard can approve, set a mode or halt.
@@ -412,8 +422,8 @@ public final class VoiceModel: ObservableObject {
     if !said.isEmpty {
       // Where hands-free takes only Stop while KOS works: Stop while it still works, and nothing otherwise.
       if !onlyStop || (session && VoiceCommand.isStop(said)) {
-        log("sent chars=\(said.count) duringSession=\(during)")
-        send(said, during)
+        log("sent chars=\(said.count) duringSession=\(during) byHand=\(!wasOpen)")
+        send(said, during, !wasOpen)
       } else {
         keep(said, .working)
       }

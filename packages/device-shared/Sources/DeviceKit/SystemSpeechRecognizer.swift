@@ -37,6 +37,13 @@ public enum SpeechEnd {
   public static func isQuiet(domain: String, code: Int) -> Bool {
     quiet[domain]?.contains(code) == true
   }
+
+  /// Whether a callback is the recognizer's last: its result says so, or it came with a quiet error. A quiet error
+  /// beside a result that is not final is still the end of the task: taken otherwise, hands-free sat "on" over a
+  /// recognizer that would say nothing more.
+  public static func isLast(resultFinal: Bool?, quiet: Bool) -> Bool {
+    resultFinal == true || quiet
+  }
 }
 
 /// Which language the recognizer listens in: the owner's. Apple's default takes the device's region as well as its
@@ -242,7 +249,7 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
       // Ending on silence, or because it was asked to, is how a recognizer ends, not a failure.
       let quiet = problem.map { SpeechEnd.isQuiet(domain: $0.domain, code: $0.code) } == true
       let heard = Told(
-        words: result?.bestTranscription.formattedString, final: (result?.isFinal ?? false) || (result == nil && quiet),
+        words: result?.bestTranscription.formattedString, final: SpeechEnd.isLast(resultFinal: result?.isFinal, quiet: quiet),
         failure: quiet ? nil : problem?.localizedDescription, code: problem.map { "domain=\($0.domain) code=\($0.code)" }, quiet: quiet)
       // In the order they came: the main queue keeps it, where a task for each would not have to.
       DispatchQueue.main.async { MainActor.assumeIsolated { told(heard) } }

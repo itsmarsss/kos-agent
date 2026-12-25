@@ -141,7 +141,7 @@ public struct ChatView: View {
           // The owner holding the Mac, it is theirs to hand back or stop, here as on the bar.
           if let foot = model.foot {
             if model.heldByOwner {
-              HeldCard(handBack: model.handBack, stop: model.stop)
+              HeldCard(handBack: { model.handBack(false) }, stop: model.stop)
             } else {
               Working(what: foot, since: model.workingSince ?? Date(), live: model.footLive)
             }

@@ -9,13 +9,16 @@ import SwiftUI
 /// the app KOS is working in. It keeps out of KOS's way: before KOS points
 /// anywhere under it, the bar moves to the other edge of the screen. It is
 /// as wide as what the bar says now, never wider than the screen's free part:
-/// whenever what it says changes, it is fitted again (`SessionBar.frame`).
+/// whenever what it says changes, it is fitted again (`SessionBar.frame`),
+/// at its leading end, so Stop stays where it is.
 @MainActor
 final class HUDPanel: NSPanel {
   private let bar: SessionBarModel
   private let visibleFrame: CGRect
   private let host: NSView
   private var fitting: AnyCancellable?
+  /// Where the bar's trailing edge was first put: kept, so Stop stays under the pointer that is going to it.
+  private var trailing: CGFloat?
   private(set) var atBottom = false
 
   init(
@@ -83,7 +86,9 @@ final class HUDPanel: NSPanel {
   private func place(bottom: Bool, animated: Bool) {
     atBottom = bottom
     // The bar's own padding keeps it, and its glow, off the screen's edge.
-    setFrame(SessionBar.frame(ideal: host.fittingSize, visible: visibleFrame, bottom: bottom), display: true, animate: animated)
+    let frame = SessionBar.frame(ideal: host.fittingSize, visible: visibleFrame, bottom: bottom, trailing: trailing)
+    trailing = trailing ?? frame.maxX
+    setFrame(frame, display: true, animate: animated)
   }
 }
 

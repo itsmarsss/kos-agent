@@ -10,7 +10,7 @@ import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
 import { canRecord, chromeSpeech, voiceSource, type Recorded, type VoiceSource } from "./recognizers.js";
-import { isStop } from "./voice.js";
+import { isStop, VOICE_WORDS } from "./voice.js";
 import { Heard, useVoice, VoiceControls, VoiceNote } from "./voicepanel.js";
 import { isHidden } from "./settings.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
@@ -27,6 +27,12 @@ import type { ConsentRequest, KosState, PopupState } from "./worker.js";
  */
 
 /** A chat the panel may switch to. */
+/** How heard words came: while KOS worked this Chrome, and under the owner's press or hold (hands-free, neither hand was behind them). */
+interface HeardHow {
+  duringSession: boolean;
+  byHand: boolean;
+}
+
 interface ChatItem {
   id: string;
   title: string;
@@ -97,7 +103,7 @@ function useChat(windowId: number | undefined, online: boolean): {
   /** Said under the chat, until the owner does something else. */
   warn: (why: string) => void;
   say: (message: Record<string, unknown>) => void;
-  send: (text: string, selection?: Quote, heard?: { duringSession: boolean }) => void;
+  send: (text: string, selection?: Quote, heard?: HeardHow) => void;
   answer: (message: Record<string, unknown>) => void;
   answerRead: (id: string, granted: boolean) => void;
 } {
@@ -195,6 +201,9 @@ function useChat(windowId: number | undefined, online: boolean): {
           clearTimeout(call.timer);
           return typeof message["text"] === "string" ? call.done(message["text"]) : call.failed(new Error(String(message["error"] ?? "")));
         }
+        case "chat.held":
+          // Hands-free words went to a session the owner's hand holds: sent and shown, and it stays theirs.
+          return setError(VOICE_WORDS.heardHeld);
         case "talk":
           return setTalks((n) => n + 1);
         case "state":
@@ -302,7 +311,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     post(message);
   }, []);
   const send = useCallback(
-    (text: string, about?: Quote, heard?: { duringSession: boolean }) => {
+    (text: string, about?: Quote, heard?: HeardHow) => {
       const said = text.trim();
       if (!said) return;
       if (about) setQuotes((q) => new Map(q).set(quoteKey(shownChat.current, said), about));
@@ -311,7 +320,7 @@ function useChat(windowId: number | undefined, online: boolean): {
       taking.current = setTimeout(() => giveBack("KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box."), TAKE_MS);
       // Typed in the box, or heard by the microphone: said which, since only typed words lift a Stop and KOS reads no command in heard ones.
       // Heard while KOS worked this Chrome says that too: KOS taints the turn that takes it, as with a page's text.
-      const how = heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}) } : { typed: true };
+      const how = heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), ...(heard.byHand ? { hand: true } : {}) } : { typed: true };
       say({ type: "send", ...how, text: said, ...(about ? { quote: { text: about.text } } : {}) });
     },
     [say],
@@ -427,11 +436,13 @@ function Panel(): ReactElement {
   // When it was pressed goes with it: a Stop that waited for the worker is not for a turn begun since.
   const stop = (): void => say({ type: "stop", at: Date.now() });
   const micOpen = useCallback((on: boolean) => say({ type: "listening", on }), [say]);
-  // Words to a chat whose session the owner holds hand it back with them: KOS takes them at its next step, and
-  // nobody has to press Hand back first. A command of the chat's hands nothing back.
-  const sendOn = (text: string, about?: Quote, heard?: { duringSession: boolean }): void => {
+  // Words to a chat whose session the owner holds hand it back with them, when their hand sent them: typed, or
+  // heard under their press or hold. KOS takes them at its next step, and nobody has to press Hand back first. A
+  // command of the chat's hands nothing back, and nor does what hands-free heard: a voice in the room does not end
+  // a pause their hand made (the worker says so in the panel, and ends a pause that was only the voice's own).
+  const sendOn = (text: string, about?: Quote, heard?: HeardHow): void => {
     send(text, about, heard);
-    if (session?.paused && text.trim() && (heard !== undefined || !isCommand(text))) say({ type: "handback" });
+    if (session?.paused && text.trim() && (heard ? heard.byHand : !isCommand(text))) say({ type: "handback", ...(heard ? { voice: true } : {}) });
   };
   // Stop, said aloud: whatever KOS is at in this Chrome ends, another chat's session too, and this chat's turn with it.
   const stopSaid = (): void => {
@@ -1083,7 +1094,7 @@ function Composer({
   online: boolean;
   k: KosState | undefined;
   /** `heard` marks words the microphone heard, which KOS reads no command in, and whether KOS worked this Chrome meanwhile. */
-  send: (t: string, selection?: Quote, heard?: { duringSession: boolean }) => void;
+  send: (t: string, selection?: Quote, heard?: HeardHow) => void;
   /** A turn, a session or an ask is on the go: the button is Stop. */
   busy: boolean;
   /** KOS is working this Chrome, for this chat or another: what is heard meanwhile says so. */
@@ -1148,14 +1159,14 @@ function Composer({
   // What was said goes as the owner's words, with the selection as typed words take it. Stop, said whole, is the
   // button; with nothing going there is nothing to stop, and the word goes to KOS.
   const voice = useVoice(source, {
-    heard: (words, duringSession) => {
+    heard: (words, duringSession, byHand) => {
       if ((busy || working) && isStop(words)) return stopSaid();
       // Hands-free stays on while KOS's line is down; what it hears then has nowhere to go: said, and kept in the box.
       if (!online) {
         setText((t) => t || words);
         return warn("KOS is not connected, so that was not sent.");
       }
-      send(words, quoting, { duringSession });
+      send(words, quoting, { duringSession, byHand });
       if (quoting) setSetAside(quoting.text);
     },
     // Not sent on purpose: the note under the box says why, and the words wait in it, unsent, unless a press took over.

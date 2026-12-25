@@ -61,14 +61,17 @@ function voice(speech = new FakeSpeech()) {
   const sent: string[] = [];
   /** For each send, whether its words were heard while KOS worked this Chrome. */
   const during: boolean[] = [];
+  /** For each send, whether the owner's press or hold was behind it. */
+  const byHand: boolean[] = [];
   const dropped: [string, VoiceDrop][] = [];
 
   /** Each `speaking` told, and each send, in the order they came. */
   const order: string[] = [];
   const machine = new VoiceMachine(speech, {
-    send: (words, duringSession) => {
+    send: (words, duringSession, hand) => {
       sent.push(words);
       during.push(duringSession);
+      byHand.push(hand);
       order.push("send");
     },
     dropped: (words, why) => void dropped.push([words, why]),
@@ -77,7 +80,7 @@ function voice(speech = new FakeSpeech()) {
     timers,
   });
   const state = (): string => machine.view().state.kind;
-  return { machine, speech, timers, sent, during, dropped, order, state };
+  return { machine, speech, timers, sent, during, byHand, dropped, order, state };
 }
 
 describe("the microphone button's machine", () => {
@@ -124,6 +127,61 @@ describe("the microphone button's machine", () => {
     expect(state()).toBe("finishing");
     speech.say("open the report and scroll", true);
     expect(sent).toEqual(["open the report and scroll"]);
+  });
+
+  it("keeps what a recognizer that ended under a hold still on had heard, listens on, and sends only on release", async () => {
+    const { machine, speech, timers, sent, byHand, state } = voice();
+    machine.hold();
+    await settle();
+    // The recognizer ends by itself, the button still down: half a sentence is not sent.
+    speech.say("open the report", true);
+    expect(sent).toEqual([]);
+    expect(state()).toBe("listening");
+    expect(machine.view().words).toBe("open the report");
+    expect(timers.pending?.ms).toBe(AGAIN_MS);
+    timers.fire();
+    await settle();
+    expect(speech.starts).toBe(2);
+    // A second recognizer starts from nothing: what it hears follows what the first heard, short or long.
+    speech.say("and");
+    speech.say("and scroll to the very end of the last section");
+    expect(machine.view().words).toBe("open the report and scroll to the very end of the last section");
+    machine.release();
+    speech.say("and scroll to the very end of the last section", true);
+    expect(sent).toEqual(["open the report and scroll to the very end of the last section"]);
+    expect(byHand).toEqual([true]);
+    expect(state()).toBe("idle");
+  });
+
+  it("never loses a hold's words to a recognizer that will not listen on", async () => {
+    const { machine, speech, timers, sent, state } = voice();
+    machine.hold();
+    await settle();
+    speech.say("open the report", true);
+    speech.refuses = "No microphone";
+    timers.fire();
+    await settle();
+    expect(sent).toEqual(["open the report"]);
+    expect(state()).toBe("idle");
+    expect(machine.view().note).toBeUndefined();
+  });
+
+  it("says whether the owner's hand was behind what it sends: a press or a hold yes, hands-free no", async () => {
+    const { machine, speech, sent, byHand } = voice();
+    machine.press();
+    await settle();
+    speech.say("open the report", true);
+    machine.setHandsFree(true);
+    await settle();
+    speech.say("and the next", true);
+    await settle();
+    // A press on what hands-free is hearing makes those words the owner's own.
+    speech.say("then save");
+    machine.press();
+    speech.say("then save", true);
+    expect(sent).toEqual(["open the report", "and the next", "then save"]);
+    expect(byHand).toEqual([true, false, true]);
+    machine.cancel();
   });
 
   it("says nothing for a hold let go before listening began, and release means nothing to a press", async () => {

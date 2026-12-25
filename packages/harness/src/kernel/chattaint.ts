@@ -50,6 +50,19 @@ export class ChatTaints {
     return this.db.prepare(`DELETE FROM chat_taint WHERE conversation_id = ?`).run(conversationId).changes > 0;
   }
 
+  /**
+   * The owner's own hand in the chat again: what a microphone heard while KOS worked (`speech`) stands no longer.
+   * A typed message is the owner confirming where the chat goes, which heard words never could. Nothing a turn
+   * read is let go by it: a page, a file, a guest stay until the owner trusts the chat.
+   */
+  confirmSpeech(conversationId: string): void {
+    const kept = this.of(conversationId);
+    const rest = kept.filter((s) => s.kind !== "speech");
+    if (rest.length === kept.length) return;
+    if (!rest.length) return void this.clear(conversationId);
+    this.db.prepare(`UPDATE chat_taint SET sources = ? WHERE conversation_id = ?`).run(JSON.stringify(rest), conversationId);
+  }
+
   /** A copy of a chat's history carries what it holds. */
   copy(from: string, to: string): void {
     this.add(to, this.of(from));

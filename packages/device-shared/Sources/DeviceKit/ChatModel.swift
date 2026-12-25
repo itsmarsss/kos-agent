@@ -353,8 +353,9 @@ public final class ChatModel: ObservableObject {
   public var askMentions: (String) -> Void = { _ in }
   /// Stop this chat's turn, its session and any ask for one.
   public var stop: () -> Void = {}
-  /// Give the Mac back to KOS after taking it over.
-  public var handBack: () -> Void = {}
+  /// Give the Mac back to KOS after taking it over. `byVoice`: by words heard, with no press of Hand back and no
+  /// pointer on its way off a button, so the device starts no wait on the pointer for it.
+  public var handBack: (_ byVoice: Bool) -> Void = { _ in }
   /// Whether the owner's hands are on the device this moment, asked as their words go (`spoken`: heard, not typed):
   /// a session they hold is not handed back from under a drag, or under what they are typing elsewhere.
   public var ownerBusy: (_ spoken: Bool) -> Bool = { _ in false }
@@ -380,8 +381,10 @@ public final class ChatModel: ObservableObject {
   }
 
   /// Words the microphone heard: the owner's, and never a command, whatever they begin with.
-  public func sayHeard(_ words: String, duringSession: Bool = false) {
-    say(words, files: [], said: .heard(duringSession: duringSession))
+  /// `handsBack`: the owner's hand was on the button or the key for them, or the pause on the session is the
+  /// voice's own (Said).
+  public func sayHeard(_ words: String, duringSession: Bool = false, handsBack: Bool = false) {
+    say(words, files: [], said: .heard(duringSession: duringSession, handsBack: handsBack))
   }
 
   /// The owner's words and the names of the files that go with them, which may be all there is. `quoting` false
@@ -405,9 +408,13 @@ public final class ChatModel: ObservableObject {
     }
     working = true
     send(said, quoted, how)
-    // Words to a chat whose session the owner holds hand it back with them: KOS takes them at its next step, and
-    // nobody has to press Hand back first. Not from under their hands: mid-drag or mid-word elsewhere, it stays theirs.
-    if !command, session == .paused, !ownerBusy(how.spoken) { handBack() }
+    // Words to a chat whose session the owner holds hand it back with them, when their hand sent them: typed, or
+    // heard under their press or their key (or the pause was only the voice's own). KOS takes them at its next
+    // step, and nobody has to press Hand back first. Not from under their hands: mid-drag or mid-word elsewhere,
+    // it stays theirs. What hands-free heard over a pause their hand made goes and is shown, and hands nothing
+    // back: a voice in the room does not end it. The chat says so.
+    guard !command, session == .paused else { return }
+    if how.handsBack, !ownerBusy(how.spoken) { handBack(how.spoken) } else if !how.handsBack { hint = VoiceWords.desk.heardHeld }
   }
 
   /// What the owner has selected now, read afresh: nothing, or what they put aside or sent, offers nothing.

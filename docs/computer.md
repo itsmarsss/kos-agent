@@ -1740,20 +1740,30 @@ press or the key (hands-free, from their first word) the session of the
 chat they speak in pauses, `session.paused` as for a click, and the step in
 flight is not followed by another. Their words go as `chat.send`, which a
 running turn takes in at its next step, and then the session is handed back
-(`session.resumed`). A click or a key of theirs meanwhile makes the pause
-theirs, handed back by them or by their next words (below). Another chat's session is left
-alone.
+(`session.resumed`); a hand-back by voice starts no wait on the pointer. A
+click or a key of theirs meanwhile makes the pause theirs, handed back by
+their hand (below). Another chat's session is left alone.
 
 Words heard while any session is live on the device, this chat's or
 another's, by hands-free, the key or a press, steer the work: they are
 sent to the chat as the owner's, and say so twice, `"voice": true` and
 `"duringSession": true`. A microphone cannot tell the owner from the room
 or from what the computer plays, so KOS takes such words as it takes text
-off the screen: the turn that takes them is tainted (`speech`), and
-nothing it does from then on rides Auto or a saved yes; what would be held
-asks, as always. They are never a command, never an approval, and never
-lift a Stop. That is judged as the words are heard, not as they are sent:
-a thing said that began or ended while the session was live is marked.
+off the screen: the turn that takes them is tainted (`speech`), and no
+risky call of it that reaches outside the workspace rides Auto or a saved
+yes; each asks. A turn such words open is not the owner's own words
+either: no Auto, no browsing grant, no site named as theirs, no session
+started unasked. The model is told the words were heard by the microphone
+while KOS worked that device. The session's ordinary steps on the Mac,
+under the grant the owner gave it, still run. The mark stays on the chat
+until the owner next types there, which lifts it (and nothing a page or a
+file left). They are never a command, never an approval, and never lift a
+Stop. That is judged as the words are heard, not as they are sent: a thing
+said that began or ended while the session was live is marked. The host
+marks them too, whichever device heard them, while any session on one of
+the owner's own devices is live and for a minute after one ends (the cloud
+browser's do not count). After a Stop, heard words that were still waiting
+for the turn are not run: the chat lists them as heard and not run.
 
 The owner may have hands-free hear only Stop meanwhile instead: Settings,
 Voice, **During a session, hear only Stop**, off by default. On, hands-free
@@ -1770,14 +1780,24 @@ to it: the turn takes them at its next step, in the same chat, and the
 chat shows them where it heard them. What came with them that the owner
 did not write (the title of the window or the page beside the chat, the
 `speech` mark) holds nothing back: the running turn is tainted with it
-from that step on, as a turn of their own would have been. Sent to a chat
-whose session the owner holds ("Paused, you have control"), they hand the
-session back with them, so nobody presses Hand back first. Not from under
-their hands: with a button of the pointer down, or, for words they spoke,
-a key typed within the last second (`OwnerTyping`), the session stays
-theirs and the words wait for their Hand back. Their hand on the Mac takes
-it over again as ever. A command of the chat's hands nothing
-back. Stop stops everything, as before.
+from that step on, as a turn of their own would have been.
+
+**Handing back.** A session the owner holds ("Paused, you have control")
+is handed back by their hand: Hand back, pressed; words they type to its
+chat, which go with it, so nobody presses Hand back first; or words heard
+under their press of the microphone button or their held talk key. Not
+from under their hands: with a button of the pointer down, or, for words
+they spoke, a key typed within the last second (`OwnerTyping`), the
+session stays theirs. The voice by itself ends only a pause the voice
+made. What hands-free hears over a pause their hand made is sent and
+shown, steers once the session goes on, and hands nothing back: the chat
+says "Heard. Hand back to continue." A command of the chat's hands
+nothing back. Their hand on the Mac takes it over again as ever. Stop
+stops everything, as before.
+
+A key held sends on release and not before: a recognizer that ends by
+itself under the key (a long pause, its own time limit) is started again,
+and what it had heard is kept and sent with the rest.
 
 **The bar.** The bar at the top of the screen is as wide as what it says
 and never wider than the screen's free part, under the menu bar and the
@@ -1785,6 +1805,9 @@ notch (`SessionBar.frame`); its window is fitted again whenever what it
 says changes. Short of room the words give way, the line under the
 headline first, then the headline; the microphone has its own place,
 listening or not, and the buttons keep their size on one line, Stop whole.
+Stop does not move: the bar is centred as it appears and fitted at its
+leading end from then on, its trailing edge kept, so a step being named
+never slides Stop from under the pointer going to it.
 
 **The voice log.** KOS for Mac writes one line at each change of the
 microphone's state to the unified log, subsystem

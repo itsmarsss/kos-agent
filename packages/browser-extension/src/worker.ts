@@ -1469,9 +1469,9 @@ async function pause(): Promise<void> {
   await Promise.all([paint(), badge()]);
 }
 
-async function resume(): Promise<void> {
+async function resume(byVoice = false): Promise<void> {
   if (!session?.paused) return;
-  session.resume(Date.now());
+  session.resume(Date.now(), byVoice);
   tell("session.resumed", { session: session.info.id });
   note("resumed");
   await Promise.all([paint(), badge()]);
@@ -1990,6 +1990,8 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       // Heard while KOS worked this Chrome says so too: the turn that takes it is tainted, as by a page's text.
       const spoken = message["voice"] === true ? { voice: true, ...(message["duringSession"] === true ? { duringSession: true } : {}) } : {};
       link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
+      // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
+      if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });
       return;
     }
     case "decide": {
@@ -2048,7 +2050,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       return pause();
     case "handback":
       ownHand();
-      return resume();
+      return resume(message["voice"] === true);
     case "speaking":
       return message["on"] === true ? voiceBegan(panel) : voiceEnded(panel);
     case "listening":
@@ -2083,7 +2085,7 @@ async function voiceBegan(panel: Panel): Promise<void> {
 async function voiceEnded(panel: Panel): Promise<void> {
   if (speakingIn !== panel) return;
   speakingIn = undefined;
-  if (voiceHold.ended() && worksFor(panel)) await resume();
+  if (voiceHold.ended() && worksFor(panel)) await resume(true);
 }
 
 /** Take over or Hand back, pressed: the pause is the owner's own, no voice's and no shortcut's. */

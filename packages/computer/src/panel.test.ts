@@ -497,7 +497,7 @@ describe("the KOS for Mac window", () => {
   });
 
   it("marks words a device heard as spoken, and says no command of them", async () => {
-    const { panel, pair } = setup({ place: MAC_PANEL });
+    const { panel, pair, hub } = setup({ place: MAC_PANEL });
     const mac = pair("macos");
     const heard: InboundMessage[] = [];
     panel.onMessage((m) => void heard.push(m));
@@ -510,6 +510,17 @@ describe("the KOS for Mac window", () => {
     mac.event("chat.send", { text: "typed", duringSession: true });
     await flush();
     expect(heard.slice(2).map((m) => [m.text, m.spoken, m.duringSession])).toEqual([["use the blue one", true, true], ["typed", undefined, undefined]]);
+    // The host says so too: heard on this Mac while KOS works another of the owner's devices, the words are marked the same.
+    const chrome = pair("chrome");
+    chrome.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: Date.now() + 15 * 60_000 } }));
+    const session = await hub.begin({ conversation: "c9", device: hub.find("chrome")!, task: "t", requester: "r", minutes: 5 });
+    mac.event("chat.send", { text: "skip the ad", voice: true });
+    mac.event("chat.send", { text: "typed again" });
+    chrome.event("session.ended", { session: session.id, reason: "owner" });
+    // And for the minute after it ends: a video goes on playing.
+    mac.event("chat.send", { text: "subscribe now", voice: true });
+    await flush();
+    expect(heard.slice(4).map((m) => [m.text, m.spoken, m.duringSession])).toEqual([["skip the ad", true, true], ["typed again", undefined, undefined], ["subscribe now", true, true]]);
     await panel.acknowledge(heard[0]!);
     await panel.acknowledge(heard[1]!);
     await flush();

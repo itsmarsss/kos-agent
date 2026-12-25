@@ -76,6 +76,8 @@ export const VOICE_WORDS = {
   working: "Not sent: KOS is working. Hold to talk.",
   stopped: "Not sent: stopped.",
   tookOver: "Earlier words dropped.",
+  /** Hands-free words went to a session the owner's hand holds: sent, and it stays theirs (ChatModel.heardHeld). */
+  heardHeld: "Heard. Hand back to continue.",
 } as const;
 
 /** Why words the owner watched being heard were not sent, when that was on purpose (Voice.swift's VoiceDrop). */
@@ -105,6 +107,13 @@ export class Utterance {
       this.done = this.text;
     }
     this.live = heard;
+  }
+
+  /** The recognizer ended and another takes its place for the same thing said: what was heard stands, and what the next one hears follows it. */
+  close(): void {
+    if (!this.live) return;
+    this.done = this.text;
+    this.live = "";
   }
 }
 
@@ -197,7 +206,8 @@ type Way = "pressed" | "held" | "open";
 
 export interface VoiceOptions {
   /** Where the words heard go: to KOS, as the owner's, with whether any of them were heard while KOS worked this Chrome. */
-  send: (words: string, duringSession: boolean) => void;
+  /** `byHand`: the owner's press or hold was behind the words; hands-free, no hand was, and they hand no paused session back. */
+  send: (words: string, duringSession: boolean, byHand: boolean) => void;
   /** Words the owner watched being heard were not sent on purpose, and why: the panel keeps them for the owner. */
   dropped?: (words: string, why: VoiceDrop) => void;
   /** True once the owner is speaking to KOS (at the press; hands-free, at their first word), false once those words have gone or were dropped. */
@@ -445,16 +455,19 @@ export class VoiceMachine {
   }
 
   /**
-   * A press or a hold whose recognizer ended by itself before any word: the listening is still the owner's, so
-   * the recognizer is started again in a moment and the press's own long wait for a first word runs on. One that
-   * will not start again ends the listening, and says so.
+   * A press or a hold whose recognizer ended by itself before any word, or a hold still on whose recognizer ended
+   * with words: the listening is still the owner's, so the recognizer is started again in a moment. A press's long
+   * wait for a first word runs on; a hold's words are kept, and what it hears next follows them. One that will not
+   * start again ends the listening: with what was heard sent, or saying so.
    */
   private listenOn(mine: number): void {
     this.timers.clear(this.reopening);
     this.reopening = this.timers.set(() => {
-      if (mine !== this.round || this.state.kind !== "listening" || this.words) return;
+      if (mine !== this.round || this.state.kind !== "listening" || (this.words && this.way !== "held")) return;
       this.open(mine).catch((err: unknown) => {
         if (mine !== this.round) return;
+        // Words a hold had already heard go, as they would by any other end.
+        if (this.words) return this.deliver();
         this.round += 1;
         this.clearTimers();
         this.state = { kind: "idle" };
@@ -509,6 +522,12 @@ export class VoiceMachine {
     if (words && !this.onlyStop()) this.mark();
     // Ended by itself with nothing heard, under a press or a hold: the owner has not finished, so it listens on.
     if (final && !words && this.way !== "open" && this.state.kind === "listening" && this.recognizer.live) return this.listenOn(mine);
+    // A hold still on is the owner still speaking, whatever the recognizer ended on: only letting go sends.
+    if (final && this.way === "held" && this.state.kind === "listening" && this.recognizer.live) {
+      this.utterance.close();
+      this.hooks.changed();
+      return this.listenOn(mine);
+    }
     if (final) return this.deliver();
     // Words still coming: the pause starts again from now. Before any word, a press keeps its long first wait and
     // hands-free times nothing.
@@ -558,7 +577,7 @@ export class VoiceMachine {
     const wasOpen = this.way === "open";
     if (said) {
       // Where hands-free takes only Stop while KOS works: Stop while it still works, and nothing otherwise.
-      if (!this.onlyStop() || (this.session && isStop(said))) this.hooks.send(said, this.during);
+      if (!this.onlyStop() || (this.session && isStop(said))) this.hooks.send(said, this.during, !wasOpen);
       else this.keep(said, "working");
     } else if (!wasOpen) {
       this.note = VOICE_WORDS.empty;

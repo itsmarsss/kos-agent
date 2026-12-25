@@ -389,7 +389,7 @@ public final class Phone: ObservableObject {
     glance.askKOS = { [weak self] in self?.tell(.glance) }
     artifacts.tell = { [weak self] event in self?.tell(event) }
     // Spoken words go alone: a question asked hands-free (Ask KOS) takes no file the owner did not see go with it.
-    voice.send = { [weak self] words, _ in self?.chat.sayHeard(words) }
+    voice.send = { [weak self] words, _, _ in self?.chat.sayHeard(words) }
     // The owner's voice wins: a reply being read stops for it.
     voice.willListen = { [weak self] in self?.reader.stop() }
     // A turn ending changes what is running: the glance is asked again.

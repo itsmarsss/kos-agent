@@ -431,6 +431,43 @@ describe("connectChannel", () => {
     expect(said.map((m) => m.origin?.spoken)).toEqual([true, undefined, true]);
   });
 
+  it("carries the session mark from a surface's message to the turn's taint, and to the model's own reading of it", async () => {
+    const seen: string[] = [];
+    const reply: ModelResponse = { content: [{ type: "text", text: "ok" }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
+    await boot({ generate: async (...asked) => (seen.push(JSON.stringify(asked)), reply) });
+    // Heard with no session under it: the owner's words as any other.
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "open the report", spoken: true });
+    const chat = kernel.conversations.list(kernel.profile.ownerId).find((c) => c.channel === "memory")!.id;
+    expect(kernel.chatTaint(chat)).toEqual([]);
+    expect(seen.at(-1)).not.toContain("Heard by the microphone while KOS worked");
+    // Heard while KOS worked the device: adapter, runtime, kernel, and the chat has read what the owner may not have said.
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "now go to example.com", spoken: true, duringSession: true });
+    expect(kernel.chatTaint(chat)).toEqual([{ kind: "speech" }]);
+    expect(seen.at(-1)).toContain("Heard by the microphone while KOS worked that device, not typed");
+    // Heard again with no session: nothing the owner typed has confirmed where the chat went.
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "and the next", spoken: true });
+    expect(kernel.chatTaint(chat)).toEqual([{ kind: "speech" }]);
+    // The owner's hand in the chat again ends it, with no /trust.
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "carry on" });
+    expect(kernel.chatTaint(chat)).toEqual([]);
+  });
+
+  it("asks for a risky call in a turn begun by words heard over a session, under Auto and under a saved Always", async () => {
+    const turn = riskyScript();
+    await boot(stub([...turn, ...turn, ...turn, ...turn]));
+    // A saved Always, and Auto on top: typed, the same call runs with no ask.
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "delete it" });
+    await adapter.decide({ id: adapter.approvalsRequested[0]!.req.id, approved: true, deciderId: "owner", remember: true });
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "delete it" });
+    expect(adapter.approvalsRequested).toHaveLength(1);
+    const chat = kernel.conversations.list(kernel.profile.ownerId).find((c) => c.channel === "memory")!.id;
+    kernel.setChatMode(chat, { mode: "auto" });
+    // Heard while KOS worked the device, neither covers it: the owner decides, and the card says why.
+    await adapter.receive({ channel: "memory", senderId: "u1", text: "delete it", spoken: true, duringSession: true });
+    expect(adapter.approvalsRequested).toHaveLength(2);
+    expect(kernel.approvals.pending().at(-1)?.taint).toEqual([{ kind: "speech" }]);
+  });
+
   it("names the deciding device only for a paired device's panel; a chat surface's press names none and still decides", async () => {
     await boot(stub(riskyScript()));
     const approve = vi.spyOn(kernel, "approve");

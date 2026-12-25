@@ -484,6 +484,26 @@ describe("a session", () => {
     expect(hub.list()[0]?.session).toMatchObject({ conversation: "c1", task: "open Figma", paused: false });
   });
 
+  it("knows KOS is working one of the owner's devices, or was a moment ago, and never counts the cloud browser", async () => {
+    let now = 1_000_000;
+    const hub = new DeviceHub({ store: new DeviceStore(openDatabase(":memory:")), hostKey, halted: () => false, now: () => now, log: () => undefined, beginTimeoutMs: 200, callTimeoutMs: 200, lineGraceMs: 0 });
+    const mac = await online(hub);
+    const cloud = await chromeAs(hub, "Cloud browser", true);
+    cloud.answers.set("session.begin", () => ({ ok: true, result: { granted: true, until: now + 15 * 60_000 } }));
+    expect(hub.workedLately(60_000)).toBe(false);
+    const away = await hub.begin({ conversation: "c2", device: hub.find("cloud browser")!, task: "t", requester: "r", minutes: 5 });
+    expect(hub.workedLately(60_000)).toBe(false);
+    const session = await hub.begin({ conversation: "c1", device: hub.find("studio")!, task: "t", requester: "r", minutes: 5 });
+    expect(hub.workedLately(60_000)).toBe(true);
+    mac.event("session.ended", { session: session.id, reason: "owner" });
+    now += 59_000;
+    expect(hub.workedLately(60_000)).toBe(true);
+    // The cloud browser's session ending starts no minute of its own.
+    cloud.event("session.ended", { session: away.id, reason: "done" });
+    now += 1_000;
+    expect(hub.workedLately(60_000)).toBe(false);
+  });
+
   it("tells a computer what it is at, and never a Chrome, which has no bar for it", async () => {
     const { hub } = setup();
     const mac = await online(hub);
