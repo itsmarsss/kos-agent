@@ -235,6 +235,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
     );
   };
 
+  const barCount = phone ? shownCount : owned.length;
   const editingProject = editing === null ? null : (projects.find((p) => p.slug === editing) ?? null);
   return (
     <div className="projects-page" ref={list}>
@@ -243,7 +244,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
         bar={
           <PageBar
             title="Projects"
-            {...(loading ? {} : { count: phone ? shownCount : owned.length })}
+            {...(loading ? {} : { count: barCount })}
             search={{ value: query, onChange: setQuery, noun: "projects", onEscape: () => focusCard(keyAt) }}
             primary={
               onCreate && (
@@ -279,7 +280,7 @@ export function ProjectsPage({ projects, pagesByProject, conversations, crons, o
 
         {groups.map(([group, items]) => (
           <section key={group} className="projects-group" aria-label={group === "system" || several ? groupWords(group) : "Projects"}>
-            {(several || group === "system") && <GroupHead title={groupWords(group)} count={items.length} />}
+            {(several || group === "system") && <GroupHead title={groupWords(group)} count={items.length} said={items.length === barCount} />}
             <ul className={`project-grid arrive${phone ? " tiles" : ""}`} {...(phone ? held.area : {})}>
               {items.map(cardOf)}
             </ul>

@@ -9,12 +9,12 @@ import { Count, IconButton } from "./kit.js";
  * Inbox's Approvals, Memory's Everywhere, Projects' KOS's own, a sheet's
  * "When it runs" are this one head, not four.
  */
-export function GroupHead({ title, count, action, as: Tag = "h2", id }: { title: ReactNode; count?: number; action?: ReactNode; as?: "h2" | "h3"; id?: string }): ReactElement {
+export function GroupHead({ title, count, said = false, action, as: Tag = "h2", id }: { title: ReactNode; count?: number; /** The page already says this same figure beside its title or on the chosen chip (Count's `said`). */ said?: boolean; action?: ReactNode; as?: "h2" | "h3"; id?: string }): ReactElement {
   return (
     <div className="group-head">
       <Tag className="group-title" id={id}>
         {title}
-        {count !== undefined && <Count n={count} />}
+        {count !== undefined && <Count n={count} said={said} />}
       </Tag>
       {action && <span className="group-action">{action}</span>}
     </div>

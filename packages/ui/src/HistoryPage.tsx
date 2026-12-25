@@ -397,7 +397,7 @@ export function HistoryPage({ crons, conversations, projects, openRun, onOpenSte
             const n = runsOf(dayRows);
             const outside = dayRows.length - n;
             return (
-              <RowGroup key={day} title={day} label={day} count={n} {...(outside > 0 ? { action: <span className="runs-group-note">{`${outside} outside a run`}</span> } : {})}>
+              <RowGroup key={day} title={day} label={day} count={n} said={filter === "failed" && n === failedCount} {...(outside > 0 ? { action: <span className="runs-group-note">{`${outside} outside a run`}</span> } : {})}>
                 {dayRows.flatMap((item) => {
                   const open = folded.has(item.id) && countOf(item) > 0;
                   const row =

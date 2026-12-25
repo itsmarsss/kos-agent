@@ -240,6 +240,8 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
   // The counts follow the search, so a chip never offers more than it shows.
   const count = (f: BlobFilter): number => views.filter((v) => blobShown(v, f, query)).length;
   const allCount = count("all") + (filter === "all" ? unreadable.length : invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)).length);
+  /** What the chosen chip says: a group that is the whole of it does not say it again. */
+  const told = filter === "all" ? allCount : count(filter);
   const chips: ChipOption<BlobFilter>[] = [
     ["all", <>All <Count n={allCount} said={agents !== null && allCount === agents.length + invalid.length} /></>],
     ["working", <>Working <Count n={count("working")} /></>],
@@ -488,14 +490,14 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
             />
           )}
           {rows.length > 0 && (
-            <RowGroup title="Yours" count={rows.length}>
+            <RowGroup title="Yours" count={rows.length} said={rows.length === told}>
               {rows.map((v) => (
                 <BlobRow key={v.blob.name} view={v} narrow={narrow} open={v.blob.name === shown} chosen={choice.chosen.has(v.blob.name)} choosing={choosing} current={v.blob.name === keyAt} busy={busy || running.has(v.blob.name)} acts={rowActs} onChoose={choice.toggle} />
               ))}
             </RowGroup>
           )}
           {unreadable.length > 0 && (
-            <RowGroup title="Can't be read" count={unreadable.length}>
+            <RowGroup title="Can't be read" count={unreadable.length} said={unreadable.length === told}>
               {unreadable.map((bad) => (
                 <Row
                   key={bad.path}

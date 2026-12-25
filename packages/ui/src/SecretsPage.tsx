@@ -263,7 +263,7 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
       <ListLayout
         bar={bar}
         mode={mode}
-        {...(state === "rows" || state === "no-match" ? { filter: <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} {...(mode === "beside" ? { tail: "KOS never sees a value" } : {})} /> } : {})}
+        {...(state === "rows" || state === "no-match" ? { filter: <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} /> } : {})}
         pane={
           open &&
           status && (
@@ -333,12 +333,12 @@ export function SecretsPage({ conversations = [] }: { conversations?: readonly {
             />
           )}
           {vault.length > 0 && (
-            <RowGroup title="In the vault" count={vault.length}>
+            <RowGroup title="In the vault" count={vault.length} said={vault.length === counts[filter]}>
               {vault.map(row)}
             </RowGroup>
           )}
           {env.length > 0 && (
-            <RowGroup title="From the env file" count={env.length}>
+            <RowGroup title="From the env file" count={env.length} said={env.length === counts[filter]}>
               {env.map(row)}
             </RowGroup>
           )}

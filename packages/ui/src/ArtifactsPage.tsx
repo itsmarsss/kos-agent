@@ -469,7 +469,7 @@ export function ArtifactsPage({
             <section key={ownerValue(items[0]!)} className="artifact-group" role="listitem">
               <h2 className="label">
                 {ownerName(items[0]!, projects)}
-                <Count n={items.length} />
+                <Count n={items.length} said={items.length === shown.length} />
               </h2>
               <CardGrid items={items} label={ownerName(items[0]!, projects)} tiles={phone ? held.area : undefined}>
                 {card}

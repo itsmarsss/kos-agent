@@ -234,7 +234,7 @@ export function SchedulesPage({ crons, projects, conversations, loading, editing
             />
           )}
           {groups.map((g) => (
-            <RowGroup key={g.title} title={g.title} count={g.jobs.length}>
+            <RowGroup key={g.title} title={g.title} count={g.jobs.length} said={g.jobs.length === count(filter)}>
               {g.jobs.map((c) => (
                 <ScheduleRow key={c.id} narrow={narrow} job={c} face={c.conversationId ? faces.get(c.conversationId) : undefined} open={c.id === editing} held={held.held === String(c.id)} current={String(c.id) === keyAt} running={firing === c.id || c.running === true} fixing={fixing === c.id} acts={acts} />
               ))}

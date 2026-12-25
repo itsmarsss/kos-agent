@@ -662,7 +662,7 @@ export function MemoryClaims({ pages, menu, projectNames, titles, onChanged }: M
             </>
           )}
           {paged.map(({ group, rows }) => (
-            <RowGroup key={group.id} title={group.title} count={group.claims.length}>
+            <RowGroup key={group.id} title={group.title} count={group.claims.length} said={filter !== "decide" && group.claims.length === counts[filter]}>
               {rows.map((f) => {
                 const id = claimId(f);
                 return (

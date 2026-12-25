@@ -480,7 +480,7 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
             />
           )}
           {rows.length > 0 && (
-            <RowGroup title="Waiting on you" count={rows.length}>
+            <RowGroup title="Waiting on you" count={rows.length} said={rows.length === count(filter)}>
               {rows.map((w) => (
                 <WaitRow key={w.key} w={w} chip={chipOf(w)} busy={w.kind === "ask" && busy.has(w.ask.id)} open={w.key === shown} held={held.held === w.key} chosen={choice.chosen.has(w.key)} choosing={choice.chosen.size > 0} current={w.key === keyAt} acts={rowActs} onChoose={choice.toggle} />
               ))}
