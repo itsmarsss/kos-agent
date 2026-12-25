@@ -105,6 +105,9 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   /// KOS took the words as a command, never in the chat's words.
   public let command: Bool?
   public let error: String?
+  /// With `error`: a Stop took the owner's words `said` before KOS read them, and these are the words as they stood
+  /// (edited while they waited, or not). One message given back; the turn that was stopped ends by its own status.
+  public let unread: String?
   /// The turn's steps so far; `.some(nil)` when KOS said null, the turn done; nil when it said nothing of them.
   public let story: String??
   /// A step's picture, sent on its own as the step lands.
@@ -114,7 +117,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   /// The owner took the Mac over, and the turn waits for it back.
   public let held: Bool?
 
-  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, command, error, story, frame, waiting, held }
+  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, command, error, unread, story, frame, waiting, held }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -124,6 +127,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
     taken = try c.decodeIfPresent(Bool.self, forKey: .taken)
     command = try c.decodeIfPresent(Bool.self, forKey: .command)
     error = try c.decodeIfPresent(String.self, forKey: .error)
+    unread = try c.decodeIfPresent(String.self, forKey: .unread)
     story = c.contains(.story) ? .some(try c.decodeIfPresent(String.self, forKey: .story)) : nil
     frame = try c.decodeIfPresent(ChatFrame.self, forKey: .frame)
     // A wait this window does not know of is still a wait.

@@ -60,6 +60,9 @@ public struct SessionBeginParams: Decodable, Sendable {
 
 public struct SessionRef: Decodable, Sendable {
   public let session: String
+  /// With `session.end`: the owner pressed Stop on the session's chat somewhere off this device. Remembered here as
+  /// a Stop pressed here is (Stops): this KOS's next start asks, grant or not.
+  public let stopped: Bool?
 }
 
 /// What KOS says the session is at: the step under way, and whether its chat waits on the owner. Either may be left out.

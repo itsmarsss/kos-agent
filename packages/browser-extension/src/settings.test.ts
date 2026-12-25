@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULTS, afterAllowed, asksAfterStop, readStops, grantCovers, originOf, readChosen, readSettings, storedOf, withGrant, withoutGrant } from "./settings.js";
+import { DEFAULTS, afterAllowed, afterEndSaid, asksAfterStop, readStops, grantCovers, originOf, readChosen, readSettings, storedOf, withGrant, withoutGrant } from "./settings.js";
 
 describe("settings defaults and what is stored", () => {
   it("gives an owner who never chose the shared defaults", () => {
@@ -85,6 +85,18 @@ describe("standing grants for sites", () => {
     // The list an earlier build of this branch kept for the whole Chrome is no KOS's: read as none.
     expect(readSettings({ grantedSites: ["https://a.example"] }).grantedSites).toEqual({});
     expect(DEFAULTS.grantedSites).toEqual({});
+  });
+
+  it("remembers a Stop pressed on the chat off this Chrome, as the KOS says it when it ends the session, for that KOS alone", () => {
+    const stops = { stoppedAt: { other: 3 }, saidAt: { kos: 5 } };
+    const told = afterEndSaid(stops, "kos", { session: "s1", stopped: true }, 10);
+    expect(told).toEqual({ stoppedAt: { other: 3, kos: 10 }, saidAt: { kos: 5 } });
+    // Its next start asks, grant or not, until the owner types to it here again.
+    expect(asksAfterStop(told.stoppedAt["kos"], told.saidAt["kos"])).toBe(true);
+    expect(asksAfterStop(told.stoppedAt["kos"], 11)).toBe(false);
+    // An end that is not the owner's Stop, or says so in any other way, is remembered as nothing.
+    expect(afterEndSaid(stops, "kos", { session: "s1" }, 10)).toBe(stops);
+    expect(afterEndSaid(stops, "kos", { session: "s1", stopped: "true" }, 10)).toBe(stops);
   });
 
   it("ask again after the owner's Stop, until they type to that KOS here", () => {

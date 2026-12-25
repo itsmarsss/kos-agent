@@ -359,6 +359,8 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .send:disabled { background: var(--line); color: var(--faint); cursor: default; }
 .send--stop { background: color-mix(in srgb, var(--danger) 17%, transparent); color: var(--danger); }
 .send--stop:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 27%, transparent); }
+/* Stop pressed and not yet answered: the button is down until the turn ends, or until it is late and can be pressed again. */
+body[data-stopping="pressed"] .send--stop { opacity: 0.5; pointer-events: none; }
 .panel-error { margin: 0 14px; }
 
 .chat-head .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

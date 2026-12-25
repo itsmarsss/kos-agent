@@ -41,6 +41,22 @@ export class BindingGoneError extends Error {
   override name = "BindingGoneError";
 }
 
+/**
+ * Words still waiting behind a turn when the owner pressed Stop: not run, and
+ * its message is said to whoever sent them, since it is the answer, and each
+ * surface gives the words back for it.
+ */
+export class StoppedUnreadError extends Error {
+  override name = "StoppedUnreadError";
+  /** `words` are the message as it stood when the Stop landed: as the owner last edited it while it waited. `shut` when the kill switch was the Stop. */
+  constructor(
+    readonly words: string,
+    shut = false,
+  ) {
+    super(shut ? "Not sent: KOS was shut off before it read this." : "Not sent: Stop was pressed before KOS read this.");
+  }
+}
+
 /** A channel's name for a title, the way the layout names one: "My Garden" is my-garden. */
 export function channelName(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 90) || "channel";
@@ -490,7 +506,8 @@ export interface TurnPresence {
    * follows: only that it was heard is said here.
    */
   complete(reply: OutboundMessage, how?: { waiting?: boolean; heard?: boolean }): Promise<void>;
-  fail(message: string): Promise<void>;
+  /** `unread`: the turn never began, a Stop having taken the words first; they are these, as they stood, for a surface with a box to give them back to. */
+  fail(message: string, unread?: string): Promise<void>;
   /** Optional: the turn is over and its story is told; a surface that keeps it for a restart lets it go. */
   close?(): void;
 }

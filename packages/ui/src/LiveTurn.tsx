@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { AnimatePresence, m } from "motion/react";
 
-import { Elapsed, listItem, Markdown, Pill, WorkingDots } from "@kos/kit";
+import { Elapsed, listItem, Markdown, Pill, stoppingWords, type Stopping, WorkingDots } from "@kos/kit";
 import { OriginLine } from "./OriginLine.js";
 import { hrefFor } from "./routes.js";
 import { Thinking } from "./Thinking.js";
@@ -51,10 +51,13 @@ function Congregation({ members }: { members: CongregationMember[] }): ReactElem
 export function LiveTurn({
   live,
   waiting = false,
+  stopping,
 }: {
   live: Live;
   /** The turn is held on the owner: an approval or a question is up. */
   waiting?: boolean;
+  /** Stop was pressed here: said at once, with no dots and no clock, until the turn ends. */
+  stopping?: Stopping;
 }): ReactElement {
   const running = live.steps.find(
     (s): s is Extract<LiveStep, { kind: "tool" }> => s.kind === "tool" && !s.done,
@@ -156,7 +159,11 @@ export function LiveTurn({
         <div className="bubble bubble--kos live">
           {/* Held on the owner, it is not running: no dots, no clock counting
               time that is the owner's, not KOS's. */}
-          {waiting ? (
+          {stopping ? (
+            <div className="live-head" data-stopping={stopping}>
+              <span className="live-what">{stoppingWords(stopping)}</span>
+            </div>
+          ) : waiting ? (
             <div className="live-head">
               <span className="live-what">Waiting on you</span>
             </div>

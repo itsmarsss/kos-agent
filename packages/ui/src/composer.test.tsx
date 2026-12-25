@@ -14,7 +14,7 @@ describe("a send that failed", () => {
   it("puts the words back in the composer, unless something new was typed since", () => {
     expect(backInComposer("", "skip the ebooks")).toBe("skip the ebooks");
     expect(backInComposer("  ", "skip the ebooks")).toBe("skip the ebooks");
-    expect(backInComposer("and the red one", "skip the ebooks")).toBe("and the red one");
+    expect(backInComposer("and the red one", "skip the ebooks")).toBe("skip the ebooks\nand the red one");
   });
 
   it("puts its files back, unless new ones were attached since", () => {

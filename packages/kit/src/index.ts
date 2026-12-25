@@ -60,6 +60,7 @@ export { restoreFocus, tabStops, useFocusTrap, type FocusTrapOptions } from "./u
 export { openLayer, sheetOpen, type Layer } from "./layers.js";
 export { markChanged, useSheetDrag, useSheetMode } from "./sheetDrag.js";
 export { useSteadyPress } from "./useSteadyPress.js";
+export { STOP_LATE_MS, stoppingWords, useStopping, type Stopping } from "./stopping.js";
 export { COMPOSER_ROWS, grownHeight, useAutoGrow } from "./autogrow.js";
 export { overlayScroll, useOverlayScroll } from "./OverlayScroll.js";
 export { Fold, foldOf, MIN_HIDDEN_LINES, type FoldRule } from "./Fold.js";

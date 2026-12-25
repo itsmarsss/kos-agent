@@ -48,6 +48,11 @@ public final class AttachmentTray: ObservableObject {
   @Published public var note: String?
   /// Sent with words KOS has not taken yet.
   private var away: [File] = []
+  /// Sent with words KOS has, by the words, until the chat shows them: a Stop that takes the words before they are
+  /// read gives them back, and these with them.
+  private var held: [(words: String, files: [File])] = []
+  /// The words `away` went with.
+  private var awayWith = ""
 
   public init() {}
 
@@ -76,30 +81,52 @@ public final class AttachmentTray: ObservableObject {
     note = nil
   }
 
-  /// What goes with the words now: taken out of the box, and held aside until KOS has them.
-  public func take() -> [File] {
+  /// What goes with `words` now: taken out of the box, and held aside until KOS has them.
+  public func take(with words: String) -> [File] {
     away = files
+    awayWith = words
     files = []
     note = nil
     return away
   }
 
-  /// KOS has the words: what went with them is done with.
+  /// KOS has the words: what went with them waits only for the chat to show them, or a Stop to hand them back.
   public func kept() {
+    if !away.isEmpty { held.append((awayWith, away)) }
     away = []
+  }
+
+  /// The chat as KOS shows it: what went with words no longer on their way is done with.
+  public func shown(sending: [String]) {
+    held.removeAll { !sending.contains($0.words) }
+    if sending.isEmpty { away = [] }
+  }
+
+  /// A Stop took `words` before KOS read them: what went with them is back in the box with them.
+  public func giveBack(unread words: String) {
+    if let at = held.lastIndex(where: { $0.words == words }) {
+      back(held.remove(at: at).files)
+    } else if awayWith == words {
+      giveBack()
+    }
   }
 
   /// KOS never took the words: what went with them is back in the box, ahead of anything picked since, each under a
   /// new id, so sending them again is a new file to KOS rather than the end of one it half has.
   public func giveBack() {
     guard !away.isEmpty else { return }
-    files = Array((away.map(\.renewed) + files).prefix(Self.most))
+    back(away)
     away = []
+  }
+
+  private func back(_ given: [File]) {
+    files = Array((given.map(\.renewed) + files).prefix(Self.most))
   }
 
   public func reset() {
     files = []
     away = []
+    held = []
     note = nil
   }
 

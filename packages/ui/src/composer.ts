@@ -4,9 +4,14 @@ import { arrivalCount, keepPlace, keptPlace } from "./navhistory.js";
 import { holdPlace, placeIn, type Place } from "./scrollmemory.js";
 import { isCoarse } from "./touch.js";
 
-/** The composer after a send that failed: the words back, unless the owner has typed something new since. */
+/**
+ * The composer after words were not run (a send that failed, a Stop that took
+ * them first): the words back, ahead of anything the owner has typed since.
+ * Never in place of it and never dropped, as on every surface (the devices'
+ * backInBox).
+ */
 export function backInComposer(now: string, sent: string): string {
-  return now.trim() ? now : sent;
+  return now.trim() ? `${sent}\n${now}` : sent;
 }
 
 /**

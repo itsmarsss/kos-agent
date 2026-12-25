@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { asked, EMPTY, givenBack, givenBackAsk, isCommand, sent, shown, statused, storyStep } from "./chat.js";
+import { asked, backInBox, EMPTY, givenBack, givenBackAsk, isCommand, sent, shown, statused, storyStep } from "./chat.js";
 
 /** KOS's acknowledgement of words, as the host sends it: a chat not yet made is null, and it says whether they were a command. */
 const taken = (said: string, conversation: string | null): Record<string, unknown> => ({ chat: conversation, conversation, held: false, said, taken: true, command: isCommand(said) });
@@ -9,6 +9,33 @@ const kos = (text: string) => ({ role: "kos" as const, text });
 const you = (text: string) => ({ role: "you" as const, text });
 
 describe("the side panel's chat", () => {
+  it("gives back only the words a Stop took, as they stood, and leaves the running turn as it is", () => {
+    let c = statused(sent({ ...EMPTY, conversation: "c1" }, "book the flight"), taken("book the flight", "c1"));
+    c = statused(c, { chat: "c1", conversation: "c1", said: "book the flight", story: "› Open the airline" });
+    c = statused(sent(c, "use the Visa"), taken("use the Visa", "c1"));
+    // Stop: KOS hands the waiting words back before the stopped turn has ended.
+    c = statused(c, { chat: "c1", conversation: "c1", said: "use the Visa", error: "Not sent: Stop was pressed before KOS read this.", unread: "use the Visa on file" });
+    // Never the stopped turn's own words: sent again, they would run the stopped task again.
+    expect(c.unsent).toBe("use the Visa on file");
+    expect(c.sending).toEqual(["book the flight"]);
+    // Still unwinding: Stop stays down until the turn's own end comes.
+    expect(c.working).toBe(true);
+    expect(c.stories).toHaveLength(1);
+    // A second message taken by the same Stop joins the first, not replaces it.
+    c = statused(c, { chat: "c1", conversation: "c1", said: "and a window seat", error: "Not sent", unread: "and a window seat" });
+    expect(c.unsent).toBe("use the Visa on file\nand a window seat");
+  });
+
+  it("gives back the words a failed turn was on, not what waits behind it, and into a box never emptied of what is typed", () => {
+    let c = statused(sent({ ...EMPTY, conversation: "c1" }, "book the flight"), taken("book the flight", "c1"));
+    c = statused(sent(c, "use the Visa"), taken("use the Visa", "c1"));
+    c = statused(c, { chat: "c1", conversation: "c1", said: "book the flight", story: null, error: "Something went wrong" });
+    expect(c.unsent).toBe("book the flight");
+    expect(c.sending).toEqual(["use the Visa"]);
+    expect(backInBox("and pay", "book the flight")).toBe("book the flight\nand pay");
+    expect(backInBox("  ", "book the flight")).toBe("book the flight");
+  });
+
   it("starts a chat from none with /new, then is ready for the next words", () => {
     let c = sent(EMPTY, "/new");
     c = statused(c, taken("/new", null));

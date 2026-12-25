@@ -81,7 +81,7 @@ export interface Chat {
   extras: Extra[];
   asks: Approval[];
   consent?: ConsentRequest;
-  /** Words a failed turn never took, back for the owner to send again. */
+  /** Words KOS did not run (a turn that failed, a Stop that took them first), back for the owner to send again: the box takes them, and says so (unsentTaken). */
   unsent?: string;
   /** The chat's mode: Ask, or Auto within its bounds. */
   mode: ChatMode;
@@ -252,8 +252,14 @@ function awaiting(lines: Line[], said: string): boolean {
 function storied(c: Chat, message: Record<string, unknown>): Chat {
   const story = message["story"];
   const said = typeof message["said"] === "string" ? message["said"] : undefined;
-  // A failed turn: what is still waiting was never taken, and goes back to the owner.
-  if (typeof message["error"] === "string") return givenBack(c);
+  if (typeof message["error"] === "string") {
+    // One message a Stop took before KOS read it, as it stood: it alone goes back. The turn that was stopped is not
+    // this status's to end, and its own words are not given back: sent again, they would run the stopped task again.
+    if (typeof message["unread"] === "string") return { ...without(c, said), unsent: joined(c.unsent, message["unread"]) };
+    // A failed turn: its words go back to the owner. What waits behind it is still KOS's to run.
+    if (said !== undefined && c.sending.includes(said)) return { ...without(c, said), working: false, stories: [], live: [], unsent: joined(c.unsent, said) };
+    return givenBack(c);
+  }
   if (typeof story !== "string") return { ...c, working: false };
   const after = anchorOf(c, said);
   // The steps a finished turn already shows, told once more as it closed: nothing new. A turn on no words of the owner's
@@ -277,7 +283,27 @@ function framed(c: Chat, message: Record<string, unknown>): Chat {
 
 /** Words that went and were never taken, back in the box for the owner to send again; nothing works on them. */
 export function givenBack(c: Chat): Chat {
-  return { ...c, working: false, stories: [], live: [], sending: [], ...(c.sending.length ? { unsent: c.sending.join("\n") } : {}) };
+  return { ...c, working: false, stories: [], live: [], sending: [], ...(c.sending.length ? { unsent: joined(c.unsent, c.sending.join("\n")) } : {}) };
+}
+
+/** The chat with one message no longer on its way: the latest of those words, where they were said twice. */
+function without(c: Chat, said: string | undefined): Chat {
+  const at = said === undefined ? -1 : c.sending.lastIndexOf(said);
+  return at < 0 ? c : { ...c, sending: c.sending.filter((_, i) => i !== at) };
+}
+
+const joined = (held: string | undefined, back: string): string => (held ? `${held}\n${back}` : back);
+
+/** The box with words given back: ahead of what the owner has typed since, never in place of it and never dropped. */
+export function backInBox(now: string, back: string): string {
+  return now.trim() ? `${back}\n${now}` : back;
+}
+
+/** The box has the words given back: they are not given again. */
+export function unsentTaken(c: Chat): Chat {
+  if (c.unsent === undefined) return c;
+  const { unsent: _taken, ...rest } = c;
+  return rest;
 }
 
 /** The owner's words in order, said and on their way: what a story or a notice is placed under. */

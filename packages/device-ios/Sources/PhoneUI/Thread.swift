@@ -27,7 +27,7 @@ struct Thread: View {
             ItemView(item: item, pictures: chat.pictures(for: item), files: Self.files(of: item, in: chat)).equatable()
           }
           if let foot = chat.foot {
-            Foot(what: foot, since: chat.workingSince ?? Date(), live: chat.footLive, stop: chat.stop)
+            Foot(what: foot, since: chat.workingSince ?? Date(), live: chat.footLive, stopDown: chat.stopDown, stop: chat.stop)
           }
           ForEach(chat.asks) { ask in AskLine(ask: ask, review: review) }
           Color.clear.frame(height: 1).id("end")
@@ -106,6 +106,8 @@ private struct Foot: View {
   let what: String
   let since: Date
   let live: Bool
+  /// Stop was pressed and KOS may still answer: not pressed again until it has, or is late.
+  let stopDown: Bool
   let stop: () -> Void
 
   var body: some View {
@@ -117,7 +119,8 @@ private struct Foot: View {
       }
       .buttonStyle(KOSButtonStyle(.danger, capsule: true))
       .frame(minHeight: 44)
-      .accessibilityLabel("Stop KOS")
+      .disabled(stopDown)
+      .accessibilityLabel(stopDown ? "Stopping KOS" : "Stop KOS")
       .accessibilityHint("Ends the turn KOS is running")
     }
   }

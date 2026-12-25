@@ -35,6 +35,7 @@ import { browserLabel, overHttps, sessionCookie, sessionCookiesOf, type BrowserS
 import { signUrl, signedUrlValid, signingTtl } from "./signedurl.js";
 import { MAINTENANCE } from "./caretaker.js";
 import { HOST_KEYS } from "../channels/hostkeys.js";
+import { StoppedUnreadError } from "../channels/types.js";
 import {
   BEHAVIOUR_DEFAULTS,
   BEHAVIOUR_KEY,
@@ -2484,7 +2485,8 @@ export async function handleApiRequest(
       // server fault, and they need to be told which file and why.
       return {
         status: 400,
-        body: { error: err instanceof Error ? err.message : String(err) },
+        // Words a Stop took before they were read go back as they stood, edited while they waited or not.
+        body: { error: err instanceof Error ? err.message : String(err), ...(err instanceof StoppedUnreadError ? { unread: err.words } : {}) },
       };
     }
   }
