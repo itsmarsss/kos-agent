@@ -37,6 +37,8 @@ public enum EventName: String, Sendable {
   case sessionScrolled = "session.scrolled"
   case sessionExtended = "session.extended"
   case sessionEnded = "session.ended"
+  /// Whole screen turned on under a live session. Its end ends the session, which is said as that. Only ever said by this device.
+  case sessionWhole = "session.whole"
 }
 
 public enum MouseButton: String, Codable, Sendable {
@@ -56,6 +58,8 @@ public struct SessionBeginParams: Decodable, Sendable {
   public let maxEdge: Double?
   /// KOS's own addresses (`host:port`, or a host on any port): its dashboard, which KOS never acts on in the session.
   public let kosHosts: [String]?
+  /// Whose turn asks. None from a KOS that knows nothing of Whole screen, which starts as it always did.
+  public let turn: TurnKind?
 }
 
 public struct SessionRef: Decodable, Sendable {
@@ -63,6 +67,8 @@ public struct SessionRef: Decodable, Sendable {
   /// With `session.end`: the owner pressed Stop on the session's chat somewhere off this device. Remembered here as
   /// a Stop pressed here is (Stops): this KOS's next start asks, grant or not.
   public let stopped: Bool?
+  /// With `session.end`: KOS's kill switch, or computer use going off there. Ends Whole screen, with a session or none.
+  public let halted: Bool?
 }
 
 /// What KOS says the session is at: the step under way, and whether its chat waits on the owner. Either may be left out.
@@ -339,6 +345,16 @@ public struct SessionExtendedEvent: Encodable, Sendable {
   public init(session: String, until: Date) {
     self.session = session
     self.until = Int64(until.timeIntervalSince1970 * 1000)
+  }
+}
+
+public struct SessionWholeEvent: Encodable, Sendable {
+  public let session: String
+  public let on: Bool
+
+  public init(session: String, on: Bool) {
+    self.session = session
+    self.on = on
   }
 }
 

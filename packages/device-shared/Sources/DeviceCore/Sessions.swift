@@ -7,6 +7,8 @@ public enum EndReason: String, Codable, Sendable {
   case window
   /// The Mac left the owner's eyes: locked, asleep, its screen saver up, or another user in front.
   case away
+  /// A permission was taken from KOS for Mac while Whole screen was on.
+  case permission
 }
 
 /// What a session works in: a whole display, or one window of one app.
@@ -105,13 +107,15 @@ public struct Sessions: Sendable {
     self.origin = origin
   }
 
+  /// `until` is the end itself where it is not the owner's minutes from now: Whole screen's own.
   public mutating func grant(
-    _ id: String, task: String, requester: String, conversation: String? = nil, minutes: Int,
+    _ id: String, task: String, requester: String, conversation: String? = nil, minutes: Int, until: Date? = nil,
     target: SessionTarget = .screen(display: 0), space: Space, now: Date
   ) throws -> LiveSession {
     guard phase == .asking(id) else { throw DeviceError(.noSession, "Nothing was asked for under that id.") }
     let session = LiveSession(
-      id: id, task: task, requester: requester, conversation: conversation, until: now.addingTimeInterval(TimeInterval(minutes * 60)),
+      id: id, task: task, requester: requester, conversation: conversation,
+      until: until ?? now.addingTimeInterval(TimeInterval(minutes * 60)),
       target: target,
       space: space, lastActivity: now)
     phase = .live(session)

@@ -15,6 +15,19 @@ public enum MenuPath {
     ["AXPopUpButton", "AXMenuButton", "AXComboBox", "AXMenuBarItem", "AXMenuItem"].contains(role) || subrole == "AXMenuButton"
   }
 
+  /// Whether a press at a point opens the Apple menu: on its own title in the menu bar, or where the front app's menu
+  /// bar has its first one, whatever the title reads.
+  public static func appleMenu<Access: TreeAccess>(at point: Point, in app: Access.Element, _ access: Access) -> Bool {
+    if let there = access.element(at: point), let facts = access.facts(of: there), facts.role == "AXMenuBarItem", isSystem([facts.title ?? ""]) { return true }
+    guard let bar = access.element("AXMenuBar", of: app), let first = access.children(of: bar).first, let frame = access.facts(of: first)?.frame else { return false }
+    return frame.contains(point)
+  }
+
+  /// The refusal for it.
+  public static var appleMenuRefusal: DeviceError {
+    DeviceError(.target, "The Apple menu is this Mac's own; KOS picks nothing from it.")
+  }
+
   /// What a pick aimed at any other control is told: nothing was pressed, and what it is.
   public static func notAMenu(_ said: String, role: IndexRole) -> DeviceError {
     DeviceError(.badRequest, "\(said) is a \(role.rawValue), not a menu: nothing was pressed. Click it instead, if a click is what is meant.")

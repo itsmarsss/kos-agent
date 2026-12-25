@@ -31,6 +31,8 @@ public enum ErrorCode: String, Codable, Sendable {
   case key
   /// session.begin: the Mac is locked, or another user is in front, so there is nobody's screen to share.
   case away
+  /// Whole screen is on, and this is none of what it covers: an app it refuses, or work that is not the owner's turn.
+  case refused
 }
 
 /// A call refused: the code KOS reads and the sentence the owner reads.

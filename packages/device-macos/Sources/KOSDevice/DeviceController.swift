@@ -48,6 +48,12 @@ final class DeviceController {
   private var ownHosts: [String] { dashboards() + kosHosts }
 
   private var sessions = Sessions()
+  /// Whole screen, while the owner has it on: in memory alone, turned on by `turnOnWhole` and nothing else.
+  private(set) var whole = WholeScreen()
+  /// Counts its time and watches what it needs, with a session or none.
+  private var wholeTicker: Timer?
+  /// Whose turn the session there is was asked in, as its KOS said.
+  private var turn: TurnKind?
   private var display: CGDirectDisplayID?
   private var maxEdge = Limits.defaultMaxEdge
   private let settings: Settings
@@ -238,6 +244,7 @@ final class DeviceController {
     try refuseWhilePaused()
     try refuseWhileAway()
     try sessions.ask(params.session, from: origin)
+    turn = params.turn
     if let missing = SystemPermissions.missing(SystemPermissions.current()) {
       sessions.deny(params.session)
       throw DeviceError(.permission, missing)
@@ -249,6 +256,7 @@ final class DeviceController {
     // What KOS may work in: the screen, or one of the windows open now. KOS's suggestion, if it made one, comes first.
     var windows = await WindowCatalog.windows(hiding: settings)
     let hidden: (String) -> Bool = { [settings] in settings.isHidden($0) }
+    let reach = reach
     // What is asked for (AskedScope): the app KOS named, exactly (its name as the Mac shows it, or its bundle id),
     // whether or not it is open; the whole screen only when no app is named. Never the screen for want of a window.
     let askedApp = params.target?.app
@@ -262,12 +270,16 @@ final class DeviceController {
     switch scope {
     case .screen: break
     case .window(let app):
+      if let refusal = reach.refusal(app.bundle, name: app.name) {
+        sessions.deny(params.session)
+        throw refusal
+      }
       suggested = windows.first { $0.bundle == app.bundle }
       wanted = suggested.flatMap { Apps.grantTarget(pid: $0.pid) } ?? .screen
     case .app(let app):
       do {
         if app.bundle == Bundle.main.bundleIdentifier { throw DeviceError(.target, "KOS works in nothing of KOS for Mac itself.") }
-        if hidden(app.bundle) { throw DeviceError(.hiddenApp, "\(app.name) is hidden from KOS on this Mac.") }
+        if let refusal = reach.refusal(app.bundle, name: app.name) { throw refusal }
       } catch {
         sessions.deny(params.session)
         throw error
@@ -288,7 +300,7 @@ final class DeviceController {
     // After the owner's Stop this KOS's next start asks once, unless they have typed to it in this Mac's chat since.
     let afterStop = stops.asks(origin, ownMessageAt: ownMessageAt(origin))
     let gate = SessionGate.decide(
-      paused: settings.pausedHere, askFirst: settings.askFirst(for: origin), afterStop: afterStop, startsApp: startsApp, target: wanted, kos: origin,
+      paused: settings.pausedHere, whole: whole.start(for: origin, turn: params.turn), askFirst: settings.askFirst(for: origin), afterStop: afterStop, startsApp: startsApp, target: wanted, kos: origin,
       grants: settings.grants, hidden: hidden)
     // What the session starts on when nobody picks: the named app's window, the named app itself, else the screen.
     let preset = suggested.map { String($0.id) } ?? (unopened == nil ? TargetChoice.screen : AskedScope.appChoice)
@@ -296,9 +308,21 @@ final class DeviceController {
       sessions.deny(params.session)
       try refuseWhilePaused()
     }
+    if case .notInWhole(let error) = gate {
+      sessions.deny(params.session)
+      throw error
+    }
     var allowed: GrantTarget?
     var standing = false
-    if case .granted(let by) = gate {
+    var wholeUntil: Date?
+    if case .whole(let until) = gate {
+      // The owner's one yes was turning the mode on: no ask, until its own end.
+      minutes = longest
+      picked = preset
+      wholeUntil = until
+      Log.session.notice("starts in Whole screen")
+      if settings.sounds { NSSound(named: "Tink")?.play() }
+    } else if case .granted(let by) = gate {
       // The owner said Always for this on this Mac: no ask, a sound and the border as the signs, their longest session at most.
       minutes = Durations.unattended(requested: params.minutes, longest: longest)
       picked = preset
@@ -431,7 +455,7 @@ final class DeviceController {
     sessions.idleLimit = TimeInterval(settings.idleMinutes * 60)
     kosHosts = params.kosHosts ?? []
     let session = try sessions.grant(
-      params.session, task: task, requester: params.requester, conversation: params.conversation, minutes: minutes,
+      params.session, task: task, requester: params.requester, conversation: params.conversation, minutes: minutes, until: wholeUntil,
       target: target, space: space, now: Date())
     display = id
     maxEdge = edge
@@ -461,7 +485,9 @@ final class DeviceController {
       }
     }
     onChange?()
-    return SessionBeginResult(until: Int64(session.until.timeIntervalSince1970 * 1000), space: space.size, target: target.info, auto: SessionAuto.of(allowed))
+    return SessionBeginResult(until: Int64(session.until.timeIntervalSince1970 * 1000), space: space.size, target: target.info,
+      // Turned on while the ask was up, too: the session is in it from its first step.
+      auto: inWhole ? .wholeScreen : SessionAuto.of(allowed))
   }
 
   private static func display(at point: CGPoint) -> CGDirectDisplayID {
@@ -509,7 +535,7 @@ final class DeviceController {
     case .several: throw DeviceError.badRequest("More than one app on this Mac has that name. Give its bundle id.")
     }
     if found.bundle == Bundle.main.bundleIdentifier { throw DeviceError(.target, "KOS opens nothing of KOS for Mac itself.") }
-    if settings.isHidden(found.bundle) { throw DeviceError(.hiddenApp, "\(found.name) is hidden from KOS on this Mac.") }
+    if let refusal = reach.refusal(found.bundle, name: found.name) { throw refusal }
     if case .window(_, let pid, _, _) = session.target {
       guard NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == found.bundle else {
         throw DeviceError(.target, "This session was given one window; it opens no other app.")
@@ -529,7 +555,7 @@ final class DeviceController {
         target = .app(bundle: found.bundle, team: nil)
       }
       if let stopped = interruption(for: session.id) { throw stopped }
-      guard SessionGate.mayStart(target, for: kos, approved: approved, grants: settings.grants, hidden: { [settings] in settings.isHidden($0) }) else {
+      guard inWhole || SessionGate.mayStart(target, for: kos, approved: approved, grants: settings.grants, hidden: { [settings] in settings.isHidden($0) }) else {
         return AppOpenResult(app: found.name, launched: false, front: false, running: false)
       }
     }
@@ -562,6 +588,8 @@ final class DeviceController {
     // The owner's Stop on the chat, pressed off this Mac: remembered for that KOS as one pressed here is. Said by the
     // KOS itself, it can only make its own next start ask.
     if ref.stopped == true { stops.stopped(origin, now: Date()) }
+    // The owner's Stop or KOS's kill switch, said by its KOS: Whole screen can be turned off from there, never on.
+    if whole.kos == origin, ref.stopped == true || ref.halted == true { endWhole(ref.halted == true ? .shutOff : .owner) }
     guard sessions.owns(origin) else { return EmptyResult() }
     switch sessions.phase {
     case .asking(let id) where id == ref.session:
@@ -580,6 +608,7 @@ final class DeviceController {
   private func end(_ reason: EndReason?) {
     consent.cancel()
     let origin = sessions.origin
+    turn = nil
     guard let id = sessions.end() else { return }
     injector.letGo()
     Log.session.notice("ended: \(reason?.rawValue ?? "by KOS or the line", privacy: .public)")
@@ -621,7 +650,8 @@ final class DeviceController {
   private func ownerInput(_ kind: OwnerHand.Kind) {
     if kind == .key { lastOwnerKey = Date() }
     if sessions.live?.paused == true { return sessions.ownerInput(kind) }
-    paused(sessions.pause(now: Date(), showing: kind == .key ? nil : askShowing()))
+    // In Whole screen a hand on the Mac is always a takeover: only Hand back ends it.
+    paused(sessions.pause(now: Date(), showing: kind == .key || inWhole ? nil : askShowing()))
   }
 
   /// This Mac saw the owner answer an ask it was showing: a pause that was only their hand going to it ends, and KOS
@@ -641,6 +671,7 @@ final class DeviceController {
   }
 
   private func paused(_ id: String?) {
+    if sessions.live != nil, inWhole { whole.pause() }
     guard let id else { return }
     Log.session.notice("paused: the owner took over")
     overlay.setPaused(true)
@@ -664,6 +695,10 @@ final class DeviceController {
   /// pointer is not watched for a moment, and the same after a press of the microphone. Handed back by what
   /// hands-free heard there was no press: the pointer takes over at once.
   func resume(byVoice: Bool = false) {
+    if whole.phase == .paused {
+      guard whole.handBack(heard: byVoice) else { return }
+      onChange?()
+    }
     guard let id = sessions.resume(now: Date()) else { return }
     Log.session.notice("resumed byVoice=\(byVoice, privacy: .public)")
     overlay.setPaused(false)
@@ -680,7 +715,55 @@ final class DeviceController {
       let conversation = sessions.live?.conversation ?? asking?.conversation
       onOwnerStop?(origin, conversation)
     }
+    endWhole(.owner)
     end(.owner)
+  }
+
+  // MARK: Whole screen
+
+  /// Turned on by the owner's own switch on this Mac, for one KOS: their hand proven, and everything it needs read
+  /// again after. A session of that KOS's owner's turn already live is in it from its next step; one waiting on its
+  /// ask still asks.
+  func turnOnWhole(for kos: String?, minutes: Int = WholeScreen.defaultMinutes, hand: OwnerHandProving, lineUp: @escaping (String) -> Bool) async throws {
+    guard let proof = await HandProof.ask(hand, reason: "let KOS use the whole screen without asking") else { return }
+    let ready = { [weak self] in
+      WholeScreen.Ready(
+        unlocked: !OwnerAway.isAwayNow, permitted: SystemPermissions.missing(SystemPermissions.current()) == nil,
+        pausedHere: self?.settings.pausedHere ?? true, lineUp: kos.map(lineUp) ?? false)
+    }
+    try whole.turnOn(proof, for: kos, minutes: minutes, ready: ready(), now: Date())
+    if let kos { stops.allowed(kos) }
+    Log.session.notice("Whole screen on for \(minutes, privacy: .public) min")
+    let ticker = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+      MainActor.assumeIsolated {
+        if let self, let why = self.whole.over(Date(), ready: ready()) { self.endWhole(why) }
+      }
+    }
+    // Counted while a menu is open too: its time runs out whatever the owner is looking at.
+    RunLoop.main.add(ticker, forMode: .common)
+    wholeTicker = ticker
+    if let session = sessions.live, inWhole {
+      if session.paused { whole.pause() }
+      emit(.sessionWhole, SessionWholeEvent(session: session.id, on: true), to: sessions.origin)
+    }
+    onChange?()
+  }
+
+  /// Whether the session there is, live or being asked for, is in Whole screen: read at each step, whatever KOS believes.
+  private var inWhole: Bool { whole.covers(sessions.origin, turn: turn) }
+
+  /// Which apps the session may reach.
+  private var reach: AppReach { AppReach(hidden: settings.hiddenApps, whole: inWhole) }
+
+  /// Off, and the session in it ends with it. Only the owner's switch turns it on again.
+  private func endWhole(_ why: WholeScreen.End) {
+    let ends = inWhole
+    guard whole.end() else { return }
+    wholeTicker?.invalidate()
+    wholeTicker = nil
+    Log.session.notice("Whole screen off: \(why.rawValue, privacy: .public)")
+    if ends { end(why.session) }
+    onChange?()
   }
 
   // MARK: The owner's grants and their pause
@@ -703,6 +786,7 @@ final class DeviceController {
   /// A KOS unpaired: its grants are gone with it (Settings.forget), and a session of its that started on one ends.
   func forgot(kos: String) {
     stops.forget(kos: kos)
+    if whole.kos == kos { endWhole(.line) }
     if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: nil, from: kos) { stop() }
   }
 
@@ -717,6 +801,7 @@ final class DeviceController {
 
   /// The owner gave KOS fifteen more minutes; KOS hears the new end.
   func extend() {
+    if inWhole { _ = whole.extend(now: Date()) }
     guard let id = sessions.live?.id, let until = sessions.extend(now: Date()) else { return }
     overlay.setUntil(until)
     emit(.sessionExtended, SessionExtendedEvent(session: id, until: until), to: sessions.origin)
@@ -725,6 +810,7 @@ final class DeviceController {
 
   /// The line to a KOS dropped: its session does not outlive it. Another KOS's goes on.
   func lineDropped(from origin: String) {
+    if whole.kos == origin { endWhole(.line) }
     guard sessions.owns(origin) else { return }
     end(nil)
   }
@@ -732,10 +818,12 @@ final class DeviceController {
   /// The Mac locked, slept, showed its screen saver or changed user: what is live or being asked for ends, and only a
   /// new start begins another. Not a Stop: the owner's standing grants and their next start are as they were.
   private func ownerLeft() {
+    endWhole(.away)
     end(.away)
   }
 
   func quitting() {
+    endWhole(.quit)
     end(.quit)
   }
 
@@ -835,7 +923,7 @@ final class DeviceController {
       guard (1...Limits.pressRepeats).contains(times) else {
         throw DeviceError.badRequest("repeat must be from 1 to \(Limits.pressRepeats).")
       }
-      if let refusal = OwnKeys.refusal(combo, talk: talkKey().combo) { throw refusal }
+      if let refusal = OwnKeys.refusal(combo, talk: talkKey().combo) ?? (inWhole ? RefusedApps.refusal(combo) : nil) { throw refusal }
       await yieldKeys?()
       // In a field KOS typed a secret into, only moving on from it goes through, a password field or not.
       let movesOn = try secrets.allowsPress(combo, pid: Targets.frontmost()?.processIdentifier)
@@ -852,7 +940,7 @@ final class DeviceController {
       if ownKeyboard.held, !ownKeyboard.alert { await handKeys(to: session) }
       let scene = secretScene(in: session)
       if scene.own { throw DeviceError(.target, "KOS for Mac itself is in front; a secret is never typed into its windows or its menu.") }
-      if scene.hidden { throw DeviceError(.hiddenApp, "\(scene.front?.name ?? "The app in front") is hidden from KOS on this Mac.") }
+      if let refusal = reach.refusal(scene.front?.bundle, name: scene.front?.name) { throw refusal }
       try secrets.refuseOwnPage(focusedIn: scene.pid, hosts: ownHosts, browser: Browsers.contains(scene.front?.bundle))
       return FocusResult(app: scene.front, field: scene.pid.flatMap { secrets.describe(pid: $0, bundle: scene.front?.bundle) })
 
@@ -916,8 +1004,8 @@ final class DeviceController {
       let frame = session.space.display.cg
       take = { [capturer] in try await capturer.capture(window: id, frame: frame, region: source, pixels: pixels, masks: masks) }
     } else {
-      let hidden = settings.hiddenApps
-      take = { [capturer] in try await capturer.capture(display: display, region: source, pixels: pixels, hiding: hidden, masks: masks) }
+      let reach = reach
+      take = { [capturer] in try await capturer.capture(display: display, region: source, pixels: pixels, hiding: reach.unseen, masks: masks) }
     }
     // Asked after an action: the picture once two looks a beat apart agree, up to the limit asked.
     let wait = min(max(settle ?? 0, 0), Self.settleLimit)
@@ -926,7 +1014,7 @@ final class DeviceController {
       : try await take()
     let front = Targets.frontmost()
     // A hidden app is not named either: KOS learns nothing of it.
-    let app = settings.isHidden(front?.bundleIdentifier) ? nil : Targets.describe(front)
+    let app = reach.unseen(front?.bundleIdentifier) ? nil : Targets.describe(front)
     return CaptureResult(
       image: shot.jpeg.base64EncodedString(), mediaType: "image/jpeg", width: shot.width, height: shot.height,
       cursor: session.space.fromGlobal(Point(Displays.cursor())), app: app, settled: wait > 0 ? true : nil,
@@ -948,7 +1036,7 @@ final class DeviceController {
       let front = Targets.frontmost()
       shot = CaptureResult(
         image: nil, mediaType: "image/jpeg", width: Int(session.space.size.width), height: Int(session.space.size.height),
-        cursor: session.space.fromGlobal(Point(Displays.cursor())), app: settings.isHidden(front?.bundleIdentifier) ? nil : Targets.describe(front))
+        cursor: session.space.fromGlobal(Point(Displays.cursor())), app: reach.unseen(front?.bundleIdentifier) ? nil : Targets.describe(front))
     } else {
       shot = try await capture(session, region: nil, settle: p.settle)
     }
@@ -991,7 +1079,7 @@ final class DeviceController {
     }
     guard let pid, pid != getpid() else { return .own }
     let app = NSRunningApplication(processIdentifier: pid)
-    if settings.isHidden(app?.bundleIdentifier) { return .hidden(app?.localizedName ?? "The app in front") }
+    if reach.unseen(app?.bundleIdentifier) { return .hidden(app?.localizedName ?? "The app in front") }
     let masks = try secrets.masks(pid: front?.processIdentifier).rects
     return .app(IndexScene(pid: pid, window: window, space: session.space, masks: masks, withheld: secrets.typedFields))
   }
@@ -1001,7 +1089,10 @@ final class DeviceController {
     switch try front(of: session) {
     case .own: throw DeviceError(.target, "KOS for Mac itself is in front; KOS acts on nothing of its own.")
     case .hidden(let name): throw DeviceError(.hiddenApp, "\(name) is hidden from KOS on this Mac.")
-    case .app(let scene): return scene
+    case .app(let scene):
+      let app = NSRunningApplication(processIdentifier: scene.pid)
+      if let refusal = reach.refusal(app?.bundleIdentifier, name: app?.localizedName) { throw refusal }
+      return scene
     }
   }
 
@@ -1223,7 +1314,7 @@ final class DeviceController {
     if case .window = session.target {
       throw DeviceError(.target, "This session was given one window, and the menu bar is outside it. Use the window's own controls.")
     }
-    if MenuPath.isSystem(names) { throw DeviceError(.target, "The Apple menu is this Mac's own; KOS picks nothing from it.") }
+    if MenuPath.isSystem(names) { throw MenuPath.appleMenuRefusal }
     let scene = try actScene(session)
     if secrets.typedHasFocus(pid: Targets.frontmost()?.processIdentifier) {
       throw DeviceError(.secretField, "KOS typed a secret into the field with focus; it picks no menu item meanwhile.")
@@ -1292,14 +1383,21 @@ final class DeviceController {
       throw Landing.ownRefusal
     case .app(let pid):
       let app = NSRunningApplication(processIdentifier: pid)
-      if settings.isHidden(app?.bundleIdentifier) {
-        throw DeviceError(.hiddenApp, "\(app?.localizedName ?? "That app") is hidden from KOS on this Mac.")
-      }
+      if let refusal = reach.refusal(app?.bundleIdentifier, name: app?.localizedName) { throw refusal }
       browser = Browsers.contains(app?.bundleIdentifier)
     case .nothing:
       break
     }
     try secrets.refuseOwnPage(at: Point(point), hosts: ownHosts, browser: browser)
+  }
+
+  /// With nothing asked, the Apple menu is refused to the pointer as it is to a pick: Restart, Log Out and Recent
+  /// Items are all one click under it. Asked of the app in front, away from the main thread.
+  private func refuseAppleMenu(at points: [CGPoint]) async throws {
+    guard let front = Targets.frontmost()?.processIdentifier else { return }
+    try await Task.detached(priority: .userInitiated) { [tree] in
+      for point in points where MenuPath.appleMenu(at: Point(point), in: tree.application(front), tree) { throw MenuPath.appleMenuRefusal }
+    }.value
   }
 
   /// KOS's pointer goes through KOS for Mac's own windows, the bar and the chat, to what the session sees under them:
@@ -1312,6 +1410,7 @@ final class DeviceController {
   private func throughOwnWindows(at points: [CGPoint], verify: @escaping @Sendable () throws -> Void = {}, _ act: @escaping @Sendable () async throws -> Void) async throws {
     try await passingOwnWindows {
       for point in points { try self.refuseLanding(at: point) }
+      if self.inWhole { try await self.refuseAppleMenu(at: points) }
       try await Task.detached(priority: .userInitiated, operation: verify).value
       try await Deadline.run(seconds: Self.pointerLimit, timedOut: { DeviceError(.internal, "The pointer did not finish in time.") }, act)
     }
@@ -1347,7 +1446,7 @@ final class DeviceController {
     var window: Rect?
     if case .window(let id, _, _, _) = session.target { window = WindowCatalog.frame(of: id).map { Rect($0) } ?? session.space.display }
     return SecretScene(
-      front: Targets.describe(front), pid: front?.processIdentifier, own: ownInFront, hidden: settings.isHidden(front?.bundleIdentifier),
+      front: Targets.describe(front), pid: front?.processIdentifier, own: ownInFront, hidden: reach.refusal(front?.bundleIdentifier, name: nil) != nil,
       window: window)
   }
 
@@ -1385,7 +1484,7 @@ final class DeviceController {
   /// gives it up, and once more by standing down, with a moment after each. Whether it went is the caller's to read.
   private func handKeys(to session: LiveSession) async {
     // Never an app on the hidden list: a whole-screen session's last app may be one, and it is not raised for KOS.
-    guard let app = app(of: session), !settings.isHidden(app.bundleIdentifier) else { return }
+    guard let app = app(of: session), reach.refusal(app.bundleIdentifier, name: nil) == nil else { return }
     for attempt in 0..<2 where ownKeyboard.held {
       if attempt > 0 { NSApp.deactivate() }
       NSApp.yieldActivation(to: app)
@@ -1417,9 +1516,7 @@ final class DeviceController {
       throw DeviceError(.secureInput, "A password field has focus. KOS does not type there.")
     }
     let front = Targets.frontmost()
-    if settings.isHidden(front?.bundleIdentifier) {
-      throw DeviceError(.hiddenApp, "\(front?.localizedName ?? "The app in front") is hidden from KOS on this Mac.")
-    }
+    if let refusal = reach.refusal(front?.bundleIdentifier, name: front?.localizedName ?? "The app in front") { throw refusal }
     try secrets.refuseOwnPage(focusedIn: front?.processIdentifier, hosts: ownHosts, browser: Browsers.contains(front?.bundleIdentifier))
   }
 }

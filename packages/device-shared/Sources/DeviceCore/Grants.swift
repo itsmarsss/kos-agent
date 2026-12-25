@@ -2,7 +2,8 @@ import Foundation
 
 /// The version of standing grants this app keeps, said in its hello.
 public enum GrantVersion {
-  public static let current = 1
+  /// 2: a session may be in Whole screen (`SessionAuto.whole`, `session.whole`).
+  public static let current = 2
 }
 
 /// What a standing grant is for: the whole screen, or one app. An app is its bundle id together with who signed it:
@@ -163,6 +164,10 @@ public enum SessionGate {
     /// A standing grant covers the target: it starts unasked, its ordinary steps unasked too. `by` is the grant
     /// it starts on: the target's own, or the whole screen's, which an app's window is part of.
     case granted(by: GrantTarget)
+    /// The owner turned Whole screen on for this KOS: it starts unasked, whatever it is for, until the mode's own end.
+    case whole(until: Date)
+    /// Whole screen is on and this start is none of it.
+    case notInWhole(DeviceError)
     /// The owner is asked: Always allow, This time, or No.
     case ask
   }
@@ -172,11 +177,17 @@ public enum SessionGate {
   /// have paused KOS meanwhile: paused always wins.
   /// `startsApp`: the target is an app that is not running, which the session would start: only its own grant
   /// does that unasked, never the screen's (`mayStart`).
+  /// `whole`: what Whole screen says of the start; paused still wins over it.
   public static func decide(
-    paused: Bool, askFirst: Bool, afterStop: Bool = false, startsApp: Bool = false, target: GrantTarget, kos: String, grants: GrantTable,
+    paused: Bool, whole: WholeScreen.Start = .asEver, askFirst: Bool, afterStop: Bool = false, startsApp: Bool = false, target: GrantTarget, kos: String, grants: GrantTable,
     hidden: (String) -> Bool
   ) -> Decision {
     if paused { return .refused }
+    switch whole {
+    case .asEver: break
+    case .allowed(let until): return .whole(until: until)
+    case .refused(let error): return .notInWhole(error)
+    }
     if !askFirst { return .byKOS }
     if afterStop { return .ask }
     if grants.covers(target, for: kos, hidden: hidden) { return .granted(by: target) }
@@ -307,8 +318,18 @@ public struct SessionAuto: Encodable, Equatable, Sendable {
   public let screen: Bool?
   /// The app's bundle id.
   public let app: String?
+  /// The session is in Whole screen: no step of it asks. A KOS from before it reads the screen alone, and asks as it did.
+  public let whole: Bool?
+
+  /// What Whole screen gives.
+  public static let wholeScreen = SessionAuto(.screen, whole: true)
 
   public init(_ target: GrantTarget) {
+    self.init(target, whole: nil)
+  }
+
+  private init(_ target: GrantTarget, whole: Bool?) {
+    self.whole = whole
     switch target {
     case .screen:
       screen = true

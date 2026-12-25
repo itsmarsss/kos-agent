@@ -27,7 +27,7 @@ final class ScreenCapturer {
   /// `region` is in global points; `pixels` is the size of the picture KOS gets.
   /// The displays and apps are listed afresh for every picture: a list kept
   /// even a moment could miss a hidden app whose window has just opened.
-  func capture(display id: CGDirectDisplayID, region: CGRect?, pixels: Size, hiding hidden: [String], masks: () throws -> [CGRect]) async throws -> Shot {
+  func capture(display id: CGDirectDisplayID, region: CGRect?, pixels: Size, hiding hidden: (String) -> Bool, masks: () throws -> [CGRect]) async throws -> Shot {
     let content: SCShareableContent
     do {
       content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -37,10 +37,9 @@ final class ScreenCapturer {
     guard let display = content.displays.first(where: { $0.displayID == id }) else {
       throw DeviceError(.internal, "The session's display is gone.")
     }
-    let hiddenSet = Set(hidden.map { $0.lowercased() })
     let me = getpid()
     let excluded = content.applications.filter { app in
-      app.processID == me || hiddenSet.contains(app.bundleIdentifier.lowercased())
+      app.processID == me || hidden(app.bundleIdentifier)
     }
     let filter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
     let config = SCStreamConfiguration()
