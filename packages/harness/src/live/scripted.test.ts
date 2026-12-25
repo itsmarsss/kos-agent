@@ -1,5 +1,6 @@
 import { Channel } from "./channel.js";
 import { describeLiveAdapter, WRITING_MS, type LiveAdapterRig } from "./conformance.fixture.js";
+import { OVERHEARD } from "../models/heard.js";
 import { oneChannelText } from "./onechannel.js";
 import { ScriptedLiveProvider, type ScriptStep } from "./scripted.js";
 
@@ -19,7 +20,7 @@ function rig(single = false): LiveAdapterRig {
       // As a provider with one input channel would be given it: every event flattened to text by the one helper for that.
       single ? (provider.sessions[0]?.received ?? []).map((e) => ({ channel: "single" as const, text: oneChannelText(e) })) :
       (provider.sessions[0]?.received ?? []).flatMap((e) => {
-        if (e.kind === "owner") return [{ channel: "owner" as const, text: e.text }, ...(e.where ? [{ channel: "content" as const, text: e.where }] : [])];
+        if (e.kind === "owner") return [{ channel: "owner" as const, text: e.text }, ...(e.overheard ? [{ channel: "content" as const, text: OVERHEARD }] : []), ...(e.where ? [{ channel: "content" as const, text: e.where }] : [])];
         if (e.kind === "screen") return [{ channel: "content" as const, text: e.text }];
         return e.kind === "result" ? [{ channel: "content" as const, text: e.content }] : [];
       }),

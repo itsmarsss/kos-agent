@@ -16,7 +16,7 @@ export function oneChannelText(event: LiveIn): string {
   switch (event.kind) {
     case "owner":
       // Where they said it is a page's or an app's to name: under the mark's own "where" line, defanged like any content.
-      return ownerWords(event.mark, [{ text: event.text, ...(event.where ? { where: content(event.where).trimStart() } : {}) }]);
+      return ownerWords(event.mark, [{ text: event.text, ...(event.overheard ? { overheard: true } : {}), ...(event.where ? { where: content(event.where).trimStart() } : {}) }]);
     case "screen":
       return content(event.text);
     case "result":
