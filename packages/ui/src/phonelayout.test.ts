@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const sheets = {
   "kit.css": readFileSync(new URL("../../kit/src/kit.css", import.meta.url), "utf8"),
   "page.css": readFileSync(new URL("../../kit/src/page.css", import.meta.url), "utf8"),
   "styles.css": readFileSync(new URL("./styles.css", import.meta.url), "utf8"),
+  "touch.css": readFileSync(new URL("./touch.css", import.meta.url), "utf8"),
 };
 /** A sheet's rules without its comments, which may name what is forbidden. */
 const rules = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -33,6 +34,35 @@ describe("a phone's layout", () => {
         .map(([, selector]) => `${name}: ${selector!.trim()}`),
     );
     expect(hidden).toEqual([]);
+  });
+
+  it("nests no :has() in a :has(): a browser drops the whole rule, silently", () => {
+    // The one-scroller rule for a page the window's height was written so, never applied, and its test passed without it.
+    const nested = Object.entries(sheets).flatMap(([name, css]) => {
+      const text = rules(css);
+      const found: string[] = [];
+      for (let at = text.indexOf(":has("); at >= 0; at = text.indexOf(":has(", at + 1)) {
+        let depth = 1;
+        let end = at + 5;
+        for (; end < text.length && depth > 0; end++) depth += text[end] === "(" ? 1 : text[end] === ")" ? -1 : 0;
+        if (text.slice(at + 5, end).includes(":has(")) found.push(`${name}: ${text.slice(at, end)}`);
+      }
+      return found;
+    });
+    expect(nested).toEqual([]);
+  });
+
+  it("puts no bare words beside an Explain: the phone's rule would hide them with it", () => {
+    // `:only-child` does not count text, so "<Explain>…</Explain> 0 is off." would lose "0 is off." on a phone. Words that must
+    // show sit in an element of their own beside the mark, or the line is not marked at all.
+    const sources = (dir: URL): [string, string][] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? sources(new URL(`${e.name}/`, dir)) : /\.tsx$/.test(e.name) && !/\.test\.tsx$/.test(e.name) ? [[e.name, readFileSync(new URL(e.name, dir), "utf8")] as [string, string]] : [],
+      );
+    const loose = [...sources(new URL("./", import.meta.url)), ...sources(new URL("../../kit/src/", import.meta.url))].flatMap(([name, text]) =>
+      [...text.matchAll(/<\/Explain>[ \t]*(?:\{" "\}[ \t]*)?[A-Za-z0-9“"'{]|[A-Za-z0-9.”"'}][ \t]*(?:\{" "\}[ \t]*)?<Explain[ >]/g)].map((m) => `${name}: ${m[0]}`),
+    );
+    expect(loose).toEqual([]);
   });
 
   it("keeps one gutter and the two surfaces' measures as tokens", () => {
