@@ -8388,9 +8388,12 @@ img.ov-shape { object-fit: fill; }
    chat's name is heavier. No ⋯ column: a long press holds the row's menu. */
 @media (max-width: 640px) {
   .chats-list .chats-row > .chats-more { display: none; }
-  /* The list's rows are fills: inset 8 from the window, so their words start on the page's gutter. */
-  .chats > .chats-list.chats-list--root { margin-inline: calc(-1 * var(--page-gutter)); padding-inline: var(--fill-inset, 8px); }
-  /* What scrolls runs to the window's edges, so a finger's box at a row's end is not cut by it. */
+  /* The list's rows are fills, inset 8 from the window, so their words start on the page's gutter: the frame that clips them
+     runs to the window's edges, and the chat pushed over it keeps the gutter it had. */
+  .ops-page--full > .chats.is-narrow:has(> .chats-list--root) { margin-inline: calc(-1 * var(--page-gutter)); }
+  .chats.is-narrow:has(> .chats-list--root) > .chats-view { inset: 0 var(--page-gutter); }
+  .chats > .chats-list.chats-list--root { padding-inline: var(--fill-inset, 8px); }
+  /* What scrolls runs to the window's edges too, so a finger's box at a row's end is not cut by it. */
   .chats-list--root > .chats-scroll { margin-inline: calc(-1 * var(--fill-inset, 8px)); padding-inline: var(--fill-inset, 8px); }
   .chats-list--root > :is(.chats-rail-bar, .chats-list-head) { margin-inline: 0; padding-inline: var(--fill-inset, 8px); }
   /* With no ⋯ the row keeps no room for one: its time ends at the gutter. */
