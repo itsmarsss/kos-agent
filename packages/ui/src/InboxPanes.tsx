@@ -406,7 +406,7 @@ export function IdeaPane({ w, mode, chip, onClose, onOpenChat, onSettled }: Idea
         </PaneSection>
       )}
       <PaneSection>
-        <p className="inbox-pane-text inbox-pane-faint">Nothing happens until you say so; Do it opens a chat that carries it out, with the usual approvals.</p>
+        <p className="inbox-pane-text inbox-pane-faint">Do it opens a chat that carries it out, with the usual approvals.</p>
       </PaneSection>
     </DetailPane>
   );

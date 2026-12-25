@@ -179,7 +179,6 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
       <section className="agent-editor-section">
         <GroupHead as="h3" title="Brief" />
         <textarea className="kos-input agents-brief" rows={10} value={draft.brief} placeholder="You watch one listing for the owner…" onChange={(e) => setDraft({ ...draft, brief: e.target.value })} />
-        <span className="hint">Its standing instructions, written to it as “you”.</span>
       </section>
 
       <section className="agent-editor-section">
@@ -193,8 +192,8 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
               label="Memory"
               value={draft.memory}
               options={[
-                ["own", "Its own", "What it learns stays with it. It still knows what KOS knows about you."],
-                ["shared", "Shared", "What it learns goes where any chat's would: its project, or everywhere."],
+                ["own", "Its own", "It still knows what KOS knows about you."],
+                ["shared", "Shared", "Kept where any chat's is: its project, or everywhere."],
               ]}
               onChange={(memory) => setDraft({ ...draft, memory })}
             />
@@ -202,8 +201,8 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
               label="Model"
               value={draft.task}
               options={[
-                ["reasoning", "Thinking", "The model for thinking: for work that needs judgement."],
-                ["cheap", "Cheap", "The cheap model: for routine checks."],
+                ["reasoning", "Thinking", "For work that needs judgement."],
+                ["cheap", "Cheap", "For routine checks."],
               ]}
               onChange={(task) => setDraft({ ...draft, task })}
             />
@@ -227,8 +226,8 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
               label="After each run"
               value={draft.report}
               options={[
-                ["brief", "As the brief says", "You hear from it only when its instructions say to tell you."],
-                ["always", "Tell me", "Its answer is sent to you every time, tagged as the blob's."],
+                ["brief", "As the brief says", "Only when its instructions say to."],
+                ["always", "Tell me", "Every run, tagged as the blob's."],
               ]}
               onChange={(report) => setDraft({ ...draft, report })}
             />

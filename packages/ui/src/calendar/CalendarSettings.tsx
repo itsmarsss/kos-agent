@@ -178,8 +178,8 @@ export function AccountCalendars({ account: a, calendars, onChange }: { account:
   const hint = !a.capabilities.calendar
     ? "Its calendar is switched off under Connections: KOS reads none of it."
     : a.provider === "google"
-      ? "Your own, and others by id, from that calendar's settings in Google Calendar. Changing these reads it again."
-      : "Your own, and others by id; ask KOS for the account's calendars to see their ids. Changing these reads it again.";
+      ? "Others by id, from the calendar's settings in Google Calendar."
+      : "Others by id: ask KOS for the account's calendars.";
   return (
     <div className={`kos-field set-field cal-settings-account cal-tone--${a.color}`} role="group" aria-label={`${a.label}'s calendars KOS reads`}>
       <span className="kos-field-label">

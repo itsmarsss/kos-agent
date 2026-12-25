@@ -7,8 +7,9 @@ import { proseOf } from "./copyscan.js";
 
 /**
  * The copy ratchet (docs/design.md, Copy). Each source file's description
- * words (what is drawn under a label, a title or a field) and its words
- * behind an info mark are counted, and held to the ceiling recorded in
+ * words (what is drawn under a label, a title or a field, a toast's and a
+ * confirm's line, a sentence held in a constant) and its words behind an
+ * info mark or a How to are counted, and held to the ceiling recorded in
  * copy.ceiling.json. A ceiling only goes down: prose that creeps back fails
  * here, and so does a cut that leaves its ceiling behind.
  *
@@ -34,7 +35,8 @@ function counted(): Record<string, Count> {
   const out: Record<string, Count> = {};
   for (const path of [...sources(here), ...sources(join(repo, "packages/kit/src"))].sort()) {
     const lines = proseOf(path, readFileSync(path, "utf8"));
-    const about = lines.filter((l) => l.slot === "about").reduce((n, l) => n + l.words, 0);
+    // Behind a press: an info mark's words, a How to's steps.
+    const about = lines.filter((l) => l.slot === "about" || l.slot === "HowTo").reduce((n, l) => n + l.words, 0);
     const inline = lines.reduce((n, l) => n + l.words, 0) - about;
     if (inline || about) out[relative(repo, path)] = [inline, about];
   }
@@ -68,19 +70,29 @@ describe("the dashboard's copy", () => {
     expect(slack, "Lower these ceilings: COPY_CEILING=write pnpm vitest run packages/ui/src/copy.test.ts").toEqual([]);
   });
 
-  it("counts what it should: a description, a sub, a hint, an empty state's body; not a label or a toast", () => {
+  it("counts what it should: a description, a hint, an empty state's body, a toast, a confirm's line, an option's line, a loose sentence; not a label, a tooltip or a selector", () => {
     const lines = proseOf(
       "x.tsx",
       `const a = <SettingRow label="Check in on its own" description="0 is off." about="KOS looks at what changed." />;
        const b = <EmptyState title="No blobs yet">A blob is a helper that looks after one thing.</EmptyState>;
        const c = <p className="hint">Workspace-relative, created if missing.</p>;
-       toast.success("Saved", { description: "Used from the next message." });`,
+       toast.success("Saved", { description: "Used from the next message." });
+       const d = <ConfirmButton label="Delete" text="Delete it? Its thread stays as a chat." title="Deletes this blob for good, now" />;
+       const e = <Chips options={[["own", "Its own", "It still knows what KOS knows about you."]]} />;
+       const f = on ? "Memory: Tidy writes them, and it is off: turn it on." : "ok";
+       const g = el.closest("input, textarea, select, [role='menu'], [role='dialog'], .kos-pop");
+       const h = <input placeholder="A fact, or a rule such as never after ten" aria-label="What KOS should remember from now on" />;`,
     );
     expect(lines.map((l) => [l.slot, l.words])).toEqual([
       ["description", 3],
       ["about", 5],
       ["empty", 10],
       ["hint", 4],
+      ["toast", 5],
+      ["text", 8],
+      ["option", 8],
+      ["loose", 11],
+      ["placeholder", 10],
     ]);
   });
 });

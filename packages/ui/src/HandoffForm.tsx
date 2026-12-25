@@ -79,7 +79,7 @@ export function HandoffForm({
       <Field label="To" required>
         <Select className="settings-select" label="Where it goes" value={to} options={[{ value: "", label: "pick a chat or project" }, ...targets]} onChange={setTo} />
       </Field>
-      <Field label="The brief" required hint="It goes over as a message from this chat.">
+      <Field label="The brief" required>
         <textarea
           className="kos-input"
           rows={9}

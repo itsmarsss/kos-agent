@@ -141,7 +141,7 @@ export function EventSheet({
     <Drawer
       open={open !== null}
       title={editing ? "Change event" : "New event"}
-      {...(repeating ? { subtitle: "One of a repeating series: saving asks whether this one or all of them." } : {})}
+      {...(repeating ? { subtitle: "Repeats: saving asks this one or all." } : {})}
       onClose={onClose}
       footer={
         <SheetFoot

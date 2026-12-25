@@ -19,10 +19,10 @@ import { TaskSheet, type TaskKey } from "./TaskSheet.js";
  */
 
 /** Each task's model, and what the task is: said behind the row's info mark. */
-const TASKS: { key: TaskKey; label: string; about: string }[] = [
+const TASKS: { key: TaskKey; label: string; about?: string }[] = [
   { key: "reasoning", label: "Main model", about: "Schedules, and chats on a model provider." },
-  { key: "cheap", label: "Cheap model", about: "Small work, like deciding what to remember." },
-  { key: "screen", label: "Screen model", about: "Clicks and looks on a computer or in Chrome." },
+  { key: "cheap", label: "Cheap model" },
+  { key: "screen", label: "Screen model" },
 ];
 
 /** The keys a model provider takes, by the name the host keeps them under. */

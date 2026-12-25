@@ -440,7 +440,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
         />
       </BulkBar>
     ) : (
-      all.length + invalid.length > 0 && <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} {...(mode === "beside" ? { tail: "Ask KOS for a new one in any chat" } : {})} />
+      all.length + invalid.length > 0 && <FilterBar chips={{ options: chips, value: filter, onChange: setFilter, label: "Show" }} />
     );
 
   const paneBlob = shownView?.blob;
@@ -530,7 +530,7 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
           onCancel={shutNew}
         />
       </Drawer>
-      <Drawer open={editing !== null} title={editing ? `Edit ${titleOf(editing.name)}` : "Edit"} subtitle="What you save, it follows from its next run" wide onClose={() => setEditing(null)}>
+      <Drawer open={editing !== null} title={editing ? `Edit ${titleOf(editing.name)}` : "Edit"} wide onClose={() => setEditing(null)}>
         {editing && (
           <AgentEditor
             initial={editing}

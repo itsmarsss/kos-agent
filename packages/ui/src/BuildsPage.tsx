@@ -350,8 +350,7 @@ export function BuildsPage({
               onChange={(e) => setDraft({ ...draft, task: e.target.value })}
             />
             <span className="hint">
-              It cannot see this page or any chat, so say everything it needs
-              to know.
+              It sees no chat: say everything it needs.
             </span>
           </label>
           <SheetFoot

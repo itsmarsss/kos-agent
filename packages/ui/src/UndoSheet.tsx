@@ -191,8 +191,8 @@ export function UndoSheet({
               {sheet.undoneAt
                 ? "This turn was undone. What is left here stayed as it was."
                 : sheet.items.some((i) => i.state === "undone")
-                  ? `${sheet.items.filter((i) => i.state === "undone").length} of these changes were put back already, marked Put back; the rest are as the turn left them or changed since.`
-                  : "Each change is checked against what is there now. One changed since this turn is left as it is unless you tick it."}
+                  ? `${sheet.items.filter((i) => i.state === "undone").length} already put back.`
+                  : "A change made since this turn is left as it is unless you tick it."}
             </p>
             {changes.length > 0 && (
               <section>
@@ -207,7 +207,7 @@ export function UndoSheet({
             {outside.length > 0 && (
               <section>
                 <GroupHead as="h3" title="Can't undo" count={outside.length} />
-                <p className="undo-intro">Done beyond KOS. Listed so you know; KOS never tries to take these back.</p>
+                <p className="undo-intro">Done beyond KOS: never taken back.</p>
                 <ul className="undo-list">
                   {outside.map((i) => (
                     <Row key={i.id} item={i} ticked={false} busy={busy} onTick={() => undefined} />

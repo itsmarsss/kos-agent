@@ -123,7 +123,7 @@ describe("each tab", () => {
     connections: ["Accounts"],
     devices: ["KOS asks for", "Phones on this Wi-Fi", "Show the window on this machine", "Where the address bar searches", "Update devices on their own"],
     behaviour: ["Try to fix failures on its own", "Steps in a turn", "Wait for your approval", "A build may run"],
-    memory: ["Drop old messages", "Chat length KOS rereads", "Extract memory in the background", "Days a turn can be undone"],
+    memory: ["Drop old messages", "Chat length KOS rereads", "Extract memory from chats in the background", "Days a turn can be undone"],
     security: ["Dashboard token", "Bind address", "Sites KOS may reach", "Remembered approvals", "Vault", "Unlock at login"],
     extensions: ["Skills"],
     system: ["Workspace", "Show in Finder", "Restart KOS", "Halt KOS"],

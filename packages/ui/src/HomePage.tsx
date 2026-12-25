@@ -62,21 +62,21 @@ function HomeLoading({ panels = WAITING_PANELS }: { panels?: readonly Pick<HomeP
  * belongs here lives in the app, not in any project.
  */
 
-const CATALOGUE: { kind: PanelKind; label: string; blurb: string }[] = [
-  { kind: "approvals", label: "Inbox", blurb: "What waits on your decision" },
-  { kind: "pulse", label: "Last 24 hours", blurb: "Tool calls by the hour" },
-  { kind: "standing", label: "Blobs", blurb: "The blobs, the standing helpers, and what each is up to" },
-  { kind: "agents", label: "Builds", blurb: "Coding work running now" },
-  { kind: "failures", label: "What broke", blurb: "Jobs failing now, and the run strip" },
-  { kind: "map", label: "Map", blurb: "KOS, its modules and its projects" },
-  { kind: "activity", label: "Activity", blurb: "Recent tool calls" },
-  { kind: "projects", label: "Projects", blurb: "What KOS is keeping for you" },
-  { kind: "chats", label: "Chats", blurb: "Recent conversations" },
-  { kind: "schedule", label: "Schedule", blurb: "What runs on its own, and when next" },
-  { kind: "spend", label: "Spend", blurb: "Tokens this week, by day and by model" },
-  { kind: "memory", label: "Memory", blurb: "What KOS holds, has not read, and asks you about" },
-  { kind: "modules", label: "Modules", blurb: "Which modules are on and connected" },
-  { kind: "note", label: "Note", blurb: "Text you write yourself" },
+const CATALOGUE: { kind: PanelKind; label: string }[] = [
+  { kind: "approvals", label: "Inbox" },
+  { kind: "pulse", label: "Last 24 hours" },
+  { kind: "standing", label: "Blobs" },
+  { kind: "agents", label: "Builds" },
+  { kind: "failures", label: "What broke" },
+  { kind: "map", label: "Map" },
+  { kind: "activity", label: "Activity" },
+  { kind: "projects", label: "Projects" },
+  { kind: "chats", label: "Chats" },
+  { kind: "schedule", label: "Schedule" },
+  { kind: "spend", label: "Spend" },
+  { kind: "memory", label: "Memory" },
+  { kind: "modules", label: "Modules" },
+  { kind: "note", label: "Note" },
 ];
 
 export function HomePage({
@@ -266,7 +266,6 @@ export function HomePage({
                 onClick={() => add(c.kind)}
               >
                 <span className="home-add-name">{c.label}</span>
-                <span className="home-add-blurb">{c.blurb}</span>
               </button>
             ))}
           </div>

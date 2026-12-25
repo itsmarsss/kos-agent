@@ -311,11 +311,11 @@ export function buildActions(ctx: PaletteContext): Action[] {
     // Each page's own create, so "new project" is typed rather than found.
     ...(
       [
-        ["new-project", "New project", "a chat of its own, with its tables and files", "make create", { name: "projects" }],
-        ["new-schedule", "New schedule", "something KOS runs on its own, on a timer", "make create cron job timer", { name: "crons" }],
-        ["new-claim", "New claim", "something KOS should know, in Memory", "make create memory fact remember", { name: "memory" }],
+        ["new-project", "New project", "make create", { name: "projects" }],
+        ["new-schedule", "New schedule", "make create cron job timer", { name: "crons" }],
+        ["new-claim", "New claim", "make create memory fact remember", { name: "memory" }],
       ] as const
-    ).map(([id, label, hint, keywords, route]): Action => ({ id, label, hint, group: "Actions", keywords, run: () => void (window.location.hash = createHref(route)) })),
+    ).map(([id, label, keywords, route]): Action => ({ id, label, group: "Actions", keywords, run: () => void (window.location.hash = createHref(route)) })),
   ];
   if (ctx.quickAsk) actions.push({ id: "quick-ask", label: "Quick ask", hint: "⌘⇧K", group: "Actions", keywords: "btw aside question", run: ctx.quickAsk });
   if (ctx.openBrowser) actions.push({ id: "browser", label: "KOS's browser", hint: "⌘⇧B", group: "Actions", keywords: "web tab watch window", run: ctx.openBrowser });

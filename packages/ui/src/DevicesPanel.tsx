@@ -1,6 +1,6 @@
 import { timeWords } from "@kos/shared";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { Pill, SettingRow, SettingsCard, SettingsLoading, StatusStrip, Switch, toast, type ToastHandle, type Tone } from "@kos/kit";
+import { HowTo, Pill, SettingRow, SettingsCard, SettingsLoading, StatusStrip, Switch, toast, type ToastHandle, type Tone } from "@kos/kit";
 
 import type { SecretSummary } from "@kos/shared";
 
@@ -80,7 +80,7 @@ function PhoneRow({ settings, lan, onChange }: { settings: ComputerSettings; lan
  * their own in it, and during render rather than in an effect: an effect
  * that copied the value in could run after the first keystroke and erase it.
  */
-function PushText({ label, hint, field, value, placeholder, disabled, onSave }: { label: string; hint: string; field: keyof PushSettings; value: string; placeholder: string; disabled: boolean; onSave: (patch: Partial<PushSettings>, words: string) => void }): ReactElement {
+function PushText({ label, field, value, placeholder, disabled, onSave }: { label: string; field: keyof PushSettings; value: string; placeholder: string; disabled: boolean; onSave: (patch: Partial<PushSettings>, words: string) => void }): ReactElement {
   const [draft, setDraft] = useState(value);
   const [synced, setSynced] = useState(value);
   if (value !== synced) {
@@ -93,7 +93,7 @@ function PushText({ label, hint, field, value, placeholder, disabled, onSave }: 
     if (next !== value) onSave({ [field]: next }, next ? `${label} set to ${next}` : `${label} cleared`);
   };
   return (
-    <SettingRow label={label} about={hint} wide>
+    <SettingRow label={label} wide>
       <input
         className="kos-input"
         aria-label={label}
@@ -115,8 +115,8 @@ function PushText({ label, hint, field, value, placeholder, disabled, onSave }: 
 /** Where push stands, in the owner's words: what is wrong, where it is set, or that it is on. */
 export function pushStanding(push: PushStatus): string {
   if (push.problem) return push.problem;
-  if (push.configured) return push.source === "env" ? "On, set when KOS was started. Each iPhone with notifications on gets KOS's asks, to approve or deny from the lock screen." : "On. Each iPhone with notifications on gets KOS's asks, to approve or deny from the lock screen.";
-  return "Off. To get KOS's asks on an iPhone's lock screen, you need an Apple developer account and a push key from Apple; the fields below say where each part comes from.";
+  if (push.configured) return push.source === "env" ? "On, set when KOS was started." : "KOS's asks reach each iPhone's lock screen.";
+  return "Needs an Apple developer account and a push key.";
 }
 
 /** A phone's notifications, in a few words: on, off on the phone, or waiting on KOS's APNs key. */
@@ -215,9 +215,9 @@ export function describeDevice(d: PairedDevice, now = Date.now()): string {
   if (!d.online) return d.lastSeen ? `Offline, last seen ${timeWords(d.lastSeen, now)}` : browser ? "Never connected. Pair it from KOS for Chrome." : "Never connected. Open KOS for Mac on it.";
   const parts = [
     browser && d.cloud
-      ? "KOS's cloud browser, a Chromium beside KOS on its server, through KOS for Chrome; you watch and take over in its viewer"
+      ? "A Chromium on KOS's server; watch and take over in its viewer"
       : browser
-      ? `Your own Chrome${d.os ? ` on ${d.os}` : ""}, through KOS for Chrome; not KOS's browser`
+      ? `Your own Chrome${d.os ? ` on ${d.os}` : ""}`
       : `Your computer${[platformName(d.platform), d.os].filter(Boolean).length ? `, ${[platformName(d.platform), d.os].filter(Boolean).join(" ")}` : ""}, through KOS for Mac`,
     browser && d.consent !== "kos" ? "asks in Chrome" : d.consent === "kos" ? "starts through your approvals" : "asks on the computer",
     missing(d),
@@ -255,13 +255,24 @@ function PushRules({ push, onSave }: { push: PushStatus; onSave: (patch: Partial
   if (p.secret && !secrets.some((s) => s.handle === p.secret)) options.push({ value: p.secret, label: p.secret, hint: "not in the vault" });
   return (
     <>
-      <SettingRow label="Phone notifications" pills={<Pill tone={push.problem ? "warn" : push.configured ? "ok" : "muted"}>{push.problem ? "Not working" : push.configured ? "On" : "Off"}</Pill>} description={pushStanding(push)} />
-      <SettingRow label="APNs key" description="The .p8 file's text, added on the Secrets page as a note." wide>
+      <SettingRow label="Phone notifications" pills={<Pill tone={push.problem ? "warn" : push.configured ? "ok" : "muted"}>{push.problem ? "Not working" : push.configured ? "On" : "Off"}</Pill>} description={pushStanding(push)}
+        below={
+          <HowTo label="How to fill these in">
+            <ol>
+              <li>APNs key: the .p8 file's text, added on the Secrets page as a note.</li>
+              <li>Key ID: the 10 letters and digits Apple shows beside the key.</li>
+              <li>Team ID: your Apple developer team's, under Membership.</li>
+              <li>Bundle ID: KOS for iPhone's, as its Xcode target signs it.</li>
+            </ol>
+          </HowTo>
+        }
+      />
+      <SettingRow label="APNs key" wide>
         <Select label="APNs key" value={p.secret} options={options} disabled={fromEnv} onChange={(secret) => onSave({ secret }, secret ? "APNs key chosen" : "APNs key cleared")} />
       </SettingRow>
-      <PushText label="Key ID" field="keyId" value={p.keyId} placeholder="ABC123DEFG" disabled={fromEnv} onSave={onSave} hint="The 10 letters and digits Apple shows beside the key." />
-      <PushText label="Team ID" field="teamId" value={p.teamId} placeholder="DEF123GHIJ" disabled={fromEnv} onSave={onSave} hint="Your Apple developer team's, under Membership." />
-      <PushText label="Bundle ID" field="topic" value={p.topic} placeholder="com.you.kos-phone" disabled={fromEnv} onSave={onSave} hint="KOS for iPhone's, as its Xcode target signs it." />
+      <PushText label="Key ID" field="keyId" value={p.keyId} placeholder="ABC123DEFG" disabled={fromEnv} onSave={onSave} />
+      <PushText label="Team ID" field="teamId" value={p.teamId} placeholder="DEF123GHIJ" disabled={fromEnv} onSave={onSave} />
+      <PushText label="Bundle ID" field="topic" value={p.topic} placeholder="com.you.kos-phone" disabled={fromEnv} onSave={onSave} />
     </>
   );
 }
@@ -361,11 +372,15 @@ function GetTheApps({ mac }: { mac: boolean }): ReactElement {
       label="Get the apps"
       below={
         <div className="device-get">
-          <p className="hint">KOS for Mac: {mac ? "open Terminal in KOS's folder" : "clone KOS on your Mac, open Terminal in it"} and paste this.</p>
-          <CommandLine command="packages/device-macos/scripts/bundle.sh --install" />
-          <p className="hint">
-            KOS for Chrome: {mac ? "" : "build it in that clone with pnpm build, then "}in chrome://extensions turn on Developer mode, press Load unpacked, and pick packages/browser-extension/dist in {mac ? "KOS's folder" : "the clone"}.
-          </p>
+          <HowTo label="How to install KOS for Mac">
+            <p>{mac ? "Open Terminal in KOS's folder" : "Clone KOS on your Mac, open Terminal in it"} and paste this.</p>
+            <CommandLine command="packages/device-macos/scripts/bundle.sh --install" />
+          </HowTo>
+          <HowTo label="How to install KOS for Chrome">
+            <p>
+              {mac ? "In" : "Build it in that clone with pnpm build, then in"} chrome://extensions turn on Developer mode, press Load unpacked, and pick packages/browser-extension/dist in {mac ? "KOS's folder" : "the clone"}.
+            </p>
+          </HowTo>
         </div>
       }
     />
@@ -391,21 +406,25 @@ function PairingCode({ code, now, mac, onDone }: { code: DeviceCode; now: number
           : "This code has expired. Make another."}
       </p>
       {left > 0 && code.cloud && (
-        <p className="hint">
-          In the cloud browser's viewer: open KOS for Chrome from the puzzle piece, paste the link from Copy link, name it Cloud browser, and Pair. It pairs as KOS's cloud browser: KOS works in it, and nothing typed or decided there speaks for you.
-        </p>
+        <>
+          <p className="hint">Nothing typed or decided in the cloud browser speaks for you.</p>
+          <HowTo label="How to pair it">
+            <p>In the cloud browser's viewer: open KOS for Chrome from the puzzle piece, paste the link from Copy link, name it Cloud browser, and Pair.</p>
+          </HowTo>
+        </>
       )}
       {left > 0 && !code.cloud && (
-        <ol className="device-steps hint">
-          {mac && <li>On this Mac: press Open KOS for Mac below, and it pairs on its own.</li>}
-          <li>{mac ? "On another Mac" : "On a Mac"}: open KOS for Mac, choose Add a KOS, and paste the link from Copy link. Or type this KOS's address, {origin}, and the code.</li>
-          <li>In Chrome: open KOS for Chrome from the toolbar, choose Add a KOS, and paste the same link.</li>
-        </ol>
+        <HowTo label="How to pair">
+          <ol>
+            {mac && <li>On this Mac: press Open KOS for Mac, and it pairs on its own.</li>}
+            <li>{mac ? "On another Mac" : "On a Mac"}: open KOS for Mac, choose Add a KOS, and paste the link from Copy link. Or type this KOS's address, {origin}, and the code.</li>
+            <li>In Chrome: open KOS for Chrome from the toolbar, choose Add a KOS, and paste the same link.</li>
+          </ol>
+        </HowTo>
       )}
       {code.lan && left > 0 && (
         <p className="hint">
-          On an iPhone on this Wi-Fi, paste the phone link into KOS for iPhone, or enter {code.lan.url} and this code. Check your iPhone shows{" "}
-          <strong>{code.lan.words}</strong> before you pair.
+          iPhone on this Wi-Fi: {code.lan.url}. Check it shows <strong>{code.lan.words}</strong> before you pair.
         </p>
       )}
       <div className="set-inline">

@@ -270,7 +270,7 @@ export const LANDING_WORDS: Readonly<Record<LandingMode, { title: string }>> = {
 };
 
 /** What KOS's own chat is for, in place of the prompt it runs on. */
-export const KOS_CHAT_LINE = "Tell KOS what you want done. It finds the chat, project or blob the work belongs in, or starts one.";
+export const KOS_CHAT_LINE = "Tell KOS what you want done.";
 
 /**
  * The one line under a chat's title. KOS's chat, a project's orchestrator

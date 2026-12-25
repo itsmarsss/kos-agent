@@ -276,7 +276,7 @@ export function AgentPanel({ name, onOpenFile, onAskAboutFiles, onChanged, onErr
         <ConfirmButton label="Delete" confirmLabel="Delete for good" text={`Delete ${title}? Its thread stays as a chat.`} disabled={busy || running} {...(running ? { title: "Wait for the run to finish" } : {})} onConfirm={remove} />
       </footer>
 
-      <Drawer open={editing} title={`Edit ${title}`} subtitle="What you save, it follows from its next run" wide onClose={() => setEditing(false)}>
+      <Drawer open={editing} title={`Edit ${title}`} wide onClose={() => setEditing(false)}>
         {editing && (
           <AgentEditor
             initial={agent}

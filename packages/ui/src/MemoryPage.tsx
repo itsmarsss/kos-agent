@@ -118,11 +118,10 @@ function useFocusRow(list: RefObject<HTMLElement | null>): (id: string | null) =
   );
 }
 
-/** Why there are no notes yet, and what brings them: never a time that will not come. */
-export function notesEmptyWords(tidy: Pick<CronJob, "enabled" | "schedule"> | null): string {
-  if (!tidy) return "KOS writes them when it tidies memory.";
-  if (!tidy.enabled) return "Memory: Tidy writes them, and it is off: turn it on or press Run now in Settings, Memory.";
-  return `Memory: Tidy writes them (${scheduleWords(tidy.schedule)}); press Run now in Settings, Memory rather than wait.`;
+/** What brings the notes, as state: the schedule that writes them and whether it is on. Never a time that will not come. */
+export function notesEmptyWords(tidy: Pick<CronJob, "enabled" | "schedule"> | null): string | undefined {
+  if (!tidy) return undefined;
+  return tidy.enabled ? `Memory: Tidy, ${scheduleWords(tidy.schedule)}` : "Memory: Tidy is off";
 }
 
 interface Note {
@@ -277,7 +276,16 @@ function MemoryNotes({ pages, menu, projectNames }: SubPageProps): ReactElement 
       >
         <div ref={list} className="mem-rows" tabIndex={-1}>
           {state === "loading" && <RowsLoading label="Notes" />}
-          {state === "empty" && <EmptyState title="No notes yet">{notesEmptyWords(tidy)}</EmptyState>}
+          {state === "empty" && <EmptyState
+              title="No notes yet"
+              action={
+                <a className="btn btn--sm" href="#/settings/memory">
+                  Settings, Memory
+                </a>
+              }
+            >
+              {notesEmptyWords(tidy)}
+            </EmptyState>}
           {notes && notes.length > 0 && (
             <RowGroup title="Notes" count={notes.length}>
               {notes.map((n) => (

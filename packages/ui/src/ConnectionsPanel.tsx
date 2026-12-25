@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { Chips, Field, IconButton, Menu, type MenuItem, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type Tone, useSheetMode } from "@kos/kit";
+import { Chips, Field, HowTo, IconButton, Menu, type MenuItem, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type Tone, useSheetMode } from "@kos/kit";
 import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf } from "@kos/shared";
 
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
@@ -474,7 +474,7 @@ function SignInStep({ account: a, busy, onCancel, onReturned }: { account: Accou
   if (!url)
     return (
       <div className="conn-step">
-        <p className="hint">Starting {a.label}'s server. The first time it downloads, which can take a few minutes.</p>
+        <p className="hint">Starting {a.label}'s server. The first time can take a few minutes.</p>
         {cancel}
       </div>
     );
@@ -602,7 +602,7 @@ function AdminStep({ account: a, msClient }: { account: AccountView; msClient: s
   return (
     <div className="conn-step">
       <p className="hint">
-        Only your organization's admin can approve apps that read mail, calendars and files. Send them this address, which asks for KOS's four read-only permissions, then press Reconnect.
+        Send your organization's admin this address: it asks for KOS's four read-only permissions. Then press Reconnect.
       </p>
       {url ? <AddressLine url={url} what="the approval address" /> : <p className="hint">KOS has no approval address for it yet: add the Microsoft app under App setup.</p>}
       {a.error && <p className="hint">{a.error}</p>}
@@ -721,14 +721,14 @@ function AppSetup({
           <>
             {"problem" in client && <p className="hint">Now: {client.problem}.</p>}
             {provider === "google" ? (
-              <Field label="OAuth client JSON" hint="The file Google Cloud downloads for a Desktop app client. Delete the download once it is here.">
+              <Field label="OAuth client JSON" hint="Delete the download once it is here.">
                 <div className="set-install-json">
                   <textarea className="ops-textarea" rows={4} placeholder='{"installed": {"client_id": "….apps.googleusercontent.com", "client_secret": "…"}}' value={text} onChange={(e) => setText(e.target.value)} />
                   <input type="file" accept="application/json,.json" aria-label="Choose the client JSON file" onChange={(e) => readFile(e.target.files?.[0])} />
                 </div>
               </Field>
             ) : (
-              <Field label="Application (client) ID" hint="From the app registration's Overview in Azure.">
+              <Field label="Application (client) ID">
                 <input className="kos-input conn-client" spellCheck={false} autoComplete="off" placeholder="00000000-0000-0000-0000-000000000000" value={text} onChange={(e) => setText(e.target.value)} />
               </Field>
             )}
@@ -744,7 +744,7 @@ function AppSetup({
             </span>
           </>
         )}
-        <Field group className="set-field" label="Redirect URI" hint={provider === "google" ? "Only a Web application client needs it listed; a Desktop app client does not." : "Under Authentication, as a Public client/native (mobile & desktop) platform."}>
+        <Field group className="set-field" label="Redirect URI">
           <CommandLine command={view.redirectUris[provider]} what="the redirect URI" />
         </Field>
         {provider === "google" ? <GoogleSteps /> : <AzureSteps />}
@@ -755,24 +755,28 @@ function AppSetup({
 
 function GoogleSteps(): ReactElement {
   return (
-    <ol className="conn-steps hint">
-      <li>In Google Cloud (console.cloud.google.com), make a project and enable the Gmail, Google Calendar, Google Drive and Google Docs APIs.</li>
-      <li>OAuth consent screen: External, in Testing. Add every address you will connect, personal and school, as a test user. In Testing Google signs an account out after 7 days; reconnect it then.</li>
-      <li>Credentials: Create OAuth client ID, Desktop app, and download its JSON. One client serves every Google account.</li>
-      <li>Paste or choose the file above, then delete it. A school Google Workspace may block apps its admin has not allowed.</li>
-    </ol>
+    <HowTo label="How to make the Google app">
+      <ol>
+        <li>In Google Cloud (console.cloud.google.com), make a project and enable the Gmail, Google Calendar, Google Drive and Google Docs APIs.</li>
+        <li>OAuth consent screen: External, in Testing. Add every address you will connect, personal and school, as a test user. In Testing Google signs an account out after 7 days; reconnect it then.</li>
+        <li>Credentials: Create OAuth client ID, Desktop app, and download its JSON. One client serves every Google account.</li>
+        <li>Paste or choose the file above, then delete the download. Only a Web application client needs the redirect URI listed. A school Google Workspace may block apps its admin has not allowed.</li>
+      </ol>
+    </HowTo>
   );
 }
 
 function AzureSteps(): ReactElement {
   return (
-    <ol className="conn-steps hint">
-      <li>At portal.azure.com, open Microsoft Entra ID, App registrations, New registration. Name it KOS.</li>
-      <li>Supported account types: any organizational directory and personal Microsoft accounts (multitenant and personal).</li>
-      <li>Redirect URI: Public client/native (mobile &amp; desktop), the address above. Register.</li>
-      <li>Authentication: Allow public client flows, Yes. Add no client secret or certificate.</li>
-      <li>API permissions, Microsoft Graph, Delegated: User.Read, Mail.Read, Calendars.Read, Files.Read, offline_access. Remove anything else, Mail.Send and every ReadWrite above all.</li>
-      <li>Copy the Application (client) ID from Overview into the field above. One registration serves personal and every work or school account.</li>
-    </ol>
+    <HowTo label="How to register the Microsoft app">
+      <ol>
+        <li>At portal.azure.com, open Microsoft Entra ID, App registrations, New registration. Name it KOS.</li>
+        <li>Supported account types: any organizational directory and personal Microsoft accounts (multitenant and personal).</li>
+        <li>Redirect URI: Public client/native (mobile &amp; desktop), the address above. Register.</li>
+        <li>Authentication: Allow public client flows, Yes. Add no client secret or certificate.</li>
+        <li>API permissions, Microsoft Graph, Delegated: User.Read, Mail.Read, Calendars.Read, Files.Read, offline_access. Remove anything else, Mail.Send and every ReadWrite above all.</li>
+        <li>Copy the Application (client) ID from Overview into the field above. One registration serves personal and every work or school account.</li>
+      </ol>
+    </HowTo>
   );
 }

@@ -43,14 +43,14 @@ describe("a paired computer, in words", () => {
 
   it("says a Chrome is a Chrome, that asks in Chrome and needs no grants", () => {
     const chrome: PairedDevice = { ...laptop, name: "Chrome", platform: "chrome", kind: "browser", os: "macOS", permissions: { screen: false, input: false, tabs: true } };
-    expect(describeDevice(chrome)).toBe("Your own Chrome on macOS, through KOS for Chrome; not KOS's browser · asks in Chrome");
+    expect(describeDevice(chrome)).toBe("Your own Chrome on macOS · asks in Chrome");
     expect(describeDevice({ ...chrome, online: false, lastSeen: null })).toMatch(/Pair it from KOS for Chrome/);
   });
 
   it("says the cloud browser is KOS's, watched in its viewer, and starts through the owner's approvals", () => {
     const cloud: PairedDevice = { ...laptop, name: "Cloud browser", platform: "chrome", kind: "browser", os: "Linux", consent: "kos", cloud: true, permissions: { screen: false, input: false, tabs: true } };
     expect(describeDevice(cloud)).toBe(
-      "KOS's cloud browser, a Chromium beside KOS on its server, through KOS for Chrome; you watch and take over in its viewer · starts through your approvals",
+      "A Chromium on KOS's server; watch and take over in its viewer · starts through your approvals",
     );
   });
 
@@ -214,7 +214,9 @@ describe("the Devices panel", () => {
     render(<DevicesPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Add the cloud browser" }));
     expect(made).toHaveBeenCalledWith(true);
-    expect(await screen.findByText(/It pairs as KOS's cloud browser/)).toBeTruthy();
+    expect(await screen.findByText(/Nothing typed or decided in the cloud browser speaks for you/)).toBeTruthy();
+    // The steps wait in one disclosure, shut until asked for.
+    expect((screen.getByText("How to pair it").closest("details") as HTMLDetailsElement).open).toBe(false);
     expect(screen.queryByText("Open KOS for Mac")).toBeNull();
   });
 
@@ -245,7 +247,7 @@ describe("the Devices panel", () => {
     render(<DevicesPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Add a device" }));
     expect(await screen.findByText("4F2A 91C3 77D0 1B5E")).toBeTruthy();
-    expect(screen.getByText(/enter https:\/\/192\.168\.1\.20:4319 and this code/)).toBeTruthy();
+    expect(screen.getByText(/iPhone on this Wi-Fi: https:\/\/192\.168\.1\.20:4319/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy phone link" })).toBeTruthy();
   });
 });

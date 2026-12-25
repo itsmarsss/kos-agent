@@ -48,15 +48,15 @@ export function MemoryTab(): ReactElement {
           { label: "Undo", value: how ? `${how.undoDays} days` : "…", ...(undoUse ? { detail: `${bytesWords(undoUse.bytes)} of ${bytesWords(undoUse.cap)} used` } : {}) },
         ]}
       />
-      <SettingsCard title="What a chat rereads" sub="0 is no limit." about="With each new message KOS rereads the chat, up to these limits.">
+      <SettingsCard title="What a chat rereads" sub="0 is no limit.">
         <SwitchRow label="Drop old messages" control={trim} about="Past the limits the oldest messages drop off, and the chat says so. /compact in a chat keeps a summary instead. Off, a long chat gets slower and costs more." />
         <NumberRow label="Chat length KOS rereads" unit="chars" control={limits.maxChars} about="About 3,000 characters is a page." />
         <NumberRow label="Messages KOS rereads" control={limits.maxExchanges} about="A message and its answer count as one." />
-        <NumberRow label="Longest single result" unit="chars" control={limits.maxToolResultChars} about="A file, a page or a list longer than this is cut short to fit, not dropped." />
+        <NumberRow label="Longest single result" unit="chars" control={limits.maxToolResultChars} />
         <BehaviourSwitch k="smartContext" label="Set big results aside once read" about="A long page stays whole for two messages, then the chat keeps an outline and looks the rest up again. Off, all of it is sent with every message." />
       </SettingsCard>
       <SettingsCard title="Background memory">
-        <BehaviourSwitch k="memoryExtraction" label="Extract memory in the background" about="The cheap model reads new messages and notes what seems worth remembering, marked as its own in Memory." />
+        <BehaviourSwitch k="memoryExtraction" label="Extract memory from chats in the background" />
         <BehaviourNumber k="extractEveryChars" label="Read new chat after" unit="chars" words="Background memory reads after" />
         <BehaviourNumber k="memoryDecideAbove" label="Settle a conflict alone when" unit="% sure" description="Less sure, it asks you in the Inbox." words="Memory settles alone at" />
       </SettingsCard>

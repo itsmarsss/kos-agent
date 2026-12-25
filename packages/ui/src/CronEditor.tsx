@@ -369,8 +369,8 @@ export function CronEditor({
         <>
           <section className="set-group">
             <h3>What it does</h3>
-            <p className="hint">{SYSTEM_SCHEDULE_ABOUT[job.name] ?? "Part of how KOS looks after itself."}</p>
-            <p className="hint">KOS's own: it can be paused or run now, nothing else.</p>
+            {SYSTEM_SCHEDULE_ABOUT[job.name] && <p className="hint">{SYSTEM_SCHEDULE_ABOUT[job.name]}</p>}
+            <p className="hint">KOS's own: pause it or run it now, nothing else.</p>
           </section>
           <SheetFoot inline onCancel={onCancel} cancelLabel="Close" />
         </>
@@ -430,7 +430,7 @@ export function CronEditor({
         )}
 
         {!system && (
-          <Field label="Project" hint="Its runs can use that project's files and tables.">
+          <Field label="Project">
             <Select
               className="settings-select"
               label="Project"
@@ -493,7 +493,7 @@ export function CronEditor({
               value={task}
               options={[
                 { value: "reasoning", label: "The model for thinking", hint: "the one your chats use" },
-                { value: "cheap", label: "The cheap model", hint: "smaller and cheaper, for reading and filing" },
+                { value: "cheap", label: "The cheap model", hint: "smaller and cheaper" },
               ]}
               onChange={(v) => setTask(v === "cheap" ? "cheap" : "reasoning")}
             />
@@ -516,7 +516,7 @@ export function CronEditor({
               label="Script"
               hint={
                 scripts.length
-                  ? "A promoted script skill runs without asking. It is the first call below."
+                  ? "A promoted script skill runs without asking."
                   : "No promoted script skill yet."
               }
             >
@@ -551,7 +551,7 @@ export function CronEditor({
       {job && (
         <Field
           label="Saved permissions"
-          hint={cleared ?? "Each Always pressed on one of its asks. Clear them and its runs ask again."}
+          hint={cleared ?? "Clear them and its runs ask again."}
         >
           <ConfirmButton
             label="Clear saved permissions"

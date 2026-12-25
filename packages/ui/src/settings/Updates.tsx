@@ -120,7 +120,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
     void api.updateNow().then(
       (v) => {
         setView(v);
-        toast.success(available ? "Update asked for" : "Check asked for", { description: "The VM takes it within a minute. It updates once main's checks passed and no chat is running." });
+        toast.success(available ? "Update asked for" : "Check asked for", { description: "Within a minute, once main's checks passed and no chat is running." });
       },
       (err: unknown) => toast.error(err),
     );

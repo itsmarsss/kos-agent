@@ -270,7 +270,7 @@ function DayTable({ chart, say, measure }: { chart: DayChart; say: (n: number) =
   });
   return (
     <table>
-      <caption>{measure === "cost" ? "Cost" : "Tokens"} per day, by model. Days with none are left out.</caption>
+      <caption>{measure === "cost" ? "Cost" : "Tokens"} per day, by model</caption>
       <thead>
         <tr>
           <th scope="col">Day</th>

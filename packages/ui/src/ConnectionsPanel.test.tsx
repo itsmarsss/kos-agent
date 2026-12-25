@@ -133,7 +133,7 @@ describe("an account's state", () => {
     render(<ConnectionsPanel />);
     const school = await waitFor(() => card(/^School/));
     expect(within(school).getByText("Needs admin approval")).toBeTruthy();
-    expect(within(school).getByText(/Only your organization's admin can approve apps .* Send them this address/)).toBeTruthy();
+    expect(within(school).getByText(/Send your organization's admin this address: it asks for KOS's four read-only permissions/)).toBeTruthy();
     // One line to see, cut to fit; the whole address folded under it; Open goes to Microsoft's own page.
     expect(school.querySelector(".conn-address-text")?.getAttribute("title")).toBe(ADMIN_URL);
     expect(school.querySelector(".conn-address-whole code")?.textContent).toBe(ADMIN_URL);
