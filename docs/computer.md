@@ -1905,7 +1905,7 @@ the moment heard words enter the box, kept there or given back by KOS, until
 it is empty, whatever is sent from it goes as heard: `"voice": true`,
 `"duringSession": true` where any of it was, and `heardAgo` (below). What the
 owner adds, corrects or types over does not lift the mark, and a small
-waveform in the box shows it (`HeardIcon`, "Heard, not typed"). Emptying the
+chip among the box's controls shows it (`HeardChip`, "Heard, not typed"). Emptying the
 box lifts it: deleted, cleared or sent. After that, two or more heard words
 coming back whole in one step, as by an undo or a paste, mark it again. Not
 caught, and so typed: the same words typed again, a phrase corrected before

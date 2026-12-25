@@ -3,7 +3,7 @@ import PhoneCore
 import PhotosUI
 import SwiftUI
 
-/// The files going with the next words, over the box: a picture as its
+/// The files going with the next words, in the box over them: a picture as its
 /// thumbnail, a file as its mark and kind, each with a cross on its corner to
 /// leave it out. Four at most, which fit the narrowest phone in one row, so
 /// nothing scrolls and nothing clips a cross.

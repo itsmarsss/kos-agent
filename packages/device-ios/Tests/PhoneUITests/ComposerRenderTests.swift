@@ -1,3 +1,4 @@
+import AppKit
 import DeviceCore
 import DeviceKit
 import Foundation
@@ -19,6 +20,24 @@ extension RenderTests {
     let phone = Phone.preview(recognizer: speech ?? RenderSpeech())
     conversation(phone)
     return phone
+  }
+
+  /// Its height, the foot's room included, on the narrower phone.
+  private func height(_ phone: Phone) -> CGFloat {
+    NSHostingView(rootView: Composer(chat: phone.chat, voice: phone.voice, tray: phone.tray).frame(width: 390)).fittingSize.height
+  }
+
+  @Test func theBoxIsOneRowAtRestAndStopsGrowing() {
+    let phone = chatting()
+    #expect(height(phone) == 56)
+    phone.chat.draft = Self.one
+    let line = height(phone)
+    #expect(line > 56 && line < 100)
+    phone.chat.draft = Self.many
+    let most = height(phone)
+    #expect(most > line)
+    phone.chat.draft = Self.many + Self.many
+    #expect(height(phone) == most)
   }
 
   @Test func theBoxAtRestAndWithWords() throws {
