@@ -287,7 +287,11 @@ const GEOMETRY = `(() => {
     for (let i = 1; i < tiles.length; i++) gaps.push(Math.round(tiles[i].top - tiles[i - 1].bottom));
   }
   const tiles = all(".tile").map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), parseFloat(getComputedStyle(e).borderTopLeftRadius)].join("/"); });
-  const trailing = all(".list-rows > .list-row").filter((row) => [...row.querySelectorAll(":scope > .list-row-trail > *")].filter(seen).length > 1).map((row) => row.dataset.rowId);
+  // A row's end is one stack: a state, a time under it, never two things side by side and never a third.
+  const trailing = all(".list-rows > .list-row").filter((row) => {
+    const ends = [...row.querySelectorAll(":scope > .list-row-trail > *")].filter(seen).map((e) => e.getBoundingClientRect());
+    return ends.length > 2 || (ends.length === 2 && ends[1].top < ends[0].bottom - 1);
+  }).map((row) => row.dataset.rowId);
   const more = all(":is(.list-row, .tile, .chats-row) button").filter((b) => !b.matches("[data-row-main], .list-row-lead, .list-row-fold-btn, .tile-open") && !b.closest(".list-row-edit, .list-row-fold, .kos-ask")).map((b) => b.getAttribute("aria-label") || b.textContent);
   const small = [];
   for (const row of all(".list-row, .tile")) {
@@ -479,7 +483,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   const items = (): Promise<string[]> => value(`[...document.querySelectorAll(".kos-menu [role^=menuitem], .kos-menu .kos-menu-row")].map((e) => e.textContent.trim())`);
 
   for (const [what, route, tiled] of LISTS) {
-    it(`${what}: one gutter, no square slab, one thing at a row's end, no ⋯ in a row, nothing under 13 px`, async () => {
+    it(`${what}: one gutter, no square slab, one stack at a row's end, no ⋯ in a row, nothing under 13 px`, async () => {
       await show(route);
       const g = await value<Geometry>(GEOMETRY);
       expect(g.rows).toBeGreaterThan(0);
