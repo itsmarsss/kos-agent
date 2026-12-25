@@ -4553,10 +4553,10 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
 @media (max-width: 640px) {
   .term { width: 100%; border-left: 0; }
   .term-head { flex-wrap: wrap; gap: 8px; padding: calc(var(--safe-top, 0px) + 8px) var(--page-gutter) 10px; }
-  .term-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .term-dir { flex: 1 1 40%; min-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .term-status { margin-right: 0; }
   .term-close { order: 1; }
-  .term-head > .btn:not(.term-close, .term-fill) { order: 2; flex: 1 1 40%; }
+  .term-head > .btn:not(.term-close, .term-fill) { order: 2; flex: 1 1 calc(50% - 4px); min-width: calc(50% - 4px); box-sizing: border-box; }
   /* Already the window. */
   .term-fill { display: none; }
   :is(.term-task, .term-log, .term-usage, .term-asks) { padding-inline: var(--page-gutter); }
@@ -8223,6 +8223,18 @@ img.ov-shape { object-fit: fill; }
 .conn-reads .tag { font-size: var(--text-xs); padding: 0.1rem 0.5rem; }
 .conn-reads .tag.is-off { color: var(--faint); text-decoration: line-through; }
 .conn-card .setting-below:empty { display: none; }
+/* A phone's account: the whole row is the press, its verbs in the menu it opens. */
+.conn-card:has(> .conn-open) { position: relative; }
+.conn-open { position: absolute; inset: 0; border: 0; border-radius: var(--r-md); background: none; cursor: pointer; }
+.conn-open:active { background: var(--panel-2); }
+.conn-card:has(> .conn-open) > :is(.setting-mark, .setting-text) { position: relative; z-index: 1; pointer-events: none; }
+.conn-card:has(> .conn-open) .setting-label { flex-wrap: nowrap; }
+.conn-card:has(> .conn-open) .setting-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conn-card:has(> .conn-open) .setting-label > .pill { flex: none; margin-left: auto; }
+.conn-card:has(> .conn-open) > .setting-below { position: relative; z-index: 1; }
+.conn-card:has(> .conn-open) > .setting-text { flex: 1; min-width: 0; }
+/* What is wrong is a line under the row, in the state's colour: not a box hung from it. */
+.conn-card:has(> .conn-open) .conn-notes .ops-alert { padding: 0; border: 0; border-radius: 0; background: none; color: var(--danger); }
 .conn-confirm { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: var(--r-sm); background: var(--danger-dim); }
 .conn-confirm .hint { margin: 0; color: var(--text); }
 .conn-confirm .set-inline { justify-content: flex-end; }
@@ -8418,3 +8430,9 @@ img.ov-shape { object-fit: fill; }
 
 /* A page that threw: its bar and way back kept, what went wrong in a line that wraps. */
 .page-crash-why { overflow-wrap: anywhere; }
+
+/* A phone draws no scrollbar track: what scrolls moves under the finger, and a track over a card's edge or a field reads as a seam (nested scrollers too). */
+@media (max-width: 640px) {
+  * { scrollbar-width: none; }
+  *::-webkit-scrollbar { display: none; }
+}
