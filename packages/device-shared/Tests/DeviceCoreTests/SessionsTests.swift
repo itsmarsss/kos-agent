@@ -276,7 +276,7 @@ struct SessionTimeTests {
     var sessions = Sessions()
     let start = Date(timeIntervalSince1970: 1_000)
     try live(&sessions, at: start, minutes: 10)
-    _ = sessions.status("s1", from: "dev_home", step: "Reading", waiting: true)
+    _ = sessions.status(sessions.live!.id, from: sessions.origin!, step: "Reading", waiting: true)
     _ = sessions.extend(now: start)
     #expect(sessions.live?.waiting == true && sessions.live?.step == "Reading")
   }
