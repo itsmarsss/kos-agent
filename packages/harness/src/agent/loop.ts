@@ -1,5 +1,6 @@
 import { NOT_RUN_PREFIX } from "@kos/shared";
 
+import type { LiveOpen, LiveSession } from "../live/types.js";
 import type { Route, Task } from "../models/router.js";
 import type { SpeechAudio, TranscribeRoute } from "../models/transcribe.js";
 import { toolUse } from "../kernel/caller.js";
@@ -31,6 +32,12 @@ export interface Inference {
   canTranscribe?(route: TranscribeRoute): boolean;
   /** Speech to words on a transcribe route, where the inference hears at all. */
   transcribe?(route: TranscribeRoute, audio: SpeechAudio, signal?: AbortSignal): Promise<string>;
+  /** What holds a live session, when the owner named one (live/types.ts); and why one cannot be opened now. */
+  liveRoute?(): Route | undefined;
+  liveUnready?(): string | undefined;
+  /** Where the live route's sessions send what they are sent. */
+  liveEndpoint?(): string | undefined;
+  openLive?(open: LiveOpen): Promise<LiveSession>;
 }
 
 /**

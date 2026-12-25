@@ -43,6 +43,75 @@ cannot run falls back to the default, once with a note to the owner, and the
 chat is put back on the default. On the API loop the chip picks the
 reasoning model for every chat, as before.
 
+### Live sessions
+
+A live session holds one model session open over a screen that streams
+(docs/computer.md, Watching the screen). It runs on a route of its own,
+`live`, which is **unset by default**: unset, no session is live, every
+turn is stepwise, and no other route's model stands in for it.
+
+**What setting it means.** While a live session runs, the words on the
+screen of the computer it works (every control's name and value, every
+line of text the app in front shows, as each changes) stream continuously
+to the provider on the `live` route, for as long as the session lasts.
+With a cloud model there, that is your screen's content leaving your
+network as you work, not one look a step. Pictures go too if `pictures`
+is not `never`. What never goes is in docs/security.md.
+
+```
+POST /api/settings/models   { ..., "live": { "provider": "<name>", "model": "<id>", "sendsScreen": true } }
+POST /api/settings/live     { "pictures": "never", "maxMinutes": 10, "maxActs": 200, "maxTokens": 400000,
+                              "actsPerSecond": 5, "stallSeconds": 20, "pausedMinutes": 10 }
+POST /api/conversations/live { "id": "<chat>", "live": true }
+POST /api/message           { "sessionId": "<chat>", "text": "...", "live": true }
+```
+
+- The route needs a provider and a model both, and the provider must be
+  one that can hold a live session (`GET /api/settings/live` lists them).
+  None ships yet: an adapter is one file against `LiveProvider`
+  (packages/harness/src/live/types.ts), and must pass
+  `live/conformance.fixture.ts`.
+- **`sendsScreen: true` is your acknowledgement of the paragraph above.**
+  A provider whose endpoint is not this computer or your own network
+  (loopback, a private or link-local address, a `.local` name, a tailnet
+  address) is not set without it: the route stays unset and the answer's
+  `warnings` say why, naming the endpoint. When a route is set, the answer
+  carries `liveStreams`, one line saying where the screen will stream.
+- `pictures` is what the stream may carry besides words: `never` (the
+  default), `thin` (a picture only where the words say too little of the
+  screen) or `changed` (the part that changed, each time). A computer that
+  lists nothing in words is streamed only under `changed`.
+- The limits end a session. Each has a ceiling, tight until a model has
+  run on the route: `maxMinutes` 15 (time worked, waits on the owner not
+  counted), `maxActs` 500, `maxTokens` 1,000,000 as the provider reports
+  them, `actsPerSecond` between 1 and 5, `stallSeconds` 120 (how long the
+  model may say nothing before the session ends), `pausedMinutes` 30 (how
+  long a session may wait on the owner, in a takeover or an ask, before it
+  lets go of the model). KOS also counts the screen's words it sends, with
+  limits of its own that are not settings: 12,000 characters an event,
+  150,000 a minute, 1,000,000 a session. A post lays over what is saved: a
+  limit left out keeps its value.
+- `live: true` on a message tries that turn as a live session, asking the
+  owner for a session on a computer if the chat has none (`computer.start`
+  through the guard: the device asks, or a standing grant made there
+  answers without a prompt). A chat set to live tries each turn that way
+  once the chat has a session, never asks for one itself, and only for
+  words typed on the dashboard or in a device's own chat: words that come
+  by Discord, iMessage or any other channel run stepwise. Neither grants
+  anything: a session still starts only as the device allows, and only
+  from the owner's own words.
+- Not live, and said so: a chat set to Ask (each step asks first), a chat
+  that already has a live session, a turn nobody typed. A session that
+  fails before it has acted goes on step by step; one that fails after
+  stops and says what it did.
+
+`KOS_LIVE_SCRIPT=<file>` registers a provider named `scripted` that replays
+that file and runs no model (`KOS_LIVE_SCRIPT_LATENCY_MS` puts a wait
+before each thing it says). It is in-process, so it needs no
+acknowledgement; the host's log says loudly that it is set. It is for the
+bench and the demo (`node scripts/bench/agents.mjs --live`), never for
+work.
+
 ## Host
 
 ```

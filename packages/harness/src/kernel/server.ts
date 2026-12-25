@@ -56,6 +56,7 @@ import {
   parseModelSettings,
 } from "../models/settings.js";
 import { transcribeRouteOf } from "../models/transcribe.js";
+import { LIVE_SETTINGS_KEY, parseLiveSettings } from "./liveturn.js";
 import { historyEvents, type ChatEvent } from "./transcript.js";
 import { kernelSources, SEARCH_LIMIT, searchAll } from "./search.js";
 import { isUndone } from "./guarded.js";
@@ -746,8 +747,9 @@ export function streamTo(body: Readable, res: Writable): void {
  * root, or any other (a blob's, a chat's). Only the owner holds the API, from
  * the dashboard, the extension or a device, so these are their own words.
  */
-async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number } } = {}): ReturnType<Kernel["handleMessage"]> {
-  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}) };
+async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
+  // Asked to be live, a thread still goes through its own door: a project's and KOS's own are run as theirs, never as a plain chat.
+  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}) };
   if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
   if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
   return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
@@ -1185,6 +1187,13 @@ export async function handleApiRequest(
     });
   }
 
+  /** What a live session may send and how far it may run: pictures, and its limits (docs/configuration.md, Live sessions). */
+  if (path === "/api/settings/live" && (method === "GET" || method === "POST")) {
+    // What is posted is laid over what is saved: a limit left out keeps its value, never falls back to a default unasked.
+    if (method === "POST") kernel.settings.set(LIVE_SETTINGS_KEY, parseLiveSettings({ ...parseLiveSettings(kernel.settings.get(LIVE_SETTINGS_KEY)), ...body }));
+    return ok({ live: parseLiveSettings(kernel.settings.get(LIVE_SETTINGS_KEY)), providers: kernel.liveProviderNames() });
+  }
+
   /** The owner's classifier: a URL that answers a choice or a score with a confidence, a key under KOS_SECRET_CLASSIFIER if it wants one. */
   if (method === "POST" && path === "/api/settings/models/classifier") {
     const url = typeof body.url === "string" ? body.url.trim() : "";
@@ -1214,7 +1223,11 @@ export async function handleApiRequest(
     // Applied in place: the owner changing a model should not have to restart
     // the host to see it take effect.
     const warnings = kernel.applyModelSettings(settings);
-    return ok({ saved: settings, routes: kernel.routes() ?? null, ...(warnings.length ? { warnings } : {}) });
+    const routes = kernel.routes() ?? null;
+    // Said with the answer, at the moment it is set: what a live route means for the screen.
+    const live = (routes as { live?: { provider: string; endpoint?: string } } | null)?.live;
+    const streams = live ? { liveStreams: `While a live session runs, the words on the screen stream continuously to ${live.provider} at ${live.endpoint || "its endpoint"}; pictures too if the live settings allow them.` } : {};
+    return ok({ saved: settings, routes, ...streams, ...(warnings.length ? { warnings } : {}) });
   }
 
   /**
@@ -2456,7 +2469,7 @@ export async function handleApiRequest(
       // improvised an answer to "/status".
       const command = await kernel.runCommandIn(sessionId, userId, text);
       if (command) return ok(command);
-      return ok(await ownerTurn(kernel, sessionId, text, { userId, attachments }));
+      return ok(await ownerTurn(kernel, sessionId, text, { userId, attachments, ...(body.live === true ? { live: true } : {}) }));
     } catch (err) {
       // An attachment we cannot send is the caller's problem to fix, not a
       // server fault, and they need to be told which file and why.
@@ -3647,6 +3660,15 @@ export async function handleApiRequest(
     if (halted) return { status: 409, body: { error: halted, reason: "refused", part: "mode" } };
     kernel.setChatMode(id, mode);
     return ok({ id, mode: kernel.chatMode(id) });
+  }
+
+  /** A chat set to live, or back to stepwise: each of the owner's turns in it is tried as a live session first. */
+  if (method === "POST" && path === "/api/conversations/live") {
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!id || typeof body.live !== "boolean") return { status: 400, body: { error: "id and live required" } };
+    if (!kernel.conversations.get(id)) return { status: 404, body: { error: "conversation not found" } };
+    kernel.setChatLive(id, body.live);
+    return ok({ id, live: kernel.chatLive(id) });
   }
 
   /** A chat's own model on the chat engine; one that picks nothing puts it back on the default. */

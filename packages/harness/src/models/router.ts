@@ -5,6 +5,7 @@ import { OpenAICompatibleProvider } from "./providers/compat.js";
 import type { ModelSpec, Provider } from "./provider.js";
 import type { SpeechAudio, TranscribeRoute } from "./transcribe.js";
 import type { GenerateRequest, ModelResponse } from "./types.js";
+import type { LiveOpen, LiveProvider, LiveSession } from "../live/types.js";
 
 /**
  * A task class. The router maps each task to a provider and model so callers
@@ -137,6 +138,10 @@ export class ModelRouter {
   private chosen: Partial<RoutingTable> = {};
   /** Screen work back on reasoning, whatever the defaults say. */
   private screenFollows = false;
+  /** The providers that can hold a live session, by name: apart from the turn-based ones, since few can. */
+  private readonly liveProviders = new Map<string, LiveProvider>();
+  /** The live route: unset until the owner names one, and nothing stands in for it. */
+  private live: Route | undefined;
 
   /**
    * `routing` a function: the defaults are read again at each call, so a key
@@ -180,6 +185,54 @@ export class ModelRouter {
     return this.providers.get(name);
   }
 
+  /** Add or replace a provider that can hold a live session. */
+  addLiveProvider(provider: LiveProvider): void {
+    this.liveProviders.set(provider.name, provider);
+  }
+
+  /** Which providers the live route may name. */
+  liveProviderNames(): string[] {
+    return [...this.liveProviders.keys()];
+  }
+
+  /** Point live sessions at a provider and model, or at nothing: unset, no session is live and every turn is stepwise. */
+  setLiveRoute(route: Route | undefined): void {
+    if (route && !this.liveProviders.has(route.provider)) throw new Error(`no live provider registered for route: ${route.provider}`);
+    this.live = route;
+  }
+
+  /** What holds a live session, when the owner has named one. Never a default, and never another route's model. */
+  liveRoute(): Route | undefined {
+    return this.live;
+  }
+
+  /** Where the live route's sessions send what they are sent: the provider's own word for it. Undefined with no route. */
+  liveEndpoint(): string | undefined {
+    return this.live ? this.liveProviders.get(this.live.provider)?.endpoint() : undefined;
+  }
+
+  /** Where a live provider would send a session, by its name. */
+  liveEndpointOf(provider: string): string | undefined {
+    return this.liveProviders.get(provider)?.endpoint();
+  }
+
+  /** Why a live session cannot be opened now, or undefined when it can. */
+  liveUnready(): string | undefined {
+    if (!this.live) return "no live model route is set";
+    const provider = this.liveProviders.get(this.live.provider);
+    if (!provider) return `the live route names ${this.live.provider}, which is not set up`;
+    return provider.optionalKey === true || this.secrets.has(provider.keyName) ? undefined : `the live route's provider ${provider.name} has no key`;
+  }
+
+  /** Open a live session on the live route. Throws when none is set: a caller asks `liveUnready` first and says why. */
+  async openLive(open: LiveOpen): Promise<LiveSession> {
+    const unready = this.liveUnready();
+    if (unready) throw new Error(unready);
+    const route = this.live!;
+    const provider = this.liveProviders.get(route.provider)!;
+    return provider.open(open, route.spec, provider.optionalKey ? (this.secrets.get(provider.keyName) ?? "") : this.secrets.require(provider.keyName));
+  }
+
   /** Screen work back on the reasoning route, as when nothing was chosen for it. */
   followReasoning(): void {
     const { screen: _gone, ...rest } = this.chosen;
@@ -213,8 +266,9 @@ export class ModelRouter {
    * by status so that is visible rather than something you find out by
    * reading the router.
    */
-  describeRoutes(): Record<Task, RouteSummary> {
-    const out = {} as Record<Task, RouteSummary>;
+  describeRoutes(): Record<Task, RouteSummary> & { live?: RouteSummary & { endpoint: string } } {
+    const out = {} as Record<Task, RouteSummary> & { live?: RouteSummary & { endpoint: string } };
+    if (this.live) out.live = { provider: this.live.provider, model: this.live.spec.model, endpoint: this.liveEndpoint() ?? "" };
     for (const task of [...Object.keys(this.routing), "screen"].filter((t, i, all) => all.indexOf(t) === i) as Task[]) {
       const route = this.routeFor(task);
       out[task] = {
