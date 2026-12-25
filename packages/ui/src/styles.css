@@ -8389,7 +8389,7 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 640px) {
   .chats-list .chats-row > .chats-more { display: none; }
   /* The list's rows are fills: inset 8 from the window, so their words start on the page's gutter. */
-  .chats.is-narrow > .chats-list--root { margin-inline: calc(-1 * var(--page-gutter)); padding-inline: var(--fill-inset, 8px); }
+  .chats > .chats-list.chats-list--root { margin-inline: calc(-1 * var(--page-gutter)); padding-inline: var(--fill-inset, 8px); }
   /* What scrolls runs to the window's edges, so a finger's box at a row's end is not cut by it. */
   .chats-list--root > .chats-scroll { margin-inline: calc(-1 * var(--fill-inset, 8px)); padding-inline: var(--fill-inset, 8px); }
   .chats-list--root > :is(.chats-rail-bar, .chats-list-head) { margin-inline: 0; padding-inline: var(--fill-inset, 8px); }
