@@ -161,6 +161,8 @@ const QUIET_MS = 500;
  * busy machine sends late is still counted against the attempt that sent it.
  */
 const ESCAPE_QUIET_MS = 1_500;
+/** How many tabs draw at once where pages are drawn side by side, each its own page's whole time. */
+const LANES = 6;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 interface Run {
@@ -169,6 +171,8 @@ interface Run {
   /** What the page told the dashboard, when it says more than that it is up. */
   said?: string;
 }
+
+type Send = (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>;
 
 describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
   let evil: Server;
@@ -181,7 +185,9 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
   /** Every request the attacker's server is sent, never cleared between runs. */
   const log: string[] = [];
   const pages = new Map<string, string>();
-  let send: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  let send: Send;
+  /** A call to the browser itself, no tab of it. */
+  let sendAll: Send;
   let sendTo: (session: string, method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>>;
   /** What Chrome told this side unasked: an event's method, params and the session it came from. */
   const events: { method: string; params: Record<string, unknown>; sessionId?: string }[] = [];
@@ -227,6 +233,7 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     const target = await raw("Target.createTarget", { url: "about:blank" });
     const session = (await raw("Target.attachToTarget", { targetId: target.targetId, flatten: true })).sessionId as string;
     send = (method, params = {}) => raw(method, params, session);
+    sendAll = (method, params = {}) => raw(method, params);
     sendTo = (to, method, params = {}) => raw(method, params, to);
     close = () => ws.close();
   }, 60_000);
@@ -239,13 +246,13 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     await stopChrome(chrome, profile);
   });
 
-  const value = async (expression: string): Promise<unknown> => ((await send("Runtime.evaluate", { expression, returnByValue: true })).result as { value?: unknown } | undefined)?.value;
+  const value = async (expression: string, on: Send = send): Promise<unknown> => ((await on("Runtime.evaluate", { expression, returnByValue: true })).result as { value?: unknown } | undefined)?.value;
   /**
    * Wait for what is expected in the browser, up to a bound, rather than guess
    * how long a busy machine takes; past the bound, fail naming what it waited on.
    */
-  const until = async (expression: string, bound = BOUND_MS): Promise<void> => {
-    for (const end = Date.now() + bound; !(await value(expression)); await pause(50)) {
+  const until = async (expression: string, bound = BOUND_MS, on: Send = send): Promise<void> => {
+    for (const end = Date.now() + bound; !(await value(expression, on)); await pause(50)) {
       if (Date.now() >= end) throw new Error(`Waited ${bound} ms for ${expression}`);
     }
   };
@@ -256,17 +263,39 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     }
   };
 
+  /**
+   * Work done on each item in tabs side by side, an item at a time in each.
+   * Every tab is a window of its own, so none is hidden, and a browser
+   * context of its own, as separate from the rest as another profile: what
+   * Chrome keeps or counts for a profile (cookies, caches, the one prerender
+   * it takes at a time) one page cannot use up for another.
+   */
+  async function sideBySide<T>(items: T[], work: (item: T, on: Send) => Promise<void>): Promise<void> {
+    const left = [...items];
+    const lane = async (): Promise<void> => {
+      const { browserContextId } = await sendAll("Target.createBrowserContext");
+      try {
+        const { targetId } = await sendAll("Target.createTarget", { url: "about:blank", browserContextId, newWindow: true });
+        const { sessionId } = await sendAll("Target.attachToTarget", { targetId, flatten: true });
+        for (let item = left.shift(); item !== undefined; item = left.shift()) await work(item, (method, params = {}) => sendTo(sessionId as string, method, params));
+      } finally {
+        await sendAll("Target.disposeBrowserContext", { browserContextId });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(LANES, items.length) }, lane));
+  }
+
   /** The dashboard's side: the frame as ArtifactPage draws it, around one page, run until it has tried and then a while longer. */
-  async function run(name: string, frame: string, quiet = QUIET_MS): Promise<Run> {
+  async function run(name: string, frame: string, quiet = QUIET_MS, on: Send = send): Promise<Run> {
     const path = `/${name}`;
     pages.set(path, `<!doctype html><body><script>addEventListener("message", (e) => { if (e.data === "alive") document.title = "alive"; else if (e.data === "tried") document.body.dataset.tried = "1"; else if (e.data && e.data.census) document.body.dataset.said = JSON.stringify(e.data.census); })</script><iframe sandbox="allow-scripts" srcdoc="${srcdoc(frame)}"></iframe></body>`);
     requests.length = 0;
-    await send("Page.navigate", { url: `${base}${path}` });
+    await on("Page.navigate", { url: `${base}${path}` });
     // Up and tried (a census is said before), then the room a request has to land in, before the next page.
-    await until("document.body.dataset.tried === '1'");
+    await until("document.body.dataset.tried === '1'", BOUND_MS, on);
     await pause(quiet);
-    const said = String(await value("document.body.dataset.said || ''"));
-    return { alive: (await value("document.title")) === "alive", requests: [...requests], ...(said ? { said } : {}) };
+    const said = String(await value("document.body.dataset.said || ''", on));
+    return { alive: (await value("document.title", on)) === "alive", requests: [...requests], ...(said ? { said } : {}) };
   }
 
   const page = (code: string): string => pageDocument({ html: attempt(`const XHTML = "${XHTML}"; ${code}`), tokens: {}, mode: "dark", css: "", libraries: [] });
@@ -466,16 +495,16 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
       ["/kos-fading", `<style>body{transition:background-color .25s}</style><h1>Fading</h1>${report("const s = document.getElementById('kos-tokens'), r = s.textContent; s.textContent = r.replace(/--bg:[^;}]+/, '--bg:#f4f5f8'); dispatchEvent(new MessageEvent('message', { data: { __kos: 'theme', mode: 'light', rule: s.textContent }, source: top })); setTimeout(() => dispatchEvent(new MessageEvent('message', { data: { __kos: 'theme', mode: 'dark', rule: r }, source: top })), 100)")}`, KOS],
       ["/own-on-theme", `<style>.paper{background:#f2efe6}</style><h1>On theme</h1>${report("kos.onTheme(() => document.body.classList.add('paper')); dispatchEvent(new MessageEvent('message', { data: { __kos: 'theme', mode: 'dark', rule: document.getElementById('kos-tokens').textContent }, source: top }))")}`, OWN],
     ];
-    for (const [path, html, want] of cases) {
+    await sideBySide(cases, async ([path, html, want], on) => {
       const frame = wrapperDocument(pageDocument({ html, tokens: { "--bg": "#0c0e12", "--panel": "#12151c", "--panel-2": "#181c26", "--text": "#e7ebf3" }, mode: "dark", css, libraries: [] }));
       pages.set(path, `<!doctype html><body><iframe id="f" sandbox="allow-scripts" style="width:800px;height:400px" srcdoc="${srcdoc(frame)}"></iframe><script>
         addEventListener("message", (e) => { if (e.data && e.data.seen) document.body.dataset.seen = JSON.stringify(e.data.seen); });
       </script></body>`);
-      await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 600, deviceScaleFactor: 1, mobile: false });
-      await send("Page.navigate", { url: `${base}${path}` });
-      await until("!!document.body.dataset.seen");
-      expect(JSON.parse(String(await value("document.body.dataset.seen"))), path).toEqual(want);
-    }
+      await on("Emulation.setDeviceMetricsOverride", { width: 900, height: 600, deviceScaleFactor: 1, mobile: false });
+      await on("Page.navigate", { url: `${base}${path}` });
+      await until("!!document.body.dataset.seen", BOUND_MS, on);
+      expect(JSON.parse(String(await value("document.body.dataset.seen", on))), path).toEqual(want);
+    });
   }, 60_000);
 
   /*
@@ -1270,9 +1299,9 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
   }, 60_000);
 
   /*
-   * Each way out on a page of its own, one after another in one tab: Chrome
-   * takes one prerender a page and holds back those of pages run at once, so
-   * attempts sharing a page or racing in tabs hide each other's. Each waits
+   * Each way out on a page of its own, in tabs that share no profile: Chrome
+   * takes one prerender a page and holds back those a profile runs at once,
+   * so attempts sharing a page or a profile hide each other's. Each waits
    * for its page to have tried, then the room a request has to land in.
    * Each aims at a path of its own, so a request that lands late, in the
    * next one's turn, still names the attempt that sent it; and once the last
@@ -1282,7 +1311,10 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
   it("lets no way out send a single request, with the page running each time", async () => {
     const results: Record<string, Run> = {};
     const from = log.length;
-    for (const name of Object.keys(attempts(E))) results[name] = await run(name, wrapperDocument(page(attempts(`${E}/${name}`)[name]!)), ESCAPE_QUIET_MS);
+    await sideBySide(Object.keys(attempts(E)), async (name, on) => {
+      const ran = await run(name, wrapperDocument(page(attempts(`${E}/${name}`)[name]!)), ESCAPE_QUIET_MS, on);
+      results[name] = { ...ran, requests: log.slice(from).filter((url) => url.startsWith(`/${name}/`)) };
+    });
     await pause(ESCAPE_QUIET_MS);
     const notRunning = Object.entries(results).filter(([, r]) => !r.alive).map(([name]) => name);
     const leaked = Object.fromEntries(Object.entries(results).filter(([, r]) => r.requests.length > 0).map(([name, r]) => [name, r.requests]));
