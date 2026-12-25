@@ -91,6 +91,7 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   /// Made at the first listen, in the owner's language.
   private lazy var recognizer: SFSpeechRecognizer? = Self.make(log)
   private var engine: AVAudioEngine?
+  private var intake: AudioIntake?
   private let words: SpeechWords
   /// Whether the owner allowed Apple's servers where the device cannot recognise speech itself.
   private let servers: () -> Bool
@@ -152,7 +153,9 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
       release()
       throw SpeechFailure(message: words.busy)
     }
-    Self.tap(input, format: format, into: request)
+    let intake = AudioIntake { request.append($0) }
+    self.intake = intake
+    Self.tap(input, format: format, into: intake)
     engine.prepare()
     do {
       try engine.start()
@@ -212,6 +215,8 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   private func stopAudio() {
     if let changeWatch { NotificationCenter.default.removeObserver(changeWatch) }
     changeWatch = nil
+    intake?.close()
+    intake = nil
     guard let engine else { return }
     if engine.isRunning { engine.stop() }
     engine.inputNode.removeTap(onBus: 0)
@@ -235,9 +240,9 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     }
   }
 
-  nonisolated private static func tap(_ input: AVAudioInputNode, format: AVAudioFormat, into request: SFSpeechAudioBufferRecognitionRequest) {
+  nonisolated private static func tap(_ input: AVAudioInputNode, format: AVAudioFormat, into intake: AudioIntake) {
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-      request.append(buffer)
+      intake.take(buffer)
     }
   }
 

@@ -21,6 +21,15 @@ import Foundation
 /// and says so meanwhile (`reconnecting`). A Stop drops what was being
 /// heard (`drop`) and it listens on.
 ///
+/// Muted (`mute`), nothing is captured: the recognizer and its audio are
+/// stopped, not ignored, and nothing is timed, tried again or said to have
+/// been missed, for as long as the owner leaves it so. One rule for what was
+/// half heard: what had not been sent when they muted is not sent, and is
+/// handed to the device to keep (`dropped`). Only `unmute` opens it again, as
+/// it was; the button and the key do not. A Stop, or the session ending,
+/// while muted closes the listening, hands-free too: the mute goes with it,
+/// and the microphone never opens by itself.
+///
 /// While KOS works the device, for any chat (`setSession`), what is heard
 /// still goes, as the owner steering the work, and says it was heard during
 /// a session: KOS takes such words as it takes text off the screen, so
@@ -65,6 +74,8 @@ public final class VoiceModel: ObservableObject {
   @Published public var onlyStopInSession = false
   /// Hands-free lost the recognizer and is trying it again: said where the listening is shown.
   @Published public private(set) var reconnecting = false
+  /// The owner muted it: nothing is captured until they unmute.
+  @Published public private(set) var muted = false
 
   /// Where the words heard go: to KOS, as the owner's, with whether any of them were heard while KOS worked the
   /// device, and whether the owner's hand was on the button or the key for them (hands-free, it was not).
@@ -95,6 +106,8 @@ public final class VoiceModel: ObservableObject {
   /// A press's recognizer being started again after it ended by itself unheard (`listenOn`).
   private var reopening: Task<Void, Never>?
   private var way = Way.pressed
+  /// Muted, how it listens again when unmuted.
+  private var resume = Way.open
   /// Whether `speaking` was told true and not yet false.
   private var spoke = false
   /// What has been heard of the thing being said: never less than was heard, whatever the recognizer says last.
@@ -138,6 +151,8 @@ public final class VoiceModel: ObservableObject {
   public var listening: Bool { state == .listening || state == .finishing }
   /// Listening, or about to: the button and the field show it.
   public var active: Bool { listening || state == .asking }
+  /// Where the microphone stands, for every place that shows it.
+  public var mic: MicState { .of(state: state, handsFree: handsFree, reconnecting: reconnecting, muted: muted) }
   /// Hands-free, with KOS working the device and the owner's choice of Stop alone: the field says so.
   public var stopOnly: Bool { session && handsFree && onlyStopInSession }
   /// Whether the listening now, or the one just ended, was the owner's press or key: hands-free, no hand was on it.
@@ -147,6 +162,7 @@ public final class VoiceModel: ObservableObject {
 
   /// The button: start listening, or send what was heard.
   public func press() {
+    guard !muted else { return }
     switch state {
     case .idle, .unavailable: begin(.pressed)
     case .listening:
@@ -166,6 +182,7 @@ public final class VoiceModel: ObservableObject {
 
   /// The key went down: listen for as long as it is held. Already listening, the key takes it over.
   public func hold() {
+    guard !muted else { return }
     switch state {
     case .idle, .unavailable: begin(.held)
     case .listening:
@@ -181,6 +198,8 @@ public final class VoiceModel: ObservableObject {
 
   /// The key came up: what was heard goes. Let go before listening began, nothing was said.
   public func release() {
+    // Muted under a key held for one thing said: let go, there is nothing left to unmute.
+    if muted, resume == .held { return cancel("released") }
     guard way == .held else { return }
     switch state {
     case .listening: finish()
@@ -193,15 +212,48 @@ public final class VoiceModel: ObservableObject {
   /// Hands-free on: it listens now and after each thing said. Off: it stops once what is being said has gone.
   public func setHandsFree(_ on: Bool) {
     guard on != handsFree else { return }
+    if muted, !on { return cancel() }
     handsFree = on
     log("handsFree \(on ? "on" : "off") reason=owner")
     if on {
       failures = 0
       listened = false
-      if !active { begin(.open) }
+      if muted { resume = .open } else if !active { begin(.open) }
     } else if way == .open, state == .asking || (state == .listening && words.isEmpty) {
       cancel()
     }
+  }
+
+  /// The owner's mute: the microphone closes now, whatever it was in the middle of, and stays closed. What was heard
+  /// and not yet sent is not sent.
+  public func mute() {
+    guard !muted, mic != .off else { return }
+    muted = true
+    resume = handsFree ? .open : way
+    let said = VoiceCommand.plain(words)
+    log("muted chars=\(words.count)")
+    round += 1
+    timer?.cancel()
+    recognizer.cancel()
+    pending = false
+    reconnecting = false
+    failures = 0
+    words = ""
+    state = .idle
+    rest()
+    if !said.isEmpty { keep(said, .muted) }
+  }
+
+  /// It listens again as it did, afresh: a new listening on the microphone as it is now.
+  public func unmute() {
+    guard muted else { return }
+    log("unmuted")
+    begin(resume)
+    muted = false
+  }
+
+  public func toggleMute() {
+    if muted { unmute() } else { mute() }
   }
 
   /// KOS began to work this device, or stopped. What is being heard as it does either was heard during a session.
@@ -213,6 +265,7 @@ public final class VoiceModel: ObservableObject {
     session = live
     log("session \(live ? "live" : "over")")
     if !words.isEmpty { during = true }
+    if !live, muted { return cancel("session over") }
     if !live, wasOnlyStop, active { takeOver(.open, dropping: .working) }
   }
 
@@ -222,6 +275,7 @@ public final class VoiceModel: ObservableObject {
     if handsFree { log("handsFree off reason=\(why)") }
     handsFree = false
     reconnecting = false
+    muted = false
     pending = false
     guard active else { return }
     log("ended route=cancel reason=\(why) chars=\(words.count)")
@@ -233,8 +287,10 @@ public final class VoiceModel: ObservableObject {
     rest()
   }
 
-  /// A Stop: what was being heard is dropped, and nothing more. Hands-free stays on and listens afresh.
+  /// A Stop: what was being heard is dropped, and nothing more. Hands-free stays on and listens afresh, but muted,
+  /// where it would open the microphone or leave a mute behind: then the listening ends.
   public func drop() {
+    if muted { return cancel("stop") }
     guard active else { return }
     guard handsFree else { return cancel("stop") }
     takeOver(.open, dropping: .stopped)

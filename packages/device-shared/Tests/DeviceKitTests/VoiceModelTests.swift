@@ -1,3 +1,4 @@
+import AVFoundation
 import DeviceCore
 import Foundation
 import Testing
@@ -724,6 +725,202 @@ struct VoiceModelTests {
     model.release()
     #expect(model.handsFree)
     try await until("listening on") { model.state == .listening && speech.starts >= 4 }
+  }
+
+  // MARK: Mute
+
+  /// Hands-free, listening, ready to be muted.
+  private func open() async throws -> (VoiceModel, FakeSpeech, FakeSleeps, Heard) {
+    let all = voice()
+    all.0.setHandsFree(true)
+    try await until("listening") { all.0.state == .listening }
+    return all
+  }
+
+  @Test func mutedNothingIsCapturedAndUnmutedItListensAsBefore() async throws {
+    let (model, speech, sleeps, heard) = try await open()
+    let before = speech.cancelled
+    #expect(model.mic == .live)
+    model.mute()
+    // The recognizer and its audio are stopped, not ignored; hands-free is still the owner's switch, on.
+    #expect(speech.cancelled == before + 1 && model.mic == .muted && model.handsFree && !model.active)
+    // Nothing late from the listening that was ended is taken, words or failure.
+    speech.say("buy it", final: false)
+    speech.say("buy it now", final: true)
+    speech.failed?("gone")
+    await settle()
+    #expect(model.words.isEmpty && heard.sent.isEmpty && heard.dropped.isEmpty && model.note == nil && model.mic == .muted)
+    // Nothing is timed: no silence, no retry, ends it or starts it.
+    #expect(sleeps.pending.isEmpty && speech.starts == 1)
+    model.unmute()
+    try await until("listening again") { model.state == .listening }
+    #expect(speech.starts == 2 && model.mic == .live && model.handsFree && !model.byHand)
+    speech.say("open the report", final: true)
+    #expect(heard.sent == ["open the report"] && heard.byHand == [false])
+  }
+
+  /// The one rule: what had not been sent when they muted is not sent, and is kept for them with why.
+  @Test func mutedMidUtteranceTheWordsAreKeptAndNeverSent() async throws {
+    let (model, speech, sleeps, heard) = try await open()
+    speech.say("open the rep")
+    try await until("times the pause") { sleeps.pending == [.seconds(1.6)] }
+    model.mute()
+    #expect(heard.dropped == ["open the rep"] && heard.reasons == [.muted] && model.note == "Not sent: muted.")
+    // The Mac paused for their voice is handed back: the turn carries on.
+    #expect(heard.order == ["speaking", "done"])
+    sleeps.fire()
+    speech.say("open the report", final: true)
+    await settle()
+    #expect(heard.sent.isEmpty && heard.dropped.count == 1 && model.mic == .muted)
+    // Unmuted, it starts from nothing.
+    model.unmute()
+    try await until("listening again") { model.state == .listening }
+    #expect(model.words.isEmpty && model.note == nil)
+    speech.say("close it", final: true)
+    #expect(heard.sent == ["close it"])
+  }
+
+  /// The pause had ended what they said and its last words were being waited for: not sent yet, so not sent.
+  @Test func mutedWhileTheLastWordsFirmUpIsNotSentEither() async throws {
+    let (model, speech, sleeps, heard) = try await open()
+    speech.say("open the report")
+    try await until("times the pause") { sleeps.pending == [.seconds(1.6)] }
+    sleeps.fire()
+    try await until("finishing") { model.state == .finishing }
+    model.mute()
+    sleeps.fire()
+    speech.say("open the report", final: true)
+    await settle()
+    #expect(heard.sent.isEmpty && heard.dropped == ["open the report"] && model.mic == .muted)
+  }
+
+  @Test func mutedBeforeListeningBeganOrBetweenTriesItNeverStarts() async throws {
+    let (model, speech, sleeps, _) = voice()
+    model.setHandsFree(true)
+    model.mute()
+    await settle()
+    #expect(speech.starts == 0 && model.mic == .muted)
+    model.unmute()
+    try await until("listening") { model.state == .listening }
+    speech.failed?("gone")
+    #expect(model.mic == .reconnecting)
+    try await until("waits to retry") { sleeps.pending == [.seconds(1)] }
+    model.mute()
+    sleeps.fire()
+    await settle()
+    #expect(speech.starts == 1 && model.mic == .muted && !model.reconnecting)
+  }
+
+  @Test func theButtonAndTheKeyDoNotOpenAMutedMicrophone() async throws {
+    let (model, speech, _, heard) = try await open()
+    model.mute()
+    model.press()
+    model.hold()
+    model.release()
+    await settle()
+    #expect(speech.starts == 1 && model.mic == .muted && heard.order.isEmpty)
+  }
+
+  @Test func stopWhileMutedClosesTheListeningAndLeavesNoMuteBehind() async throws {
+    let (model, speech, _, heard) = try await open()
+    speech.say("open the rep")
+    model.mute()
+    model.drop()
+    await settle()
+    #expect(model.mic == .off && !model.muted && !model.handsFree && speech.starts == 1 && heard.sent.isEmpty)
+    // An unmute that comes after it opens nothing.
+    model.toggleMute()
+    await settle()
+    #expect(model.mic == .off && speech.starts == 1)
+    // And hands-free turned on next is not muted.
+    model.setHandsFree(true)
+    try await until("listening") { model.state == .listening }
+    #expect(model.mic == .live)
+  }
+
+  @Test func aSessionBeginningLeavesTheMuteAndItsEndResetsIt() async throws {
+    let (model, speech, _, _) = try await open()
+    model.mute()
+    model.setSession(true)
+    #expect(model.mic == .muted)
+    model.setSession(false)
+    await settle()
+    #expect(model.mic == .off && !model.handsFree && speech.starts == 1)
+  }
+
+  @Test func theOwnersOffAndTheDevicesShutOffsEndAMuteToo() async throws {
+    for end in [{ $0.cancel() }, { $0.cancel("locked or asleep: test") }, { $0.setHandsFree(false) }] as [@MainActor (VoiceModel) -> Void] {
+      let (model, speech, _, _) = try await open()
+      model.mute()
+      end(model)
+      await settle()
+      #expect(model.mic == .off && !model.muted && speech.starts == 1)
+    }
+  }
+
+  /// Another microphone while muted: the unmute is a listening of its own on the one there now, and one that is not
+  /// ready yet is tried again, never the end of hands-free.
+  @Test func unmutedAfterTheMicrophoneChangedItListensOnTheNewOne() async throws {
+    let (model, speech, sleeps, heard) = try await open()
+    model.mute()
+    speech.failed?("The microphone changed")
+    #expect(model.mic == .muted && sleeps.pending.isEmpty)
+    speech.refuses = "Microphone busy"
+    model.unmute()
+    try await until("tries again") { model.mic == .reconnecting && sleeps.pending == [.seconds(1)] }
+    speech.refuses = nil
+    sleeps.fire()
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report", final: true)
+    #expect(heard.sent == ["open the report"] && model.handsFree)
+  }
+
+  /// A press muted: its wait for a first word does not run, and unmuted it is a press again.
+  @Test func aPressMutedNeverSaysHeardNothing() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    model.toggleMute()
+    #expect(!model.muted)
+    model.press()
+    try await until("waits for a word") { sleeps.pending == [VoiceModel.firstWord] }
+    model.mute()
+    sleeps.fire()
+    await settle()
+    #expect(model.note == nil && model.mic == .muted && sleeps.pending.isEmpty)
+    model.unmute()
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report", final: true)
+    #expect(heard.sent == ["open the report"] && heard.byHand == [true] && model.mic == .off)
+  }
+
+  @Test func aKeyLetGoWhileMutedLeavesNoMuteBehind() async throws {
+    let (model, speech, _, heard) = voice()
+    model.hold()
+    try await until("listening") { model.state == .listening }
+    model.mute()
+    model.release()
+    #expect(model.mic == .off && !model.muted)
+    // Over hands-free, the key let go leaves the mute as it is.
+    model.setHandsFree(true)
+    try await until("listening") { model.state == .listening }
+    model.hold()
+    model.mute()
+    model.release()
+    await settle()
+    #expect(model.mic == .muted && speech.starts == 2 && heard.sent.isEmpty)
+    model.cancel()
+  }
+
+  /// The audio thread's own gate: a buffer it still held when the microphone was closed goes nowhere.
+  @Test func noBufferIsTakenOnceTheIntakeIsClosed() throws {
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 64))
+    var taken = 0
+    let intake = AudioIntake { _ in taken += 1 }
+    intake.take(buffer)
+    #expect(taken == 1)
+    intake.close()
+    for _ in 0..<5 { intake.take(buffer) }
+    #expect(taken == 1)
   }
 }
 

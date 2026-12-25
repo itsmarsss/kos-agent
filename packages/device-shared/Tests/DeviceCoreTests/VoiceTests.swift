@@ -168,6 +168,16 @@ struct VoiceRulesTests {
     #expect(!TalkKey.isCommon(KeyCombo(code: 47, modifiers: [.control, .option])))
   }
 
+  /// The key that mutes also unmutes: KOS never presses it, and it cannot be the one held to talk, or one that stops.
+  @Test func theMuteKeyIsTheOwnersAlone() throws {
+    #expect(OwnKeys.mute.label == "⌃⌥⌘M")
+    #expect(OwnKeys.refusal(OwnKeys.mute) != nil)
+    #expect(TalkKey.isCommon(OwnKeys.mute))
+    #expect(TalkKey.resolve(kept: try #require(OwnKeys.mute.text), standardFree: true) == nil)
+    #expect(!StopKey.allCases.contains { $0.combo == OwnKeys.mute } && OwnKeys.mute != OwnKeys.chat)
+    #expect(OwnKeys.refusal(try KeyCombo.parse("cmd+m")) == nil)
+  }
+
   @Test func heardWordsStopFirstThenMeetThePauseAndTheLine() {
     // Stop, said whole, is Stop whenever something is going: paused or offline, it still only stops.
     #expect(VoiceCommand.take("KOS, stop.", going: true, pausedHere: false, connected: true) == .stop)

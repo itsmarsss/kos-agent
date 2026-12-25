@@ -46,13 +46,15 @@ public enum Landing: Equatable, Sendable {
 }
 
 /// Key combinations that reach KOS for Mac's own menu or windows from any app, refused whatever is in front: moving
-/// the keyboard into the menu bar or its status menus, and the chat window's own ⌥⌘K.
+/// the keyboard into the menu bar or its status menus, the chat window's own ⌥⌘K, and the microphone's ⌃⌥⌘M.
 public enum OwnKeys {
   /// Control-F2 and Control-F8, macOS's keys into the menu bar and its status menus.
   static let menuBar: UInt16 = 120
   static let statusMenus: UInt16 = 100
   /// The chat window's own key, ⌥⌘K, which KOS for Mac registers as its hot key.
   public static let chat = KeyCombo(code: 40, modifiers: [.option, .command])
+  /// The owner's key to mute the microphone and unmute it, ⌃⌥⌘M, a hot key too.
+  public static let mute = KeyCombo(code: 46, modifiers: [.control, .option, .command])
 
   /// `talk` is the key the owner holds to talk, held by KOS for Mac or not: pressed by KOS it would open the
   /// microphone, or ask macOS for it, with no hand of the owner's on a key.
@@ -66,6 +68,9 @@ public enum OwnKeys {
     }
     if mods == chat.modifiers, combo.code == chat.code {
       return DeviceError(.target, "That opens KOS for Mac's own window; KOS never presses it.")
+    }
+    if mods == mute.modifiers, combo.code == mute.code {
+      return DeviceError(.target, "That is the owner's key to mute the microphone; KOS never presses it.")
     }
     // The owner's key to stop KOS, whichever they set or might: never KOS's to press.
     if StopKey.allCases.contains(where: { $0.combo.map { $0.code == combo.code && $0.modifiers == mods } ?? false }) {

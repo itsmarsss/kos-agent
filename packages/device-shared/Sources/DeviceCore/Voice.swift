@@ -9,6 +9,8 @@ public struct VoiceWords: Equatable, Sendable {
   public let working: String
   /// Dropped by the owner's Stop.
   public let stopped: String
+  /// Dropped by the owner's Mute.
+  public let muted: String
   /// Dropped because the button or the key took the listening over, to hear the owner afresh.
   public let tookOver: String
   /// Heard hands-free and sent, to a session the owner's hand holds: it stays theirs, and this says what ends that.
@@ -26,11 +28,12 @@ public struct VoiceWords: Equatable, Sendable {
 
   public init(
     denied: String, noStart: String, missed: String, empty: String, silence: String,
-    working: String = "Not sent: KOS is working. Hold to talk.", stopped: String = "Not sent: stopped.",
+    working: String = "Not sent: KOS is working. Hold to talk.", stopped: String = "Not sent: stopped.", muted: String = "Not sent: muted.",
     tookOver: String = "Earlier words dropped.", heardHeld: String = "Heard. Hand back to continue."
   ) {
     self.working = working
     self.stopped = stopped
+    self.muted = muted
     self.tookOver = tookOver
     self.heardHeld = heardHeld
     self.denied = denied
@@ -52,6 +55,8 @@ public enum VoiceDrop: String, Equatable, Sendable {
   case working
   /// The owner's Stop.
   case stopped
+  /// The owner's Mute.
+  case muted
   /// The button or the key took the listening over.
   case tookOver
 }
@@ -61,6 +66,7 @@ extension VoiceWords {
     switch drop {
     case .working: return working
     case .stopped: return stopped
+    case .muted: return muted
     case .tookOver: return tookOver
     }
   }
@@ -278,12 +284,12 @@ public enum TalkKey {
     [.command, .control]: [12, 3, 49],
   ]
 
-  /// Whether a combination is one every app uses (⌘C, ⌘V, ⌘Q, ⌘Tab), KOS for Mac's own ⌥⌘K, or a key the owner
+  /// Whether a combination is one every app uses (⌘C, ⌘V, ⌘Q, ⌘Tab), KOS for Mac's own ⌥⌘K and ⌃⌥⌘M, or a key the owner
   /// can set to stop KOS, set now or not: never the talk key. A key that stops must not be one that listens.
   public static func isCommon(_ combo: KeyCombo) -> Bool {
     let held = combo.modifiers.intersection([.command, .control, .option, .shift])
     if common[held]?.contains(combo.code) == true { return true }
-    if held == OwnKeys.chat.modifiers, combo.code == OwnKeys.chat.code { return true }
+    if [OwnKeys.chat, OwnKeys.mute].contains(where: { $0.code == combo.code && $0.modifiers == held }) { return true }
     return StopKey.allCases.contains { $0.combo.map { $0.code == combo.code && $0.modifiers == held } ?? false }
   }
 
