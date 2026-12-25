@@ -2,6 +2,7 @@ import { useInstantSetting, type InstantControl } from "@kos/kit";
 import type { VaultStatus } from "@kos/shared";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 
+import { useKept } from "../resource.js";
 import { api, type AccountView, type Behaviour, type HostFacts, type PairedDevice, type SettingsPayload, type Status } from "../api.js";
 import { secretsApi } from "../secrets.js";
 import { socket } from "../socket.js";
@@ -59,19 +60,35 @@ function readShowHidden(): boolean {
   }
 }
 
-/** Reads what the tabs share, and gives it to them; `null` while the settings themselves are unread. */
-export function useSettingsData(): { data: SettingsData | null; error: string | null } {
-  const [payload, setPayload] = useState<SettingsPayload | null>(null);
+/** What `useSettingsData` gives the page. */
+export interface SettingsRead {
+  /** What the tabs share; `null` while the settings themselves are unread. */
+  data: SettingsData | null;
+  error: string | null;
+  /** What is drawn was kept from an earlier visit, and KOS has not answered for it on this one: nothing is edited from it. */
+  stale: boolean;
+  /** The read behind a kept copy failed. */
+  failed: boolean;
+  retry: () => void;
+}
+
+/** Reads what the tabs share, and gives it to them. */
+export function useSettingsData(): SettingsRead {
+  // Kept between visits (resource.ts): Settings opens on what it last read, and reads again behind it.
+  const [payload, setPayload] = useKept<SettingsPayload | null>("settings:payload", null);
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status | null>(null);
-  const [how, setHowState] = useState<Behaviour | null>(null);
-  const [defaults, setDefaults] = useState<Behaviour | null>(null);
-  const [limits, setLimits] = useState<Record<string, [number, number]>>({});
-  const [vault, setVault] = useState<VaultStatus | null>(null);
-  const [accounts, setAccounts] = useState<AccountView[] | null>(null);
-  const [devices, setDevices] = useState<PairedDevice[] | null>(null);
+  // Whether KOS answered for the settings since this page opened: until it does, a kept copy is only something to look at.
+  const [confirmed, setConfirmed] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [status, setStatus] = useKept<Status | null>("settings:status", null);
+  const [how, setHowState] = useKept<Behaviour | null>("settings:behaviour", null);
+  const [defaults, setDefaults] = useKept<Behaviour | null>("settings:behaviour-defaults", null);
+  const [limits, setLimits] = useKept<Record<string, [number, number]>>("settings:behaviour-limits", {});
+  const [vault, setVault] = useKept<VaultStatus | null>("settings:vault", null);
+  const [accounts, setAccounts] = useKept<AccountView[] | null>("settings:accounts", null);
+  const [devices, setDevices] = useKept<PairedDevice[] | null>("settings:devices", null);
   const [showHidden, setShowHiddenState] = useState(readShowHidden);
-  const howRef = useRef<Behaviour | null>(null);
+  const howRef = useRef<Behaviour | null>(how);
   const howSaves = useRef(0);
   // Per value, the newest save the host has answered: an older answer landing after it is stale.
   const howAnswered = useRef<Partial<Record<keyof Behaviour, number>>>({});
@@ -81,10 +98,19 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
       (r) => {
         setPayload(r);
         setError(null);
+        setConfirmed(true);
+        setFailed(false);
       },
-      (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
+      (err: unknown) => {
+        setError(err instanceof Error ? err.message : String(err));
+        setFailed(true);
+      },
     );
-  }, []);
+  }, [setPayload]);
+  const retry = useCallback(() => {
+    setFailed(false);
+    reload();
+  }, [reload]);
   const reloadStatus = useCallback(() => {
     void api.status().then(setStatus, () => undefined);
   }, []);
@@ -107,8 +133,11 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
         setDefaults(r.defaults);
         setLimits(r.limits);
       },
-      // Unread, Behaviour's rows wait rather than show numbers that are not the ones in force.
-      () => undefined,
+      // Unread, Behaviour's rows wait rather than show numbers that may not be the ones in force: a kept copy goes too.
+      () => {
+        howRef.current = null;
+        setHowState(null);
+      },
     );
     void api.devices().then((r) => setDevices(r.devices), () => setDevices([]));
   }, [reload, reloadStatus, reloadVault, readAccounts]);
@@ -139,8 +168,12 @@ export function useSettingsData(): { data: SettingsData | null; error: string | 
     }
   }, []);
 
-  if (!payload) return { data: null, error };
+  const stale = !confirmed;
+  if (!payload) return { data: null, error, stale, failed: stale && failed, retry };
   return {
+    stale,
+    failed: stale && failed,
+    retry,
     data: {
       payload,
       reload,

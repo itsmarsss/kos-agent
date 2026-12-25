@@ -5,7 +5,7 @@ import { domMax, LazyMotion, MotionConfig } from "motion/react";
 import { App } from "./App.js";
 import { AudienceWindow } from "./AudienceWindow.js";
 import { audienceRoute } from "./presentlink.js";
-import { TokenGate } from "./TokenGate.js";
+import { clearBoot, TokenGate } from "./TokenGate.js";
 import { applyDensity, applyTheme, followOtherTabs, readDensity, readTheme } from "./theme.js";
 import { startHistory, watchStepKeys } from "./navhistory.js";
 import { keepScroll } from "./scrollmemory.js";
@@ -43,7 +43,11 @@ const audience = audienceRoute(window.location.hash);
 // Framed by another page, the dashboard draws nothing to press: the server's frame-ancestors is the guard, this the fallback.
 const framed = window.top !== window.self;
 const root = document.getElementById("root");
-if (framed && root) root.textContent = "KOS does not open inside another page.";
+if (framed && root) {
+  // No gate mounts here to take the loading bars away: they would lie over this line for good.
+  clearBoot();
+  root.textContent = "KOS does not open inside another page.";
+}
 else if (root) {
   createRoot(root).render(
     <StrictMode>

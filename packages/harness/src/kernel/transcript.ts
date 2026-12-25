@@ -301,7 +301,7 @@ const EARLIER_LINES: Record<EarlierHistory["why"], string> = {
   run: "An earlier run: each run of a job starts fresh, so what is above is kept for you, not for KOS",
 };
 
-export function historyEvents(earlier: EarlierHistory[], current: ModelMessage[], where?: ActionHome): ChatEvent[] {
+export function historyEvents(earlier: readonly EarlierHistory[], current: ModelMessage[], where?: ActionHome): ChatEvent[] {
   const out: ChatEvent[] = [];
   for (const stretch of earlier) {
     out.push(...conversationEvents(stretch.messages, where));

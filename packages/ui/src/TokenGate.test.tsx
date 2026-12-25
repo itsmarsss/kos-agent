@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "./api.js";
-import { DashboardAccess, TokenGate, rememberable, rememberedWords } from "./TokenGate.js";
+import { clearBoot, DashboardAccess, TokenGate, rememberable, rememberedWords } from "./TokenGate.js";
 
 /** A KOS started with KOS_DASHBOARD_TOKEN=s3cret: every route is 401 without it. */
 function tokenKos(): ReturnType<typeof vi.fn> {
@@ -29,6 +29,41 @@ function enter(token: string): void {
   fireEvent.change(screen.getByPlaceholderText("not set"), { target: { value: token } });
   fireEvent.click(screen.getByRole("button", { name: "Hold" }));
 }
+
+describe("the page's loading bars", () => {
+  const bars = (): HTMLElement => {
+    const el = document.createElement("div");
+    el.id = "boot";
+    document.body.append(el);
+    return el;
+  };
+  afterEach(() => document.getElementById("boot")?.remove());
+
+  it("stay while KOS is asked whether it takes this tab, and go when it answers, open or locked", async () => {
+    bars();
+    render(<TokenGate><p>the app</p></TokenGate>);
+    // Asked, not answered: the bars are what shows.
+    expect(document.getElementById("boot")).not.toBeNull();
+    await screen.findByText("KOS asks for its token");
+    // Taken away once the answer is drawn, in the effect that follows it.
+    await waitFor(() => expect(document.getElementById("boot")).toBeNull());
+    cleanup();
+    bars();
+    kos.mockImplementation(async () => new Response("{}", { status: 200 }));
+    render(<TokenGate><p>the app</p></TokenGate>);
+    await screen.findByText("the app");
+    // Taken away once the answer is drawn, in the effect that follows it.
+    await waitFor(() => expect(document.getElementById("boot")).toBeNull());
+  });
+
+  it("go when the page refuses to draw inside another, with no gate to take them", () => {
+    bars();
+    clearBoot();
+    expect(document.getElementById("boot")).toBeNull();
+    // Nothing there: nothing to do.
+    expect(() => clearBoot()).not.toThrow();
+  });
+});
 
 describe("a KOS that asks for its token", () => {
   it("asks for it before the app draws, and opens once it is held", async () => {
