@@ -39,6 +39,12 @@ const CLOCK = `(() => {
   globalThis.Date = Pinned;
 })();`;
 
+/** With `?ask=` in the address, the fixture's first ask waits in that conversation, so its chat draws the card. */
+const ASKED = `(() => {
+  const chat = new URLSearchParams(location.search).get("ask");
+  if (chat) window.ANSWERS["/api/approvals"] = [{ ...window.ANSWERS["/api/inbox"].approvals[0], conversationId: chat }];
+})();`;
+
 /**
  * Opens a chat's Configure sheet from its ⋯ and does `then` in it. A sheet
  * scrolls, and a control its foot cuts through is a box under 44 by where
@@ -426,7 +432,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};${ASKED}</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -512,19 +518,23 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
   }
   // A held root cannot be scrolled to what hangs under it, so in a short window nothing of a chat may: seen at each size with a
   // six-line draft, and with the ask that waits in the chat brought to its buttons.
-  for (const route of ["/chats/primary%3Aowner", "/project/bakery/project%3Abakery"]) {
+  for (const [route, chat] of [["/chats/primary%3Aowner", "primary:owner"], ["/project/bakery/project%3Abakery", "project:bakery"], ["/blobs/recap", "agent:recap"]] as const) {
     for (const [width, height] of [[390, 420], [390, 300], [600, 280], [700, 340], [860, 260], [844, 390]] as const) {
       it(`${route} at ${width} by ${height}: the bar, the thread and a six-line composer end inside the window`, async () => {
         await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
-        await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
-        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".chats-composer textarea") && !!document.querySelector(".chats-thread .turn")`)) && Date.now() < end; await pause(100));
+        await raw("Page.navigate", { url: `${base}/?n=${Math.random()}&ask=${encodeURIComponent(chat)}#${route}` });
+        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".chats-composer textarea") && !!document.querySelector(".chats-thread .kos-ask button")`)) && Date.now() < end; await pause(100));
         await value(`(() => { const t = document.querySelector(".chats-composer textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "one\\ntwo\\nthree\\nfour\\nfive\\nsix"); t.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
         await pause(500);
-        const m = await value<{ window: number; root: string; doc: number; bar: number; thread: [number, number]; composer: [number, number]; send: number; lines: number; ask: [number, number] | null }>(`(() => {
+        const m = await value<{ window: number; root: string; doc: number; bar: number; thread: [number, number]; composer: [number, number]; send: number; lines: number; asks: Array<{ name: string; top: number; bottom: number }> }>(`(() => {
           const box = (s) => document.querySelector(s).getBoundingClientRect();
           const thread = document.querySelector(".chats-thread");
-          const yes = [...thread.querySelectorAll(".kos-ask button")].pop();
-          yes?.scrollIntoView({ block: "nearest" });
+          // Each of the ask's controls, brought into the thread's room in its turn.
+          const asks = [...thread.querySelectorAll(".kos-ask button")].map((b) => {
+            b.scrollIntoView({ block: "nearest" });
+            const r = b.getBoundingClientRect();
+            return { name: b.textContent.trim(), top: r.top, bottom: r.bottom };
+          });
           const t = document.querySelector(".chats-composer textarea");
           const sends = [...document.querySelectorAll(".chats-composer button")].map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0);
           return {
@@ -536,7 +546,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
             composer: [box(".chats-composer").top, box(".chats-composer").bottom],
             send: Math.max(...sends.map((r) => r.bottom)),
             lines: t.clientHeight,
-            ask: yes ? [yes.getBoundingClientRect().top, yes.getBoundingClientRect().bottom] : null,
+            asks,
           };
         })()`);
         await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -551,11 +561,8 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
         expect(m.thread[1]).toBeLessThanOrEqual(m.composer[0] + 0.01);
         expect(m.thread[1] - m.thread[0], "the thread's room").toBeGreaterThanOrEqual(44);
         // The ask's buttons come whole into that room.
-        if (route.startsWith("/chats/")) expect(m.ask, "the chat's ask").not.toBeNull();
-        if (m.ask) {
-          expect(m.ask[0]).toBeGreaterThanOrEqual(m.thread[0] - 0.01);
-          expect(m.ask[1]).toBeLessThanOrEqual(m.thread[1] + 0.01);
-        }
+        expect(m.asks.length, "the chat's ask").toBeGreaterThanOrEqual(2);
+        expect(m.asks.filter((b) => b.top < m.thread[0] - 0.5 || b.bottom > m.thread[1] + 0.5)).toEqual([]);
       }, 60_000);
     }
   }
