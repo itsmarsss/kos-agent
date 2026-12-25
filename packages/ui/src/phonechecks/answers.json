@@ -1,0 +1,10 @@
+{
+  "/api/memory/extract": { "enabled": true, "everyChars": 6000, "pending": { "count": 3, "chars": 1840 }, "lastEventId": 412, "running": false },
+  "/api/callers": { "callers": [{ "id": 1, "name": "Kitchen tablet", "readTags": ["bakery"], "writeGlobal": false, "createdAt": 1796385600000, "lastSeenAt": 1797422400000 }] },
+  "/api/undo/usage": { "bytes": 48234496, "cap": 1073741824 },
+  "/api/catalog/skills": { "sources": [{ "repo": "example/skills", "path": "skills", "label": "Example skills", "blurb": "A made-up catalogue" }], "source": { "repo": "example/skills", "path": "skills" }, "skills": [{ "name": "invoice-reader", "description": "Reads a supplier's invoice into rows", "source": "example/skills", "repo": "example/skills", "installed": false }] },
+  "/api/skills": { "skills": [{ "name": "weekly-menu", "description": "Drafts the weekend menu from what is in season", "kind": "prompt", "file": "skills/weekly-menu/SKILL.md", "projects": ["bakery"], "enabled": true }, { "name": "till-export", "description": "Exports the till's day as a sheet", "kind": "script", "file": "skills/till-export/run.ts", "enabled": false }], "invalid": [] },
+  "/api/mcp": { "servers": [{ "name": "ovens", "transport": "stdio", "command": "node ovens.js", "enabled": true, "risk": "safe", "floors": {}, "projects": [], "connected": true, "tools": ["oven_status", "oven_set"] }] },
+  "/api/modules": { "modules": [{ "name": "orders", "description": "Takes the shop's orders and keeps their state", "dir": "modules/orders", "enabled": true, "connected": true, "tools": ["orders_list"] }], "invalid": [], "builtins": [{ "name": "calendar", "description": "Events, tasks and what is due", "enabled": true }] },
+  "/api/update": { "version": { "sha": "0000000000000000000000000000000000000000", "short": "0000000", "date": "2026-12-16T09:00:00Z", "branch": "main", "repo": null }, "installed": true, "running": true, "status": { "tick": 1, "enabled": true, "hour": 4, "tz": "UTC", "branch": "main", "problem": null, "state": "idle", "detail": null, "checkedAt": 1797422400000, "requested": null }, "config": { "enabled": true, "hour": 4 }, "requested": null, "available": null }
+}

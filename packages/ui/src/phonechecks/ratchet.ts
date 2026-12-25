@@ -1,0 +1,80 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+
+/**
+ * A ratchet: the violations there are today, written down, and a check that
+ * passes on those and on nothing else. A new one fails; one that has gone
+ * fails too until the list is written again, so the list never says more
+ * than is true and can only get shorter (docs/phone-checks.md).
+ */
+
+/** Each violation, to how many times it is found. */
+export type Counts = Record<string, number>;
+
+export interface Verdict {
+  /** Found and not recorded, or found more often than recorded. */
+  added: string[];
+  /** Recorded and no longer found, or found less often. */
+  gone: string[];
+}
+
+export function compare(recorded: Counts, found: Counts): Verdict {
+  const added: string[] = [], gone: string[] = [];
+  for (const [key, n] of Object.entries(found)) {
+    const had = recorded[key] ?? 0;
+    if (n > had) added.push(had ? `${key} (${had} recorded, ${n} found)` : key);
+  }
+  for (const [key, had] of Object.entries(recorded)) {
+    const n = found[key] ?? 0;
+    if (n < had) gone.push(n ? `${key} (${had} recorded, ${n} found)` : key);
+  }
+  return { added: added.sort(), gone: gone.sort() };
+}
+
+/** What may be written when the list may only shrink: nothing that was not recorded, and none more often. */
+export function shrunk(recorded: Counts, found: Counts): Counts {
+  const out: Counts = {};
+  for (const key of Object.keys(found).sort()) {
+    const n = Math.min(found[key] ?? 0, recorded[key] ?? 0);
+    if (n > 0) out[key] = n;
+  }
+  return out;
+}
+
+export const counted = (keys: string[]): Counts => {
+  const out: Counts = {};
+  for (const key of [...keys].sort()) out[key] = (out[key] ?? 0) + 1;
+  return out;
+};
+
+/**
+ * How this run treats the list, from PHONE_BASELINE: unset, it is checked;
+ * "shrink" writes it with what has gone taken out and still fails on what is
+ * new; "reset" writes whatever is found (a new page, a redesign merged).
+ */
+export type Mode = "check" | "shrink" | "reset";
+
+export const mode = (): Mode => (process.env.PHONE_BASELINE === "shrink" || process.env.PHONE_BASELINE === "reset" ? process.env.PHONE_BASELINE : "check");
+
+export function readJson<T>(file: string, otherwise: T): T {
+  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as T) : otherwise;
+}
+
+export function writeJson(file: string, value: unknown): void {
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+const listed = (what: string, keys: string[]): string => `${keys.length} ${what}:\n${keys.slice(0, 40).map((k) => `  ${k}`).join("\n")}${keys.length > 40 ? `\n  and ${keys.length - 40} more` : ""}`;
+
+/**
+ * The one judgement every phone check ends in. Returns what to write (when
+ * this run writes) and the reason it fails, if it does.
+ */
+export function judge(name: string, recorded: Counts, found: Counts, how: Mode = mode()): { write?: Counts; failure?: string } {
+  if (how === "reset") return { write: found };
+  const { added, gone } = compare(recorded, found);
+  const fresh = added.length ? `${name}: ${listed("new, not in the baseline (fix them; the list only shrinks)", added)}` : undefined;
+  if (how === "shrink") return { write: shrunk(recorded, found), ...(fresh ? { failure: fresh } : {}) };
+  const stale = gone.length ? `${name}: ${listed("recorded and no longer found. Regenerate the baseline so it stays honest: pnpm --filter @kos/ui phone:baseline", gone)}` : undefined;
+  const failure = [fresh, stale].filter(Boolean).join("\n\n");
+  return failure ? { failure } : {};
+}
