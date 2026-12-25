@@ -18,6 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const FILES: Record<string, string> = {
   "settings/General.tsx": "general",
   "settings/Models.tsx": "models",
+  "settings/ClaudeCodeRow.tsx": "models",
   "settings/Connections.tsx": "connections",
   "settings/Devices.tsx": "devices",
   "settings/Behaviour.tsx": "behaviour",
