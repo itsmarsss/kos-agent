@@ -81,6 +81,15 @@ export function watchKeyboard(win: Window = window): () => void {
   };
 }
 
+/** Say on the root that the page is pinched in (`data-zoomed`): a finger then pans it every way, not up and down alone (touch.css). */
+export function watchZoom(win: Window = window): () => void {
+  const vv = win.visualViewport;
+  const say = (): void => void win.document.documentElement.toggleAttribute("data-zoomed", (vv?.scale ?? 1) > 1.01);
+  say();
+  vv?.addEventListener("resize", say);
+  return () => vv?.removeEventListener("resize", say);
+}
+
 /** Whether the page itself is held still: a sheet's lock (scrollLock.ts), a deck presented over it, or a page that fills the window. */
 function pageHeld(doc: Document): boolean {
   const root = doc.documentElement;

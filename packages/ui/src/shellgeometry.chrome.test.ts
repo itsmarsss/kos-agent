@@ -147,6 +147,9 @@ if (new URLSearchParams(location.search).has("installed")) Object.defineProperty
 window.TOUCHES = [];
 window.starts = () => window.TOUCHES.map((t) => ({ x: t.x, prevented: t.e.defaultPrevented }));
 addEventListener("touchstart", (e) => window.TOUCHES.push({ x: e.touches[0].clientX, e }), { capture: true, passive: true });
+// How the last touch ended, in this document: a swipe the browser kept for itself ends in a cancel, or in another page.
+window.ended = null;
+for (const type of ["touchend", "touchcancel"]) addEventListener(type, () => (window.ended = type), { capture: true, passive: true });
 `;
 
 const DESK = { width: 1280, height: 800 };
@@ -604,6 +607,23 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     expect(await value<number>(`POSTED.length`)).toBe(posted);
   }, 60_000);
 
+  it("a phone in a tab: a swipe across any page is never the browser's Back: from the edge it opens the menu, across the middle it goes nowhere", async () => {
+    await frame({ width: 375, height: 812 }, 0);
+    for (const [route, ready, pushed] of [["/home", ".panel", false], ["/chats", ".chats-foot-btn", false], ["/chats/primary%3Aowner", ".composer-box", true], ["/project/bakery", ".project-ov-ask", false], ["/inbox", ".list-row", false], ["/settings/general", ".settings-card", true], ["/files", ".finder .list-row", false]] as const) {
+      // A page before it to go Back to.
+      await open("/usage", ".page-bar");
+      await open(route, ready);
+      // Across the middle both ways, then in from the edge, where a page pushed over its list is pulled back instead (PagePush).
+      const page = await value<string>(`location.href`);
+      for (const [x0, x1] of [[150, 370], [300, 10], ...(pushed ? [] : [[5, 370]])] as Array<[number, number]>) {
+        const swiped = await drag(x0, x1);
+        expect(swiped.after.page, `${route}, ${x0} to ${x1}`).toBe(page);
+        expect(swiped.after.ended, `${route}, ${x0} to ${x1}`).toBe("touchend");
+        expect(swiped.after.open, `${route}, ${x0} to ${x1}`).toBe(x0 === 5);
+      }
+    }
+  }, 120_000);
+
   for (const [name, safe] of [["in a tab", 0], ["with a home indicator", SAFE]] as const) {
     it(`a phone ${name}: the app, the menu and its dim reach the window's foot; the menu stops at open and at shut; nothing pans sideways`, async () => {
       const size = { width: 375, height: 812 };
@@ -618,6 +638,8 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       // In from the edge, far past open: it follows the finger to open and stops dead there.
       const out = await drag(5, 370);
       expect(out.held.left).toBe(0);
+      // The swipe was the page's to the end: the browser neither took the touch nor went Back with it.
+      expect({ page: out.after.page, ended: out.after.ended }).toEqual({ page: out.held.page, ended: "touchend" });
       expect(out.after).toMatchObject({ open: true, left: 0, held: "" });
       for (const m of [out.held, out.after]) expect(m.pan).toBe(0);
       expect(out.after.sideFoot).toBeCloseTo(size.height, 0);
@@ -670,8 +692,11 @@ interface MenuAt {
   width: number;
   open: boolean;
   held: string;
+  /** The address of the document it was read in, and how the last touch in it ended. */
+  page: string;
+  ended: string | null;
   sideFoot: number;
   dimFoot: number | null;
   pan: number;
 }
-const MENU = `(() => { const s = document.querySelector(".side"), r = s.getBoundingClientRect(), dim = document.querySelector(".side-backdrop"); return { left: Math.round(r.left), width: Math.round(r.width), open: s.classList.contains("is-open"), held: s.style.transform, sideFoot: r.bottom, dimFoot: dim ? dim.getBoundingClientRect().bottom : null, pan: document.scrollingElement.scrollLeft + visualViewport.pageLeft }; })()`;
+const MENU = `(() => { const s = document.querySelector(".side"), r = s.getBoundingClientRect(), dim = document.querySelector(".side-backdrop"); return { left: Math.round(r.left), width: Math.round(r.width), open: s.classList.contains("is-open"), held: s.style.transform, page: location.href, ended: window.ended, sideFoot: r.bottom, dimFoot: dim ? dim.getBoundingClientRect().bottom : null, pan: document.scrollingElement.scrollLeft + visualViewport.pageLeft }; })()`;
