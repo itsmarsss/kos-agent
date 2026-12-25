@@ -90,6 +90,8 @@ export function UpkeepCard(): ReactElement {
 
 type Reach = "memory" | CallerGrant["mode"];
 const REACH = [["memory", "Memory only"], ["read", "Read chats and files"], ["act", "Read and run jobs"]] as const;
+/** What reading KOS shows an app of the owner's connected accounts: as mcpserver/reads.ts keeps it. */
+const READ_SAYS = "Reads every chat, file, artifact and run. Text from a connected account it was not given shows by name only, except in copies KOS cannot trace: what you pasted, a program wrote, or memory kept.";
 const NEW_APP = { name: "", tags: "", writeGlobal: false, reach: "memory" as Reach, dailyJobs: "20", dailyUsd: "5", accounts: [] as string[] };
 
 /** A grant in a few words, for its app's row. */
@@ -179,6 +181,7 @@ export function OtherAppsCard(): ReactElement {
             </button>
             <div className="setting-new-app-grant">
               <Chips label="What it may use" small options={REACH} selected={draft.reach} onChoose={(reach) => setDraft({ ...draft, reach })} />
+              {draft.reach !== "memory" && <p className="hint">{READ_SAYS}</p>}
               {draft.reach === "act" && (
                 <>
                   <label>

@@ -46,7 +46,10 @@ describe("Other apps", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Its name" }), { target: { value: "notes-app" } });
     // Memory only until said otherwise: no budget to set.
     expect(screen.queryByRole("spinbutton", { name: "Jobs a day" })).toBeNull();
+    expect(screen.queryByText(/shows by name only/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Read and run jobs" }));
+    // What reading shows is said before the key is made.
+    expect(screen.getByText(/Reads every chat, file, artifact and run/)).toBeTruthy();
     fireEvent.change(screen.getByRole("spinbutton", { name: "Jobs a day" }), { target: { value: "8" } });
     fireEvent.change(screen.getByRole("spinbutton", { name: "Dollars a day" }), { target: { value: "2.5" } });
     fireEvent.click(screen.getByRole("switch", { name: "Its jobs may read Work" }));
