@@ -123,6 +123,7 @@ final class DeviceController {
     overlay.onResume = { [weak self] in self?.resume() }
     overlay.onStop = { [weak self] in self?.stop() }
     overlay.onExtend = { [weak self] in self?.extend() }
+    OwnerAway.system.whenAway { [weak self] _ in self?.ownerLeft() }
   }
 
   /// A session asked for on the owner's screen: by which KOS, for which chat, what for, and when it says no by itself.
@@ -189,6 +190,11 @@ final class DeviceController {
     if settings.pausedHere { throw DeviceError(.denied, "KOS is paused on this Mac. The owner turns it back on in KOS for Mac.") }
   }
 
+  /// The lock ended what was live (`ownerLeft`); a standing grant does not start it again behind the lock.
+  private func refuseWhileAway() throws {
+    if OwnerAway.isAwayNow { throw DeviceError(.away, "This Mac is locked, or another user is in front, so no session started. Tell the owner what you needed it for.") }
+  }
+
   /// Refused unless `origin` is the KOS running on this Mac.
   private func hereOnly(_ origin: String) throws {
     guard isHere(origin) else {
@@ -230,6 +236,7 @@ final class DeviceController {
     Log.session.notice("asked by \(params.requester, privacy: .public) for \(params.minutes, privacy: .public) min: \(task, privacy: .private)")
     // Paused on this Mac by the owner: nothing starts, whoever asks and whatever was allowed before.
     try refuseWhilePaused()
+    try refuseWhileAway()
     try sessions.ask(params.session, from: origin)
     if let missing = SystemPermissions.missing(SystemPermissions.current()) {
       sessions.deny(params.session)
@@ -574,6 +581,7 @@ final class DeviceController {
     consent.cancel()
     let origin = sessions.origin
     guard let id = sessions.end() else { return }
+    injector.letGo()
     Log.session.notice("ended: \(reason?.rawValue ?? "by KOS or the line", privacy: .public)")
     if settings.sounds, reason != .quit { NSSound(named: "Pop")?.play() }
     owner.stop()
@@ -719,6 +727,12 @@ final class DeviceController {
   func lineDropped(from origin: String) {
     guard sessions.owns(origin) else { return }
     end(nil)
+  }
+
+  /// The Mac locked, slept, showed its screen saver or changed user: what is live or being asked for ends, and only a
+  /// new start begins another. Not a Stop: the owner's standing grants and their next start are as they were.
+  private func ownerLeft() {
+    end(.away)
   }
 
   func quitting() {

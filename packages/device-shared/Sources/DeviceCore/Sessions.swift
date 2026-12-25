@@ -5,6 +5,8 @@ public enum EndReason: String, Codable, Sendable {
   case owner, expired, idle, quit, host
   /// The window the session worked in closed.
   case window
+  /// The Mac left the owner's eyes: locked, asleep, its screen saver up, or another user in front.
+  case away
 }
 
 /// What a session works in: a whole display, or one window of one app.

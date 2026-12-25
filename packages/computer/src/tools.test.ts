@@ -651,6 +651,27 @@ describe("the computer tools", () => {
     await call2("computer.start", { task: "t" });
   });
 
+  it("say a session the Mac's lock or sleep ended ended for that, with no Stop remembered, and start another only when asked", async () => {
+    const stopTurn: string[] = [];
+    const { call, pair, hub } = setup({ stopTurn: (chat) => stopTurn.push(chat) > 0 });
+    const fake = pair();
+    await call("computer.start", { task: "Tidy" });
+    const session = hub.sessionOf("c1")!.id;
+    fake.event("session.ended", { session, reason: "away" });
+    expect(hub.sessionOf("c1")).toBeUndefined();
+    // Not the owner's Stop: the turn goes on and says what happened.
+    expect(stopTurn).toEqual([]);
+    await expect(call("computer.act", { action: "left_click", coordinate: [5, 5] })).rejects.toThrow(/the last one ended: the Mac was locked, went to sleep, started its screen saver or changed user/);
+    expect(fake.calls.filter((c) => c.method === "session.begin")).toHaveLength(1);
+    // Locked still: the start is refused in the Mac's own words.
+    const allows = fake.answers.get("session.begin")!;
+    fake.answers.set("session.begin", () => ({ ok: false, code: "away", message: "This Mac is locked, or another user is in front, so no session started." }));
+    await expect(call("computer.start", { task: "Tidy" })).rejects.toThrow(/This Mac is locked/);
+    fake.answers.set("session.begin", allows);
+    await call("computer.start", { task: "Tidy" });
+    expect(hub.sessionOf("c1")).toBeDefined();
+  });
+
   it("remember an ask the owner never answered for the rest of the turn, as not answered", async () => {
     const { call, pair } = setup();
     const fake = pair();
