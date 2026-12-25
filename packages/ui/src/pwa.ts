@@ -14,6 +14,11 @@ export function isStandalone(win: Window = window): boolean {
   return win.matchMedia?.("(display-mode: standalone)").matches === true || (win.navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
+/** Whether the dashboard is an app opened from an iPhone's or iPad's Home Screen: only iOS says so this way. */
+export function isIosApp(win: Window = window): boolean {
+  return (win.navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
 export type Platform = "ios" | "android" | "other";
 
 /** The phone, by its user agent; an iPad says it is a Mac, and touch gives it away. */

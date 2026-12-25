@@ -9,8 +9,8 @@ import { clearBoot, TokenGate } from "./TokenGate.js";
 import { applyDensity, applyTheme, followOtherTabs, readDensity, readTheme } from "./theme.js";
 import { startHistory, watchStepKeys } from "./navhistory.js";
 import { keepScroll } from "./scrollmemory.js";
-import { watchKeyboard } from "./touch.js";
-import { startServiceWorker, watchInstallPrompt } from "./pwa.js";
+import { takeEdges, watchKeyboard } from "./touch.js";
+import { isIosApp, startServiceWorker, watchInstallPrompt } from "./pwa.js";
 import { startScreenRecorderQuietly } from "./settings/screenrecorder.js";
 // The kit's pieces first, so the dashboard's own sheet says where a piece differs in its place; KaTeX's for typeset maths.
 import "@kos/kit/kit.css";
@@ -25,6 +25,8 @@ applyDensity(readDensity());
 followOtherTabs();
 // A field typed into on a phone stays above the keyboard on screen.
 watchKeyboard();
+// On an iPhone's Home Screen the left edge is KOS's, not the system's Back: the page does not slide away under a finger.
+if (isIosApp()) takeEdges();
 // What the screen measures, and what last changed of it on which page, for Settings, System, Screen: a hidden probe and a few listeners, no scroll heard, and never in the way of the app starting.
 startScreenRecorderQuietly();
 // Each entry stamped with its place, so Back and Forward are told from a link; then the keys and buttons that step.

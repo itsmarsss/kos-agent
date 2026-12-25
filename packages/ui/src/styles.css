@@ -579,7 +579,7 @@ select {
  */
 body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
   top: auto;
-  bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + 1rem);
+  bottom: calc(var(--kb-inset, 0px) + var(--safe-bottom, 0px) + 1rem);
   right: auto;
   left: 1rem;
   width: min(22.5rem, calc(100vw - 2rem));
@@ -595,7 +595,7 @@ body:has(:where(.browserwin.is-max, .browserwin.is-fullscreen)) .kos-toasts {
 }
 body:has(:where(.drawer)) .kos-toasts {
   top: auto;
-  bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + var(--control-h) + 2rem);
+  bottom: calc(var(--kb-inset, 0px) + var(--safe-bottom, 0px) + var(--control-h) + 2rem);
   right: 1rem;
   left: auto;
   width: min(22.5rem, calc(100vw - 2rem));
@@ -604,21 +604,21 @@ body:has(:where(.drawer)) .kos-toasts {
 /* Where the window has room beside the drawer: in the bottom corner of the dimmed page, beside it. */
 @media (min-width: 62rem) {
   body:has(:where(.drawer:not(.drawer--wide))) .kos-toasts {
-    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    bottom: calc(1rem + var(--safe-bottom, 0px));
     right: 41rem;
     width: min(22.5rem, calc(100vw - 42rem));
   }
 }
 @media (min-width: 78rem) {
   body:has(:where(.drawer--wide)) .kos-toasts {
-    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    bottom: calc(1rem + var(--safe-bottom, 0px));
     right: 57rem;
     width: min(22.5rem, calc(100vw - 58rem));
   }
 }
 body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
   top: auto;
-  bottom: calc(var(--kb-inset, 0px) + env(safe-area-inset-bottom, 0px) + 1rem);
+  bottom: calc(var(--kb-inset, 0px) + var(--safe-bottom, 0px) + 1rem);
   right: auto;
   left: 1rem;
   width: min(22.5rem, calc(100vw - 2rem));
@@ -1563,6 +1563,8 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
      in. Where there is a home indicator (a phone, an iPad, a phone on its
      side) its inset is added to it, once, at any width (touch.css). */
   --foot-inset: 8px;
+  /* Under the last line of a phone's page that scrolls with the window, and under what sticks to its foot (the Ask bar). */
+  --page-end: 0.75rem;
   /* The window's height, for what fills it (the shell, a full page, a
      drawer, a dim). Raised just under this block, where the browser can:
      to the dynamic viewport, which follows a browser's bars, and in an
@@ -3804,7 +3806,7 @@ li:hover .chats-more,
 @media (max-width: 52rem) {
   .ops-page--split { height: auto; overflow: visible; padding-bottom: 2rem; }
   /* The page's own gutter on both sides of a card. */
-  .ops-page--split .set-pane-scroll { overflow: visible; padding-right: 0; }
+  .ops-page--split .set-pane-scroll { overflow: visible; padding-right: 0; padding-bottom: 0; }
   /* The rail is a strip here, and a strip scrolls sideways on its own;
      left visible, its labels ran the whole page out to 1400px. */
   .ops-page--split .set-rail { flex: none; overflow: auto hidden; padding: 0; }
@@ -5242,7 +5244,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 /* A phone takes it as a sheet from the foot, over a dim page. */
 @media (max-width: 640px) {
   .recall-scrim { display: block; position: fixed; inset: 0; z-index: 999; background: rgb(0 0 0 / 0.4); }
-  .recall-pop { left: 0; right: 0; bottom: 0; width: auto; max-height: min(80dvh, calc(100% - 3rem)); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .recall-pop { left: 0; right: 0; bottom: 0; width: auto; max-height: min(80dvh, calc(100% - 3rem)); border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: var(--safe-bottom, 0px); }
   .recall-open { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .recall-pop { animation: none; } .recall-item { transition: none; } }
@@ -6746,7 +6748,7 @@ textarea.kos-input { height: auto; min-height: 2.25rem; padding: 0.5rem 0.65rem;
 .artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(var(--window-h) - var(--artifact-top) - 4rem); min-height: 22rem; }
 /* A phone's Ask bar is a finger high and its page has a deeper foot: the sheet leaves them room, so the page does not scroll as well as the grid. */
 @media (max-width: 860px) {
-  .artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(var(--window-h) - var(--artifact-top) - 7.5rem - var(--safe-bottom, 0px)); }
+  .artifact-frame[data-layout="sheet"], .artifact-skeleton--sheet { height: calc(var(--window-h) - var(--artifact-top) - 6.25rem - var(--safe-bottom, 0px)); }
 }
 .artifact-ask p { margin: 0 0 0.4rem; }
 .artifact-ask blockquote { margin: 0 0 0.6rem; padding: 0.4rem 0.7rem; border-left: 2px solid var(--accent); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
@@ -6989,7 +6991,7 @@ html.has-presenter { overflow: hidden; }
 .artifact-view-notes { gap: 0.3rem; }
 .artifact-view-notes-count, .artifact-notes-count { min-width: 1.1rem; padding: 0 0.3rem; border-radius: 999px; background: var(--panel-2); color: var(--text); font-size: var(--text-xs); line-height: 1.1rem; font-variant-numeric: tabular-nums; text-align: center; }
 /* The Ask KOS bar (ArtifactAsk.tsx): a composer held at the foot of the view, over the artifact as it scrolls. */
-.ask-bar { position: sticky; bottom: 0.75rem; z-index: 5; display: flex; flex-direction: column; gap: 0.4rem; width: min(100%, 44rem); margin: auto auto 0; padding-top: 0.5rem; }
+.ask-bar { position: sticky; bottom: calc(var(--page-end) + var(--safe-bottom, 0px)); z-index: 5; display: flex; flex-direction: column; gap: 0.4rem; width: min(100%, 44rem); margin: auto auto 0; padding-top: 0.5rem; }
 .ask-bar-box { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.4rem; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-lg); box-shadow: var(--float); transition: border-color var(--hover), box-shadow var(--hover); }
 .ask-bar-box:focus-within { border-color: var(--accent); box-shadow: var(--float), 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 .ask-bar-row { display: flex; align-items: flex-end; gap: 0.35rem; --ask-row-h: 1.875rem; }
@@ -7057,7 +7059,7 @@ html.has-presenter { overflow: hidden; }
 }
 /* A phone's comments are a sheet from the foot (kit .kos-sheet), edge to edge, over the home indicator's strip. */
 @media (max-width: 640px) {
-  .artifact-notes-panel.kos-sheet { inset: auto 0 0; border-width: 1px 0 0; padding: 1.1rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom, 0px)); }
+  .artifact-notes-panel.kos-sheet { inset: auto 0 0; border-width: 1px 0 0; padding: 1.1rem 0.75rem calc(0.75rem + var(--safe-bottom, 0px)); }
 }
 .versions-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .versions-row { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
@@ -7137,7 +7139,7 @@ html.has-presenter { overflow: hidden; }
 .lightbox-prev, .lightbox-next { position: absolute; top: 50%; z-index: 1; width: 2.5rem; height: 2.5rem; transform: translateY(-50%); }
 .lightbox-prev { left: 1rem; }
 .lightbox-next { right: 1rem; }
-.lightbox-caption { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 0.6rem; margin: 0; padding: 0.6rem 1rem max(0.9rem, env(safe-area-inset-bottom)); color: #f2f4f8; font-size: var(--text-base); text-align: center; }
+.lightbox-caption { position: relative; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 0.6rem; margin: 0; padding: 0.6rem 1rem max(0.9rem, var(--safe-bottom, 0px)); color: #f2f4f8; font-size: var(--text-base); text-align: center; }
 .lightbox-time { color: color-mix(in srgb, #fff 60%, transparent); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .lightbox-img { transition: none; } }
 /* A phone: the picture edge to edge, the arrows over its foot, a swipe to move. */
@@ -7146,7 +7148,7 @@ html.has-presenter { overflow: hidden; }
   .lightbox-stage { padding: 0; }
   .lightbox-img { max-height: calc(100vh - 9rem); border-radius: 0; box-shadow: none; }
   /* The arrows sit either side of the words at the foot, clear of the picture. */
-  .lightbox-prev, .lightbox-next { top: auto; bottom: max(0.6rem, env(safe-area-inset-bottom)); transform: none; }
+  .lightbox-prev, .lightbox-next { top: auto; bottom: max(0.6rem, var(--safe-bottom, 0px)); transform: none; }
   .lightbox-caption { min-height: 3.2rem; align-items: center; padding-inline: 3.75rem; }
 }
 /* —— the file manager (finder/) ——
@@ -7515,7 +7517,7 @@ button.finder-col-label:focus-visible { outline: 2px solid var(--accent); outlin
    scrolls, not a box in it; the root lists the places, a folder is pushed,
    and the rows run flush from the gutter (kit.css, --flush). No container
    of its own: a page pushed over it floats on the window, not on this box. */
-.ops-page.ops-page--files:has(.finder--phone) { height: auto; min-height: calc(var(--window-h) - var(--safe-top, 0px)); padding: 0 var(--page-gutter) 2rem; --bar-bleed: var(--page-gutter); }
+.ops-page.ops-page--files:has(.finder--phone) { height: auto; min-height: calc(var(--window-h) - var(--safe-top, 0px)); padding: 0 var(--page-gutter) calc(var(--page-end) + var(--safe-bottom, 0px)); --bar-bleed: var(--page-gutter); }
 .finder.finder--phone { container: none; display: block; height: auto; overflow: visible; }
 /* Its bar stands off what is under it as a list page's does, so a finger's box on the bar and one on the row under it do not meet. */
 .finder--phone .finder-bar.page-bar { padding: 0; margin-bottom: calc(0.75rem - var(--stack, 0px)); }
