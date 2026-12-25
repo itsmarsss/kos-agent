@@ -133,18 +133,30 @@ struct Composer: View {
           .accessibilityLabel(voice.words.isEmpty ? "Listening" : "Heard: \(voice.words)")
           .transition(Self.swap)
       } else {
-        TextField("", text: $chat.draft, axis: .vertical)
-          .textFieldStyle(.plain)
-          .lineLimit(1...limit)
-          .focused($typing)
-          .submitLabel(.send)
-          .onSubmit(sendDraft)
+        // The field's height is its words', measured as text: a field alone says none in a layout that asks how tall it
+        // would be. The mark of no width keeps the line a return just opened.
+        Text(chat.draft + "\u{200B}")
+          .lineLimit(limit)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .hidden()
+          .overlay(alignment: .topLeading) {
+            TextField("", text: $chat.draft, axis: .vertical)
+              .textFieldStyle(.plain)
+              .lineLimit(1...limit)
+              .focused($typing)
+              .submitLabel(.send)
+              .onSubmit(sendDraft)
+              .accessibilityLabel("Message KOS")
+          }
           .overlay(alignment: .leading) {
             if chat.draft.isEmpty {
-              Text(voice.muted ? "Muted" : "Message KOS").foregroundStyle(Theme.faint).lineLimit(1).allowsHitTesting(false)
+              Text(voice.muted ? "Muted" : "Message KOS")
+                .foregroundStyle(Theme.faint)
+                .lineLimit(1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
           }
-          .accessibilityLabel("Message KOS")
           .transition(Self.swap)
       }
     }
@@ -164,7 +176,8 @@ struct Composer: View {
       Button { picking = .photos } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
       Button { picking = .files } label: { Label("Choose File", systemImage: "folder") }
     } label: {
-      RoundFace(symbol: "plus", kind: .bare, size: Self.drawn)
+      // A menu's label is not told the menu is off.
+      RoundFace(symbol: "plus", kind: .bare, size: Self.drawn).disabled(tray.full || hearing || !chat.usable)
     }
     .menuStyle(.button)
     .buttonStyle(RoundButton.Pressed())
@@ -319,16 +332,16 @@ struct RoundFace: View {
       .frame(width: size, height: size)
       .background(fill, in: Circle())
       .overlay(Circle().strokeBorder(kind == .secondary ? Theme.line : .clear))
+      .opacity(enabled || kind == .primary ? 1 : 0.45)
       .frame(width: max(size, Self.reach), height: max(size, Self.reach))
       .contentShape(Rectangle())
   }
 
   private var ink: Color {
-    guard enabled else { return Theme.faint }
     switch kind {
-    case .primary: return Theme.onAccent
-    case .secondary, .bare: return Theme.muted
-    case .danger: return Theme.danger
+    case .primary: enabled ? Theme.onAccent : Theme.faint
+    case .secondary, .bare: Theme.muted
+    case .danger: Theme.danger
     }
   }
 
