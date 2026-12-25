@@ -8386,8 +8386,8 @@ img.ov-shape { object-fit: fill; }
   .chats-list .chats-item-top > :is(.chats-item-when, .chats-queued) { order: 5; }
   .chats-list .chats-item-top > .chats-lead:has(> .status-dot--read) { display: none; }
   .chats-list .chats-item:has(.status-dot--unread) .chats-item-title { font-weight: 600; }
-  /* The composer's tools are attach, mic, model, mode and send: how full the chat is shows only once it is nearly full. */
-  .composer-box .sheet-composer-bar :is(.ctx, .recall--none, .recall:not(:has(.recall-meter))) { display: none; }
+  /* The composer's tools are attach, mic, model, mode and send, and what KOS recalled as one small chip when it recalled something: its sheet says how full the chat is, so the meter's bar is not drawn beside it. Nothing recalled draws nothing, unless the chat is nearly full. */
+  .composer-box .sheet-composer-bar :is(.ctx, .recall--none:not(:has(.recall-meter))) { display: none; }
 }
 
 /* —— a phone's chat: steps are quiet lines, not a wall of boxes ——
