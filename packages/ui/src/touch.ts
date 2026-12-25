@@ -81,9 +81,11 @@ export function watchKeyboard(win: Window = window): () => void {
   };
 }
 
-/** Whether the page itself is held still: a sheet's lock (scrollLock.ts), or a deck presented over it. */
+/** Whether the page itself is held still: a sheet's lock (scrollLock.ts), a deck presented over it, or a page that fills the window. */
 function pageHeld(doc: Document): boolean {
-  return doc.documentElement.hasAttribute("data-scroll-lock") || doc.documentElement.classList.contains("has-presenter");
+  const root = doc.documentElement;
+  // Held by name, or by its own overflow (a page the window's height, touch.css): a hidden root still scrolls when told to.
+  return root.hasAttribute("data-scroll-lock") || root.classList.contains("has-presenter") || /hidden|clip/.test(doc.defaultView?.getComputedStyle(root).overflowY ?? "");
 }
 
 /** Whether `el` can still scroll down the page (`by` over 0) or up it: the page's own scroller always scrolls, a box only when its overflow says so. */

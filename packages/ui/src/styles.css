@@ -2327,6 +2327,9 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   }
   /* The sheet is as tall as what it holds up to its bound, then scrolls: nothing in it is squeezed to fit. */
   .chats.is-project.is-panel-drawer .project-panel > * { flex-shrink: 0; }
+  /* Its files are as long as they are: the sheet is the one thing that scrolls, not a box of files inside it. */
+  .chats.is-project.is-panel-drawer .project-files .finder { max-height: none; }
+  .chats.is-project.is-panel-drawer .project-files .finder-main { overflow: visible; }
 }
 @keyframes panel-drawer-in { from { opacity: 0; transform: translateX(16px); } }
 @keyframes panel-backdrop-in { from { opacity: 0; } }

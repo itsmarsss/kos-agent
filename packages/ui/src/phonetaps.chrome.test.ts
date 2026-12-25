@@ -327,6 +327,31 @@ interface Geometry {
   rows: number;
 }
 
+/**
+ * What scrolls on the way from each row to the root: `two` names a row's path that holds more than one scroller (a box whose
+ * overflow scrolls and whose content is taller than it, or the document), `doc` whether the document scrolls, `full` whether the
+ * page is one the window's height, `rootThumb` whether the kit's own thumb for the document is drawn. A field and a block of
+ * code scroll their own words and are not a screen's scroller.
+ */
+const SCROLLERS = `(() => {
+  const root = document.documentElement;
+  const held = (e) => /hidden|clip/.test(getComputedStyle(e).overflowY);
+  const doc = root.scrollHeight > innerHeight + 1 && !held(root) && !held(document.body);
+  const scrolls = (e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1;
+  const name = (e) => e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\\s+/)[0] : "");
+  const two = new Set();
+  for (const row of document.querySelectorAll(".list-row, .tile, .chats-row, .setting-row, .turn, .panel-row, .side-link, .kos-menu-row, .term-line, .drawer-row")) {
+    const box = row.getBoundingClientRect();
+    if (box.width === 0 || box.right <= 0 || box.left >= innerWidth) continue;
+    const path = [];
+    for (let e = row.parentElement; e && e !== document.body; e = e.parentElement) if (!e.matches("textarea, pre, code, .kos-input") && scrolls(e)) path.push(name(e));
+    if (doc) path.push("the document");
+    if (path.length > 1) two.add(path.join(" in "));
+  }
+  const thumb = document.querySelector(".kos-thumb--fixed");
+  return { two: [...two], doc, full: !!document.querySelector(".ops-page--full:not(.ops-page--files:has(.finder--phone))"), rootThumb: !!thumb && getComputedStyle(thumb).display !== "none" };
+})()`;
+
 /** The list pages, and whether each is of tiles. */
 const LISTS: Array<[string, string, boolean]> = [
   ["Projects", "/projects", true],
@@ -471,6 +496,16 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(m!.boxed).toEqual([]);
       expect(m!.flush).toEqual([]);
       expect(m!.steal).toEqual([]);
+      // One scroller to a screen, seen in a window short enough that whatever can scroll does: from any row up to the root at
+      // most one thing scrolls, the document counted, and under a page the window's height the document is not it.
+      await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 1, mobile: true });
+      await pause(400);
+      const scroll = await value<{ two: string[]; doc: boolean; full: boolean; rootThumb: boolean }>(SCROLLERS);
+      await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      expect(scroll.two).toEqual([]);
+      if (scroll.full) expect(scroll.doc).toBe(false);
+      // And one indicator: the document's is the platform's under a finger, so ours is not drawn beside it.
+      expect(scroll.rootThumb).toBe(false);
     }, 60_000);
   }
   const show = async (route: string, width = 390): Promise<void> => {

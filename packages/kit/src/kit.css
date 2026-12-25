@@ -933,6 +933,8 @@ p.list-loading { padding: 4px 0; }
 .kos-thumb[data-shown] { opacity: 1; transition-duration: 120ms, 140ms, 140ms; }
 .kos-thumb[data-shown][data-grab] { pointer-events: auto; transform: scaleX(1.6); background: color-mix(in srgb, var(--text) 48%, transparent); }
 .kos-thumb[data-none] { display: none; }
+/* Under a finger the document's indicator is the platform's, which nothing takes off an iPhone's root: ours is not drawn beside it. A box's own is hidden above (.kos-scroll), so there the thumb is the one. */
+@media (pointer: coarse) { .kos-thumb--fixed { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .kos-thumb { transition: none; }
 }
