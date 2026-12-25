@@ -4,7 +4,8 @@ import type { Sender } from "../channels/types.js";
 import type { MessageFrom, MessageOrigin, ModelMessage, Quote } from "../models/types.js";
 import type { NotifyPayload, NotifySent, OwnerNotice } from "../tools/notify.js";
 import type { HealthNotice } from "../ops/health.js";
-import { guestOrigin, type GuestOrigin } from "./caller.js";
+import { appsNamed, inAppsWords } from "./appvoice.js";
+import { guestOrigin, outsideCaller, outsideJob, type GuestOrigin, type OutsideCaller } from "./caller.js";
 import { writeMention } from "./mentions.js";
 import { LOG_QUOTE_FROM, quoteText } from "./origin.js";
 import { primarySessionId } from "./session.js";
@@ -59,7 +60,7 @@ export interface CaretakerDeps {
   onNotice?: (notice: OwnerNotice) => void;
   sessions: { get: (id: string) => ModelMessage[]; record: (id: string, messages: ModelMessage[]) => unknown };
   conversations: {
-    create: (input: { userId: string; title: string; projectSlug?: string }) => { id: string };
+    create: (input: { userId: string; title: string; projectSlug?: string; channel?: string }) => { id: string };
     touch: (id: string) => unknown;
     /** The owner's open conversations, newest first. */
     list: (userId: string) => { id: string; title: string; projectSlug: string | null; updatedAt: number }[];
@@ -74,6 +75,10 @@ export interface CaretakerDeps {
   handleMessage: (text: string, opts: { sessionId: string; userId: string; maxIterations: number; owner?: boolean; via?: string; from?: MessageFrom; quote?: Quote; contextTaint?: TaintSource }) => Promise<unknown>;
   /** Mark a chat as having read outside text: a fix chat whose turn never started still holds its error. */
   taintChat: (conversationId: string, source: TaintSource) => void;
+  /** Whose a chat is, when it is an outside app's. */
+  originOf?: (conversationId: string) => OutsideCaller | undefined;
+  /** Told of the chat a notice was left in: what the turn that sent it had read goes with its words. */
+  onNoted?: (conversationId: string) => void;
 }
 
 
@@ -118,10 +123,16 @@ export const MAINTENANCE_BRIEF = [
  * tables besides (tools/fence.ts). Any other project sees its own.
  *
  * Neither is for a guest's work: a guest's words, said in a room or
- * handed on to the root or Maintenance, reach only their room's own.
+ * handed on to the root or Maintenance, reach only their room's own. Nor
+ * for an outside app's, in whatever chat it runs and whoever set it going.
  */
 export function reachesAll(project: string | undefined, guest: GuestOrigin | undefined = guestOrigin()): boolean {
-  return !guest && (project === undefined || project === MAINTENANCE.slug);
+  return !guest && !outsideCaller() && (project === undefined || project === MAINTENANCE.slug);
+}
+
+/** Whether the current work is Maintenance's, with its reach: in its project, and started by neither a guest nor an outside app. */
+export function inMaintenance(project: string | undefined, guest: GuestOrigin | undefined = guestOrigin()): boolean {
+  return project === MAINTENANCE.slug && reachesAll(project, guest);
 }
 
 type ManifestLike = CaretakerDeps["manifest"];
@@ -167,11 +178,21 @@ export class Caretaker {
    * are, rather than the owner's inbox: a failure pings the owner there. A
    * recovery, said only after a failure was told, is said silently: the
    * failure was the news, and this only closes it.
+   *
+   * A schedule an outside app made fails when that app likes, under a name
+   * it chose and with an error that may be its words: it is told in KOS's
+   * own words with the name quoted as the app's and the error left in Runs,
+   * and it starts no repair of KOS's own.
    */
-  report(key: string, label: string, ok: boolean, error: string | null, place?: string, repair = true): void {
+  report(key: string, label: string, ok: boolean, error: string | null, place?: string, app?: OutsideCaller): void {
     const notice = this.deps.health.observe(key, label, ok, error);
     if (!notice) return;
     const failing = notice.kind === "failing";
+    const pings = notice.ping ? { ping: true } : { silent: true };
+    if (app) {
+      outsideJob.run(undefined, () => this.tell(`The schedule ${appsNamed(app, label)}, ${failing ? "failed. Runs has why." : "works again."}`, { ...pings, ...(failing && notice.standing ? { notice: `health:${key}` } : {}) }));
+      return;
+    }
     const transient = failing && isTransient(error);
     const text = transient && notice.streak === 1 ? `${notice.text} That reads as a connection blip; the next run will tell.` : notice.text;
     /*
@@ -179,8 +200,8 @@ export class Caretaker {
      * said silently, over the same notice where the surface can edit one,
      * so a job failing every morning is one ping, not one a run.
      */
-    this.tell(text, { ...(place ? { place } : {}), ...(notice.ping ? { ping: true } : { silent: true }), ...(failing && notice.standing ? { notice: `health:${key}` } : {}) });
-    if (repair && notice.kind === "failing" && notice.streak === 1 && !transient && this.deps.behaviour().autoFix && !this.deps.isHalted()) {
+    this.tell(text, { ...(place ? { place } : {}), ...pings, ...(failing && notice.standing ? { notice: `health:${key}` } : {}) });
+    if (notice.kind === "failing" && notice.streak === 1 && !transient && this.deps.behaviour().autoFix && !this.deps.isHalted()) {
       void this.startFix({ label, error: error ?? "no error given", what: "scheduled job", ref: key }).catch(() => undefined);
     }
   }
@@ -191,7 +212,9 @@ export class Caretaker {
 
   /** The title a fix chat for this label gets, so one can be found again. */
   static fixTitle(label: string): string {
-    return `Fix: ${label}`.slice(0, 60);
+    // A repair of an outside app's work says whose name it is quoting.
+    const app = outsideCaller();
+    return `Fix: ${app ? `${app.name}: ` : ""}${label}`.slice(0, 60);
   }
 
   /**
@@ -200,12 +223,17 @@ export class Caretaker {
    * Found by title under Maintenance rather than remembered, so it is still
    * known after a restart. The inbox uses it to say "KOS is on it" instead
    * of offering to start a second look at the same thing.
+   *
+   * A repair of an outside app's own schedule is that app's work, under a
+   * name it chose: its chat is outside Maintenance and is found only for
+   * that app, so neither ever carries on in the other's.
    */
   fixFor(label: string): string | undefined {
     const title = Caretaker.fixTitle(label);
+    const app = outsideCaller();
     return this.deps.conversations
       .list(this.deps.ownerId)
-      .filter((c) => c.projectSlug === MAINTENANCE.slug && c.title === title)
+      .filter((c) => c.title === title && (app ? c.projectSlug === null && this.deps.originOf?.(c.id)?.id === app.id : c.projectSlug === MAINTENANCE.slug && !this.deps.originOf?.(c.id)))
       .sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id;
   }
 
@@ -215,13 +243,18 @@ export class Caretaker {
    * the surface has one, pinging the owner when asked to. Silent, it makes
    * no sound and pings nobody. On a surface, it goes there; without
    * previews, nothing in it is fetched. Kept with an origin when it falls
-   * back to a note, so another chat's words stay theirs.
+   * back to a note, so another chat's words stay theirs. Told by an outside
+   * app's work, it is said as that app's words, by name.
    */
   tell(
     text: string,
     opts: { from?: Sender | undefined; place?: string; ping?: boolean; silent?: boolean; notice?: string; surface?: string; noPreviews?: boolean; origin?: MessageOrigin } = {},
   ): void {
-    const { from, place, ping, silent, notice, surface, noPreviews, origin } = opts;
+    const { place, ping, silent, notice, surface, noPreviews, origin } = opts;
+    const app = outsideCaller();
+    // An outside app's work said it: in that app's name, whatever blob or place it came by.
+    if (app) text = inAppsWords(app, text);
+    const from = app ? undefined : opts.from;
     const speaker = from?.name ?? origin?.from?.name;
     if (!silent) this.deps.onNotice?.({ text, kind: "notice", ...(speaker ? { from: speaker } : {}), ...(place ? { place } : origin?.from?.kind === "chat" ? { place: origin.from.id } : {}), ...(noPreviews ? { outside: true } : {}) });
     if (this.deps.notify) {
@@ -247,6 +280,7 @@ export class Caretaker {
     const sessionId = primarySessionId(this.deps.ownerId);
     this.deps.sessions.record(sessionId, [...this.deps.sessions.get(sessionId), { role: "assistant", content: [{ type: "text", text }], ...(origin ? { origin } : {}) }]);
     this.deps.conversations.touch(sessionId);
+    this.deps.onNoted?.(sessionId);
   }
 
   /**
@@ -265,7 +299,7 @@ export class Caretaker {
     // found the first time; a second chat would start from nothing and
     // leave the owner two threads for one problem.
     const again = this.fixFor(input.label);
-    const conversation = again ? { id: again } : this.deps.conversations.create({ userId: this.deps.ownerId, title, projectSlug: this.maintenanceSlug() });
+    const conversation = again ? { id: again } : this.deps.conversations.create({ userId: this.deps.ownerId, title, ...(outsideCaller() ? { channel: "mcp" } : { projectSlug: this.maintenanceSlug() }) });
     const subject = this.subjectOf(input);
     // The caller's words are a name and a kind, never instructions: the kind one of a few, the name one plain line.
     const what = FIX_WHATS.has(input.what) ? input.what : "job";

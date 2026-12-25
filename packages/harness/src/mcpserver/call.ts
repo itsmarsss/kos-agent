@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { outsideJob } from "../kernel/caller.js";
+import { outsideJob, outsideReach } from "../kernel/caller.js";
 import type { Kernel } from "../kernel/kernel.js";
 import type { Caller } from "../memory/callers.js";
 import type { ToolSpec } from "./tools.js";
@@ -73,7 +73,7 @@ export async function callTool(kernel: Kernel, caller: Caller, tool: ToolSpec, i
   }
 
   try {
-    const result = scrubbed(kernel, await outsideJob.run({ id: caller.id, name: caller.name }, async () => tool.run(kernel, caller, input as never)));
+    const result = scrubbed(kernel, await outsideJob.run({ id: caller.id, name: caller.name }, () => outsideReach.run(true, async () => tool.run(kernel, caller, input as never))));
     if (requestId !== undefined) kernel.callerLedger.answer(caller.id, requestId, JSON.stringify(result));
     return logged({ result, isError: false }, tool.summary(result));
   } catch (err) {

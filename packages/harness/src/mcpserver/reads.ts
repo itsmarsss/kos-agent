@@ -1,8 +1,10 @@
 import { relative, sep } from "node:path";
 
-import { summarizeAction, taintLine, type TaintSource } from "@kos/shared";
+import { inFolder, summarizeAction, taintLine } from "@kos/shared";
 
-import { isReserved, listDirectory, readForText } from "../kernel/files.js";
+import { accountSources } from "../kernel/accounttext.js";
+import type { Conversation } from "../kernel/conversations.js";
+import { listDirectory, readForText, shutToApps } from "../kernel/files.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { callerRecall } from "../memory/callermemory.js";
 import type { Caller } from "../memory/callers.js";
@@ -11,6 +13,7 @@ import { parseRates, RATES_KEY } from "../ops/spend.js";
 import { spendWindow } from "../ops/spendwindow.js";
 import { runSteps } from "../ops/timeline.js";
 import { asksOf, budgetOf, Refused } from "./actions.js";
+import { ownFolder } from "./ceiling.js";
 
 /**
  * What a caller reads of KOS through the MCP endpoint. Each read is built on
@@ -91,34 +94,51 @@ export function health(kernel: Kernel): Record<string, unknown> {
   };
 }
 
-/** What a read of a connected account leaves on a chat: mail, or an account's files and calendar (connections/module.ts, calendar/module.ts). */
-const ACCOUNT_READS: ReadonlySet<TaintSource["kind"]> = new Set(["mail", "doc"]);
-
 /** Whether a connections.* tool ran in a chat, a send or a draft included: what it was given is in that chat. */
 function usedAccount(kernel: Kernel, chat: string): boolean {
   return kernel.workspace.db.prepare(`SELECT 1 FROM audit_log WHERE conversation_id = ? AND tool >= 'connections.' AND tool < 'connections/' AND is_error = 0 LIMIT 1`).get(chat) !== undefined;
 }
 
-/**
- * Whether a chat's words are kept from this caller: a turn there used a
- * connected account, so what KOS said may quote it, and the grant does not
- * name every account there is (one since disconnected is not granted). Its own chats are its own to read: what was
- * read there, the owner let that app's turn read.
- */
-function keptFrom(kernel: Kernel, caller: Caller, chat: string): boolean {
-  if (!kernel.chatTaint(chat).some((source) => ACCOUNT_READS.has(source.kind)) && !usedAccount(kernel, chat)) return false;
-  if (kernel.originOf(chat)?.id === caller.id) return false;
+/** Whether a grant leaves out any connected account there is (one since disconnected is not granted). */
+function shutOut(kernel: Kernel, caller: Caller): boolean {
   const granted = caller.grant?.accounts ?? [];
   const accounts = kernel.connections.list();
   return accounts.length === 0 || !accounts.every((account) => granted.includes(account.id));
 }
+
+/**
+ * Whether a chat's words are kept from this caller: a turn there used a
+ * connected account, or a notice or an answer from one that did was left
+ * there, so what KOS said may quote it, and the grant does not name every
+ * account. Its own chats are its own to read: what was read there, the
+ * owner let that app's turn read.
+ */
+function keptFrom(kernel: Kernel, caller: Caller, chat: string): boolean {
+  if (!accountSources(kernel.chatTaint(chat)).length && !kernel.accountText.holds("chat", chat) && !usedAccount(kernel, chat)) return false;
+  return kernel.originOf(chat)?.id !== caller.id && shutOut(kernel, caller);
+}
+
+/** The chat a run ran in: a schedule's thread or its blob's, else the chat the run names. */
+function runChat(kernel: Kernel, kind: string, ref: string): string {
+  if (kind !== "cron") return ref;
+  const job = kernel.crons.get(Number(ref));
+  return job ? kernel.jobPlace(job) : `cron:${ref}`;
+}
+
+/** Whether a file or an artifact is kept from this caller, as a chat is: it was written with an account's text in front of the turn. */
+const keptFile = (kernel: Kernel, caller: Caller, path: string): boolean => kernel.accountText.inFile(path) && !inFolder(path, ownFolder(caller)) && shutOut(kernel, caller);
+const keptArtifact = (kernel: Kernel, caller: Caller, id: string): boolean =>
+  kernel.accountText.holds("artifact", id) && kernel.callerLedger.artifactMaker(id)?.id !== caller.id && shutOut(kernel, caller);
+
+/** A chat's title as this caller is given it: one KOS wrote from the words of a chat kept from it says those words, so it is not given. */
+const titleFor = (chat: Conversation, kept: boolean): string => (kept && chat.titledBy === "kos" ? "(a title KOS wrote after reading a connected account)" : chat.title);
 
 /** Chats by title and last line, or one chat's words in full: the one read that returns a whole conversation, and only one at a time. */
 export function chats(kernel: Kernel, caller: Caller, input: { id?: string; query?: string; more?: string }): Record<string, unknown> {
   if (input.id !== undefined) {
     const chat = kernel.conversations.get(input.id);
     if (!chat) throw new Refused(`no chat ${input.id}`);
-    if (keptFrom(kernel, caller, chat.id)) throw new Refused("that chat used a connected account this key was not granted, so its words are not given here: its title only");
+    if (keptFrom(kernel, caller, chat.id)) throw new Refused("that chat used a connected account this key was not granted, or holds words from one, so its words are not given here: its title only");
     const said = kernel.sessions
       .get(chat.id)
       .map((m) => ({ from: m.role === "assistant" ? "kos" : (m.origin?.from?.name ?? "owner"), text: wordsOf(m).trim() }))
@@ -130,23 +150,22 @@ export function chats(kernel: Kernel, caller: Caller, input: { id?: string; quer
   const wanted = input.query?.trim().toLowerCase();
   const listed = kernel.conversations
     .list(kernel.profile.ownerId)
+    .map((c) => ({ ...c, kept: keptFrom(kernel, caller, c.id) }))
+    .map((c) => ({ ...c, title: titleFor(c, c.kept) }))
     .filter((c) => !wanted || c.title.toLowerCase().includes(wanted))
     .sort((a, b) => b.updatedAt - a.updatedAt);
   const shown = page(listed, input.more);
   return {
     ...shown,
-    items: shown.items.map((c) => {
-      const kept = keptFrom(kernel, caller, c.id);
-      return {
-        id: c.id,
-        title: c.title,
-        ...(c.projectSlug ? { project: c.projectSlug } : {}),
-        activity: activity(c.id),
-        updated_at: c.updatedAt,
-        summary: kept ? null : lastSaid(kernel.sessions.get(c.id)),
-        ...(kept ? { read_account: true } : {}),
-      };
-    }),
+    items: shown.items.map((c) => ({
+      id: c.id,
+      title: c.title,
+      ...(c.projectSlug ? { project: c.projectSlug } : {}),
+      activity: activity(c.id),
+      updated_at: c.updatedAt,
+      summary: c.kept ? null : lastSaid(kernel.sessions.get(c.id)),
+      ...(c.kept ? { read_account: true } : {}),
+    })),
   };
 }
 
@@ -160,13 +179,13 @@ export function inbox(kernel: Kernel, caller: Caller): Record<string, unknown> {
       ...(a.conversationId ? { job: a.conversationId } : {}),
       asked_at: a.requestedAt,
     })),
-    failures: kernel.health.report().failing.map((f) => ({ job: f.label, error: f.error ? line(f.error) : null, since: f.since })),
+    failures: kernel.health.report().failing.map((f) => ({ job: f.label, error: f.error && !keptFrom(kernel, caller, runChat(kernel, "cron", f.key.replace(/^cron:/, ""))) ? line(f.error) : null, since: f.since })),
     memory_questions: kernel.review.pending().length,
     suggestions: kernel.suggestions.pending().length,
   };
 }
 
-export function projects(kernel: Kernel, input: { project?: string; more?: string }): Record<string, unknown> {
+export function projects(kernel: Kernel, caller: Caller, input: { project?: string; more?: string }): Record<string, unknown> {
   if (input.project === undefined) {
     return page(kernel.manifest.list().map((p) => ({ slug: p.slug, name: p.name, status: p.status, ...(p.description ? { description: line(p.description) } : {}) })), input.more);
   }
@@ -180,7 +199,7 @@ export function projects(kernel: Kernel, input: { project?: string; more?: strin
     description: project.description,
     artifacts: kernel.pages.list().filter((p) => p.projectSlug === project.slug).map((p) => ({ id: p.id, title: p.title, kind: p.artifactKind })),
     schedules: kernel.crons.list().filter((j) => j.projectSlug === project.slug).map((j) => ({ id: j.id, name: j.name, enabled: j.enabled })),
-    chats: kernel.conversations.list(kernel.profile.ownerId).filter((c) => c.projectSlug === project.slug).map((c) => ({ id: c.id, title: c.title })),
+    chats: kernel.conversations.list(kernel.profile.ownerId).filter((c) => c.projectSlug === project.slug).map((c) => ({ id: c.id, title: titleFor(c, keptFrom(kernel, caller, c.id)) })),
   };
 }
 
@@ -201,7 +220,7 @@ function plainText(html: string): string {
 }
 
 /** Artifacts by title, or one artifact's words (its source with `detail`), a part at a time. */
-export function artifacts(kernel: Kernel, input: { id?: string; project?: string; detail?: boolean; more?: string }): Record<string, unknown> {
+export function artifacts(kernel: Kernel, caller: Caller, input: { id?: string; project?: string; detail?: boolean; more?: string }): Record<string, unknown> {
   if (input.id === undefined) {
     const listed = kernel.pages
       .list()
@@ -210,12 +229,13 @@ export function artifacts(kernel: Kernel, input: { id?: string; project?: string
     const shown = page(listed, input.more);
     return {
       ...shown,
-      items: shown.items.map((p) => ({ id: p.id, title: p.title, kind: p.artifactKind, ...(p.projectSlug ? { project: p.projectSlug } : {}), ...(p.blob ? { blob: p.blob } : {}), ...(p.description ? { description: line(p.description) } : {}), updated_at: p.updatedAt })),
+      items: shown.items.map((p) => ({ id: p.id, title: p.title, kind: p.artifactKind, ...(p.projectSlug ? { project: p.projectSlug } : {}), ...(p.blob ? { blob: p.blob } : {}), ...(keptArtifact(kernel, caller, p.id) ? { read_account: true } : p.description ? { description: line(p.description) } : {}), updated_at: p.updatedAt })),
     };
   }
   const record = kernel.pages.list().find((p) => p.id === input.id);
   const view = record ? kernel.pages.view(record.id) : undefined;
   if (!record || !view) throw new Refused(`no artifact ${input.id}`);
+  if (keptArtifact(kernel, caller, record.id)) throw new Refused("that artifact was written after reading a connected account this key was not granted, so its words are not given here: its title only");
   const source = Object.entries(view.files)
     .filter(([name]) => name.endsWith(".html"))
     .map(([, content]) => content)
@@ -229,10 +249,10 @@ export function artifacts(kernel: Kernel, input: { id?: string; project?: string
  * state, mcp.json with other servers' keys) are neither listed nor read,
  * as KOS's own file tools refuse them to a chat.
  */
-export async function files(kernel: Kernel, input: { path?: string; more?: string }): Promise<Record<string, unknown>> {
+export async function files(kernel: Kernel, caller: Caller, input: { path?: string; more?: string }): Promise<Record<string, unknown>> {
   // Named as the jail resolves it, so "a/../mcp.json" is tested as what it is.
   const path = relative(kernel.workspace.root, kernel.workspace.resolve(input.path?.trim() || ".")).split(sep).join("/") || ".";
-  const own = (p: string): boolean => isReserved(kernel.workspace.root, p);
+  const own = (p: string): boolean => shutToApps(kernel.workspace.root, p);
   if (path !== "." && own(path)) throw new Refused("that is KOS's own file, not read from outside");
   let entries;
   try {
@@ -240,6 +260,7 @@ export async function files(kernel: Kernel, input: { path?: string; more?: strin
   } catch (err) {
     // Not a folder: read as a file, whose own error is the one worth telling.
     if (path === ".") throw err;
+    if (keptFile(kernel, caller, path)) throw new Refused("that file was written after reading a connected account this key was not granted, so its words are not given here: its name only");
     const file = await readForText(kernel.workspace, path);
     return { path: file.path, ...(file.extracted ? { read_as: file.extracted } : {}), ...part(file.text, input.more) };
   }
@@ -286,7 +307,8 @@ export function runs(kernel: Kernel, caller: Caller, input: { id?: number; more?
     kind: r.kind,
     ...(r.ref ? { of: r.ref } : {}),
     status: r.status,
-    ...(r.error ? { error: line(r.error) } : {}),
+    // What failed may quote what it read: a chat's own run, or a schedule's, whose chat is kept from this caller.
+    ...(r.error && !keptFrom(kernel, caller, runChat(kernel, r.kind, r.ref ?? "")) ? { error: line(r.error) } : {}),
     started_at: r.startedAt,
     duration_ms: r.durationMs,
   });

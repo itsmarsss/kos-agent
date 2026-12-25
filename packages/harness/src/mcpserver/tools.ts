@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Kernel } from "../kernel/kernel.js";
 import type { Caller } from "../memory/callers.js";
 import { budgetOf } from "./actions.js";
-import { ownFolder } from "./unasked.js";
+import { ownFolder } from "./ceiling.js";
 import * as reads from "./reads.js";
 import * as writes from "./writes.js";
 
@@ -77,7 +77,7 @@ export const TOOLS: readonly ToolSpec[] = [
     description: "The owner's projects with their status. With project, that one's description, artifacts, schedules and chats.",
     input: { project: z.string().max(200).optional().describe("A project's slug."), more },
     summary: (r) => (r.slug !== undefined ? `project ${String(r.slug)}` : counted("projects")(r)),
-    run: (kernel, _caller, input) => reads.projects(kernel, input),
+    run: (kernel, caller, input) => reads.projects(kernel, caller, input),
   }),
   spec({
     name: "artifacts_read",
@@ -85,7 +85,7 @@ export const TOOLS: readonly ToolSpec[] = [
     description: "Artifacts (pages, docs, decks, sheets) by title, newest first. With id, that artifact's words, a part at a time; detail gives its HTML source instead.",
     input: { id: z.string().max(200).optional(), project: z.string().max(200).optional().describe("List one project's only."), detail: z.boolean().optional(), more },
     summary: (r) => (r.text !== undefined ? `artifact ${String(r.id)}` : counted("artifacts")(r)),
-    run: (kernel, _caller, input) => reads.artifacts(kernel, input),
+    run: (kernel, caller, input) => reads.artifacts(kernel, caller, input),
   }),
   spec({
     name: "files_read",
@@ -93,7 +93,7 @@ export const TOOLS: readonly ToolSpec[] = [
     description: "A workspace folder's entries (the root when no path), or a file as text, a part at a time. PDFs and Office files are read as their words.",
     input: { path: z.string().max(1000).optional().describe("Workspace-relative path."), more },
     summary: (r) => (r.text !== undefined ? `file ${String(r.path)}` : counted("entries")(r)),
-    run: (kernel, _caller, input) => reads.files(kernel, input),
+    run: (kernel, caller, input) => reads.files(kernel, caller, input),
   }),
   spec({
     name: "memory_recall",

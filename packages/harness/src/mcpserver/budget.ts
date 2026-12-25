@@ -12,13 +12,20 @@ import type { CallerLedger } from "./ledger.js";
  * A turn is anything of the caller's that sets the model going: a job
  * started, more said in a job, a run of a schedule it made, a repair of
  * one. Counting turns is what bounds a caller whose model has no price:
- * the dollars are what its chats cost today as Usage prices them
- * (ops/spend.ts), and a call with no price adds nothing to them.
+ * the dollars are what its work cost today as Usage prices it
+ * (ops/spend.ts), by when each call was paid for and not by when its turn
+ * began, and a call with no price adds nothing to them.
+ *
+ * A turn holds a share of what is left before it starts, and may spend no
+ * more than that (`turnShare`), so turns side by side cannot each spend the
+ * same dollars.
  */
 
 export interface BudgetUse {
   jobs: number;
   usd: number;
+  /** Held by turns under way, whose cost is not known yet. */
+  heldUsd: number;
   dailyJobs: number;
   dailyUsd: number;
   /** When the day's count starts again, epoch ms. */
@@ -35,6 +42,8 @@ export interface BudgetDeps {
   now?: number;
 }
 
+const rounded = (usd: number): number => Math.round(usd * 10000) / 10000;
+
 /** A caller with no grant (revoked, or its grant taken away) has no budget: everything of its is past it. */
 export function budgetUse(caller: Pick<Caller, "id" | "grant">, deps: BudgetDeps): BudgetUse {
   const now = deps.now ?? Date.now();
@@ -42,10 +51,25 @@ export function budgetUse(caller: Pick<Caller, "id" | "grant">, deps: BudgetDeps
   const today = dateAt(now, zone);
   const since = startOfDate(today, zone);
   const until = startOfDate(addDays(today, 1), zone);
-  const turns = deps.ledger.turns(caller.id, since, until);
-  const usd = turns.chats.reduce((sum, chat) => sum + (sumSpend(deps.spend.slices(since, until, { in: chat }), deps.rates).cost ?? 0), 0);
+  const jobs = deps.ledger.turns(caller.id, since, until);
+  const usd = rounded(sumSpend(deps.spend.slices(since, until, { caller: caller.id }), deps.rates).cost ?? 0);
+  const heldUsd = rounded(deps.ledger.heldBy(caller.id));
   const dailyJobs = caller.grant?.dailyJobs ?? 0;
   const dailyUsd = caller.grant?.dailyUsd ?? 0;
-  const over = turns.count >= dailyJobs ? `${turns.count} of ${dailyJobs} jobs today` : usd >= dailyUsd ? `$${usd.toFixed(2)} of $${dailyUsd.toFixed(2)} today` : undefined;
-  return { jobs: turns.count, usd: Math.round(usd * 10000) / 10000, dailyJobs, dailyUsd, resetsAt: until, ...(over ? { over } : {}) };
+  const over =
+    jobs >= dailyJobs
+      ? `${jobs} of ${dailyJobs} jobs today`
+      : usd + heldUsd >= dailyUsd
+        ? `$${usd.toFixed(2)} of $${dailyUsd.toFixed(2)} today${heldUsd > 0 ? `, and $${heldUsd.toFixed(2)} held for work under way` : ""}`
+        : undefined;
+  return { jobs, usd, heldUsd, dailyJobs, dailyUsd, resetsAt: until, ...(over ? { over } : {}) };
+}
+
+/** Below this, what is left goes to one turn whole: half of a few cents is a turn that cannot finish. */
+const SMALL_USD = 0.25;
+
+/** What one turn may spend: half of what is left and not held by another, so the shares of any number of turns side by side never pass the day. */
+export function turnShare(budget: BudgetUse): number {
+  const left = Math.max(0, budget.dailyUsd - budget.usd - budget.heldUsd);
+  return Math.max(left / 2, Math.min(left, SMALL_USD));
 }

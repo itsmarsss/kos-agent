@@ -1,5 +1,6 @@
 import { summarizeAction } from "@kos/shared";
 
+import { OUTSIDE_ACTION_PREFIX } from "../kernel/decisions.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { saveSchedule } from "../kernel/schedules.js";
 import { callerClaim, callerRemember, CallerMemoryRefusal } from "../memory/callermemory.js";
@@ -8,7 +9,7 @@ import { GLOBAL_SCOPE } from "../memory/facts.js";
 import { textOf, type ModelMessage } from "../models/types.js";
 import { parseRates, RATES_KEY, sumSpend } from "../ops/spend.js";
 import type { CronJob } from "../cron/types.js";
-import { askOrigin, askOwner, budgetOf, claimTarget, fileTarget, OUTSIDE, ownJob, Refused, replyJob, scheduleTarget, schedulesFull, startJob } from "./actions.js";
+import { askOrigin, askOwner, budgetOf, claimTarget, fileTarget, openProject, OUTSIDE, ownJob, Refused, replyJob, scheduleTarget, schedulesFull, startJob } from "./actions.js";
 
 /**
  * What a caller with an act grant changes through the MCP endpoint, and
@@ -54,7 +55,7 @@ function saved(result: ReturnType<typeof saveSchedule>): CronJob {
  * one of its day's turns.
  */
 export function createSchedule(kernel: Kernel, caller: Caller, input: { name: string; schedule: string; prompt: string; project?: string; enabled?: boolean }): Record<string, unknown> {
-  if (input.project !== undefined && !kernel.manifest.get(input.project)) throw new Refused(`no project called ${input.project}`);
+  if (input.project !== undefined) openProject(kernel, input.project);
   const full = schedulesFull(kernel, caller);
   if (full) throw new Refused(`Not made: ${full}. Ask for one to be deleted first.`);
   const job = saved(saveSchedule(kernel, { name: input.name, schedule: input.schedule, type: "self_prompt", prompt: input.prompt, ...(input.project !== undefined ? { projectSlug: input.project } : {}) }));
@@ -73,7 +74,7 @@ export function createSchedule(kernel: Kernel, caller: Caller, input: { name: st
 export function changeSchedule(kernel: Kernel, caller: Caller, input: { id: number; name?: string; schedule?: string; prompt?: string; enabled?: boolean }): Record<string, unknown> {
   const job = kernel.crons.get(input.id);
   if (!job) throw new Refused(`no schedule ${input.id}`);
-  if (kernel.callerLedger.scheduleMaker(job)?.callerId !== caller.id) throw new Refused("You change only a schedule you made. For another, hand KOS a job that asks for it: the owner is asked there.");
+  if (kernel.crons.makerOf(job)?.id !== caller.id) throw new Refused("You change only a schedule you made. For another, hand KOS a job that asks for it: the owner is asked there.");
   if (input.name !== undefined || input.schedule !== undefined || input.prompt !== undefined) {
     saved(saveSchedule(kernel, { name: input.name ?? job.name, schedule: input.schedule ?? job.schedule, type: "self_prompt", prompt: input.prompt ?? job.prompt ?? "", ...(job.projectSlug ? { projectSlug: job.projectSlug } : {}), task: job.task }, job.id));
   }
@@ -119,10 +120,13 @@ export function requestDelete(kernel: Kernel, caller: Caller, input: { kind: "sc
 export function approvalStatus(kernel: Kernel, caller: Caller, input: { id: number }): Record<string, unknown> {
   const action = kernel.approvals.get(input.id);
   if (!action || askOrigin(kernel, action)?.id !== caller.id) throw new Refused(`no ask ${input.id} of yours`);
-  const own = kernel.callerLedger.askOf(input.id);
   const base = { id: action.id, status: action.status, asked: summarizeAction(action.tool, action.args) };
   if (action.status !== "approved") return base;
-  if (own && !own.raised) return { ...base, result: own.result === null ? null : (JSON.parse(own.result) as unknown) };
+  // Left by the caller itself (`outside.*`), rather than raised by a turn of its work: what came of it is kept for it.
+  if (action.tool.startsWith(OUTSIDE_ACTION_PREFIX)) {
+    const answer = kernel.callerLedger.answerTo(action.id);
+    return { ...base, result: answer === null ? null : (JSON.parse(answer) as unknown) };
+  }
   const ran = kernel.audit.approvedOutcome(action.id);
   return { ...base, ...(action.conversationId ? { job: action.conversationId } : {}), ...(ran ? { ran } : {}) };
 }

@@ -95,7 +95,10 @@ import { PageWatchStore, type WatchLook } from "../ops/watches.js";
 import type { BuiltinFeature } from "../modules/builtins.js";
 import { MODULES_KEY, parseModuleSettings, withBuiltinEnabled } from "../modules/workspace.js";
 import { bootKernel, callerBlobOf } from "./boot.js";
+import { accountSources, AccountText } from "./accounttext.js";
+import { outsideName } from "./appvoice.js";
 import { fileHomeOf, homeNote } from "./home.js";
+import { ownJail } from "../sandbox/jail.js";
 import { artifactFileRefusal, whyNot } from "../tools/systems.js";
 import { isKosState } from "../tools/files.js";
 import { fence, isKernelTable, type Reach } from "../tools/fence.js";
@@ -107,10 +110,11 @@ import { estimateBackfill, planBackfill, runBackfill, type BackfillEstimate, typ
 import { MEMORY_JOB } from "../memory/job.js";
 import type { ReviewQueue } from "../memory/review.js";
 import { callerRecall } from "../memory/callermemory.js";
-import { GRANT_DEFAULTS, type CallerStore } from "../memory/callers.js";
-import { askOrigin, asksFull, budgetOf, OUTSIDE_WITHHELD, performOutsideAction, schedulesFull } from "../mcpserver/actions.js";
+import { GRANT_DEFAULTS, type CallerStore, type Grant } from "../memory/callers.js";
+import { askOrigin, asksFull, budgetOf, performOutsideAction, schedulesFull } from "../mcpserver/actions.js";
 import { scheduleOf, type CallerLedger } from "../mcpserver/ledger.js";
-import { APPS_FOLDER, outsideHold, ownFolder, type OutsideTurn } from "../mcpserver/unasked.js";
+import { turnShare, type BudgetUse } from "../mcpserver/budget.js";
+import { APPS_FOLDER, outsideHold, ownFolder, withheldFrom, type OutsideTurn } from "../mcpserver/ceiling.js";
 import type { SecretUses } from "../ops/secretuses.js";
 import type { PageLog } from "../memory/pages.js";
 import { FORGET_HOLD_MS, GLOBAL_SCOPE, projectScope, RECALL_MIN_SCORE } from "../memory/facts.js";
@@ -204,7 +208,7 @@ import { ENGINE_MODEL_KEY, ModelPicks } from "./modelpicks.js";
 import { Caretaker, MAINTENANCE, MAINTENANCE_BRIEF, reachesAll, type FixRequest } from "./caretaker.js";
 import { askAgainRefusal, CONTROL_SURFACES, controlElsewhere, Decisions, orphanFate, type DecisionOptions, type DecisionPlace, type DecisionResult } from "./decisions.js";
 import { assembleSystemPrompt, withoutTurnContext, channelGuidance } from "./context.js";
-import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop, untilAborted, type OutsideRules } from "./guarded.js";
+import { GuardedTools, KILL_SWITCH_STOP, finishedAfterStop, untilAborted, type GuardedToolsDeps, type OutsideRules } from "./guarded.js";
 import { ProgressBus } from "./progress.js";
 import { BEHAVIOUR_KEY, parseBehaviour, type Behaviour } from "./behaviour.js";
 import { parseMentions, writeMention, type ParsedMention } from "./mentions.js";
@@ -614,6 +618,63 @@ function ownerWordsOf(message: ModelMessage): string[] {
   return words;
 }
 
+/** Tools whose answer is an artifact's words, or a chat's, by `id`: what of a connected account it holds is then in the chat that asked. */
+const ARTIFACT_READS = new Set(["artifacts.get", "artifacts.files"]);
+const CHAT_READS = new Set(["chats.read", "chats.dispatch", "memory.thread"]);
+
+/** What a turn runs with, past the queue. */
+interface TurnOptions {
+  noSession?: boolean;
+  origin?: "owner" | "system";
+  owner?: boolean;
+  attended?: boolean;
+  channel?: string;
+  grant?: string[];
+  allow?: string[];
+  attachments?: Attachment[];
+  kept?: KeptFile[];
+  guest?: Guest;
+  room?: MessageRoom;
+  members?: { id: string; name: string }[];
+  context?: string;
+  quote?: Quote;
+  roomTalk?: string;
+  /** A microphone heard these words; with `duringSession`, while KOS worked the device. */
+  spoken?: boolean;
+  duringSession?: boolean;
+  via?: string;
+  from?: MessageFrom;
+  trail?: string[];
+  guestFiles?: string[];
+  /** The guest's room behind work a guest's turn passed on; a guest's own turn finds its room here. */
+  guested?: GuestOrigin;
+  maxIterations?: number;
+  /** Which model class answers; the reasoning route unless a job says cheap. */
+  task?: Task;
+  /** An aside: borrow this chat's history and identity, record nothing. */
+  contextFrom?: string;
+  priorTurns?: ModelMessage[];
+  replayed?: boolean;
+  /** The waiting row these words were, when they waited. */
+  pendingId?: number;
+  /** The caller whose work set this turn going, when another program's did. */
+  setGoingBy?: OutsideCaller;
+  /** The taint of the turn passing this work on, shared. */
+  taint?: Taint;
+  /** What the turn this carries on had read that the owner did not write. */
+  tainted?: readonly TaintSource[];
+  /** The comment on an artifact this turn was sent from: the one thread it may reply in. */
+  replyNote?: { artifact: string; note: number };
+  /** What the words' context quoted that the owner did not write. */
+  contextTaint?: TaintSource;
+  /** The secrets whose values were masked out of these words on the way in. */
+  masked?: string[];
+  /** The vault was locked then, so only shapes and the scrub index were looked for. */
+  maskedShut?: boolean;
+  /** Asked to run as a live session. */
+  live?: boolean;
+}
+
 export class Kernel {
   readonly workspace: Workspace;
   readonly secrets: SecretsRegistry;
@@ -674,6 +735,8 @@ export class Kernel {
   readonly callers: CallerStore;
   /** What callers did through the MCP endpoint: their jobs' chats, their asks, their request ids. */
   readonly callerLedger: CallerLedger;
+  /** Which chats, files and artifacts may hold text of the owner's connected accounts. */
+  readonly accountText: AccountText;
   /** Chats of a caller's the owner had go on past its day's dollars: how far, and until when. */
   private readonly pastBudget = new Map<string, { usd: number; until: number }>();
   /** Each use of a secret, and each refusal, with no value: the Secrets page's history. */
@@ -1061,18 +1124,11 @@ export class Kernel {
     this.suggestions = args.suggestions;
     this.callers = args.callers;
     this.callerLedger = args.callerLedger;
-    // A schedule made while a caller's work runs (its request, a call of its turn, an approved one) is that caller's; one gone takes its mark with it.
-    args.crons.onCreated((job) => {
-      const by = outsideCaller();
-      if (by) this.callerLedger.addSchedule(job.id, job.createdAt, by);
-    });
-    args.crons.onRemoved((id) => this.callerLedger.dropSchedule(id));
-    // So is an artifact its work makes or changes.
+    // An artifact written by a turn that read a connected account may hold what it read.
+    this.accountText = new AccountText(args.workspace.db);
     args.pages.watch((event) => {
-      const by = outsideCaller();
-      if (by) this.callerLedger.addArtifact(event.id, by);
+      if (this.holdsAccountText()) this.accountText.mark("artifact", [event.id]);
     });
-    args.pages.onRemoved((id) => this.callerLedger.dropArtifact(id));
     // A caller's running turn is held to the day's dollars at each model call it pays for.
     args.spend.onRecorded = (conversationId) => this.holdToBudget(conversationId);
     this.secretUses = args.secretUses;
@@ -1114,7 +1170,7 @@ export class Kernel {
       outside: (action, input) => performOutsideAction(this, action, input),
       outsideOrigin: (action) => {
         const from = askOrigin(this, action);
-        return from ? { caller: from, live: this.callers.get(from.id) !== undefined } : undefined;
+        return from ? { caller: from, live: this.mayAct(from.id) } : undefined;
       },
     });
     this.caretaker = new Caretaker({
@@ -1131,11 +1187,19 @@ export class Kernel {
       manifest: args.manifest,
       handleMessage: (text, opts) => this.handleMessage(text, opts),
       taintChat: (conversationId, source) => this.chatTaints.add(conversationId, [source]),
+      originOf: (conversationId) => this.originOf(conversationId),
+      onNoted: (conversationId) => {
+        // An app's words in the owner's chat are outside text there, as any it did not write are.
+        const app = outsideCaller();
+        if (app) this.chatTaints.add(conversationId, [{ kind: "agent", where: app.name }]);
+        if (this.holdsAccountText()) this.accountText.mark("chat", [conversationId]);
+      },
     });
     this.reach = new ModelReach({
       // The route scheduled runs take: the subscription engine runs Claude whatever the routing says.
       endpoint: (task) => (this.behaviour().engine === "sdk" ? anthropicEndpoint() : this.inference.endpointFor?.(task)),
-      tell: (text, how) => this.caretaker.tell(text, how),
+      // KOS's own words, whoever's turn found the model out of reach.
+      tell: (text, how) => outsideJob.run(undefined, () => this.caretaker.tell(text, how)),
       timezone: () => this.profile.timezone,
     });
     this.cron = new CronService({
@@ -1150,8 +1214,8 @@ export class Kernel {
       report: (key, label, ok, error) => {
         const jobId = Number(key.replace(/^cron:/, ""));
         const job = Number.isInteger(jobId) ? this.crons.get(jobId) : undefined;
-        // A caller's schedule fails whenever its caller likes: told as any failure is, and never the start of a repair turn of KOS's own.
-        this.caretaker.report(key, label, ok, error, job ? this.newsPlace(job) : undefined, !(job && this.callerLedger.scheduleMaker(job)));
+        // A caller's schedule fails whenever its caller likes, under a name it chose: told in KOS's words with that name quoted as the caller's, and never the start of a repair turn of KOS's own.
+        this.caretaker.report(key, label, ok, error, job ? this.newsPlace(job) : undefined, job && this.crons.makerOf(job));
         if (Number.isInteger(jobId)) this.bus.emit({ kind: "cron:fired", jobId, name: label, ok, error });
       },
       backup: args.backup,
@@ -1316,6 +1380,8 @@ export class Kernel {
       /** That context only says where: the words may still be taken into a turn already running, with it. */
       contextRides?: boolean;
       /** What the context quoted that the owner did not write: the turn starts tainted with it. */
+      /** The caller whose work set this turn going: read from where it was sent, whatever is given. */
+      setGoingBy?: OutsideCaller;
       contextTaint?: TaintSource;
       /** What the owner quoted with the words: kept with the message and shown with it, told to the model as the page's words. */
       quote?: Quote;
@@ -1415,6 +1481,7 @@ export class Kernel {
 
     // Read now, not in the lane: whose work set this going, when it is another program's (its request, a call of its turn, a repair of its schedule).
     const setGoingBy = outsideCaller();
+    if (setGoingBy) opts = { ...opts, setGoingBy };
 
     // A turn runs one at a time, so a second message waits. It is parked
     // where a reload can find it rather than living only in the browser: the
@@ -1495,7 +1562,7 @@ export class Kernel {
         // A guest's words stay named as theirs, however they were edited.
         text = opts.guest ? `${guestNamed(opts.guest)}${withoutGuestName(row.text, opts.guest)}` : row.text;
       }
-      return this.runTurn(text, userId, sessionId, { ...opts, ...(setGoingBy ? { setGoingBy } : {}), ...(ran !== undefined ? { pendingId: ran } : {}), ...(masked.found.length ? { masked: masked.found, ...(masked.shut ? { maskedShut: true } : {}) } : {}) });
+      return this.runTurn(text, userId, sessionId, { ...opts, ...(ran !== undefined ? { pendingId: ran } : {}), ...(masked.found.length ? { masked: masked.found, ...(masked.shut ? { maskedShut: true } : {}) } : {}) });
     }, sessionId);
   }
 
@@ -1505,62 +1572,58 @@ export class Kernel {
    * handleMessage wraps this in the serial queue. Dispatch calls it directly,
    * because a dispatched turn already runs inside the dispatcher's queue slot:
    * enqueuing again would wait on a task that is waiting on it.
+   *
+   * The whole of it runs as whose work it is: an outside app's, when the
+   * chat is one's or that app's work set the turn going, and otherwise
+   * nobody's, whatever started it. So all a turn makes, says and spends is
+   * marked where it is written, not only what its tool calls make.
    */
-  private async runTurn(
+  private runTurn(text: string, userId: string, sessionId: string, opts: TurnOptions): Promise<HandleResult> {
+    const app = this.originOf(sessionId) ?? opts.setGoingBy ?? this.originOf(opts.contextFrom);
+    // A turn a chat of its own set going is that app's from now on, as its message's origin says (Retry, Fork).
+    if (app) opts = { ...opts, setGoingBy: app };
+    return outsideJob.run(app, () => (app ? this.runAppTurn(app, text, userId, sessionId, opts) : this.runTurnAs(undefined, text, userId, sessionId, opts)));
+  }
+
+  /**
+   * An outside app's turn, on its share of its caller's day. Not started,
+   * and no model asked, when the caller may no longer act or has nothing
+   * left to spend, unless the owner is the one speaking.
+   */
+  private async runAppTurn(app: OutsideCaller, text: string, userId: string, sessionId: string, opts: TurnOptions): Promise<HandleResult> {
+    const byOwner = (opts.attended ?? opts.origin !== "system") && opts.owner === true;
+    // The owner typing here had it go on, whatever that app has spent.
+    if (byOwner) this.letPast(sessionId);
+    const budget = budgetOf(this, this.callers.get(app.id) ?? { id: app.id, grant: null });
+    const hold = this.callerLedger.begin(app.id, sessionId, turnShare(budget));
+    try {
+      const past = this.allowedPast(sessionId, budget);
+      // What the turn may spend: what was held for it, or all that the owner let this chat go on to.
+      const usd = past === undefined ? hold.usd : Math.max(0, past - budget.usd);
+      const why = byOwner ? undefined : !this.mayAct(app.id) ? `${app.name} may no longer act in KOS` : usd <= 0 ? `${app.name} has none of its day's dollars left` : undefined;
+      if (why) {
+        const reply = `Not run: ${why}.`;
+        this.noteIn(sessionId, reply);
+        return { reply, halted: false, sessionId };
+      }
+      const res = await this.runTurnAs({ app, usd }, text, userId, sessionId, opts);
+      // A turn answered while it waits on the owner goes on spending until it ends.
+      if (res.ended) void res.ended.then(hold.end, hold.end);
+      else hold.end();
+      return res;
+    } catch (err) {
+      hold.end();
+      throw err;
+    }
+  }
+
+  private async runTurnAs(
+    /** The outside app whose turn it is, and the most it may spend. */
+    by: { app: OutsideCaller; usd: number } | undefined,
     text: string,
     userId: string,
     sessionId: string,
-    opts: {
-      noSession?: boolean;
-      origin?: "owner" | "system";
-      owner?: boolean;
-      attended?: boolean;
-      channel?: string;
-      grant?: string[];
-      allow?: string[];
-      attachments?: Attachment[];
-      kept?: KeptFile[];
-      guest?: Guest;
-      room?: MessageRoom;
-      members?: { id: string; name: string }[];
-      context?: string;
-      quote?: Quote;
-      roomTalk?: string;
-      /** A microphone heard these words; with `duringSession`, while KOS worked the device. */
-      spoken?: boolean;
-      duringSession?: boolean;
-      via?: string;
-      from?: MessageFrom;
-      trail?: string[];
-      guestFiles?: string[];
-      /** The guest's room behind work a guest's turn passed on; a guest's own turn finds its room here. */
-      guested?: GuestOrigin;
-      maxIterations?: number;
-      /** Which model class answers; the reasoning route unless a job says cheap. */
-      task?: Task;
-      /** An aside: borrow this chat's history and identity, record nothing. */
-      contextFrom?: string;
-      priorTurns?: ModelMessage[];
-      replayed?: boolean;
-      /** The waiting row these words were, when they waited. */
-      pendingId?: number;
-      /** The caller whose work set this turn going, when another program's did. */
-      setGoingBy?: OutsideCaller;
-      /** The taint of the turn passing this work on, shared. */
-      taint?: Taint;
-      /** What the turn this carries on had read that the owner did not write. */
-      tainted?: readonly TaintSource[];
-      /** The comment on an artifact this turn was sent from: the one thread it may reply in. */
-      replyNote?: { artifact: string; note: number };
-      /** What the words' context quoted that the owner did not write. */
-      contextTaint?: TaintSource;
-      /** The secrets whose values were masked out of these words on the way in. */
-      masked?: string[];
-      /** The vault was locked then, so only shapes and the scrub index were looked for. */
-      maskedShut?: boolean;
-      /** Asked to run as a live session. */
-      live?: boolean;
-    },
+    opts: TurnOptions,
   ): Promise<HandleResult> {
     // Every turn starts here, however it came: a message queued before the switch was thrown, a dispatch, a handoff, a schedule's prompt.
     if (this.killSwitch.halted) return { reply: "KOS is halted (kill switch engaged).", halted: true };
@@ -1579,9 +1642,7 @@ export class Kernel {
       const attended = opts.attended ?? opts.origin !== "system";
       // A chat that is another program's (it started it, its schedule runs in it, KOS opened it because of either), or a turn that
       // program's work set going: held to the outside rules whoever speaks. The owner typing there is not the owner's own turn.
-      // A chat that starts with such a turn is that program's from here on.
-      if (opts.setGoingBy && this.sessions.get(sessionId).length === 0) this.callerLedger.adopt(sessionId, opts.setGoingBy);
-      const outside = this.outsideTurnOf(sessionId, opts.setGoingBy);
+      const outside = by && this.outsideTurnOf(sessionId, by.app);
       const owner = attended && opts.owner === true && opts.origin !== "system" && !opts.guest && !opts.guested && !sessionId.startsWith("cron:") && !outside;
       // Narrower still: the owner's own words, said in this chat. Not work another chat or a door passed on, a handoff's trail or an aside.
       // SMS is never Auto's: a text's sender is the easiest of all to pass for the owner.
@@ -1594,14 +1655,12 @@ export class Kernel {
       const guest = opts.guested ?? (opts.guest ? this.guestRoomOf(sessionId) : undefined);
       const taint = this.turnTaint(sessionId, opts);
       // What it reads stays in this chat's history, and so with the chat (chattaint.ts); an aside records nothing.
-      if (!opts.noSession) taint.onMark((source) => this.chatTaints.add(sessionId, [source]));
-      // Its words are that program's at work, whoever they say they quote, and the turn is one of its day's.
-      if (outside) {
-        taint.mark({ kind: "agent", where: outside.caller.name });
-        this.callerLedger.countRun(outside.caller.id, sessionId);
-        // The owner typing here had it go on, whatever that app has spent.
-        if (attended && opts.owner === true) this.letPast(sessionId);
-      }
+      if (!opts.noSession) taint.onMark((source) => {
+        this.chatTaints.add(sessionId, [source]);
+        if (accountSources([source]).length) this.accountText.mark("chat", [sessionId]);
+      });
+      // Its words are that program's at work, whoever they say they quote.
+      if (outside) taint.mark({ kind: "agent", where: outside.caller.name });
       const stop = this.stopFor(sessionId, turnId);
       const previousConversation = this.currentConversationId;
       this.currentConversationId = sessionId;
@@ -1682,7 +1741,7 @@ export class Kernel {
           conversationId: sessionId,
           // The owner's calendar goes where their accounts go: nowhere others read the answer.
           // An outside job never calls its own caller back, hands its work on, or reaches a device or a secret.
-          withhold: [...(ownersAlone ? [] : [CONNECTIONS_FAMILY, CALENDAR_FAMILY]), ...(outside ? [...OUTSIDE_WITHHELD, ...outside.servers.map((server) => mcpToolName(server, "").slice(0, -1))] : [])],
+          withhold: [...(ownersAlone ? [] : [CONNECTIONS_FAMILY, CALENDAR_FAMILY]), ...(outside ? this.withheldFrom(outside) : [])],
           turnId,
           runId,
           signal: stop.signal,
@@ -2036,6 +2095,8 @@ export class Kernel {
             cwd: this.workspace.root,
             ...pick,
             maxTurns: this.behaviour().maxSteps,
+            // The engine tells what a turn cost only once it ends, so what this one may spend is the engine's to hold it to.
+            ...(by ? { maxBudgetUsd: by.usd } : {}),
             // The owner's own turn on a screen (one they dispatched included) carries on in fresh queries up to its
             // own budget; every other turn (a schedule, a guest, a dispatch or handoff from another chat) stops where
             // one query would have.
@@ -2359,6 +2420,8 @@ export class Kernel {
    * its health notice.
    */
   private tellRun(job: CronJob, conversationId: string, ran: JobTurn, reported = false): void {
+    // What an outside app's schedule came to stays in its thread and in Runs: said on a surface, it would be under a name that app chose.
+    if (this.crons.makerOf(job)) return;
     const failed = cronOutcome(selfPromptResult(writtenAs(job, this.jobBrief(job)), ran)).status === "error";
     this.bus.emit({ kind: "run:said", conversationId, jobId: job.id, reply: ran.reply, sent: reported || ran.delivered + ran.quiet > 0, failed });
   }
@@ -2371,10 +2434,10 @@ export class Kernel {
    * held action's own, never read from the thread: a guest's turn or a
    * handoff held in a job's thread is no run of that job.
    */
-  private async resumeDecided(text: string, opts: { sessionId: string; userId: string; origin: "system"; unattended?: boolean; tainted?: readonly TaintSource[]; job?: number }): Promise<HandleResult> {
-    // The owner decided for this turn: it is theirs to have go on past the asking app's day.
-    if (outsideCaller()) this.letPast(opts.sessionId);
-    const { unattended, job: jobId, ...resume } = opts;
+  private async resumeDecided(text: string, opts: { sessionId: string; userId: string; origin: "system"; approved: boolean; unattended?: boolean; tainted?: readonly TaintSource[]; job?: number }): Promise<HandleResult> {
+    // The owner's yes has it go on past the asking app's day; their no only tells it so, on what the day has left.
+    if (opts.approved && outsideCaller()) this.letPast(opts.sessionId);
+    const { unattended, approved: _approved, job: jobId, ...resume } = opts;
     const job = unattended && jobId !== undefined ? this.crons.get(jobId) : undefined;
     if (!job) return this.handleMessage(text, resume);
     const mark = this.audit.lastId();
@@ -2660,7 +2723,7 @@ export class Kernel {
     if (!job.agent) {
       // Set aside, not lost: the thread still shows last week's run above this one.
       this.sessions.clear(id, "run");
-      this.chatTaints.clear(id);
+      this.clearMarks(id);
     }
     const mark = this.audit.lastId();
     const since = Date.now();
@@ -2777,11 +2840,12 @@ export class Kernel {
     if (typeof label === "object") this.setChatModel(label.chat, { ...this.modelPicks.of(label.chat), model: undefined });
     if (label && !this.unavailableTold.has(model)) {
       this.unavailableTold.add(model);
-      this.caretaker.tell(
+      const said =
         typeof label === "object"
           ? `${model}, the model ${this.nameOf(label.chat)} was set to, is not available on the login KOS's chat engine uses, so the chat is back on the default model, which answered.`
-          : `The ${label === "default" ? `default model for ${SDK_ENGINE_NAME}` : `${label} model`} you chose, ${model}, is not available on the login KOS's chat engine uses, so its own default model answered. Pick another in Settings, Models, or sign in with a plan that has it.`,
-      );
+          : `The ${label === "default" ? `default model for ${SDK_ENGINE_NAME}` : `${label} model`} you chose, ${model}, is not available on the login KOS's chat engine uses, so its own default model answered. Pick another in Settings, Models, or sign in with a plan that has it.`;
+      // KOS's own words, whoever's turn it was.
+      outsideJob.run(undefined, () => this.caretaker.tell(said));
     }
     return retry();
   }
@@ -3159,20 +3223,22 @@ export class Kernel {
     if (this.closed) return;
     const final = !("waiting" in outcome);
     try {
-      const origin: MessageOrigin = { via: ANSWER_VIA, from: { kind: "chat", id: to.id, name: to.title } };
+      const app = this.originOf(to.id);
+      const origin: MessageOrigin = { via: ANSWER_VIA, from: { kind: "chat", id: to.id, name: app ? `${to.title} (${outsideName(app.name)})` : to.title } };
       const settled = "waiting" in outcome ? undefined : "stopped" in outcome ? { error: `stopped: ${outcome.stopped}` } : outcome;
       const read = this.chatTaints.of(to.id);
       const asking = asker && this.conversations.get(asker.conversationId) ? asker : undefined;
       if (asking) {
         // What the other chat read is in its answer, so it taints the chat that keeps it.
         if (read.length) this.chatTaints.add(asking.conversationId, read);
+        this.accountText.carry("chat", to.id, asking.conversationId);
         this.noteIn(asking.conversationId, this.secrets.scrub(opts.card && settled ? opts.card(settled) : answerNote(to, outcome)), origin);
       }
       // Told only to an owner who asked and will not read it in the chat: a schedule's or another chat's ask is answered in the chat alone.
       if (!final || !asking?.owner || readsAnswerIn(asking, (id) => this.conversations.get(id))) return;
       // A Discord ask is answered in the asking chat's place there (its channel or thread), else the DM; another surface, on it.
       const where = asking.surface && TOLD_ON_SURFACE.has(asking.surface) ? { surface: asking.surface } : { place: asking.conversationId };
-      this.caretaker.tell(this.secrets.scrub(answerNote(to, outcome).slice(0, 600)), { ...where, ...(read.length ? { noPreviews: true } : {}), origin });
+      outsideJob.run(app, () => this.caretaker.tell(this.secrets.scrub(answerNote(to, outcome).slice(0, 600)), { ...where, ...(read.length ? { noPreviews: true } : {}), origin }));
     } finally {
       if (final && opts.key) this.closeHandOver(opts.key);
     }
@@ -4037,10 +4103,23 @@ export class Kernel {
 
   /** Open a chat to work out why something failed. The dashboard calls this. */
   startFix(input: FixRequest): Promise<{ conversationId: string; title: string; prompt: string }> {
-    // A repair of a caller's schedule is that caller's work: its chat and its turn are held as any of its are.
-    const broken = this.caretaker.scheduleOf(input);
-    const job = broken ? this.crons.get(broken.id) : undefined;
-    return outsideJob.run(job ? this.originOf(cronSessionId(job.id)) : undefined, () => this.caretaker.startFix(input));
+    return this.asMakerOf(input, () => this.caretaker.startFix(input));
+  }
+
+  /** Run something about a failure as whose work failed: an outside app's, when it was a schedule, a run, a chat or a call of its, and nobody's otherwise. */
+  private asMakerOf<T>(failure: { label: string; ref?: string }, work: () => T): T {
+    const job = this.caretaker.scheduleOf(failure);
+    return outsideJob.run(this.originOf(this.failedIn(failure.ref)) ?? this.originOf(job && cronSessionId(job.id)), work);
+  }
+
+  /** The chat a failure happened in, as a surface names what failed: "cron #4", "chat #<id>", "run #12", "tool call #90". */
+  private failedIn(ref: string | undefined): string | undefined {
+    const [, kind, id] = /^(.+) #(.+)$/.exec(ref ?? "") ?? [];
+    if (kind === undefined || id === undefined) return undefined;
+    if (kind === "tool call") return this.audit.get(Number(id))?.conversationId ?? undefined;
+    if (kind !== "run") return kind === "cron" ? cronSessionId(Number(id)) : id;
+    const run = this.runs.get(Number(id));
+    return run?.ref == null ? undefined : run.kind === "cron" ? cronSessionId(Number(run.ref)) : run.ref;
   }
 
   /** Carry out the owner's decision on a queued action. Every surface comes through here. */
@@ -4148,7 +4227,7 @@ export class Kernel {
 
   clearSession(sessionId: string): void {
     this.sessions.clear(sessionId);
-    this.chatTaints.clear(sessionId);
+    this.clearMarks(sessionId);
   }
 
   /**
@@ -4236,7 +4315,7 @@ export class Kernel {
         if (history.length === 0) return { reply: "Nothing to forget; this chat is empty." };
         this.sessions.clear(conversationId);
         // Out of the model's context, what it held is no longer in the chat's turns.
-        this.chatTaints.clear(conversationId);
+        this.clearMarks(conversationId);
         // Careful about what this actually promises. Clearing takes the
         // transcript out of the model's context, not anything saved to
         // memory, and saved facts are recalled into later turns: the first
@@ -4471,9 +4550,16 @@ export class Kernel {
     }
   }
 
-  /** A copy of a conversation's settings under a new title, in the same project. */
+  /** A copy of a chat's history holds what it held: what it read that the owner did not write, their accounts' text among it. */
+  private copyMarks(from: string, to: string): void {
+    this.chatTaints.copy(from, to);
+    this.accountText.carry("chat", from, to);
+  }
+
+  /** A copy of a conversation's settings under a new title, in the same project, and whoever's it was. */
   private forkOf(source: Conversation, title: string, channel?: string): Conversation {
     const fork = this.conversations.create({
+      copyOf: source.id,
       userId: source.userId,
       title,
       ...(channel ? { channel } : {}),
@@ -4481,8 +4567,7 @@ export class Kernel {
       ...(source.toolAllow !== null ? { toolAllow: source.toolAllow } : {}),
       ...(source.projectSlug ? { projectSlug: source.projectSlug } : {}),
     });
-    // A copy of the history holds what it held.
-    this.chatTaints.copy(source.id, fork.id);
+    this.copyMarks(source.id, fork.id);
     return fork;
   }
 
@@ -4510,9 +4595,13 @@ export class Kernel {
   originOf(conversationId: string | null | undefined): OutsideCaller | undefined {
     if (!conversationId) return undefined;
     const schedule = scheduleOf(conversationId);
-    const job = schedule === undefined ? undefined : this.crons.get(schedule);
-    const row = schedule === undefined ? this.callerLedger.originOf(conversationId) : job && this.callerLedger.scheduleMaker(job);
-    return row ? { id: row.callerId, name: row.caller } : undefined;
+    const made = this.callerLedger.chatOf(conversationId, schedule === undefined ? undefined : this.crons.get(schedule));
+    return made && { id: made.id, name: made.name };
+  }
+
+  /** Whether a caller's work may do anything now: its key stands and its grant is to act. Asked as each thing is done, never kept. */
+  private mayAct(callerId: number): boolean {
+    return this.callers.get(callerId)?.grant?.mode === "act";
   }
 
   /** What a caller's turn is reminded of: the claims its key may see, matched to its words. */
@@ -4523,24 +4612,23 @@ export class Kernel {
 
   /** The schedules a caller made that are still there. */
   schedulesOf(callerId: number): CronJob[] {
-    return this.crons.list().filter((job) => this.callerLedger.scheduleMaker(job)?.callerId === callerId);
+    return this.crons.list().filter((job) => this.crons.makerOf(job)?.id === callerId);
   }
 
   /**
    * A turn that is another program's, as the outside rules read it
-   * (mcpserver/unasked.ts): one in a chat of its, or one its work set
-   * going elsewhere. Read at each turn, so a grant the owner changed is
-   * that turn's; a revoked caller's chats keep the rules and lose
-   * everything the grant opened.
+   * (mcpserver/ceiling.ts): one in a chat of its, or one its work set
+   * going elsewhere. The grant is read at each call, so one the owner
+   * changed holds a turn already running; a revoked caller's chats keep the
+   * rules and lose everything the grant opened.
    */
-  private outsideTurnOf(conversationId: string, setGoingBy?: OutsideCaller): (OutsideTurn & { servers: readonly string[] }) | undefined {
-    const origin = this.originOf(conversationId) ?? setGoingBy;
-    if (!origin) return undefined;
-    const grant = this.callers.get(origin.id)?.grant ?? null;
+  private outsideTurnOf(conversationId: string, origin: OutsideCaller): OutsideTurn & { servers: readonly string[] } {
+    const grant = (): Grant | null => this.callers.get(origin.id)?.grant ?? null;
+    const self = grant()?.self;
     return {
       caller: origin,
-      acting: grant?.mode === "act",
-      accounts: grant?.accounts ?? [],
+      acting: () => this.mayAct(origin.id),
+      accounts: () => grant()?.accounts ?? [],
       connected: () => this.connections.list().map((account) => account.id),
       account: (named) => {
         try {
@@ -4561,13 +4649,18 @@ export class Kernel {
       },
       ownsSchedule: (id) => this.schedulesOf(origin.id).some((job) => job.id === id),
       schedulesFull: () => schedulesFull(this, origin),
-      servers: [origin.name, ...(grant?.self ? [grant.self] : [])],
+      servers: [origin.name, ...(self ? [self] : [])],
     };
+  }
+
+  /** The tools an outside app's turn is not shown: what is past its ceiling, and its own server's. */
+  private withheldFrom(turn: { servers: readonly string[] }): string[] {
+    return [...withheldFrom(this.registry.names(), ownJail()), ...turn.servers.map((server) => mcpToolName(server, "").slice(0, -1))];
   }
 
   /** What a guarded tool box holds a caller's turn or run to. */
   private outsideRules(turn: OutsideTurn): { waitForApproval: false; outside: OutsideRules } {
-    return { waitForApproval: false, outside: { caller: turn.caller, holds: (tool, input) => outsideHold(turn, tool, input), full: () => asksFull(this, turn.caller), asked: (approval) => this.callerLedger.addAsk(approval, turn.caller, true) } };
+    return { waitForApproval: false, outside: { caller: turn.caller, holds: (tool, input) => outsideHold(turn, tool, input), full: () => asksFull(this, turn.caller) } };
   }
 
   /** The owner had a caller's turn go on past its day's dollars: that chat may spend another day's worth today, and no more. */
@@ -4575,24 +4668,31 @@ export class Kernel {
     const origin = this.originOf(conversationId) ?? outsideCaller();
     if (!origin) return;
     const budget = budgetOf(this, this.callers.get(origin.id) ?? { id: origin.id, grant: null });
-    if (budget.usd < budget.dailyUsd) return;
+    if (budget.usd + budget.heldUsd < budget.dailyUsd) return;
     this.pastBudget.set(conversationId, { usd: budget.usd + (budget.dailyUsd || GRANT_DEFAULTS.dailyUsd), until: budget.resetsAt });
   }
 
-  /** A model call was paid for in a chat: when it is a caller's and the day's dollars are spent, its turn stops before its next step. */
+  /** What the owner let one chat's work bring the day's dollars to; undefined when they let it past nothing today. */
+  private allowedPast(conversationId: string, budget: BudgetUse): number | undefined {
+    const past = this.pastBudget.get(conversationId);
+    if (past?.until === budget.resetsAt) return past.usd;
+    this.pastBudget.delete(conversationId);
+    return undefined;
+  }
+
+  /** A model call was paid for in a chat: when it was a caller's work and the day's dollars are spent, its turn stops before its next step. */
   private holdToBudget(conversationId: string | null): void {
-    const origin = conversationId ? this.originOf(conversationId) : undefined;
+    const origin = outsideCaller() ?? this.originOf(conversationId);
     if (!origin || !conversationId || !this.working.has(conversationId)) return;
     const budget = budgetOf(this, this.callers.get(origin.id) ?? { id: origin.id, grant: null });
-    const past = this.pastBudget.get(conversationId);
-    if (past && past.until !== budget.resetsAt) this.pastBudget.delete(conversationId);
-    if (budget.usd >= (past?.until === budget.resetsAt ? past.usd : budget.dailyUsd)) this.stop(conversationId);
+    if (budget.usd >= (this.allowedPast(conversationId, budget) ?? budget.dailyUsd)) this.stop(conversationId);
   }
 
   /**
-   * Take a caller's key away, and end what it had going: its running
-   * turns stop, its schedules pause, every ask it left or its turns
-   * raised lapses, and its request ids answer nobody. Its chats stay, and
+   * Take a caller's key away, and end what it had going: what it has
+   * waiting to run is dropped, its running turns stop, its schedules pause,
+   * every ask it left or its work raised lapses, a copy asked again among
+   * them, and its request ids answer nobody. Its chats stay, and
    * stay its own: a turn there later is held as before, with no grant.
    */
   revokeCaller(id: number): boolean {
@@ -4601,9 +4701,14 @@ export class Kernel {
     for (const job of this.schedulesOf(id)) this.crons.setEnabled(job.id, false);
     this.reloadCron();
     for (const ask of this.approvals.pending()) if (askOrigin(this, ask)?.id === id) this.approvals.lapse(ask.id, "revoked");
-    for (const chat of this.callerLedger.jobsOf(id)) this.stop(chat.conversationId);
+    const chats = this.callerLedger.chatsOf(id);
+    const running = this.callerLedger.running(id);
+    // What it has waiting is dropped, in its chats and in any other; the owner's own words waiting in a chat of its stay.
+    for (const waiting of this.pending.sentBy(id)) this.pending.remove(waiting.id);
+    // A turn of its work in a chat that is not its own stops as well.
+    for (const chat of new Set([...chats, ...running])) this.stop(chat);
     this.callerLedger.forget(id);
-    this.audit.record({ tool: "caller.revoked", args: { caller: caller.name }, result: "key revoked: its turns stopped, its schedules paused, its asks lapsed", isError: false, riskTier: "risky", userId: this.profile.ownerId });
+    this.audit.record({ tool: "caller.revoked", args: { caller: caller.name }, result: "key revoked: its turns stopped, its queued messages dropped, its schedules paused, its asks lapsed", isError: false, riskTier: "risky", userId: this.profile.ownerId });
     return true;
   }
 
@@ -4701,6 +4806,12 @@ export class Kernel {
     if (!ended) return false;
     this.audit.record({ tool: "browser.grant_end", args: { grant: ended.id, by }, result: `Ended the browsing grant #${ended.id} (${ended.sites.join(", ")}) early.`, isError: false, conversationId });
     return true;
+  }
+
+  /** A chat's history is gone, and with it what it held. */
+  private clearMarks(conversationId: string): void {
+    this.chatTaints.clear(conversationId);
+    this.accountText.clear("chat", conversationId);
   }
 
   /** The owner trusts the chat again: its history is theirs, and its turns start clean. True when it was tainted. */
@@ -5182,6 +5293,35 @@ export class Kernel {
     const kept = this.taintedFiles();
     const carried = [...(fileTainted(from, { taintedFiles: kept }) ? [to] : []), ...kept.filter((p) => p.startsWith(`${from}/`)).map((p) => `${to}${p.slice(from.length)}`)];
     if (carried.length) this.keepTaintedFiles(carried);
+    this.accountText.carry("file", from, to);
+  }
+
+  /** Whether what the work running now writes may hold text of the owner's connected accounts: its turn read some, or its chat holds some. */
+  private holdsAccountText(): boolean {
+    const chat = caller.getStore();
+    return accountSources(turnTaint()?.sources ?? []).length > 0 || (chat !== undefined && this.accountText.holds("chat", chat));
+  }
+
+  /** Follow a connected account's text through a call that ran: into the chat that read it, and into the file it wrote or copied. */
+  private followAccountText({ tool, input, read, place }: Parameters<NonNullable<GuardedToolsDeps["accountText"]>>[0]): void {
+    const chat = caller.getStore();
+    const file = (key: string): string | undefined => (typeof input[key] === "string" ? place(input[key]) : undefined);
+    const id = typeof input["id"] === "string" ? input["id"] : undefined;
+    const from = file("path") ?? file("from");
+    const held =
+      (read !== undefined && accountSources([read]).length > 0) ||
+      (tool === "files.read" && from !== undefined && this.accountText.inFile(from)) ||
+      (ARTIFACT_READS.has(tool) && id !== undefined && this.accountText.holds("artifact", id)) ||
+      (CHAT_READS.has(tool) && id !== undefined && this.accountText.holds("chat", id));
+    if (held && chat !== undefined) this.accountText.mark("chat", [chat]);
+    if (tool === "files.write" || tool === "files.edit") {
+      if (from !== undefined && this.holdsAccountText()) this.accountText.mark("file", [from]);
+    } else if (tool === "files.cp" || tool === "files.mv") {
+      const to = file("to");
+      if (from === undefined || to === undefined) return;
+      if (this.accountText.inFile(from)) this.accountText.mark("file", [to]);
+      this.accountText.carry("file", from, to);
+    }
   }
 
   private keepTaintedFiles(paths: readonly string[]): void {
@@ -5605,7 +5745,14 @@ export class Kernel {
       // Maintenance's programs may write the whole workspace, whatever its folder.
       undo: (tool, input, place) => (opts.conversationId && opts.turnId ? this.undoRecorder.watch({ key: opts.turnId, conversationId: opts.conversationId }, tool, input, { ...place, wide: this.projectOf(opts.conversationId) === MAINTENANCE.slug }) : undefined),
       chatTainted: (id) => this.chatTaints.of(id).length > 0,
-      taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
+      taintedFiles: {
+        list: () => this.taintedFiles(),
+        add: (paths) => {
+          this.keepTaintedFiles(paths);
+          if (this.holdsAccountText()) this.accountText.mark("file", paths);
+        },
+      },
+      accountText: (call) => this.followAccountText(call),
       marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },
       onQueued: (action) => {
         this.callTimer.asked(toolUse.getStore(), action.id);
@@ -6615,6 +6762,7 @@ export class Kernel {
     }
     // A schedule another program made spends from that program's daily budget: past it, the run is left out, and said so in Runs.
     const maker = this.originOf(cronSessionId(job.id));
+    if (maker && !this.mayAct(maker.id)) return { ran: false, reason: "grant" };
     if (maker && budgetOf(this, this.callers.get(maker.id) ?? { id: maker.id, grant: null }).over) return { ran: false, reason: "budget" };
     // A run is its schedule's maker's work, or nobody's: never whoever's turn pressed Run.
     return outsideJob.run(maker, () => this.runJob(job, maker));
@@ -6623,8 +6771,8 @@ export class Kernel {
   private async runJob(job: CronJob, maker: OutsideCaller | undefined): Promise<CronExecResult> {
     const jobSession = job.type === "actions" ? this.jobThread(job) : undefined;
     // Fixed steps are held as a turn of the maker's is, and are one of its day's.
-    const outside = maker && jobSession ? this.outsideTurnOf(jobSession) : undefined;
-    if (maker && jobSession) this.callerLedger.countRun(maker.id, jobSession);
+    const outside = maker && jobSession ? this.outsideTurnOf(jobSession, maker) : undefined;
+    if (maker && jobSession) this.callerLedger.begin(maker.id, jobSession, 0).end();
     // The job's thread is the current conversation while it runs, as a
     // turn's is: a claim the job makes is attributed to it and lands in the
     // job's project.
@@ -6654,7 +6802,7 @@ export class Kernel {
           waitForApproval: false,
           attended: false,
           scheduled: job.id,
-          ...(outside ? { ...this.outsideRules(outside), withhold: OUTSIDE_WITHHELD } : {}),
+          ...(outside ? { ...this.outsideRules(outside), withhold: this.withheldFrom(outside) } : {}),
         }),
         inference: this.inference,
         buildSystem: (j) => this.cronSystemPrompt(j),
@@ -6708,6 +6856,11 @@ export class Kernel {
    * is nobody's turn. Recorded as a run so what it did is in History.
    */
   private maybeExtract(): void {
+    // KOS's own upkeep, whoever's turn it follows: never spent on, or marked as, an outside app's.
+    outsideJob.run(undefined, () => this.extractIfDue());
+  }
+
+  private extractIfDue(): void {
     const how = this.behaviour();
     // Stuck on an event no reply could be read for, it waits its turn rather than asking again after every message.
     if (!how.memoryExtraction || this.extractor.busy || this.extractor.waiting() || this.closed) return;
@@ -7103,7 +7256,7 @@ export class Kernel {
         const page = this.pages.get(ref.id);
         const by = page && this.callerLedger.artifactMaker(ref.id);
         if (by) {
-          quoted(by.caller, `Page ${ref.id} in project ${page.record.projectSlug}.`, page.kind === "html" ? `${page.page.title}\n${page.page.html}` : JSON.stringify(page.spec, null, 2));
+          quoted(by.name, `Page ${ref.id} in project ${page.record.projectSlug}.`, page.kind === "html" ? `${page.page.title}\n${page.page.html}` : JSON.stringify(page.spec, null, 2));
           continue;
         }
         parts.push(
@@ -7130,9 +7283,9 @@ export class Kernel {
           continue;
         }
         // One another program made: what it runs is that program's words, quoted as outside text and never as the owner's.
-        const maker = this.callerLedger.scheduleMaker(job);
+        const maker = this.crons.makerOf(job);
         if (maker) {
-          quoted(maker.caller, `Schedule ${job.id}: ${job.schedule}, type ${job.type}, ${job.enabled ? "enabled" : "disabled"}.`, `${job.name}\n${job.prompt ?? JSON.stringify(job.actions ?? [])}`);
+          quoted(maker.name, `Schedule ${job.id}: ${job.schedule}, type ${job.type}, ${job.enabled ? "enabled" : "disabled"}.`, `${job.name}\n${job.prompt ?? JSON.stringify(job.actions ?? [])}`);
           continue;
         }
         // What it does, not just when. Anyone asked to repair a job had to
@@ -7344,7 +7497,7 @@ export class Kernel {
 
   /** The chat KOS opened to look into a failure with this label, if one is open. */
   fixFor(label: string): string | undefined {
-    return this.caretaker.fixFor(label);
+    return this.asMakerOf({ label }, () => this.caretaker.fixFor(label));
   }
 
   /**
@@ -7394,6 +7547,7 @@ export class Kernel {
     if (!source) throw new Error("that conversation no longer exists");
 
     const fork = this.conversations.create({
+      copyOf: source.id,
       userId: source.userId,
       title: `${source.title} (fork)`,
       ...(source.brief ? { brief: source.brief } : {}),
@@ -7402,8 +7556,7 @@ export class Kernel {
     // A snapshot of the history as it is now. The turn still running in the
     // original will write its own result there and not here.
     this.sessions.set(fork.id, this.sessions.get(waiting.conversationId));
-    // A copy of the history holds what it held: what it read that the owner did not write goes with it.
-    this.chatTaints.copy(waiting.conversationId, fork.id);
+    this.copyMarks(waiting.conversationId, fork.id);
     this.conversations.touch(fork.id);
 
     // Claimed before it is asked, so it cannot also run in the original.
@@ -7412,7 +7565,8 @@ export class Kernel {
     const from = waiting.origin?.from;
     const guest: Guest | undefined = from?.kind === "guest" ? { id: from.id ?? "", name: from.name } : undefined;
     const guested = waiting.origin?.guested;
-    void this.handleMessage(withoutGuestName(waiting.text, guest), {
+    // And an app's words are its work still.
+    void outsideJob.run(waiting.flags?.app, () => this.handleMessage(withoutGuestName(waiting.text, guest), {
       sessionId: fork.id,
       userId: source.userId,
       // Asked on the dashboard; the words are the owner's unless a guest or a chat sent them.
@@ -7422,7 +7576,7 @@ export class Kernel {
       ...(waiting.flags?.tainted?.length ? { tainted: waiting.flags.tainted } : {}),
       ...(waiting.flags?.contextTaint ? { contextTaint: waiting.flags.contextTaint } : {}),
       ...(waiting.flags?.quote ? { quote: waiting.flags.quote } : {}),
-    });
+    }));
     return fork.id;
   }
 
@@ -7494,7 +7648,9 @@ export class Kernel {
     const guested = opts.text === undefined ? original?.origin?.guested : undefined;
     // Words another chat or a door passed on stay passed on when sent again: never the owner's own words in this chat.
     const passedOn = opts.text === undefined && from && !guest ? { from } : {};
-    const res = await this.handleMessage(said, {
+    // So does the work of an outside app that set the message going, in whatever chat it was sent to.
+    const app = opts.text === undefined ? original?.origin?.app : undefined;
+    const res = await outsideJob.run(app, () => this.handleMessage(said, {
       sessionId: target,
       userId: source.userId,
       ...passedOn,
@@ -7505,7 +7661,7 @@ export class Kernel {
           // A chat's words passed on at the owner's own hand (their handoff, their /dispatch) are theirs again.
           { owner: opts.owner === true && (opts.text !== undefined || !from || from.owner === true) }),
       ...(carried.length ? { attachments: [] } : {}),
-    });
+    }));
     // Re-attach by hand: handleMessage builds its own user message, and the
     // carried blocks are already decoded rather than base64 payloads.
     if (carried.length) {

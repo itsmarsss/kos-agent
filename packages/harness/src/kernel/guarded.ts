@@ -1,5 +1,5 @@
 import { STEPS_MAX, stepsOf, type GrantHold } from "@kos/browser";
-import { actionsOf, digestOf, APPROVED_PREFIX, AUTO_DECIDER, BROWSE_GRANT_TOOL, DENIED_PREFIX, grantSite, LAPSED_PREFIX, placePath, summarizeAction, type ChatMode } from "@kos/shared";
+import { actionsOf, digestOf, APPROVED_PREFIX, AUTO_DECIDER, BROWSE_GRANT_TOOL, DENIED_PREFIX, grantSite, LAPSED_PREFIX, placePath, summarizeAction, type ChatMode, type TaintSource } from "@kos/shared";
 
 export { isUndone } from "@kos/shared";
 
@@ -112,10 +112,9 @@ export interface GuardedToolsDeps {
    * The turn runs in a chat that is another program's (mcpserver/): the
    * caller, why a call is the owner's to decide whatever its tier (all but
    * the few that touch only what that caller made), why no more may be
-   * asked for now (it has its fill of asks waiting), and where an ask it
-   * raises is kept as that caller's.
+   * asked for now (it has its fill of asks waiting).
    */
-  outside?: { caller: OutsideCaller; holds: (tool: string, input: Record<string, unknown>) => string | undefined; full: () => string | undefined; asked: (approval: number) => void };
+  outside?: { caller: OutsideCaller; holds: (tool: string, input: Record<string, unknown>) => string | undefined; full: () => string | undefined };
   /**
    * Looks at what a call could change before it runs and returns the hook
    * that journals what it did, for the owner to undo the turn (undo/).
@@ -125,6 +124,8 @@ export interface GuardedToolsDeps {
   marks?: { files(folder: string): Map<string, string>; tables(): Map<string, string> };
   /** Files that came from outside or a tainted turn wrote, from the workspace's root, and the hook that keeps more. */
   taintedFiles?: { list(): readonly string[]; add(paths: readonly string[]): void };
+  /** Told of each call that ran, with what outside text it read and where its paths land: how a connected account's text is followed (accounttext.ts). */
+  accountText?: (call: { tool: string; input: Record<string, unknown>; read: TaintSource | undefined; place: (path: string) => string }) => void;
   /**
    * The turn's stop. Once it aborts, a call that is running answers at once
    * (what it started is told through `turnStop`, and its own end is still
@@ -465,6 +466,7 @@ export class GuardedTools implements ToolBox {
       this.taint.mark(source);
       this.taint.saw(result.content);
     }
+    if (!result.isError) this.deps.accountText?.({ tool: name, input, read: source, place });
     if (readsPrivate(name, input)) {
       this.taint.markPrivate();
       this.notePrivate(result.content);
@@ -1029,7 +1031,8 @@ export class GuardedTools implements ToolBox {
       // Another program's turn leaves only so many asks waiting: past that nothing more is asked until the owner decides some.
       const tooMany = this.deps.outside?.full();
       if (tooMany) return refuse(tooMany, input);
-      const action = approvals.enqueue({
+      // Raised as whose turn this is, whatever carried the call here: an app's ask is kept as that app's with the row.
+      const action = outsideJob.run(this.deps.outside?.caller, () => approvals.enqueue({
         assessed,
         tool: name,
         args: input,
@@ -1057,8 +1060,7 @@ export class GuardedTools implements ToolBox {
         ...(job !== undefined ? { job } : {}),
         waits: this.deps.waitForApproval !== false,
         ...(context?.browser?.yours ? { yours: true } : {}),
-      });
-      this.deps.outside?.asked(action.id);
+      }));
       askRaised(action.id);
       this.deps.onQueued?.(action);
 

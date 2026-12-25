@@ -44,7 +44,7 @@ export interface SelfPromptResult {
 }
 
 export type CronExecResult =
-  | { ran: false; reason: "condition" | "no-agent" | "budget" }
+  | { ran: false; reason: "condition" | "no-agent" | "budget" | "grant" }
   | { ran: true; type: "actions"; results: CronActionResult[] }
   | SelfPromptResult;
 
@@ -211,9 +211,11 @@ function undeliveredBy(job: WrittenJob, turn: JobTurn): { undelivered?: string }
  */
 /** Why a run was left out when the app that made its schedule had spent its day's budget. */
 export const BUDGET_SPENT = "Left out: the app that made this schedule has spent its daily budget";
+/** Why a run was left out when that app may no longer act. */
+export const GRANT_GONE = "Left out: the app that made this schedule may no longer act in KOS";
 
 export function cronOutcome(result: CronExecResult): RunOutcome | { status: "skipped"; error: string | null } {
-  if (!result.ran) return { status: "skipped", error: result.reason === "budget" ? BUDGET_SPENT : null };
+  if (!result.ran) return { status: "skipped", error: result.reason === "budget" ? BUDGET_SPENT : result.reason === "grant" ? GRANT_GONE : null };
   if (result.type === "self_prompt") {
     if (result.unreachable) return { status: "skipped", error: `${UNREACHABLE_REASON}: ${result.unreachable}` };
     if (result.stopped) return { status: "error", error: `Stopped before it finished: ${result.stopped}` };

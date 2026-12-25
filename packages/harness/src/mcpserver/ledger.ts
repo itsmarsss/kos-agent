@@ -1,46 +1,14 @@
 import type { Db } from "../store/db.js";
+import { Origins, type Origin } from "../store/origins.js";
 
 /**
- * What callers have done through the MCP endpoint, kept so the rules about
- * it can be checked later.
+ * What callers have spent, asked and sent through the MCP endpoint, and
+ * whose each thing their work made is (store/origins.ts, which the stores
+ * themselves write).
  *
- * Origin is the fact the kernel reads from here: a chat a caller started,
- * the thread of a schedule a caller made, and a chat KOS opened because of
- * either (a repair) are that caller's for good. Every turn in one, whoever
- * speaks, is held to the outside rules (kernel.ts, `originOf`). Rows name
- * the caller by id and by name: an id is never another caller's
- * (memory/callers.ts), and the name stays true for the record after a key
- * is revoked.
- *
- * Also here: each turn a caller set going, for its daily budget; the asks
- * it left the owner and what came of them; and what each request id
- * answered.
+ * Kept here: each turn a caller set going, for its daily budget; what came
+ * of the asks it left the owner; and what each request id answered.
  */
-
-/** job: started with job_start. schedule: the thread of a schedule it made. derived: a chat KOS opened because of one of those. artifact: one its work made or changed. */
-export type OriginKind = "job" | "schedule" | "derived" | "artifact";
-
-/** A chat that is a caller's: the chat's id is the job's id when it is a job. */
-export interface CallerJob {
-  conversationId: string;
-  callerId: number;
-  caller: string;
-  kind: OriginKind;
-  /** For a schedule's thread, when that schedule was made: a later schedule given the same id is not this one. */
-  stamp: number | null;
-  startedAt: number;
-}
-
-/** An ask that came from a caller, and what it came to once decided and done. */
-export interface CallerAsk {
-  approvalId: number;
-  callerId: number;
-  caller: string;
-  /** Raised by a turn its work set going, rather than left by the caller itself. */
-  raised: boolean;
-  /** What was done on the owner's yes, as the caller is told it; null until then. */
-  result: string | null;
-}
 
 /** How long a request id answers again with what it answered first. */
 export const REQUEST_TTL_MS = 24 * 60 * 60 * 1000;
@@ -55,15 +23,6 @@ const REFUSALS_A_MINUTE = 20;
 export const REFUSALS_A_DAY = 300;
 
 const SCHEMA = `
-CREATE TABLE IF NOT EXISTS caller_jobs (
-  conversation_id TEXT PRIMARY KEY,
-  caller_id INTEGER NOT NULL,
-  caller TEXT NOT NULL,
-  kind TEXT NOT NULL,
-  stamp INTEGER,
-  started_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_caller_jobs_caller ON caller_jobs (caller_id, started_at);
 CREATE TABLE IF NOT EXISTS caller_turns (
   id INTEGER PRIMARY KEY,
   caller_id INTEGER NOT NULL,
@@ -71,12 +30,9 @@ CREATE TABLE IF NOT EXISTS caller_turns (
   at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_caller_turns_caller ON caller_turns (caller_id, at);
-CREATE TABLE IF NOT EXISTS caller_asks (
+CREATE TABLE IF NOT EXISTS caller_answers (
   approval_id INTEGER PRIMARY KEY,
-  caller_id INTEGER NOT NULL,
-  caller TEXT NOT NULL,
-  raised INTEGER NOT NULL DEFAULT 0,
-  result TEXT
+  result TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS caller_requests (
   caller_id INTEGER NOT NULL,
@@ -89,33 +45,11 @@ CREATE TABLE IF NOT EXISTS caller_requests (
 );
 `;
 
-interface JobRow {
-  conversation_id: string;
-  caller_id: number;
-  caller: string;
-  kind: OriginKind;
-  stamp: number | null;
-  started_at: number;
-}
-
-function toJob(r: JobRow): CallerJob {
-  return { conversationId: r.conversation_id, callerId: r.caller_id, caller: r.caller, kind: r.kind, stamp: r.stamp, startedAt: r.started_at };
-}
-
-/** The thread a schedule's runs are kept in is named for its job (kernel/session.ts). */
-const SCHEDULE_THREAD = /^cron:(\d+)$/;
-const threadOf = (scheduleId: number): string => `cron:${scheduleId}`;
-
-/** The schedule a thread belongs to, when it is a schedule's. */
+/** The schedule a thread belongs to, when it is a schedule's: named for its job (kernel/session.ts). */
 export function scheduleOf(conversationId: string): number | undefined {
-  const id = SCHEDULE_THREAD.exec(conversationId)?.[1];
+  const id = /^cron:(\d+)$/.exec(conversationId)?.[1];
   return id === undefined ? undefined : Number(id);
 }
-
-/** An artifact is kept beside the chats under a name no chat has. */
-const artifactRow = (id: string): string => `artifact:${id}`;
-
-type Who = { id: number; name: string };
 
 /** What a request id is to a call that carries it. */
 export type Claim =
@@ -125,113 +59,119 @@ export type Claim =
   /** Used before for another tool, or for the same tool with other input. */
   | { state: "other"; tool: string };
 
+interface Held {
+  callerId: number;
+  conversationId: string;
+  usd: number;
+  /** Its turn has started: another in the same chat holds its own. */
+  begun: boolean;
+}
+
+/** What one turn holds of its caller's day, until it is ended. */
+export interface Hold {
+  usd: number;
+  end: () => void;
+}
+
 export class CallerLedger {
   /** When each key last called, within the last minute: in memory, as a rate is. */
   private readonly calls = new Map<number, number[]>();
   /** The refusals logged for each key, this minute and today. */
   private readonly refusals = new Map<number, { day: number; today: number; minute: number; thisMinute: number }>();
-  /** Turns counted when they were asked for and not yet run, by chat. */
-  private readonly ahead = new Map<string, number>();
+  /** Dollars held for turns asked for or under way. In memory: a host that dies takes its turns with it. */
+  private readonly held = new Set<Held>();
+  private readonly origins: Origins;
 
   constructor(private readonly db: Db, private readonly now: () => number = Date.now) {
     this.db.exec(SCHEMA);
+    this.origins = new Origins(db, now);
   }
 
-  private add(conversationId: string, caller: Who, kind: OriginKind, stamp: number | null): void {
-    this.db.prepare(`INSERT OR REPLACE INTO caller_jobs (conversation_id, caller_id, caller, kind, stamp, started_at) VALUES (?, ?, ?, ?, ?, ?)`).run(conversationId, caller.id, caller.name, kind, stamp, this.now());
-  }
-
-  addJob(conversationId: string, caller: Who): void {
-    this.add(conversationId, caller, "job", null);
-  }
-
-  /** A schedule a caller made, by its id and when it was made. */
-  addSchedule(scheduleId: number, madeAt: number, caller: Who): void {
-    this.add(threadOf(scheduleId), caller, "schedule", madeAt);
-  }
-
-  /** A chat started by a caller's work. One a caller already has stays as it is, and a schedule's thread is its schedule's maker's. */
-  adopt(conversationId: string, caller: Who): void {
-    if (scheduleOf(conversationId) === undefined && !this.row(conversationId)) this.add(conversationId, caller, "derived", null);
-  }
-
-  /** A schedule is gone: its row goes with it, so the next schedule given that id starts as nobody's. */
-  dropSchedule(scheduleId: number): void {
-    this.db.prepare(`DELETE FROM caller_jobs WHERE conversation_id = ? AND kind = 'schedule'`).run(threadOf(scheduleId));
-  }
-
-  /** An artifact a caller's work made or changed: that caller's words are in it from here on. */
-  addArtifact(id: string, caller: Who): void {
-    if (!this.row(artifactRow(id))) this.add(artifactRow(id), caller, "artifact", null);
-  }
-
-  dropArtifact(id: string): void {
-    this.db.prepare(`DELETE FROM caller_jobs WHERE conversation_id = ?`).run(artifactRow(id));
+  /**
+   * Whose a chat is, when it is a caller's: one its work opened, or the
+   * thread of a schedule it made. A schedule's thread stays its maker's
+   * once the schedule is deleted, and is nobody's while another by that id
+   * is there (one restored, or made before origins were kept).
+   */
+  chatOf(conversationId: string, schedule?: { createdAt: number }): Origin | undefined {
+    const id = scheduleOf(conversationId);
+    if (id === undefined) return this.origins.of("chat", conversationId);
+    return schedule ? this.origins.scheduleMaker({ id, createdAt: schedule.createdAt }) : this.origins.of("schedule", id);
   }
 
   /** The caller whose work made or changed an artifact, when one's did. */
-  artifactMaker(id: string): CallerJob | undefined {
-    return this.row(artifactRow(id));
+  artifactMaker(id: string): Origin | undefined {
+    return this.origins.of("artifact", id);
   }
 
-  private row(conversationId: string): CallerJob | undefined {
-    const r = this.db.prepare(`SELECT * FROM caller_jobs WHERE conversation_id = ?`).get(conversationId) as JobRow | undefined;
-    return r ? toJob(r) : undefined;
+  /** The caller an ask is from: one it left itself, one its work raised, or a copy of either asked again. */
+  askOf(approvalId: number): Origin | undefined {
+    return this.origins.of("ask", approvalId);
   }
 
-  /** Whose a chat is, when it is a caller's. Never a schedule's thread: that is `scheduleMaker`'s, which checks which schedule it was. */
-  originOf(conversationId: string): CallerJob | undefined {
-    const row = this.row(conversationId);
-    return row && row.kind !== "schedule" ? row : undefined;
+  /** The chats that are a caller's, its schedules' threads among them. */
+  chatsOf(callerId: number): string[] {
+    return [...this.origins.madeBy(callerId, "chat"), ...this.origins.madeBy(callerId, "schedule").map((id) => `cron:${id}`)];
   }
 
-  /** Who made a schedule: the one with this id made at this moment, never a later one that took its id. */
-  scheduleMaker(schedule: { id: number; createdAt: number }): CallerJob | undefined {
-    const row = this.row(threadOf(schedule.id));
-    return row?.kind === "schedule" && row.stamp === schedule.createdAt ? row : undefined;
+  /** A chat its caller asked for, by the id it is given. */
+  markJob(conversationId: string): void {
+    this.origins.markJob(conversationId);
   }
 
-  /** A caller's chats and schedule threads, newest first. */
-  jobsOf(callerId: number): CallerJob[] {
-    return (this.db.prepare(`SELECT * FROM caller_jobs WHERE caller_id = ? ORDER BY started_at DESC, rowid DESC`).all(callerId) as JobRow[]).map(toJob);
+  /**
+   * Count a turn as it is asked for (a job started, more said in one) and
+   * hold its share of the day's dollars, so a burst of requests is held to
+   * the day at the door. The turn takes the hold up when it runs (`begin`);
+   * whoever asked ends it when nothing more can come of the asking.
+   */
+  reserve(callerId: number, conversationId: string, usd: number): Hold {
+    this.count(callerId, conversationId);
+    return this.hold({ callerId, conversationId, usd, begun: false });
   }
 
-  private addTurn(callerId: number, conversationId: string): void {
+  /** A turn of a caller's work runs, whoever set it going: on what was held for it when it was asked for, else counted and held now. */
+  begin(callerId: number, conversationId: string, usd: number): Hold {
+    const kept = [...this.held].find((h) => !h.begun && h.callerId === callerId && h.conversationId === conversationId);
+    if (!kept) {
+      this.count(callerId, conversationId);
+      return this.hold({ callerId, conversationId, usd, begun: true });
+    }
+    kept.begun = true;
+    return this.hold(kept);
+  }
+
+  private count(callerId: number, conversationId: string): void {
     this.db.prepare(`INSERT INTO caller_turns (caller_id, conversation_id, at) VALUES (?, ?, ?)`).run(callerId, conversationId, this.now());
   }
 
-  /** Count a turn as it is asked for (a job started, more said in one), so a burst of requests is held to the day at the door. */
-  countAhead(callerId: number, conversationId: string): void {
-    this.addTurn(callerId, conversationId);
-    this.ahead.set(conversationId, (this.ahead.get(conversationId) ?? 0) + 1);
+  private hold(held: Held): Hold {
+    this.held.add(held);
+    return { usd: held.usd, end: () => void this.held.delete(held) };
   }
 
-  /** A turn runs in a caller's chat, whoever set it going: one of its day's, counted now unless it was when asked for. */
-  countRun(callerId: number, conversationId: string): void {
-    const owed = this.ahead.get(conversationId) ?? 0;
-    if (owed === 0) return this.addTurn(callerId, conversationId);
-    if (owed === 1) this.ahead.delete(conversationId);
-    else this.ahead.set(conversationId, owed - 1);
+  /** The dollars a caller's turns under way or waiting to run may still spend: held until each one's cost is known. */
+  heldBy(callerId: number): number {
+    return [...this.held].reduce((sum, h) => sum + (h.callerId === callerId ? h.usd : 0), 0);
   }
 
-  /** The turns a caller set going in [since, until): how many, and in which chats. */
-  turns(callerId: number, since: number, until: number): { count: number; chats: string[] } {
-    const rows = this.db.prepare(`SELECT conversation_id AS c, COUNT(*) AS n FROM caller_turns WHERE caller_id = ? AND at >= ? AND at < ? GROUP BY conversation_id`).all(callerId, since, until) as { c: string; n: number }[];
-    return { count: rows.reduce((sum, r) => sum + r.n, 0), chats: rows.map((r) => r.c) };
+  /** The chats a caller's turns run in now, or are asked for in: another's chat among them, where its work set one going there. */
+  running(callerId: number): string[] {
+    return [...this.held].filter((h) => h.callerId === callerId).map((h) => h.conversationId);
   }
 
-  /** An ask of a caller's: left by it, or raised by a turn its work set going, in whatever chat that ran. */
-  addAsk(approvalId: number, caller: Who, raised = false): void {
-    this.db.prepare(`INSERT INTO caller_asks (approval_id, caller_id, caller, raised) VALUES (?, ?, ?, ?)`).run(approvalId, caller.id, caller.name, raised ? 1 : 0);
+  /** How many turns a caller's work has taken in [since, until). */
+  turns(callerId: number, since: number, until: number): number {
+    return this.db.prepare(`SELECT COUNT(*) FROM caller_turns WHERE caller_id = ? AND at >= ? AND at < ?`).pluck().get(callerId, since, until) as number;
   }
 
-  askOf(approvalId: number): CallerAsk | undefined {
-    const r = this.db.prepare(`SELECT * FROM caller_asks WHERE approval_id = ?`).get(approvalId) as { approval_id: number; caller_id: number; caller: string; raised: number; result: string | null } | undefined;
-    return r ? { approvalId: r.approval_id, callerId: r.caller_id, caller: r.caller, raised: r.raised === 1, result: r.result } : undefined;
-  }
-
+  /** What came of an ask a caller left, as the caller is told it. */
   settleAsk(approvalId: number, result: string): void {
-    this.db.prepare(`UPDATE caller_asks SET result = ? WHERE approval_id = ?`).run(result, approvalId);
+    this.db.prepare(`INSERT INTO caller_answers (approval_id, result) VALUES (?, ?) ON CONFLICT(approval_id) DO UPDATE SET result = excluded.result`).run(approvalId, result);
+  }
+
+  answerTo(approvalId: number): string | null {
+    return (this.db.prepare(`SELECT result FROM caller_answers WHERE approval_id = ?`).pluck().get(approvalId) as string | undefined) ?? null;
   }
 
   /**
@@ -270,7 +210,7 @@ export class CallerLedger {
   /** Count `n` calls against a key's rate: false, and none counted, once they would pass its minute's worth. */
   withinRate(callerId: number, perMinute: number, n = 1): boolean {
     const now = this.now();
-    const recent = (this.calls.get(callerId) ?? []).filter((at) => at > now - MINUTE_MS);
+    const recent = (this.calls.get(callerId) ?? []).filter((at) => at > now - MINUTE_MS && at <= now);
     const ok = recent.length + n <= perMinute;
     if (ok) for (let i = 0; i < n; i += 1) recent.push(now);
     this.calls.set(callerId, recent);

@@ -112,7 +112,8 @@ import { RETENTION_KEY, SessionStore, primarySessionId, type Retention } from ".
 import { TurnMade } from "./turnmade.js";
 import { grandfatherJobConsent } from "../ops/jobconsent.js";
 import { withBeyondAuto } from "../risk/beyondauto.js";
-import { scheduledJob } from "./caller.js";
+import { inAppsWords } from "./appvoice.js";
+import { outsideCaller, scheduledJob } from "./caller.js";
 import { ConversationStore } from "./conversations.js";
 import { BUILD_SETTINGS_KEY, Kernel, orchestratorId, type KernelOptions } from "./kernel.js";
 import { ORCHESTRATOR_BRIEF } from "./orchestration.js";
@@ -373,10 +374,15 @@ export async function bootKernel(options: KernelOptions): Promise<Kernel> {
     // Always wired. Without a channel this used to be absent, so `notify`
     // threw and every unattended job that ended in "tell me" lost its
     // message. The fallback puts it where the owner already looks.
-    notify: async (sent: NotifyPayload): Promise<string | undefined> => {
+    notify: async (asked: NotifyPayload): Promise<string | undefined> => {
+      // An outside app's work sent it: its words are said as that app's by name, wherever they land, with no card,
+      // button or schedule's own thread to pass for KOS's.
+      const app = outsideCaller();
+      const { ping, silent } = asked;
+      const sent: NotifyPayload = app ? { text: inAppsWords(app, noticeText(asked)), target: asked.target, noPreviews: true, ...(ping ? { ping } : {}), ...(silent ? { silent } : {}) } : asked;
       // A blob speaking is tagged as itself wherever the message lands;
       // the tool does not know who called it, and the kernel does.
-      const from = kernelRef?.senderFor(kernelRef.callerConversationId);
+      const from = app ? undefined : kernelRef?.senderFor(kernelRef.callerConversationId);
       const payload: NotifyPayload = { ...sent, ...(from ? { from } : {}) };
       /*
        * A turn that is answering a press has somewhere better to send than
