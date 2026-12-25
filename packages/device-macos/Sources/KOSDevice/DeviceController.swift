@@ -650,7 +650,8 @@ final class DeviceController {
   }
 
   /// Hand back. A press of Hand back leaves the pointer moving off the button, which is not a takeover, so the
-  /// pointer is not watched for a moment. Handed back by voice there was no press: the pointer takes over at once.
+  /// pointer is not watched for a moment, and the same after a press of the microphone. Handed back by what
+  /// hands-free heard there was no press: the pointer takes over at once.
   func resume(byVoice: Bool = false) {
     guard let id = sessions.resume(now: Date()) else { return }
     Log.session.notice("resumed byVoice=\(byVoice, privacy: .public)")

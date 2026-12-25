@@ -181,6 +181,11 @@ describe("the microphone button's machine", () => {
     speech.say("then save", true);
     expect(sent).toEqual(["open the report", "and the next", "then save"]);
     expect(byHand).toEqual([true, false, true]);
+    // And of the listening itself, for a pause its speaking made: hands-free again after the press.
+    await settle();
+    expect(machine.byHand).toBe(false);
+    machine.tell("Heard. Hand back to continue.");
+    expect(machine.view().note).toBe("Heard. Hand back to continue.");
     machine.cancel();
   });
 

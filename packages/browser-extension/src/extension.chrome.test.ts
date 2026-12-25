@@ -1336,8 +1336,10 @@ describe.skipIf(!CHROME || !BUILT)("the extension in a real Chrome", () => {
     await ends();
     await until(() => sends().at(-1) === "carry on and buy it");
     expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ voice: true });
-    await shown(".panel-error");
-    expect(await devtools.evaluate(panel, "document.querySelector('.panel-error').innerText.trim()")).toBe("Heard. Hand back to continue.");
+    // Said where "Not sent" is said, under the box: a notice, not an error.
+    await shown(".voice-note");
+    expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText.trim()")).toBe("Heard. Hand back to continue.");
+    expect(await devtools.evaluate(panel, "document.querySelector('.panel-error')?.innerText ?? ''")).toBe("");
     await shoot("heard-held");
     await until(() => false, 600);
     expect(count("session.resumed")).toBe(back);

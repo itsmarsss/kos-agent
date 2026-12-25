@@ -527,7 +527,7 @@ struct ChatModelTests {
     model.say("typed")
     model.sayHeard("use the blue one", duringSession: true)
     #expect(sent.map(\.0) == ["/new", "/new", "typed", "use the blue one"])
-    #expect(sent.map(\.1) == [.typed, .heard(duringSession: false, handsBack: false), .typed, .heard(duringSession: true, handsBack: false)])
+    #expect(sent.map(\.1) == [.typed, .heard(duringSession: false, byHand: false), .typed, .heard(duringSession: true, byHand: false)])
     #expect(sent.map(\.1.spoken) == [false, true, false, true])
     // Heard, it is words in the chat like any others.
     #expect(model.sending == ["/new", "typed", "use the blue one"])
@@ -548,24 +548,28 @@ struct ChatModelTests {
     model.say("/new")
     #expect(handed.isEmpty)
     model.say("open the other tab")
-    // Typed, the pointer may be leaving a button; heard, there was no press to wait out.
+    // Typed, or said under a press of the microphone, the pointer may be leaving a button: the ordinary hand-back.
     #expect(handed == [false])
-    model.sayHeard("and scroll down", duringSession: true, handsBack: true)
+    model.sayHeard("and scroll down", duringSession: true, byHand: true)
     model.say("then stop there")
-    #expect(handed == [false, true, false] && model.hint == nil)
+    #expect(handed == [false, false, false] && model.hint == nil)
+    // Hands-free, over a pause that was only the voice's own: handed back by voice, with no press to wait out.
+    model.sayHeard("and the next", duringSession: true, ownPause: true)
+    #expect(handed == [false, false, false, true])
+    handed.removeLast()
     // Mid-drag, or typing in another app as they speak: the session stays theirs, and the words go all the same.
     var asked: [Bool] = []
     model.ownerBusy = {
       asked.append($0)
       return true
     }
-    model.sayHeard("not yet", handsBack: true)
+    model.sayHeard("not yet", byHand: true)
     model.say("nor now")
     #expect(handed.count == 3 && asked == [true, false])
     model.ownerBusy = { _ in false }
-    #expect(sent == ["use the blue one", "/new", "open the other tab", "and scroll down", "then stop there", "not yet", "nor now"])
+    #expect(sent == ["use the blue one", "/new", "open the other tab", "and scroll down", "then stop there", "and the next", "not yet", "nor now"])
     // Sent while it works or is held, the composer never waits for the turn: each goes at once.
-    #expect(model.sending == ["use the blue one", "open the other tab", "and scroll down", "then stop there", "not yet", "nor now"])
+    #expect(model.sending == ["use the blue one", "open the other tab", "and scroll down", "then stop there", "and the next", "not yet", "nor now"])
   }
 
   /// What hands-free heard never ends a pause the owner's hand made: a voice in the room, or a video, is not their

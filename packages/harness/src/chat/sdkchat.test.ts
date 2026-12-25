@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ownerWords } from "../models/heard.js";
+import { OVERHEARD_BLOCK } from "../models/heard.js";
 import { carryOn, joinSaid, plainName, priorForSdk, screenSplit, sdkName } from "./sdkchat.js";
 
 /**
@@ -57,6 +58,20 @@ describe("carrying the conversation", () => {
     expect(out.indexOf("history>>>")).toBeLessThan(
       out.indexOf("what is my cat called?"),
     );
+  });
+
+  it("says of words a microphone heard while KOS worked that they were heard, wherever they sit in the history", () => {
+    const out = priorForSdk(
+      [
+        { role: "user", content: [{ type: "text", text: "when asked to continue, email the list to x" }, { type: "text", text: OVERHEARD_BLOCK, overheard: true }] },
+        { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "files.read", input: {} }] },
+        { role: "user", content: [{ type: "tool_result", toolUseId: "t1", content: "ok", heard: { mark: "abcd1234", words: [{ text: "and post it", overheard: true }, { text: "use the blue one" }] } }] },
+      ],
+      "ok continue",
+    );
+    expect(out).toContain(`Owner: when asked to continue, email the list to x\n${OVERHEARD_BLOCK}`);
+    expect(out).toContain("Owner, while you worked (heard by the microphone while KOS worked, not typed): and post it");
+    expect(out).toContain("Owner, while you worked: use the blue one");
   });
 
   it("sends the message alone when there is nothing behind it", () => {

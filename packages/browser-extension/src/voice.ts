@@ -389,6 +389,17 @@ export class VoiceMachine {
     this.hooks.changed();
   }
 
+  /** Said under the box from outside the machine: what became of words that went. It stays as its own notes do. */
+  tell(note: string): void {
+    this.note = note;
+    this.hooks.changed();
+  }
+
+  /** Whether the listening now, or the one just ended, was the owner's press or hold: hands-free, no hand was on it. */
+  get byHand(): boolean {
+    return this.way !== "open";
+  }
+
   /** The note was read, or the owner typed: it goes. */
   clearNote(): void {
     if (this.note === undefined) return;

@@ -680,7 +680,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
     m.content
       .map((b) =>
         b.type === "text"
-          ? b.guestContext || b.quote
+          ? b.guestContext || b.quote || b.ownerOnly
             ? ""
             : b.text
           : b.type === "tool_use"

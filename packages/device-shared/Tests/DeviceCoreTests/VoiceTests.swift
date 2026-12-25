@@ -44,11 +44,15 @@ struct VoiceRulesTests {
 
   @Test func heardWordsSayHowTheyCame() {
     #expect(!Said.typed.spoken && !Said.typed.duringSession)
-    #expect(Said.heard(duringSession: false, handsBack: true).spoken && !Said.heard(duringSession: false, handsBack: true).duringSession)
-    #expect(Said.heard(duringSession: true, handsBack: false).spoken && Said.heard(duringSession: true, handsBack: false).duringSession)
+    #expect(Said.heard(duringSession: false, byHand: true).spoken && !Said.heard(duringSession: false, byHand: true).duringSession)
+    #expect(Said.heard(duringSession: true, byHand: false).spoken && Said.heard(duringSession: true, byHand: false).duringSession)
     // Typed words hand a paused device back; heard ones only when a hand was behind them or the pause was the voice's.
-    #expect(Said.typed.handsBack && Said.heard(duringSession: true, handsBack: true).handsBack)
-    #expect(!Said.heard(duringSession: true, handsBack: false).handsBack && !Said.heard(duringSession: false, handsBack: false).handsBack)
+    #expect(Said.typed.handsBack && Said.heard(duringSession: true, byHand: true).handsBack)
+    #expect(Said.heard(duringSession: true, byHand: false, ownPause: true).handsBack)
+    #expect(!Said.heard(duringSession: true, byHand: false).handsBack && !Said.heard(duringSession: false, byHand: false).handsBack)
+    // Only what hands-free heard hands back by voice alone: a press of the microphone is a press, with a pointer leaving it.
+    #expect(!Said.typed.byVoice && !Said.heard(duringSession: true, byHand: true).byVoice)
+    #expect(Said.heard(duringSession: true, byHand: false, ownPause: true).byVoice)
     for drop in [VoiceDrop.working, .stopped, .tookOver] { #expect(VoiceWords.desk.reason(drop).isEmpty == false) }
   }
 

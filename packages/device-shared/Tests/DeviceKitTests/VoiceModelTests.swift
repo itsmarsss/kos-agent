@@ -118,6 +118,9 @@ struct VoiceModelTests {
     model.press()
     speech.say("then save", final: true)
     #expect(heard.sent == ["open the report", "and the next", "then save"] && heard.byHand == [true, false, true])
+    // And of the listening itself, for a pause its speaking made: hands-free again after the press.
+    try await until("listening") { model.state == .listening }
+    #expect(!model.byHand)
     model.cancel()
   }
 

@@ -310,9 +310,11 @@ describe("Kernel", () => {
     const sent: Promise<{ reply: string; steered?: boolean }>[] = [];
     let calls = 0;
     let chat = "";
+    const read: string[] = [];
     kernel = await boot({
-      async generate() {
+      async generate(_t, r) {
         calls += 1;
+        read.push(JSON.stringify(r.messages));
         if (calls > 1) return said("Saved.");
         sent.push(kernel.handleMessage("buy the first one", { sessionId: chat, owner: true, channel: "mac", spoken: true, duringSession: true }));
         sent.push(kernel.handleMessage("then save it", { sessionId: chat, owner: true, channel: "mac" }));
@@ -331,6 +333,16 @@ describe("Kernel", () => {
     expect(events.filter((e) => e.kind === "message" && e.role === "you").map((e) => (e as { text: string }).text)).toEqual(["compare the two", "then save it"]);
     expect(JSON.stringify(kernel.sessions.get(chat))).toContain("Heard before you stopped KOS, and not run:\\n> buy the first one");
     expect(kernel.chatTaint(chat)).toEqual([]);
+    // The line is the owner's to read in the chat, and no model's: the words KOS did not run are not handed to the
+    // next turn as something KOS itself said, in a chat that is not tainted by them.
+    expect(events.some((e) => e.kind === "message" && e.role === "kos" && (e as { text: string }).text.includes("> buy the first one"))).toBe(true);
+    await kernel.handleMessage("and the receipt?", { sessionId: chat });
+    expect(read).toHaveLength(3);
+    expect(read[1]).toContain("then save it");
+    expect(read[2]).toContain("then save it");
+    for (const request of read.slice(1)) expect(request).not.toContain("buy the first one");
+    // Kept through the turns that followed, which rewrite the chat's history.
+    expect(JSON.stringify(kernel.sessions.get(chat))).toContain("> buy the first one");
   });
 
   it("hears words said beside a device's chat mid-turn with where they were said, but not as their words", async () => {
