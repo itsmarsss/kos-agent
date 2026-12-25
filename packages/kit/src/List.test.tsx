@@ -647,8 +647,8 @@ function Pane({ mode, onClose = () => undefined }: { mode: PaneMode; onClose?: (
 }
 
 describe("DetailPane", () => {
-  it("is beside the list from 1100 px, a sheet from 640, the page below", () => {
-    expect([1440, 1100, 1099, 640, 639, 390].map(paneModeOf)).toEqual(["beside", "beside", "sheet", "sheet", "page", "page"]);
+  it("is beside the list from 1100 px, a sheet from 641, the page at a phone's 640 and below", () => {
+    expect([1440, 1100, 1099, 641, 640, 390].map(paneModeOf)).toEqual(["beside", "beside", "sheet", "sheet", "page", "page"]);
   });
 
   it("beside, sits after the list under the bar and the filters, with its actions and danger line", () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from "react";
 
 import { LONG_PRESS_MS, LONG_PRESS_SLOP, PHONE_WIDTH } from "./List.js";
+import { useSheetMode } from "./sheetDrag.js";
 import { Menu, type MenuItem } from "./Menu.js";
 
 /**
@@ -65,12 +66,28 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
   const shown = held ? of(held.id) : undefined;
   const some = (m: HeldMenuOf | undefined): m is HeldMenuOf => m !== undefined && (m.items.length > 0 || Boolean(m.rows));
   const open = some(shown);
+  /** What had the focus when the menu opened (the row, or its More): the focus goes back there as the menu shuts. */
+  const opener = useRef<HTMLElement | null>(null);
   const onHold = useCallback((id: string, at: { x: number; y: number }): void => {
     const m = build.current(id);
     if (m === undefined || (m.items.length === 0 && !m.rows)) return;
+    const active = document.activeElement;
+    opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
     setHeld({ id, at });
   }, []);
-  const close = useCallback(() => setHeld(null), []);
+  const close = useCallback(() => {
+    setHeld(null);
+    const back = opener.current;
+    opener.current = null;
+    // Only when the focus was the menu's to give: something that took it meanwhile (a sheet a verb opened) keeps it.
+    const now = document.activeElement;
+    if (back?.isConnected && (now === null || now === document.body || now.closest(".kos-menu") !== null)) back.focus({ preventScroll: true });
+  }, []);
+  // Its row gone (deleted, filtered away), the menu is over: it does not come back by itself if a row of that id returns.
+  const gone = held !== null && !open;
+  useEffect(() => {
+    if (gone) setHeld(null);
+  }, [gone]);
 
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   const fired = useRef(false);
@@ -129,17 +146,20 @@ export function useHeldMenu(of: (id: string) => HeldMenuOf | undefined): HeldMen
 
 /**
  * The way to a held menu without a finger, for a row that is not the kit's
- * `Row` (which draws its own): a button only assistive tech meets, "More for
- * <name>", that opens the row's menu at the row.
+ * `Row` (which draws its own): a button no finger meets, "More for <name>",
+ * that opens the row's menu at the row. On a phone, where the row has no
+ * buttons of its own, it is the next Tab stop after the row and the row
+ * shows its ring (kit.css); on a desk a screen reader alone meets it.
  */
 export function HoldMore({ id, name, menu }: { id: string; name: string; menu: Pick<HeldMenu, "onHold"> }): ReactElement {
+  const phone = useSheetMode();
   return (
     <button
       type="button"
       className="hold-more sr-only"
       aria-haspopup="menu"
       aria-label={`More for ${name}`}
-      tabIndex={-1}
+      tabIndex={phone ? 0 : -1}
       onClick={(e) => {
         const box = (e.currentTarget.closest("[data-hold-id]") ?? e.currentTarget).getBoundingClientRect();
         menu.onHold(id, { x: box.left + 16, y: box.bottom - 8 });

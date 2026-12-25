@@ -251,7 +251,8 @@ export function Row(props: RowProps): ReactElement {
           className="list-row-more sr-only"
           aria-haspopup="menu"
           aria-label={`More for ${plainName ?? id}`}
-          tabIndex={-1}
+          // The next Tab stop after the row it belongs to, and only that row's: the list's one stop stays one row.
+          tabIndex={props.current === false ? -1 : 0}
           onClick={(e) => {
             const box = e.currentTarget.closest("li")?.getBoundingClientRect();
             props.onHold?.(id, { x: (box?.left ?? 0) + 16, y: (box?.bottom ?? 0) - 8 });

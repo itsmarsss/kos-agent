@@ -75,4 +75,46 @@ describe("useHeldMenu", () => {
     fireEvent.click(screen.getByRole("button", { name: "More for Alpha" }));
     expect(screen.getByRole("menu")).toBeTruthy();
   });
+
+  it("puts More in the Tab order on a phone alone, and gives the focus back to it as the menu shuts", () => {
+    const was = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: /max-width: 640px/.test(q), media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    try {
+      render(<Page open={() => undefined} verb={() => undefined} />);
+      const more = screen.getByRole("button", { name: "More for Alpha" });
+      expect(more.tabIndex).toBe(0);
+      more.focus();
+      fireEvent.click(more);
+      const first = screen.getByRole("menuitem", { name: "Open" });
+      expect(document.activeElement).toBe(first);
+      fireEvent.keyDown(first, { key: "Escape" });
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(document.activeElement).toBe(more);
+    } finally {
+      window.matchMedia = was;
+    }
+    cleanup();
+    render(<Page open={() => undefined} verb={() => undefined} />);
+    expect(screen.getByRole("button", { name: "More for Alpha" }).tabIndex).toBe(-1);
+  });
+
+  it("forgets a held row that is gone, so its menu does not come back with a row of that id", () => {
+    function Vanishing({ there }: { there: boolean }): ReactElement {
+      const held = useHeldMenu((id) => (there && id === "a" ? { label: "Alpha", items: [{ label: "Open", act: () => undefined }] } : undefined));
+      return (
+        <div>
+          <button type="button" onClick={() => held.onHold("a", { x: 1, y: 1 })}>
+            hold
+          </button>
+          {held.menu}
+        </div>
+      );
+    }
+    const { rerender } = render(<Vanishing there />);
+    fireEvent.click(screen.getByRole("button", { name: "hold" }));
+    expect(screen.getByRole("menu")).toBeTruthy();
+    rerender(<Vanishing there={false} />);
+    rerender(<Vanishing there />);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
 });
