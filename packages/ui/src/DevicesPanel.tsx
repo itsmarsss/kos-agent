@@ -285,6 +285,8 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
               actions: [
                 ...(device.session ? [{ label: "Stop", act: () => void api.stopDevice(device.id).then(onChanged, onChanged) }] : []),
                 ...(canUpdate(device) ? [{ label: device.update?.reason === "signing" ? "Update anyway" : "Update now", act: () => void api.updateDevice(device.id).then(onChanged, onChanged) }] : []),
+                // One that only updates by hand: the note says why, this is how.
+                ...(command ? [{ label: "Copy the update command", act: () => void navigator.clipboard.writeText(command) }] : []),
               ],
             },
           }

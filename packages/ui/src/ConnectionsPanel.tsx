@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { Chips, Field, IconButton, Menu, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, useSheetMode, type MenuItem, type Tone } from "@kos/kit";
+import { Chips, Explain, Field, IconButton, Menu, type MenuItem, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type Tone, useSheetMode } from "@kos/kit";
 import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf } from "@kos/shared";
 
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
@@ -245,7 +245,7 @@ export function ConnectionsPanel(): ReactElement {
             )}
           </div>
         )}
-        {view.accounts.length === 0 && !adding && <SettingRow label="No accounts yet" description="Add your personal and school or work accounts, Google or Microsoft." />}
+        {view.accounts.length === 0 && !adding && <SettingRow label="No accounts yet" description={<Explain>Add your personal and school or work accounts, Google or Microsoft.</Explain>} />}
         {view.accounts.map((a) => (
           <AccountCard key={a.id} account={a} busy={held} act={act} msClient={"id" in view.clients.microsoft ? view.clients.microsoft.id : undefined} />
         ))}
@@ -271,7 +271,7 @@ export function ConnectionsPanel(): ReactElement {
           </div>
         )}
       </SettingsCard>
-      <SettingsCard title="App setup" sub="Each provider's app registration, set up once, before its first account." field="App setup">
+      <SettingsCard title="App setup" sub={<Explain>Each provider's app registration, set up once, before its first account.</Explain>} field="App setup">
         <div className="settings-card-body conn-setup">
           {(["google", "microsoft"] as const).map((p) => (
             <AppSetup key={p} provider={p} view={view} busy={held} open={setup[p]} onToggle={(open) => setSetup((s) => ({ ...s, [p]: open }))} run={run} />
@@ -305,7 +305,9 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
   const more = useRef<HTMLButtonElement>(null);
   const face = useRef<HTMLButtonElement>(null);
   // A phone's row is a mark, a name, one line and a state: every verb is in the menu a tap or a long press opens.
-  const phone = useSheetMode();
+  const narrow = useSheetMode();
+  // Renamed, the row is its field and the desk's controls: a face over it would take the taps meant for the field.
+  const phone = narrow && renaming === null;
   const state = standing(a);
   const kind = a.kind === "work" ? "Work or school" : a.kind === "personal" ? "Personal" : null;
   const saveName = (): void => {
@@ -317,7 +319,7 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
   const canSignIn = a.status !== "signing_in" && a.status !== "off" && (waiting || !a.address);
   const items: MenuItem[] = [
     ...(phone && canSignIn ? [{ label: a.address ? "Reconnect" : "Sign in", act: () => act.signIn(a), disabled: busy }] : []),
-    ...(phone ? [{ label: "Use this account", checked: a.status !== "off", disabled: busy, act: () => act.patch(a, { on: a.status === "off" }) }] : []),
+    ...(phone ? [{ label: "Use this account", checked: a.status !== "off", toggle: true, disabled: busy, act: () => act.patch(a, { on: a.status === "off" }) }] : []),
     { label: "Rename", act: () => setRenaming(a.label), disabled: busy },
     { label: "Colour", act: () => setColouring(true), disabled: busy },
     ...(Object.keys(CAPABILITY_WORDS) as AccountCapability[]).map((c, i) => ({ label: `Read ${CAPABILITY_WORDS[c].toLowerCase()}`, checked: a.capabilities[c], divided: i === 0, disabled: busy, act: () => act.patch(a, { capabilities: { [c]: !a.capabilities[c] } }) })),
