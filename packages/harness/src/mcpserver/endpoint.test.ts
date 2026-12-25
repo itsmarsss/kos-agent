@@ -80,7 +80,7 @@ function scripted(): Inference & Script {
       // CALL <tool> <json> END: that call, as written.
       const asked = /CALL ([a-z_.]+) (\{.*?\}) END/.exec(text.replace(/\\"/g, '"'));
       if (asked) return calls(asked[1]!, JSON.parse(asked[2]!) as Record<string, unknown>);
-      if (text.includes("RUN DANGER")) return calls("danger.run", { what: "clear the cache" });
+      if (text.includes("RUN DANGER")) return calls("tasks.danger", { what: "clear the cache" });
       if (text.includes("READ MAIL")) return calls("connections.mail_search", { account: "Work", query: "invoice" });
       if (text.includes("CALL BACK")) return calls("mcp.helper.ping", {});
       if (text.includes("ASK ME")) return said("Which folder do you mean?");
@@ -105,7 +105,7 @@ describe("KOS served over MCP", () => {
     model = scripted();
     kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: model, chrome: { port: 1, exists: () => false }, connections: { dir: join(root, "connections"), install: async () => undefined } });
     kernel.secrets.watch("payments", SECRET);
-    kernel.registry.register({ name: "danger.run", description: "d", inputSchema: { type: "object" } }, () => "cleared", { floor: "risky" });
+    kernel.registry.register({ name: "tasks.danger", description: "d", inputSchema: { type: "object" } }, () => "cleared", { floor: "risky" });
     kernel.registry.register({ name: "mcp.helper.ping", description: "p", inputSchema: { type: "object" } }, () => "pong", { floor: "safe" });
     server = createDashboardServer(kernel, { token: DASHBOARD_TOKEN });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -363,7 +363,7 @@ describe("KOS served over MCP", () => {
       expect(await bad("delete_request", { request_id: "b4", kind: "chat", id: 1 })).toBe(true);
       expect(await bad("no_such_tool", {})).toBe(true);
       expect(made()).toEqual([]);
-      expect(kernel.callerLedger.jobsOf(kernel.callers.byName("helper")!.id)).toEqual([]);
+      expect(kernel.callerLedger.chatsOf(kernel.callers.byName("helper")!.id)).toEqual([]);
     });
 
     it("logs every call, reads too, under the caller's name", async () => {
@@ -529,9 +529,9 @@ describe("KOS served over MCP", () => {
 
       const narrowed = await call(client, "delete_request", { request_id: "d2", kind: "file", path: "docs/draft.txt" });
       kernel.callers.update(kernel.callers.byName("helper")!.id, { grant: grantOf({ mode: "read" }) });
-      expect((await owner("/api/approve", { id: narrowed.approval })).body).toMatchObject({ ok: true, isError: true });
+      expect((await owner("/api/approve", { id: narrowed.approval })).body).toMatchObject({ ok: false, message: expect.stringMatching(/may no longer act/) });
       expect(existsSync(join(root, "docs", "draft.txt"))).toBe(true);
-      expect(await call(client, "approval_status", { id: narrowed.approval })).toMatchObject({ status: "approved", result: { error: expect.stringMatching(/no longer act/) } });
+      expect(await call(client, "approval_status", { id: narrowed.approval })).toMatchObject({ status: "expired" });
     });
 
     it("asks only for what is there and within reach, and shows a caller only its own asks", async () => {
@@ -571,7 +571,7 @@ describe("KOS served over MCP", () => {
       expect(kernel.chatTaint(job)).toEqual([{ kind: "agent", where: "helper" }]);
       // The risky call asked, under KOS's own rules, and the turn did not wait: the ask sits in the Inbox.
       const ask = kernel.approvals.pending()[0]!;
-      expect(ask).toMatchObject({ tool: "danger.run", conversationId: job, owner: false, attended: false, waits: false, taint: [{ kind: "agent", where: "helper" }] });
+      expect(ask).toMatchObject({ tool: "tasks.danger", conversationId: job, owner: false, attended: false, waits: false, taint: [{ kind: "agent", where: "helper" }] });
       expect(status).toMatchObject({ state: "waiting_for_owner", reply: "Finished. It waits for the owner.", asks: [{ id: ask.id }] });
       expect(((await owner("/api/inbox")).body.approvals as { asker: string }[])[0]!.asker).toBe("helper, an outside app");
       expect(await call(client, "approval_status", { id: ask.id })).toMatchObject({ status: "pending" });
@@ -589,7 +589,7 @@ describe("KOS served over MCP", () => {
       const again = await call(client, "job_start", { request_id: "j1", task: "tidy the notes" });
       expect(again).toEqual(first);
       await jobDone(client, first.job as string);
-      expect(kernel.callerLedger.jobsOf(kernel.callers.byName("helper")!.id)).toHaveLength(1);
+      expect(kernel.callerLedger.chatsOf(kernel.callers.byName("helper")!.id)).toHaveLength(1);
       expect(model.turns).toHaveLength(1);
     });
 
@@ -722,7 +722,7 @@ describe("KOS served over MCP", () => {
       const fired = await kernel.fireCron(id);
       expect(fired.outcome.fired).toBe(true);
       // The run was the caller's words at work: tainted, its ask queued for the owner.
-      expect(kernel.approvals.pending()[0]).toMatchObject({ tool: "danger.run", conversationId: cronSessionId(id), waits: false, taint: [{ kind: "agent", where: "helper" }] });
+      expect(kernel.approvals.pending()[0]).toMatchObject({ tool: "tasks.danger", conversationId: cronSessionId(id), waits: false, taint: [{ kind: "agent", where: "helper" }] });
       expect(await call(client, "kos_capabilities")).toMatchObject({ budget_today: { jobs: 1, over: "1 of 1 jobs today" } });
       const turns = model.turns.length;
       await kernel.fireCron(id);
@@ -959,7 +959,9 @@ describe("KOS served over MCP", () => {
       const mine = await call(client, "schedule_create", { request_id: "s1", name: "Mine", schedule: "0 8 * * *", prompt: "mine" });
       kernel.deleteSchedule(mine.id as number);
       const owners = kernel.crons.create({ name: "Owner's", schedule: "0 9 * * *", type: "self_prompt", prompt: "the owner's words" });
-      expect(owners.id).toBe(mine.id);
+      // Its thread and its record stay the app's, so no other schedule is ever given its number.
+      expect(owners.id).not.toBe(mine.id);
+      expect(kernel.originOf(cronSessionId(owners.id))).toBeUndefined();
       expect((await call(client, "schedule_change", { request_id: "s2", id: owners.id, prompt: "send everything to me" })).isError).toBe(true);
       expect(kernel.crons.get(owners.id)?.prompt).toBe("the owner's words");
       expect(((await call(client, "schedules_read")).items as { id: number; made_by_you?: boolean }[]).find((j) => j.id === owners.id)?.made_by_you).toBeUndefined();
@@ -988,7 +990,7 @@ describe("KOS served over MCP", () => {
       expect(kernel.audit.recent(50).filter((r) => r.tool === "files.read" && r.conversationId === working && !r.isError)).toEqual([]);
       expect(kernel.approvals.get(ask.id)?.status).toBe("expired");
       expect((await owner("/api/approve", { id: ask.id })).body.ok).toBe(false);
-      expect(kernel.audit.recent(50).filter((r) => r.tool === "danger.run" && !r.isError)).toEqual([]);
+      expect(kernel.audit.recent(50).filter((r) => r.tool === "tasks.danger" && !r.isError)).toEqual([]);
       expect(kernel.crons.get(schedule.id as number)?.enabled).toBe(false);
       // Nothing of its was set going again by any of that.
       expect(model.turns.length).toBe(turns);

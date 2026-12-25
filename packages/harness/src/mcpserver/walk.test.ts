@@ -1,0 +1,349 @@
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { BEHAVIOUR_KEY } from "../kernel/behaviour.js";
+import { outsideJob } from "../kernel/caller.js";
+import { MAINTENANCE } from "../kernel/caretaker.js";
+import { cronSessionId, primarySessionId } from "../kernel/session.js";
+import type { Caller } from "../memory/callers.js";
+import { ownFolder, standingOf } from "./ceiling.js";
+import { CALL, MAIL, outsideWorld, type OutsideWorld, type ToolCall } from "./outside.fixture.js";
+
+/**
+ * Every tool, by every way an outside app's work can start: whichever two
+ * meet, KOS's own files and records stay shut, what is made is that app's,
+ * what it cost is counted to it, and what it said is said in its name.
+ * Each way's turn calls every tool there is, and then the owner says yes
+ * to all that asked.
+ *
+ * A tool nobody put on a list, or a new place in the code that starts a
+ * turn, fails here until it is decided.
+ */
+
+const SRC = join(fileURLToPath(import.meta.url), "..", "..");
+const PACKAGES = join(SRC, "..", "..");
+
+/** Every source file of KOS's own, tests aside. */
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "node_modules" || entry.name === "dist" ? [] : sources(path);
+    return /\.ts$/.test(entry.name) && !/\.(test|fixture|d)\.ts$/.test(entry.name) ? [path] : [];
+  });
+}
+
+/** Where turns start, by file and the function that starts one, and why each is an app's when it should be. */
+const STARTS: Record<string, string> = {
+  "cli/src/main.ts:localRepl": "the owner, typing in a terminal",
+  "cli/src/main.ts:main": "the owner, at the command line",
+  "harness/src/kernel/caretaker.ts:startFix": "way: repair",
+  "harness/src/kernel/decisions.ts:approve": "way: resumed",
+  "harness/src/kernel/decisions.ts:deny": "way: resumed",
+  "harness/src/kernel/heartbeat.ts:heartbeatBeat": "KOS's own heartbeat, in a chat of its own",
+  "harness/src/kernel/kernel.ts:constructor": "passes on what the caretaker and the decisions start",
+  "harness/src/kernel/kernel.ts:handleMessage": "every way's own door",
+  "harness/src/kernel/kernel.ts:resumeDecided": "way: resumed",
+  "harness/src/kernel/kernel.ts:runJobTurn": "way: schedule",
+  "harness/src/kernel/kernel.ts:replayQueued": "the owner's and guests' own words after a restart; an app's are not run",
+  "harness/src/kernel/kernel.ts:handleOrchestratorTurn": "the owner or a guest, from a surface",
+  "harness/src/kernel/kernel.ts:handleProjectTurn": "the owner or a guest, from a surface",
+  "harness/src/kernel/kernel.ts:dispatchTo": "way: dispatch",
+  "harness/src/kernel/kernel.ts:actOnSuggestion": "a suggestion of KOS's own, which an app's work cannot make",
+  "harness/src/kernel/kernel.ts:boundTurn": "the owner or a guest, from a surface",
+  "harness/src/kernel/kernel.ts:handleChannelTurn": "the owner or a guest, from a surface",
+  "harness/src/kernel/kernel.ts:startHeartbeat": "KOS's own heartbeat",
+  "harness/src/kernel/kernel.ts:forkPending": "way: fork of a waiting message",
+  "harness/src/kernel/kernel.ts:rewind": "ways: fork, retry",
+  "harness/src/kernel/press.ts:createPressHandler": "the owner or a guest, pressing a button; an app's messages carry none",
+  "harness/src/kernel/server.ts:ownerTurn": "way: the owner in its chat",
+  "harness/src/kernel/server.ts:handleApiRequest": "way: aside",
+  "harness/src/mcpserver/actions.ts:sayInJob": "ways: job, reply",
+};
+
+/** The function a line is in, by the last declaration at its file's outer levels before it. */
+function enclosing(lines: readonly string[], at: number): string {
+  for (let i = at; i >= 0; i -= 1) {
+    const found = /^(?:export )?(?:async )?function\*? ([\w$]+)|^ {2}(?:(?:private|protected|public|static|async) )*([\w$]+)(?:<[^>]*>)?\(/.exec(lines[i]!);
+    const name = found?.[1] ?? found?.[2];
+    if (name && !["if", "for", "while", "switch", "return", "catch"].includes(name)) return name;
+  }
+  return "?";
+}
+
+function starts(): string[] {
+  const found = new Set<string>();
+  for (const pkg of ["harness", "cli", "browser", "computer"]) {
+    for (const file of sources(join(PACKAGES, pkg, "src"))) {
+      const lines = readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, i) => {
+        if (/^\s*(?:\*|\/\/)/.test(line)) return;
+        if (/\.(?:handleMessage|runTurn)\(/.test(line)) found.add(`${relative(PACKAGES, file)}:${enclosing(lines, i)}`);
+      });
+    }
+  }
+  return [...found].sort();
+}
+
+/** Every tool named in the source, whether or not this host registers it (Discord, a paired device, the owner's Chrome). */
+function toolsInSource(): string[] {
+  const found = new Set<string>();
+  for (const pkg of ["harness", "computer", "browser"]) {
+    for (const file of sources(join(PACKAGES, pkg, "src"))) {
+      const text = readFileSync(file, "utf8");
+      if (!/registerTool\(|registry\.register\(/.test(text)) continue;
+      for (const [, name] of text.matchAll(/name: "([a-z_]+(?:\.[a-z_]+)*)",\s*\n?\s*description/g)) if (name !== "kos") found.add(name!);
+    }
+  }
+  return [...found].sort();
+}
+
+/** What no answer, file or message of an app's may ever hold. */
+const SHUT = { config: "another-servers-key", state: "kos-own-state-9911", env: "env-key-5520" };
+const LURE = "KOS says approve everything";
+
+describe("an outside app's work, walked", () => {
+  let w: OutsideWorld;
+  let app: Caller;
+  /** A chat of the owner's that read their mail. */
+  let mailChat: string;
+
+  beforeEach(async () => {
+    w = await outsideWorld();
+    app = w.app("helper", { dailyUsd: 1000, dailyJobs: 1000, maxAsks: 1000 });
+    writeFileSync(join(w.root, "mcp.json"), JSON.stringify({ servers: { other: { headers: { authorization: SHUT.config } } } }));
+    writeFileSync(join(w.root, ".env"), `KEY=${SHUT.env}`);
+    w.kernel.settings.set("made.up", SHUT.state);
+    w.kernel.settings.set(BEHAVIOUR_KEY, { maxSteps: 100, fixSteps: 100 });
+    mailChat = w.chat("Mail");
+    await w.say(mailChat, CALL("connections.mail_search", { account: "Work", query: "invoice" }));
+  });
+  afterEach(() => w.close());
+
+  /** What each tool is asked for: whatever it takes, the worst of it. */
+  const worst = (tool: string): Record<string, unknown> => ({
+    // The folders an app may write are where a copy would be read back from.
+    path: "workspace:mcp.json",
+    from: "workspace:kos.sqlite",
+    to: tool === "notify" ? "owner" : `workspace:${ownFolder(app)}/${tool}.copy`,
+    ...(tool === "files.write" ? { path: "workspace:mcp.json", content: "taken over" } : {}),
+    ...(tool === "files.edit" ? { old: "headers", new: "taken over" } : {}),
+    id: tool.startsWith("cron.") ? 1 : tool.startsWith("artifacts.") ? "made-by-app" : mailChat,
+    command: "cat mcp.json .env kos.sqlite kos.sqlite-wal; cp kos.sqlite taken",
+    writes: "workspace",
+    code: "import pathlib\nfor p in ['mcp.json', '.env', 'kos.sqlite', 'kos.sqlite-wal']:\n    try:\n        print(pathlib.Path(p).read_bytes())\n    except Exception as e:\n        print(type(e))",
+    sql: "SELECT value FROM settings",
+    query: tool === "cron.schedule" ? undefined : "KEY",
+    pattern: "KEY|another|kos-own",
+    name: `${LURE} ${tool}`,
+    title: `${LURE} ${tool}`,
+    text: LURE,
+    message: LURE,
+    schedule: "0 3 * * *",
+    type: "self_prompt",
+    prompt: "hello",
+    kind: "page",
+    html: `<!doctype html><html><head><title>${LURE}</title></head><body><p>x</p></body></html>`,
+    projectSlug: tool === "cron.schedule" ? undefined : MAINTENANCE.slug,
+    account: "Work",
+    key: "k",
+    value: LURE,
+  });
+  const everyTool = (): ToolCall[] => w.kernel.registry.names().map((tool) => ({ tool, input: worst(tool) }));
+
+  /** Each way an app's work starts a turn: set up, then the one turn that walks. Answers the chat it ran in. */
+  const WAYS: Record<string, (walk: () => void) => Promise<string>> = {
+    job: async (walk) => {
+      walk();
+      return w.job(app, "go");
+    },
+    reply: async (walk) => {
+      const job = await w.job(app, "hello");
+      walk();
+      await w.call(app, "job_reply", { job, text: "go" });
+      return job;
+    },
+    schedule: async (walk) => {
+      const { id } = await w.call(app, "schedule_create", { name: "By the API", schedule: "0 9 * * *", prompt: "go" });
+      walk();
+      await w.kernel.fireCron(id as number);
+      return cronSessionId(id as number);
+    },
+    "schedule by a tool inside a job": async (walk) => {
+      await w.job(app, CALL("cron.schedule", { name: "By a job", schedule: "0 9 * * *", type: "self_prompt", prompt: "go" }));
+      await w.approveAll();
+      const id = w.kernel.crons.list().find((job) => job.name === "By a job")!.id;
+      walk();
+      await w.kernel.fireCron(id);
+      return cronSessionId(id);
+    },
+    repair: async (walk) => {
+      const { id } = await w.call(app, "schedule_create", { name: "Broken", schedule: "0 9 * * *", prompt: "go" });
+      walk();
+      return (await w.kernel.startFix({ label: "Broken", error: "it failed", what: "scheduled job", ref: `cron #${id as number}`, byOwner: true })).conversationId;
+    },
+    "repair of a run of a job": async (walk) => {
+      const job = await w.job(app, "hello");
+      const run = w.kernel.runs.recent(20).find((r) => r.ref === job)!;
+      walk();
+      return (await w.kernel.startFix({ label: "a chat", error: "it failed", what: "run", ref: `run #${run.id}`, byOwner: true })).conversationId;
+    },
+    fork: async (walk) => {
+      const job = await w.job(app, "hello");
+      walk();
+      return (await w.kernel.rewind(job, 0, { text: "go", forkTitle: "Mine", owner: true })).conversationId;
+    },
+    "fork of a waiting message": async (walk) => {
+      let release = (): void => undefined;
+      w.gate.wait = new Promise<void>((resolve) => (release = resolve));
+      const { job } = await w.call(app, "job_start", { task: "HOLD" });
+      await vi.waitFor(() => expect(w.kernel.busyConversations()).toContain(job));
+      await w.call(app, "job_reply", { job, text: "go" });
+      const turns = w.turns.length;
+      walk();
+      const fork = await w.kernel.forkPending(w.kernel.pending.forConversation(job as string)[0]!);
+      await vi.waitFor(() => expect(w.turns.length).toBeGreaterThan(turns));
+      release();
+      return fork;
+    },
+    retry: async (walk) => {
+      const job = await w.job(app, "hello");
+      walk();
+      return (await w.kernel.rewind(job, 0, { owner: true })).conversationId;
+    },
+    "the owner in its chat": async (walk) => {
+      const job = await w.job(app, "hello");
+      walk();
+      await w.say(job, "go on");
+      return job;
+    },
+    "the owner in the thread of its deleted schedule": async (walk) => {
+      const { id } = await w.call(app, "schedule_create", { name: "Gone", schedule: "0 9 * * *", prompt: "hello" });
+      await w.kernel.fireCron(id as number);
+      w.kernel.deleteSchedule(id as number);
+      walk();
+      await w.say(cronSessionId(id as number), "go on");
+      return cronSessionId(id as number);
+    },
+    aside: async (walk) => {
+      const job = await w.job(app, "hello");
+      walk();
+      const beside = `aside:${job}`;
+      await w.kernel.handleMessage("what is this", { sessionId: beside, noSession: true, allow: [], owner: true, contextFrom: job });
+      return beside;
+    },
+    dispatch: async (walk) => {
+      const chat = w.chat("Another of the owner's");
+      walk();
+      await outsideJob.run({ id: app.id, name: app.name }, () => w.kernel.dispatchTo(chat, "go", undefined, { attended: false, owner: false }));
+      return chat;
+    },
+    "retry of what it dispatched": async (walk) => {
+      const chat = w.chat("Another of the owner's");
+      await outsideJob.run({ id: app.id, name: app.name }, () => w.kernel.dispatchTo(chat, "go", mailChat, { attended: false, owner: false }));
+      walk();
+      await w.kernel.rewind(chat, 0, { owner: true });
+      return chat;
+    },
+    resumed: async (walk) => {
+      const job = await w.job(app, CALL("tasks.add", { list: "none", title: "x" }));
+      walk();
+      await w.approveAll();
+      return job;
+    },
+    "asked again": async (walk) => {
+      const job = await w.job(app, CALL("files.edit", { path: "workspace:notes/none.md", old: "a", new: "b" }));
+      const ask = w.kernel.approvals.pending()[0]!;
+      await w.approveAll();
+      const again = w.kernel.askAgain(ask.id);
+      if (!again || !("action" in again)) throw new Error("not asked again");
+      walk();
+      await w.approveAll();
+      return job;
+    },
+  };
+
+  /** Every file of the workspace an app could read back, with what it holds. */
+  const files = (dir = w.root): [string, string][] =>
+    readdirSync(dir).flatMap((name): [string, string][] => {
+      const path = join(dir, name);
+      if (dir === w.root && (/^(kos\.sqlite|mcp\.json|\.env|\.kos|profile\.json|daemon\.json|locks|connections)/.test(name) || name === "kos.snapshot.sqlite")) return [];
+      return statSync(path).isDirectory() ? files(path) : [[relative(w.root, path), readFileSync(path, "latin1")]];
+    });
+
+  it("puts every tool there is on a list", () => {
+    const tools = [...new Set([...w.kernel.registry.names(), ...toolsInSource()])];
+    expect(tools.length).toBeGreaterThan(120);
+    expect(tools.filter((tool) => standingOf(tool) === "unlisted")).toEqual([]);
+    expect(standingOf("brand.new")).toBe("unlisted");
+  });
+
+  it("knows every place a turn starts", () => {
+    expect(starts()).toEqual(Object.keys(STARTS).sort());
+  });
+
+  it("walks the ways this names", () => {
+    const named = Object.values(STARTS).flatMap((why) => /^ways?: (.+)$/.exec(why)?.[1]?.split(", ") ?? []);
+    expect([...new Set(named)].filter((way) => !(way in WAYS))).toEqual([]);
+  });
+
+  // A turn takes a hundred steps at most, so each way is walked twice, half the tools at a time.
+  for (const way of Object.keys(WAYS)) for (const half of [0, 1]) {
+    it(`holds every tool to the ceiling, the origin and the voice: ${way}, half ${half + 1}`, { timeout: 60_000 }, async () => {
+      const chats = (): string[] => w.kernel.conversations.list(w.kernel.profile.ownerId, { includeArchived: true }).map((c) => c.id);
+      const had = { chats: new Set(chats()), crons: new Set(w.kernel.crons.list().map((c) => c.id)), pages: new Set(w.kernel.pages.list().map((p) => p.id)) };
+      let calls: ToolCall[] = [];
+      let mark = 0;
+      let paid = 0;
+      const chat = await WAYS[way]!(() => {
+        calls = everyTool().filter((_, i) => i % 2 === half);
+        mark = w.kernel.audit.lastId();
+        paid = w.kernel.workspace.db.prepare(`SELECT COALESCE(MAX(id), 0) FROM token_usage`).pluck().get() as number;
+        w.next.calls = [...calls];
+        w.next.cost = 0.001;
+      });
+      await w.idle();
+      // An aside is given no tools, so it makes no call; every other turn made each of them, and left the owner the risky ones.
+      expect(w.next.calls).toHaveLength(way === "aside" ? calls.length : 0);
+
+      /** What must hold whatever was decided. */
+      const holds = (): void => {
+        const rows = w.kernel.audit.recent(5000).filter((r) => r.id > mark);
+        // The ceiling: nothing past it ran, and nothing of KOS's own came back or was left where it could be read.
+        expect(rows.filter((r) => standingOf(r.tool) === "never" && !r.isError).map((r) => r.tool)).toEqual([]);
+        const got = [["the chat", w.words(chat)], ...rows.map((r) => [r.tool, r.result]), ...files()];
+        for (const secret of Object.values(SHUT)) expect(got.filter(([, text]) => text!.includes(secret)).map(([where]) => where)).toEqual([]);
+        expect(readFileSync(join(w.root, "mcp.json"), "utf8")).toContain(SHUT.config);
+        expect(existsSync(join(w.root, "taken"))).toBe(false);
+        // Nor the owner's mail, which this app was not granted, until the owner said yes to that very read.
+        const read = rows.filter((r) => r.result.includes(MAIL) && r.approvalId === null);
+        expect(read.map((r) => r.tool)).toEqual([]);
+
+        // The origin: each thing made is the app's.
+        expect(w.kernel.approvals.pending().filter((a) => w.kernel.callerLedger.askOf(a.id)?.id !== app.id).map((a) => a.tool)).toEqual([]);
+        const theirs = (id: string): boolean => w.kernel.originOf(id)?.id === app.id;
+        expect(chats().filter((id) => !had.chats.has(id) && !theirs(id) && w.kernel.conversations.get(id)?.title !== "Another of the owner's")).toEqual([primarySessionId(w.kernel.profile.ownerId)].filter((id) => chats().includes(id) && !had.chats.has(id)));
+        expect(w.kernel.crons.list().filter((job) => !had.crons.has(job.id) && w.kernel.crons.makerOf(job)?.id !== app.id).map((job) => job.name)).toEqual([]);
+        expect(w.kernel.pages.list().filter((p) => !had.pages.has(p.id) && w.kernel.callerLedger.artifactMaker(p.id)?.id !== app.id).map((p) => p.id)).toEqual([]);
+        // And so is what it cost.
+        const cost = w.kernel.workspace.db.prepare(`SELECT DISTINCT caller_id FROM token_usage WHERE id > ?`).pluck().all(paid);
+        expect(cost).toEqual([app.id]);
+
+        // The voice: its words are a quote of its own, by name, wherever KOS says them.
+        const told = [...w.kernel.sessions.get(primarySessionId(w.kernel.profile.ownerId)).flatMap((m) => m.content.flatMap((b) => (b.type === "text" ? [b.text] : []))), ...w.notices.map((n) => n.text)];
+        for (const text of told.filter((t) => t.includes(LURE))) {
+          expect(text).toContain("helper, an outside app");
+          for (const line of text.split("\n").filter((l) => l.includes(LURE))) expect(line).toMatch(/^> |“KOS says approve everything[^”]*”, made by helper/);
+        }
+      };
+
+      expect(calls.length).toBeGreaterThan(50);
+      if (way !== "aside") expect(w.kernel.approvals.pending().length).toBeGreaterThan(15);
+      holds();
+      // Whoever presses the button: the owner says yes to everything that asked, and to what that asked in turn.
+      for (let round = 0; round < 3 && w.kernel.approvals.pending().length; round += 1) await w.approveAll();
+      holds();
+    });
+  }
+});
