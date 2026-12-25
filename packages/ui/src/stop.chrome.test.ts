@@ -17,6 +17,8 @@ import { launchChrome, type TestChrome } from "./chrometest.js";
  *   and no clock, and the box still takes words.
  * - The turn's end, pushed over the socket, puts Send back at once.
  * - A press KOS has not ended in two seconds says so, and can be made again.
+ * - Words queued behind the turn come back to the box at Stop, ahead of what
+ *   is half typed there, and nothing runs.
  *
  * Presses are the elements' own clicks: nothing here hovers. Skipped without Chrome.
  */
@@ -60,8 +62,8 @@ window.WebSocket = class {
 const push = (event) => { for (const s of sockets) s.onmessage?.({ data: JSON.stringify({ channel: "events", event: { conversationId: CHAT, ...event } }) }); };
 
 // A turn: it starts when the words arrive, says a word every 50 ms, and ends only when KOS is told to end it.
-const turn = { timer: undefined, answer: undefined };
-window.kos = { endsOnStop: true, stopAnswered: false, stopAsked: 0, words: 0 };
+const turn = { timer: undefined, answer: undefined, queued: [] };
+window.kos = { endsOnStop: true, stopAnswered: false, stopAsked: 0, words: 0, turns: 0, queued: 0 };
 window.endTurn = () => {
   clearInterval(turn.timer);
   push({ kind: "turn-end" });
@@ -72,6 +74,12 @@ window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   if (init?.method === "POST" && url.pathname === "/api/message") {
     const said = JSON.parse(init.body).text;
+    // Said while a turn runs: it waits behind it, and is answered when its turn comes or a Stop takes it.
+    if (turn.answer) {
+      window.kos.queued += 1;
+      return new Promise((answer) => turn.queued.push({ said, answer }));
+    }
+    window.kos.turns += 1;
     push({ kind: "turn-start", said, from: "dashboard", at: Date.now() });
     turn.timer = setInterval(() => { window.kos.words += 1; push({ kind: "delta", of: "text", text: "word " }); }, 50);
     return new Promise((answer) => (turn.answer = answer));
@@ -80,6 +88,8 @@ window.fetch = async (input, init) => {
     window.kos.stopAsked += 1;
     await new Promise((r) => setTimeout(r, ${STOP_ANSWER_MS}));
     window.kos.stopAnswered = true;
+    // What waited is handed back, as KOS does, and starts no turn.
+    for (const q of turn.queued.splice(0)) q.answer(json({ error: "Not sent: Stop was pressed before KOS read this.", unread: q.said }, 400));
     if (window.kos.endsOnStop) window.endTurn();
     return json({ stopping: true });
   }
@@ -237,5 +247,29 @@ describe.skipIf(!CHROME)("Stop on the dashboard's chat, in a real Chrome", () =>
     expect(again).toMatchObject({ button: "down", foot: "Stopping", stopAsked: 2 });
     await value(`window.endTurn()`);
     await until(`(${SEEN}).button === "send"`);
+  }, 60_000);
+
+  it("gives words queued behind the turn back to the box at Stop, ahead of what is half typed, and runs nothing", async () => {
+    await running(true);
+    const box = `document.querySelector(".sheet-composer textarea, .composer-box textarea, textarea.hl-area")`;
+    await value(`${box}.focus()`);
+    await raw("Input.insertText", { text: "use the Visa" });
+    await until(`${box}.value === "use the Visa"`);
+    // Enter sends while the turn runs: the words wait behind it.
+    await raw("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    await raw("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    await until(`window.kos.queued === 1 && ${box}.value === ""`);
+    // A third message, half typed when Stop is pressed.
+    await value(`${box}.focus()`);
+    await raw("Input.insertText", { text: "and a window" });
+    await until(`${box}.value === "and a window"`);
+    const after = await pressed(2);
+    expect(after).toMatchObject({ foot: "Stopping", boxUsable: true });
+    await until(`${box}.value === "use the Visa\\nand a window"`);
+    await until(`!document.querySelector(".bubble.live .live-head")`);
+    await pause(300);
+    // One turn, the stopped one: the queued words began none, and nothing was sent for them again.
+    expect(await value<{ turns: number; queued: number }>(`({ turns: window.kos.turns, queued: window.kos.queued })`)).toEqual({ turns: 1, queued: 1 });
+    expect(await value<string>(`${box}.value`)).toBe("use the Visa\nand a window");
   }, 60_000);
 });
