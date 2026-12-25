@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The types and the lint.
+  # The types and the lint, once for every job: the others compile without checking types.
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -40,15 +40,6 @@ jobs:
 
       - run: pnpm typecheck
 
-      - name: TEMPORARY, a build that checks no types emits the same files
-        run: |
-          mkdir /tmp/checked
-          for p in shared kit browser harness computer client cli; do mv packages/$p/dist /tmp/checked/$p; done
-          find packages -name '*.tsbuildinfo' -not -path '*/node_modules/*' -delete
-          time pnpm exec tsc -b --noCheck
-          for p in shared kit browser harness computer client cli; do diff -rq /tmp/checked/$p packages/$p/dist || true; done | tee /tmp/differ | head -30
-          echo "files: $(find /tmp/checked -type f | wc -l), differ: $(wc -l </tmp/differ)"
-
       - run: pnpm lint
 
       - &memory
@@ -74,30 +65,32 @@ jobs:
       - *node
 
       # search.grep shells out to ripgrep; without it those tests only skip.
-      # Ubuntu's mirrors are sometimes out of reach from the runners, so the
-      # release from GitHub stands in.
+      # The release from GitHub, pinned by its digest, spares a refresh of
+      # Ubuntu's package lists; Ubuntu's package stands in when it is out of reach.
       - &ripgrep
         name: Install ripgrep
         run: |
-          if ! (sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep); then
-            v=14.1.1
-            name=ripgrep-$v-x86_64-unknown-linux-musl
-            sha=4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
-            curl -fsSL --retry 3 -o /tmp/rg.tar.gz "https://github.com/BurntSushi/ripgrep/releases/download/$v/$name.tar.gz"
+          v=14.1.1
+          name=ripgrep-$v-x86_64-unknown-linux-musl
+          sha=4cf9f2741e6c465ffdb7c26f38056a59e2a2544b51f7cc128ef28337eeae4d8e
+          if curl -fsSL --retry 3 -o /tmp/rg.tar.gz "https://github.com/BurntSushi/ripgrep/releases/download/$v/$name.tar.gz"; then
             echo "$sha  /tmp/rg.tar.gz" | sha256sum -c -
             tar -xzf /tmp/rg.tar.gz -C /tmp
             sudo install /tmp/$name/rg /usr/local/bin/rg
+          else
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep
           fi
           rg --version
 
       - *install
 
+      # The JavaScript of a checked build, byte for byte, without the time the static job spends on types.
       # The tests import the workspace's packages from it. The extension's test drives the built extension,
       # and the artifact runtime suites read ui/dist/page-lib and skip without it.
       - &build
         name: Build the packages, KOS for Chrome and the UI assets
         run: |
-          pnpm exec tsc -b
+          pnpm exec tsc -b --noCheck
           pnpm -C packages/browser-extension build
           pnpm -C packages/ui build
 
@@ -192,7 +185,7 @@ jobs:
       - *install
 
       # The tests import the workspace's packages from their builds.
-      - run: pnpm exec tsc -b
+      - run: pnpm exec tsc -b --noCheck
 
       # Last, KOS for Mac's install and build lock, on the macOS they are for: a Linux shard skips the install.
       - name: macOS jail suites, and the install of KOS for Mac
@@ -232,7 +225,7 @@ jobs:
       - *install
 
       # The tests import the workspace's packages from their builds.
-      - run: pnpm exec tsc -b
+      - run: pnpm exec tsc -b --noCheck
 
       - name: Jail and tool tests under bubblewrap
         run: pnpm exec vitest run packages/harness/src/sandbox packages/harness/src/tools
@@ -356,8 +349,23 @@ jobs:
 
       - run: swift --version
 
-      # Builds the app and its tests, then runs them.
-      - run: swift test
+      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
+      # own listing of every file here and in what it builds on (mode, content and path), the runner's image and
+      # the toolchain, with no fallback to a near match. The tests themselves always run.
+      - name: Name the build
+        id: build
+        run: echo "key=device-macos-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages/device-macos packages/device-shared; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+
+      - id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/device-macos/.build
+          key: ${{ steps.build.outputs.key }}
+
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: swift build --build-tests
+
+      - run: swift test --skip-build
 
       - *memory
 
@@ -386,7 +394,23 @@ jobs:
       - *checkout
       - *sample
 
-      - run: swift test
+      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
+      # own listing of every file here and in what it builds on (mode, content and path), the runner's image and
+      # the toolchain, with no fallback to a near match. The tests themselves always run.
+      - name: Name the build
+        id: build
+        run: echo "key=device-shared-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages/device-shared; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+
+      - id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/device-shared/.build
+          key: ${{ steps.build.outputs.key }}
+
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: swift build --build-tests
+
+      - run: swift test --skip-build
 
       - *memory
 
@@ -400,7 +424,23 @@ jobs:
       - *checkout
       - *sample
 
-      - run: swift test
+      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
+      # own listing of every file here and in what it builds on (mode, content and path), the runner's image and
+      # the toolchain, with no fallback to a near match. The tests themselves always run.
+      - name: Name the build
+        id: build
+        run: echo "key=device-ios-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages/device-ios packages/device-shared; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+
+      - id: built
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/device-ios/.build
+          key: ${{ steps.build.outputs.key }}
+
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: swift build --build-tests
+
+      - run: swift test --skip-build
 
       - *memory
 
