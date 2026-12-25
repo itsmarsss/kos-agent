@@ -1,4 +1,4 @@
-import { Face, Field, NavIcon, PlacePicker, SheetFoot, toast, type Place } from "@kos/kit";
+import { Explain, Face, Field, NavIcon, type Place, PlacePicker, SheetFoot, toast } from "@kos/kit";
 import { checkName, EXPORT_WORDS, KIND_EXPORTS, RENAME_DESCRIPTION_MAX, RENAME_TITLE_MAX, WORKSPACE_SCOPE, sheetDataOf, type ExportFormat, type HtmlPage, slugWords, timeWords } from "@kos/shared";
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 
@@ -290,7 +290,7 @@ export function useArtifactOps({ projects, onChanged, onError }: { projects: Pro
               <input className="kos-input" value={dialog.title} autoFocus={!isCoarse()} aria-invalid={titleError !== null} onFocus={(e) => e.target.select()} onChange={(e) => setDialog({ kind: "rename", record: dialog.record, description: dialog.description, title: e.target.value })} />
             </Field>
             {dialog.record.kind === "html" && (
-              <Field label="Description" hint="One sentence: what it is for.">
+              <Field label="Description" hint={<Explain>One sentence: what it is for.</Explain>}>
                 <textarea className="kos-input artifact-dialog-about" rows={3} maxLength={RENAME_DESCRIPTION_MAX} value={dialog.description} onChange={(e) => setDialog({ ...dialog, description: e.target.value })} />
               </Field>
             )}

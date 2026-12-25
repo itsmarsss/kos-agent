@@ -1,4 +1,4 @@
-import { RefChip, SettingRow, SettingsCard, StatusStrip, Switch, toast, useInstantSetting } from "@kos/kit";
+import { Explain, RefChip, SettingRow, SettingsCard, StatusStrip, Switch, toast, useInstantSetting } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type McpServerInfo, type ModuleInfo, type SkillInfo } from "../api.js";
@@ -94,7 +94,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
         sub="One KOS wrote is on; one you install is off until you switch it on."
         {...(list.length ? { action: <Select label="Which skills" value={view} options={skillViews(list)} onChange={setView} /> } : {})}
       >
-        {listed && list.length === 0 && <SettingRow label="Nothing installed yet" description="Add one below, or ask KOS in a chat to make one." />}
+        {listed && list.length === 0 && <SettingRow label="Nothing installed yet" description={<Explain>Add one below, or ask KOS in a chat to make one.</Explain>} />}
         {list.filter((sk) => matchesSkillView(sk, view)).map((sk) => {
           const actions: RowAction[] = [
             { label: "Open", act: () => (window.location.hash = hrefFor({ name: "files", path: sk.file })) },
@@ -128,7 +128,7 @@ function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; relo
   return (
     <>
       <SettingsCard title="MCP servers" sub="Programs that give KOS more tools. KOS asks before each of a server's tools runs, until you mark that tool safe.">
-        {servers?.length === 0 && <SettingRow label="Nothing connected yet" description="Add one below." />}
+        {servers?.length === 0 && <SettingRow label="Nothing connected yet" description={<Explain>Add one below.</Explain>} />}
         {(servers ?? []).map((s) => (
           <MenuRow
             key={s.name}
@@ -187,7 +187,7 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
         </SettingsCard>
       )}
       <SettingsCard title="Your modules" sub="Add-ons with new tools, or a kind of project KOS can make again and again. A new one is off until you switch it on.">
-        {listed && listed.list.length === 0 && <SettingRow label="None of your own yet" description="Ask KOS in a chat to make one, or install one below." />}
+        {listed && listed.list.length === 0 && <SettingRow label="None of your own yet" description={<Explain>Ask KOS in a chat to make one, or install one below.</Explain>} />}
         {(listed?.list ?? []).map((m) => (
           <MenuRow
             key={m.name}

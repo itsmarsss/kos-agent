@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from "react";
 
 import { checkName, kindWord, NAME_MAX } from "@kos/shared";
-import { Field, SheetFoot } from "@kos/kit";
+import { Explain, Field, SheetFoot } from "@kos/kit";
 
 import { fieldErrorOf } from "./api.js";
 import { Drawer } from "./Drawer.js";
@@ -65,7 +65,7 @@ export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewPro
     <Drawer
       open={open}
       title="New project"
-      subtitle="A name and a kind; empty until you or KOS put something in it"
+      subtitle={<Explain>A name and a kind; empty until you or KOS put something in it</Explain>}
       onClose={onClose}
       footer={
         <SheetFoot
@@ -101,7 +101,7 @@ export function NewProjectDialog({ open, onClose, onCreate, taken = [] }: NewPro
             }}
           />
         </Field>
-        <Field label="Kind" hint="Empty to begin with: a chat of its own, and nothing else until you or KOS put something there.">
+        <Field label="Kind" hint={<Explain>Empty to begin with: a chat of its own, and nothing else until you or KOS put something there.</Explain>}>
           <Select
             className="settings-select"
             label="Kind"

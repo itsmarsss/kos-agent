@@ -1,5 +1,5 @@
 import { engineModel, providerWord, type EngineChoice, type ModelPick } from "@kos/shared";
-import { Chips, Pill, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting } from "@kos/kit";
+import { Chips, Explain, Pill, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api, type ModelSettings, type TaskModelSetting } from "../api.js";
@@ -170,7 +170,7 @@ export function ModelsTab(): ReactElement {
           </SettingRow>
         )}
         {sdk && (
-          <SettingRow label="Thinking effort" description="How long it thinks before it answers." wide>
+          <SettingRow label="Thinking effort" description={<Explain>How long it thinks before it answers.</Explain>} wide>
             {efforts.length ? (
               <Chips small label="Thinking effort" options={[["", "Usual"], ...efforts.map((e) => [e, e.charAt(0).toUpperCase() + e.slice(1)] as const)] as const} selected={pick.value.effort ?? ""} onChoose={(effort) => pick.set({ ...(pick.value.model ? { model: pick.value.model } : {}), ...(effort ? { effort: effort as ModelPick["effort"] } : {}) })} />
             ) : (
@@ -183,7 +183,7 @@ export function ModelsTab(): ReactElement {
         </SettingRow>
         {engineList?.error && <div className="settings-card-note">{engineList.error}</div>}
       </SettingsCard>
-      <SettingsCard title="Models by task" sub="Used from the next message. Edit sets the provider, model, thinking and token limit.">
+      <SettingsCard title="Models by task" sub={<Explain>Used from the next message. Edit sets the provider, model, thinking and token limit.</Explain>}>
         {TASKS.map((t) => (
           <SettingRow key={t.key} label={t.label} description={sdk && t.key === "reasoning" ? `On ${engineName}, chats use the engine's model above; this runs schedules.` : t.hint} pills={read?.saved[t.key]?.model || read?.saved[t.key]?.provider ? <Pill tone="accent">Changed</Pill> : undefined} wide>
             <span className="setting-value" title={taskModel(tasks.value[t.key], read?.routes?.[t.key])}>
@@ -195,7 +195,7 @@ export function ModelsTab(): ReactElement {
           </SettingRow>
         ))}
       </SettingsCard>
-      <SettingsCard title="Provider keys" sub="Write-only: KOS shows the last four characters, never the key. Each saves on its own Save.">
+      <SettingsCard title="Provider keys" sub={<Explain>Write-only: KOS shows the last four characters, never the key. Each saves on its own Save.</Explain>}>
         {keys.map((k) => {
           const meta = s.payload.secrets[k]!;
           return (

@@ -1,5 +1,5 @@
 import { toolWords } from "@kos/shared";
-import { DangerZone, Pill, SettingRow, SettingsCard, StatusStrip, Tag, toast, useInstantSetting } from "@kos/kit";
+import { DangerZone, Explain, Pill, SettingRow, SettingsCard, StatusStrip, Tag, toast, useInstantSetting } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api, type BrowserSessions, type PermissionRule } from "../api.js";
@@ -135,7 +135,7 @@ export function SecurityTab(): ReactElement {
             }
           : {})}
       >
-        {rules?.length === 0 && <SettingRow label="Nothing kept yet" description="When KOS asks before a risky step, Always lets it take that same step again without asking." />}
+        {rules?.length === 0 && <SettingRow label="Nothing kept yet" description={<Explain>When KOS asks before a risky step, Always lets it take that same step again without asking.</Explain>} />}
         {shownRules.map((r) => (
           <SettingRow
             key={r.id}

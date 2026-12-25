@@ -1,4 +1,4 @@
-import { Chips, Face, KOS_SEED, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting, type FaceLook } from "@kos/kit";
+import { Chips, Explain, Face, type FaceLook, KOS_SEED, SettingRow, SettingsCard, StatusStrip, toast, useInstantSetting } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api } from "../api.js";
@@ -123,21 +123,21 @@ export function GeneralTab(): ReactElement {
         </SettingsCard>
       )}
       <SettingsCard title="You">
-        <TextRow label="Name" description="What KOS calls you." control={name} />
-        <Row label="Time zone" description="Schedules and “today” follow it." wide>
+        <TextRow label="Name" description={<Explain>What KOS calls you.</Explain>} control={name} />
+        <Row label="Time zone" description={<Explain>Schedules and “today” follow it.</Explain>} wide>
           {zones.length > 0 ? (
             <Select label="Time zone" value={zone.value} options={zones.map((z) => ({ value: z, label: z }))} onChange={zone.set} />
           ) : (
             <input className="kos-input" aria-label="Time zone" defaultValue={zone.value} onBlur={(e) => zone.set(e.target.value.trim())} />
           )}
         </Row>
-        <Row label="Owner id" description="Who you are on every channel. Set at first run.">
+        <Row label="Owner id" description={<Explain>Who you are on every channel. Set at first run.</Explain>}>
           <span className="setting-value setting-value--mono">{payload.profile.ownerId}</span>
           <button type="button" className="btn btn--sm btn--ghost" onClick={() => void navigator.clipboard.writeText(payload.profile.ownerId).then(() => toast.success("Copied your owner id"), (err: unknown) => toast.error(err))}>
             Copy
           </button>
         </Row>
-        <Row label="Standing rules" description={STANDING_RULES_HINT}>
+        <Row label="Standing rules" description={<Explain>{STANDING_RULES_HINT}</Explain>}>
           <a className="link" href={hrefFor({ name: "memory" })}>
             Open Memory
           </a>
@@ -158,13 +158,13 @@ export function GeneralTab(): ReactElement {
             }
           : {})}
       >
-        <Row label="Theme" description="Every dashboard tab, and devices set to follow it." wide>
+        <Row label="Theme" description={<Explain>Every dashboard tab, and devices set to follow it.</Explain>} wide>
           <Chips small label="Theme" options={THEMES} selected={theme.value} onChoose={theme.set} />
         </Row>
-        <Row label="Density" scope="this-browser" description="Comfortable is larger type and spacing, for a phone." wide>
+        <Row label="Density" scope="this-browser" description={<Explain>Comfortable is larger type and spacing, for a phone.</Explain>} wide>
           <Chips small label="Density" options={DENSITIES} selected={density.value} onChoose={density.set} />
         </Row>
-        <Row label="KOS's face" description="The blob in the sidebar, the chats and the tab icon. Left alone, it comes from the name." below={faceOpen ? <FaceEditor seed={KOS_SEED} value={face.value} onChange={face.set} label="KOS's face" /> : undefined}>
+        <Row label="KOS's face" description={<Explain>The blob in the sidebar, the chats and the tab icon. Left alone, it comes from the name.</Explain>} below={faceOpen ? <FaceEditor seed={KOS_SEED} value={face.value} onChange={face.set} label="KOS's face" /> : undefined}>
           {!faceOpen && <Face seed={KOS_SEED} look={face.value} size={24} label="" />}
           <button type="button" className="btn btn--sm" aria-expanded={faceOpen} onClick={() => setFaceOpen((v) => !v)}>
             {faceOpen ? "Done" : "Change"}

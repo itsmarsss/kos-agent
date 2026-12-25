@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import { Chips, Face, Field, GroupHead, SheetFoot } from "@kos/kit";
+import { Chips, Explain, Face, Field, GroupHead, SheetFoot } from "@kos/kit";
 import { checkName, slugWords } from "@kos/shared";
 
 import { api, fieldErrorOf, type AgentDraft, type AgentInfo, type FaceLook } from "./api.js";
@@ -164,7 +164,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
                   }}
                 />
               </Field>
-              <Field label="What it is for" required hint="One line, as a list would show it.">
+              <Field label="What it is for" required hint={<Explain>One line, as a list would show it.</Explain>}>
                 <input className="kos-input" value={draft.description} placeholder="Watches one listing and says when it drops" onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
               </Field>
             </div>
@@ -218,7 +218,7 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
             <SchedulePicker value={draft.schedule} allowNone onChange={(schedule) => setDraft({ ...draft, schedule })} />
           </Field>
           {draft.schedule.trim() !== "" && (
-            <Field label="On each run" required hint="What it is told each time, in its own thread.">
+            <Field label="On each run" required hint={<Explain>What it is told each time, in its own thread.</Explain>}>
               <textarea className="kos-input" rows={3} value={draft.prompt} placeholder="Look at the listing and compare with what you remember." onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} />
             </Field>
           )}

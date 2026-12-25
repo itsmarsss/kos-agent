@@ -1,4 +1,4 @@
-import { DangerZone, SettingsCard, StatusStrip, toast } from "@kos/kit";
+import { DangerZone, Explain, SettingsCard, StatusStrip, toast } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api, type RestartState } from "../api.js";
@@ -44,13 +44,13 @@ export function SystemTab(): ReactElement {
           { label: "Restart", value: restart?.pending ? "Waiting" : "None asked for", detail: restart?.pending ? (restart.busy.length ? `On ${restart.busy.join(", ")}` : "Restarting now") : "Waits until nothing is mid-turn" },
         ]}
       />
-      <SettingsCard title="Workspace" sub="One folder holds everything KOS owns. KOS cannot see outside it.">
-        <Row label="Workspace" description="Chosen when the host starts, with --workspace: another folder is a restart, not a setting." wide>
+      <SettingsCard title="Workspace" sub={<Explain>One folder holds everything KOS owns. KOS cannot see outside it.</Explain>}>
+        <Row label="Workspace" description={<Explain>Chosen when the host starts, with --workspace: another folder is a restart, not a setting.</Explain>} wide>
           <span className="setting-value setting-value--mono" title={payload.workspace}>
             {payload.workspace}
           </span>
         </Row>
-        <Row label="Settings file" description="Outside the workspace on purpose: that is what stops KOS reading your keys." wide>
+        <Row label="Settings file" description={<Explain>Outside the workspace on purpose: that is what stops KOS reading your keys.</Explain>} wide>
           <span className="setting-value setting-value--mono" title={payload.envPath ?? undefined}>
             {payload.envPath ?? "none"}
           </span>
@@ -60,7 +60,7 @@ export function SystemTab(): ReactElement {
             <span className="setting-value setting-value--mono">{payload.sitesUrl}</span>
           </Row>
         )}
-        <Row label="Show in Finder" scope="mac-host" onVm="hide" description="Open the workspace folder on this Mac.">
+        <Row label="Show in Finder" scope="mac-host" onVm="hide" description={<Explain>Open the workspace folder on this Mac.</Explain>}>
           <button type="button" className="btn btn--sm" onClick={() => void api.openWorkspace().then(() => toast.success("Opened the workspace in Finder"), (err: unknown) => toast.error(err))}>
             Show in Finder
           </button>
