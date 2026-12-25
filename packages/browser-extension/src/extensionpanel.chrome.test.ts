@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { READY, base, call, devtools, events, forgotten, hostRaw, keys, lines, popup, rawKey, site, startExtension, stopExtension, unpaired, until } from "../test/extensionrig.js";
+import { READY, base, call, devtools, events, forgotten, hostRaw, keys, lines, openPage, popup, rawKey, site, startExtension, stopExtension, unpaired, until, workerSession, workerTarget } from "../test/extensionrig.js";
 
 /**
  * The extension's own pages in a real Chrome, against a KOS played here: the
@@ -13,22 +13,28 @@ import { READY, base, call, devtools, events, forgotten, hostRaw, keys, lines, p
  */
 
 describe.skipIf(!READY)("the extension in a real Chrome", () => {
-  beforeAll(startExtension, 60_000);
-  afterAll(stopExtension);
+  beforeEach(startExtension, 60_000);
+  afterEach(stopExtension);
 
-  it("carries a side panel's chat, asks for a session there, and works in the tab beside it", async () => {
-    const id = new URL(await devtools.evaluate(popup, "location.href") as string).host;
-    await devtools.send("Target.createTarget", { url: `chrome-extension://${id}/panel.html` });
-    const panel = await devtools.attach((u) => u.endsWith("/panel.html"));
-    await devtools.loaded(panel);
+  const extensionPage = async (path: string): Promise<string> => openPage(`chrome-extension://${new URL((await devtools.evaluate(popup, "location.href")) as string).host}${path}`);
+  /** The side panel, its empty chat started by the press of a suggestion and answered by KOS. */
+  const chatting = async (): Promise<string> => {
+    const panel = await extensionPage("/panel.html");
     await until(() => events.some((e) => e.name === "chat.open"));
-    const text = (): Promise<string> => devtools.evaluate(panel, "document.body.innerText") as Promise<string>;
     // An empty chat offers a start; pressing one says it to KOS.
     for (let i = 0; i < 100 && !(await devtools.evaluate(panel, "!!document.querySelector('.suggest button')")); i++) await until(() => false, 100);
     await devtools.evaluate(panel, "document.querySelector('.suggest button').click()");
     await until(() => events.some((e) => e.name === "chat.send"));
     expect(events.find((e) => e.name === "chat.send")?.data).toMatchObject({ text: "Summarize this page", beside: { kind: expect.stringMatching(/page|other/) } });
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "Summarize this page" }, { role: "kos", text: "It is a **shop**." }] })).toMatchObject({ ok: true });
+    return panel;
+  };
+  const pairBy = (code: string): Promise<unknown> => devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(`kos-device://pair?url=${encodeURIComponent(base)}&code=${code}`)}, name: "Test Chrome" })`);
+  const unpairFirst = (): Promise<unknown> => devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "unpair", id: "dev_test" })`);
+
+  it("carries a side panel's chat, asks for a session there, and works in the tab beside it", async () => {
+    const panel = await chatting();
+    const text = (): Promise<string> => devtools.evaluate(panel, "document.body.innerText") as Promise<string>;
     await until(() => false, 300);
     expect(await text()).toContain("It is a shop.");
     // The tab beside the panel: KOS reads it only for the panel's chat, and only once the owner allows reading pages.
@@ -127,7 +133,8 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 40_000);
 
   it("talks to KOS in the side panel: words in the box as they are heard, sent whole, a session paused meanwhile, and Stop said aloud", async () => {
-    const panel = await devtools.attach((u) => u.endsWith("/panel.html"));
+    const panel = await chatting();
+    await openPage(`${site}/beside`);
     const mic = "document.querySelector('.voice-controls > button:last-child')";
     const sends = (): string[] => events.filter((e) => e.name === "chat.send").map((e) => String(e.data["text"]));
     const count = (name: string): number => events.filter((e) => e.name === name).length;
@@ -279,8 +286,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await shown(".working--held", false);
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "the mug on the left" }, { role: "kos", text: "That one." }] })).toMatchObject({ ok: true });
     // The talk shortcut's own keys pause it as any key does; the command, once it fires, gives that back, and speaking pauses it for the voice.
-    const worker = String(((await devtools.send("Target.getTargets")) as { targetInfos: { targetId: string; type: string }[] }).targetInfos.find((t) => t.type === "service_worker")?.targetId);
-    const background = String((await devtools.send("Target.attachToTarget", { targetId: worker, flatten: true }))["sessionId"]);
+    const background = await workerSession();
     const windowId = await devtools.evaluate(panel, "chrome.windows.getCurrent().then((w) => w.id)");
     expect(await devtools.evaluate(background, `chrome.commands.getAll().then((all) => all.find((c) => c.name === "talk").shortcut)`)).toMatch(/Space$/);
     await key("Alt", "AltLeft", 18);
@@ -433,12 +439,9 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 60_000);
 
   it("never waits forever: words KOS does not take come back, and a KOS that never shows the chat is said to", async () => {
-    const id = new URL((await devtools.evaluate(popup, "location.href")) as string).host;
-    const first = await devtools.attach((u) => u.endsWith("/panel.html"));
+    const first = await chatting();
     // A second panel, on a KOS that will never show it the chat.
-    await devtools.send("Target.createTarget", { url: `chrome-extension://${id}/panel.html?again` });
-    const second = await devtools.attach((u) => u.endsWith("/panel.html?again"));
-    await devtools.loaded(second);
+    const second = await extensionPage("/panel.html?again");
     await devtools.evaluate(
       first,
       `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'are you there'); ta.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => document.querySelector('.send').click(), 50); })()`,
@@ -459,8 +462,8 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   it("says why KOS turned it away, in KOS's words, and pairs again from the card with a key of its own", async () => {
     type Line = { id: string; url: string; link: string; detail?: string };
     const kos = async (): Promise<Line[]> => ((await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "state" })`)) as { value: { kos: Line[] } }).value.kos;
-    const link = `kos-device://pair?url=${encodeURIComponent(base)}&code=test-three`;
-    await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(link)}, name: "Test Chrome" })`);
+    expect(await unpairFirst()).toMatchObject({ ok: true });
+    await pairBy("test-three");
     await until(() => lines.has("dev_three"));
     // KOS forgets it while it is away; at its next hello it is told why.
     forgotten.add("dev_three");
@@ -495,9 +498,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
 
   /** The extension's worker stopped, as Chrome stops an idle one or a restart does: the next message starts it afresh from storage. */
   const restartWorker = async (): Promise<void> => {
-    const { targetInfos } = (await devtools.send("Target.getTargets")) as { targetInfos: { targetId: string; type: string; url: string }[] };
-    const worker = targetInfos.find((t) => t.type === "service_worker" && t.url.endsWith("/worker.js"));
-    if (worker) await devtools.send("Target.closeTarget", { targetId: worker.targetId });
+    await devtools.send("Target.closeTarget", { targetId: await workerTarget() });
     await until(() => false, 300);
   };
   type Shown = { id: string; link: string; detail?: string };
@@ -510,15 +511,15 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     devtools.evaluate(popup, `new Promise((res) => { const r = indexedDB.open("kos", 1); r.onsuccess = () => { const q = r.result.transaction("keys").objectStore("keys").getAllKeys(); q.onsuccess = () => res(q.result); }; })`);
 
   it("keeps the key for an id a KOS gives again, and says a KOS that refuses the pairing in its words", async () => {
-    await devtools.send("Page.reload", {}, popup);
-    await devtools.loaded(popup);
-    const again = `kos-device://pair?url=${encodeURIComponent(base)}&code=test-again`;
-    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(again)}, name: "Test Chrome" })`)).toMatchObject({ ok: true });
+    expect(await unpairFirst()).toMatchObject({ ok: true });
+    expect(await pairBy("test-again")).toMatchObject({ ok: true });
+    await until(() => lines.has("dev_again"));
+    // The same id a second time.
+    expect(await pairBy("test-again")).toMatchObject({ ok: true });
     expect(await storedKeys()).toContain("device:dev_again");
     await restartWorker();
     expect(await settled((k) => k[0]?.link === "online")).toMatchObject([{ id: "dev_again", link: "online" }]);
-    const taken = `kos-device://pair?url=${encodeURIComponent(base)}&code=test-taken`;
-    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(taken)}, name: "Test Chrome" })`)).toEqual({ ok: false, error: "this device is already paired" });
+    expect(await pairBy("test-taken")).toEqual({ ok: false, error: "this device is already paired" });
     expect((await shownKos()).map((k) => k.id)).toEqual(["dev_again"]);
   }, 30_000);
 
@@ -545,6 +546,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await settled((k) => k[0]?.link === "unpaired")).toEqual([expect.objectContaining({ id: "dev_legacy", link: "unpaired", detail: "This Chrome no longer has the key it paired with. Pair again." })]);
     expect(await storedKeys()).toEqual([]);
   }, 30_000);
+
   it("keeps the popup one size, its page scrolling inside, between home, settings, the pairing form and an open drawer", async () => {
     // In front, as a popup always is: a tab behind others gets no frames, and its pages never finish moving.
     await devtools.send("Page.bringToFront", {}, popup);

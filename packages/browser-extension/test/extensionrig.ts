@@ -15,8 +15,9 @@ import { deviceProof, hostProof } from "../src/protocol.js";
 /**
  * What the extension's Chrome suites share: a Chrome with the built
  * extension in it, paired to a KOS played here, and what each tells the
- * other. Each suite's file starts one of its own (startExtension) and stops
- * it (stopExtension); what these names hold changes as it runs.
+ * other. Every test starts one of its own (startExtension) and stops it
+ * (stopExtension), so nothing one leaves, passing or failing (a draft, a
+ * session, a hidden site, a stored key), is there for the next to see.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
@@ -155,6 +156,9 @@ export const until = async (check: () => boolean, ms = 10_000): Promise<void> =>
 };
 
 export async function startExtension(): Promise<void> {
+  for (const kept of [keys, lines, unpaired, forgotten, replies]) kept.clear();
+  events.length = hellos.length = pressed = 0;
+  device = deviceKey = undefined;
   server = createServer((req, res) => {
     // KOS's pairing, as the real one answers it (readable from any origin, no preflight); the page KOS's tab opens.
     if (req.url === "/api/devices/pair" && req.method === "POST") {
@@ -253,6 +257,25 @@ export async function startExtension(): Promise<void> {
   const paired = (await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(link)}, name: "Test Chrome" })`)) as { ok: boolean; error?: string };
   expect(paired).toMatchObject({ ok: true });
   await until(() => device !== undefined);
+}
+
+/** Another page of the extension's or the site's, in a tab of its own: its DevTools session, once it has loaded. */
+export async function openPage(url: string): Promise<string> {
+  await devtools.send("Target.createTarget", { url });
+  const page = await devtools.attach((u) => u === url);
+  await devtools.loaded(page);
+  return page;
+}
+
+/** The DevTools session of the extension's own worker: Chrome runs workers of its own beside it, with no extension's APIs of ours. */
+export async function workerSession(): Promise<string> {
+  return String((await devtools.send("Target.attachToTarget", { targetId: await workerTarget(), flatten: true }))["sessionId"]);
+}
+export async function workerTarget(): Promise<string> {
+  const { targetInfos } = (await devtools.send("Target.getTargets")) as { targetInfos: { targetId: string; type: string; url: string }[] };
+  const ours = targetInfos.find((t) => t.type === "service_worker" && t.url.endsWith("/worker.js"));
+  if (!ours) throw new Error("the extension's worker is not running");
+  return ours.targetId;
 }
 
 export async function stopExtension(): Promise<void> {

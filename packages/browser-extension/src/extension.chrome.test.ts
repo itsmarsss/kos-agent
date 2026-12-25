@@ -1,8 +1,8 @@
 import { Page, type Session } from "@kos/browser";
 import { KOS_SEED, drawingOf, lookOf, outline, smoothPath } from "@kos/shared";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { PRESSES, READY, base, boxOf, call, device, deviceKey, devtools, drawn, events, hellos, jpegSize, lines, popup, pressed, site, startExtension, stopExtension, unpaired, until } from "../test/extensionrig.js";
+import { PRESSES, READY, base, boxOf, call, device, deviceKey, devtools, drawn, events, jpegSize, lines, popup, pressed, site, startExtension, stopExtension, unpaired, until } from "../test/extensionrig.js";
 import { GRACE_MS } from "./session.js";
 
 /**
@@ -12,14 +12,40 @@ import { GRACE_MS } from "./session.js";
  * the page, and the owner's own click taking the tab over. A second KOS,
  * the same server by another name, is paired beside it and told this Chrome
  * is busy; a site the owner hides is closed to KOS. The side panel, the
- * popup and pairing again are in extensionpanel.chrome.test.ts. Run on the
+ * popup and pairing again are in extensionpanel.chrome.test.ts, a tab the
+ * owner handed KOS in extensionhanded.chrome.test.ts. Run on the
  * built extension (pnpm -C packages/browser-extension build); skipped
  * without a Chrome or a build.
  */
 
 describe.skipIf(!READY)("the extension in a real Chrome", () => {
-  beforeAll(startExtension, 60_000);
-  afterAll(stopExtension);
+  beforeEach(startExtension, 60_000);
+  afterEach(stopExtension);
+
+  /** A session, s1, the owner allows in the extension's own window. */
+  const allowed = async (): Promise<void> => {
+    const begun = call("session.begin", { session: "s1", task: "buy the thing", requester: "Shopping", minutes: 15 });
+    const consent = await devtools.attach((u) => u.includes("/consent.html"));
+    await devtools.loaded(consent);
+    // Allow is wired only once the window has the ask from the worker; its length choices appear in the same moment.
+    for (let i = 0; i < 100 && !(await devtools.evaluate(consent, "document.querySelectorAll('#minutes button').length > 0")); i++) await until(() => false, 100);
+    expect(await devtools.evaluate(consent, "document.getElementById('task').textContent")).toBe("buy the thing");
+    await devtools.evaluate(consent, "document.getElementById('allow').click()");
+    const answer = await begun;
+    expect(answer).toMatchObject({ ok: true, result: { granted: true } });
+  };
+  /** That session with KOS on a page of the site in a tab it opened, its overlay in: the tab, as KOS names it. */
+  const shopping = async (): Promise<string> => {
+    await allowed();
+    const tab = ((await call("tabs.open", { session: "s1", url: `${site}/shop` }))["result"] as { tab: string }).tab;
+    expect(await call("cdp.send", { session: "s1", tab, method: "Page.enable", params: {} })).toMatchObject({ ok: true });
+    const page = await devtools.attach((u) => u.endsWith("/shop"));
+    await devtools.loaded(page);
+    for (let i = 0; i < 100 && !(await devtools.evaluate(page, "!!document.querySelector('kos-overlay')")); i++) await until(() => false, 50);
+    expect(await devtools.evaluate(page, "!!document.querySelector('kos-overlay')")).toBe(true);
+    await devtools.send("Target.detachFromTarget", { sessionId: page });
+    return tab;
+  };
 
   it("pairs, proves both keys, and keeps the connection with pings", () => {
     expect(deviceKey).toBeDefined();
@@ -56,19 +82,12 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
 
   it("asks the owner before a session, in a window of its own, and refuses a call outside one", async () => {
     expect((await call("tabs.list", { session: "s1" }))["error"]).toMatchObject({ code: "no_session" });
-    const begun = call("session.begin", { session: "s1", task: "buy the thing", requester: "Shopping", minutes: 15 });
-    const consent = await devtools.attach((u) => u.includes("/consent.html"));
-    await devtools.loaded(consent);
-    // Allow is wired only once the window has the ask from the worker; its length choices appear in the same moment.
-    for (let i = 0; i < 100 && !(await devtools.evaluate(consent, "document.querySelectorAll('#minutes button').length > 0")); i++) await until(() => false, 100);
-    expect(await devtools.evaluate(consent, "document.getElementById('task').textContent")).toBe("buy the thing");
-    await devtools.evaluate(consent, "document.getElementById('allow').click()");
-    const answer = await begun;
-    expect(answer).toMatchObject({ ok: true, result: { granted: true } });
+    await allowed();
     expect((await call("session.begin", { session: "s2", task: "again", requester: "x", minutes: 5 }))["error"]).toMatchObject({ code: "busy" });
   }, 30_000);
 
   it("pairs a second KOS beside the first, which is told this Chrome is busy and cannot act in the other's session", async () => {
+    await allowed();
     const other = base.replace("127.0.0.1", "localhost");
     const link = `kos-device://pair?url=${encodeURIComponent(other)}&code=test-two`;
     const paired = (await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "pair", link: ${JSON.stringify(link)}, name: "Test Chrome" })`)) as { ok: boolean; value: { kos: { id: string }[] } };
@@ -84,6 +103,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 30_000);
 
   it("opens a tab in KOS's window, passes on the commands its hands use, and refuses the rest", async () => {
+    await allowed();
     const opened = await call("tabs.open", { session: "s1", url: `${site}/shop` });
     const tab = (opened["result"] as { tab: string }).tab;
     expect(tab).toMatch(/^\d+$/);
@@ -131,6 +151,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 30_000);
 
   it("reads, waits for words and aims by a selector through the relay, in KOS's own world (audit 5)", async () => {
+    await allowed();
     // Its own tab at its own address, closed after, so the tests after it find the tabs they expect.
     const opened = await call("tabs.open", { session: "s1", url: `${site}/shop?probe=1` });
     const tab = (opened["result"] as { tab: string }).tab;
@@ -154,6 +175,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 30_000);
 
   it("keeps what the model looks for from a page's hooks through the relay, and waits through a relay timeout (audit 6)", async () => {
+    await allowed();
     const opened = await call("tabs.open", { session: "s1", url: `${site}/hooked` });
     const tab = (opened["result"] as { tab: string }).tab;
     // The first look for the words times out at the relay, as a device that did not answer in time does; the wait asks again.
@@ -179,7 +201,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 30_000);
 
   it("lets no command reach the overlay's world, by any name for it or an object in it", async () => {
-    const tab = ((await call("tabs.list", { session: "s1" }))["result"] as { tabs: { id: string }[] }).tabs[0]!.id;
+    const tab = await shopping();
     const cdp = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => call("cdp.send", { session: "s1", tab, method, params });
     // The tab's worlds, as this test's own debugger sees them: the overlay's is the one named as the extension names it.
     const page = await devtools.attach((u) => u.endsWith("/shop"));
@@ -266,7 +288,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   const near = (c: { x: number; y: number }, p: { x: number; y: number }): boolean => Math.abs(c.x - p.x) < 0.5 && Math.abs(c.y - p.y) < 0.5;
 
   it("shows KOS's cursor from the start, and glides it to each point KOS acts at before acting there", async () => {
-    const tab = ((await call("tabs.list", { session: "s1" }))["result"] as { tabs: { id: string }[] }).tabs[0]!.id;
+    const tab = await shopping();
     const cdp = async (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
       const r = await call("cdp.send", { session: "s1", tab, method, params });
       if (r["error"]) throw new Error(JSON.stringify(r["error"]));
@@ -376,7 +398,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 30_000);
 
   it("knows its own click from the owner's, and the owner's takes the tab over", async () => {
-    const tab = ((await call("tabs.list", { session: "s1" }))["result"] as { tabs: { id: string }[] }).tabs[0]!.id;
+    const tab = await shopping();
     const cdp = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => call("cdp.send", { session: "s1", tab, method, params });
     // KOS's own click: the page sees it, and nothing pauses.
     for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x: 120, y: 110, button: "left", clickCount: 1 });
@@ -434,8 +456,11 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 30_000);
 
   it("sends no click of KOS's once the owner takes the tab while its cursor is on the way", async () => {
-    const tab = ((await call("tabs.list", { session: "s1" }))["result"] as { tabs: { id: string }[] }).tabs[0]!.id;
+    const tab = await shopping();
     const page = await devtools.attach((u) => u.endsWith("/shop"));
+    // The bar folded to KOS's face by the owner's press on it, which is not their hand on the page.
+    const open = (await boxOf(page, "class", "face"))!;
+    for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, x: (open.left + open.right) / 2, y: (open.top + open.bottom) / 2, button: "left", clickCount: 1 }, page);
     await devtools.evaluate(page, "(window.kosBought = 0, document.getElementById('buy').addEventListener('pointerdown', () => kosBought++), 1)");
     const buy = (await devtools.evaluate(page, "(() => { const r = document.getElementById('buy').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()")) as { x: number; y: number };
     // Past the moment after the last hand back; the cursor far from the button.
@@ -522,6 +547,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 40_000);
 
   it("knows KOS's own click in a frame for KOS's, and sees the owner's hand in a frame from another site", async () => {
+    await allowed();
     const tab = ((await call("tabs.open", { session: "s1", url: `${site}/mixed` }))["result"] as { tab: string }).tab;
     const page = await devtools.attach((u) => u.endsWith("/mixed"));
     await devtools.loaded(page);
@@ -538,7 +564,8 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     }
     await until(() => false, 800);
     expect(paused()).toBe(before);
-    // The owner's click in the other site's frame takes the tab over.
+    // The owner's click in the other site's frame takes the tab over, once the moment after they allowed it has passed.
+    await until(() => false, GRACE_MS);
     const at = await buyIn("cross");
     for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, page);
     await until(() => paused() > before);
@@ -549,7 +576,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   }, 30_000);
 
   it("closes a site the owner hid: no look, no way there, and no name in the tab list", async () => {
-    const tab = ((await call("tabs.list", { session: "s1" }))["result"] as { tabs: { id: string }[] }).tabs[0]!.id;
+    const tab = await shopping();
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "hide", site: "127.0.0.1" })`)).toMatchObject({ ok: true });
     expect((await call("cdp.send", { session: "s1", tab, method: "Runtime.evaluate", params: { expression: "document.title" } }))["error"]).toMatchObject({ code: "hidden_site" });
     expect((await call("tabs.open", { session: "s1", url: `${site}/again` }))["error"]).toMatchObject({ code: "hidden_site" });
@@ -558,7 +585,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   });
 
   it("never works on the paired KOS's own pages: no way there, and no look at a tab already on one", async () => {
-    const tab = ((await call("tabs.list", { session: "s1" }))["result"] as { tabs: { id: string }[] }).tabs[0]!.id;
+    const tab = await shopping();
     expect((await call("tabs.open", { session: "s1", url: `${base}/#/inbox` }))["error"]).toMatchObject({ code: "hidden_site", message: expect.stringContaining("KOS's own") });
     expect((await call("cdp.send", { session: "s1", tab, method: "Page.navigate", params: { url: `${base}/#/settings` } }))["error"]).toMatchObject({ code: "hidden_site" });
     // The tab taken there by other means (the owner, a redirect): nothing of it, and no name in the list.
@@ -573,6 +600,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
   });
 
   it("ends when KOS says, and lets go of the tab, leaving no overlay in any frame", async () => {
+    await allowed();
     const framed = ((await call("tabs.open", { session: "s1", url: `${site}/framed` }))["result"] as { tab: string }).tab;
     await call("cdp.send", { session: "s1", tab: framed, method: "Page.enable", params: {} });
     const page = await devtools.attach((u) => u.endsWith("/framed"));
@@ -584,176 +612,5 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await until(() => events.some((e) => e.name === "session.ended"));
     expect(events.find((e) => e.name === "session.ended")?.data).toMatchObject({ session: "s1", reason: "host" });
     expect((await call("tabs.list", { session: "s1" }))["error"]).toMatchObject({ code: "no_session" });
-  });
-
-  describe("a tab the owner handed, in sessions one after another", () => {
-    let tab = "";
-    let owners = "";
-    const popupSays = (message: Record<string, unknown>): Promise<unknown> => devtools.evaluate(popup, `chrome.runtime.sendMessage(${JSON.stringify(message)})`);
-    const batch = (session: string, calls: { method: string; params?: Record<string, unknown> }[]): Promise<Record<string, unknown>> => call("cdp.batch", { session, tab, calls });
-    const slow = (ms: number): { method: string; params: Record<string, unknown> } => ({ method: "Runtime.evaluate", params: { expression: `new Promise((r) => setTimeout(() => r(1), ${ms}))`, awaitPromise: true, returnByValue: true } });
-    const title = { method: "Runtime.evaluate", params: { expression: "document.title", returnByValue: true } };
-    /** A session KOS may start without asking, as one whose owner left it to its own approvals. */
-    const begin = async (id: string): Promise<void> => {
-      expect(await call("session.begin", { session: id, task: "work in my tab", requester: "Test", minutes: 5 })).toMatchObject({ ok: true, result: { granted: true } });
-    };
-    /** Whether anything but this test has a debugger on the tab: the test's own let go of to ask, and taken up again. */
-    const debugged = async (): Promise<boolean> => {
-      await devtools.send("Target.detachFromTarget", { sessionId: owners });
-      const { targetInfos } = (await devtools.send("Target.getTargets")) as { targetInfos: { url: string; attached: boolean }[] };
-      owners = await devtools.attach((u) => u.endsWith("/mine"));
-      return targetInfos.some((t) => t.url.endsWith("/mine") && t.attached);
-    };
-    const handBack = async (): Promise<void> => {
-      await popupSays({ type: "hand", tab: Number(tab), give: true });
-    };
-
-    beforeAll(async () => {
-      expect(await popupSays({ type: "askFirst", id: "dev_test", on: false })).toMatchObject({ ok: true });
-      await devtools.send("Target.createTarget", { url: `${site}/mine` });
-      owners = await devtools.attach((u) => u.endsWith("/mine"));
-      await devtools.loaded(owners);
-      tab = String(await devtools.evaluate(popup, `chrome.tabs.query({}).then((ts) => ts.find((t) => t.url.endsWith("/mine")).id)`));
-      await handBack();
-    }, 30_000);
-
-    afterAll(async () => {
-      await popupSays({ type: "hand", tab: Number(tab), give: false });
-      await popupSays({ type: "unhide", site: "localhost" });
-      await popupSays({ type: "askFirst", id: "dev_test", on: true });
-      await devtools.evaluate(popup, `chrome.tabs.remove(${tab})`);
-    });
-
-    it("asks Chrome where a tab is once it has let go of it: a hidden site it went to meanwhile stays closed", async () => {
-      await begin("h1");
-      expect(await call("cdp.send", { session: "h1", tab, method: "Runtime.evaluate", params: { expression: "document.title", returnByValue: true } })).toMatchObject({ ok: true });
-      expect(await call("session.end", { session: "h1" })).toMatchObject({ ok: true });
-      // Between sessions, with no debugger on it to hear it, the owner goes to a site they hide.
-      expect(await popupSays({ type: "hide", site: "localhost" })).toMatchObject({ ok: true });
-      await devtools.send("Page.navigate", { url: `${site.replace("127.0.0.1", "localhost")}/secret` }, owners);
-      await devtools.loaded(owners);
-      await begin("h2");
-      expect((await call("cdp.send", { session: "h2", tab, method: "Runtime.evaluate", params: { expression: "document.title", returnByValue: true } }))["error"]).toMatchObject({ code: "hidden_site" });
-      await devtools.send("Page.navigate", { url: `${site}/mine` }, owners);
-      await devtools.loaded(owners);
-      expect(await call("cdp.send", { session: "h2", tab, method: "Runtime.evaluate", params: { expression: "document.title", returnByValue: true } })).toMatchObject({ ok: true, result: { result: { value: "Shop" } } });
-    }, 30_000);
-
-    it("stops a batch whose page goes to a hidden site part way, giving nothing of where it went", async () => {
-      try {
-        const done = (await batch("h2", [{ method: "Page.navigate", params: { url: `${site}/away` } }, title]))["result"] as { results: Record<string, unknown>[] };
-        expect(done.results).toEqual([{ error: expect.objectContaining({ code: "hidden_site" }) }]);
-      } finally {
-        await devtools.send("Page.navigate", { url: `${site}/mine` }, owners);
-        await devtools.loaded(owners);
-      }
-    }, 30_000);
-
-    it("gives KOS nothing of a page a click took to a hidden site, while a command ran or after", async () => {
-      const cdp = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => call("cdp.send", { session: "h2", tab, method, params });
-      try {
-        await devtools.send("Page.navigate", { url: `${site}/link` }, owners);
-        await devtools.loaded(owners);
-        for (const type of ["mousePressed", "mouseReleased"]) expect(await cdp("Input.dispatchMouseEvent", { type, x: 120, y: 110, button: "left", clickCount: 1 })).toMatchObject({ ok: true });
-        // A look begun as the click takes the page away, answered once the tab is on the hidden site: refused, not its answer.
-        expect((await cdp("Runtime.evaluate", { expression: "new Promise((r) => setTimeout(() => r(document.title), 1500))", awaitPromise: true, returnByValue: true }))["error"]).toMatchObject({ code: "hidden_site" });
-        expect((await cdp("Page.captureScreenshot", { format: "jpeg", quality: 60 }))["error"]).toMatchObject({ code: "hidden_site" });
-        expect((await cdp("Runtime.evaluate", { expression: "document.title", returnByValue: true }))["error"]).toMatchObject({ code: "hidden_site" });
-      } finally {
-        await devtools.send("Page.navigate", { url: `${site}/mine` }, owners);
-        await devtools.loaded(owners);
-      }
-      // The tab's history names no hidden site, and goes back to none.
-      const { entries } = (await cdp("Page.getNavigationHistory"))["result"] as { entries: { id: number; url: string; title: string }[] };
-      expect(entries.some((e) => e.url.includes("localhost"))).toBe(false);
-      const hidden = entries.find((e) => e.title === "Hidden from KOS");
-      expect(hidden).toMatchObject({ url: "" });
-      expect((await cdp("Page.navigateToHistoryEntry", { entryId: hidden!.id }))["error"]).toMatchObject({ code: "hidden_site" });
-      expect(await cdp("Runtime.evaluate", { expression: "location.pathname", returnByValue: true })).toMatchObject({ ok: true, result: { result: { value: "/mine" } } });
-    }, 30_000);
-
-    it("tells KOS of a route the page changes to itself, in its main frame only", async () => {
-      const cdp = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => call("cdp.send", { session: "h2", tab, method, params });
-      const routes = (): unknown[] => events.filter((e) => e.name === "cdp.event" && e.data["method"] === "Page.navigatedWithinDocument").map((e) => (e.data["params"] as { url?: unknown }).url);
-      const before = routes().length;
-      // A frame's route first, then the page's: only the page's crosses.
-      await cdp("Runtime.evaluate", { expression: "new Promise((r) => { const f = document.createElement('iframe'); f.src = '/inner'; f.onload = () => { f.contentWindow.history.pushState({}, '', '/inner/next'); r(1); }; document.body.append(f); })", awaitPromise: true });
-      await cdp("Runtime.evaluate", { expression: "history.pushState({}, '', '/mine/next')" });
-      await until(() => routes().length > before);
-      await until(() => false, 300);
-      expect(routes().slice(before)).toEqual([`${site}/mine/next`]);
-      await devtools.send("Page.navigate", { url: `${site}/mine` }, owners);
-      await devtools.loaded(owners);
-    }, 30_000);
-
-    it("refuses the rest of a batch once the owner takes the tab over part way", async () => {
-      // Past the moment after the last hand back, when the owner's hand is not yet a takeover.
-      await until(() => false, GRACE_MS);
-      const running = batch("h2", [slow(600), { method: "Input.dispatchMouseEvent", params: { type: "mouseMoved", x: 5, y: 5 } }]);
-      await until(() => false, 200);
-      for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, x: 300, y: 300, button: "left", clickCount: 1 }, owners);
-      expect((await running)["error"]).toMatchObject({ code: "paused" });
-      expect(await popupSays({ type: "handback" })).toMatchObject({ ok: true });
-    }, 30_000);
-
-    it("refuses the rest of a batch once the owner takes the tab back part way, and lets go of it", async () => {
-      const running = batch("h2", [slow(600), title, title]);
-      await until(() => false, 200);
-      await popupSays({ type: "hand", tab: Number(tab), give: false });
-      expect((await running)["error"]).toMatchObject({ code: "tab" });
-      expect(await debugged()).toBe(false);
-      await handBack();
-      expect(await call("session.end", { session: "h2" })).toMatchObject({ ok: true });
-    }, 30_000);
-
-    it("refuses the rest of a batch once the session ends part way, and does not take the tab up again", async () => {
-      await begin("h3");
-      const running = batch("h3", [slow(600), title, title]);
-      await until(() => false, 200);
-      expect(await call("session.end", { session: "h3" })).toMatchObject({ ok: true });
-      expect((await running)["error"]).toMatchObject({ code: "no_session" });
-      await until(() => false, 300);
-      expect(await debugged()).toBe(false);
-    }, 30_000);
-
-    it("keeps a session across a short drop of its KOS's line, and says so in the hello", async () => {
-      await begin("k1");
-      // The owner takes the tab over, and hands it back while the line is down: the hello says so.
-      expect(await popupSays({ type: "take" })).toMatchObject({ ok: true });
-      const before = hellos.length;
-      const line = device!;
-      line.close();
-      await until(() => line.readyState === 3);
-      expect(await popupSays({ type: "handback" })).toMatchObject({ ok: true });
-      await until(() => hellos.length > before && device?.readyState === 1, 15_000);
-      expect(hellos.at(-1)?.["session"]).toEqual({ id: "k1", paused: false });
-      expect(await call("tabs.list", { session: "k1" })).toMatchObject({ ok: true });
-      expect(await call("session.end", { session: "k1" })).toMatchObject({ ok: true });
-    }, 30_000);
-
-    it("tells KOS a session its stopped worker held is over, in the next worker's hello, and lets its tab go", async () => {
-      await begin("r1");
-      expect(await call("cdp.send", { session: "r1", tab, method: "Runtime.evaluate", params: { expression: "1", returnByValue: true } })).toMatchObject({ ok: true });
-      expect(await debugged()).toBe(true);
-      // Chrome stops the worker, as it does when it likes; the next one starts on the popup's word.
-      const { targetInfos } = (await devtools.send("Target.getTargets")) as { targetInfos: { targetId: string; type: string; url: string }[] };
-      const worker = targetInfos.find((t) => t.type === "service_worker" && t.url.endsWith("/worker.js"))!;
-      const before = hellos.length;
-      await devtools.send("Target.closeTarget", { targetId: worker.targetId });
-      for (let i = 0; i < 100 && hellos.length === before; i++) {
-        await popupSays({ type: "state" }).catch(() => undefined);
-        await until(() => false, 100);
-      }
-      await until(() => hellos.length > before && device?.readyState === 1);
-      expect(hellos.at(-1)?.["session"]).toEqual({ id: "r1", ended: "restarted" });
-      expect((await call("tabs.list", { session: "r1" }))["error"]).toMatchObject({ code: "no_session" });
-      await until(() => false, 300);
-      expect(await debugged()).toBe(false);
-      // Told once: the hello after that says nothing of it.
-      const told = hellos.length;
-      device!.close();
-      await until(() => hellos.length > told, 15_000);
-      expect(hellos.at(-1)?.["session"]).toBeUndefined();
-    }, 45_000);
   });
 });
