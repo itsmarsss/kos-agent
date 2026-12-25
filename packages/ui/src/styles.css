@@ -8430,7 +8430,7 @@ img.ov-shape { object-fit: fill; }
 
 /* A phone's card head puts its buttons on one row: two of them are two of one shape, not a button and a link. */
 @media (max-width: 640px) {
-  .settings-card-action > .btn--ghost { border-color: var(--line); background: var(--panel); color: var(--text); }
+  .settings-card-action > .btn--ghost { border-color: var(--line); background: var(--panel-2); color: var(--text); }
 }
 
 /* A phone's page keeps one gutter and one rhythm. */
