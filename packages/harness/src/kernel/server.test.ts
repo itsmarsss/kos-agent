@@ -2562,9 +2562,9 @@ describe("handleApiRequest", () => {
       const { caller, token } = kernel.callers.create("tool");
       expect((await asCaller("dash", "GET", "memory")).status).toBe(401);
       expect((await asCaller(token, "GET", "memory")).status).toBe(200);
-      // The caller token opens nothing else.
+      // The caller token opens nothing else, and is refused as what it is.
       const other = await handleApiRequest(kernel, { method: "GET", path: "/api/memory", headers: { authorization: `Bearer ${token}` } }, { token: "dash" });
-      expect(other.status).toBe(401);
+      expect(other.status).toBe(403);
       kernel.callers.revoke(caller.id);
       expect((await asCaller(token, "GET", "memory")).status).toBe(401);
     });

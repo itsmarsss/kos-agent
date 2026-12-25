@@ -79,5 +79,7 @@ describe("browsing grants, kept", () => {
     give("c1");
     expect(isKernelTable("browse_grants")).toBe(true);
     expect(TRUST_TABLES.has("browse_grants")).toBe(true);
+    // What an outside app may do, and the ledger of its jobs, asks and spend.
+    for (const table of ["memory_callers", "caller_asks", "caller_jobs", "caller_requests"]) expect(isKernelTable(table) && TRUST_TABLES.has(table)).toBe(true);
   });
 });

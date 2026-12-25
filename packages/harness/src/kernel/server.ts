@@ -85,7 +85,7 @@ import type { BlobJob } from "../tools/agents.js";
 import { saidText, type ModelMessage } from "../models/types.js";
 import { CALLER_KEY_PREFIX, grantOf, oddGrantTags } from "../memory/callers.js";
 import { callerClaim, callerRecall, callerRemember, CallerMemoryRefusal, namesOf, tagsOf, visibleTo } from "../memory/callermemory.js";
-import { FORGET_HOLD_MS, GLOBAL_SCOPE, normalizeKey, RenameError, TAG_LONGEST, TAGS_MOST, tagOk, callerScope, type Fact } from "../memory/facts.js";
+import { FORGET_HOLD_MS, normalizeKey, RenameError, callerScope } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
 import { instantiateBlueprint } from "../modules/blueprint.js";
 import { installModule, originOf, removeModule, run, updateModule } from "../modules/install.js";

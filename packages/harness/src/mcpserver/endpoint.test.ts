@@ -160,6 +160,26 @@ describe("KOS served over MCP", () => {
       expect((await post({ authorization: `Bearer ${acting.token}` })).status).toBe(200);
     });
 
+    it("is given, changed and taken away by the owner through the dashboard's API, and a bad grant is refused", async () => {
+      const made = await owner("/api/callers", { name: "helper", grant: { mode: "act", dailyJobs: 3 } });
+      expect(made.body.caller).toMatchObject({ name: "helper", grant: { mode: "act", accounts: [], dailyJobs: 3, dailyUsd: 5 } });
+      const id = (made.body.caller as { id: number }).id;
+      const token = made.body.token as string;
+      expect((await post({ authorization: `Bearer ${token}` })).status).toBe(200);
+      for (const grant of [{ mode: "admin" }, { mode: "act", dailyJobs: -1 }, { mode: "act", dailyUsd: "lots" }, { mode: "act", accounts: "all" }, "act"]) {
+        expect((await owner("/api/callers/update", { id, grant })).status).toBe(400);
+        expect((await owner("/api/callers", { name: "other", grant })).status).toBe(400);
+      }
+      expect(kernel.callers.get(id)?.grant?.mode).toBe("act");
+      expect(kernel.callers.byName("other")).toBeUndefined();
+      expect((await owner("/api/callers/update", { id, grant: { mode: "read" } })).body).toMatchObject({ grant: { mode: "read" } });
+      // A change that names no grant leaves it as it was.
+      expect((await owner("/api/callers/update", { id, writeGlobal: true })).body).toMatchObject({ writeGlobal: true, grant: { mode: "read" } });
+      expect((await owner("/api/callers/update", { id, grant: null })).body).toMatchObject({ grant: null });
+      expect((await post({ authorization: `Bearer ${token}` })).status).toBe(403);
+      expect(((await owner("/api/callers")).body.callers as { grant: unknown }[]).map((c) => c.grant)).toEqual([null]);
+    });
+
     it("stops answering the moment the key is revoked or its grant is taken away", async () => {
       const key = keyFor("helper", { mode: "read" });
       const client = await connect(key.token);

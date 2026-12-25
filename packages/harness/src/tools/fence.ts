@@ -49,6 +49,9 @@ export const KERNEL_TABLES = new Set([
   "calendar_account_spans",
   "calendar_reminders_sent",
   "calendar_schema",
+  "caller_asks",
+  "caller_jobs",
+  "caller_requests",
   "chat_sessions",
   "chat_session_earlier",
   "chat_taint",
@@ -87,9 +90,11 @@ export const KERNEL_TABLE_PREFIXES = ["memory_", "sqlite_"];
  * runs unattended, `audit_log` the record of what ran and `runs_log` which
  * run each step belongs to, so no statement widens its own reach or rewrites
  * its own history; `secret_uses` is the record of every secret used;
- * `browse_grants` what a chat may browse unasked.
+ * `browse_grants` what a chat may browse unasked; `memory_callers` holds
+ * what each outside app may do, and the `caller_*` ledger which chats are
+ * an app's jobs, what it asked and what it has spent.
  */
-export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses"]);
+export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses", "memory_callers", "caller_asks", "caller_jobs", "caller_requests"]);
 
 /** The one project that reaches everything, by its slug, for the tools that judge reach. */
 export const MAINTENANCE_SLUG = MAINTENANCE.slug;
