@@ -332,12 +332,13 @@ export class DeviceHub {
    * Whether KOS is working one of the owner's own devices, or stopped within
    * `withinMs`: what any of their microphones hears then may be the room, or
    * what a screen plays. Never the cloud browser's session, which no room hears.
-   * `agoMs` asks it of a moment gone by; of one from before this host started,
-   * or longer ago than it keeps, the answer is yes, since it cannot say no.
+   * `agoMs` asks it of a moment gone by; of one from before this host started
+   * or within `withinMs` after, when a session may just have ended with the last
+   * one, or longer ago than it keeps, the answer is yes, since it cannot say no.
    */
   workedLately(withinMs: number, agoMs = 0): boolean {
     const at = this.now() - agoMs;
-    if (agoMs > 0 && (at < this.since || agoMs > WORKED_KEPT_MS)) return true;
+    if (agoMs > 0 && (at < this.since + withinMs || agoMs > WORKED_KEPT_MS)) return true;
     if (this.worked.some((w) => w.from <= at && at - w.to < withinMs)) return true;
     return [...this.sessions.values()].some((s) => s.startedAt <= at && !this.cloudId(s.device));
   }

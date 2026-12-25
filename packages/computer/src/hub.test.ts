@@ -515,7 +515,10 @@ describe("a session", () => {
     let now = 1_000_000;
     const hub = new DeviceHub({ store: new DeviceStore(openDatabase(":memory:")), hostKey, halted: () => false, now: () => now, log: () => undefined, beginTimeoutMs: 200, callTimeoutMs: 200, lineGraceMs: 0 });
     await online(hub);
-    now += 120_000;
+    // Just started, it knows nothing of a session that ended with the host before it.
+    now += 70_000;
+    expect([20_000, 5_000].map((ago) => hub.workedLately(60_000, ago))).toEqual([true, false]);
+    now += 50_000;
     await hub.begin({ conversation: "c1", device: hub.find("studio")!, task: "t", requester: "r", minutes: 5 });
     expect([hub.workedLately(60_000), hub.workedLately(60_000, 1_000)]).toEqual([true, false]);
   });
