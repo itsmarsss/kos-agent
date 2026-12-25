@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from "react";
 import type { HomePanel } from "@kos/shared";
 import { errorWords, momentWords, SERIES_TOKENS, STATE_WORDS, stateOfRun, stepLine, timeWords } from "@kos/shared";
-import { CloseIcon, ease, EmptyState, Face, GroupHead, IconButton, Menu, moodOf, RefChip, rise, Row, RowGroup, StatusDot, When } from "@kos/kit";
+import { CloseIcon, ease, EmptyState, Face, GroupHead, IconButton, Menu, moodOf, RefChip, rise, Row, RowGroup, StatusDot, useUnconfirmed, When } from "@kos/kit";
 import { AnimatePresence, m } from "motion/react";
 
 import { titleOf } from "./AgentEditor.js";
@@ -634,6 +634,8 @@ function FailureRows({
   onOpenChat: (id: string) => void;
 }): ReactElement {
   const [held, setHeld] = useState<{ key: string; at: { x: number; y: number } } | null>(null);
+  // Rows kept from an earlier visit wait for KOS's answer before one is dismissed or looked into.
+  const unconfirmed = useUnconfirmed();
   const name = (f: FailingJob): string => (f.key.startsWith("cron:") ? jobTitle(f.label) : f.label);
   const heldRow = held ? rows.find((f) => f.key === held.key) : undefined;
   return (
@@ -659,7 +661,7 @@ function FailureRows({
                  has already handled is to wait for the job to succeed,
                  which for a nightly job means a red header until
                  tomorrow. */
-              <IconButton tone="bare" label="Dismiss" onClick={() => onDismissFailure(f.key)}>
+              <IconButton tone="bare" label="Dismiss" disabled={unconfirmed} aria-busy={unconfirmed || undefined} onClick={() => onDismissFailure(f.key)}>
                 <CloseIcon size={12} title="" />
               </IconButton>
             }
@@ -672,7 +674,7 @@ function FailureRows({
                   Open
                 </button>
               ) : (
-                <button type="button" className="btn btn--sm" title="Open a chat where KOS looks into this" onClick={() => onFixFailure(f)}>
+                <button type="button" className="btn btn--sm" title="Open a chat where KOS looks into this" disabled={unconfirmed} aria-busy={unconfirmed || undefined} onClick={() => onFixFailure(f)}>
                   Fix
                 </button>
               )
@@ -685,7 +687,7 @@ function FailureRows({
         onClose={() => setHeld(null)}
         label={heldRow ? name(heldRow) : label}
         {...(held ? { at: held.at } : {})}
-        items={heldRow ? [{ label: "Open", act: () => onOpenFailure(heldRow.key) }, { label: "Dismiss", act: () => onDismissFailure(heldRow.key) }] : []}
+        items={heldRow ? [{ label: "Open", act: () => onOpenFailure(heldRow.key) }, { label: "Dismiss", disabled: unconfirmed, act: () => onDismissFailure(heldRow.key) }] : []}
       />
     </>
   );

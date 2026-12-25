@@ -1,4 +1,4 @@
-import { DangerZone, SettingsCard, StatusStrip, toast } from "@kos/kit";
+import { DangerZone, SettingsCard, StatusStrip, toast, useUnconfirmed } from "@kos/kit";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { api, type RestartState } from "../api.js";
@@ -13,6 +13,8 @@ import { UpdatesCard } from "./Updates.js";
 export function SystemTab(): ReactElement {
   const s = useSettings();
   const { payload, host } = s;
+  // A kept copy does not know whether KOS runs now: the readout waits for the answer.
+  const unconfirmed = useUnconfirmed();
   const [restart, setRestart] = useState<RestartState | null>(s.status?.restart ?? null);
   // While the tab is open the restart's wait is read again, so "waiting on" stays true.
   useEffect(() => {
@@ -39,7 +41,9 @@ export function SystemTab(): ReactElement {
     <>
       <StatusStrip
         facts={[
-          { label: "KOS", value: payload.halted ? "Halted" : "Running", detail: payload.halted ? "Nothing runs until you resume it" : "Turns and schedules run", tone: payload.halted ? "warn" : "ok" },
+          unconfirmed
+            ? { label: "KOS", value: "Checking" }
+            : { label: "KOS", value: payload.halted ? "Halted" : "Running", detail: payload.halted ? "Nothing runs until you resume it" : "Turns and schedules run", tone: payload.halted ? "warn" : "ok" },
           { label: "Runs on", value: where, detail: host.contained ? "Its compose file sets the network" : "Started by kos start or launchd" },
           { label: "Restart", value: restart?.pending ? "Waiting" : "None asked for", detail: restart?.pending ? (restart.busy.length ? `On ${restart.busy.join(", ")}` : "Restarting now") : "Waits until nothing is mid-turn" },
         ]}

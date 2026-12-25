@@ -208,6 +208,85 @@ describe("while the settings are read", () => {
   });
 });
 
+describe("opened again on what it kept", () => {
+  /** Opens a tab, lets it read, leaves, and opens it again with the next read of the settings held back. */
+  const reopen = async (tab: SettingsTab, row: string, next?: Partial<SettingsPayload>): Promise<{ land: () => void; fail: () => void }> => {
+    const first = page(tab);
+    await found(row);
+    await waitFor(() => expect(document.querySelector(".unconfirmed--whole")?.hasAttribute("inert")).toBe(false));
+    first.unmount();
+    let land = (): void => undefined;
+    let fail = (): void => undefined;
+    vi.mocked(api.settings).mockImplementation(
+      () =>
+        new Promise((ok, no) => {
+          land = () => ok({ ...payload(host, stored), ...next });
+          fail = () => no(new Error("offline"));
+        }),
+    );
+    page(tab);
+    // Drawn at once, from what was kept.
+    expect(field(row)).toBeTruthy();
+    return { land: () => land(), fail: () => fail() };
+  };
+  const pane = (): HTMLElement => document.querySelector<HTMLElement>(".unconfirmed--whole")!;
+
+  it("keeps the whole pane out of reach until KOS answers, then lets go", async () => {
+    const read = await reopen("security", "Sites KOS may reach");
+    expect(pane().hasAttribute("inert")).toBe(true);
+    expect(pane().parentElement!.getAttribute("aria-busy")).toBe("true");
+    await act(async () => read.land());
+    await waitFor(() => expect(pane().hasAttribute("inert")).toBe(false));
+    expect(pane().parentElement!.getAttribute("aria-busy")).toBeNull();
+  });
+
+  it("never writes the allowed sites from a list KOS has not answered for", async () => {
+    const save = vi.spyOn(api, "saveSettings").mockResolvedValue({} as Awaited<ReturnType<typeof api.saveSettings>>);
+    // Since the last visit a site was removed elsewhere: the kept list still has it.
+    const sites = { ...payload(host).settings, KOS_ALLOWED_HOSTS: { ...payload(host).settings["KOS_ALLOWED_HOSTS"]!, value: "news.example.com" } };
+    const read = await reopen("security", "Sites KOS may reach", { settings: sites });
+    fireEvent.click(screen.getByRole("button", { name: "Remove news.example.com" }));
+    await act(async () => Promise.resolve());
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => read.land());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove wiki.example.org" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Remove news.example.com" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ KOS_ALLOWED_HOSTS: "" }));
+  });
+
+  it("does not say KOS runs from a kept copy: the readout waits for the answer", async () => {
+    const read = await reopen("system", "Halt KOS", { halted: true });
+    const strip = (): string => document.querySelector(".status-strip")!.textContent ?? "";
+    expect(strip()).toContain("Checking");
+    expect(strip()).not.toContain("Running");
+    await act(async () => read.land());
+    await waitFor(() => expect(strip()).toContain("Halted"));
+  });
+
+  it("says so when the read fails, and Retry reads again", async () => {
+    const read = await reopen("system", "Halt KOS");
+    await act(async () => read.fail());
+    expect(await screen.findByText("Couldn't load")).toBeTruthy();
+    expect(pane().hasAttribute("inert")).toBe(true);
+    vi.mocked(api.settings).mockImplementation(() => Promise.resolve(payload(host, stored)));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(pane().hasAttribute("inert")).toBe(false));
+    expect(screen.queryByText("Couldn't load")).toBeNull();
+  });
+
+  it("drops kept Behaviour numbers when they cannot be read again", async () => {
+    const first = renderHook(() => useSettingsData());
+    await waitFor(() => expect(first.result.current.data?.how).toEqual(HOW));
+    first.unmount();
+    vi.mocked(api.behaviour).mockRejectedValue(new Error("offline"));
+    const again = renderHook(() => useSettingsData());
+    expect(again.result.current.data?.how).toEqual(HOW);
+    expect(again.result.current.stale).toBe(true);
+    await waitFor(() => expect(again.result.current.data?.how).toBeNull());
+    expect(again.result.current.stale).toBe(false);
+  });
+});
+
 describe("the rail", () => {
   it("marks the tabs that need the owner: the vault locked, Needs you counted", async () => {
     page("general");
