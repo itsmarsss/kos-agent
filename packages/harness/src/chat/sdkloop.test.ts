@@ -563,7 +563,9 @@ describe("a turn on the SDK the owner stops", () => {
     const r = await runSdkChat({ prompt: "essay", system: "s", tools: box([], () => ({ content: "" })), cwd: process.cwd(), signal: stop.signal, onDelta: () => stop.abort() });
     expect(Date.now() - started).toBeGreaterThanOrEqual(STOP_ACCOUNT_MS - 100);
     expect(Date.now() - started).toBeLessThan(STOP_ACCOUNT_MS + 400);
-    expect(r).toMatchObject({ stopped: true, text: "Mainz", costUSD: 0, usage: { inputTokens: 700, outputTokens: 1 } });
+    expect(r).toMatchObject({ stopped: true, text: "Mainz", usage: { inputTokens: 700, outputTokens: 1 } });
+    // Not known, which is not nothing: no 0 for the turn, and none for its model.
+    expect(r).not.toHaveProperty("costUSD");
     expect(r.models).toEqual([expect.objectContaining({ model: "claude-x", inputTokens: 700 })]);
     expect(r.models[0]).not.toHaveProperty("costUSD");
   });
