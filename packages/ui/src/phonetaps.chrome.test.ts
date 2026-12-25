@@ -651,15 +651,15 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     expect(await counts(".list-pages .list-page:not([aria-current]) .count")).toEqual([{ text: bar[0]!.text, shown: true }]);
   });
 
-  it("/runs, /schedule, /secrets, /blobs, /artifacts, /memory, /projects: a group's count shows, unless it is the figure the page already says", async () => {
-    for (const route of ["/runs", "/schedule", "/secrets", "/blobs", "/artifacts", "/memory", "/projects"]) {
+  for (const route of ["/runs", "/schedule", "/secrets", "/blobs", "/artifacts", "/memory", "/projects"]) {
+    it(`${route}: a group's count shows, unless it is the figure the page already says`, async () => {
       await show(route);
       // The bar's figure, or where the bar has none the chosen chip's: said once, above whatever groups there are.
-      const told = (await value<string>(`(document.querySelector(".page-bar-title .count") ?? document.querySelector('.list-filter-bar .chips > button[aria-pressed="true"] > .count'))?.textContent.trim() ?? ""`));
+      const told = await value<string>(`(document.querySelector(".page-bar-title .count") ?? document.querySelector('.list-filter-bar .chips > button[aria-pressed="true"] > .count'))?.textContent.trim() ?? ""`);
       const groups = await counts(".group-head .group-title > .count");
-      expect(groups.filter((c) => c.shown === (c.text === told)), `${route}, ${told} said`).toEqual([]);
-    }
-  });
+      expect(groups.filter((c) => c.shown === (c.text === told)), `${told} is said`).toEqual([]);
+    });
+  }
 
   // Placement on a settings page: where a row's door, its control's edge and a card's state sit.
   interface RowPlace { name: string; lines: number; needs: number; room: number; share: number; split: string[]; under: boolean; end: number | null; box: boolean; open: boolean; about: boolean }
