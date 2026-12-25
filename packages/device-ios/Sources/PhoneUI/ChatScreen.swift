@@ -48,6 +48,8 @@ public struct ChatScreen: View {
     .safeAreaInset(edge: .bottom, spacing: 0) {
       Composer(chat: chat, voice: phone.voice, tray: phone.tray)
     }
+    // The stack it is pushed in has the system's own ground, black or white, not the app's.
+    .background(Theme.bg.ignoresSafeArea())
     .sheet(item: $sheet, onDismiss: openPicked) { which in
       sheetBody(which)
         .presentationBackground(Theme.panel)

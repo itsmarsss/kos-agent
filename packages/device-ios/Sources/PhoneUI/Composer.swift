@@ -102,6 +102,8 @@ struct Composer: View {
       }
       .padding(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 2))
     }
+    // Shrinking, the box cuts what it no longer holds.
+    .clipShape(shape)
     .background {
       // Anywhere in the box that is no control is the field.
       shape.fill(Theme.panel).onTapGesture { typing = true }.accessibilityHidden(true)
@@ -129,6 +131,7 @@ struct Composer: View {
           .truncationMode(.head)
           .frame(maxWidth: .infinity, alignment: .leading)
           .accessibilityLabel(voice.words.isEmpty ? "Listening" : "Heard: \(voice.words)")
+          .transition(Self.swap)
       } else {
         TextField("", text: $chat.draft, axis: .vertical)
           .textFieldStyle(.plain)
@@ -142,10 +145,14 @@ struct Composer: View {
             }
           }
           .accessibilityLabel("Message KOS")
+          .transition(Self.swap)
       }
     }
     .font(.kos(.body))
   }
+
+  /// One takes the other's place: what leaves goes at once, never over what comes.
+  private static let swap = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
 
   /// How many lines show before the words scroll: fewer where the screen is short, or the words large.
   private var limit: Int { height == .compact ? 2 : KOSType.body.scaled > 22 ? 4 : 6 }
