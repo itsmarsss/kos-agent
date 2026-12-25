@@ -110,6 +110,9 @@ struct PhoneTests {
     let rig = try await Rig.online()
     rig.phone.chat.say("summarise my inbox")
     rig.phone.chat.stop()
+    // Said under the thread in the press, before KOS answers.
+    #expect(rig.phone.chat.foot == "Stopping")
+    #expect(!rig.phone.chat.footLive)
     #expect(rig.line.events.last == "chat.stop")
     #expect(rig.speaker.stops >= 1)
   }

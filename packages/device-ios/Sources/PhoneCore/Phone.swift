@@ -384,6 +384,8 @@ public final class Phone: ObservableObject {
     chat.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
     chat.stop = { [weak self] in
       self?.reader.stop()
+      // Said in the thread's foot now, before KOS answers.
+      self?.chat.stopTold()
       self?.tell(.stop)
     }
     glance.askKOS = { [weak self] in self?.tell(.glance) }
