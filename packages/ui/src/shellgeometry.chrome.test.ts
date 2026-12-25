@@ -560,7 +560,7 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
     expect(await value<{ x: number; prevented: boolean }>(`starts().at(-1)`)).toEqual({ x: at.x, prevented: true });
     await touch("touchEnd", at.x, at.y);
     await pause(300);
-    expect(await value<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.textContent)`)).toEqual(["Open", "Dismiss"]);
+    expect(await value<string[]>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((e) => e.textContent)`)).toEqual(["Open", "Put KOS on it", "Dismiss"]);
     expect(await value<string>(`location.hash`)).toBe("#/home");
     expect(await value<number>(`POSTED.length`)).toBe(posted);
   }, 60_000);
