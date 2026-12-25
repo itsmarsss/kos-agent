@@ -133,7 +133,12 @@ export function GeneralTab(): ReactElement {
         </Row>
         <Row label="Owner id" description={<Explain door>Who you are on every channel. Set at first run.</Explain>}>
           <span className="setting-value setting-value--mono">{payload.profile.ownerId}</span>
-          <button type="button" className="btn btn--sm btn--ghost" onClick={() => void navigator.clipboard.writeText(payload.profile.ownerId).then(() => toast.success("Copied your owner id"), (err: unknown) => toast.error(err))}>
+          <button type="button" className="btn btn--sm btn--ghost" onClick={() => {
+              // No clipboard on a plain-HTTP origin that is not this computer: the id is on the row to read, and the press says so.
+              const wrote = navigator.clipboard?.writeText(payload.profile.ownerId);
+              if (!wrote) return void toast.info("This page cannot copy here", { description: payload.profile.ownerId });
+              void wrote.then(() => toast.success("Copied your owner id"), (err: unknown) => toast.error(err));
+            }}>
             Copy
           </button>
         </Row>
