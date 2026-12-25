@@ -18,7 +18,7 @@ const sheet = (job: CronJob): void => {
 
 describe("a schedule's last runs", () => {
   it("says why it has not run: off, or waiting for its first time", () => {
-    expect(notRunWords({ enabled: false })).toBe("Paused.");
+    expect(notRunWords({ enabled: false })).toBe("Off.");
     expect(notRunWords({ enabled: true })).toBe("Not run yet.");
   });
 
@@ -64,7 +64,7 @@ describe("KOS's own schedule", () => {
   it("opens read-only, saying what it does, with no fields to break it", () => {
     sheet({ id: 9, name: "kos.improve", schedule: "0 5 * * 1", type: "self_prompt", enabled: false, prompt: "You are looking at your own work" });
     expect(screen.getByText(/never makes one itself/)).toBeTruthy();
-    expect(screen.getByText("Paused.")).toBeTruthy();
+    expect(screen.getByText("Off.")).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();

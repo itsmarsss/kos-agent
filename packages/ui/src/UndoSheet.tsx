@@ -192,7 +192,7 @@ export function UndoSheet({
                 ? "This turn was undone. What is left here stayed as it was."
                 : sheet.items.some((i) => i.state === "undone")
                   ? `${sheet.items.filter((i) => i.state === "undone").length} already put back.`
-                  : "A change made since this turn is left as it is unless you tick it."}
+                  : "Anything edited since is left alone unless you tick it."}
             </p>
             {changes.length > 0 && (
               <section>

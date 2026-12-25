@@ -301,7 +301,7 @@ export function QuickAsk({
         {thread.length === 0 && (
           <EmptyState variant="inline" className="quickask-empty">
             {attachedTo
-              ? "No tools. The chat is left as it is."
+              ? "No tools; nothing is added to the chat."
               : contextId
                 ? "Answered without this chat in mind."
                 : "To ask about a chat, open it first."}

@@ -43,20 +43,20 @@ export function MemoryTab(): ReactElement {
     <>
       <StatusStrip
         facts={[
-          { label: "A chat rereads", value: `${limit(s.payload.retention.maxExchanges)} messages`, },
+          { label: "A chat rereads", value: `${limit(s.payload.retention.maxExchanges)} messages` },
           { label: "Background memory", value: how ? (how.memoryExtraction ? "On" : "Off") : "…" },
           { label: "Undo", value: how ? `${how.undoDays} days` : "…", ...(undoUse ? { detail: `${bytesWords(undoUse.bytes)} of ${bytesWords(undoUse.cap)} used` } : {}) },
         ]}
       />
       <SettingsCard title="What a chat rereads" sub="0 is no limit.">
         <SwitchRow label="Drop old messages" control={trim} about="Past the limits the oldest messages drop off, and the chat says so. /compact in a chat keeps a summary instead. Off, a long chat gets slower and costs more." />
-        <NumberRow label="Chat length KOS rereads" unit="chars" control={limits.maxChars} about="About 3,000 characters is a page." />
-        <NumberRow label="Messages KOS rereads" control={limits.maxExchanges} about="A message and its answer count as one." />
+        <NumberRow label="Chat length KOS rereads" unit="chars" control={limits.maxChars} />
+        <NumberRow label="Messages KOS rereads" control={limits.maxExchanges} />
         <NumberRow label="Longest single result" unit="chars" control={limits.maxToolResultChars} />
         <BehaviourSwitch k="smartContext" label="Set big results aside once read" about="A long page stays whole for two messages, then the chat keeps an outline and looks the rest up again. Off, all of it is sent with every message." />
       </SettingsCard>
       <SettingsCard title="Background memory">
-        <BehaviourSwitch k="memoryExtraction" label="Extract memory in the background" />
+        <BehaviourSwitch k="memoryExtraction" label="Extract memory in the background" description="The cheap model reads your new messages." />
         <BehaviourNumber k="extractEveryChars" label="Read new chat after" unit="chars" words="Background memory reads after" />
         <BehaviourNumber k="memoryDecideAbove" label="Settle a conflict alone when" unit="% sure" description="Less sure, it asks you in the Inbox." words="Memory settles alone at" />
       </SettingsCard>
@@ -67,7 +67,7 @@ export function MemoryTab(): ReactElement {
           k="undoDays"
           label="Days a turn can be undone"
           unit="days"
-          {...(undoUse ? { description: `${bytesWords(undoUse.bytes)} of ${bytesWords(undoUse.cap)} used; past that the oldest go sooner.` } : {})}
+          description={undoUse ? `${bytesWords(undoUse.bytes)} of ${bytesWords(undoUse.cap)} used; past that the oldest go sooner.` : "Past 1 GB the oldest go sooner."}
           words="Turns can be undone for"
         />
       </SettingsCard>

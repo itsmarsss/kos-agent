@@ -91,7 +91,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
     <>
       <SettingsCard
         title="Skills"
-        sub="One you install is off until you switch it on."
+        sub="KOS's own start on; ones you install start off."
         {...(list.length ? { action: <Select label="Which skills" value={view} options={skillViews(list)} onChange={setView} /> } : {})}
       >
         {listed && list.length === 0 && <SettingRow label="Nothing installed yet" />}
@@ -127,7 +127,7 @@ function Skills({ listed, reload }: { listed: Listed<SkillInfo>; reload: () => v
 function McpServers({ servers, reload }: { servers: McpServerInfo[] | null; reload: () => void }): ReactElement {
   return (
     <>
-      <SettingsCard title="MCP servers" sub="KOS asks before each of a server's tools runs, until you mark that tool safe." about="Programs that give KOS more tools.">
+      <SettingsCard title="MCP servers" sub="KOS asks before each of a server's tools runs, until you mark that tool safe.">
         {servers?.length === 0 && <SettingRow label="Nothing connected yet" />}
         {(servers ?? []).map((s) => (
           <MenuRow
@@ -186,7 +186,7 @@ function Modules({ listed, reload }: { listed: (Listed<ModuleInfo> & { builtins:
           ))}
         </SettingsCard>
       )}
-      <SettingsCard title="Your modules" sub="A new one is off until you switch it on." about="Add-ons with new tools, or a kind of project KOS can make again and again.">
+      <SettingsCard title="Your modules" sub="A new one is off until you switch it on.">
         {listed && listed.list.length === 0 && <SettingRow label="None of your own yet" />}
         {(listed?.list ?? []).map((m) => (
           <MenuRow

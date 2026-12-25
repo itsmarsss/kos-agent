@@ -114,7 +114,7 @@ export function WhereFields({ kind, use, disabled = false, onChange }: { kind: S
       ) : (
         <>
           <OriginList label="Sites" value={use.web.origins} disabled={disabled} onChange={(origins) => onChange({ ...use, web: { ...use.web, origins } })} />
-          <OriginList label="Payment boxes" value={use.web.frames} disabled={disabled} {...(kind === "card" ? { presets: PAYMENT_FRAMES } : {})} hint="A payment provider's card form" onChange={(frames) => onChange({ ...use, web: { ...use.web, frames } })} />
+          <OriginList label="Card forms" value={use.web.frames} disabled={disabled} {...(kind === "card" ? { presets: PAYMENT_FRAMES } : {})} onChange={(frames) => onChange({ ...use, web: { ...use.web, frames } })} />
         </>
       )}
       <OriginList label="Mac apps" mode="bundle" value={use.apps} disabled={disabled} onChange={(apps) => onChange({ ...use, apps })} />

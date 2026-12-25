@@ -172,7 +172,7 @@ export const PAYMENT_FRAMES: readonly { origin: string; label: string }[] = [
 ];
 
 const PLACEHOLDER: Record<OriginMode, string> = {
-  origin: "https://example.com",
+  origin: "https://example.com or https://*.example.com",
   host: "api.example.com",
   bundle: "com.example.app",
 };

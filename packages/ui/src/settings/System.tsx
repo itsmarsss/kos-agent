@@ -48,13 +48,13 @@ export function SystemTab(): ReactElement {
           { label: "Restart", value: restart?.pending ? "Waiting" : "None asked for", ...(restart?.pending ? { detail: restart.busy.length ? `On ${restart.busy.join(", ")}` : "Restarting now" } : {}) },
         ]}
       />
-      <SettingsCard title="Workspace" about="One folder holds everything KOS owns. KOS cannot see outside it.">
-        <Row label="Workspace" about="Chosen when the host starts, with --workspace: another folder is a restart, not a setting." wide>
+      <SettingsCard title="Workspace">
+        <Row label="Workspace" wide>
           <span className="setting-value setting-value--mono" title={payload.workspace}>
             {payload.workspace}
           </span>
         </Row>
-        <Row label="Settings file" about="Outside the workspace on purpose: that is what stops KOS reading your keys." wide>
+        <Row label="Settings file" about="Outside the workspace, so KOS can't read your keys." wide>
           <span className="setting-value setting-value--mono" title={payload.envPath ?? undefined}>
             {payload.envPath ?? "none"}
           </span>
@@ -78,7 +78,7 @@ export function SystemTab(): ReactElement {
           ? { note: <Note>{restart.busy.length === 0 ? "Restarting now. The page reconnects on its own." : `Restarting when idle. Waiting on: ${restart.busy.join(", ")}.`}</Note> }
           : {})}
       >
-        <Row label="Restart KOS" description="Waits until no chat is mid-turn and no build is running, so nothing is cut.">
+        <Row label="Restart KOS" description="Waits until no chat is mid-turn and no build is running.">
           {restart?.pending ? (
             <button type="button" className="btn btn--sm" onClick={() => void api.cancelRestart().then(setRestart, (err: unknown) => toast.error(err))}>
               Cancel restart

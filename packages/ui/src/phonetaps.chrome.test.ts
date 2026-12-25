@@ -583,15 +583,19 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
 
   // What an owner decides or acts by is drawn at every width: only how a thing works waits behind a row's info mark.
   const SAID: readonly (readonly [string, readonly string[]])[] = [
-    ["/settings/behaviour", ["0 is off.", "0 stops them.", "then no answer counts as no."]],
-    ["/settings/memory", ["0 is no limit.", "It sees what KOS knows about you only under the tags you allow"]],
+    ["/settings/behaviour", ["One try when a schedule starts failing; anything risky asks.", "Spends on a timer. 0 is off.", "0 stops them.", "0 is never. Any rarer than daily run however late.", "then no answer counts as no."]],
+    ["/settings/memory", ["0 is no limit.", "The cheap model reads your new messages.", "It sees what KOS knows about you only under the tags you allow"]],
     ["/settings/security", ["Sending anything to a site always asks.", "Revoke one and KOS asks again.", "Anyone on this computer can open KOS"]],
     ["/settings/connections/channels", ["Post without asking to you and channels only you can see. Anywhere others read always asks."]],
     ["/settings/extensions/mcp", ["KOS asks before each of a server's tools runs, until you mark that tool safe."]],
-    ["/settings/system", ["Stops every turn and scheduled job until you resume.", "Waits until no chat is mid-turn and no build is running, so nothing is cut."]],
+    ["/settings/system", ["Stops every turn and scheduled job until you resume.", "Waits until no chat is mid-turn and no build is running."]],
+    ["/settings/models", ["API key, billed by use", ", your subscription"]],
+    ["/settings/devices", ["Each asks before a session unless you chose Always there. Click or type on it to pause."]],
+    ["/settings/extensions", ["KOS's own start on; ones you install start off."]],
+    ["/schedule/Weekend%20menu%20post", ["Kept when you edit the schedule.", "Posts without asking, even after reading what guests wrote. Other words or another place ask first."]],
   ];
   const seenText = (text: string): Promise<boolean> =>
-    value(`(() => { const want = ${JSON.stringify(text)}; for (const e of document.querySelectorAll("p, span, div, dd")) { if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.includes(want)) && e.textContent.trim() !== want) continue; const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden") return true; } return false; })()`);
+    value(`(() => { const want = ${JSON.stringify(text)}; for (const e of document.querySelectorAll("p, span, div, dd, button")) { if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.includes(want)) && e.textContent.trim() !== want) continue; const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden") return true; } return false; })()`);
   for (const [route, lines] of SAID) {
     it(`${route}: a phone still says what is decided by`, async () => {
       await show(route);
@@ -626,7 +630,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     }, 30_000);
   }
 
-  // A count is state: a phone shows it, and leaves out only the one the page's title already says.
+  // A count is state: a phone shows it, and leaves out only one the page already says, beside its title or on the chosen chip.
   const counts = (selector: string): Promise<{ text: string; shown: boolean }[]> =>
     value(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((c) => ({ text: c.textContent.trim(), shown: c.getBoundingClientRect().width > 0 }))`);
   it("/inbox: each group says how many it holds, and what waits is counted from the Decided tab too", async () => {
@@ -635,24 +639,25 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     expect(bar.map((c) => c.shown)).toEqual([true]);
     const groups = await counts(".group-head .group-title > .count");
     expect(groups.length).toBeGreaterThan(0);
-    expect(groups.every((c) => c.shown && Number(c.text) > 0)).toBe(true);
-    // Said beside the title, so not again on the tab that is the page, nor on All while it is that same figure: the page says
+    // Said beside the title, so not again on the group that is the whole list, nor on the tab that is the page, nor on All while it is that same figure: the page says
     // which (Count's said), and a count it has not marked shows wherever it sits.
     expect((await counts('.list-pages .list-page[aria-current="page"] .count')).map((c) => c.shown)).toEqual([false]);
     expect(await counts(".list-filter-bar .chips > button:first-child > .count")).toEqual([{ text: bar[0]!.text, shown: false }]);
-    expect((await counts(".count[data-said]")).length).toBe(2);
+    expect((await counts(".count[data-said]")).length).toBe(3);
+    expect(groups).toEqual([{ text: bar[0]!.text, shown: false }]);
     expect((await counts(".count:not([data-said])")).filter((c) => !c.shown)).toEqual([]);
     await show("/inbox/decided");
     expect(await counts(".page-bar-title .count")).toEqual([]);
     expect(await counts(".list-pages .list-page:not([aria-current]) .count")).toEqual([{ text: bar[0]!.text, shown: true }]);
   });
 
-  it("/runs, /schedule, /secrets: a group's count shows", async () => {
-    for (const route of ["/runs", "/schedule", "/secrets"]) {
+  it("/runs, /schedule, /secrets, /blobs, /artifacts, /memory, /projects: a group's count shows, unless it is the figure the page already says", async () => {
+    for (const route of ["/runs", "/schedule", "/secrets", "/blobs", "/artifacts", "/memory", "/projects"]) {
       await show(route);
+      // The bar's figure, or where the bar has none the chosen chip's: said once, above whatever groups there are.
+      const told = (await value<string>(`(document.querySelector(".page-bar-title .count") ?? document.querySelector('.list-filter-bar .chips > button[aria-pressed="true"] > .count'))?.textContent.trim() ?? ""`));
       const groups = await counts(".group-head .group-title > .count");
-      expect(groups.length, route).toBeGreaterThan(0);
-      expect(groups.filter((c) => !c.shown), route).toEqual([]);
+      expect(groups.filter((c) => c.shown === (c.text === told)), `${route}, ${told} said`).toEqual([]);
     }
   });
 
@@ -710,17 +715,21 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
 
   it("/settings/memory: the mark beside a name opens how the setting works, under the name", async () => {
     await show("/settings/memory");
-    const door = `document.querySelector('[data-field="Chat length KOS rereads"] .setting-about')`;
+    const door = `document.querySelector('[data-field="Drop old messages"] .setting-about')`;
     for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!${door}`)) && Date.now() < end; await pause(100));
-    expect(await seenText("About 3,000 characters is a page.")).toBe(false);
+    expect(await seenText("Past the limits the oldest messages drop off")).toBe(false);
     const hit = await value<{ w: number; h: number; sameLine: boolean }>(`(() => { const b = ${door}; const n = b.previousElementSibling.getBoundingClientRect(); const r = getComputedStyle(b, "::after"); const ink = b.querySelector("svg").getBoundingClientRect(); return { w: parseFloat(r.width), h: parseFloat(r.height), sameLine: ink.top >= n.top - 1 && ink.bottom <= n.bottom + 1 && n.height < 30 }; })()`);
     expect(hit.w).toBeGreaterThanOrEqual(43.5);
     expect(hit.h).toBeGreaterThanOrEqual(43.5);
     expect(hit.sameLine).toBe(true);
     await value(`(${door}.click(), true)`);
-    await pause(200);
-    expect(await value<string>(`document.querySelector('[data-field="Chat length KOS rereads"] .setting-desc--about').textContent`)).toBe("About 3,000 characters is a page.");
+    await pause(700);
+    expect(await seenText("Past the limits the oldest messages drop off")).toBe(true);
     expect(await value<string>(`${door}.getAttribute("aria-expanded")`)).toBe("true");
+    // Shut again, its words go once they have closed.
+    await value(`(${door}.click(), true)`);
+    await pause(700);
+    expect(await value<number>(`document.querySelectorAll(".setting-desc--about").length`)).toBe(0);
   });
 
   it("/settings/security: a card's state ends its heading's line, and the fact that waits on the owner leads the page", async () => {

@@ -139,12 +139,15 @@ describe("the Devices panel", () => {
     render(<DevicesPanel />);
     // With nothing paired, it says where each app comes from before asking for a code.
     expect(await screen.findByText("Get the apps")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "How to install KOS for Mac" }));
+    fireEvent.click(screen.getByRole("button", { name: "How to install KOS for Chrome" }));
     expect(screen.getByText("packages/device-macos/scripts/bundle.sh --install")).toBeTruthy();
     expect(screen.getByText(/Load unpacked/)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Add a device" }));
     expect(await screen.findByLabelText("Pairing code")).toBeTruthy();
     expect(screen.getByText("Open KOS for Mac").getAttribute("href")).toMatch(/^kos-device:\/\/pair\?url=.*&code=K7QX-M2PA$/);
     expect(screen.getByText(/works once, for 10 more minutes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "How to pair" }));
     expect(screen.getByText(/In Chrome: open KOS for Chrome/)).toBeTruthy();
 
     devices.mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
@@ -210,13 +213,15 @@ describe("the Devices panel", () => {
 
   it("makes a cloud browser's code apart from a device's, with its own steps", async () => {
     vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
-    const made = vi.spyOn(api, "deviceCode").mockResolvedValue({ code: "K7QX-M2PA", expiresAt: Date.now() + 600_000 });
+    const made = vi.spyOn(api, "deviceCode").mockResolvedValue({ code: "K7QX-M2PA", expiresAt: Date.now() + 600_000, lan: { url: "https://192.168.1.20:4319", pin: "PIN", words: "4F2A 91C3 77D0 1B5E" } });
     render(<DevicesPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Add the cloud browser" }));
     expect(made).toHaveBeenCalledWith(true);
     expect(await screen.findByText(/Nothing typed or decided in the cloud browser speaks for you/)).toBeTruthy();
+    // A phone's link would show without the words to check it by.
+    expect(screen.queryByRole("button", { name: "Copy phone link" })).toBeNull();
     // The steps wait in one disclosure, shut until asked for.
-    expect((screen.getByText("How to pair it").closest("details") as HTMLDetailsElement).open).toBe(false);
+    expect(screen.getByRole("button", { name: "How to pair it" }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("Open KOS for Mac")).toBeNull();
   });
 

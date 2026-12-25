@@ -297,6 +297,7 @@ export function buildActions(ctx: PaletteContext): Action[] {
     {
       id: "snapshot",
       label: "Back up now",
+      hint: "No restore here yet",
       group: "Actions",
       keywords: "snapshot backup copy save",
       run: ctx.snapshot,

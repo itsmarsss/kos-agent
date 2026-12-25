@@ -163,8 +163,8 @@ export function ModelsTab(): ReactElement {
         ]}
       />
       <SettingsCard title="Chat engine">
-        <SettingRow label="Engine" description={sdk ? "Uses your subscription." : "Bills your API key by use."} wide>
-          <Chips small label="Engine" options={[["api", "Model provider"], ["sdk", engineList?.name ?? "Chat engine"]] as const} selected={engine.value} onChoose={engine.set} />
+        <SettingRow label="Engine" wide>
+          <Chips small label="Engine" options={[["api", "API key, billed by use"], ["sdk", `${EngineName}, your subscription`]] as const} selected={engine.value} onChoose={engine.set} />
         </SettingRow>
         <ClaudeCodeRow status={s.status?.claudeCode} />
         {sdk && (

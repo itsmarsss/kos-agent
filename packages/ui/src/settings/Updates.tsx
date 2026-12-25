@@ -170,7 +170,7 @@ export function UpdatesCard({ contained }: { contained: boolean }): ReactElement
                   below: (
                     <div className="update-hand">
                       <p>
-                        An update changes what builds or runs as root on the VM, or the VM's setup changed, so KOS does not take it by itself. These steps are the same for every update: read the change on the VM, from GitHub, not on this page, which KOS itself serves.
+                        Changes what builds or runs as root. Read it on the VM, from GitHub, not here.
                       </p>
                       <pre className="update-hand-steps">{handSteps(window.location.hostname)}</pre>
                     </div>

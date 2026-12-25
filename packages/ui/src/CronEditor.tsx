@@ -126,7 +126,7 @@ export function spendWords(spend: JobSpend, thinks = false): string {
  * Its runs, once it has some, say the rest.
  */
 export function notRunWords(job: Pick<CronJob, "enabled" | "nextRunAt">): string {
-  if (!job.enabled) return "Paused.";
+  if (!job.enabled) return "Off.";
   return job.nextRunAt ? `First run: ${momentWords(job.nextRunAt)}.` : "Not run yet.";
 }
 
@@ -162,7 +162,7 @@ function JobRuns({ job }: { job: CronJob }): ReactElement {
           })}
         </ul>
       )}
-      {runs.length > 0 && (job.enabled ? job.nextRunAt && <p className="hint">Next run: {momentWords(job.nextRunAt)}.</p> : <p className="hint">Paused.</p>)}
+      {runs.length > 0 && (job.enabled ? job.nextRunAt && <p className="hint">Next run: {momentWords(job.nextRunAt)}.</p> : <p className="hint">Off.</p>)}
     </section>
   );
 }
@@ -547,10 +547,7 @@ export function CronEditor({
           the form's end, apart from Save: in the foot beside it, it sat where
           a phone's thumb rests. It asks once. */}
       {job && (
-        <Field
-          label="Saved permissions"
-          hint={cleared}
-        >
+        <Field label="Saved permissions" hint={cleared ?? "Kept when you edit the schedule."}>
           <ConfirmButton
             label="Clear saved permissions"
             className="btn btn--sm"

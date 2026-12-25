@@ -430,7 +430,7 @@ export function CalendarPage({ onOpenRun }: { onOpenRun: (runId: number) => void
       ...legend.map((s) => ({
         id: s.key,
         on: !hidden.has(s.key),
-        title: s.hint,
+        ...(s.hint ? { title: s.hint } : {}),
         label: (
           <>
             <SourceDot source={s.source} color={s.color} />

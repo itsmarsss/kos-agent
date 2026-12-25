@@ -436,7 +436,7 @@ function PairingCode({ code, now, mac, onDone }: { code: DeviceCode; now: number
         <button type="button" className="btn btn--sm" onClick={() => copy("link", link)}>
           {copied === "link" ? "Link copied" : "Copy link"}
         </button>
-        {code.lan && (
+        {code.lan && !code.cloud && (
           <button type="button" className="btn btn--sm" onClick={() => copy("phone", phoneLink(code.lan!.url, code.code, code.lan!.pin))}>
             {copied === "phone" ? "Phone link copied" : "Copy phone link"}
           </button>
@@ -574,8 +574,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
       />
       <SettingsCard
         title="Devices"
-        sub="Each asks you before every session."
-        about="A device shows you whenever KOS is in control, and pauses the moment you touch the mouse or keyboard."
+        sub="Each asks before a session unless you chose Always there. Click or type on it to pause."
         action={
           code ? undefined : (
             <>
@@ -603,7 +602,7 @@ export function DevicesPanel({ browser, phone, seed }: { browser?: ReactElement;
       </SettingsCard>
       {settings && (
         <SettingsCard title="Sessions">
-          <SettingRow label="KOS asks for" description="Each computer can allow less: its own longest session wins." about="The session length KOS asks for when the chat does not say." wide>
+          <SettingRow label="KOS asks for" description="Each computer can allow less: its own longest session wins." wide>
             <Select label="KOS asks for" value={String(settings.askMinutes)} options={options.map((m) => ({ value: String(m), label: minutesLabel(m) }))} onChange={(v) => change({ askMinutes: Number(v) }, `KOS asks for ${minutesLabel(Number(v))}`)} />
           </SettingRow>
           <SettingRow label="Work you did not start may use a computer" description="A schedule, a blob's own timer or a guest in a channel may ask for a session; the computer still asks you first." about="Off by default. On, the Inbox asks instead if you set the computer to.">

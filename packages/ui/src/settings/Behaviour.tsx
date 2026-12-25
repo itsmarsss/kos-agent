@@ -19,23 +19,23 @@ export function BehaviourTab(): ReactElement {
         ]}
       />
       <SettingsCard title="Unattended work">
-        <BehaviourSwitch k="autoFix" label="Try to fix failures on its own" about="Once per schedule: KOS works out why it failed and fixes it if it safely can. Anything risky still asks you, and a failure tells you either way." />
-        <BehaviourNumber k="heartbeatMinutes" label="Check in on its own" unit="min" description="0 is off." about="KOS looks at what changed and messages you only if something needs you. The one setting that spends on a timer." words="Check-ins" />
-        <BehaviourNumber k="selfPromptsPerHour" label="Schedules that ask KOS, per hour" description="0 stops them." about="Counts schedules that ask KOS to think, not ones that run fixed steps." />
+        <BehaviourSwitch k="autoFix" label="Try to fix failures on its own" description="One try when a schedule starts failing; anything risky asks." />
+        <BehaviourNumber k="heartbeatMinutes" label="Check in on its own" unit="min" description="Spends on a timer. 0 is off." words="Check-ins" />
+        <BehaviourNumber k="selfPromptsPerHour" label="Schedules that ask KOS, per hour" description="0 stops them." />
         <BehaviourNumber
           k="catchUpHours"
           label="Run a missed schedule within"
           unit="h"
-          description="0 never runs a missed one."
-          about="Later than this it is skipped and noted under Runs. One due again within the hour waits for that run; weekly and monthly ones always run."
+          description="0 is never. Any rarer than daily run however late."
+          about="Later than this it is skipped and noted under Runs. One due again within the hour waits for that run."
           words="Missed schedules run late up to"
         />
       </SettingsCard>
       <SettingsCard title="Approvals">
         <BehaviourNumber k="approvalMinutes" label="Wait for your approval" unit="min" description="A chat waits this long; then no answer counts as no." words="Approval wait" />
-        <BehaviourNumber k="approvalExpiryHours" label="An unanswered ask keeps" unit="h" about="An ask nobody waits on, such as a schedule's, leaves the Inbox after this." words="Unanswered asks keep for" />
+        <BehaviourNumber k="approvalExpiryHours" label="An unanswered ask keeps" unit="h" words="Unanswered asks keep for" />
       </SettingsCard>
-      <SettingsCard title="Effort" about="A step is one thought and one action. At the limit KOS stops and says it got stuck.">
+      <SettingsCard title="Effort">
         <BehaviourNumber k="maxSteps" label="Steps in a turn" />
         <BehaviourNumber k="screenSteps" label="Steps on a screen" description="Never fewer than the steps in a turn." />
         <BehaviourNumber k="fixSteps" label="Steps in a fix attempt" />

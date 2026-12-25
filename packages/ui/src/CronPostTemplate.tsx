@@ -100,7 +100,7 @@ export function CronPostTemplate({ jobId, stored, onSaved }: { jobId: number; st
     <section className="set-group cron-post" aria-label="Fixed post">
       <h3>Fixed post</h3>
       <p className="hint">
-        Its runs post this without asking, even after reading what guests wrote. It asks for other words or another place.
+        Posts without asking, even after reading what guests wrote. Other words or another place ask first.
       </p>
       <Field label="Words" hint="{column} is a value from the row.">
         <textarea className="kos-input" rows={4} value={draft.text} placeholder={"**Daily {day}**\n{title} · {difficulty}\n{url}"} onChange={field("text")} />

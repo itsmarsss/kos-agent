@@ -110,7 +110,7 @@ describe("Settings, System's version and updates", () => {
     expect(steps).toContain("setup.sh --print-deploy");
     expect(steps).toMatch(/setup\.sh --auto-update\n/);
     expect(steps).not.toContain("--yes");
-    expect(screen.getByText(/not on this page, which KOS itself serves/)).toBeTruthy();
+    expect(screen.getByText(/Read it on the VM, from GitHub, not here/)).toBeTruthy();
   });
 
   it("says when the updater has gone quiet", async () => {

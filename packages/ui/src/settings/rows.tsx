@@ -25,7 +25,8 @@ export function Row({ scope, onVm, explain, fixed, pills, description, children,
   if (state === "hidden") return null;
   const pill = scope === "this-browser" ? <ScopePill kind="this-browser" /> : state === "explained" ? <ScopePill kind="mac-host" /> : state === "read-only" ? <ScopePill kind="vm-config" /> : null;
   const allPills = pill || pills ? <>{pills}{pill}</> : undefined;
-  if (state === "explained") return <SettingRow {...rest} off pills={allPills} description={explain ?? description} />;
+  // How it works is no use where it cannot: no info mark on a greyed row.
+  if (state === "explained") return <SettingRow {...rest} about={undefined} off pills={allPills} description={explain ?? description} />;
   if (state === "read-only") return <SettingRow {...rest} pills={allPills} description={description}>{fixed}</SettingRow>;
   return (
     <SettingRow {...rest} pills={allPills} description={description}>

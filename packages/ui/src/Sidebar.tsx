@@ -43,7 +43,7 @@ const MORE_ITEMS: { action: MoreAction; label: string; hint?: string; keys?: str
   { action: "ask", label: "Quick ask", keys: "⌘⇧K" },
   { action: "browser", label: "KOS's browser", keys: "⌘⇧B" },
   { action: "refresh", label: "Refresh", divided: true },
-  { action: "snapshot", label: "Back up now", hint: "The dashboard cannot restore one yet" },
+  { action: "snapshot", label: "Back up now", hint: "No restore here yet" },
   { action: "open", label: "Open workspace folder" },
   { action: "copy", label: "Copy workspace path" },
 ];

@@ -131,7 +131,6 @@ export function SecurityTab(): ReactElement {
       <SettingsCard
         title="Remembered approvals"
         sub="Revoke one and KOS asks again."
-        about="Each is an Always you pressed on an ask."
         {...((rules?.length ?? 0) > SHOWN_RULES
           ? {
               foot: (
@@ -179,7 +178,7 @@ function NetworkRow({ label, usual, fact, value, save }: { label: string; usual:
       label={label}
       field={label}
       scope="vm-config"
-      {...(fact ? { description: fact } : {})}
+      {...(fact && !host.contained ? { description: fact } : {})}
       mono
       placeholder={usual}
       control={control}

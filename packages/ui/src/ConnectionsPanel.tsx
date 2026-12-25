@@ -717,7 +717,7 @@ function AppSetup({
           <>
             {"problem" in client && <p className="hint">Now: {client.problem}.</p>}
             {provider === "google" ? (
-              <Field label="OAuth client JSON" hint="Delete the download once it is here.">
+              <Field label="OAuth client JSON" hint="Kept in the vault. Delete the download.">
                 <div className="set-install-json">
                   <textarea className="ops-textarea" rows={4} placeholder='{"installed": {"client_id": "….apps.googleusercontent.com", "client_secret": "…"}}' value={text} onChange={(e) => setText(e.target.value)} />
                   <input type="file" accept="application/json,.json" aria-label="Choose the client JSON file" onChange={(e) => readFile(e.target.files?.[0])} />

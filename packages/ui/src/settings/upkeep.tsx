@@ -127,7 +127,7 @@ export function OtherAppsCard(): ReactElement {
     );
   };
   return (
-    <SettingsCard title="Other apps" sub="It sees what KOS knows about you only under the tags you allow, adds to it only if you say so, and never sees a project or another app." about="Another program, with its own key and a corner of memory of its own.">
+    <SettingsCard title="Other apps" sub="It sees what KOS knows about you only under the tags you allow, adds to it only if you say so, and never sees a project or another app.">
       {issued && (
         <SettingRow label={`Key for ${issued.name}`} description="Copy it now: it is not stored and cannot be shown again." below={<code className="setting-key">{issued.token}</code>} />
       )}
@@ -144,7 +144,6 @@ export function OtherAppsCard(): ReactElement {
       <SettingRow
         label="Add an app"
         wide
-
         below={
           <div className="setting-new-app">
             <input className="kos-input" aria-label="Its name" placeholder="Its name, such as resume-ops" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />

@@ -69,7 +69,7 @@ describe("the sidebar", () => {
   it("says only what a More item's name cannot, Halt apart from the rest", () => {
     show({ name: "chats" }, 0);
     fireEvent.click(screen.getByText("More…"));
-    expect(screen.getByText("The dashboard cannot restore one yet")).toBeTruthy();
+    expect(screen.getByText("No restore here yet")).toBeTruthy();
     expect(screen.getByText("Stops every schedule and chat until you resume")).toBeTruthy();
     expect(document.querySelectorAll(".kos-menu-hint")).toHaveLength(2);
     const halt = screen.getByRole("menuitem", { name: /Halt KOS/ });

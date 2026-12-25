@@ -192,8 +192,8 @@ export function AgentEditor({ initial, onSaved, onCancel }: AgentEditorProps): R
               label="Memory"
               value={draft.memory}
               options={[
-                ["own", "Its own", "It still knows what KOS knows about you."],
-                ["shared", "Shared"],
+                ["own", "Its own", "Also reads what KOS knows about you."],
+                ["shared", "Shared", "Other chats read what it learns."],
               ]}
               onChange={(memory) => setDraft({ ...draft, memory })}
             />
