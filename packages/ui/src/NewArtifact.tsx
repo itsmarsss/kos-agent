@@ -1,4 +1,4 @@
-import { Face, Field, NavIcon, SheetFoot } from "@kos/kit";
+import { Explain, Face, Field, NavIcon, SheetFoot } from "@kos/kit";
 import type { ArtifactKind } from "@kos/shared";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 
@@ -211,7 +211,7 @@ export function NewArtifactDialog({ open, projects, onClose, onAsked, onAskFaile
         <Field label="Owner">
           <Select className="new-artifact-owner" label="Owner" value={owner} options={owners} onChange={setOwner} />
         </Field>
-        <Field label="Describe it" hint="In your own words, as you would ask KOS in a chat.">
+        <Field label="Describe it" hint={<Explain>In your own words, as you would ask KOS in a chat.</Explain>}>
           <textarea
             className="kos-input"
             rows={3}

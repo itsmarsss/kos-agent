@@ -1,37 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import {
-  BulkBar,
-  ChatFlags,
-  ChatIcon,
-  Count,
-  DetailPane,
-  EditIcon,
-  EmptyState,
-  Face,
-  Facts,
-  FilterBar,
-  IconButton,
-  ListLayout,
-  listState,
-  moodOf,
-  PageBar,
-  PaneSection,
-  PauseIcon,
-  PlayIcon,
-  ResumeIcon,
-  Row,
-  RowGroup,
-  RowsLoading,
-  StatusChip,
-  StatusPill,
-  Tag,
-  toast,
-  useChoice,
-  useListKeys,
-  usePaneMode,
-  When,
-  type ChipOption,
-} from "@kos/kit";
+import { BulkBar, ChatFlags, ChatIcon, type ChipOption, Count, DetailPane, EditIcon, EmptyState, Explain, Face, Facts, FilterBar, heldItems, IconButton, ListLayout, listState, moodOf, PageBar, PaneSection, PauseIcon, PlayIcon, ResumeIcon, Row, RowGroup, RowsLoading, StatusChip, StatusPill, Tag, toast, useChoice, useHeldMenu, useListKeys, usePaneMode, When } from "@kos/kit";
 import { errorWords, momentWords, stateOfRun } from "@kos/shared";
 
 import { AgentEditor, titleOf } from "./AgentEditor.js";
@@ -41,7 +9,7 @@ import { lastRunFact, useRunNow } from "./blobparts.js";
 import { blobChip, blobStateOf, capWords, cronsById, lastRunOf, nowLine, STATE_RANK, tookWords, type BlobState, type LastRun } from "./blobstate.js";
 import { Drawer } from "./Drawer.js";
 import { useHashParam, withParams } from "./hashparams.js";
-import { ConfirmButton } from "./kit.js";
+import { ConfirmButton, ConfirmRow } from "./kit.js";
 import { closeTo, onFreeLayer, replaceHash } from "./navhistory.js";
 import { hrefFor } from "./routes.js";
 import { scheduleWords } from "./schedule.js";
@@ -271,8 +239,9 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
 
   // The counts follow the search, so a chip never offers more than it shows.
   const count = (f: BlobFilter): number => views.filter((v) => blobShown(v, f, query)).length;
+  const allCount = count("all") + (filter === "all" ? unreadable.length : invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)).length);
   const chips: ChipOption<BlobFilter>[] = [
-    ["all", <>All <Count n={count("all") + (filter === "all" ? unreadable.length : invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)).length)} /></>],
+    ["all", <>All <Count n={allCount} said={agents !== null && allCount === agents.length + invalid.length} /></>],
     ["working", <>Working <Count n={count("working")} /></>],
     ["needs", <>Needs you <Count n={count("needs")} /></>, "Waiting on you, or failed"],
     ["scheduled", <>On a schedule <Count n={count("scheduled")} /></>, "Each with a schedule, paused ones too"],
@@ -391,8 +360,29 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
       if (a) void setOn([a], on);
     },
   };
+  // A finger's long press on a blob: its hover's and its pane's verbs and the list's Select, by the same calls.
+  const held = useHeldMenu((id) => {
+    const a = byName(id);
+    if (!a) return undefined;
+    const paused = a.job ? !a.job.enabled : false;
+    return {
+      label: titleOf(a.name),
+      items: heldItems(
+        [
+          { label: "Open", act: () => latestActs.current?.open(id) },
+          { label: "Run now", act: () => runNow(id), disabled: busy || running.has(id) },
+          { label: "Open its chat", act: () => onOpen(id) },
+          a.job && { label: paused ? "Resume" : "Pause", act: () => void setOn([a], paused) },
+          { label: "Edit", act: () => setEditing(a) },
+        ],
+        { select: () => choice.toggle(id) },
+      ),
+      rows: <ConfirmRow label="Delete" confirmLabel="Delete for good" text={`Delete ${titleOf(a.name)}? Its thread stays as a chat.`} onConfirm={() => remove([a])} onDone={() => held.close()} />,
+    };
+  });
   const rowActs = useMemo<RowActs>(
     () => ({
+      hold: (id, at) => held.onHold(id, at),
       open: (id) => latestActs.current?.open(id),
       focus: (id) => latestActs.current?.focus(id),
       openChat: (id) => latestActs.current?.openChat(id),
@@ -529,10 +519,11 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
           )}
         </div>
       </ListLayout>
+      {held.menu}
 
       {/* A drawer, as the schedule editor has: the list stays beside it. */}
       {/* Opened by its address (#/blobs/new): shut by going back to the list's, made in place of it, so Back never comes back to it. */}
-      <Drawer open={open === "new"} title="New blob" subtitle="A helper that looks after one thing for you" wide backCloses={false} onClose={shutNew}>
+      <Drawer open={open === "new"} title="New blob" subtitle={<Explain>A helper that looks after one thing for you</Explain>} wide backCloses={false} onClose={shutNew}>
         <AgentEditor
           onSaved={(agent) => {
             toast.success(`Made ${titleOf(agent.name)}`);
@@ -567,6 +558,7 @@ interface RowActs {
   openChat: (id: string) => void;
   run: (id: string) => void;
   setOn: (id: string, on: boolean) => void;
+  hold?: (id: string, at: { x: number; y: number }) => void;
 }
 
 interface BlobRowProps {
@@ -623,6 +615,7 @@ const BlobRow = memo(function BlobRow({ view, narrow, open, chosen, choosing, cu
         </>
       }
       open={open}
+      {...(acts.hold ? { onHold: acts.hold } : {})}
       chosen={chosen}
       choosing={choosing}
       current={current}

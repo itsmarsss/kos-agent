@@ -39,6 +39,12 @@ const CLOCK = `(() => {
   globalThis.Date = Pinned;
 })();`;
 
+/** With `?ask=` in the address, the fixture's first ask waits in that conversation, so its chat draws the card. */
+const ASKED = `(() => {
+  const chat = new URLSearchParams(location.search).get("ask");
+  if (chat) window.ANSWERS["/api/approvals"] = [{ ...window.ANSWERS["/api/inbox"].approvals[0], conversationId: chat }];
+})();`;
+
 /**
  * Opens a chat's Configure sheet from its ⋯ and does `then` in it. A sheet
  * scrolls, and a control its foot cuts through is a box under 44 by where
@@ -73,12 +79,12 @@ const FILES = `async (name, then) => {
 }`;
 
 const ROUTES: Array<[string, string, string?]> = [
-  ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
+  ...["/chats/primary%3Aowner", "/chats", "/projects", "/project/bakery", "/settings", "/settings/general", "/settings/memory", "/settings/security", "/settings/models", "/files", "/memory", "/runs", "/schedule", "/builds", "/inbox", "/artifacts", "/blobs", "/blobs/recap", "/home", "/calendar", "/usage", "/secrets"].map((r): [string, string] => [r, r]),
   ["a project's chat", "/project/bakery/project%3Abakery"],
   // Scrolled to its foot, so its files are whole: a sheet at rest cuts the row at its edge, as any scroller does.
   ["a project's panel, a sheet", "/project/bakery/project%3Abakery", `(async () => { document.querySelector(".chats-panel-toggle")?.click(); await new Promise((r) => setTimeout(r, 900)); const p = document.querySelector(".project-panel"); p.scrollTop = p.scrollHeight; })()`],
   ["a project's menu", "/project/bakery", `document.querySelector('.page-bar [aria-label="More"]')?.click()`],
-  ["a project's details", "/projects", `document.querySelector('[aria-label="Details of Bakery"]')?.click()`],
+  ["a project's details", "/projects", `(async () => { document.querySelector('[aria-label="More for Bakery"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.trim() === "Details")?.click(); })()`],
   ["a project edited", "/project/bakery", `(async () => { document.querySelector('.page-bar [aria-label="More"]')?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent === "Edit")?.click(); })()`],
   ["Files' workspace folder", "/files/."],
   ["a file's page", "/files/.", `(${FILES})("README.md", ({ tap, row }) => tap(row("README.md")))`],
@@ -120,9 +126,12 @@ document.documentElement.dataset.theme = "light";
 const answers = window.ANSWERS;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
-window.fetch = async (input) => {
+window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   const key = url.pathname + url.search;
+  // A read of a path the fixture does not hold is answered as the host answers one it does not serve: 404, which each reader handles; never an empty 200 a page would take for its data.
+  const known = key in answers || url.pathname in byPath;
+  if (!known && (init?.method ?? "GET") === "GET" && !(input instanceof Request && input.method !== "GET")) return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
   const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 };
@@ -261,6 +270,124 @@ const MEASURE = `(() => {
   return { wide: document.documentElement.scrollWidth - innerWidth, controls: boxes.length, small, over, loose, boxed, flush, steal };
 })()`;
 
+/**
+ * A phone's two surfaces, read from the page: where its groups and tiles
+ * start (the one gutter), a fill as wide as the window with square corners
+ * (a slab), tiles and their gaps, rows that end in more than one thing, a ⋯
+ * or a verb drawn in a row, and words in a row under 13 px.
+ */
+const GEOMETRY = `(() => {
+  const seen = (e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 1 && r.height > 1 && cs.visibility !== "hidden" && cs.display !== "none" && !e.closest(".drawer, .modal, .list-pane, .kos-pop, .sr-only"); };
+  const all = (sel) => [...document.querySelectorAll(sel)].filter(seen);
+  const lefts = [...new Set(all(".ops-page :is(.tile, .group-head, .settings-card-title, .setting-row)").map((e) => Math.round(e.getBoundingClientRect().left)))];
+  const filled = (cs) => cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent";
+  const slabs = [];
+  for (const e of all(".list-row, .tile, .panel-row, .chats-item, .setting-row")) {
+    for (const pseudo of [null, "::before"]) {
+      const cs = getComputedStyle(e, pseudo);
+      if (pseudo && cs.content === "none") continue;
+      const w = pseudo ? parseFloat(cs.width) : e.getBoundingClientRect().width;
+      if (filled(cs) && w >= innerWidth - 1 && parseFloat(cs.borderTopLeftRadius) === 0) slabs.push(e.className.toString().split(" ")[0] + (pseudo ?? ""));
+    }
+  }
+  const gaps = [];
+  for (const list of all(".tiles")) {
+    const tiles = [...list.children].filter(seen).map((e) => e.getBoundingClientRect());
+    for (let i = 1; i < tiles.length; i++) gaps.push(Math.round(tiles[i].top - tiles[i - 1].bottom));
+  }
+  const tiles = all(".tile").map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right), parseFloat(getComputedStyle(e).borderTopLeftRadius)].join("/"); });
+  // A row's end is one stack: a state, a time under it, never two things side by side and never a third.
+  const trailing = all(".list-rows > .list-row").filter((row) => {
+    const ends = [...row.querySelectorAll(":scope > .list-row-trail > *")].filter(seen).map((e) => e.getBoundingClientRect());
+    return ends.length > 2 || (ends.length === 2 && ends[1].top < ends[0].bottom - 1);
+  }).map((row) => row.dataset.rowId);
+  const more = all(":is(.list-row, .tile, .chats-row) button").filter((b) => !b.matches("[data-row-main], .list-row-lead, .list-row-fold-btn, .tile-open") && !b.closest(".list-row-edit, .list-row-fold, .kos-ask")).map((b) => b.getAttribute("aria-label") || b.textContent);
+  const small = [];
+  for (const row of all(".list-row, .tile")) {
+    const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const el = node.parentElement;
+      if (!node.textContent.trim() || !seen(el)) continue;
+      const px = parseFloat(getComputedStyle(el).fontSize);
+      if (px < 13 && !el.closest(".project-mark, .face, .list-row-lead, .tile-lead")) small.push(node.textContent.trim().slice(0, 20) + " " + px);
+    }
+  }
+  // Two hairlines with nothing between them: a row's own under one its group draws.
+  const doubled = all(".list-rows > .list-row").filter((row) => parseFloat(getComputedStyle(row).borderBottomWidth) > 0 && getComputedStyle(row).backgroundImage !== "none").map((row) => row.dataset.rowId);
+  // A time is never what a long line cuts.
+  const cutTimes = all(".list-rows > .list-row .list-row-time").filter(seen).filter((t) => t.scrollWidth > t.clientWidth + 1 || t.getBoundingClientRect().right > innerWidth - 15).map((t) => t.textContent);
+  return { lefts, slabs, gaps: [...new Set(gaps)], tiles: [...new Set(tiles)], trailing, cutTimes, more: [...new Set(more)], small: [...new Set(small)], doubled, wide: document.documentElement.scrollWidth - innerWidth, rows: all(".list-row, .tile, .chats-row, .setting-row").length };
+})()`;
+
+interface Geometry {
+  lefts: number[];
+  slabs: string[];
+  gaps: number[];
+  tiles: string[];
+  trailing: string[];
+  cutTimes: string[];
+  more: string[];
+  small: string[];
+  doubled: string[];
+  wide: number;
+  rows: number;
+}
+
+/**
+ * What scrolls on the way from each row to the root: `two` names a row's path that holds more than one scroller (a box whose
+ * overflow scrolls and whose content is taller than it, or the document), `doc` whether the document scrolls, `full` whether the
+ * page is one the window's height, `rootThumb` whether the kit's own thumb for the document is drawn. A field and a block of
+ * code scroll their own words and are not a screen's scroller.
+ */
+const SCROLLERS = `(() => {
+  const root = document.documentElement;
+  const held = (e) => /hidden|clip/.test(getComputedStyle(e).overflowY);
+  const doc = root.scrollHeight > innerHeight + 1 && !held(root) && !held(document.body);
+  const scrolls = (e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1;
+  const name = (e) => e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\\s+/)[0] : "");
+  const two = new Set();
+  for (const row of document.querySelectorAll(".list-row, .tile, .chats-row, .setting-row, .turn, .panel-row, .side-link, .kos-menu-row, .term-line, .drawer-row")) {
+    const box = row.getBoundingClientRect();
+    if (box.width === 0 || box.right <= 0 || box.left >= innerWidth) continue;
+    const path = [];
+    for (let e = row.parentElement; e && e !== document.body; e = e.parentElement) if (!e.matches("textarea, pre, code, .kos-input") && scrolls(e)) path.push(name(e));
+    if (doc) path.push("the document");
+    if (path.length > 1) two.add(path.join(" in "));
+  }
+  const thumb = document.querySelector(".kos-thumb--fixed");
+  return { two: [...two], doc, rootHeld: getComputedStyle(root).overflowY, full: !!document.querySelector(".ops-page--full") && !document.querySelector(".ops-page--files .finder--phone"), rootThumb: !!thumb && getComputedStyle(thumb).display !== "none" };
+})()`;
+
+/** The list pages, and whether each is of tiles. */
+const LISTS: Array<[string, string, boolean]> = [
+  ["Projects", "/projects", true],
+  ["a project", "/project/bakery", false],
+  ["Builds", "/builds", true],
+  ["Artifacts", "/artifacts", true],
+  ["Inbox", "/inbox", false],
+  ["Runs", "/runs", false],
+  ["Schedules", "/schedule", false],
+  ["Files' folder", "/files/.", false],
+  ["Memory", "/memory", false],
+  ["Blobs", "/blobs", false],
+  ["Secrets", "/secrets", false],
+  ["Settings, General", "/settings/general", false],
+];
+
+/** A row or tile a finger holds, what its menu starts with, and whether it offers Select. */
+const HELD: Array<[string, string, string, boolean]> = [
+  ["a project", "/projects", ".tile", false],
+  ["a build", "/builds", ".tile", false],
+  ["an artifact", "/artifacts", ".tile", false],
+  ["an ask", "/inbox", ".list-rows > .list-row", true],
+  ["a run", "/runs", '.list-rows > .list-row[data-row-hold]', false],
+  ["a schedule", "/schedule", ".list-rows > .list-row", false],
+  ["a file", "/files/.", ".finder .list-row", true],
+  ["a claim", "/memory", ".mem-rows .list-row", true],
+  ["a blob", "/blobs", ".list-rows > .list-row", true],
+  ["a chat", "/chats", ".chats-row[data-hold-id]", false],
+];
+
 interface Taps {
   wide: number;
   controls: number;
@@ -305,7 +432,7 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
     const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>${CLOCK}window.ANSWERS = ${answers};${ASKED}</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -375,6 +502,346 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
       expect(m!.boxed).toEqual([]);
       expect(m!.flush).toEqual([]);
       expect(m!.steal).toEqual([]);
+      // One scroller to a screen, seen in a window short enough that whatever can scroll does: from any row up to the root at
+      // most one thing scrolls, the document counted, and under a page the window's height the document is not it.
+      await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 420, deviceScaleFactor: 1, mobile: true });
+      await pause(400);
+      const scroll = await value<{ two: string[]; doc: boolean; rootHeld: string; full: boolean; rootThumb: boolean }>(SCROLLERS);
+      await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      expect(scroll.two).toEqual([]);
+      if (scroll.full) expect(scroll.doc).toBe(false);
+      // Held by rule, not by the page happening to fit: an installed app's window is measured short of its screen, and a root left to scroll does.
+      if (scroll.full) expect(scroll.rootHeld, "the root's overflow under a page the window's height").toBe("hidden");
+      // And one indicator: the document's is the platform's under a finger, so ours is not drawn beside it.
+      expect(scroll.rootThumb).toBe(false);
+    }, 60_000);
+  }
+  // A held root cannot be scrolled to what hangs under it, so in a short window nothing of a chat may: seen at each size with a
+  // six-line draft, and with the ask that waits in the chat brought to its buttons.
+  for (const [route, chat] of [["/chats/primary%3Aowner", "primary:owner"], ["/project/bakery/project%3Abakery", "project:bakery"], ["/blobs/recap", "agent:recap"]] as const) {
+    for (const [width, height] of [[390, 420], [390, 300], [600, 280], [700, 340], [860, 260], [844, 390]] as const) {
+      it(`${route} at ${width} by ${height}: the bar, the thread and a six-line composer end inside the window`, async () => {
+        await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: true });
+        await raw("Page.navigate", { url: `${base}/?n=${Math.random()}&ask=${encodeURIComponent(chat)}#${route}` });
+        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".chats-composer textarea") && !!document.querySelector(".chats-thread .kos-ask button")`)) && Date.now() < end; await pause(100));
+        await value(`(() => { const t = document.querySelector(".chats-composer textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "one\\ntwo\\nthree\\nfour\\nfive\\nsix"); t.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+        await pause(500);
+        const m = await value<{ window: number; root: string; doc: number; bar: number; thread: [number, number]; composer: [number, number]; send: number; lines: number; asks: Array<{ name: string; top: number; bottom: number }> }>(`(() => {
+          const box = (s) => document.querySelector(s).getBoundingClientRect();
+          const thread = document.querySelector(".chats-thread");
+          // Each of the ask's controls, brought into the thread's room in its turn.
+          const asks = [...thread.querySelectorAll(".kos-ask button")].map((b) => {
+            b.scrollIntoView({ block: "nearest" });
+            const r = b.getBoundingClientRect();
+            return { name: b.textContent.trim(), top: r.top, bottom: r.bottom };
+          });
+          const t = document.querySelector(".chats-composer textarea");
+          const sends = [...document.querySelectorAll(".chats-composer button")].map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0);
+          return {
+            window: innerHeight,
+            root: getComputedStyle(document.documentElement).overflowY,
+            doc: document.documentElement.scrollHeight,
+            bar: box(".chats-view-head").bottom,
+            thread: [thread.getBoundingClientRect().top, thread.getBoundingClientRect().bottom],
+            composer: [box(".chats-composer").top, box(".chats-composer").bottom],
+            send: Math.max(...sends.map((r) => r.bottom)),
+            lines: t.clientHeight,
+            asks,
+          };
+        })()`);
+        await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+        expect(m.root).toBe("hidden");
+        expect(m.doc).toBeLessThanOrEqual(m.window);
+        // Nothing under the foot, to the pixel: the composer's box and every button in it.
+        expect(m.composer[1], "the composer's foot").toBeLessThanOrEqual(m.window + 0.01);
+        expect(m.send, "the composer's buttons").toBeLessThanOrEqual(m.window + 0.01);
+        // The draft really is several lines, and the thread keeps a finger's height between the bar and it.
+        expect(m.lines).toBeGreaterThan(50);
+        expect(m.thread[0]).toBeGreaterThanOrEqual(m.bar - 0.01);
+        expect(m.thread[1]).toBeLessThanOrEqual(m.composer[0] + 0.01);
+        expect(m.thread[1] - m.thread[0], "the thread's room").toBeGreaterThanOrEqual(44);
+        // The ask's buttons come whole into that room.
+        expect(m.asks.length, "the chat's ask").toBeGreaterThanOrEqual(2);
+        expect(m.asks.filter((b) => b.top < m.thread[0] - 0.5 || b.bottom > m.thread[1] + 0.5)).toEqual([]);
+      }, 60_000);
+    }
+  }
+  it("a six-line draft typed upright still scrolls to its last line once the phone is turned", async () => {
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/chats/primary%3Aowner` });
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".chats-composer textarea")`)) && Date.now() < end; await pause(100));
+    await value(`(() => { const t = document.querySelector(".chats-composer textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "one\\ntwo\\nthree\\nfour\\nfive\\nsix"); t.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+    await pause(300);
+    const box = (): Promise<{ over: number; scrolls: string }> => value(`(() => { const t = document.querySelector(".chats-composer textarea"); return { over: t.scrollHeight - t.clientHeight, scrolls: getComputedStyle(t).overflowY }; })()`);
+    expect(await box()).toEqual({ over: 0, scrolls: "hidden" });
+    await raw("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 1, mobile: true });
+    await pause(400);
+    const turned = await box();
+    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    expect(turned.over).toBeGreaterThan(20);
+    expect(turned.scrolls).toBe("auto");
+  }, 60_000);
+
+  const show = async (route: string, width = 390): Promise<void> => {
+    await raw("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: true });
+    await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#${route}` });
+    for (let last = -1, end = Date.now() + BOUND_MS; Date.now() < end; await pause(300)) {
+      const rows = await value<number>(`document.querySelectorAll(".list-row, .tile, .chats-row, .setting-row").length`).catch(() => -1);
+      if (rows > 0 && rows === last) break;
+      last = rows;
+    }
+    await pause(400);
+  };
+  const touch = async (type: string, x: number, y: number): Promise<void> => void (await raw("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] }));
+  const middle = (selector: string): Promise<{ x: number; y: number } | null> =>
+    value(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = (e.querySelector("[data-row-main]") ?? e).getBoundingClientRect(); return { x: Math.round(r.left + Math.min(r.width / 2, 120)), y: Math.round(r.top + r.height / 2) }; })()`);
+  const items = (): Promise<string[]> => value(`[...document.querySelectorAll(".kos-menu [role^=menuitem], .kos-menu .kos-menu-row")].map((e) => e.textContent.trim())`);
+
+  // What an owner decides or acts by is never a desk's alone: a phone hides only what is marked as explanation (kit's Explain).
+  const SAID: readonly (readonly [string, readonly string[]])[] = [
+    ["/settings/behaviour", ["0 is off.", "0 stops them.", "then no answer counts as no."]],
+    ["/settings/memory", ["0 is no limit.", "It sees what KOS knows about you only under the tags you allow"]],
+    ["/settings/security", ["Sending anything to a site always asks.", "Revoke one and KOS asks again.", "Anyone on this computer can open KOS"]],
+    ["/settings/connections/channels", ["Post without asking to you and channels only you can see. Anywhere others read always asks."]],
+    ["/settings/extensions/mcp", ["KOS asks before each of a server's tools runs, until you mark that tool safe."]],
+    ["/settings/system", ["Stops every turn and scheduled job until you resume.", "Waits until no chat is mid-turn and no build is running, so nothing is cut."]],
+  ];
+  const seenText = (text: string): Promise<boolean> =>
+    value(`(() => { const want = ${JSON.stringify(text)}; for (const e of document.querySelectorAll("p, span, div, dd")) { if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.includes(want)) && e.textContent.trim() !== want) continue; const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden") return true; } return false; })()`);
+  for (const [route, lines] of SAID) {
+    it(`${route}: a phone still says what is decided by`, async () => {
+      await show(route);
+      for (const line of lines) expect(await seenText(line), line).toBe(true);
+    });
+  }
+
+  // State, and what to type or expect once a thing is pressed: a row's fact, a sheet's hint, a field's line after its button.
+  const byWords = (words: string): string => (/^[.[]/.test(words) ? `document.querySelector(${JSON.stringify(words)})` : `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(words)} && b.getBoundingClientRect().width > 0)`);
+  const SAID_AFTER: readonly (readonly [string, string, readonly string[], readonly string[]])[] = [
+    ["the last update", "/settings/system", [], ["Last update", "Updated to 2e6884f,"]],
+    ["what opens the vault", "/settings/security", [], ["Opens", "By passphrase"]],
+    ["what wiping the vault asks to be typed", "/settings/security", ["Wipe vault"], ["Type wipe and the passphrase."]],
+    ["what clearing a schedule's saved yeses did", "/schedule/Weekend%20menu%20post", ["Clear saved permissions", ".confirm-pop .btn--danger"], ["There was nothing saved."]],
+    ["that a blob's name is for good", "/blobs/new", [], ["It can't change later."]],
+  ];
+  for (const [what, route, presses, lines] of SAID_AFTER) {
+    it(`${route}: a phone says ${what}`, async () => {
+      await show(route);
+      for (const words of presses) {
+        for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${byWords(words)})`)) && Date.now() < end; await pause(100));
+        // Brought into view first, and pressed once that scroll is over: a scroll shuts what a press opens.
+        await value(`((${byWords(words)}).scrollIntoView({ block: "center" }), true)`);
+        await pause(300);
+        await value(`((${byWords(words)}).click(), true)`);
+        await pause(400);
+      }
+      for (const line of lines) {
+        for (const end = Date.now() + 3000; !(await seenText(line)) && Date.now() < end; await pause(100));
+        expect(await seenText(line), line).toBe(true);
+      }
+    }, 30_000);
+  }
+
+  // A count is state: a phone shows it, and leaves out only the one the page's title already says.
+  const counts = (selector: string): Promise<{ text: string; shown: boolean }[]> =>
+    value(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((c) => ({ text: c.textContent.trim(), shown: c.getBoundingClientRect().width > 0 }))`);
+  it("/inbox: each group says how many it holds, and what waits is counted from the Decided tab too", async () => {
+    await show("/inbox");
+    const bar = await counts(".page-bar-title .count");
+    expect(bar.map((c) => c.shown)).toEqual([true]);
+    const groups = await counts(".group-head .group-title > .count");
+    expect(groups.length).toBeGreaterThan(0);
+    expect(groups.every((c) => c.shown && Number(c.text) > 0)).toBe(true);
+    // Said beside the title, so not again on the tab that is the page, nor on All while it is that same figure: the page says
+    // which (Count's said), and a count it has not marked shows wherever it sits.
+    expect((await counts('.list-pages .list-page[aria-current="page"] .count')).map((c) => c.shown)).toEqual([false]);
+    expect(await counts(".list-filter-bar .chips > button:first-child > .count")).toEqual([{ text: bar[0]!.text, shown: false }]);
+    expect((await counts(".count[data-said]")).length).toBe(2);
+    expect((await counts(".count:not([data-said])")).filter((c) => !c.shown)).toEqual([]);
+    await show("/inbox/decided");
+    expect(await counts(".page-bar-title .count")).toEqual([]);
+    expect(await counts(".list-pages .list-page:not([aria-current]) .count")).toEqual([{ text: bar[0]!.text, shown: true }]);
+  });
+
+  it("/runs, /schedule, /secrets: a group's count shows", async () => {
+    for (const route of ["/runs", "/schedule", "/secrets"]) {
+      await show(route);
+      const groups = await counts(".group-head .group-title > .count");
+      expect(groups.length, route).toBeGreaterThan(0);
+      expect(groups.filter((c) => !c.shown), route).toEqual([]);
+    }
+  });
+
+  // Placement on a settings page: where a row's door, its control's edge and a card's state sit.
+  interface RowPlace { name: string; lines: number; needs: number; room: number; share: number; split: string[]; under: boolean; wide: boolean; loose: number; end: number | null; box: boolean; lone: boolean; about: boolean }
+  const places = (): Promise<RowPlace[]> =>
+    value(`[...document.querySelectorAll(".setting-row")].filter((r) => r.querySelector(":scope > .setting-ctl")).map((r) => {
+      const name = r.querySelector(".setting-name");
+      const last = [...r.querySelectorAll(":scope > .setting-ctl > *")].filter((k) => k.getBoundingClientRect().width > 0).sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0];
+      // A borderless button and a switch end their drawing inside their finger's box: the edge is where the ink ends.
+      const ink = !last ? null : last.matches(".btn--ghost, .switch") ? null : Math.round(last.getBoundingClientRect().right);
+      const more = r.querySelector(".setting-more");
+      const said = more ? [...more.parentElement.childNodes].some((n) => n !== more && (n.nodeType === 3 ? n.textContent.trim() : n.getBoundingClientRect && n.getBoundingClientRect().width > 0)) : true;
+      const at = name.getBoundingClientRect(), label = name.parentElement.getBoundingClientRect(), ctl = r.querySelector(":scope > .setting-ctl").getBoundingClientRect(), row = r.getBoundingClientRect();
+      const door = r.querySelector(".setting-about");
+      // What the name would take on one line, and the room its line has beside its door and its control.
+      const words = document.createRange();
+      words.selectNodeContents(name);
+      const white = name.style.whiteSpace;
+      name.style.whiteSpace = "nowrap";
+      const needs = words.getBoundingClientRect().width;
+      name.style.whiteSpace = white;
+      const room = label.width - (door ? door.getBoundingClientRect().width + parseFloat(getComputedStyle(name.parentElement).columnGap || 0) : 0);
+      const text = [...name.childNodes].find((k) => k.nodeType === 3);
+      const split = !text ? [] : [...text.data.matchAll(/\\S+/g)].filter((w) => { const one = document.createRange(); one.setStart(text, w.index); one.setEnd(text, w.index + w[0].length); return new Set([...one.getClientRects()].map((q) => Math.round(q.top))).size > 1; }).map((w) => w[0]);
+      const drawn = words.getBoundingClientRect();
+      // How far the control is wider than what it is made of: its parts and their gaps, a number box its field (4.75rem), its unit's
+      // word and 0.65rem past it, the door its 1.1rem. By rem and by the word itself, so no font moves it.
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const kids = [...r.querySelectorAll(":scope > .setting-ctl > *")].map((k) => k.getBoundingClientRect().width).filter((w) => w > 0);
+      const box = r.querySelector(".setting-numbox");
+      const word = document.createRange();
+      if (box) word.selectNodeContents(box.querySelector(".setting-unit"));
+      const loose = Math.max(
+        ctl.width - kids.reduce((a, b) => a + b, 0) - (kids.length - 1) * 0.45 * rem,
+        box ? box.getBoundingClientRect().width - 5.4 * rem - 2 - word.getBoundingClientRect().width : 0,
+        door ? door.getBoundingClientRect().width - 1.1 * rem : 0,
+      );
+      return { name: name.textContent.trim(), lines: Math.round(at.height / parseFloat(getComputedStyle(name).lineHeight)), needs, room, share: label.width / row.width, split, under: drawn.right > ctl.left + 0.5 && drawn.bottom > ctl.top && drawn.top < ctl.bottom, wide: r.matches(".setting-row--wide, .setting-row--item"), loose, end: ink, box: !!r.querySelector(".setting-numbox"), lone: !said, about: !!r.querySelector(".setting-about") };
+    })`);
+  // Whatever the phone's own font is, and however large the owner has its words: a name takes one line wherever it fits beside its
+  // control, and wraps between words, whole and clear of the control, only where it does not. How wide one font draws a name is no
+  // rule of ours.
+  const WORDS: Array<[string, string]> = [
+    ["its own font", ""],
+    ["a wide font", ".app { letter-spacing: 0.08em; }"],
+    ["larger words", ":root { font-size: 125%; }"],
+  ];
+  for (const route of ["/settings/memory", "/settings/behaviour"]) {
+    for (const [what, css] of WORDS) {
+      it(`${route} in ${what}: no More hangs from nothing, every number box ends on the gutter, and a name wraps only where it must`, async () => {
+        await show(route);
+        await value(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(css)}; document.head.append(s); return true; })()`);
+        for (const end = Date.now() + BOUND_MS; !(await places()).some((r) => r.box) && Date.now() < end; await pause(100));
+        const rows = await places();
+        const boxes = rows.filter((r) => r.box);
+        expect(boxes.length).toBeGreaterThan(3);
+        expect(rows.filter((r) => r.lone).map((r) => r.name)).toEqual([]);
+        expect(rows.some((r) => r.about)).toBe(true);
+        const gutter = await value<number>(`Math.round(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--page-gutter")) * parseFloat(getComputedStyle(document.documentElement).fontSize))`);
+        expect([...new Set(boxes.map((r) => r.end))]).toEqual([390 - gutter]);
+        expect(rows.filter((r) => r.lines > 1 && r.needs <= r.room - 1), "wrapped with room to spare").toEqual([]);
+        expect(rows.filter((r) => r.split.length > 0 || r.under), "split in a word, or under its control").toEqual([]);
+        // Nor is the room short for a control grown past what it is made of, and what wraps is two lines, never a column.
+        expect(rows.filter((r) => !r.wide && r.loose > 1).map((r) => [r.name, r.loose]), "a control wider than its parts").toEqual([]);
+        expect(rows.filter((r) => !r.wide && r.lines > 2)).toEqual([]);
+        expect(boxes.filter((r) => r.share < 0.45)).toEqual([]);
+      });
+    }
+  }
+
+  it("/settings/memory: the door beside a name opens what the phone left out", async () => {
+    await show("/settings/memory");
+    const door = `document.querySelector('[data-field="Chat length KOS rereads"] .setting-about')`;
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!${door}`)) && Date.now() < end; await pause(100));
+    expect(await seenText("About 3,000 characters is a page.")).toBe(false);
+    const hit = await value<{ w: number; h: number; sameLine: boolean }>(`(() => { const b = ${door}; const n = b.previousElementSibling.getBoundingClientRect(); const r = getComputedStyle(b, "::after"); const ink = b.querySelector("svg").getBoundingClientRect(); return { w: parseFloat(r.width), h: parseFloat(r.height), sameLine: ink.top >= n.top - 1 && ink.bottom <= n.bottom + 1 && n.height < 30 }; })()`);
+    expect(hit.w).toBeGreaterThanOrEqual(43.5);
+    expect(hit.h).toBeGreaterThanOrEqual(43.5);
+    expect(hit.sameLine).toBe(true);
+    await value(`(${door}.click(), true)`);
+    await pause(200);
+    expect(await value<string>(`document.querySelector('[data-field="Chat length KOS rereads"] .setting-desc').textContent`)).toBe("About 3,000 characters is a page. Usually 128,000.");
+  });
+
+  it("/settings/security: a card's state ends its heading's line, and the fact that waits on the owner leads the page", async () => {
+    await show("/settings/security");
+    const head = `[...document.querySelectorAll(".settings-card-head")].find((h) => h.querySelector(".settings-card-title").textContent === "Vault")`;
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${head})?.querySelector(".settings-card-action")`)) && Date.now() < end; await pause(100));
+    const at = await value<{ title: number[]; pill: number[] }>(`(() => { const h = ${head}; const t = h.querySelector(".settings-card-title").getBoundingClientRect(); const a = h.querySelector(".settings-card-action").getBoundingClientRect(); return { title: [t.top, t.bottom], pill: [a.top, a.bottom, a.right] }; })()`);
+    expect(Math.abs((at.title[0]! + at.title[1]!) / 2 - (at.pill[0]! + at.pill[1]!) / 2)).toBeLessThan(3);
+    expect(Math.round(at.pill[2]!)).toBe(390 - 16);
+    const tiles = await value<string[]>(`[...document.querySelectorAll(".status-tile")].filter((t) => t.getBoundingClientRect().height > 0).map((t) => t.querySelector("dt").textContent.trim())`);
+    expect(tiles).toEqual(["Token"]);
+  });
+
+  it("/settings/general: a borderless button ends its word on the gutter the boxed controls end on", async () => {
+    await show("/settings/general");
+    const copy = `[...document.querySelectorAll('[data-field="Owner id"] .setting-ctl button')].find((b) => b.textContent.trim() === "Copy")`;
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!(${copy})`)) && Date.now() < end; await pause(100));
+    const ink = await value<number>(`(() => { const b = ${copy}; const r = document.createRange(); r.selectNodeContents(b); return r.getBoundingClientRect().right; })()`);
+    expect(Math.abs(ink - (390 - 16))).toBeLessThanOrEqual(1);
+  });
+
+  it("/settings/general: what only explains is a desk's, and comes back at a desk's width", async () => {
+    await show("/settings/general");
+    expect(await seenText("What KOS calls you.")).toBe(false);
+    await show("/settings/general", 1100);
+    expect(await seenText("What KOS calls you.")).toBe(true);
+  });
+
+  for (const [what, route, tiled] of LISTS) {
+    it(`${what}: one gutter, no square slab, one stack at a row's end, no ⋯ in a row, nothing under 13 px`, async () => {
+      await show(route);
+      const g = await value<Geometry>(GEOMETRY);
+      expect(g.rows).toBeGreaterThan(0);
+      expect(g.lefts.filter((left) => left !== 16)).toEqual([]);
+      expect(g.slabs).toEqual([]);
+      expect(g.trailing).toEqual([]);
+      expect(g.cutTimes).toEqual([]);
+      expect(g.more).toEqual([]);
+      expect(g.small).toEqual([]);
+      expect(g.doubled).toEqual([]);
+      if (tiled) {
+        // A tile: the gutter each side, rounded, 12 from the next.
+        expect(g.tiles).toEqual(["16/16/14"]);
+        expect(g.gaps.every((gap) => gap === 12)).toBe(true);
+      }
+      await show(route, 360);
+      expect((await value<Geometry>(GEOMETRY)).wide).toBe(0);
+    }, 60_000);
+  }
+
+  for (const [what, route, selector, selects] of HELD) {
+    it(`${what}: a long press opens its menu, Open first, and a tap still opens it`, async () => {
+      await show(route);
+      const at = await middle(selector);
+      expect(at).not.toBeNull();
+      const before = await value<string>("location.hash");
+      await touch("touchStart", at!.x, at!.y);
+      await pause(700);
+      await touch("touchEnd", at!.x, at!.y);
+      // Read at once, and pressed at once: a finger that taps a row of the menu a moment after it lifts chooses that row. It is
+      // never let through to the row under the menu, and never taken for the lift's own click.
+      await pause(60);
+      const menu = await items();
+      expect(menu[0]).toMatch(/^Open/);
+      expect(menu.length).toBeGreaterThan(1);
+      // The press that held it opened nothing and pressed no row of the menu.
+      expect(await value<string>("location.hash")).toBe(before);
+      expect(menu.includes("Select")).toBe(selects);
+      if (selects) {
+        const row = await value<{ x: number; y: number }>(`(() => { const r = [...document.querySelectorAll(".kos-menu [role^=menuitem]")].find((e) => e.textContent.trim() === "Select").getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+        await touch("touchStart", row.x, row.y);
+        await pause(40);
+        await touch("touchEnd", row.x, row.y);
+        await pause(500);
+        expect(await items()).toEqual([]);
+        expect(await value<number>(`document.querySelectorAll(".list-row.is-chosen, .list-bulk").length`)).toBeGreaterThan(0);
+        // Chosen, not opened: the press went to the menu's row, not through it.
+        expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).toBe(`${before}|0`);
+        return;
+      }
+      await pause(340);
+      // The page afresh, its menu gone: a tap on the same row opens it.
+      await show(route);
+      expect(await items()).toEqual([]);
+      const again = (await middle(selector))!;
+      await touch("touchStart", again.x, again.y);
+      await pause(40);
+      await touch("touchEnd", again.x, again.y);
+      await pause(600);
+      expect(await value<string>("location.hash + '|' + document.querySelectorAll('.list-pane, .drawer, .term').length")).not.toBe(`${before}|0`);
     }, 60_000);
   }
 });

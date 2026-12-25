@@ -67,9 +67,9 @@ export function StatusDot({ state, label }: { state: DotState; label: string }):
 }
 
 /** How many there are, beside a title or a group's name: a small capsule in the accent (or the card's tint). `more` says there are more than were counted ("500+"). */
-export function Count({ n, more = false }: { n: number; more?: boolean }): ReactElement {
+export function Count({ n, more = false, said = false }: { n: number; more?: boolean; /** The page's bar shows this same figure beside its title: a phone, which says a figure once, leaves this one out. Set from the two numbers, never assumed. */ said?: boolean }): ReactElement {
   return (
-    <span className="count" data-n={n}>
+    <span className="count" data-n={n} data-said={said ? "" : undefined}>
       {more ? `${n}+` : n}
     </span>
   );

@@ -14,8 +14,11 @@ import {
   StatusChip,
   toast,
   useChoice,
+  useHeldMenu,
+  heldItems,
   useListKeys,
   usePaneMode,
+  useSheetMode,
   When,
   type ChipOption,
   type SubPages,
@@ -91,6 +94,7 @@ function chatOf(w: Waiting | undefined): string | null {
 export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenChat, onOpenBrowser, onDismissFailure, onOpenFailure, onFixFailure, onChanged }: InboxPageProps): ReactElement {
   /** A link to an ask no longer waiting: shown on Decided, which finds it there. */
   const [linkedDecided, setLinkedDecided] = useState(false);
+  const phone = useSheetMode();
   const sub: InboxSub = view === "decided" || (highlight !== undefined && linkedDecided) ? "decided" : "waiting";
   const [filter, setFilter] = useState<WaitFilter>("all");
   const [query, setQuery] = useState("");
@@ -308,32 +312,66 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
   });
 
   // The rows' verbs, the same functions every render, so a row redraws only when what it shows changes.
+  // A finger's long press on a row: what its hover holds (its chat, Deny) and its pane's ⋯, by the same calls. Approve stays on the ask itself, under what it says.
+  const held = useHeldMenu((key) => {
+    const w = items.find((each) => each.key === key);
+    if (!w) return undefined;
+    const chat = chatOf(w);
+    return {
+      label: waitTitle(w),
+      items: heldItems(
+        [
+          { label: "Open", act: () => openRow(key) },
+          w.kind === "failure" && !w.failure.fixing && { label: "Put KOS on it", act: () => onFixFailure(w.failure) },
+          w.kind === "failure" && { label: w.failure.key.startsWith("cron:") ? "Open the schedule" : "Open what failed", act: () => onOpenFailure(w.failure.key) },
+          chat !== null && { label: "Open chat", act: () => onOpenChat(chat) },
+        ],
+        {
+          ...(w.kind === "ask" ? { select: () => choice.toggle(key) } : {}),
+          danger: [
+            w.kind === "ask" && { label: "Deny", act: () => decide(w.ask.id, false) },
+            w.kind === "failure" && {
+              label: "Dismiss",
+              act: () => {
+                settle(key);
+                onDismissFailure(w.failure.key);
+              },
+            },
+          ],
+        },
+      ),
+    };
+  });
   const latestActs = useRef<RowActs | null>(null);
-  latestActs.current = { open: openRow, focus: setCurrent, deny: (id) => decide(id, false), chat: onOpenChat };
+  latestActs.current = { open: openRow, focus: setCurrent, deny: (id) => decide(id, false), chat: onOpenChat, hold: held.onHold };
   const rowActs = useMemo<RowActs>(
     () => ({
       open: (key) => latestActs.current?.open(key),
       focus: (key) => latestActs.current?.focus(key),
       deny: (id) => latestActs.current?.deny(id),
       chat: (id) => latestActs.current?.chat(id),
+      hold: (key, at) => latestActs.current?.hold(key, at),
     }),
     [],
   );
 
+  /** Whether the bar says how many wait beside its title: a phone's does on the Waiting tab only. */
+  const barCounts = items.length > 0 && (sub === "waiting" || !phone);
   const count = (f: WaitFilter): number => items.filter((w) => waitShown(w, f, query)).length;
   const chips: ChipOption<WaitFilter>[] = (["all", "ask", "memory", "failure", "idea"] as const)
     .filter((f) => f === "all" || filter === f || items.some((w) => w.kind === f))
-    .map((f) => [f, <>{FILTER_WORDS[f]} <Count n={count(f)} /></>] as const);
+    .map((f) => [f, <>{FILTER_WORDS[f]} <Count n={count(f)} said={f === "all" && barCounts && count(f) === items.length} /></>] as const);
   const pages: SubPages = {
     label: "Inbox",
     current: sub,
     pages: [
-      { id: "waiting", label: <span>Waiting <Count n={items.length} /></span>, href: hrefFor({ name: "inbox" }) },
+      { id: "waiting", label: <span>Waiting <Count n={items.length} said={barCounts} /></span>, href: hrefFor({ name: "inbox" }) },
       { id: "decided", label: "Decided", href: hrefFor({ name: "inbox", view: "decided" }) },
     ],
     onGo: replaceHash,
   };
-  const bar = <PageBar title="Inbox" {...(items.length > 0 ? { count: items.length } : {})} search={{
+  // On a phone the count is said only over what waits: beside what was decided it would count rows that are not listed.
+  const bar = <PageBar title="Inbox" {...(barCounts ? { count: items.length } : {})} search={{
         value: query,
         onChange: setQuery,
         noun: sub === "waiting" ? "what waits" : "what was decided",
@@ -444,12 +482,13 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
           {rows.length > 0 && (
             <RowGroup title="Waiting on you" count={rows.length}>
               {rows.map((w) => (
-                <WaitRow key={w.key} w={w} chip={chipOf(w)} busy={w.kind === "ask" && busy.has(w.ask.id)} open={w.key === shown} chosen={choice.chosen.has(w.key)} choosing={choice.chosen.size > 0} current={w.key === keyAt} acts={rowActs} onChoose={choice.toggle} />
+                <WaitRow key={w.key} w={w} chip={chipOf(w)} busy={w.kind === "ask" && busy.has(w.ask.id)} open={w.key === shown} held={held.held === w.key} chosen={choice.chosen.has(w.key)} choosing={choice.chosen.size > 0} current={w.key === keyAt} acts={rowActs} onChoose={choice.toggle} />
               ))}
             </RowGroup>
           )}
         </div>
       </ListLayout>
+      {held.menu}
     </div>
   );
 }
@@ -460,6 +499,7 @@ interface RowActs {
   focus: (key: string) => void;
   deny: (id: number) => void;
   chat: (conversationId: string) => void;
+  hold: (key: string, at: { x: number; y: number }) => void;
 }
 
 interface WaitRowProps {
@@ -467,6 +507,8 @@ interface WaitRowProps {
   chip: { tone: StatusTone; word: string } | null;
   busy: boolean;
   open: boolean;
+  /** Its menu is open. */
+  held: boolean;
   chosen: boolean;
   /** Asks are chosen: a finger's tap chooses rather than opens. */
   choosing: boolean;
@@ -476,7 +518,7 @@ interface WaitRowProps {
 }
 
 /** One thing waiting: what it touches, what it is, who asks, its one state and when; its chat and Deny under the pointer. */
-const WaitRow = memo(function WaitRow({ w, chip, busy, open, chosen, choosing, current, acts, onChoose }: WaitRowProps): ReactElement {
+const WaitRow = memo(function WaitRow({ w, chip, busy, open, held, chosen, choosing, current, acts, onChoose }: WaitRowProps): ReactElement {
   const title = waitTitle(w);
   const said = waitSaid(w);
   const { lead, tone } = leadOf(w);
@@ -502,6 +544,8 @@ const WaitRow = memo(function WaitRow({ w, chip, busy, open, chosen, choosing, c
           }
         : {})}
       open={open}
+      held={held}
+      onHold={acts.hold}
       chosen={chosen}
       choosing={choosing && w.kind === "ask"}
       current={current}

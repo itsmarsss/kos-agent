@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent, type ReactElement } from "react";
 
 import { checkName, errorWords, formatDuration, momentWords, stateOfRun, SYSTEM_SCHEDULE_ABOUT } from "@kos/shared";
-import { Field, SheetFoot, StatusPill, When } from "@kos/kit";
+import { Explain, Field, SheetFoot, StatusPill, When } from "@kos/kit";
 
 import { api, fieldErrorOf, type CronJob, type JobSpend, type RunRecord, type SkillInfo } from "./api.js";
 import { scriptIn, withScript } from "./cronscript.js";
@@ -423,7 +423,7 @@ export function CronEditor({
             <input className="kos-input" value={jobTitle(name)} readOnly aria-readonly="true" />
           </Field>
         ) : (
-        <Field label="Name" required hint="How it is named in lists, and in a message if it fails." {...(nameError ? { error: nameError } : {})}>
+        <Field label="Name" required hint={<Explain>How it is named in lists, and in a message if it fails.</Explain>} {...(nameError ? { error: nameError } : {})}>
           <input
             className="kos-input"
             value={name}
@@ -512,7 +512,7 @@ export function CronEditor({
           </Field>
         )}
         {type === "self_prompt" ? (
-          <Field label="What to do" required hint="Say it to KOS the way you would in a chat.">
+          <Field label="What to do" required hint={<Explain>Say it to KOS the way you would in a chat.</Explain>}>
             <textarea
               className="kos-input"
               rows={4}

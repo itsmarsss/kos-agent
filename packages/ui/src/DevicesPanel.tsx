@@ -185,6 +185,19 @@ export function updateWords(d: PairedDevice): { pill: string; tone: Tone; why?: 
   return { pill: "Behind", tone: "warn", ...(why ? { why } : {}) };
 }
 
+/**
+ * Copies a command to run by hand and says so. Where the page has no
+ * clipboard (a plain-HTTP origin that is not this computer, as over a
+ * tailnet) or the browser refuses, the command itself is said and stays
+ * until put away, to be read and typed.
+ */
+export function copyCommand(command: string): void {
+  const byHand = (): void => void toast.info("Run this on the device", { description: command, duration: null });
+  const wrote = navigator.clipboard?.writeText(command);
+  if (!wrote) return byHand();
+  void wrote.then(() => toast.success("Copied the update command"), byHand);
+}
+
 /** Whether Update now can do anything for it: a Chrome or a Mac on this computer that KOS has a newer build for. */
 export function canUpdate(d: PairedDevice): boolean {
   const u = d.update;
@@ -216,6 +229,14 @@ export function describeDevice(d: PairedDevice, now = Date.now()): string {
   return parts.join(" · ");
 }
 
+
+/** A device in one line, for a phone's row: what it runs and the app it comes through, and when it was last seen if it is away. */
+export function deviceMeta(d: PairedDevice, now = Date.now()): string {
+  const what = d.kind === "browser" ? (d.cloud ? "Cloud browser" : ["Chrome", d.os].filter(Boolean).join(" on ")) : [platformName(d.platform), d.os].filter(Boolean).join(" ");
+  const app = d.kind === "phone" ? "KOS for iPhone" : d.kind === "browser" ? "KOS for Chrome" : "KOS for Mac";
+  const seen = d.online ? undefined : d.lastSeen ? `seen ${timeWords(d.lastSeen, now)}` : "never connected";
+  return [what, app, seen].filter(Boolean).join(" · ");
+}
 
 /**
  * Asks pushed to phones: the APNs key's id, the team, the app's bundle id,
@@ -269,6 +290,20 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
     <MenuRow
       label={device.name}
       field="Devices"
+      {...(name === null
+        ? {
+            phone: {
+              meta: deviceMeta(device),
+              note: missing(device) ?? (current ? undefined : update?.why),
+              actions: [
+                ...(device.session ? [{ label: "Stop", act: () => void api.stopDevice(device.id).then(onChanged, onChanged) }] : []),
+                ...(canUpdate(device) ? [{ label: device.update?.reason === "signing" ? "Update anyway" : "Update now", act: () => void api.updateDevice(device.id).then(onChanged, onChanged) }] : []),
+                // One that only updates by hand: the note says why, this is how.
+                ...(command ? [{ label: "Copy the update command", act: () => copyCommand(command) }] : []),
+              ],
+            },
+          }
+        : {})}
       actions={[
         { label: "Rename", act: () => setName(device.name) },
         { label: "Remove", danger: true, act: () => void api.removeDevice(device.id).then(onChanged, onChanged), confirm: { text: `Unpair ${device.name}? KOS forgets its key and cannot use it until you pair it again.`, yes: `Remove ${device.name}` } },

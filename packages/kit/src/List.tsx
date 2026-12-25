@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ChevronDown, CloseIcon } from "./icons.js";
 import { Chips, IconButton, type ChipOption } from "./kit.js";
 import { GroupHead } from "./PageParts.js";
+import { useSheetMode } from "./sheetDrag.js";
 import { motionStill } from "./still.js";
 
 /**
@@ -45,8 +46,18 @@ export interface RowProps {
   actions?: ReactNode;
   /** The one thing to do about the row (a failure's Fix), always there, last in the trail: after the time, at the row's edge. */
   action?: ReactNode;
-  /** A finger's long press on a row that does not choose, and where the finger is: for the row's menu, which holds what a pointer has in `actions` (a finger has no hover, and a phone's row keeps no column of icons). */
+  /**
+   * A finger's long press on the row, and where the finger is: for the row's
+   * menu (`useHeldMenu`), which holds what a pointer has in `actions` and the
+   * row's own verbs, Select among them where the list chooses (a finger has
+   * no hover, and a phone's row keeps no column of icons). It wins over
+   * `onChoose`: a long press means one thing in every list. At a phone's
+   * width a right click opens the same menu, and a button only assistive
+   * tech meets ("More for <name>") does too.
+   */
   onHold?: (id: string, at: { x: number; y: number }) => void;
+  /** Its menu is open: the row is lit as a pressed one is. */
+  held?: boolean;
   size?: RowSize;
   /** Shown in the pane beside the list. */
   open?: boolean;
@@ -57,7 +68,7 @@ export interface RowProps {
   /** The row took the focus (a press, a Tab): the keys move here, so j and Shift+j go on from it. */
   onFocus?: (id: string) => void;
   onOpen?: (id: string) => void;
-  /** A press on the lead chooses; `extend` with Shift held. On touch a long press on the row chooses, and a tap on the lead opens. */
+  /** A press on the lead chooses; `extend` with Shift held. On touch a tap on the lead opens, and a long press chooses only where the row has no menu (`onHold`), whose Select does it. */
   onChoose?: (id: string, extend: boolean) => void;
   /** The list is choosing (rows are chosen, or it was asked to Select): a finger's tap anywhere on the row chooses it rather than opening it. */
   choosing?: boolean;
@@ -80,9 +91,11 @@ export interface RowFoldControl {
   onToggle: (id: string) => void;
 }
 
-/** How long a finger rests on a row before it chooses it, and how far it may wander meanwhile. */
-const LONG_PRESS_MS = 500;
-const LONG_PRESS_SLOP = 10;
+/** How long a finger rests on a row before its menu opens, and how far it may wander meanwhile. */
+export const LONG_PRESS_MS = 500;
+export const LONG_PRESS_SLOP = 10;
+/** The width under which a list is a phone's (the dashboard's `data-phone` layout, kit.css). */
+export const PHONE_WIDTH = "(max-width: 640px)";
 
 /**
  * A long press by a finger: `act` once it has rested long enough without
@@ -145,16 +158,26 @@ export function Row(props: RowProps): ReactElement {
   const { id, title, meta = [], size = meta.length > 0 ? "two" : "one", open = false, chosen = false, choosing = false } = props;
   /** Where the finger came down, for a held row's menu. */
   const downAt = useRef({ x: 0, y: 0 });
-  const { by: pressedBy, onPointerDown: pressDown, ...longPress } = useLongPress(props.onChoose ? (choosing ? undefined : () => props.onChoose?.(id, false)) : props.onHold ? () => props.onHold?.(id, downAt.current) : undefined);
+  // One meaning for a long press: the row's menu where it has one, else (a list with bulk verbs and no menu) the choice. While the list is choosing, a tap chooses and a long press does nothing.
+  const { by: pressedBy, onPointerDown: pressDown, onContextMenu: pressMenu, ...longPress } = useLongPress(choosing ? undefined : props.onHold ? () => props.onHold?.(id, downAt.current) : props.onChoose ? () => props.onChoose?.(id, false) : undefined);
   const onPointerDown = (e: ReactPointerEvent): void => {
     downAt.current = { x: e.clientX, y: e.clientY };
     pressDown(e);
   };
+  // A phone's width under a mouse: the right click opens what a finger's long press does. A desk keeps its own menus.
+  const onContextMenu = (e: ReactMouseEvent): void => {
+    pressMenu(e);
+    if (e.defaultPrevented || !props.onHold || choosing || pressedBy.current === "touch" || !window.matchMedia?.(PHONE_WIDTH).matches) return;
+    e.preventDefault();
+    props.onHold(id, { x: e.clientX, y: e.clientY });
+  };
+  // A phone's row has no hover: its menu's keyboard door is drawn for a phone alone.
+  const phone = useSheetMode();
   // Chosen is said with the row's name, as its lead's box says it to the eye.
   const plainName = props.label ?? (typeof title === "string" ? title : undefined);
   const name = chosen && plainName !== undefined ? `${plainName}, chosen` : props.label;
   const shown = meta.filter((m) => m !== null && m !== undefined && m !== false && m !== "");
-  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
+  const classes = ["list-row", `list-row--${size}`, open && "is-open", chosen && "is-chosen", props.held && "is-held", props.edit !== undefined && "is-editing", props.className].filter(Boolean).join(" ");
   const leadTile = props.lead !== undefined && (
     <span className={`list-row-tile${props.bareLead ? " list-row-tile--bare" : ""}`} data-tone={props.tone}>
       {props.lead}
@@ -175,7 +198,7 @@ export function Row(props: RowProps): ReactElement {
     </>
   );
   return (
-    <li className={classes} data-row-id={id} {...(props.draggable ? { draggable: true } : {})} {...(props.onHold ? { "data-row-hold": "" } : {})} onPointerDown={onPointerDown} {...longPress}>
+    <li className={classes} data-row-id={id} {...(props.draggable ? { draggable: true } : {})} {...(props.onHold ? { "data-row-hold": "" } : {})} onPointerDown={onPointerDown} onContextMenu={onContextMenu} {...longPress}>
       {props.onChoose ? (
         <button
           type="button"
@@ -220,6 +243,21 @@ export function Row(props: RowProps): ReactElement {
         </button>
       ) : (
         <span className="list-row-main list-row-main--still">{words}</span>
+      )}
+      {/* On a phone, where the row has no buttons of its own: a desk reaches these verbs by them. */}
+      {phone && props.onHold && props.edit === undefined && (
+        <button
+          type="button"
+          className="list-row-more sr-only"
+          aria-haspopup="menu"
+          aria-label={`More for ${plainName ?? id}`}
+          // The next Tab stop after the row it belongs to, and only that row's: the list's one stop stays one row.
+          tabIndex={props.current === false ? -1 : 0}
+          onClick={(e) => {
+            const box = e.currentTarget.closest("li")?.getBoundingClientRect();
+            props.onHold?.(id, { x: (box?.left ?? 0) + 16, y: (box?.bottom ?? 0) - 8 });
+          }}
+        />
       )}
       {props.edit === undefined && (
         <span className="list-row-trail">

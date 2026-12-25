@@ -193,22 +193,83 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   them, so each piece keeps its own there. A chat's thread and composer sit
   2 inside the gutter, its messages 5 apart. Only the room shrinks: targets
   stay 44 and words their size.
-- **Phone: flush, not boxed.** Under 640 px what holds a page's content
-  draws no box: a group of rows (`RowGroup`, `.list-rows`), a settings card,
-  a tab's facts, a card in the page's flow (a project, a panel's section),
-  the Overview's panels, Calendar's list, an empty list. Each runs the
-  page's width; a list's rows reach past the column by the gutter and take
-  the gutter as their inset, so a row's press and fill meet the window's
-  edges and its words start where the page's do. Hairlines between rows
-  start at the words (past a row's lead) and stop at the gutter; a group's
-  or a card's head is a small caps line over it (`--faint`, `--text-xs`,
-  600, 0.08em). Boxes stay where a box means something on its own: an ask
-  and its warning, an artifact's tile in a grid, a sheet, a toast, a
-  menu. The dashboard says so once (`--flush: on` in its 640 px `:root`);
-  `kit.css` reads it (`@container style(--flush: on)`), so a desk and KOS
-  for Chrome keep their cards. At 390 the words of a list's rows gain 21
-  to 27 px and a settings row's 22, the box's border and inset gone from
-  each side; `phonetaps.chrome.test.ts` holds every page to it.
+- **Phone: rows and tiles.** Under 640 px a page is built from two
+  surfaces and nothing else. A ROW has no fill and one hairline from its
+  words to the gutter; it is 64 high (52 with one line) and ends in one
+  stack, centred on the row: its state, and its time under it (either
+  alone sits on the row's middle). The time is never cut: the words give
+  way. Never a ⋯ or a column of icons. An item in Settings (an account, a
+  device) is the same row: mark, name on one line, one meta line, state at
+  the end, at most one note line; a tap or a long press opens its verbs. A TILE is for something rich (a project,
+  a build, an artifact, an ask): `--panel`, `--r-lg`, 14 inside, 12 apart,
+  no rule inside, three lines at most. A state's fill (open, held, chosen)
+  is inset 8 from the window's edges and rounded (`--r-md`): never a
+  square slab cut off by the screen. One gutter, 16, for the bar, the
+  content, a sheet and the composer. Groups read as groups: 24 over a
+  group's caps head, 8 under it. Four sizes of type (12 a caps head, 13 a
+  meta line, 15 body, 16 a row's or a tile's title; 13 is the floor in a
+  row). A count is state and shows (a group's, a tab's, a chip's); only one a page marks as the very figure its bar shows is left out, by the page's own numbers and never by position; a filter chip with nothing
+  in it is not drawn; an empty list is one short line and one action at
+  most. Settings are labels and controls, and what is hidden is marked,
+  never guessed: words that only explain how a thing works are wrapped in
+  the kit's `Explain` and are a desk's; everything else shows, because a
+  description, a card's sub, a sheet's subtitle and a hint also carry
+  state, consent (what is posted or read without asking), what a number
+  means and what to type. No rule hides one of those slots. A setting
+  row places its parts by rule: the name has the first line and the
+  control is as wide as itself; every control ends on the gutter (a
+  number field is one box with its unit inside it, so fields with a unit
+  and without share that edge; a borderless button ends its word there);
+  a More never hangs from nothing: when the line it followed only
+  explains, the door is an info mark beside the name that opens both. A
+  card's state (a pill) ends its heading's line; its buttons take a row
+  under the title. Of a tab's strip of facts a phone keeps the ones that
+  wait on the owner (warn, danger) as a line at the top, value and
+  consequence, unless a card under it lists the same. That line never
+  moves the cards at once: drawn from what the page kept of its last
+  read it is there with the first frame, and when a read brings it or
+  settles it, it opens to its height or closes from it on the kit's
+  spring (at once under reduced motion). An explanation that says a
+  default or what to do is marked `door` and keeps an info mark beside
+  the name. A button on a
+  field's line is the field's height. A
+  dialog is a bottom sheet. A chat's state is one dot in one slot (the
+  row's end, before its time) and an unread chat's name is heavier; read
+  is no dot.
+- **Long press.** A tap opens; a finger held 500 ms opens the row's menu
+  at the finger: Open, the row's verbs, Select where rows can be chosen,
+  what destroys last in red after a rule. Every list row and tile with a
+  verb has one, by the same handlers its desk buttons call; the calendar's
+  grid, a chat's message and the page bar's back do not. A keyboard and a
+  screen reader reach it by the row's "More" button, in the Tab order and
+  ringed on its row; the menu shut, the focus is back where it was. A desk
+  keeps its hover buttons, ⋯ and right click.
+- **One scroller to a phone's screen, one indicator.** A list page scrolls
+  with the window; a page the window's height (a chat, the chats' list)
+  scrolls inside itself and holds the document still (`touch.css`), as do
+  the menu and a build's log over a page; a sheet scrolls as one, never a
+  box inside it. The document's indicator is the platform's (nothing takes
+  it off an iPhone), so the kit's own thumb is not drawn for it under a
+  finger; a box's indicator is the kit's thumb, the platform's hidden.
+  `phonetaps.chrome.test.ts` walks every page for it and reads the
+  root's computed overflow under a full page; `phonelayout.test.ts`
+  refuses a `:has()` inside a `:has()`, which a browser drops whole.
+  Nothing of a chat may hang under a held root: under 860 wide and 500
+  tall a draft grows to a quarter of the window and the thread gives up
+  half its padding, and `phonetaps.chrome.test.ts` holds the bar, a
+  finger's height of thread, an ask's buttons and a six-line composer
+  inside the window at 390x420, 390x300, 600x280, 700x340, 860x260 and
+  844x390. A zoomed page pans its visual viewport over the held root in
+  Chrome; that a phone's keyboard does the same is expected and has not
+  been tried on a device.
+- A phone is 640 px and under, the one line the CSS, `useSheetMode` and
+  `paneModeOf` share. It draws no scrollbar track where the pointer is a
+  finger; a narrow window under a mouse keeps its bars.
+- The dashboard marks its root `data-phone` and `kit.css` draws all of
+  this from a plain `@media (max-width: 640px)` on that mark, so a desk
+  and KOS for Chrome keep their cards; `phonelayout.test.ts` fails if a
+  `@container style()` query returns, and `phonegeo.chrome.test.ts` and
+  `phonetaps.chrome.test.ts` hold the pages to it.
 
 ## Elevation
 
@@ -237,6 +298,15 @@ and the dashboard's `styles.css` draw the same things.
   border, 17% and 45% under the pointer. Pressed, any button scales to 0.97;
   disabled, it is at 45% opacity. Approve is a primary button, not a green
   one: green says how something went, not what to press.
+- **A row that takes you somewhere** (the side menu, Settings' rail,
+  Files' places; one rule in `styles.css`, every width). Current: the
+  accent's tint (`--accent-dim`), its icon in `accent`, its words in
+  `text` at 500, and the same under the pointer. Hover, where there is a
+  pointer: no fill, the words and icon go `text`. Pressed: `panel-2`.
+  Focus: the 2 px ring inside the row's edge, since these lists scroll.
+  The page you are on and the row under the pointer are never two fills.
+  On the tint, `text` is 12:1 and the accent icon 5.7:1 dark, 14:1 and
+  4.9:1 light.
 - **Icon button.** A 26 px circle holding one symbol, `muted`, `panel-2` and
   a `line` border under the pointer.
 - **Switch.** A 34 by 20 capsule with a 14 px knob. Off is `line-strong`
@@ -370,7 +440,13 @@ fingertip does not scale with the density setting.
   `overscroll-behavior-x: none` on the root at 860 px and under, nothing
   wider than the window; a desk keeps the trackpad's Back and Forward); the menu drawer under a finger stops dead at
   open and at shut (`acrossAt`), and a swipe the browser takes for its own
-  Back (`touchcancel`) opens nothing. While any sheet
+  Back (`touchcancel`) opens nothing. A finger pans the page and its
+  scrollers up and down alone (`touch-action: pan-y pinch-zoom`, let go
+  while the page is pinched in), and a scroller contains its overscroll up
+  and down alone: one that contained it across kept the swipe from the
+  root's rule, and Chrome on a touch screen went Back with it. A new
+  scroller that contains is named in that list (`touch.css`; a test holds
+  it). While any sheet
   is open, a drawer, a dialog, a list's sheet, Quick Look, recall, the menu
   drawer, the document does not scroll at all: every sheet opens a layer
   (`layers.ts`), and the layers hold one counted lock (`scrollLock.ts`),

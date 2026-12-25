@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { Chips, Field, IconButton, Menu, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type MenuItem, type Tone } from "@kos/kit";
+import { Chips, Explain, Field, IconButton, Menu, type MenuItem, MoreIcon, Pill, SettingRow, SettingsCard, SettingsLoading, Switch, Tag, toast, type Tone, useSheetMode } from "@kos/kit";
 import { adminConsentUrl, errorWords, googleSignInUrl, providerWord, signInUrlOf } from "@kos/shared";
 
 import { ACCOUNT_COLORS, api, type AccountCapability, type AccountColor, type AccountPatch, type AccountProvider, type AccountRemoved, type AccountView, type ConnectionsView } from "./api.js";
@@ -245,7 +245,7 @@ export function ConnectionsPanel(): ReactElement {
             )}
           </div>
         )}
-        {view.accounts.length === 0 && !adding && <SettingRow label="No accounts yet" description="Add your personal and school or work accounts, Google or Microsoft." />}
+        {view.accounts.length === 0 && !adding && <SettingRow label="No accounts yet" description={<Explain>Add your personal and school or work accounts, Google or Microsoft.</Explain>} />}
         {view.accounts.map((a) => (
           <AccountCard key={a.id} account={a} busy={held} act={act} msClient={"id" in view.clients.microsoft ? view.clients.microsoft.id : undefined} />
         ))}
@@ -271,7 +271,7 @@ export function ConnectionsPanel(): ReactElement {
           </div>
         )}
       </SettingsCard>
-      <SettingsCard title="App setup" sub="Each provider's app registration, set up once, before its first account." field="App setup">
+      <SettingsCard title="App setup" sub={<Explain>Each provider's app registration, set up once, before its first account.</Explain>} field="App setup">
         <div className="settings-card-body conn-setup">
           {(["google", "microsoft"] as const).map((p) => (
             <AppSetup key={p} provider={p} view={view} busy={held} open={setup[p]} onToggle={(open) => setSetup((s) => ({ ...s, [p]: open }))} run={run} />
@@ -303,6 +303,11 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
   const [removing, setRemoving] = useState(false);
   const [menu, setMenu] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
+  const face = useRef<HTMLButtonElement>(null);
+  // A phone's row is a mark, a name, one line and a state: every verb is in the menu a tap or a long press opens.
+  const narrow = useSheetMode();
+  // Renamed, the row is its field and the desk's controls: a face over it would take the taps meant for the field.
+  const phone = narrow && renaming === null;
   const state = standing(a);
   const kind = a.kind === "work" ? "Work or school" : a.kind === "personal" ? "Personal" : null;
   const saveName = (): void => {
@@ -311,7 +316,10 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
     if (next && next !== a.label) act.patch(a, { label: next });
   };
   const waiting = a.status === "needs_reconnect" || a.status === "needs_admin";
+  const canSignIn = a.status !== "signing_in" && a.status !== "off" && (waiting || !a.address);
   const items: MenuItem[] = [
+    ...(phone && canSignIn ? [{ label: a.address ? "Reconnect" : "Sign in", act: () => act.signIn(a), disabled: busy }] : []),
+    ...(phone ? [{ label: "Use this account", checked: a.status !== "off", toggle: true, disabled: busy, act: () => act.patch(a, { on: a.status === "off" }) }] : []),
     { label: "Rename", act: () => setRenaming(a.label), disabled: busy },
     { label: "Colour", act: () => setColouring(true), disabled: busy },
     ...(Object.keys(CAPABILITY_WORDS) as AccountCapability[]).map((c, i) => ({ label: `Read ${CAPABILITY_WORDS[c].toLowerCase()}`, checked: a.capabilities[c], divided: i === 0, disabled: busy, act: () => act.patch(a, { capabilities: { [c]: !a.capabilities[c] } }) })),
@@ -346,34 +354,40 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
         ) : (
           <div className="setting-label">
             <span className="setting-name">{a.label}</span>
-            {a.primary && <Pill tone="accent">Primary</Pill>}
+            {a.primary && !phone && <Pill tone="accent">Primary</Pill>}
             <Pill tone={state.tone}>{state.word}</Pill>
-            {kind && <Tag>{kind}</Tag>}
+            {kind && !phone && <Tag>{kind}</Tag>}
           </div>
         )}
         <p className="setting-desc conn-card-address">
           {providerWord(a.provider)} · {a.address ?? "not signed in yet"}
         </p>
-        <div className="conn-reads" aria-label={`What KOS reads of ${a.label}`}>
-          {(Object.keys(CAPABILITY_WORDS) as AccountCapability[]).map((c) => (
-            <span key={c} className={`tag conn-read${a.capabilities[c] ? "" : " is-off"}`} title={a.capabilities[c] ? `KOS reads its ${CAPABILITY_WORDS[c].toLowerCase()}` : `KOS does not read its ${CAPABILITY_WORDS[c].toLowerCase()}`}>
-              {CAPABILITY_WORDS[c]}
-            </span>
-          ))}
-        </div>
-      </div>
-      <div className="setting-ctl">
-        {a.status !== "signing_in" && a.status !== "off" && (waiting || !a.address) && (
-          <button type="button" className="btn btn--sm btn--primary" disabled={busy} onClick={() => act.signIn(a)}>
-            {a.address ? "Reconnect" : "Sign in"}
-          </button>
+        {!phone && (
+          <div className="conn-reads" aria-label={`What KOS reads of ${a.label}`}>
+            {(Object.keys(CAPABILITY_WORDS) as AccountCapability[]).map((c) => (
+              <span key={c} className={`tag conn-read${a.capabilities[c] ? "" : " is-off"}`} title={a.capabilities[c] ? `KOS reads its ${CAPABILITY_WORDS[c].toLowerCase()}` : `KOS does not read its ${CAPABILITY_WORDS[c].toLowerCase()}`}>
+                {CAPABILITY_WORDS[c]}
+              </span>
+            ))}
+          </div>
         )}
-        <Switch label={`Use ${a.label}`} on={a.status !== "off"} disabled={busy} onChange={(on) => act.patch(a, { on })} />
-        <IconButton tone="bare" ref={more} label={`More for ${a.label}`} aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
-          <MoreIcon size={14} title="" />
-        </IconButton>
-        <Menu open={menu} onClose={() => setMenu(false)} anchor={more} label={`${a.label}'s actions`} items={items.map((item) => ({ ...item, act: () => { setMenu(false); item.act(); } }))} />
       </div>
+      {phone ? (
+        <button type="button" ref={face} className="setting-face" aria-haspopup="menu" aria-expanded={menu} aria-label={`${a.label}, ${state.word}: actions`} onClick={() => setMenu(true)} onContextMenu={(e) => e.preventDefault()} />
+      ) : (
+        <div className="setting-ctl">
+          {canSignIn && (
+            <button type="button" className="btn btn--sm btn--primary" disabled={busy} onClick={() => act.signIn(a)}>
+              {a.address ? "Reconnect" : "Sign in"}
+            </button>
+          )}
+          <Switch label={`Use ${a.label}`} on={a.status !== "off"} disabled={busy} onChange={(on) => act.patch(a, { on })} />
+          <IconButton tone="bare" ref={more} label={`More for ${a.label}`} aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
+            <MoreIcon size={14} title="" />
+          </IconButton>
+        </div>
+      )}
+      <Menu open={menu} onClose={() => setMenu(false)} anchor={phone ? face : more} label={`${a.label}'s actions`} items={items.map((item) => ({ ...item, act: () => { setMenu(false); item.act(); } }))} />
       <div className="setting-below">
         {colouring && (
           <div className="conn-colours" role="radiogroup" aria-label={`${a.label}'s colour`}>

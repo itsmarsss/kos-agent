@@ -1,4 +1,4 @@
-import { Pill, Switch, Tag, toast, useInstantSetting } from "@kos/kit";
+import { Explain, Pill, Switch, Tag, toast, useInstantSetting } from "@kos/kit";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { api, type BrowserSettings } from "../api.js";
@@ -67,7 +67,7 @@ function KosBrowserRows(): ReactElement {
         wide
         scope="mac-host"
         onVm="hide"
-        description="Loaded each time KOS's Chrome starts. Extensions installed through its window load too."
+        description={<Explain>Loaded each time KOS's Chrome starts. Extensions installed through its window load too.</Explain>}
         below={
           <div className="settings-tag-edit">
             {extensions.value.length > 0 && (

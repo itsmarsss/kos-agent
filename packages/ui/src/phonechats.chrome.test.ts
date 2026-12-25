@@ -35,6 +35,7 @@ import { PageBarShell } from "@kos/kit";
 import { App } from "./App.js";
 import { ArtifactHead } from "./ArtifactHead.js";
 import { startHistory } from "./navhistory.js";
+import { keepScroll } from "./scrollmemory.js";
 import kitCss from "@kos/kit/kit.css";
 import barsCss from "@kos/kit/scrollbars.css";
 import appCss from "./styles.css";
@@ -51,13 +52,18 @@ window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   if (init?.method === "POST") window.posted.push(url.pathname + " " + init.body);
   const key = url.pathname + url.search;
+  while (window.HOLD && key.includes(window.HOLD)) await new Promise((r) => setTimeout(r, 30));
+  // A read of a path the fixture does not hold is answered as the host answers one it does not serve: 404, which each reader handles; never an empty 200 a page would take for its data.
+  const known = key in answers || url.pathname in byPath;
+  if (!known && (init?.method ?? "GET") === "GET" && !(input instanceof Request && input.method !== "GET")) return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
   const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 };
 window.EventSource = class { close() {} addEventListener() {} };
 window.WebSocket = class { close() {} addEventListener() {} send() {} };
-// As main.tsx does: Back steps through what the dashboard stamps.
+// As main.tsx does: Back steps through what the dashboard stamps, to where each page was.
 startHistory();
+keepScroll();
 const root = document.getElementById("root");
 if (location.hash === "#/deck-head") {
   // A deck's head alone, as the artifact's page draws it on a phone: the shell's menu at its start.
@@ -160,7 +166,7 @@ for (const width of [375, 390]) {
       const said = JSON.stringify(answers());
       host = createServer((req, res) => {
         if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-        res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${said};</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+        res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${said};</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
       });
       await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
       base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -197,13 +203,44 @@ for (const width of [375, 390]) {
         const shown = (e) => { const r = e.getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; };
         const first = shown(document.querySelector('.project-ov [data-row-id^="chat:"]'));
         const jobs = document.querySelectorAll('.project-ov [data-row-id^="job:"]');
-        jobs[jobs.length - 1].scrollIntoView({ block: "end" });
+        // Brought to the window's middle, not to its edge: a scroll stops on a whole pixel and a row ends on a fraction of one, so a row
+        // laid along the foot is over it or under it by that fraction, as the font's line heights have it.
+        jobs[jobs.length - 1].scrollIntoView({ block: "center" });
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         return { first, last: shown(jobs[jobs.length - 1]), wide: document.documentElement.scrollWidth, window: innerWidth };
       })()`);
       expect(seen.first).toBe(true);
       expect(seen.last).toBe(true);
       expect(seen.wide).toBeLessThanOrEqual(seen.window);
+    }, 60_000);
+
+    it("Back to a project puts it on the row it was on, however often, its last words read late, with scroll anchoring or without", async () => {
+      for (const anchors of [true, false]) {
+        await open("/project/bakery");
+        // Safari's page: it keeps no anchor, and says so.
+        if (!anchors) await value(`(() => { const s = document.createElement("style"); s.textContent = "* { overflow-anchor: none !important; }"; document.head.append(s); const real = CSS.supports.bind(CSS); CSS.supports = (...a) => a[0] !== "overflow-anchor" && real(...a); return true; })()`);
+        const drawn = `document.querySelectorAll('.project-ov [data-row-id^="job:"]').length > 0 && document.querySelectorAll(".project-ov .list-rows-section").length >= 4`;
+        await until(`${drawn} && !!document.querySelector(".project-ov-last")`);
+        await pause(300);
+        const at = (): Promise<{ row: number; y: number; past: boolean }> => value(`({ row: document.querySelector('.project-ov [data-row-id^="job:"]').getBoundingClientRect().top, y: scrollY, past: document.querySelector(".project-ov-top").getBoundingClientRect().bottom < 0 })`);
+        await value(`(document.querySelector('.project-ov [data-row-id^="job:"]').scrollIntoView({ block: "center" }), true)`);
+        await pause(200);
+        const was = await at();
+        expect(was.past).toBe(true);
+        for (const time of ["once", "twice"]) {
+          await value(`(window.HOLD = "/api/conversations/project%3Abakery/messages", location.hash = "#/chats/primary%3Aowner", true)`);
+          await until(`!!document.querySelector(".chats-thread .turn") && !document.querySelector(".project-ov")`);
+          await pause(300);
+          await value(`(history.back(), true)`);
+          await until(`location.hash === "#/project/bakery" && ${drawn} && scrollY > 0`);
+          await pause(400);
+          await value(`(window.HOLD = null, true)`);
+          await until(`!!document.querySelector(".project-ov-last")`);
+          await pause(400);
+          const now = await at();
+          expect({ row: Math.round(now.row), y: Math.round(now.y) }, `back ${time}, ${anchors ? "anchored" : "not anchored"}`).toEqual({ row: Math.round(was.row), y: Math.round(was.y) });
+        }
+      }
     }, 60_000);
 
     it("the drawer's copy of the list holds the only New project form and the only row menu", async () => {
@@ -226,9 +263,13 @@ for (const width of [375, 390]) {
       await open("/chats/primary%3Aowner");
       await until(`!!document.querySelector(".chats-toggle")`);
       await tap(".chats-toggle");
-      await until(`!!document.querySelector(".chats-drawer .chats-more")`);
+      await until(`!!document.querySelector(".chats-drawer .chats-flat .chats-row")`);
       await pause(400);
-      await tap(".chats-drawer .chats-flat .chats-more");
+      // A phone's row draws no ⋯: a long press holds its menu.
+      const row = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".chats-drawer .chats-flat .chats-row .chats-item").getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 }; })()`);
+      await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [row] });
+      await pause(700);
+      await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await until(`document.querySelectorAll('[role="menu"]').length > 0`);
       await pause(200);
       expect(await value<number>(`document.querySelectorAll('[role="menu"]').length`)).toBe(1);
