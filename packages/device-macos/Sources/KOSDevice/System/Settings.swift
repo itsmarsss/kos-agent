@@ -283,6 +283,8 @@ final class Settings {
 
   /// Why what the owner changes here is not kept, when it is not.
   var rulesProblem: String? { keeper.problem }
+  var rulesRefused: Bool { keeper.refused }
+  func readProblem() { keeper.read() }
 
   func isHidden(_ bundleId: String?) -> Bool {
     HiddenApps.contains(bundleId, in: hiddenApps)

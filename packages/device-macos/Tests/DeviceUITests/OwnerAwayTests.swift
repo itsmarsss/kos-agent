@@ -81,18 +81,39 @@ struct OwnerAwayTests {
   }
 
   @Test func aStartIsRefusedWhileTheSaverIsUpAndNotAfterWithAnotherAppInFront() {
-    let gone = OwnerAway.saverGone.workspace.map { (true, $0) } + OwnerAway.saverGone.distributed.map { (false, $0) }
-    #expect(gone.count == 4)
-    for (ofWorkspace, name) in gone {
-      let workspace = NotificationCenter()
+    #expect(OwnerAway.saverGone.count == 2)
+    for name in OwnerAway.saverGone {
       let distributed = NotInFront()
-      let away = watch(Self.front, workspace: workspace, distributed: distributed)
+      let away = watch(Self.front, distributed: distributed)
       #expect(distributed.heldBack.isEmpty)
       distributed.post(name: Notification.Name("com.apple.screensaver.didstart"), object: nil)
       #expect(away.isAwayNow)
-      (ofWorkspace ? workspace : distributed).post(name: name, object: nil)
+      distributed.post(name: name, object: nil)
       #expect(!away.isAwayNow, "\(name.rawValue)")
     }
+  }
+
+  /// The saver came up at 1000 s, and its own notices are lost.
+  @Test func aWakeClearsTheSaverOnlyWithAHandAtTheMacSince() {
+    #expect(OwnerAway.returns.count == 2)
+    for name in OwnerAway.returns {
+      for (untouched, away) in [(700.0, true), (2.0, false)] {
+        let workspace = NotificationCenter()
+        let distributed = NotInFront()
+        var now = OwnerAway.Reading(session: Self.front, displaysAsleep: [false], uptime: 1_000, untouched: 400)
+        let watch = OwnerAway(centers: .init(workspace: workspace, distributed: distributed)) { now }
+        distributed.post(name: Notification.Name("com.apple.screensaver.didstart"), object: nil)
+        // Five minutes on, the display wakes: power plugged in, or the owner's hand two seconds ago.
+        (now.uptime, now.untouched) = (1_300, untouched)
+        workspace.post(name: name, object: nil)
+        #expect(watch.isAwayNow == away, "\(name.rawValue)")
+      }
+    }
+  }
+
+  @Test func oneReadingHoldsAStepBack() {
+    #expect(watch(Self.front).stepRefusal == nil)
+    #expect(watch(Self.front, asleep: [true]).stepRefusal?.code == .away)
   }
 
   @Test func oneReadingAloneEndsNoSession() {

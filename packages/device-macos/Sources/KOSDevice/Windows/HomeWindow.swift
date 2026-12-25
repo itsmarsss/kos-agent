@@ -31,6 +31,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
   init(settings: Settings) {
     self.settings = settings
     super.init()
+    sayProblems()
     model.name = Host.current().localizedName ?? "Mac"
     model.longestChoices = Durations.longestChoices
     model.promptWaitChoices = Settings.promptWaitChoices
@@ -84,6 +85,15 @@ final class HomeWindow: NSObject, NSWindowDelegate {
   func windowWillClose(_ notification: Notification) {
     refresher?.invalidate()
     refresher = nil
+    settings.readProblem()
+  }
+
+  /// Why the owner's rules take no change. Beside the Pause switch, and so in the menu, only that it is on by itself:
+  /// what a press of that switch said stands otherwise.
+  private func sayProblems() {
+    let problem = settings.rulesProblem
+    if model.rulesProblem != problem { model.rulesProblem = problem }
+    if settings.rulesRefused { model.pauseProblem = RulesKeeper.refusal } else if model.pauseProblem == RulesKeeper.refusal { model.pauseProblem = nil }
   }
 
   /// What macOS has granted and which apps are hidden or could be: read again while the window is open.
@@ -102,10 +112,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.onlyStopInSession = settings.onlyStopInSession
     model.timeInMenuBar = settings.timeInMenuBar
     model.pausedHere = settings.pausedHere
-    let problem = settings.rulesProblem
-    // Said by the Pause switch too, which is on by itself then; what a press of that switch said stands otherwise.
-    if problem != nil || model.pauseProblem == model.rulesProblem { model.pauseProblem = problem }
-    if model.rulesProblem != problem { model.rulesProblem = problem }
+    sayProblems()
     model.stopKey = settings.stopKey
     let several = model.kos.count > 1
     let grants = settings.grants.grants.map { grant -> GrantEntry in

@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.setPausedHere = { [unowned self] on in setPausedHere(on) }
     model.actions.setStopKey = { [unowned self] in
       settings.stopKey = $0
+      // Asked of macOS again though it is the one kept: another app may have given it up since.
       armStopKey()
     }
     model.actions.setPace = { [unowned self] in settings.pace = $0 }

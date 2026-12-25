@@ -855,7 +855,8 @@ steps.
   another user is in front, granted or not (`away`), or a grant would undo
   the end a moment later. The app also looks once a second, for a notice
   macOS did not give, and ends the session when two looks in a row find the
-  Mac so: a monitor switched over leaves it without one for a moment.
+  Mac so: a monitor switched over leaves it without one for a moment. Each
+  step is refused (`away`) on one.
 - **The Mac does not lock by itself while a session is live.** Much of
   KOS's work (a press by ref, a look, a wait) posts no input, so an idle
   display would go off under it and end the session. KOS for Mac keeps the
