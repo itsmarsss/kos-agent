@@ -1433,7 +1433,10 @@ export class Kernel {
         if (!row) return dropped;
         if (pressedBefore !== undefined && this.pressed.get(sessionId) !== pressedBefore) {
           this.pending.remove(parked);
-          throw new StoppedUnreadError();
+          // Typed words go back to their box; what a microphone heard has none, and the chat says it was not run.
+          if (!row.flags?.spoken) throw new StoppedUnreadError();
+          this.noteForOwner(sessionId, heardNotRunNote([row.text]));
+          return dropped;
         }
         this.pending.take(parked);
         ran = parked;
@@ -6738,8 +6741,12 @@ export class Kernel {
     for (const stop of stops.values()) stop.abort(why);
     // Words said before the press and not yet heard are not a turn the owner asked for after it: given back, not run.
     this.pressed.set(sessionId, (this.pressed.get(sessionId) ?? 0) + 1);
-    for (const w of this.steered.get(sessionId) ?? []) w.taken("stopped");
-    this.steered.delete(sessionId);
+    // What a microphone heard stays for the turn's end, which says in the chat that it was not run: no box holds it to give back to.
+    const waiting = this.steered.get(sessionId) ?? [];
+    const heard = waiting.filter((w) => this.pending.get(w.id)?.flags?.spoken === true);
+    for (const w of waiting) if (!heard.includes(w)) w.taken("stopped");
+    if (heard.length) this.steered.set(sessionId, heard);
+    else this.steered.delete(sessionId);
     // A tool mid-call (a long wait on a computer) hears it too, and ends now.
     this.bus.emit({ kind: "turn:stop", conversationId: sessionId });
     return true;
