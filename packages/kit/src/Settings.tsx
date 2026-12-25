@@ -33,16 +33,19 @@ export interface SettingRowProps {
   /** Under the words, the row's whole width: what an item reads, a command, a step. */
   below?: ReactNode;
   className?: string;
+  /** A phone's item row as one press: a button laid over the row that opens its menu, drawn in place of its controls. */
+  face?: ReactNode;
   /** The control, at the right. */
   children?: ReactNode;
 }
 
-export function SettingRow({ label, field, pills, description, more, mark, wide = false, off = false, below, className, children }: SettingRowProps): ReactElement {
+export function SettingRow({ label, field, pills, description, more, mark, wide = false, off = false, below, className, face, children }: SettingRowProps): ReactElement {
   const [open, setOpen] = useState(false);
   const moreId = useId();
   const classes = ["setting-row", wide && "setting-row--wide", mark !== undefined && "setting-row--item", off && "setting-row--off", className].filter(Boolean).join(" ");
   return (
     <div className={classes} data-field={field ?? (typeof label === "string" ? label : undefined)}>
+      {face}
       {mark !== undefined && <span className="setting-mark">{mark}</span>}
       <div className="setting-text">
         <div className="setting-label">

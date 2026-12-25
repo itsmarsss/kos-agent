@@ -1069,6 +1069,18 @@ p.list-loading { padding: 4px 0; }
 .setting-row + .setting-row { border-top: 1px solid var(--line); }
 .setting-row--item { grid-template-columns: auto minmax(0, 1fr) auto; }
 .setting-text { min-width: 0; }
+/* A phone's item (an account, a device): a mark, a name on one line, one meta line, its state at the row's end. The whole row is the press, its verbs in the menu that opens. */
+.setting-row:has(> .setting-face) { position: relative; grid-template-columns: auto minmax(0, 1fr); }
+.setting-face { position: absolute; inset: 0 calc(-1 * var(--fill-inset, 8px)); border: 0; border-radius: var(--r-md); background: none; cursor: pointer; }
+.setting-face:active { background: var(--panel-2); }
+.setting-row:has(> .setting-face) > :is(.setting-mark, .setting-text, .setting-below) { position: relative; z-index: 1; }
+.setting-row:has(> .setting-face) > :is(.setting-mark, .setting-text) { pointer-events: none; }
+.setting-row:has(> .setting-face) > .setting-text { flex: 1; min-width: 0; }
+.setting-row:has(> .setting-face) .setting-label { flex-wrap: nowrap; }
+.setting-row:has(> .setting-face) .setting-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setting-row:has(> .setting-face) .setting-label > :is(.pill, .setting-pills) { flex: none; margin-left: auto; }
+.setting-row:has(> .setting-face) .setting-desc { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -webkit-line-clamp: none; }
+.setting-note { margin: 0; overflow: hidden; color: var(--warn); font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .setting-label { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; font-weight: 500; color: var(--text); }
 .setting-name { min-width: 0; overflow-wrap: anywhere; }
 .setting-pills { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }

@@ -8223,18 +8223,8 @@ img.ov-shape { object-fit: fill; }
 .conn-reads .tag { font-size: var(--text-xs); padding: 0.1rem 0.5rem; }
 .conn-reads .tag.is-off { color: var(--faint); text-decoration: line-through; }
 .conn-card .setting-below:empty { display: none; }
-/* A phone's account: the whole row is the press, its verbs in the menu it opens. */
-.conn-card:has(> .conn-open) { position: relative; }
-.conn-open { position: absolute; inset: 0; border: 0; border-radius: var(--r-md); background: none; cursor: pointer; }
-.conn-open:active { background: var(--panel-2); }
-.conn-card:has(> .conn-open) > :is(.setting-mark, .setting-text) { position: relative; z-index: 1; pointer-events: none; }
-.conn-card:has(> .conn-open) .setting-label { flex-wrap: nowrap; }
-.conn-card:has(> .conn-open) .setting-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conn-card:has(> .conn-open) .setting-label > .pill { flex: none; margin-left: auto; }
-.conn-card:has(> .conn-open) > .setting-below { position: relative; z-index: 1; }
-.conn-card:has(> .conn-open) > .setting-text { flex: 1; min-width: 0; }
-/* What is wrong is a line under the row, in the state's colour: not a box hung from it. */
-.conn-card:has(> .conn-open) .conn-notes .ops-alert { padding: 0; border: 0; border-radius: 0; background: none; color: var(--danger); }
+/* What is wrong with an account is a line under its row, in the state's colour: not a box hung from it. */
+.setting-row:has(> .setting-face) .conn-notes .ops-alert { padding: 0; border: 0; border-radius: 0; background: none; color: var(--danger); }
 .conn-confirm { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: var(--r-sm); background: var(--danger-dim); }
 .conn-confirm .hint { margin: 0; color: var(--text); }
 .conn-confirm .set-inline { justify-content: flex-end; }
@@ -8435,4 +8425,23 @@ img.ov-shape { object-fit: fill; }
 @media (max-width: 640px) {
   * { scrollbar-width: none; }
   *::-webkit-scrollbar { display: none; }
+
+/* A phone's card head puts its buttons on one row: two of them are two of one shape, not a button and a link. */
+@media (max-width: 640px) {
+  .settings-card-action > .btn--ghost { border-color: var(--line); background: var(--panel); color: var(--text); }
+}
+
+/* A phone's page keeps one gutter and one rhythm. */
+@media (max-width: 640px) {
+  /* The build log's usage strip on the gutter, as its task and log are. */
+  .term .term-usage { padding-inline: var(--page-gutter); }
+  /* Tabs alone, then the page's first thing: the bar is the tabs' height, and the column's own gap is not added to the bar's. */
+  .builds > .list-filter-bar--pages { min-height: 0; margin-bottom: calc(var(--stack-gap) - var(--stack)); }
+  /* The range's chips one filter gap over the figures: the column's gap is already under the bar, and a chip's face ends 4 px inside its finger box. */
+  .usage-range-row { margin-bottom: calc(var(--filter-row-gap, 16px) - var(--stack-gap) - 4px); }
+  /* App setup's lines are rows of the same card: a row's height, a hairline between, nothing looser. */
+  .conn-setup { gap: 0; padding-block: 0; }
+  .conn-app > summary { min-height: var(--row-h, 64px); padding: 0; box-sizing: border-box; }
+  .conn-app + .conn-app { border-top: 1px solid var(--line); }
+}
 }

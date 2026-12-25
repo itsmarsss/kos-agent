@@ -217,6 +217,14 @@ export function describeDevice(d: PairedDevice, now = Date.now()): string {
 }
 
 
+/** A device in one line, for a phone's row: what it runs and the app it comes through, and when it was last seen if it is away. */
+export function deviceMeta(d: PairedDevice, now = Date.now()): string {
+  const what = d.kind === "browser" ? (d.cloud ? "Cloud browser" : ["Chrome", d.os].filter(Boolean).join(" on ")) : [platformName(d.platform), d.os].filter(Boolean).join(" ");
+  const app = d.kind === "phone" ? "KOS for iPhone" : d.kind === "browser" ? "KOS for Chrome" : "KOS for Mac";
+  const seen = d.online ? undefined : d.lastSeen ? `seen ${timeWords(d.lastSeen, now)}` : "never connected";
+  return [what, app, seen].filter(Boolean).join(" · ");
+}
+
 /**
  * Asks pushed to phones: the APNs key's id, the team, the app's bundle id,
  * and the vault secret that holds the .p8. The key itself is added on the
@@ -269,6 +277,18 @@ function DeviceRow({ device, push, onChanged }: { device: PairedDevice; push: Pu
     <MenuRow
       label={device.name}
       field="Devices"
+      {...(name === null
+        ? {
+            phone: {
+              meta: deviceMeta(device),
+              note: missing(device) ?? (current ? undefined : update?.why),
+              actions: [
+                ...(device.session ? [{ label: "Stop", act: () => void api.stopDevice(device.id).then(onChanged, onChanged) }] : []),
+                ...(canUpdate(device) ? [{ label: device.update?.reason === "signing" ? "Update anyway" : "Update now", act: () => void api.updateDevice(device.id).then(onChanged, onChanged) }] : []),
+              ],
+            },
+          }
+        : {})}
       actions={[
         { label: "Rename", act: () => setName(device.name) },
         { label: "Remove", danger: true, act: () => void api.removeDevice(device.id).then(onChanged, onChanged), confirm: { text: `Unpair ${device.name}? KOS forgets its key and cannot use it until you pair it again.`, yes: `Remove ${device.name}` } },

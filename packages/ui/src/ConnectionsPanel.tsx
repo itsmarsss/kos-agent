@@ -371,7 +371,7 @@ function AccountCard({ account: a, busy, act, msClient }: { account: AccountView
         )}
       </div>
       {phone ? (
-        <button type="button" ref={face} className="conn-open" aria-haspopup="menu" aria-expanded={menu} aria-label={`${a.label}, ${state.word}: actions`} onClick={() => setMenu(true)} onContextMenu={(e) => e.preventDefault()} />
+        <button type="button" ref={face} className="setting-face" aria-haspopup="menu" aria-expanded={menu} aria-label={`${a.label}, ${state.word}: actions`} onClick={() => setMenu(true)} onContextMenu={(e) => e.preventDefault()} />
       ) : (
         <div className="setting-ctl">
           {canSignIn && (
