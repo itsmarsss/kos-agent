@@ -328,7 +328,10 @@ describe.skipIf(!CHROME)("the dashboard's frame, in a real Chrome", () => {
       await value(`(window.HOLD = "^/api/(settings|secrets|connections|devices)", location.hash = "#/settings/models", true)`);
       await until(`!!document.querySelector(".set-pane .settings-card")`, "the kept page");
       // The strip is in the page as it is first drawn; where things rest is read once the page's own arrival is over, the reads still held.
-      expect(await value<boolean>(`!!document.querySelector(".set-pane .status-kept") && !document.querySelector('.set-pane [role="status"][aria-label="Loading"]')`)).toBe(true);
+      // Its whole height in that same first look: a strip opening from nothing on a second visit would be caught here.
+      const drawn = await value<{ kept: number; loading: boolean }>(`({ kept: document.querySelector(".set-pane .status-kept")?.offsetHeight ?? 0, loading: !!document.querySelector('.set-pane [role="status"][aria-label="Loading"]') })`);
+      expect(drawn.loading).toBe(false);
+      expect(drawn.kept, "the kept strip, in the first frame").toBeCloseTo(kept.h, 0);
       await pause(600);
       const first = await value<{ kept: number; card: number }>(`({ kept: document.querySelector(".set-pane .status-kept")?.getBoundingClientRect().height ?? 0, card: ${FIRST_CARD}.y })`);
       expect(first.kept, "the kept strip, before the read").toBeCloseTo(kept.h, 0);

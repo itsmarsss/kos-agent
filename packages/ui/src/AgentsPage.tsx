@@ -239,8 +239,9 @@ export function AgentsPage({ open, onOpen, onChanged, crons = [] }: AgentsPagePr
 
   // The counts follow the search, so a chip never offers more than it shows.
   const count = (f: BlobFilter): number => views.filter((v) => blobShown(v, f, query)).length;
+  const allCount = count("all") + (filter === "all" ? unreadable.length : invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)).length);
   const chips: ChipOption<BlobFilter>[] = [
-    ["all", <>All <Count n={count("all") + (filter === "all" ? unreadable.length : invalid.filter((bad) => matches(`${bad.name} ${bad.path}`, query)).length)} /></>],
+    ["all", <>All <Count n={allCount} said={agents !== null && allCount === agents.length + invalid.length} /></>],
     ["working", <>Working <Count n={count("working")} /></>],
     ["needs", <>Needs you <Count n={count("needs")} /></>, "Waiting on you, or failed"],
     ["scheduled", <>On a schedule <Count n={count("scheduled")} /></>, "Each with a schedule, paused ones too"],

@@ -127,6 +127,7 @@ export const SETTINGS: SettingEntry[] = [
   { tab: "general", label: "KOS's face", words: "blob avatar colour color icon look" },
 
   { tab: "models", label: "Engine", words: "chat engine sdk claude code subscription api key provider who does the thinking" },
+  { tab: "models", label: "Claude Code", words: "engine program version bundled shared copy" },
   { tab: "models", label: "Default model", words: "engine model chat default" },
   { tab: "models", label: "Thinking effort", words: "thinking reasoning effort" },
   { tab: "models", label: "Build model", words: "coding agent builds" },

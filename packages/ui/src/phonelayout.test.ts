@@ -6,6 +6,7 @@ const sheets = {
   "page.css": readFileSync(new URL("../../kit/src/page.css", import.meta.url), "utf8"),
   "styles.css": readFileSync(new URL("./styles.css", import.meta.url), "utf8"),
   "touch.css": readFileSync(new URL("./touch.css", import.meta.url), "utf8"),
+  "scrollbars.css": readFileSync(new URL("../../kit/src/scrollbars.css", import.meta.url), "utf8"),
 };
 /** A sheet's rules without its comments, which may name what is forbidden. */
 const rules = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");

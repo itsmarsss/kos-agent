@@ -208,7 +208,7 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   content, a sheet and the composer. Groups read as groups: 24 over a
   group's caps head, 8 under it. Four sizes of type (12 a caps head, 13 a
   meta line, 15 body, 16 a row's or a tile's title; 13 is the floor in a
-  row). A count is state and shows (a group's, another tab's, a chip's); the one the page bar says is not said again on the current tab or on All; a filter chip with nothing
+  row). A count is state and shows (a group's, a tab's, a chip's); only one a page marks as the very figure its bar shows is left out, by the page's own numbers and never by position; a filter chip with nothing
   in it is not drawn; an empty list is one short line and one action at
   most. Settings are labels and controls (see Copy): no rule hides a
   description, a card's sub, a sheet's subtitle or a hint at any width,
@@ -249,8 +249,14 @@ Steps of 2: 2, 4, 6, 8, 10, 12, 14, 16, 20, 24.
   `phonetaps.chrome.test.ts` walks every page for it and reads the
   root's computed overflow under a full page; `phonelayout.test.ts`
   refuses a `:has()` inside a `:has()`, which a browser drops whole.
-  A keyboard pans the visual viewport over a held root, as a zoomed
-  page does.
+  Nothing of a chat may hang under a held root: under 860 wide and 500
+  tall a draft grows to a quarter of the window and the thread gives up
+  half its padding, and `phonetaps.chrome.test.ts` holds the bar, a
+  finger's height of thread, an ask's buttons and a six-line composer
+  inside the window at 390x420, 390x300, 600x280, 700x340, 860x260 and
+  844x390. A zoomed page pans its visual viewport over the held root in
+  Chrome; that a phone's keyboard does the same is expected and has not
+  been tried on a device.
 - A phone is 640 px and under, the one line the CSS, `useSheetMode` and
   `paneModeOf` share. It draws no scrollbar track where the pointer is a
   finger; a narrow window under a mouse keeps its bars.

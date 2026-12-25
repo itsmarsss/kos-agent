@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, m } from "motion/react";
+import { AnimatePresence, m, useIsPresent } from "motion/react";
 
 import { CheckIcon } from "./icons.js";
 import { ease, float } from "./motion.js";
@@ -55,17 +55,28 @@ export interface MenuProps {
  * tap while the first holds is not a choice either.
  */
 const down = new Map<number, string>();
+/** How many pointer events the window has heard: a click with none since a menu opened came from no pointer (a screen reader's, a script's). */
+let heard = 0;
 if (typeof window !== "undefined") {
   window.addEventListener(
     "pointerdown",
     (e) => {
+      heard += 1;
       // A first pointer of its kind coming down means none of that kind was: a lift the window never heard (a native menu took it) is forgotten here.
       if (e.isPrimary) for (const [id, kind] of down) if (kind === e.pointerType) down.delete(id);
       down.set(e.pointerId, e.pointerType);
     },
     true,
   );
-  for (const lift of ["pointerup", "pointercancel"]) window.addEventListener(lift, (e) => void down.delete((e as PointerEvent).pointerId), true);
+  for (const lift of ["pointerup", "pointercancel"])
+    window.addEventListener(
+      lift,
+      (e) => {
+        heard += 1;
+        down.delete((e as PointerEvent).pointerId);
+      },
+      true,
+    );
   // Nor is one the page left mid-press.
   window.addEventListener("blur", () => down.clear());
 }
@@ -133,22 +144,33 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
   const held = (): boolean => [...openers.current].some((id) => down.has(id));
   /** Whether the press now on the menu may choose: one begun on it with no opening press still down. */
   const armed = useRef(false);
+  const heardAtOpen = useRef(heard);
+  /** Still open: a menu that has been shut is drawn a moment longer as it leaves, and takes no focus then. */
+  const present = useRef(true);
+  present.current = useIsPresent();
   useEffect(() => {
     if (openers.current.size === 0) return;
-    // The lift moves the focus to the row the finger was on: once it is over the menu has it again, for a keyboard's arrows and Escape.
+    // The opening lift moves the focus to the row the finger was on: once it is over the menu has it again, for a keyboard's
+    // arrows and Escape. Once, for that lift alone: a later lift is a tap that chooses or shuts, and the focus is then the
+    // choice's (a field a verb opened) or the opener's.
     let timer: number | undefined;
-    const lift = (): void => {
+    const stop = (): void => {
+      window.removeEventListener("pointerup", lift, true);
+      window.removeEventListener("pointercancel", lift, true);
+    };
+    function lift(): void {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        if (!held() && box.current && !box.current.contains(document.activeElement)) box.current.querySelector<HTMLElement>(ROWS)?.focus({ preventScroll: true });
+        if (held()) return;
+        stop();
+        if (present.current && box.current && !box.current.contains(document.activeElement)) box.current.querySelector<HTMLElement>(ROWS)?.focus({ preventScroll: true });
       }, LIFT_MS);
-    };
+    }
     window.addEventListener("pointerup", lift, true);
     window.addEventListener("pointercancel", lift, true);
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener("pointerup", lift, true);
-      window.removeEventListener("pointercancel", lift, true);
+      stop();
     };
   }, []);
   useDismiss(true, onClose, { inside: [box, ...(anchor ? [anchor] : [])], escape: false });
@@ -202,8 +224,11 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
       transition={ease}
       onKeyDown={keys}
       onPointerDownCapture={(e) => {
-        // A pointer pressing the menu has ended whatever press of its own opened it (a mouse's right button, then its left).
-        openers.current.delete(e.pointerId);
+        // A pointer pressing the menu has ended whatever press of its own opened it (a mouse's right button, then its left). A first
+        // pointer of its kind doing so means no finger is down beside it, and a press of another kind still counted as down is a lift
+        // the window never heard: neither is waited for.
+        if (e.isPrimary) openers.current.clear();
+        else openers.current.delete(e.pointerId);
         armed.current = !held();
       }}
       onClickCapture={(e) => {
@@ -211,6 +236,8 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
         // down: the opening finger's own lift, and a second finger's tap while the first holds, are swallowed here and go no further,
         // never through to the row under the menu.
         if (e.detail === 0) return;
+        // So does one that no pointer made (assistive tech that clicks with a detail): nothing has been pressed or lifted since it opened.
+        if (heard === heardAtOpen.current) return;
         const mine = armed.current;
         armed.current = false;
         if (mine) return;

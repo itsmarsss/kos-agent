@@ -355,21 +355,23 @@ export function InboxPage({ data, highlight, view, deciding, onDecide, onOpenCha
     [],
   );
 
+  /** Whether the bar says how many wait beside its title: a phone's does on the Waiting tab only. */
+  const barCounts = items.length > 0 && (sub === "waiting" || !phone);
   const count = (f: WaitFilter): number => items.filter((w) => waitShown(w, f, query)).length;
   const chips: ChipOption<WaitFilter>[] = (["all", "ask", "memory", "failure", "idea"] as const)
     .filter((f) => f === "all" || filter === f || items.some((w) => w.kind === f))
-    .map((f) => [f, <>{FILTER_WORDS[f]} <Count n={count(f)} /></>] as const);
+    .map((f) => [f, <>{FILTER_WORDS[f]} <Count n={count(f)} said={f === "all" && barCounts && count(f) === items.length} /></>] as const);
   const pages: SubPages = {
     label: "Inbox",
     current: sub,
     pages: [
-      { id: "waiting", label: <span>Waiting <Count n={items.length} /></span>, href: hrefFor({ name: "inbox" }) },
+      { id: "waiting", label: <span>Waiting <Count n={items.length} said={barCounts} /></span>, href: hrefFor({ name: "inbox" }) },
       { id: "decided", label: "Decided", href: hrefFor({ name: "inbox", view: "decided" }) },
     ],
     onGo: replaceHash,
   };
   // On a phone the count is said only over what waits: beside what was decided it would count rows that are not listed.
-  const bar = <PageBar title="Inbox" {...(items.length > 0 && (sub === "waiting" || !phone) ? { count: items.length } : {})} search={{
+  const bar = <PageBar title="Inbox" {...(barCounts ? { count: items.length } : {})} search={{
         value: query,
         onChange: setQuery,
         noun: sub === "waiting" ? "what waits" : "what was decided",

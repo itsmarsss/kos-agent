@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { domMax, LazyMotion } from "motion/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DangerZone, ScopePill, SettingRow, SettingsCard, SettingsLoading, StatusStrip } from "./Settings.js";
@@ -71,6 +72,36 @@ describe("the settings pieces", () => {
       />,
     );
     expect([...container.querySelectorAll(".status-tile--waits")].map((t) => t.querySelector("dt")!.textContent)).toEqual(["Token", "Disk"]);
+  });
+
+  it("on a phone, draws what waits at once with the page, and opens it from nothing when it takes a skeleton's place or a later read brings it", () => {
+    const was = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: /max-width: 640px/.test(q), media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    const waits = [{ label: "Token", value: "Not set", detail: "Anyone on this computer can open KOS", tone: "warn" as const }];
+    const fine = [{ label: "Token", value: "Set", tone: "ok" as const }];
+    const kept = (): HTMLElement | null => document.querySelector(".status-kept");
+    try {
+      // With the page (what it kept of its last read): there, whole, in the first frame.
+      const first = render(<LazyMotion features={domMax}><StatusStrip facts={waits} /></LazyMotion>);
+      expect(kept()).not.toBeNull();
+      expect(kept()!.style.height).not.toBe("0px");
+      expect(kept()!.textContent).toContain("Anyone on this computer can open KOS");
+      first.unmount();
+      // Nothing waits: no strip at all, and none of its room.
+      const none = render(<LazyMotion features={domMax}><StatusStrip facts={fine} /></LazyMotion>);
+      expect(kept()).toBeNull();
+      // A later read brings one: it starts at no height, and travels.
+      none.rerender(<LazyMotion features={domMax}><StatusStrip facts={waits} /></LazyMotion>);
+      expect(kept()!.style.height).toBe("0px");
+      expect(kept()!.style.overflow).toBe("hidden");
+      none.unmount();
+      // In a skeleton's place: the same, since the cards under the skeleton have somewhere to move from.
+      const read = render(<LazyMotion features={domMax}><SettingsLoading strip={3} cards={[2]} /></LazyMotion>);
+      read.rerender(<LazyMotion features={domMax}><StatusStrip facts={waits} /></LazyMotion>);
+      expect(kept()!.style.height).toBe("0px");
+    } finally {
+      window.matchMedia = was;
+    }
   });
 
   it("greys a row KOS cannot act on here and leads an item with its mark", () => {
