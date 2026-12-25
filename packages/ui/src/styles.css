@@ -8377,6 +8377,8 @@ img.ov-shape { object-fit: fill; }
    chat's name is heavier. No ⋯ column: a long press holds the row's menu. */
 @media (max-width: 640px) {
   .chats-list .chats-row > .chats-more { display: none; }
+  /* With no ⋯ the row keeps no room for one: its time ends at the gutter. */
+  .chats-list .chats-row > .chats-item { padding-right: 0.5rem; }
   .chats-list .chats-item-top > .chats-lead:has(> .status-dot) { order: 4; width: auto; }
   .chats-list .chats-item-top > .status-dot { order: 4; }
   .chats-list .chats-item-top > :is(.chats-item-when, .chats-queued) { order: 5; }
@@ -8409,6 +8411,8 @@ img.ov-shape { object-fit: fill; }
 /* A phone's builds are tiles, the tiles' gap apart; a claim's key in its row is the meta line's size. */
 @media (max-width: 640px) {
   .builds-list.tiles { gap: var(--tile-gap, 12px); }
+  /* Memory's tabs, filters and subject: rows with a finger's room between them. */
+  .mem .list-filter-bar { row-gap: 16px; }
   .list-row .mem-row-key { font-size: var(--text-sm); }
 }
 
