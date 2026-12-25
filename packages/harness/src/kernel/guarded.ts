@@ -22,7 +22,7 @@ import { changed } from "./marks.js";
 import { LEAVES_PAGE, SeenRefs, SWITCHES_TAB } from "./seenrefs.js";
 import { hasSecretRef, placeSecrets, secretsNamed } from "../secrets/inject.js";
 import type { SecretsRegistry } from "../secrets/secrets.js";
-import { allowsTool, approvedAs, askOrder, askRaised, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, ownership, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
+import { allowsTool, approvedAs, askOrder, askRaised, attendance, callKey, caller, guested, onGrant, onSite, onStepGate, origin, ownership, permitted, ranIn, scheduled, tainting, toolScope, turn, turnStop, underAuto, upkeepRun, type CallPermit, type GuestOrigin, type StepGate, type TurnOrigin } from "./caller.js";
 
 export interface GuardedToolsDeps {
   /** A big result set aside as it comes back: whole with its handle, or its start and an outline when huge (in an SDK query). */
@@ -1132,9 +1132,11 @@ export class GuardedTools implements ToolBox {
     this.spendGrant(name, input);
 
     // Safe: run (secrets placed as it starts) and audit.
-    const result = await run(name, input);
+    const permit: { by?: CallPermit } = {};
+    const result = await permitted.run(permit, () => run(name, input));
     audit.record({
       tool: name,
+      ...permit.by, // what its tool said let it run, in the columns a yes is kept in
       ...audited(result), // pre-injection; AuditLog also redacts defensively
       ...(turnId ? { turnId } : {}),
       riskTier: "safe",

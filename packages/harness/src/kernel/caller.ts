@@ -1,6 +1,8 @@
 import type { GrantHold } from "@kos/browser";
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { DecidedVia } from "@kos/shared";
+
 import type { Taint } from "../risk/taint.js";
 
 /**
@@ -174,6 +176,33 @@ export function askOrder(id: number, first?: number): number {
   const order = askOrders.get(first ?? id) ?? 0;
   if (first !== undefined) askOrders.set(id, order);
   return order;
+}
+
+/** A step of a call that would have asked, and why. */
+export interface SkippedHold {
+  step: number;
+  hold: string;
+}
+
+/**
+ * What let the current call run when nobody was asked, as its own tool said
+ * while it ran: kept in the audit's own columns with that very call, never
+ * read from arguments, which a model writes. `skipped` may still be filled
+ * as the call goes: the guard records what it holds once the call is over.
+ */
+export interface CallPermit {
+  approvedBy: string;
+  decidedVia: DecidedVia;
+  skipped: readonly SkippedHold[];
+}
+
+/** Opened by the guard for each call it runs unasked. */
+export const permitted = new AsyncLocalStorage<{ by?: CallPermit }>();
+
+/** Said by a tool of the call it is running. Nothing outside a guarded call. */
+export function permitCall(by: CallPermit): void {
+  const call = permitted.getStore();
+  if (call) call.by = by;
 }
 
 /** A call as an approval is recorded for it: its tool and its arguments as run. */

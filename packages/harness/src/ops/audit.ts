@@ -5,7 +5,7 @@ import type { Db } from "../store/db.js";
 import type { RiskTier } from "../risk/tiers.js";
 import type { StepTally } from "./outcome.js";
 import { ensureRunsSchema } from "./runs.js";
-import { caller, ranIn, turn } from "../kernel/caller.js";
+import { caller, ranIn, turn, type SkippedHold } from "../kernel/caller.js";
 
 export interface AuditEntry {
   tool: string;
@@ -20,6 +20,8 @@ export interface AuditEntry {
   decidedVia?: DecidedVia | null;
   /** The ask whose yes ran it, when there was one. */
   approvalId?: number;
+  /** The steps of it that would have asked, had something not let the whole call run (CallPermit). */
+  skipped?: readonly SkippedHold[];
   /** The conversation whose turn made the call; the calling turn's when not said. */
   conversationId?: string;
   /** The turn that made the call; the calling turn's when not said. */
@@ -40,6 +42,8 @@ export interface AuditRecord {
   /** Null for a safe call, and for a risky one from before this was kept. */
   decidedVia: DecidedVia | null;
   approvalId: number | null;
+  /** The steps that would have asked, for a call something let run whole; null for any other. */
+  skipped: SkippedHold[] | null;
   conversationId: string | null;
   /** The run it is a step of; null for a call outside any run, and for one kept before runs were named. */
   runId: number | null;
@@ -78,6 +82,7 @@ interface Row {
   approved_by: string | null;
   decided_via: string | null;
   approval_id: number | null;
+  skipped?: string | null;
   conversation_id: string | null;
   run_id?: number | null;
   created_at: number;
@@ -95,6 +100,7 @@ function toRecord(row: Row): AuditRecord {
     approvedBy: row.approved_by ?? null,
     decidedVia: row.decided_via ?? null,
     approvalId: row.approval_id ?? null,
+    skipped: row.skipped ? (JSON.parse(row.skipped) as SkippedHold[]) : null,
     conversationId: row.conversation_id ?? null,
     runId: row.run_id ?? null,
     createdAt: row.created_at,
@@ -122,6 +128,8 @@ export function ensureAuditSchema(db: Db): void {
     // Where the yes that let a risky call run came from, and the ask it answered.
     if (!columns.has("decided_via")) db.exec(`ALTER TABLE audit_log ADD COLUMN decided_via TEXT`);
     if (!columns.has("approval_id")) db.exec(`ALTER TABLE audit_log ADD COLUMN approval_id INTEGER`);
+    // What a call let run whole would have asked about.
+    if (!columns.has("skipped")) db.exec(`ALTER TABLE audit_log ADD COLUMN skipped TEXT`);
     // Which turn made a call: two turns of one chat (a scheduled run waiting on the owner, the next run) are then told apart.
     if (!columns.has("turn_id")) db.exec(`ALTER TABLE audit_log ADD COLUMN turn_id TEXT`);
     // The run each call is a step of, so a run's steps are read by its id and not guessed from its chat and time.
@@ -135,7 +143,7 @@ export function ensureAuditSchema(db: Db): void {
 }
 
 /** The columns added since the table was first made, in the order they came. */
-const AUDIT_COLUMNS = ["conversation_id", "approved_by", "decided_via", "approval_id", "turn_id", "run_id"] as const;
+const AUDIT_COLUMNS = ["conversation_id", "approved_by", "decided_via", "approval_id", "turn_id", "run_id", "skipped"] as const;
 
 /** The hourly count's statement (`byHour`): read by `audit_log_at`, which the plan test holds it to. */
 export const BY_HOUR_SQL = `SELECT (created_at / 3600000) * 3600000 AS hour,
@@ -201,8 +209,8 @@ export class AuditLog {
     const result = this.redact(entry.result);
     const info = this.db
       .prepare(
-        `INSERT INTO audit_log (tool, args, result, is_error, risk_tier, user_id, approved_by, decided_via, approval_id, conversation_id, turn_id, run_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO audit_log (tool, args, result, is_error, risk_tier, user_id, approved_by, decided_via, approval_id, skipped, conversation_id, turn_id, run_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         entry.tool,
@@ -214,6 +222,7 @@ export class AuditLog {
         entry.approvedBy ?? null,
         entry.decidedVia ?? null,
         entry.approvalId ?? null,
+        entry.skipped ? this.redact(JSON.stringify(entry.skipped)) : null,
         entry.conversationId ?? caller.getStore() ?? null,
         entry.turnId ?? turn.getStore() ?? null,
         entry.runId ?? this.callingRun(),

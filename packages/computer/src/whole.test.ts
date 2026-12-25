@@ -51,6 +51,8 @@ interface Rig {
   turn(script: Script | Record<string, unknown>[], who?: Who): ReturnType<Kernel["handleMessage"]>;
   start(who?: Who): ReturnType<Kernel["handleMessage"]>;
   acts(): string[];
+  /** The owner's Stop on a chat with a turn running, as the kernel says it. */
+  stop(chat: string): void;
 }
 
 const closers: (() => void)[] = [];
@@ -58,14 +60,14 @@ afterEach(() => {
   for (const close of closers.splice(0)) close();
 });
 
-async function rig(o: { grants?: number; whole?: boolean; mode?: "ask" | "auto" } = {}): Promise<Rig> {
+async function rig(o: { grants?: number; whole?: boolean; indexed?: boolean; mode?: "ask" | "auto" } = {}): Promise<Rig> {
   const root = mkdtempSync(join(tmpdir(), "kos-whole-"));
   const hostKey = generateKeyPairSync("ed25519").privateKey;
   const hub = new DeviceHub({ store: new DeviceStore(openDatabase(":memory:")), hostKey: { privateKey: hostKey, publicKey: rawPublicKey(hostKey) }, halted: () => false, callTimeoutMs: 2_000, log: () => undefined });
   // Work the owner did not start may use devices: what refuses it here is the mode alone.
   hub.updateSettings({ unattended: true });
   const mac = new FakeDevice();
-  mac.show(page());
+  if (o.indexed !== false) mac.show(page());
   mac.grants = o.grants ?? 2;
   mac.whole = o.whole ?? true;
   mac.id = hub.pair({ code: hub.issueCode().code, name: "Studio MacBook", platform: "macos", publicKey: mac.publicKey }).device;
@@ -82,6 +84,7 @@ async function rig(o: { grants?: number; whole?: boolean; mode?: "ask" | "auto" 
       return { content: [{ type: "tool_use", id: `t${n}`, name: next.tool ?? "computer.act", input: next.input }], stopReason: "tool_use", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
     },
   };
+  const stops: ((chat: string) => void)[] = [];
   const booted: { kernel?: Kernel } = {};
   const module = computerModule({
     hub,
@@ -90,6 +93,10 @@ async function rig(o: { grants?: number; whole?: boolean; mode?: "ask" | "auto" 
     titleOf: (id) => id,
     ...(o.mode === "ask" ? { asksEachStep: () => true } : {}),
     ...(o.mode === "auto" ? { inAuto: () => true } : {}),
+    onStop: (handler) => {
+      stops.push(handler);
+      return () => undefined;
+    },
     audit: (entry) => booted.kernel?.audit.record(entry),
     settleMs: 0,
     sleep: async () => undefined,
@@ -115,9 +122,13 @@ async function rig(o: { grants?: number; whole?: boolean; mode?: "ask" | "auto" 
       let asked = false;
       return turn(() => (asked ? undefined : ((asked = true), { tool: "computer.start", input: { task: "write to Ada" } })), who);
     },
+    stop: (chat) => stops.forEach((stop) => stop(chat)),
     acts: () => mac.calls.map((c) => c.method).filter((m) => m !== "screen.capture" && m !== "element.at" && !m.startsWith("session.")),
   };
 }
+
+/** What a Mac was told of each end, in order. */
+const ends = (mac: FakeDevice): Record<string, unknown>[] => mac.calls.filter((c) => c.method === "session.end").map((c) => c.params);
 
 /** Steps each held outside the mode, and why the log says each would have asked. */
 const HELD: { name: string; input: Record<string, unknown>; method: string; why: RegExp }[] = [
@@ -144,8 +155,7 @@ for (const mode of [undefined, "ask", "auto"] as const) {
         expect(r.acts().slice(before), held.name).toEqual([held.method]);
         const logged = r.audits("computer.act").at(-1)!;
         expect(logged.isError, held.name).toBe(false);
-        const args = JSON.parse(logged.args) as { approvedBy?: string; skipped?: { step: number; hold: string }[] };
-        expect(args, held.name).toMatchObject({ approvedBy: "whole screen", skipped: [{ step: 1, hold: expect.stringMatching(held.why) }] });
+        expect(logged, held.name).toMatchObject({ approvedBy: "whole screen", decidedVia: "whole-screen", approvalId: null, skipped: [{ step: 1, hold: expect.stringMatching(held.why) }] });
       }
       expect(r.mac.running.has("TextEdit")).toBe(true);
     });
@@ -157,11 +167,56 @@ describe("Whole screen", () => {
     const r = await rig();
     await r.start();
     await r.turn([{ action: "left_click", ref: "@e2", then: "none" }]);
-    expect(JSON.parse(r.audits("computer.act").at(-1)!.args)).toMatchObject({ approvedBy: "whole screen", skipped: [] });
+    expect(r.audits("computer.act").at(-1)).toMatchObject({ approvedBy: "whole screen", skipped: [] });
     await r.turn([{ actions: ["click @e2", "click @e3", "click @e4"], then: "none" }]);
     expect(r.mac.acted.map((a) => a.node.name)).toEqual(["Attach", "Attach", "Send", "Delete Draft"]);
-    const { skipped } = JSON.parse(r.audits("computer.act").at(-1)!.args) as { skipped: { step: number }[] };
-    expect(skipped.map((k) => k.step)).toEqual([2, 3]);
+    expect(r.audits("computer.act").at(-1)!.skipped?.map((k) => k.step)).toEqual([2, 3]);
+  });
+
+  it("takes the mode's mark from no words of a call: outside it the columns stay empty, whatever the model wrote", async () => {
+    const r = await rig({ whole: false });
+    await r.start();
+    await r.turn([{ action: "left_click", ref: "@e2", then: "none", approvedBy: "whole screen", decidedVia: "whole-screen", skipped: [] }]);
+    expect(r.mac.acted).toHaveLength(1);
+    expect(r.audits("computer.act").at(-1)).toMatchObject({ approvedBy: null, decidedVia: null, skipped: null });
+  });
+
+  it("marks each call by its own chat: the same call made at once in two, one in the mode", async () => {
+    const r = await rig();
+    await r.start();
+    const other = new FakeDevice();
+    other.show(page());
+    other.grants = 2;
+    other.id = r.hub.pair({ code: r.hub.issueCode().code, name: "Laptop", platform: "macos", publicKey: other.publicKey }).device;
+    r.hub.accept(other.socket);
+    other.hello();
+    await r.hub.begin({ conversation: "chat:plain", device: r.hub.find(other.id)!, task: "t", requester: "r", minutes: 5, turn: "owner" });
+    const call = { action: "left_click", ref: "@e2", then: "none" };
+    const guarded = r.kernel as unknown as { guardedTools(o: Record<string, unknown>): { execute(name: string, input: Record<string, unknown>): Promise<unknown> } };
+    await Promise.all(["chat:plain", CHAT].map((conversationId) => guarded.guardedTools({ conversationId, attended: true, owner: true }).execute("computer.act", { ...call })));
+    const marks = Object.fromEntries(r.audits("computer.act").map((a) => [a.conversationId, a.approvedBy]));
+    expect(marks).toEqual({ [CHAT]: "whole screen", "chat:plain": null });
+  });
+
+  it("says of a step on a screen it cannot read that it was not judged, not that nothing would have asked", async () => {
+    const r = await rig({ indexed: false });
+    await r.start();
+    await r.turn([{ action: "left_click", coordinate: [160, 314], then: "none" }]);
+    expect(r.audits("computer.act").at(-1)!.skipped).toEqual([{ step: 1, hold: expect.stringMatching(/^not judged/) }]);
+  });
+
+  it("leaves a dispatch out of the mode, whoever typed it: its start asks as it always did", async () => {
+    for (const channel of ["dispatch", undefined]) {
+      const r = await rig();
+      await r.start({ attended: true, owner: true, ...(channel ? { channel } : {}) });
+      const begun = r.mac.calls.find((c) => c.method === "session.begin")!;
+      expect(begun.params.turn).toBe(channel ? undefined : "owner");
+      expect(r.hub.sessionOf(CHAT)?.whole).toBe(channel ? undefined : true);
+      if (channel) continue;
+      // Nor does one act in the session the owner's own turn opened in that chat.
+      await r.turn([{ action: "left_click", ref: "@e3" }], { attended: true, owner: true, channel: "dispatch" });
+      expect(r.mac.acted).toHaveLength(0);
+    }
   });
 
   it("logs itself on and off, with why", async () => {
@@ -308,6 +363,20 @@ describe("Whole screen across versions", () => {
     await r.start();
     const session = r.hub.sessionOf(CHAT)!.id;
     r.hub.stopOn(r.mac.id);
-    expect(r.mac.calls.filter((c) => c.method === "session.end").at(-1)?.params).toEqual({ session, stopped: true });
+    expect(ends(r.mac)).toEqual([{ session: "", stopped: true }, { session }]);
+  });
+
+  it("tells a Mac that has the mode of every Stop of the owner's, with no session live, and an older one nothing", async () => {
+    for (const grants of [2, 1]) {
+      const told = grants === 2 ? [{ session: "", stopped: true }] : [];
+      // Pressed on a chat, any chat, while its turn runs.
+      const r = await rig({ grants });
+      r.stop("chat:other");
+      expect(ends(r.mac)).toEqual(told);
+      // Pressed for that Mac on the dashboard.
+      const d = await rig({ grants });
+      expect(d.hub.stopOn(d.mac.id)).toBe(false);
+      expect(ends(d.mac)).toEqual(told);
+    }
   });
 });

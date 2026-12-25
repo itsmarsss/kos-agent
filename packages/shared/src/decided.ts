@@ -12,12 +12,13 @@ import { momentWords } from "./chattime.js";
  *   "imessage", "mac", "phone", "chrome", "cli"
  * - a typed /approve or /deny on one: "typed:discord"
  * - nobody asked: "auto" (the chat's Auto mode), "rule" (a remembered yes),
- *   "grant" (a yes its own tool kept)
+ *   "grant" (a yes its own tool kept), "whole-screen" (Whole screen was on,
+ *   on the owner's Mac)
  * - nobody decided: "timeout", "stopped", "kill-switch", "chat-deleted",
  *   "restart" and "shutdown" (KOS stopped under the turn that waited),
  *   "turn-gone" (approved once the turn that waited had gone)
  */
-export type DecidedVia = LapseVia | "auto" | "rule" | "grant" | `typed:${string}` | (string & Record<never, never>);
+export type DecidedVia = LapseVia | "auto" | "rule" | "grant" | "whole-screen" | `typed:${string}` | (string & Record<never, never>);
 
 /** How an ask settles with nobody deciding. */
 export type LapseVia = "timeout" | "stopped" | "kill-switch" | "chat-deleted" | "restart" | "shutdown" | "turn-gone";
@@ -61,6 +62,7 @@ function placeWords(via: string): string {
   if (via === "auto") return "by Auto mode";
   if (via === "rule") return "by a remembered rule";
   if (via === "grant") return "by a yes its tool kept";
+  if (via === "whole-screen") return "by Whole screen on the Mac";
   const typed = via.startsWith("typed:") ? via.slice("typed:".length) : undefined;
   if (typed !== undefined) return `by a typed command on ${SURFACE_NAMES[typed] ?? typed}`;
   return `on ${SURFACE_NAMES[via] ?? via}`;

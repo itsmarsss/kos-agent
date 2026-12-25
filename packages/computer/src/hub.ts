@@ -604,9 +604,10 @@ export class DeviceHub {
    * to take the prompt down, and a yes given after that is given back on
    * the device straight away: nobody is left to use it. `turn` is whose
    * turn asks, "other" when not said: a computer with Whole screen on starts
-   * the owner's unasked and refuses the rest.
+   * the owner's unasked and refuses the rest. A dispatch is said to be
+   * neither, so that computer asks for it as it always did.
    */
-  async begin(input: { conversation: string; device: Device; task: string; requester: string; minutes: number; app?: string; maxEdge?: number; turn?: TurnKind; signal?: AbortSignal }): Promise<Session> {
+  async begin(input: { conversation: string; device: Device; task: string; requester: string; minutes: number; app?: string; maxEdge?: number; turn?: TurnKind | "dispatch"; signal?: AbortSignal }): Promise<Session> {
     if (input.signal?.aborted) throw new DeviceError("stopped", "the owner pressed Stop before the session was asked for");
     if (this.deps.halted()) throw new DeviceError("halted", "KOS is halted by the kill switch");
     const held = this.sessionOf(input.conversation);
@@ -636,7 +637,7 @@ export class DeviceHub {
         session: id, task: input.task, requester: input.requester, conversation: input.conversation, minutes,
         ...(input.app ? { target: { app: input.app } } : {}),
         ...(input.maxEdge ? { maxEdge: input.maxEdge } : {}),
-        ...(!browser ? { turn } : {}),
+        ...(!browser && turn !== "dispatch" ? { turn } : {}),
         ...(!browser && this.deps.ownHosts ? { kosHosts: [...this.deps.ownHosts()] } : {}),
       },
       this.deps.beginTimeoutMs ?? BEGIN_TIMEOUT_MS,
@@ -910,11 +911,23 @@ export class DeviceHub {
     return true;
   }
 
-  /** The owner stopping a device's session from the dashboard. One in Whole screen is told it was their Stop, which ends the mode. */
+  /** The computers that have Whole screen: whether it is on is theirs to know, since it may be with no session. */
+  private modal(): Map<string, DeviceLink> {
+    return new Map([...this.links].filter(([, link]) => link.ready && link.grants >= WHOLE_GRANTS && kindOf(link.device!) === "computer"));
+  }
+
+  /** The owner pressed Stop, on any surface: Whole screen goes off wherever it is on, session or none. Where it is off nothing changes. */
+  stopWhole(on: Iterable<DeviceLink> = this.modal().values()): void {
+    for (const link of on) void link.call("session.end", { session: "", stopped: true }, 5_000).catch(() => undefined);
+  }
+
+  /** The owner stopping a device's session from the dashboard, and Whole screen there, with a session or none. */
   stopOn(deviceId: string): boolean {
+    const modal = this.modal().get(deviceId);
+    if (modal) this.stopWhole([modal]);
     const session = [...this.sessions.values()].find((s) => s.device === deviceId);
     if (!session) return false;
-    this.release(session, "owner", "the owner, on the dashboard", { stopped: session.whole === true });
+    this.release(session, "owner", "the owner, on the dashboard");
     this.changed();
     return true;
   }
@@ -926,7 +939,7 @@ export class DeviceHub {
    */
   endAll(reason: EndReason): void {
     for (const ask of [...this.asks.values()]) ask.withdraw();
-    const modal = new Map([...this.links].filter(([, link]) => link.ready && link.grants >= WHOLE_GRANTS && kindOf(link.device!) === "computer"));
+    const modal = this.modal();
     for (const session of [...this.sessions.values()]) {
       this.release(session, reason, "KOS (the kill switch, or computer use going off)", { halted: modal.has(session.device) });
       modal.delete(session.device);
