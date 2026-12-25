@@ -126,7 +126,7 @@ under Reduce Motion.
    microphone and speech recognition the first time you press it.
 
 CI already builds `PhoneUI` for the iOS simulator on every pull request
-(`.github/workflows/ci.yml`, `device-ios`), so the iOS-only code compiles
+(`.github/workflows/ci.yml`, `device-ios-app`), so the iOS-only code compiles
 before Xcode is here.
 
 ## The tabs

@@ -122,7 +122,7 @@ jobs:
 
   # One answer for what is split up above: it passes only when every job it needs passed (one that failed,
   # was cancelled or was skipped fails it) and each test file ran in exactly one shard.
-  # GitHub's rules for main and the VM's updater (docs/vm.md, Updates) read it by this name.
+  # GitHub's rules for main read it by this name; the VM's updater reads every job (docs/vm.md, Updates).
   check:
     if: always()
     needs: [static, unit, chrome, device-macos-app, device-ios-app]
@@ -184,14 +184,18 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/home"
           home="$(cd "$RUNNER_TEMP/home" && pwd -P)"
-          HOME="$home" ./node_modules/.bin/vitest run --testTimeout=30000 \
-            packages/harness/src/sandbox \
-            packages/harness/src/tools/shell.test.ts \
-            packages/harness/src/tools/python.test.ts \
-            packages/harness/src/tools/tex.test.ts \
-            packages/harness/src/tools/home.test.ts \
-            packages/harness/src/files/images.test.ts \
+          suites=(
+            packages/harness/src/sandbox
+            packages/harness/src/tools/shell.test.ts
+            packages/harness/src/tools/python.test.ts
+            packages/harness/src/tools/tex.test.ts
+            packages/harness/src/tools/home.test.ts
+            packages/harness/src/files/images.test.ts
             packages/device-macos/scripts/install.test.ts
+          )
+          # vitest fails only when every path finds nothing, so one that was moved or renamed fails here.
+          for suite in "${suites[@]}"; do test -e "$suite" || { echo "$suite is gone" >&2; exit 1; }; done
+          HOME="$home" ./node_modules/.bin/vitest run --testTimeout=30000 "${suites[@]}"
 
   # The jail on bare Linux: bubblewrap, run for real so its tests cannot
   # only skip. Ubuntu holds unprivileged user namespaces back with AppArmor,
@@ -333,11 +337,11 @@ jobs:
       - run: swift --version
 
       # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
-      # own listing of every file here and in what it builds on (mode, content and path), the runner's image and
+      # own listing of every file in every device package (mode, content and path), the runner's image and
       # the toolchain, with no fallback to a near match. The tests themselves always run.
       - name: Name the build
         id: build
-        run: echo "key=device-macos-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages/device-macos packages/device-shared; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+        run: echo "key=device-macos-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-'; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
 
       - id: built
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -372,11 +376,11 @@ jobs:
       - *checkout
 
       # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
-      # own listing of every file here and in what it builds on (mode, content and path), the runner's image and
+      # own listing of every file in every device package (mode, content and path), the runner's image and
       # the toolchain, with no fallback to a near match. The tests themselves always run.
       - name: Name the build
         id: build
-        run: echo "key=device-shared-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages/device-shared; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+        run: echo "key=device-shared-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-'; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
 
       - id: built
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -399,11 +403,11 @@ jobs:
       - *checkout
 
       # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
-      # own listing of every file here and in what it builds on (mode, content and path), the runner's image and
+      # own listing of every file in every device package (mode, content and path), the runner's image and
       # the toolchain, with no fallback to a near match. The tests themselves always run.
       - name: Name the build
         id: build
-        run: echo "key=device-ios-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages/device-ios packages/device-shared; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+        run: echo "key=device-ios-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-'; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
 
       - id: built
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
