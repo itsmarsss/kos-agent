@@ -5523,14 +5523,12 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
     /* A row: two lines, one line. */
     --row-h: 64px;
     --row-h-one: 52px;
-    /* A tile: its corner, its inset, the room between two. */
-   
+    /* A tile: its inset, the room between two. */
     --tile-pad: 14px;
     --tile-gap: 12px;
     /* A state's fill: how far in from the window's edges, and its corner. */
     --fill-inset: 8px;
-   
-    /* A phone's type (design.ts, TYPE_PHONE): four sizes on a screen, nothing read under 13. */
+    /* A phone's type: four sizes on a screen, nothing read under 13 (docs/design.md, Phone). */
     --text-xs: 0.75rem;
     --text-sm: 0.8125rem;
     --text-base: 0.8125rem;
@@ -8438,10 +8436,11 @@ img.ov-shape { object-fit: fill; }
 /* A page that threw: its bar and way back kept, what went wrong in a line that wraps. */
 .page-crash-why { overflow-wrap: anywhere; }
 
-/* A phone draws no scrollbar track: what scrolls moves under the finger, and a track over a card's edge or a field reads as a seam (nested scrollers too). */
-@media (max-width: 640px) {
-  * { scrollbar-width: none; }
-  *::-webkit-scrollbar { display: none; }
+/* A phone draws no scrollbar track: what scrolls moves under the finger, and a track over a card's edge or a field reads as a seam (nested scrollers too).
+   A phone is its layout and a finger: a narrow window under a mouse keeps its bars, the only way it has to scroll a code block, a wide table or a log sideways. */
+@media (max-width: 640px) and (pointer: coarse) {
+  :is([data-phone], [data-phone] *) { scrollbar-width: none; }
+  :is([data-phone], [data-phone] *)::-webkit-scrollbar { display: none; }
 }
 
 /* A phone's card head puts its buttons on one row: two of them are two of one shape, not a button and a link. */
