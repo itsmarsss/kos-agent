@@ -6,6 +6,7 @@ const sheets = {
   "page.css": readFileSync(new URL("../../kit/src/page.css", import.meta.url), "utf8"),
   "styles.css": readFileSync(new URL("./styles.css", import.meta.url), "utf8"),
   "touch.css": readFileSync(new URL("./touch.css", import.meta.url), "utf8"),
+  "scrollbars.css": readFileSync(new URL("../../kit/src/scrollbars.css", import.meta.url), "utf8"),
 };
 /** A sheet's rules without its comments, which may name what is forbidden. */
 const rules = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -54,13 +55,14 @@ describe("a phone's layout", () => {
 
   it("puts no bare words beside an Explain: the phone's rule would hide them with it", () => {
     // `:only-child` does not count text, so "<Explain>…</Explain> 0 is off." would lose "0 is off." on a phone. Words that must
-    // show sit in an element of their own beside the mark, or the line is not marked at all.
+    // show sit in an element of their own beside the mark, or the line is not marked at all. Read across line breaks: JSX text on
+    // the next line is a sibling all the same.
     const sources = (dir: URL): [string, string][] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? sources(new URL(`${e.name}/`, dir)) : /\.tsx$/.test(e.name) && !/\.test\.tsx$/.test(e.name) ? [[e.name, readFileSync(new URL(e.name, dir), "utf8")] as [string, string]] : [],
       );
     const loose = [...sources(new URL("./", import.meta.url)), ...sources(new URL("../../kit/src/", import.meta.url))].flatMap(([name, text]) =>
-      [...text.matchAll(/<\/Explain>[ \t]*(?:\{" "\}[ \t]*)?[A-Za-z0-9“"'{]|[A-Za-z0-9.”"'}][ \t]*(?:\{" "\}[ \t]*)?<Explain[ >]/g)].map((m) => `${name}: ${m[0]}`),
+      [...text.matchAll(/<\/Explain>\s*(?:\{" "\}\s*)?[A-Za-z0-9“"'{]|[A-Za-z0-9.”"'}]\s*(?:\{" "\}\s*)?<Explain[ >]/g)].map((m) => `${name}: ${m[0]}`),
     );
     expect(loose).toEqual([]);
   });
