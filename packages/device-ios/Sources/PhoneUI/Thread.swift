@@ -4,8 +4,8 @@ import SwiftUI
 
 /// The chat's words, as the Mac's window draws them (DeviceKit's Bubble,
 /// ChatMarkdown and Steps): the owner's on the right, KOS's on the page,
-/// each turn's steps folded to a chip. A running turn ends in its foot, with
-/// Stop beside it, and an ask in a line that opens its sheet.
+/// each turn's steps folded to a chip. A running turn ends in its foot, Stop
+/// being the box's, and an ask in a line that opens its sheet.
 struct Thread: View {
   @ObservedObject var chat: ChatModel
   let review: () -> Void
@@ -27,7 +27,7 @@ struct Thread: View {
             ItemView(item: item, pictures: chat.pictures(for: item), files: Self.files(of: item, in: chat)).equatable()
           }
           if let foot = chat.foot {
-            Foot(what: foot, since: chat.workingSince ?? Date(), live: chat.footLive, stopDown: chat.stopDown, stop: chat.stop)
+            Working(what: foot, since: chat.workingSince ?? Date(), live: chat.footLive)
           }
           ForEach(chat.asks) { ask in AskLine(ask: ask, review: review) }
           Color.clear.frame(height: 1).id("end")
@@ -97,31 +97,6 @@ private struct ItemView: View, Equatable {
       let told = ChatModel.read(story.text)
       if !told.steps.isEmpty { Steps(steps: told.steps, live: true, pictures: pictures) }
       if !told.words.isEmpty { ChatMarkdown(told.words).foregroundStyle(Theme.muted) }
-    }
-  }
-}
-
-/// The foot of a running turn, the kit's Working, with Stop for the thumb: it ends the turn on KOS.
-private struct Foot: View {
-  let what: String
-  let since: Date
-  let live: Bool
-  /// Stop was pressed and KOS may still answer: not pressed again until it has, or is late.
-  let stopDown: Bool
-  let stop: () -> Void
-
-  var body: some View {
-    HStack(spacing: 8) {
-      Working(what: what, since: since, live: live)
-      Spacer(minLength: 8)
-      Button(action: stop) {
-        Label("Stop", systemImage: "stop.fill").labelStyle(.titleAndIcon)
-      }
-      .buttonStyle(KOSButtonStyle(.danger, capsule: true))
-      .frame(minHeight: 44)
-      .disabled(stopDown)
-      .accessibilityLabel(stopDown ? "Stopping KOS" : "Stop KOS")
-      .accessibilityHint("Ends the turn KOS is running")
     }
   }
 }
