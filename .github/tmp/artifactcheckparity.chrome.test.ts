@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, it } from "vitest";
+import { it } from "vitest";
 import { PLANTED, checkerOf, scripted } from "./artifactchecktest.js";
 it("parity", async () => {
   const ids = (process.env.IDS?.split(",") ?? Object.keys(PLANTED)).filter((id) => !scripted(id));
