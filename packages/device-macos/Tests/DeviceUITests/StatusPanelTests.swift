@@ -116,7 +116,7 @@ struct StatusPanelTests {
   }
 
   @Test("on with no session it can be stopped, taken over, handed back and given more time")
-  func wholeWithNoSession() {
+  @MainActor func wholeWithNoSession() {
     func rows(_ phase: WholeScreen.Phase) -> [String] {
       Array(titles {
         $0.kos = [line]
