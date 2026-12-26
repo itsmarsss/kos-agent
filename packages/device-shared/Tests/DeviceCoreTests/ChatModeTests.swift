@@ -56,9 +56,10 @@ struct ChatModeTests {
     #expect(auto.lasting(.eight, now: now) == ChatMode(.auto, until: .at(now.addingTimeInterval(8 * 3600)), sessions: true))
     #expect(ChatMode.ask.lasting(.off, now: now) == ChatMode(.auto))
     #expect(auto.starting(sessions: false) == ChatMode(.auto, until: .task))
-    #expect(ChatMode(.auto).span == .off)
-    #expect(auto.span == .task)
-    #expect(ChatMode(.auto, until: .at(now)).span == nil)
+    #expect(ChatMode(.auto).span(now: now) == .off)
+    #expect(auto.span(now: now) == .task)
+    #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(3601))).span(now: now) == .eight)
+    #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(3600))).span(now: now) == nil)
   }
 
   @Test func saysItAsTheDashboardDoes() {

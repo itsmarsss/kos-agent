@@ -930,6 +930,7 @@ enum BoxCases {
     let rawValue: Int
     static let typed = Set(rawValue: 1), working = Set(rawValue: 2), auto = Set(rawValue: 4), dictating = Set(rawValue: 8)
     static let handsFree = Set(rawValue: 16), heard = Set(rawValue: 32), muted = Set(rawValue: 64), hearing = Set(rawValue: 128), adding = Set(rawValue: 256)
+    static let offline = Set(rawValue: 512)
   }
 
   static let all: [(String, Set, ChatView.Opened?)] = [
@@ -938,6 +939,7 @@ enum BoxCases {
     ("10-auto-typed-working", [.auto, .typed, .working], nil), ("11-dictating-working-auto", [.auto, .dictating, .hearing, .working], nil),
     ("12-hands-free-waiting", .handsFree, nil), ("13-hands-free-typed", [.handsFree, .typed, .working], nil), ("14-muted", [.handsFree, .muted, .auto], nil),
     ("15-adding", [.heard, .adding, .hearing], nil), ("16-heard-auto-working", [.heard, .auto, .working], nil), ("17-menu-ask", [], .menu), ("18-plus", [], .plus),
+    ("20-offline", .offline, nil), ("21-offline-typed", [.offline, .typed, .auto], nil),
   ]
 
   static func chat(_ set: Set, auto: ChatMode) async throws -> (ChatModel, VoiceModel) {
@@ -958,6 +960,7 @@ enum BoxCases {
     if voice.active { try await until { voice.state == .listening } }
     if set.contains(.hearing) { speech.heard?(set.contains(.adding) ? "a bar chart" : "Make the chart on slide three", false) }
     if set.contains(.muted) { voice.mute() }
+    if set.contains(.offline) { chat.link = .offline("KOS is not answering.") }
     return (chat, voice)
   }
 }

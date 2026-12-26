@@ -141,12 +141,12 @@ public struct ChatMode: Codable, Equatable, Sendable {
     }
   }
 
-  /// The span Auto was set for, to light its line in the menu; nil for an hour count, which the chip counts down.
-  public var span: Span? {
+  /// The span Auto was set for, to light it in the menu. With an hour or less left it may have been either count: nil.
+  public func span(now: Date) -> Span? {
     switch until {
     case nil: .off
     case .task: .task
-    case .at: nil
+    case .at(let end): end.timeIntervalSince(now) > 3600 ? .eight : nil
     }
   }
 

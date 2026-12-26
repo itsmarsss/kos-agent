@@ -56,7 +56,7 @@ struct ModeMenu: View {
     VStack(alignment: .leading, spacing: 10) {
       KOSChoices(ChatMode.Name.allCases.map { ($0, $0 == .auto ? "Auto" : "Ask") }, selected: mode.mode) { choose(mode.picking($0)) }
       if mode.mode == .auto {
-        KOSChoices(ChatMode.Span.allCases.map { (Optional($0), $0.short) }, selected: mode.span) { span in
+        KOSChoices(ChatMode.Span.allCases.map { (Optional($0), $0.short) }, selected: mode.span(now: now)) { span in
           if let span { choose(mode.lasting(span, now: now)) }
         }
         HStack(spacing: 8) {

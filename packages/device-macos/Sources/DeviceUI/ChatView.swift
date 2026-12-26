@@ -217,7 +217,7 @@ public struct ChatView: View {
             .lineLimit(1...12)
             .focused($typing)
             // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
-            .disabled(!model.usable || voice.hearing)
+            .disabled(voice.hearing)
             .onSubmit(sendDraft)
             .onChange(of: model.menu?.token.raw) { picked = 0 }
             .onChange(of: typing) { if typing { model.readSelection() } }
@@ -259,7 +259,6 @@ public struct ChatView: View {
     .padding(EdgeInsets(top: 10, leading: 13, bottom: 7, trailing: 7))
     .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous).strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line))
-    .opacity(model.usable ? 1 : 0.6)
     .animation(still ? nil : Theme.spring, value: controls.row)
     .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
     // Both menus stand on the box's top edge.
@@ -275,9 +274,9 @@ public struct ChatView: View {
 
   private enum Addition { case clipboard, command, mention }
 
-  /// What the plus offers: a command only where one can begin.
+  /// What the plus offers: the clipboard while KOS is there to take it, a command only where one can begin.
   private var additions: [MenuOption<Addition>] {
-    [.init(.clipboard, "Send clipboard")] + (model.draft.isEmpty ? [.init(.command, "Commands /")] : []) + [.init(.mention, "Mention @")]
+    (model.usable ? [.init(.clipboard, "Send clipboard")] : []) + (model.draft.isEmpty ? [.init(.command, "Commands /")] : []) + [.init(.mention, "Mention @")]
   }
 
   private func add(_ what: Addition) {

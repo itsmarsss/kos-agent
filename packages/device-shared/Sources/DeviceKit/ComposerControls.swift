@@ -42,11 +42,11 @@ public struct ComposerControls {
 
   public func enabled(_ control: ComposerBox.Control) -> Bool {
     switch control {
-    // The microphone is always the owner's to shut, whatever the line does.
-    case .cross, .mute, .unmute, .bars, .muted: true
+    // The microphone is always the owner's to shut, whatever the line does, and what the plus adds waits with the words.
+    case .plus, .cross, .repeat, .mute, .unmute, .bars, .bolt, .muted: true
     case .stop: chat.usable && !chat.stopDown
     case .send: sends
-    case .plus, .chip, .mode, .time, .bolt, .repeat, .mic: chat.usable
+    case .chip, .mode, .time, .mic: chat.usable
     }
   }
 }

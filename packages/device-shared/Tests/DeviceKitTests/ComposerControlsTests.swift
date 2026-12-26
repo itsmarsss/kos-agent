@@ -72,8 +72,8 @@ struct ComposerControlsTests {
     chat.stopTold()
     #expect(!now.enabled(.stop) && now.enabled(.send))
     chat.link = .offline("KOS is not answering.")
-    for control in [ComposerBox.Control.plus, .chip, .repeat, .mic, .send, .stop] { #expect(!now.enabled(control), "\(control)") }
-    for control in [ComposerBox.Control.cross, .mute, .unmute] { #expect(now.enabled(control), "\(control)") }
+    for control in [ComposerBox.Control.chip, .mode, .time, .mic, .send, .stop] { #expect(!now.enabled(control), "\(control)") }
+    for control in [ComposerBox.Control.plus, .cross, .repeat, .mute, .unmute] { #expect(now.enabled(control), "\(control)") }
   }
 
   /// The owner has the Mac and no turn runs: there is still a session to stop, and the press is said.

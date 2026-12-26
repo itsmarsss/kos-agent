@@ -99,7 +99,6 @@ struct Composer: View {
       shape.fill(Theme.panel).onTapGesture { typing = true }.accessibilityHidden(true)
     }
     .overlay(shape.strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line).allowsHitTesting(false))
-    .disabled(!chat.usable)
     .animation(still ? nil : Theme.spring, value: controls.row)
     .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
     .onChange(of: open) { _, now in if now, !typing { given += 1 } }
@@ -168,9 +167,10 @@ struct Composer: View {
     }
   }
 
-  /// What the empty box says while the microphone is open for hands-free.
+  /// What the empty box says in place of its hint: no line to KOS, or the microphone open for hands-free.
   private var waiting: String? {
-    voice.waitingOpen ? (voice.reconnecting ? "Reconnecting…" : "Listening, or type") : nil
+    if !chat.usable { return "Not connected" }
+    return voice.waitingOpen ? (voice.reconnecting ? "Reconnecting…" : "Listening, or type") : nil
   }
 
   /// One takes the other's place: what leaves goes at once, never over what comes.
@@ -192,11 +192,10 @@ struct Composer: View {
       Button { picking = .files } label: { Label("Choose File", systemImage: "folder") }.disabled(tray.full)
       if controls.row.left == [.plus] {
         Divider()
-        Button { menu = true } label: { Label("Mode and Model", systemImage: "slider.horizontal.3") }
+        Button { menu = true } label: { Label("Mode and Model", systemImage: "slider.horizontal.3") }.disabled(!chat.usable)
       }
     } label: {
-      // A menu's label is not told the menu is off.
-      RoundFace(symbol: "plus", kind: .bare, size: ChipSize.thumb.round).disabled(!chat.usable)
+      RoundFace(symbol: "plus", kind: .bare, size: ChipSize.thumb.round)
     }
     .menuStyle(.button)
     .buttonStyle(RoundButton.Pressed())

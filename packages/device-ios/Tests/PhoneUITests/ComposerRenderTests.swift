@@ -90,6 +90,8 @@ extension RenderTests {
       ("15-adding", false, { phone, speech in phone.chat.join(heard, duringSession: false); phone.voice.add(); await listen(phone, speech, "a bar chart") }),
       ("16-heard-auto-working", true, { phone, _ in work(phone); phone.chat.join(heard, duringSession: false) }),
       ("19-auto-working", true, { phone, _ in work(phone) }),
+      ("20-offline", false, { phone, _ in phone.chat.link = .offline("KOS is not answering.") }),
+      ("21-offline-typed", true, { phone, _ in phone.chat.draft = typed; phone.chat.link = .offline("KOS is not answering.") }),
     ]
     for one in cases {
       let speech = RenderSpeech(), phone = chatting(speech)
