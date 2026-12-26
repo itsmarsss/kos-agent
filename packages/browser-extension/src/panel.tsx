@@ -286,7 +286,8 @@ function useChat(windowId: number | undefined, online: boolean): {
             const one = message["elsewhere"] === true ? undefined : went.back(about, said);
             if (one && strayedBack(one, message)) return waitOn();
             back = one ? [one] : [];
-          } else if (typeof said === "string") {
+          } else if (message["taken"] === true) {
+            // Only that: a turn's story and its end name its words too, and the same words sent since are not in it.
             const late = went.taken(about, said, message["since"]);
             if (late) turn({ box: boxFor(late.chat), had: late.n });
           }

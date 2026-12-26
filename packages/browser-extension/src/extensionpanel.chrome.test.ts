@@ -1042,6 +1042,8 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await settles(BOX, "yes", "the same words as an older line");
     // The turn on that older line, told again as the line is back, is not on these.
     await status({ chat: "garden", said: "yes", taken: true, command: false, since: 4 });
+    // Nor is the end of that turn, which names its words too.
+    await status({ chat: "garden", said: "yes", story: null });
     await pause(200);
     expect(await read(BOX)).toBe("yes");
     // There after all, the older one trimmed as it landed.
