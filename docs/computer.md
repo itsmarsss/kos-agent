@@ -94,6 +94,8 @@ leaves the stopped turn as it is: that turn ends by its own status, and its
 own words are never given back. The chat also keeps a line for the owner,
 which no model reads, with the words that were not run, so they are not
 lost where the sender is gone (a page reloaded, a phone locked, a restart).
+Words that wait on a New chat still being made are given back so too, by a
+Stop from the device that said them.
 A message the owner dropped from the queue is not given back. Work that is
 not the owner's words (a schedule, a guest, a handoff) is left to run. The
 kill switch does the same, and says KOS was shut off.
@@ -1854,7 +1856,10 @@ which chat it is about (`chat`), what that chat waits on (`waiting`) and
 whether the owner holds its session (`held`), and a device draws none for a
 chat it does not show, but for words of its own given back: those wait in the
 box of the chat they were sent to, or, that chat gone, in the one in sight.
-Words and the mode name their chat (`chat`). Hiding the window leaves a
+Words and the mode name their chat (`chat`). Each device keeps the chat it
+shows, whatever another device of its surface opens: it is drawn that
+chat's answers, asks, story and mode, and decides only that chat's asks. A
+chat's session ends as the device it runs for moves to another chat. Hiding the window leaves a
 session its chat holds running, so KOS can work the screen. Its chats are the `mac`
 surface's, as the panel's are `chrome`'s, and a Chrome's words never reach
 it nor the other way round.
@@ -1972,7 +1977,8 @@ time limit, in a long sentence) is started again and the sentence goes on.
 A listening cut off by anything else, a call, Siri, an alarm, another
 microphone or a recognizer's error, sends nothing: what was heard waits in
 the box with "Interrupted", hands-free does not go on from it, and a press
-is over (`VoiceModel.cutShort`). "Heard
+is over (`VoiceModel.cutShort`). On the Mac a bare "stop" cut off so is
+obeyed while anything goes (`Unsent.stops`). "Heard
 nothing" is said only when no word ever was. Words not sent on purpose are
 never dropped silently: the chat says why ("Not sent: KOS is working. Hold
 to talk.", "Not sent: stopped.", "Not sent: muted.", "KOS is paused on
