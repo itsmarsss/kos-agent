@@ -227,12 +227,16 @@ public struct Stops: Equatable, Sendable {
   }
 }
 
-/// What the owner keeps on this Mac that consent rests on: their grants, the pause and the stop key. Kept where
-/// only KOS for Mac writes (its Keychain item), since any program running as the owner can write a preference.
+/// What the owner keeps on this Mac that consent rests on: their grants, the pause, the stop key and the apps hidden
+/// from KOS. Kept where only KOS for Mac writes (its Keychain item), since any program running as the owner can write
+/// a preference.
 public struct OwnerRules: Codable, Equatable, Sendable {
   public var grants = GrantTable()
   public var paused = false
   public var stopKey = StopKey.none
+  /// The apps KOS never sees or acts on, by bundle id. None where none were kept: rules from before the list was
+  /// kept here, or ones that could not be read (RulesKeeper says what holds then).
+  public var hiddenApps: [String]?
 
   public init() {}
 
@@ -246,10 +250,30 @@ public struct OwnerRules: Codable, Equatable, Sendable {
       start.paused = paired
       return start
     }
-    if let rules = try? JSONDecoder().decode(OwnerRules.self, from: kept) { return rules }
+    if let rules = decoded(kept) { return rules }
     var locked = OwnerRules()
     locked.paused = true
     return locked
+  }
+
+  /// The owner hid an app. Edits, not lists: made to the rules as they are kept, whatever a window last showed.
+  public mutating func hide(_ bundle: String) {
+    hiddenApps = HiddenApps.once((hiddenApps ?? HiddenApps.standard) + [bundle])
+  }
+
+  public mutating func unhide(_ bundle: String) {
+    hiddenApps = (hiddenApps ?? HiddenApps.standard).filter { $0.caseInsensitiveCompare(bundle) != .orderedSame }
+  }
+
+  /// The owner chose Always, judged by the hidden list these rules hold (GrantTable.allow).
+  public mutating func allow(_ target: GrantTarget, for kos: String, name: String, now: Date) {
+    let hidden = hiddenApps ?? HiddenApps.standard
+    grants.allow(target, for: kos, name: name, now: now, hidden: { HiddenApps.contains($0, in: hidden) })
+  }
+
+  /// Rules that read as KOS for Mac writes them, else none.
+  static func decoded(_ kept: Data) -> OwnerRules? {
+    try? JSONDecoder().decode(OwnerRules.self, from: kept)
   }
 
   public func kept() -> Data? {
@@ -290,6 +314,20 @@ public enum ShutOff {
 
   /// "Pause KOS on this Mac" turned on ends whatever is live or being asked; turned off it ends nothing.
   public static func ends(pausing on: Bool) -> Bool { on }
+}
+
+/// One of the owner's rules that something is set up by (the stop key macOS holds): set up afresh whenever it is
+/// another, whether they changed it or the Keychain gave it up only now.
+public struct Followed<Rule: Equatable> {
+  private var last: Rule?
+
+  public init() {}
+
+  /// Whether `rule` is another than it was set up by; the first always is.
+  public mutating func changed(_ rule: Rule) -> Bool {
+    defer { last = rule }
+    return last != rule
+  }
 }
 
 /// What the owner let a session do without asking each step, said to KOS with the session: the target they allowed

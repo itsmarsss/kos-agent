@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// KOS for Mac came to the front since the talk key was bound: what holds it may have changed.
   private var talkKeyStale = false
   private var stopKey: HotKey?
+  private var stopKeyArmed = Followed<StopKey>()
   /// The KOS this Mac is paired with, in the order they were paired.
   private var pairings: [Pairing] = []
   /// The line to each, by its device id.
@@ -77,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     settings.onChange = { [unowned self] in
       appearance?.choice = settings.theme
       bindTalkKey()
+      if stopKeyArmed.changed(settings.stopKey) { armStopKey() }
       reportStateIfChanged()
       home.refreshSystem()
       changed()
@@ -105,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.setPausedHere = { [unowned self] on in setPausedHere(on) }
     model.actions.setStopKey = { [unowned self] in
       settings.stopKey = $0
+      // Asked of macOS again though it is the one kept: another app may have given it up since.
       armStopKey()
     }
     model.actions.setPace = { [unowned self] in settings.pace = $0 }
@@ -219,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.pauseProblem = { [unowned self] in home.model.pauseProblem }
     menu.onSetPaused = { [unowned self] on in setPausedHere(on) }
     menu.sessionLive = { [unowned self] in controller.live != nil || controller.asking != nil }
-    armStopKey()
+    if stopKeyArmed.changed(settings.stopKey) { armStopKey() }
     // A yes to an ask for a one-time code needs the code, typed on the card: the window opens to it.
     menu.onDecide = { [unowned self] id, approved in
       if approved, chat.model.asks.first(where: { $0.id == id })?.secret?.asksCode == true { chat.open() } else { chat.model.answer(id, approved: approved) }

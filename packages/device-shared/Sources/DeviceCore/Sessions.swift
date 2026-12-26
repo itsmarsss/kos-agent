@@ -5,6 +5,8 @@ public enum EndReason: String, Codable, Sendable {
   case owner, expired, idle, quit, host
   /// The window the session worked in closed.
   case window
+  /// The Mac left the owner's eyes: locked, asleep, its screen saver up, or another user in front.
+  case away
 }
 
 /// What a session works in: a whole display, or one window of one app.
@@ -27,7 +29,7 @@ public struct LiveSession: Equatable, Sendable {
   public let requester: String
   /// The chat that asked, by id, when KOS said.
   public let conversation: String?
-  public let until: Date
+  public fileprivate(set) var until: Date
   public let target: SessionTarget
   public fileprivate(set) var space: Space
   public fileprivate(set) var paused = false
@@ -78,7 +80,34 @@ public struct Sessions: Sendable {
   /// The KOS the session is asked for by or live for, by its pairing's device id.
   public private(set) var origin: String?
 
+  /// The session or the ask the owner's leaving ended last, by its id: what its start is told of.
+  private var leftBehind: String?
+
   public init() {}
+
+  /// The owner left the Mac: what is live or asked for is over. Its id, when there was one.
+  public mutating func ownerLeft() -> String? {
+    // Locking, the display's sleep and the Mac's each say so: only the one that ended something is remembered.
+    guard let id = end() else { return nil }
+    leftBehind = id
+    return id
+  }
+
+  /// Whether the owner's leaving is what ended `id`.
+  public func leftBehind(_ id: String) -> Bool { leftBehind == id }
+
+  /// Whether a start under way still stands, asked after each wait in it: why not, as KOS is told, when it does not.
+  public func standing(_ id: String) throws {
+    switch phase {
+    case .asking(id): return
+    case .live(let session) where session.id == id: return
+    default: break
+    }
+    if leftBehind == id {
+      throw DeviceError(.away, "The Mac was locked, went to sleep, started its screen saver or changed user before the session began. Tell the owner what you needed it for.")
+    }
+    throw DeviceError(.denied, "It was stopped before the session began.")
+  }
 
   /// Whether `origin` asked for the session there is, or holds it.
   public func owns(_ origin: String) -> Bool {
@@ -223,6 +252,7 @@ public struct Sessions: Sendable {
   /// Ends whatever is live or being asked for; the id it ended.
   @discardableResult
   public mutating func end() -> String? {
+    if phase != .idle { leftBehind = nil }
     defer {
       phase = .idle
       origin = nil
@@ -244,12 +274,11 @@ public struct Sessions: Sendable {
 
   /// The owner gave the live session more time: its new end, or nothing when none is live.
   public mutating func extend(now: Date) -> Date? {
-    guard case .live(let session) = phase else { return nil }
-    let until = min(session.until.addingTimeInterval(Self.extension_), now.addingTimeInterval(Self.furthest))
-    phase = .live(LiveSession(
-      id: session.id, task: session.task, requester: session.requester, conversation: session.conversation,
-      until: until, target: session.target, space: session.space, paused: session.paused, lastActivity: now))
-    return until
+    guard case .live(var session) = phase else { return nil }
+    session.until = min(session.until.addingTimeInterval(Self.extension_), now.addingTimeInterval(Self.furthest))
+    session.lastActivity = now
+    phase = .live(session)
+    return session.until
   }
 
   /// The window the session works in moved or was resized: the same coordinates, over its new frame.
