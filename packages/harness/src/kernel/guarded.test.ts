@@ -10,7 +10,8 @@ import { ApprovalQueue } from "../ops/approvals.js";
 import { PermissionStore } from "../ops/permissions.js";
 import { RunsLog } from "../ops/runs.js";
 import { Taint } from "../risk/taint.js";
-import { fileMarks, tableMarks } from "./marks.js";
+import { fileMarks } from "./marks.js";
+import { rowWritesOver, type RowMark } from "./rowmarks.js";
 import { PAGE_UNCHECKED, PAGE_UNREAD } from "../risk/beyondauto.js";
 import { RISKY } from "../risk/tiers.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
@@ -1320,7 +1321,7 @@ describe("GuardedTools", () => {
       read();
       mkdirSync(join(root, "projects/a/notes"), { recursive: true });
       writeFileSync(join(root, "projects/a/notes/in.txt"), "outside text");
-      ws.db.exec("CREATE TABLE a_leads (id INTEGER PRIMARY KEY, title TEXT)");
+      ws.db.exec("CREATE TABLE a_leads (id INTEGER PRIMARY KEY, title TEXT); INSERT INTO a_leads (title) VALUES ('my own')");
       // Each run moves the file to a new name, as `mv` does: same size, same time, a path that was not there.
       let runs = 0;
       registry.register({ name: "shell.run", description: "s", inputSchema: { type: "object" } }, () => {
@@ -1333,13 +1334,13 @@ describe("GuardedTools", () => {
         return "scanned";
       });
       const files: string[] = [];
-      const tables: string[] = [];
+      const kept: RowMark[] = [];
       const deps = {
         conversationId: "c1",
         permissionContext: () => ({ home: { folder: "projects/a" } }),
+        rowWrites: rowWritesOver(() => ws.db, { marks: { get: () => [], set: () => undefined }, keepOutside: (cells) => void kept.push(...cells) }),
         taintedFiles: { list: () => files, add: (p: readonly string[]) => void files.push(...p) },
-        taintedTables: { list: () => tables, add: (t: readonly string[]) => void tables.push(...t) },
-        marks: { files: (folder: string) => fileMarks(root, folder), tables: () => tableMarks(ws.db) },
+        marks: { files: (folder: string) => fileMarks(root, folder) },
       };
       // Untainted and naming nothing from outside: not watched.
       const clean = guarded(deps);
@@ -1353,7 +1354,7 @@ describe("GuardedTools", () => {
       expect(files).not.toContain("projects/a/notes/moved1.txt");
       // A skill's output taints its turn, so the rows it writes are kept as tainted, in any turn.
       await guarded(deps).execute("skills.run", { name: "scan" });
-      expect(tables).toEqual(["a_leads"]);
+      expect(kept).toEqual([{ table: "a_leads", rowid: 2, columns: "*" }]);
     });
 
     it("starts tainted when handed a turn's taint, so work passed on asks as its sender would", async () => {

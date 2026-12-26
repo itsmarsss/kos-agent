@@ -1,3 +1,4 @@
+import { listed } from "../risk/outsidefiles.js";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -55,7 +56,7 @@ export function withholdOutside(output: string, outside: readonly string[]): str
   for (const line of output.split("\n")) {
     // A path may hold ":3:" itself, and so may the line's text: every place the line could split is tried, and any that names outside text holds it.
     const paths = [...line.matchAll(/:\d+:/g)].map((m) => line.slice(0, m.index).replace(/^(\.\/)+/, ""));
-    const path = paths.find((p) => INBOUND_PATH.test(p) || outside.includes(p));
+    const path = paths.find((p) => INBOUND_PATH.test(p) || listed(outside, p));
     if (path !== undefined) {
       left++;
       files.add(path);
