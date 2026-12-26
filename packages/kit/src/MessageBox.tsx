@@ -21,6 +21,8 @@ export interface BoxVoice {
   hearing?: { before: string; words: string; waiting: string; beside?: boolean };
   /** Send has something to take of what is being heard. */
   sendable: boolean;
+  /** It says over the field why nothing listens: Escape puts that away. */
+  asks?: boolean;
   start: () => void;
   /** Sends what is being heard. */
   send: () => void;
@@ -83,9 +85,6 @@ const TYPES = new Set(["Backspace", "Delete", "Process", "Unidentified", "Dead"]
 /** Under a finger the field is focused by the owner's tap alone: it would bring the keyboard up. */
 const underFinger = (): boolean => typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
 
-/** A one-line box narrower than this many of the root's font size has no room for words beside Auto's time. By the box's width, not the time's: the chip does not come and go as the minutes do. */
-const TIGHT_REM = 19;
-
 /** How long the main button is down before it is held rather than pressed. */
 const HOLD_MS = 350;
 const MAC = typeof navigator !== "undefined" && /Mac|iP(hone|ad|od)/.test(navigator.platform);
@@ -118,7 +117,7 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
   const [fit, setFit] = useState(0);
   /** The first of the field's hints it has room for. */
   const [hintFit, setHintFit] = useState(0);
-  /** The one line has no room for words beside Auto's time (a small phone, large text): its bolt alone then. */
+  /** The one line has no room for Auto's time (a small phone, large text): its bolt alone then. */
   const [tight, setTight] = useState(false);
   const mic = voice?.mic ?? "none";
   const closed = mic === "off" || mic === "none";
@@ -179,12 +178,15 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
       const look = getComputedStyle(own);
       fullHints.current.style.font = look.font;
       const wide = own.clientWidth - (parseFloat(look.paddingLeft) || 0) - (parseFloat(look.paddingRight) || 0);
-      const whole = [...fullHints.current.children].findIndex((el) => (el as HTMLElement).offsetWidth <= wide);
+      // Both are whole pixels, so a hair over is no overflow.
+      const whole = [...fullHints.current.children].findIndex((el) => (el as HTMLElement).offsetWidth <= wide + 1);
       setHintFit(whole < 0 ? hints.length : whole);
     }
     if (!oneLine || !inner.current) return;
     const line = getComputedStyle(inner.current);
-    setTight(inner.current.clientWidth - parseFloat(line.paddingLeft) - parseFloat(line.paddingRight) < TIGHT_REM * parseFloat(getComputedStyle(document.documentElement).fontSize));
+    // The plus, the time and what stands at the right, what is between them, and as much of the field as one of them.
+    const [circle, gap] = [main.current?.offsetWidth ?? 0, parseFloat(line.columnGap) || 0];
+    setTight(inner.current.clientWidth - parseFloat(line.paddingLeft) - parseFloat(line.paddingRight) < (row.right.length + 2) * circle + (row.right.length + 1) * gap + (widths.at(-1) ?? 0));
   };
   useLayoutEffect(() => {
     measure();
@@ -224,14 +226,14 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
   const heardKey = (e: globalThis.KeyboardEvent): void => {
     const at = document.activeElement;
     const own = outer.current?.contains(at) === true;
-    if (e.isComposing || !(own || (at === document.body && !closed))) return;
+    if (e.isComposing || !(own || ((at === document.body || at?.hasAttribute("data-focus-home")) && (!closed || voice?.asks)))) return;
     const button = at?.tagName === "BUTTON";
     const mod = e.metaKey || e.ctrlKey;
     const done = (): void => (e.preventDefault(), e.stopPropagation());
     if (mod && e.key === "Enter") {
       done();
       if (working && !stopDown && !stopOff && !e.repeat) onStop();
-    } else if (e.key === "Escape" && !closed && !mod && !outer.current?.parentElement?.querySelector("[role='listbox']")) {
+    } else if (e.key === "Escape" && (!closed || voice?.asks) && !mod && !outer.current?.parentElement?.querySelector("[role='listbox']")) {
       done();
       if (!e.repeat) voice?.end();
     } else if (!covered || mod || e.altKey) return;
@@ -383,7 +385,11 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
         className="composer-shell"
         ref={outer}
         // A press on a control takes no focus from the field, and once it has done what it does the field has it: never a button that has come to mean something else.
-        onMouseDown={(e) => (e.target as Element).closest("button") && e.preventDefault()}
+        // Nor does one beside them, where a control was a moment ago.
+        onMouseDown={(e) => {
+          const at = e.target as Element;
+          if (at.closest("button") || !at.closest(".composer-field, .composer-over")) e.preventDefault();
+        }}
         onClick={(e) => (e.target as Element).closest("button") && home()}
       >
         <div
@@ -434,6 +440,11 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
                   <RepeatIcon size={16} />
                 </IconButton>
               </m.span>
+            )}
+            {row.right.indexOf("send") < row.right.length - 1 && row.right.includes("send") && (
+              <button key="kept" type="button" className="send" aria-label="Send" title="Send (Enter)" aria-disabled={!usable || !sendable || undefined} onClick={pressed("send", () => usable && sendable && onSend())}>
+                <SendIcon size={17} />
+              </button>
             )}
             {row.right.includes("stop") && (
               <button key="stop" type="button" className="send send--stop" aria-label={stopDown ? "Stopping" : "Stop"} aria-disabled={stopDown || stopOff} title={`Stop (${MAC ? "Cmd" : "Ctrl"}+Enter)`} onClick={pressed("stop", () => !stopDown && !stopOff && onStop())}>

@@ -80,7 +80,7 @@ function drawn(): { lines: number; left: string[]; right: (BoxControl | undefine
     left: [...left.children]
       .filter((el) => !el.matches(".composer-probe"))
       .map((el) => (el.matches(".composer-plus") ? "plus" : el.matches(".composer-bolt") ? "bolt" : el.matches(".composer-chip") ? "chip" : el.matches(".listening-bars") ? "bars" : el.matches(".composer-muted") ? "muted" : "cross")),
-    right: [...right.querySelectorAll("button")].map((b) => (b.dataset["main"] ? MAIN[b.dataset["main"]] : b.matches(".send--stop") ? "stop" : "repeat")),
+    right: [...right.querySelectorAll("button")].map((b) => (b.dataset["main"] ? MAIN[b.dataset["main"]] : b.matches(".send--stop") ? "stop" : b.getAttribute("aria-label") === "Send" ? "send" : "repeat")),
     mark: document.querySelector(".composer-mark") !== null,
   };
 }

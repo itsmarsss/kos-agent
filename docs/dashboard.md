@@ -205,15 +205,22 @@ In a chat:
   press, or a hold, sends what you say; hands-free listens again after
   each thing said until you mute it, press the cross or Escape (which
   keeps the words), or go to another chat, whose box is its own: what you
-  had typed or said stays in the chat it was for, until the page is
-  reloaded. A Stop leaves hands-free as it was, muted or not. The tab's
+  had typed, attached or said stays in the chat it was for, other pages
+  opened meanwhile or not, until the page is reloaded. A Stop leaves hands-free as it was, muted or not. Words a
+  mute or a Stop left in the box are carried on: what is heard next follows
+  them, and all of it goes at the pause, or by the Send beside the
+  microphone. Once you type on them only Send takes them. The tab's
   title says when a tab out of sight is listening. It is the browser's own recognition. Where that cannot stay on the
   computer, the first press hears nothing and says where your voice goes
-  ("Sends your voice to Google."), with Allow: asked once in each browser,
+  ("Sends your voice to Google."), with Allow: Escape, typing or the
+  microphone again puts that away until the next press. Asked once in each browser,
   and forgotten with the site's data. What it hears is sent as heard, as from KOS for
   Chrome ([browser-extension.md](browser-extension.md)): never a command,
   held for your yes where it was heard while KOS worked a device of yours,
   and what a Stop, a mute or a lost line cut off waits in the box, marked.
+- What looks like a card number, a key or a password is not sent the first
+  time, typed or said, and hands-free never sends it by itself: the box says so and, with the vault open, offers to
+  keep it as a secret. Send again sends it.
 - A tool call that needs a yes shows who is asking (the blob, the project's
   chat, or KOS itself), then Approve, Always and Deny in place. The same
   name heads the prompt on Discord, iMessage and SMS.

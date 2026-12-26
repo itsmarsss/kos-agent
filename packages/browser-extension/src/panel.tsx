@@ -571,7 +571,6 @@ function Panel(): ReactElement {
           </AnimatePresence>
           <Composer
             online={online}
-            k={k}
             send={sendOn}
             busy={busy}
             working={Boolean(state?.session)}
@@ -1142,7 +1141,6 @@ function allowMicrophone(): void {
 
 function Composer({
   online,
-  k,
   send,
   busy,
   stop,
@@ -1169,7 +1167,6 @@ function Composer({
   seat,
 }: {
   online: boolean;
-  k: KosState | undefined;
   /** `heard` marks words the microphone heard, which KOS reads no command in, and whether KOS worked this Chrome meanwhile. */
   send: (t: string, selection?: Quote, heard?: HeardHow) => void;
   /** A turn, a session or an ask is on the go: there is something to stop. */
@@ -1221,6 +1218,11 @@ function Composer({
   /** The selection the owner put aside, or sent: hidden until they select something else. */
   const [setAside, setSetAside] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
+  // A chat asked for in the panel's head puts the cursor in its box, as the dashboard does; not over something else that has the focus.
+  useEffect(() => {
+    const held = document.activeElement;
+    if (!held || held === document.body || held.closest(".chat-head")) box.current?.focus({ preventScroll: true });
+  }, [seat]);
   const quoting = selection.text && selection.text !== setAside ? selection : undefined;
   const token = tokenAt(text, caret);
   const options = !token || token.raw === closedAt ? [] : token.kind === "command" ? (draft.mark ? [] : commandsFor(token.q)) : token.q === mentions.q ? mentions.list.map(mentionOption) : [];
@@ -1236,14 +1238,14 @@ function Composer({
     setReturned(`Back in the box: ${unsent.map((u) => u.words).join(", ")}`);
     unsentTaken();
   }, [unsent]);
-  const go = (): void => {
+  const go = (byHand = true): void => {
     // The box as it stands: words kept in it since it was last drawn go too, with their mark.
     const { text, mark } = words.now();
     if (!online || !text.trim()) return;
     // Heard words left in the box go as heard, though the owner sent them: never a command, and lifting no Stop.
     // A command is about the chat, not the page: it goes without the selection.
     const about = quoting && (mark || !isCommand(text)) ? quoting : undefined;
-    send(text, about, mark && { ...mark, byHand: true });
+    send(text, about, mark && { ...mark, byHand });
     setReturned("");
     if (about) setSetAside(about.text);
     setText("");
@@ -1364,7 +1366,7 @@ function Composer({
         working={busy}
         stopDown={stopping === "pressed"}
         onStop={stopAll}
-        onSend={go}
+        onSend={() => go()}
         mode={mode}
         onMode={setMode}
         model={boxModel(models, chooseModel)}
@@ -1373,7 +1375,7 @@ function Composer({
           { label: "Mention", keys: "@", act: () => typeIn("@") },
         ]}
         voice={mic.voice}
-        hints={online ? [mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS"), "Message"] : k?.held ? ["Disconnected. Connect it from the KOS icon.", "Disconnected"] : k ? [`${linkWords(k).word}. See the KOS icon.`, linkWords(k).word] : ["KOS is not connected", "Not connected"]}
+        hints={online ? [mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS"), "Message"] : ["Not connected"]}
       >
         {(hint) => (
         <textarea

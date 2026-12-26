@@ -1,18 +1,26 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { grownHeight } from "@kos/kit";
 
 import { useAttachments } from "./Attachments.js";
-import { composerKeyDown, detectSecret, luhn, unsentHome, withoutSecret } from "./composer.js";
-import { SecretOffer } from "./SecretOffer.js";
+import { composerKeyDown, luhn, secretsIn, unsentHome, withoutSecret } from "./composer.js";
+import { SecretOffer, useSecretGate, type Offers } from "./SecretOffer.js";
+
+/** The offer with a gate of its own, as a page gives it. */
+function Offered({ offers = new Map(), chat = "c1", ...rest }: { offers?: Offers; chat?: string; draft: string; onDraft: (next: string) => void }): React.ReactElement {
+  const [kept] = useState(offers);
+  return <SecretOffer key={chat} gate={useSecretGate(chat, kept)} {...rest} />;
+}
 
 describe("a send that failed", () => {
   const photo = { name: "cart.png", mediaType: "image/png", data: "iVBORw0KGgo=" };
 
   it("puts its files back, unless new ones were attached since", () => {
-    const { result } = renderHook(() => useAttachments("c1"));
+    const files = new Map();
+    const { result } = renderHook(() => useAttachments("c1", files));
     act(() => result.current.restore([photo]));
     expect(result.current.files).toEqual([photo]);
     act(() => result.current.restore([{ ...photo, name: "other.png" }]));
@@ -59,30 +67,30 @@ describe("a secret in a draft", () => {
   it("finds a Luhn-valid card number, spaced or not, and passes over other digits", () => {
     expect(luhn("4242424242424242")).toBe(true);
     expect(luhn("4242424242424241")).toBe(false);
-    expect(detectSecret("pay with 4242 4242 4242 4242 please")).toMatchObject({ kind: "card", field: "number", value: "4242424242424242", start: 9, end: 28 });
-    expect(detectSecret("card 378282246310005")).toMatchObject({ kind: "card", value: "378282246310005" });
-    expect(detectSecret("order 4242424242424241 shipped")).toBeNull();
-    expect(detectSecret("call 555 123 4567 or 2026-11-18")).toBeNull();
-    expect(detectSecret("12345678901234567890")).toBeNull();
+    expect(secretsIn("pay with 4242 4242 4242 4242 please")[0]).toMatchObject({ kind: "card", field: "number", value: "4242424242424242", start: 9, end: 28 });
+    expect(secretsIn("card 378282246310005")[0]).toMatchObject({ kind: "card", value: "378282246310005" });
+    expect(secretsIn("order 4242424242424241 shipped")).toEqual([]);
+    expect(secretsIn("call 555 123 4567 or 2026-11-18")).toEqual([]);
+    expect(secretsIn("12345678901234567890")).toEqual([]);
   });
 
   it("finds keys by their prefixes, and a password line", () => {
-    expect(detectSecret("use sk-proj-abcdefghijklmnop1234")).toMatchObject({ kind: "apikey", field: "token", value: "sk-proj-abcdefghijklmnop1234" });
-    expect(detectSecret("ghp_abcdefghijklmnopqrstuvwxyz0123")).toMatchObject({ kind: "apikey", what: "a GitHub token" });
-    expect(detectSecret("token xoxb-1234567890-abcdef")).toMatchObject({ kind: "apikey", what: "a Slack token" });
-    expect(detectSecret("AKIAIOSFODNN7EXAMPLE")).toMatchObject({ kind: "apikey", what: "an AWS key" });
-    expect(detectSecret("login is kenny, password: hunter2!")).toMatchObject({ kind: "login", field: "password", value: "hunter2" });
-    expect(detectSecret("password: s3cr3t. Then check out")).toMatchObject({ value: "s3cr3t", end: 16 });
-    expect(detectSecret("passwd=a!b?c")).toMatchObject({ value: "a!b?c" });
-    expect(detectSecret("the task-list is long")).toBeNull();
-    expect(detectSecret("what is a good password?")).toBeNull();
+    expect(secretsIn("use sk-proj-abcdefghijklmnop1234")[0]).toMatchObject({ kind: "apikey", field: "token", value: "sk-proj-abcdefghijklmnop1234" });
+    expect(secretsIn("ghp_abcdefghijklmnopqrstuvwxyz0123")[0]).toMatchObject({ kind: "apikey", what: "a GitHub token" });
+    expect(secretsIn("token xoxb-1234567890-abcdef")[0]).toMatchObject({ kind: "apikey", what: "a Slack token" });
+    expect(secretsIn("AKIAIOSFODNN7EXAMPLE")[0]).toMatchObject({ kind: "apikey", what: "an AWS key" });
+    expect(secretsIn("login is kenny, password: hunter2!")[0]).toMatchObject({ kind: "login", field: "password", value: "hunter2" });
+    expect(secretsIn("password: s3cr3t. Then check out")[0]).toMatchObject({ value: "s3cr3t", end: 16 });
+    expect(secretsIn("passwd=a!b?c")[0]).toMatchObject({ value: "a!b?c" });
+    expect(secretsIn("the task-list is long")).toEqual([]);
+    expect(secretsIn("what is a good password?")).toEqual([]);
   });
 
   it("takes it out of the draft, closing the gap", () => {
     const text = "pay with 4242 4242 4242 4242 please";
-    expect(withoutSecret(text, detectSecret(text)!)).toBe("pay with please");
+    expect(withoutSecret(text, secretsIn(text)[0]!)).toBe("pay with please");
     const pw = "sign in\npassword: hunter2\nthen check out";
-    expect(withoutSecret(pw, detectSecret(pw)!)).toBe("sign in\n\nthen check out");
+    expect(withoutSecret(pw, secretsIn(pw)[0]!)).toBe("sign in\n\nthen check out");
   });
 
   function vault(state: "ready" | "locked"): void {
@@ -98,7 +106,7 @@ describe("a secret in a draft", () => {
     vault("ready");
     const onDraft = vi.fn();
     const before = window.location.href;
-    render(<SecretOffer draft="buy it with 4242 4242 4242 4242" onDraft={onDraft} />);
+    render(<Offered draft="buy it with 4242 4242 4242 4242" onDraft={onDraft} />);
     expect(await screen.findByText("This looks like a card number.")).toBeTruthy();
     fireEvent.click(screen.getByText("Save as a secret instead"));
     expect(onDraft).toHaveBeenCalledWith("buy it with");
@@ -110,7 +118,7 @@ describe("a secret in a draft", () => {
 
   it("offers nothing while the vault is not open", async () => {
     vault("locked");
-    render(<SecretOffer draft="ghp_abcdefghijklmnopqrstuvwxyz0123" onDraft={() => undefined} />);
+    render(<Offered draft="ghp_abcdefghijklmnopqrstuvwxyz0123" onDraft={() => undefined} />);
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText(/This looks like/)).toBeNull();
@@ -120,9 +128,9 @@ describe("a secret in a draft", () => {
     vault("ready");
     const draft = "my key is sk-proj-abcdefghijklmnop1234 ok";
     const onDraft = vi.fn();
-    const { rerender } = render(<SecretOffer draft={draft} onDraft={onDraft} />);
+    const { rerender } = render(<Offered draft={draft} onDraft={onDraft} />);
     fireEvent.click(await screen.findByText("Save as a secret instead"));
-    rerender(<SecretOffer draft="my key is ok" onDraft={onDraft} />);
+    rerender(<Offered draft="my key is ok" onDraft={onDraft} />);
     fireEvent.change(screen.getByLabelText("Label", { exact: false }), { target: { value: "OpenAI" } });
     fireEvent.click(screen.getAllByText("Create").find((b) => b.closest(".sheet-foot"))!);
     expect(await screen.findByText("The vault is locked")).toBeTruthy();
@@ -132,9 +140,31 @@ describe("a secret in a draft", () => {
     expect(screen.queryByText("Put it back in the draft")).toBeNull();
   });
 
+  it("belongs to its chat: what was taken out of one's draft is put back there alone, and one turned down says nothing of another's", async () => {
+    vault("ready");
+    const onDraft = vi.fn();
+    const offers: Offers = new Map();
+    const at = (chat: string, draft: string) => <Offered offers={offers} chat={chat} draft={draft} onDraft={onDraft} />;
+    const { rerender, unmount } = render(at("c1", "card 4242 4242 4242 4242"));
+    fireEvent.click(await screen.findByText("Save as a secret instead"));
+    fireEvent.click(screen.getByText("Cancel"));
+    rerender(at("c2", ""));
+    expect(screen.queryByText("Put it back in the draft")).toBeNull();
+    // Another page and back, it waits as the draft does.
+    unmount();
+    render(at("c1", "card"));
+    fireEvent.click(screen.getByText("Put it back in the draft"));
+    expect(onDraft).toHaveBeenLastCalledWith("card 4242 4242 4242 4242");
+    cleanup();
+    const { rerender: turn } = render(at("c1", "card 4242 4242 4242 4242"));
+    fireEvent.click(await screen.findByLabelText("Send it as it is"));
+    turn(at("c2", "card 5555 5555 5555 4444"));
+    expect(await screen.findByText("This looks like a card number.")).toBeTruthy();
+  });
+
   it("can be turned down", async () => {
     vault("ready");
-    render(<SecretOffer draft="ghp_abcdefghijklmnopqrstuvwxyz0123" onDraft={() => undefined} />);
+    render(<Offered draft="ghp_abcdefghijklmnopqrstuvwxyz0123" onDraft={() => undefined} />);
     fireEvent.click(await screen.findByLabelText("Send it as it is"));
     expect(screen.queryByText(/This looks like/)).toBeNull();
   });

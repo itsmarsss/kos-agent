@@ -1,4 +1,4 @@
-import React, { useRef, useState, type ReactElement } from "react";
+import React, { useReducer, useRef, useState, type ReactElement } from "react";
 
 import type { Attachment } from "./api.js";
 import { MAX_ATTACHMENTS } from "./AttachmentStrip.js";
@@ -29,8 +29,11 @@ export function readFile(file: File): Promise<Attachment> {
   });
 }
 
-/** The files in the open chat's box: each chat keeps its own, so one attached here is never sent there. */
-export function useAttachments(chat: string): {
+/** The files in each chat's box, by chat. */
+export type ChatFiles = Map<string, Attachment[]>;
+
+/** The files in the open chat's box: each chat keeps its own, so one attached here is never sent there. `all` outlives the page, as the words beside them do. */
+export function useAttachments(chat: string, all: ChatFiles): {
   files: Attachment[];
   add: (list: FileList | null) => Promise<void>;
   remove: (index: number) => void;
@@ -38,10 +41,13 @@ export function useAttachments(chat: string): {
   /** Put back what a send that failed carried, in the chat it was for, unless something new is in its box by then. */
   restore: (sent: Attachment[], to?: string) => void;
 } {
-  const [all, setAll] = useState<Record<string, Attachment[]>>({});
-  const setFiles = (next: (was: Attachment[]) => Attachment[], of = chat): void => setAll((was) => ({ ...was, [of]: next(was[of] ?? []) }));
+  const [, draw] = useReducer((n: number) => n + 1, 0);
+  const setFiles = (next: (was: Attachment[]) => Attachment[], of = chat): void => {
+    all.set(of, next(all.get(of) ?? []));
+    draw();
+  };
   return {
-    files: all[chat] ?? [],
+    files: all.get(chat) ?? [],
     add: async (list) => {
       if (!list?.length) return;
       const read = await Promise.all(Array.from(list).map(readFile));

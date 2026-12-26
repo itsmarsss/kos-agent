@@ -634,10 +634,11 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
 
     // Another chat: nothing said to this one reaches it, and hands-free does not follow.
     const before = events.filter((e) => e.name === "chat.send").length;
-    await devtools.evaluate(panel, "document.querySelector('.chat-head button[aria-label=\"New chat\"]').click()");
+    await devtools.evaluate(panel, "(() => { const b = document.querySelector('.chat-head button[aria-label=\"New chat\"]'); b.focus(); b.click(); })()");
     await reads("!!document.querySelector('.composer-aside, .listening-bars')", false);
     expect(await call("chat.show", { conversation: "c2", title: "New chat", messages: [] })).toMatchObject({ ok: true });
     await reads(BOX, "");
+    await reads("document.activeElement?.tagName", "TEXTAREA");
     expect(events.filter((e) => e.name === "chat.send").slice(before).map((e) => e.data["text"])).toEqual(["/new"]);
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [] })).toMatchObject({ ok: true });
     // Cut off by the change, what was being heard waits there too, unsent.

@@ -15,14 +15,14 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, Menu, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, type Drafts, useHeldMenu, VoiceNote, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, Menu, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, newDrafts, useHeldMenu, VoiceNote, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
-import { SecretOffer } from "./SecretOffer.js";
+import { SecretOffer, useSecretGate, type Offers } from "./SecretOffer.js";
 
 import { useChatMemory } from "./chatmemory.js";
 import { byAttention, groupChats, isBusy, placeOf, projectSummary } from "./chattree.js";
@@ -56,7 +56,7 @@ import {
 } from "./api.js";
 import { answeredAside, queuedAnyway, retireAsides, waitingAsides, waitingRows, type Aside } from "./asides.js";
 import { tabName } from "./address.js";
-import { useAttachments, useDropZone, useFilePicker } from "./Attachments.js";
+import { useAttachments, useDropZone, useFilePicker, type ChatFiles } from "./Attachments.js";
 import { AttachmentStrip } from "./AttachmentStrip.js";
 import { OriginLine, surfaceName } from "./OriginLine.js";
 import { MODELS_HREF, useChatModel } from "./chatmodel.js";
@@ -103,7 +103,7 @@ import { useFound } from "./found.js";
 import { goUp } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
-import { composerKeyDown, detectSecret, unsentHome, useStickToBottom } from "./composer.js";
+import { composerKeyDown, secretsIn, unsentHome, useStickToBottom } from "./composer.js";
 
 /**
  * The chats page: a list that stays usable at fifty conversations, and the
@@ -203,13 +203,21 @@ export interface ChatsPageProps {
 }
 
 /** Each chat's unsent words, kept while another page of the dashboard is open. In memory alone: a draft may hold a secret. */
-export const chatDrafts: Drafts = new Map();
+export const chatDrafts = newDrafts();
+/** The files beside them, and what became of a secret in them. */
+export const chatFiles: ChatFiles = new Map();
+export const chatSecrets: Offers = new Map();
+
+/** How long a heard message waits to hear whether KOS works a device of the owner's: past it, it is taken as heard over that work. */
+const WORK_ASKED_MS = 2_000;
 
 /** What a message is besides what the composer holds: a block's Send, one that did not reach KOS sent again, or words just heard. */
 interface Given {
   text: string;
   files?: Attachment[];
   heard?: HeardMark;
+  /** Sent once already, by the owner. */
+  again?: true;
 }
 
 /** What listens on this page: the browser's own recognizer, where it has one. */
@@ -334,6 +342,10 @@ export function ChatsPage({
   const box = useHeardBox(activeId ?? "", undefined, chatDrafts);
   const { setText: setDraft } = box;
   const draft = box.draft.text;
+  const secrets = useSecretGate(activeId ?? "", chatSecrets);
+  /** The landing's own field is no chat's. */
+  const [landingOffers] = useState<Offers>(() => new Map());
+  const landingSecrets = useSecretGate("", landingOffers);
   // KOS not answering this tab: sending waits, and says so, until it is back.
   const reach = useReach();
   // Each message that did not reach KOS, by its bubble, for its Retry and Edit.
@@ -385,7 +397,7 @@ export function ChatsPage({
   const [editingQueued, setEditingQueued] = useState<{ id: number; text: string } | null>(
     null,
   );
-  const attachments = useAttachments(activeId ?? "");
+  const attachments = useAttachments(activeId ?? "", chatFiles);
   const progress = useProgress();
   /** Threads with an approval waiting, from the same list the inbox shows. */
   const waitingOn = useMemo(
@@ -466,7 +478,7 @@ export function ChatsPage({
   useEffect(() => setMode(landingMode(composing)), [composing]);
   const startFromLanding = async (): Promise<void> => {
     const text = opening.trim();
-    if (!text || creating) return;
+    if (!text || creating || landingSecrets.holds(opening)) return;
     setCreating(true);
     try {
       let id: string;
@@ -1205,13 +1217,15 @@ export function ChatsPage({
     return true;
   };
 
+  /** Heard messages still asking, for the next to wait behind: they arrive as they were sent. */
+  const asking = useRef<Promise<void>>(undefined);
   /**
    * Sends what the composer holds; or, `given`, that message alone, which
    * leaves whatever the composer holds now alone. Words a microphone heard
    * go marked so, for KOS to take as heard: no command, and tainted where
    * they were heard over its work (`voice` on the send).
    */
-  async function send(given?: Given): Promise<void> {
+  async function send(given?: Given, byHand = true): Promise<void> {
     const composed = given === undefined;
     const now = box.now();
     const text = given ? given.text : now.text.trim();
@@ -1223,6 +1237,15 @@ export function ChatsPage({
     if (reach.down) return;
     if (composed && !heard && runLocally(text)) {
       setDraft("");
+      return;
+    }
+    // What looks like a secret waits in the box under the offer to keep it, whichever way it came to be sent.
+    if (composed ? secrets.holds(now.text, byHand) : !given.again && secretsIn(text).length > 0) {
+      if (composed) return;
+      const next = heard ? dictated(now, text, heard.duringSession, heard.at[0]) : backIn(now, [{ words: text }]);
+      box.put(next);
+      attachments.restore(files);
+      secrets.holds(next.text);
       return;
     }
     // The message is sent the moment Send is pressed, so it should read that
@@ -1278,8 +1301,18 @@ export function ChatsPage({
 
     try {
       // Asked for fresh: a tab out of sight has not heard of a session begun since, and what cannot be asked is taken as over one.
-      const over = heard !== undefined && (heard.duringSession || (await api.status().then((s) => s.overWork === true, () => true)));
-      const res = await api.message(text, target, files, heard && { ...heard, duringSession: over });
+      let duringSession = heard?.duringSession === true;
+      if (heard || asking.current) {
+        const late = new Promise<true>((r) => setTimeout(r, WORK_ASKED_MS, true));
+        const over = heard && !duringSession ? Promise.race([api.status().then((s) => s.overWork === true, () => true), late]) : duringSession;
+        const asked = Promise.all([over, asking.current]);
+        const mine = asked.then(() => {
+          if (asking.current === mine) asking.current = undefined;
+        });
+        asking.current = mine;
+        [duringSession] = await asked;
+      }
+      const res = await api.message(text, target, files, heard && { ...heard, duringSession });
       if (aside) setAsides((a) => answeredAside(a, aside, res));
       // A command writes nothing to the transcript, so the reload below would
       // drop its reply on the floor. It is kept as a note instead: for /help
@@ -1471,13 +1504,8 @@ export function ChatsPage({
     session: overWork,
     stoppable: running,
     stopSaid: stop,
-    send: (text, { duringSession }) => {
-      if (!detectSecret(text)) return void send({ text, heard: { duringSession, at: [Date.now()] } });
-      // Said aloud, what looks like a secret waits as a typed one does, under the offer to keep it.
-      box.put(dictated(box.now(), text, duringSession));
-      mic.machine?.tell("Not sent: looks like a secret.");
-    },
-    go: () => void send(),
+    send: (text, { duringSession }) => void send({ text, heard: { duringSession, at: [Date.now()] } }),
+    go: (byHand) => void send(undefined, byHand),
   });
   // The tab says so for as long as the microphone is open: out of sight too, where hands-free stays the owner's to end.
   useEffect(() => {
@@ -1677,7 +1705,7 @@ export function ChatsPage({
             const was = unsentOf.current.get(e) ?? { text: e.text };
             unsentOf.current.delete(e);
             setEvents((all) => all.filter((x) => x !== e));
-            void send(was);
+            void send({ ...was, again: true });
           }}
           onEdit={() => {
             // Back in the composer to change, and gone from the thread, so it is in one place only.
@@ -2359,7 +2387,7 @@ export function ChatsPage({
                     void startFromLanding();
                   }}
                 >
-                  <SecretOffer draft={opening} onDraft={setOpening} />
+                  <SecretOffer gate={landingSecrets} draft={opening} onDraft={setOpening} />
                   <div className="chats-welcome-field">
                     <textarea
                       className="hl-area chats-welcome-input"
@@ -2925,7 +2953,7 @@ export function ChatsPage({
                           {modelNow.problem}
                         </a>
                       )}
-                      <SecretOffer draft={draft} onDraft={setDraft} />
+                      <SecretOffer key={activeId} gate={secrets} draft={draft} onDraft={setDraft} />
                       <VoiceNote view={mic.view} onAllow={mic.allow} />
                     </>
                   }
@@ -2950,7 +2978,7 @@ export function ChatsPage({
                   plusNote={memory.note}
                   plusRef={plusRef}
                   voice={mic.voice}
-                  hints={reach.down ? ["KOS is not answering, retrying", "Not connected"] : mic.hint ? [mic.hint] : [...(narrow ? [] : [`Message ${active.title}, / for commands, @ to name things`]), `Message ${active.title}`, "Message"]}
+                  hints={reach.down ? ["Not connected"] : mic.hint ? [mic.hint] : [...(narrow ? [] : [`Message ${active.title}, / for commands, @ to name things`]), `Message ${active.title}`, "Message"]}
                 >
                   {(hint) => (
                     <HighlightedInput value={draft} textareaRef={inputRef} channels={channelNames}>

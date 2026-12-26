@@ -142,7 +142,7 @@ function useEngineModel(on: boolean, chat: Conversation | undefined, onChanged: 
     label: "Thinking",
     short: true,
     value: pick.effort && efforts.includes(pick.effort) ? pick.effort : "",
-    options: [{ value: "", label: "Default", ...(fallbackEffort ? { note: EFFORT_WORDS[fallbackEffort] } : {}), tip: fallbackEffort ? "From Settings, Models" : "The model's own" }, ...efforts.map((e) => ({ value: e, label: EFFORT_WORDS[e] }))],
+    options: [{ value: "", label: "Default", ...(fallbackEffort ? { note: EFFORT_WORDS[fallbackEffort] } : {}), tip: fallbackEffort ? "From Settings, Models" : "The model's own" }, ...efforts.map((e) => (e === "xhigh" ? { value: e, label: "Extra", note: EFFORT_WORDS[e] } : { value: e, label: EFFORT_WORDS[e] }))],
     onChange: (effort) => set({ ...(pick.model ? { model: pick.model } : {}), ...(effort ? { effort: effort as ModelPick["effort"] } : {}) }),
   };
   return {

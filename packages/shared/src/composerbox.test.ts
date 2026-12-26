@@ -39,6 +39,8 @@ describe("the message box's controls", () => {
       if (row.mic === "none") expect([row.right.at(-1), row.left.length], said).toEqual(["send", row.lines === 1 && !row.auto ? 1 : 2]);
       // Hands-free, the button is the microphone's, muted or not, until the owner types.
       if (row.mic === "handsfree" || row.mic === "muted") expect(main, said).toBe(row.words === "typed" || row.words === "edited" ? "send" : row.mic === "muted" ? "unmute" : "mute");
+      // Heard words left in the box have a press that sends them, whatever the microphone is at.
+      expect(row.right.includes("send"), said).toBe(row.mic === "none" || row.mic === "dictating" || !(row.words === "none" || row.words === "hearing"));
       if (row.width === "tight") expect(row.left.some((c) => c === "chip" || c === "time"), said).toBe(false);
       // Auto is never on without a sign.
       if (row.auto) expect(row.left.some((c) => ["chip", "mode", "time", "bolt"].includes(c)), said).toBe(true);

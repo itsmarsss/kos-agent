@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
-import { dictated, keptIn, type HeardBox } from "./heardbox.js";
+import { dictated, keptIn, wordsIn, type HeardBox } from "./heardbox.js";
 import type { BoxVoice } from "./MessageBox.js";
 import { isStop, NOT_KEPT, OFFLINE_NOTE, VoiceMachine, type Recognizer, type VoiceView } from "./voice.js";
 
@@ -38,8 +38,8 @@ export interface BoxVoiceUse {
   stopSaid: () => void;
   /** Words heard, to go now. */
   send: (words: string, how: HeardHow) => void;
-  /** The box's own Send. */
-  go: () => void;
+  /** The box's own Send: `byHand`, pressed; else hands-free's, at the end of what was said after the words in it. */
+  go: (byHand: boolean) => void;
   /** The owner began to speak to KOS, or their words went; `byHand`, under their press or hold. */
   speaking?: (on: boolean, byHand: boolean) => void;
 }
@@ -118,23 +118,30 @@ function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "
 
 export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceState {
   const { box, online } = use;
-  /** What is heard now joins the box's words, and whether Send was pressed meanwhile, to send the whole of it; `beside`, the owner types on as it comes. */
-  const adding = useRef<{ send: boolean; beside?: true } | undefined>(undefined);
+  /** What is heard now joins the box's words, and whether Send was pressed meanwhile, to send the whole of it; `beside`, the owner types on as it comes, and it goes in `after` what they had there. */
+  const adding = useRef<{ send: boolean; beside?: true; after?: string } | undefined>(undefined);
+  /** The owner types on while the last words come. */
+  const [typing, setTyping] = useState(false);
   /** Ended by anything but its own Send, the box stays where it is: a Stop, the cross, a mute, KOS or the chat gone. */
   const ends = (): void => {
     if (adding.current) adding.current = { ...adding.current, send: false };
   };
   const machineNow = useRef<VoiceMachine>(undefined);
+  const putAway = useRef(false);
+  /** Hands-free, words it heard that a mute or a Stop left in the box are what the next ones follow, and all of it goes together. */
+  const carries = (): boolean => machineNow.current?.view().handsFree === true && wordsIn(box.now()) === "heard";
   const mic = useMachine(recognizer, {
     ...use,
     ends,
     heard: (words, how) => {
-      const more = adding.current;
+      const more = adding.current ?? (carries() ? { send: true, after: undefined } : undefined);
+      const pressed = adding.current !== undefined || how.byHand;
       adding.current = undefined;
       if (use.stoppable && isStop(words)) return use.stopSaid();
       if (more) {
-        box.put(dictated(box.now(), words, how.duringSession));
-        if (more.send) go();
+        box.put(dictated(box.now(), words, how.duringSession, Date.now(), more.after));
+        if (more.send && online) go(pressed);
+        else if (more.send) machineNow.current?.tell(OFFLINE_NOTE);
         return;
       }
       if (online) return use.send(words, how);
@@ -147,38 +154,54 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
   machineNow.current = mic?.machine;
   // The box was emptied: what was said of the words that were in it goes with them.
   const filled = box.draft.text.trim() !== "";
-  const had = useRef({ filled, seat: box.seat });
+  const { text } = box.draft;
+  const had = useRef({ filled, text, seat: box.seat });
   useEffect(() => {
     const was = had.current;
-    had.current = { filled, seat: box.seat };
-    if (was.filled && !filled && was.seat === box.seat) machineNow.current?.clearNote();
-  }, [filled, box.seat]);
+    had.current = { filled, text, seat: box.seat };
+    if (was.seat !== box.seat) return;
+    if (was.filled && !filled) machineNow.current?.clearNote();
+    // Nothing listens, and the owner types instead: why it does not goes.
+    if (was.text !== text) machineNow.current?.dismiss();
+  }, [filled, text, box.seat]);
   // Dictating more ended with nothing more heard: what the box holds goes alone, if Send was pressed.
   const active = mic?.view.active === true;
   useEffect(() => {
     if (active || !adding.current) return;
     const { send } = adding.current;
     adding.current = undefined;
-    if (send) go();
+    if (send) go(true);
   }, [active]);
+  const finishing = mic?.view.state.kind === "finishing";
+  useEffect(() => void (finishing || setTyping(false)), [finishing]);
   if (!mic) return { covers: false, open: false, press: () => undefined, drop: () => undefined };
   const { machine, view } = mic;
+  const carrying = !adding.current && carries();
   // Hands-free with words of the owner's in the box, the field is theirs: what is heard is said over it.
-  const beside = adding.current ? adding.current.beside === true : view.handsFree && box.draft.text.trim() !== "";
-  /** A recording has no words yet: it is turned to them, and they join what the box holds by then. */
+  const beside = (finishing && typing) || (adding.current ? adding.current.beside === true : view.handsFree && !carrying && box.draft.text.trim() !== "");
+  /** A recording has no words yet: it is turned to them, and they join what the box holds, sent by nothing but another Send. */
   const transcribe = (): boolean => {
-    if (view.live || view.state.kind !== "listening") return false;
-    adding.current = { send: false, beside: true };
+    if (view.live || !(finishing || view.state.kind === "listening")) return false;
+    adding.current = { send: false, beside: true, after: adding.current?.after ?? box.now().text };
+    setTyping(true);
     machine.press();
     return true;
   };
+  /** The note that asks where the voice may go is up: the press that brought it puts it away, and held on does no more. */
+  const asked = (): boolean => {
+    putAway.current = view.leaves;
+    if (view.leaves) machine.dismiss();
+    return view.leaves;
+  };
   const finish = (): void => {
-    if (!adding.current) return machine.press();
+    if (asked()) return;
+    // The last thing said is on its way: this Send is for what was typed since.
+    if (!adding.current) return finishing && typing ? go(true) : machine.press();
     // Not listening yet, there is nothing more to wait for.
     if (view.state.kind === "asking") {
       adding.current = undefined;
       machine.cancel();
-      return go();
+      return go(true);
     }
     adding.current.send = true;
     machine.press();
@@ -187,22 +210,27 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
     machine,
     view,
     voice: boxVoice(mic, {
-      adding: adding.current !== undefined,
+      adding: adding.current !== undefined || carrying,
+      hold: () => putAway.current || machine.hold(),
       beside,
       text: box.draft.text,
       start: () => {
+        if (asked()) return;
         adding.current = undefined;
         machine.press();
       },
       finish,
       ends,
       end: () => {
+        machine.dismiss();
         if (transcribe()) return;
         adding.current = undefined;
         const kept = machine.end();
         if (kept) box.put(dictated(box.now(), kept.words, kept.duringSession));
       },
       take: () => {
+        // Sent already, what was said goes: the letter is the next message's.
+        if (finishing && !adding.current) return setTyping(true);
         if (transcribe()) return;
         adding.current = undefined;
         const taken = machine.yield();
@@ -211,6 +239,7 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
         box.setText((text) => `${text} `);
       },
       more: (held) => {
+        if (asked()) return;
         adding.current = { send: false };
         if (held) machine.hold();
         else machine.press();
@@ -256,12 +285,12 @@ export function VoiceNote({ view, onAllow }: { view: VoiceView | undefined; onAl
 /**
  * The machine as the message box's microphone. `adding`, the words heard
  * join the box's and wait there; otherwise a press or a pause sends them.
- * `text` is the box's, `start` its microphone, `finish` its Send while
+ * `text` is the box's, `start` its microphone, `hold` the same held on, `finish` its Send while
  * listening, `ends` before anything else that ends it, `end` that keeps what
  * was heard, and `take` the same for the owner to type on. `beside`, the field
  * is the owner's meanwhile.
  */
-function boxVoice({ machine, view }: Voice, box: { adding: boolean; beside: boolean; text: string; start: () => void; finish: () => void; ends: () => void; end: () => void; take: () => void; more: (held: boolean) => void }): BoxVoice {
+function boxVoice({ machine, view }: Voice, box: { adding: boolean; beside: boolean; text: string; start: () => void; hold: () => void; finish: () => void; ends: () => void; end: () => void; take: () => void; more: (held: boolean) => void }): BoxVoice {
   const waiting = view.state.kind === "asking" ? "Asking…" : view.state.kind === "finishing" && !view.live ? "Transcribing…" : "Listening…";
   return {
     mic: view.muted ? "muted" : view.handsFree ? "handsfree" : view.active ? "dictating" : "off",
@@ -269,7 +298,8 @@ function boxVoice({ machine, view }: Voice, box: { adding: boolean; beside: bool
     // Hands-free with nothing heard yet leaves the field the owner's to type in.
     ...(view.active && !view.waitingOpen ? { hearing: { before: box.adding ? box.text.trim() : "", words: view.words, waiting, ...(box.beside ? { beside: true } : {}) } } : {}),
     // Words in the box, or a recording, whose words are not known yet.
-    sendable: (view.state.kind === "listening" && (view.words !== "" || !view.live)) || (box.adding && box.text.trim() !== "" && view.state.kind !== "finishing"),
+    sendable: (view.state.kind === "listening" && (view.words !== "" || !view.live)) || ((box.adding || box.beside) && box.text.trim() !== "" && (box.beside || view.state.kind !== "finishing")),
+    asks: view.state.kind === "unavailable",
     start: box.start,
     send: box.finish,
     cancel: () => {
@@ -279,7 +309,7 @@ function boxVoice({ machine, view }: Voice, box: { adding: boolean; beside: bool
     end: box.end,
     take: box.take,
     ...(view.live ? { handsFree: { on: () => machine.setHandsFree(true), mute: () => (box.ends(), machine.mute()), unmute: () => machine.unmute() } } : {}),
-    hold: { began: () => machine.hold(), ended: () => machine.release() },
+    hold: { began: box.hold, ended: () => machine.release() },
     more: box.more,
     moreEnded: () => machine.release(),
   };
