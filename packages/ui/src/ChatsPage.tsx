@@ -1373,7 +1373,7 @@ export function ChatsPage({
       setEvents((e) => (home === "bubble" ? e.map((x) => (x === bubble ? { ...bubble, unsent: msg } : x)) : e.filter((x) => x !== bubble)));
       // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
       if (looksLikeCommand || aside) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
-      if ((composed || heard) && home === "composer") {
+      if (home === "composer") {
         // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
         const words = err instanceof UnreadError ? err.words : text;
         box.put(backIn(box.now(target), [{ words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) }]), target);

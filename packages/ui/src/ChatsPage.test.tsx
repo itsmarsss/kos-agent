@@ -323,6 +323,30 @@ describe("words a Stop took before KOS read them", () => {
     await waitFor(() => expect(box.value).toBe("use the Visa on file\nand a window"));
     expect(sent).toHaveBeenCalledTimes(2);
   });
+
+  it("come back to the box when they were sent by Retry, which has no bubble under a running turn", async () => {
+    serve(() => ({ events: [] }));
+    let takeBack: (err: Error) => void = () => undefined;
+    const sent = vi
+      .spyOn(api, "message")
+      .mockRejectedValueOnce(new Error("Failed to fetch"))
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockImplementationOnce(() => new Promise((_, reject) => (takeBack = reject)));
+    page();
+    const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: /Message Garden/ });
+    for (const [n, words] of ["use the Visa", "book the flight"].entries()) {
+      fireEvent.change(box, { target: { value: words } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(n + 1));
+      if (!n) await screen.findByRole("button", { name: "Retry" });
+    }
+    fireEvent.change(box, { target: { value: "and a window" } });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(3));
+    expect(box.value).toBe("and a window");
+    await act(async () => takeBack(new UnreadError("Not sent: Stop was pressed before KOS read this.", "use the Visa")));
+    await waitFor(() => expect(box.value).toBe("use the Visa\nand a window"));
+  });
 });
 
 describe("the chat list's menu", () => {

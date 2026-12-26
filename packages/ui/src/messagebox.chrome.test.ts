@@ -538,6 +538,8 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
         });
       })()`);
       expect(files.slice(0, 2).map((f) => [f.said, f.cut]), what).toEqual([["outline.pdf", false], ["notes.md", false]]);
+      // Read by its whole name, never by the kind drawn on its tile.
+      expect(await value("[...document.querySelectorAll('.composer-over .strip-tile')].map((b) => b.getAttribute('aria-label'))"), what).toEqual(names);
       expect(files[2]!.said, what).toMatch(/^Ear.*….*\.pdf$/);
       for (const f of files) {
         expect([f.cut, f.inside, f.square], `${what}: ${f.said}`).toEqual([false, true, 0]);
