@@ -169,6 +169,11 @@ public final class VoiceModel: ObservableObject {
     self.pause = pause
     self.settle = settle
     self.sleep = sleep
+    recognizer.onFree { [weak self] in
+      // What had the sound gave it back: hands-free waiting to try again need not.
+      guard let self, self.reconnecting, self.pending else { return }
+      self.begin(.open, quietly: true)
+    }
   }
 
   /// The real wait. By nanoseconds: a pause is cancelled at every word, and a cancelled `Task.sleep(for:)` has
@@ -400,8 +405,21 @@ public final class VoiceModel: ObservableObject {
     return left
   }
 
-  /// The line to KOS is gone: a Send still waiting for the last words is off, and all of it stays in the box.
-  public func lostKOS() { thenSend = false }
+  /// The chat goes out of sight and stays the one shown: what the owner had finished saying, by a press or a pause,
+  /// goes now, its last words not waited for.
+  public func settleNow() {
+    guard state == .finishing else { return }
+    recognizer.cancel()
+    deliver(route: "left")
+  }
+
+  /// The line to KOS is gone: a Send still waiting for the last words is off, and all of it stays in the box. Whether
+  /// there was one.
+  @discardableResult
+  public func lostKOS() -> Bool {
+    defer { thenSend = false }
+    return thenSend && state == .finishing
+  }
 
   /// What has been heard and has not gone, to keep.
   private var unsent: Unsent? {
@@ -500,31 +518,21 @@ public final class VoiceModel: ObservableObject {
       failed: { [weak self] why in self?.failed(why, round: mine) })
   }
 
-  /// A press or a key whose recognizer ended by itself before any word (its own wait for speech is a few seconds),
-  /// or a key still held whose recognizer ended with words (a long pause, its own time limit): the listening is
-  /// still the owner's, so the recognizer is started again in a moment. A press's long wait for a first word runs
-  /// on; a key's words are kept, and what it hears next follows them. One that will not start again ends the
-  /// listening: with what was heard sent, or saying so.
+  /// A recognizer that ended by itself in the middle of a listening (its own wait for speech, a long pause, its time
+  /// limit): the owner has not finished, so it is started again in a moment. A press's long wait for a first word runs
+  /// on; words are kept, and what is heard next follows them. One that will not start again cuts the listening off.
   private func listenOn(round mine: Int) {
     log("restart afterMs=\(Self.ms(Self.again)) way=\(way)")
     let sleep = self.sleep
     reopening?.cancel()
     reopening = Task { [weak self] in
       await sleep(Self.again)
-      guard !Task.isCancelled, let self, mine == self.round, self.state == .listening, self.words.isEmpty || self.way == .held else { return }
+      guard !Task.isCancelled, let self, mine == self.round, self.state == .listening else { return }
       if self.unseen() { return self.leave("out of the owner's eyes") }
       do {
         try self.open(round: mine)
       } catch {
-        // Words a held key had already heard go, as they would by any other end.
-        if !self.words.isEmpty { return self.deliver(route: "noStart") }
-        self.log("ended route=noStart")
-        self.round += 1
-        self.timer?.cancel()
-        self.state = .idle
-        self.rest()
-        self.note = (error as? SpeechFailure)?.message ?? self.wording.noStart
-        if self.handsFree { self.begin(.open, quietly: true) }
+        self.cutShort(by: "noStart", (error as? SpeechFailure)?.message ?? self.wording.noStart)
       }
     }
   }
@@ -532,9 +540,11 @@ public final class VoiceModel: ObservableObject {
   /// Hands-free that has listened before does not end on a recognizer that will not start: it is tried again.
   private var triesAgain: Bool { handsFree && listened }
 
-  /// The recognizer failed under hands-free: said, and tried again after a wait that grows to the last of `retries`.
+  /// The recognizer failed under hands-free: said, and tried again after a wait that grows to the last of `retries`,
+  /// or, with something else holding the sound, once it is given back, the last of them at most.
   private func retry(round mine: Int) {
-    let delay = Self.retries[min(failures, Self.retries.count - 1)]
+    let last = Self.retries.count - 1
+    let delay = Self.retries[recognizer.hold == .none ? min(failures, last) : last]
     failures += 1
     reconnecting = true
     words = ""
@@ -552,6 +562,8 @@ public final class VoiceModel: ObservableObject {
     timer = Task { [weak self] in
       await sleep(delay)
       guard !Task.isCancelled, let self, mine == self.round, self.handsFree else { return }
+      // Another app still plays over the sound it took: it is not cut off for a listening nobody just asked for.
+      if self.recognizer.hold == .playing { return self.listenAgain(after: delay, round: mine) }
       self.begin(.open, quietly: true)
     }
   }
@@ -559,7 +571,7 @@ public final class VoiceModel: ObservableObject {
   private func heard(_ heard: String, final: Bool, round mine: Int) {
     guard mine == round, listening else { return }
     // Never less than was heard: an empty result, a last one that holds only the tail, changes nothing (Utterance).
-    let first = words.isEmpty
+    let before = words, first = before.isEmpty
     utterance.hear(heard, final: final)
     words = utterance.text
     if final || (first && !words.isEmpty) { log("heard chars=\(heard.count) kept=\(words.count) final=\(final)") }
@@ -567,11 +579,11 @@ public final class VoiceModel: ObservableObject {
     // Judged as it is heard, not as it is sent: a session that ends before the pause does not free these words.
     if !words.isEmpty, session { during = true }
     if !words.isEmpty, !onlyStop { mark() }
-    // Ended by itself with nothing heard, under a press or a key: the owner has not finished, so it listens on.
-    if final, words.isEmpty, way != .open, state == .listening { return listenOn(round: mine) }
-    // A key still held is the owner still speaking, whatever the recognizer ended on: only letting go sends.
-    if final, way == .held, state == .listening {
+    // Ended by itself, and not by the owner: they may be in the middle of a sentence, so it listens on. Only their pause
+    // or their press sends, and a key still held is them still speaking.
+    if final, state == .listening, way != .open || !words.isEmpty {
       utterance.close()
+      if way != .held, words != before { wait(pause, round: mine) }
       return listenOn(round: mine)
     }
     if final { return deliver(route: "final") }
@@ -582,31 +594,36 @@ public final class VoiceModel: ObservableObject {
 
   private func failed(_ why: String, round mine: Int) {
     guard mine == round, listening else { return }
-    // The thing said ended, by an error: what was heard of it goes, as it would by any other end.
-    if !words.isEmpty { return deliver(route: "error") }
-    log("ended route=error chars=0")
-    round += 1
-    timer?.cancel()
-    rest()
-    // Hands-free is not ended by a recognizer that failed: what was being said is lost, and it is tried again.
-    if handsFree {
-      if way != .open { note = "\(wording.missed) \(why)" }
-      return retry(round: round)
-    }
-    state = .idle
-    note = "\(wording.missed) \(why)"
+    // The owner had finished, by a pause or a press: only the last words are lost, and what was heard goes.
+    if state == .finishing, !words.isEmpty || thenSend { return deliver(route: "error") }
+    cutShort(by: "error", "\(wording.missed) \(why)")
   }
 
-  /// The last words are asked for; whatever has been heard goes once they come, or once they are late.
-  private func finish() {
+  /// The listening was cut off, and not by the owner: half a sentence is not sent, by hands-free or a press. It is kept
+  /// for them, and with nothing heard a press or a key says `what`. Hands-free is not ended by it, and tries again.
+  private func cutShort(by route: String, _ what: String) {
+    log("ended route=\(route) chars=\(words.count)")
+    round += 1
+    timer?.cancel()
+    let said = VoiceCommand.plain(words)
+    words = ""
+    state = .idle
+    if !said.isEmpty { keep(said, onlyStop ? .working : .interrupted) } else if way != .open { note = what }
+    rest()
+    if handsFree { retry(round: round) }
+  }
+
+  /// The owner's pause, or their press: the last words are asked for, and whatever has been heard goes once they come,
+  /// or once they are late.
+  func finish() {
     guard state == .listening else { return }
     state = .finishing
     recognizer.finish()
     wait(settle, round: round)
   }
 
-  /// The thing said has ended, by `route`: the recognizer's last result, its error, the wait for a last result
-  /// running out. Whatever was heard goes, or is kept with why it did not.
+  /// The thing the owner finished saying is in, by `route`: the recognizer's last result, its error, the wait for a last
+  /// result running out. Whatever was heard goes, or is kept with why it did not.
   private func deliver(route: String) {
     log("ended route=\(route) chars=\(words.count) segments=\(utterance.segments)")
     round += 1

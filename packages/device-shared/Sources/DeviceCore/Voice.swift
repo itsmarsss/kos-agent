@@ -13,6 +13,8 @@ public struct VoiceWords: Equatable, Sendable {
   public let muted: String
   /// Kept, unsent, as the device locked or slept.
   public let away: String
+  /// Kept, unsent, as something other than the owner cut the listening off.
+  public let interrupted: String
   /// Dropped because the button or the key took the listening over, to hear the owner afresh.
   public let tookOver: String
   /// Heard hands-free and sent, to a session the owner's hand holds: it stays theirs, and this says what ends that.
@@ -31,13 +33,14 @@ public struct VoiceWords: Equatable, Sendable {
   public init(
     denied: String, noStart: String, missed: String, empty: String, silence: String,
     working: String = "Not sent: KOS is working. Hold to talk.", stopped: String = "Not sent: stopped.", muted: String = "Not sent: muted.",
-    away: String = "Not sent: locked or asleep.",
+    away: String = "Not sent: locked or asleep.", interrupted: String = "Interrupted",
     tookOver: String = "Earlier words dropped.", heardHeld: String = "Heard. Hand back to continue."
   ) {
     self.working = working
     self.stopped = stopped
     self.muted = muted
     self.away = away
+    self.interrupted = interrupted
     self.tookOver = tookOver
     self.heardHeld = heardHeld
     self.denied = denied
@@ -63,6 +66,8 @@ public enum VoiceDrop: String, Equatable, Sendable {
   case muted
   /// The device left the owner's eyes: locked, asleep, its screen saver up.
   case away
+  /// A call or an alarm took the sound, or the recognizer failed: the owner had not finished.
+  case interrupted
   /// The button or the key took the listening over.
   case tookOver
 }
@@ -102,11 +107,11 @@ public struct Unsent: Equatable, Sendable {
     self.byHand = byHand
   }
 
-  /// Under their press or their key the owner was speaking on purpose, so a Stop, a mute or a lock leaves the words after
+  /// Under their press or their key the owner was speaking on purpose, so what cuts them off leaves the words after
   /// what is in the box. Hands-free, what is heard while KOS works may be the room's or the computer's own sound.
   public var box: HeardBox {
     switch why {
-    case .stopped, .muted, .away: return byHand || !duringSession ? .append : .afterHeard
+    case .stopped, .muted, .away, .interrupted: return byHand || !duringSession ? .append : .afterHeard
     case .working: return .ifEmpty
     case .tookOver: return .leave
     }
@@ -178,6 +183,7 @@ extension VoiceWords {
     case .stopped: return stopped
     case .muted: return muted
     case .away: return away
+    case .interrupted: return interrupted
     case .tookOver: return tookOver
     }
   }

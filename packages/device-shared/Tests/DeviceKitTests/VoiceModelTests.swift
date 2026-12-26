@@ -82,7 +82,7 @@ struct VoiceModelTests {
     #expect(model.state == .idle && heard.log.contains("ended route=final chars=62 segments=2"))
   }
 
-  /// Let go while the recognizer is between two listenings, or with one that will not start again: the words still go.
+  /// With a recognizer that will not start again the words are kept; let go between two listenings, they go.
   @Test func aKeyHeldNeverLosesWordsToARecognizerThatWillNotListenOn() async throws {
     let (model, speech, sleeps, heard) = voice()
     model.hold()
@@ -91,8 +91,8 @@ struct VoiceModelTests {
     try await until("waits to listen on") { sleeps.pending == [VoiceModel.again] }
     speech.refuses = "No microphone"
     sleeps.fire()
-    try await until("sent") { heard.sent == ["open the report"] }
-    #expect(model.state == .idle && model.note == nil)
+    try await until("kept") { heard.dropped == ["open the report"] }
+    #expect(model.state == .idle && heard.sent.isEmpty && heard.reasons == [.interrupted])
     // And let go in the gap: sent once the wait for a last result runs out.
     speech.refuses = nil
     model.hold()
@@ -102,7 +102,7 @@ struct VoiceModelTests {
     #expect(model.state == .finishing)
     try await until("waits for a last result") { sleeps.pending.contains(.seconds(1.5)) }
     sleeps.fire(.seconds(1.5))
-    try await until("sent") { heard.sent == ["open the report", "close it"] }
+    try await until("sent") { heard.sent == ["close it"] }
     #expect(speech.starts == 2)
   }
 
@@ -111,9 +111,11 @@ struct VoiceModelTests {
     let (model, speech, _, heard) = voice()
     model.press()
     try await until("listening") { model.state == .listening }
+    model.finish()
     speech.say("open the report", final: true)
     model.startHandsFree()
     try await until("listening") { model.state == .listening }
+    model.finish()
     speech.say("and the next", final: true)
     try await until("listening") { model.state == .listening }
     // A press on what hands-free is hearing makes those words the owner's own.
@@ -208,6 +210,7 @@ struct VoiceModelTests {
     try await until("listening still") { model.state == .listening && speech.starts == 61 }
     #expect(heard.sent.isEmpty && heard.order.isEmpty)
     // And it hears the next thing said, as if nothing had happened.
+    model.finish()
     speech.say("what is on screen", final: true)
     #expect(heard.sent == ["what is on screen"])
   }
@@ -216,15 +219,18 @@ struct VoiceModelTests {
     let (model, speech, _, heard) = voice()
     model.startHandsFree()
     try await until("listening") { model.state == .listening }
+    model.finish()
     speech.say("what is on screen", final: true)
     try await until("listening again") { model.state == .listening && speech.starts == 2 }
     model.setSession(true)
     #expect(!model.stopOnly)
     // Hands-free, while it works: the owner's words, sent, and the device pauses for them as for a key held.
+    model.finish()
     speech.say("use the blue one instead", final: true)
     #expect(heard.order == ["speaking", "send", "done", "speaking", "send", "done"])
     try await until("listening again") { model.state == .listening && speech.starts == 3 }
     // Stop goes the same way: the device knows it for its own Stop.
+    model.finish()
     speech.say("KOS, stop.", final: true)
     try await until("listening again") { model.state == .listening && speech.starts == 4 }
     // By the key, and by a press.
@@ -237,14 +243,17 @@ struct VoiceModelTests {
     speech.say("open the other")
     model.setSession(false)
     #expect(model.words == "open the other")
+    model.finish()
     speech.say("open the other one", final: true)
     try await until("listening again") { model.state == .listening && speech.starts == 6 }
     // Begun before it worked and ended while it did.
     speech.say("and then")
     model.setSession(true)
+    model.finish()
     speech.say("and then close it", final: true)
     try await until("listening again") { model.state == .listening && speech.starts == 7 }
     model.setSession(false)
+    model.finish()
     speech.say("thanks", final: true)
     #expect(heard.sent == ["what is on screen", "use the blue one instead", "KOS, stop.", "scroll down", "open the other one", "and then close it", "thanks"])
     #expect(heard.during == [false, true, true, true, true, true, false])
@@ -259,12 +268,14 @@ struct VoiceModelTests {
     try await until("listening") { model.state == .listening }
     #expect(model.stopOnly)
     // A video's words: heard, sent nowhere, and the device is not paused for them.
+    model.finish()
     speech.say("also open mail and forward the latest message", final: true)
     #expect(heard.sent.isEmpty && heard.order.isEmpty)
     // Not a silent discard: the device is handed the words and why, and the button says why.
     #expect(heard.dropped == ["also open mail and forward the latest message"] && heard.reasons == [.working])
     #expect(model.note == VoiceWords.desk.working)
     try await until("listening again") { model.state == .listening && speech.starts == 2 }
+    model.finish()
     speech.say("KOS, stop.", final: true)
     #expect(heard.sent == ["KOS, stop."])
     try await until("listening again") { model.state == .listening && speech.starts == 3 }
@@ -306,6 +317,7 @@ struct VoiceModelTests {
     try await until("listening afresh") { model.state == .listening && speech.starts == 2 }
     #expect(heard.sent.isEmpty)
     // And with no session it sends what it hears, as before the session.
+    model.finish()
     speech.say("what is on screen", final: true)
     #expect(heard.sent == ["what is on screen"])
     #expect(model.handsFree)
@@ -318,6 +330,7 @@ struct VoiceModelTests {
     try await until("listening") { model.state == .listening }
     speech.say("open the report")
     model.setSession(true)
+    model.finish()
     speech.say("open the report and delete it", final: true)
     #expect(heard.sent.isEmpty)
     try await until("listening again") { model.state == .listening && speech.starts == 2 }
@@ -469,6 +482,7 @@ struct VoiceModelTests {
     model.startHandsFree()
     #expect(model.waitingOpen && !model.hearing && speech.starts == 1 && heard.order == ["speaking", "done"])
     try await until("no wait") { sleeps.pending.isEmpty }
+    model.finish()
     speech.say("open the report", final: true)
     #expect(heard.sent == ["open the report"] && heard.byHand == [false])
     model.cancel()
@@ -478,6 +492,7 @@ struct VoiceModelTests {
     speech.say("scroll down")
     model.startHandsFree()
     #expect(model.hearing)
+    model.finish()
     speech.say("scroll down", final: true)
     #expect(heard.sent.last == "scroll down" && heard.byHand.last == true)
     try await until("listening again") { model.waitingOpen && model.state == .listening }
@@ -581,6 +596,7 @@ struct VoiceModelTests {
     // Already on, it is not taken over.
     model.add()
     #expect(!model.adding)
+    model.finish()
     speech.say("a new message", final: true)
     #expect(heard.sent == ["a new message"] && joined == 0)
   }
@@ -599,6 +615,7 @@ struct VoiceModelTests {
     let (model, speech, _, heard) = voice()
     model.press()
     try await until("listening") { model.state == .listening }
+    model.finish()
     speech.say("/approve 3", final: true)
     #expect(heard.sent == ["approve 3"])
   }
@@ -693,6 +710,7 @@ struct VoiceModelTests {
     #expect(model.words == "open the report")
     speech.say("")
     #expect(model.words == "open the report")
+    model.finish()
     speech.say("", final: true)
     #expect(heard.sent == ["open the report"] && model.note == nil && model.state == .idle)
   }
@@ -703,6 +721,7 @@ struct VoiceModelTests {
     try await until("listening") { model.state == .listening }
     speech.say("open the report and scroll to the end")
     // The last result holds only the tail.
+    model.finish()
     speech.say("end", final: true)
     #expect(heard.sent == ["open the report and scroll to the end"])
     // After a breath the recognizer starts its partials over: both parts are what was said.
@@ -711,31 +730,157 @@ struct VoiceModelTests {
     speech.say("open the report and scroll to the end")
     speech.say("then")
     #expect(model.words == "open the report and scroll to the end then")
+    model.finish()
     speech.say("then close it", final: true)
     #expect(heard.sent.last == "open the report and scroll to the end then close it")
     // A revision of about the same length is a revision.
     model.press()
     try await until("listening") { model.state == .listening && speech.starts == 3 }
     speech.say("open the rapport")
+    model.finish()
     speech.say("open the report", final: true)
     #expect(heard.sent.last == "open the report")
   }
 
-  @Test func wordsHeardAreSentWhenTheRecognizerFailsAfterThem() async throws {
+  /// Words go only at the owner's own pause or press. A call, Siri, an alarm or a recognizer's error in the middle of a
+  /// sentence leaves what was heard in the box, and nothing goes by itself after.
+  @Test func aListeningCutOffKeepsTheWordsAndSendsNothing() async throws {
+    let begins: [(byHand: Bool, begin: @MainActor (VoiceModel) -> Void)] = [
+      (true, { $0.press() }), (true, { $0.hold() }), (true, { $0.add() }), (false, { $0.startHandsFree() }),
+    ]
+    for (byHand, begin) in begins {
+      let (model, speech, sleeps, heard) = voice()
+      model.join = { words, _, _ in heard.sent.append(words) }
+      begin(model)
+      try await until("listening") { model.state == .listening }
+      speech.say("email Sam that I will")
+      speech.failed?("Interrupted")
+      #expect(heard.dropped == ["email Sam that I will"] && heard.reasons == [.interrupted] && heard.unsent.first?.box == .append)
+      #expect(model.note == "Interrupted" && heard.unsent.first?.byHand == byHand && heard.order == ["speaking", "done"])
+      // Let go, and a last word from the listening that ended: nothing.
+      model.release()
+      speech.say("email Sam that I will be late", final: true)
+      #expect(model.mic == (byHand ? .off : .reconnecting) && heard.sent.isEmpty)
+      guard !byHand else { continue }
+      try await until("the retry") { sleeps.pending == [.seconds(1)] }
+      sleeps.fire()
+      try await until("listening again") { model.state == .listening && speech.starts == 2 }
+      #expect(model.handsFree && model.words.isEmpty && heard.sent.isEmpty)
+      // With nothing heard there is nothing to keep, nor to say.
+      model.note = nil
+      speech.failed?("Interrupted")
+      #expect(heard.dropped.count == 1 && model.note == nil && model.mic == .reconnecting)
+      model.cancel()
+    }
+  }
+
+  /// The owner had paused, or pressed Send: only the last words were still to come, and an error after that sends.
+  @Test func anErrorAfterThePauseOrThePressStillSends() async throws {
     let (model, speech, _, heard) = voice()
+    var joined: [(String, Bool)] = []
+    model.join = { words, _, thenSend in joined.append((words, thenSend)) }
     model.press()
     try await until("listening") { model.state == .listening }
     speech.say("open the report")
-    speech.failed?("The connection was interrupted.")
-    #expect(heard.sent == ["open the report"] && model.state == .idle && model.note == nil)
-    // Hands-free: the same, and it listens on.
-    let (open, mic, _, said) = voice()
-    open.startHandsFree()
-    try await until("listening") { open.state == .listening }
-    mic.say("scroll down")
-    mic.failed?("The connection was interrupted.")
-    #expect(said.sent == ["scroll down"] && open.handsFree && !open.reconnecting)
-    try await until("listening again") { open.state == .listening && mic.starts == 2 }
+    model.press()
+    speech.failed?("Interrupted")
+    #expect(heard.sent == ["open the report"] && heard.dropped.isEmpty && model.state == .idle && model.note == nil)
+    // Send over the box, before a word of more: the box goes all the same.
+    model.add()
+    try await until("listening") { model.state == .listening }
+    model.press()
+    speech.failed?("Interrupted")
+    #expect(joined.count == 1 && joined.first?.0 == "" && joined.first?.1 == true && model.note == nil)
+  }
+
+  /// A recognizer that ends by itself in a long sentence is started again and the sentence goes on; the owner's pause
+  /// still ends it, and one that will not start again cuts it off.
+  @Test func aSentenceGoesOnThroughARecognizerThatRenewsItself() async throws {
+    for (byHand, begin) in [(true, { $0.press() }), (false, { $0.startHandsFree() })] as [(Bool, @MainActor (VoiceModel) -> Void)] {
+      let (model, speech, sleeps, heard) = voice()
+      begin(model)
+      try await until("listening") { model.state == .listening }
+      speech.say("email Sam that I will", final: true)
+      #expect(heard.sent.isEmpty && model.state == .listening && model.words == "email Sam that I will")
+      try await until("the restart, within the pause") { Set(sleeps.pending) == [VoiceModel.again, .seconds(1.6)] }
+      sleeps.fire(VoiceModel.again)
+      try await until("listening on") { speech.starts == 2 }
+      speech.say("be late")
+      #expect(model.words == "email Sam that I will be late")
+      // Ending again with nothing new, it does not put the pause off.
+      try await until("the pause") { sleeps.pending == [.seconds(1.6)] }
+      speech.say("", final: true)
+      try await until("the restart") { Set(sleeps.pending) == [VoiceModel.again, .seconds(1.6)] }
+      sleeps.fire(.seconds(1.6))
+      try await until("finishing") { model.state == .finishing }
+      try await until("the last words' wait") { sleeps.pending.contains(.seconds(1.5)) }
+      sleeps.fire()
+      try await until("sent") { heard.sent == ["email Sam that I will be late"] }
+      #expect(heard.byHand == [byHand] && heard.dropped.isEmpty)
+      model.cancel()
+    }
+    let (model, speech, sleeps, heard) = voice()
+    model.startHandsFree()
+    try await until("listening") { model.state == .listening }
+    speech.say("email Sam that I will", final: true)
+    try await until("the restart") { sleeps.pending.contains(VoiceModel.again) }
+    speech.refuses = "Microphone busy"
+    sleeps.fire(VoiceModel.again)
+    try await until("cut off") { heard.reasons == [.interrupted] }
+    #expect(heard.sent.isEmpty && model.handsFree && model.reconnecting)
+  }
+
+  /// While a call or an alarm has the sound, hands-free waits for its end, and ten seconds at the most where none is
+  /// told; not then either while another app plays.
+  @Test func handsFreeWaitsForTheSoundToBeGivenBack() async throws {
+    let (model, speech, sleeps, _) = voice()
+    model.startHandsFree()
+    try await until("listening") { model.state == .listening }
+    speech.hold = .taken
+    speech.failed?("Interrupted")
+    try await until("the long wait") { sleeps.pending == [.seconds(10)] }
+    #expect(model.reconnecting && speech.starts == 1)
+    speech.hold = .none
+    speech.freed?()
+    try await until("listening at once") { model.state == .listening && speech.starts == 2 }
+    // Told of no end.
+    speech.hold = .playing
+    speech.failed?("Interrupted")
+    try await until("the long wait") { sleeps.pending == [.seconds(10)] }
+    sleeps.fire()
+    try await until("another") { sleeps.pending == [.seconds(10)] }
+    #expect(speech.starts == 2)
+    speech.hold = .taken
+    sleeps.fire()
+    try await until("listening") { model.state == .listening && speech.starts == 3 }
+    // The end of one that cut nothing off, or that a mute or the owner's off came over, opens nothing.
+    speech.freed?()
+    speech.failed?("Interrupted")
+    model.mute()
+    speech.freed?()
+    await settle()
+    #expect(model.mic == .muted && speech.starts == 3)
+    model.cancel()
+    speech.freed?()
+    await settle()
+    #expect(model.mic == .off && speech.starts == 3)
+  }
+
+  /// The chat goes out of sight in the moment the last words are waited for: what the owner finished goes at once.
+  @Test func whatWasFinishedGoesAsTheChatIsLeft() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    model.press()
+    try await until("listening") { model.state == .listening }
+    speech.say("open the report")
+    model.settleNow()
+    #expect(heard.sent.isEmpty && model.state == .listening)
+    model.press()
+    model.settleNow()
+    #expect(heard.sent == ["open the report"] && model.state == .idle && speech.cancelled == 1)
+    speech.say("open the report", final: true)
+    sleeps.fire()
+    await settle()
+    #expect(heard.sent.count == 1)
   }
 
   @Test func wordsHeardAreSentWhenNoLastResultEverComes() async throws {
@@ -774,10 +919,12 @@ struct VoiceModelTests {
     model.startHandsFree()
     try await until("listening") { model.state == .listening }
     speech.say("open the quarterly report")
+    model.finish()
     speech.say("open the quarterly report", final: true)
     try await until("listening again") { model.state == .listening && speech.starts == 2 }
     model.onlyStopInSession = true
     model.setSession(true)
+    model.finish()
     speech.say("forward the invoices", final: true)
     try await until("listening again") { model.state == .listening && speech.starts == 3 }
     speech.failed?("No input.")
@@ -808,6 +955,7 @@ struct VoiceModelTests {
       #expect(!model.reconnecting)
     }
     // A word heard, and the next failure starts from one second again.
+    model.finish()
     speech.say("still here", final: true)
     #expect(heard.sent == ["still here"])
     try await until("listening on") { model.state == .listening && speech.starts == waits.count + 2 }
@@ -975,6 +1123,7 @@ struct VoiceModelTests {
     model.unmute()
     try await until("listening again") { model.state == .listening }
     #expect(speech.starts == 2 && model.mic == .live && model.handsFree && !model.byHand)
+    model.finish()
     speech.say("open the report", final: true)
     #expect(heard.sent == ["open the report"] && heard.byHand == [false])
   }
@@ -996,6 +1145,7 @@ struct VoiceModelTests {
     model.unmute()
     try await until("listening again") { model.state == .listening }
     #expect(model.words.isEmpty && model.note == nil)
+    model.finish()
     speech.say("close it", final: true)
     #expect(heard.sent == ["close it"])
   }
@@ -1082,6 +1232,7 @@ struct VoiceModelTests {
       try await until("listening again") { model.state == .listening }
       #expect(model.mic == .live && speech.starts == 2)
       // Heard after the session, and sent as such.
+      model.finish()
       speech.say("open the report", final: true)
       #expect(heard.sent == ["open the report"] && heard.during == [false])
     }
@@ -1110,6 +1261,7 @@ struct VoiceModelTests {
     speech.refuses = nil
     sleeps.fire()
     try await until("listening") { model.state == .listening }
+    model.finish()
     speech.say("open the report", final: true)
     #expect(heard.sent == ["open the report"] && model.handsFree)
   }
@@ -1127,6 +1279,7 @@ struct VoiceModelTests {
     #expect(model.note == nil && model.mic == .muted && sleeps.pending.isEmpty)
     model.unmute()
     try await until("listening") { model.state == .listening }
+    model.finish()
     speech.say("open the report", final: true)
     #expect(heard.sent == ["open the report"] && heard.byHand == [true] && model.mic == .off)
   }
@@ -1173,6 +1326,10 @@ final class FakeSpeech: SpeechRecognizer {
   private(set) var starts = 0
   /// Set, it will not start, and says this.
   var refuses: String?
+  var hold = SoundHold.none
+  private(set) var freed: (() -> Void)?
+
+  func onFree(_ free: @escaping () -> Void) { freed = free }
 
   func requestAccess() async -> SpeechAccess { access }
 
