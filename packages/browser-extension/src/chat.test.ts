@@ -40,13 +40,15 @@ describe("the side panel's chat", () => {
     expect(theirs.sending).toEqual(["forward the invoice"]);
     expect(givenBack(theirs)).toMatchObject({ sending: [], working: false });
     expect(givenBack(theirs).unsent).toBeUndefined();
-    for (const how of [{ story: null }, { unread: "forward the invoice" }]) {
+    for (const how of [{ story: null }, { unread: "forward the invoice", elsewhere: true }]) {
       const failed = statused(theirs, { chat: "c1", conversation: "c1", said: "forward the invoice", error: "It failed", ...how });
       expect(failed.unsent).toBeUndefined();
       expect(failed.sending).toEqual([]);
     }
     expect(givenBack(sent(theirs, "and book it")).unsent).toEqual([{ words: "and book it" }]);
-    // Given back by name and known to nothing here, how they were said is not known: marked.
+    // Given back to this panel though not sent from it, its own having closed, shown here or not: how they were said is not known, so marked.
+    const closed = statused(theirs, { chat: "c1", conversation: "c1", said: "forward the invoice", error: "Not sent", unread: "forward the invoice" });
+    expect(closed).toMatchObject({ sending: [], unsent: [{ words: "forward the invoice", mark: { duringSession: true } }] });
     const unknown = statused(start, { chat: "c1", conversation: "c1", said: "use the Visa", error: "Not sent", unread: "use the Visa" });
     expect(unknown.unsent).toMatchObject([{ words: "use the Visa", mark: { duringSession: true } }]);
   });

@@ -1928,7 +1928,7 @@ this Mac, so that was not sent.", "KOS is not connected, so that was not
 sent.") and the words wait in the box, unsent, for the owner to send by
 hand. What a mute or a Stop cut off under a press or a held key, or
 hands-free with no session on, follows what is in the box. What hands-free
-heard while KOS worked may be the room's, so on the Mac it never joins the
+heard while KOS worked may be the room's, so it never joins the
 owner's own words: like all that could not be sent, it takes only an empty
 box, and where the box has text the chat adds "Not kept: the box has
 text." The talk key held, or the microphone pressed, over words already being

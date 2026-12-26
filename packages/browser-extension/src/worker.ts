@@ -113,6 +113,8 @@ interface Panel {
   window: number;
   kos?: string;
   conversation?: string;
+  /** What was last sent from here, the latest last: words KOS gives back go to the panel they went from. */
+  said: string[];
   /** The owner's last words here, until they are with their KOS or could not go: a session is handed back after them. */
   sending?: Promise<unknown> | undefined;
 }
@@ -235,6 +237,8 @@ const commits = new Set<() => void>();
 const openRequests = new Map<number, Set<string>>();
 const consents = new Map<string, Asked>();
 const panels = new Set<Panel>();
+/** How many of a panel's last messages are known as sent from it. */
+const SAID_KEPT = 50;
 /** Asks to read pages, waiting on the owner in a panel. */
 const reads = new Map<string, { panel: Panel; answer: (granted: boolean) => void }>();
 /** The tab beside the side panel, in the session the panel's chat asked for. */
@@ -1918,6 +1922,20 @@ async function hand(tab: number, give: boolean): Promise<void> {
 
 // The side panel.
 
+/** Which panel takes the words KOS gives back: the one they went from, where it is open on that chat still, or else one that is. */
+function takerOf(params: Record<string, unknown>, origin: string): Panel | undefined {
+  const chat = params["chat"];
+  const said = str(params["said"]);
+  const showing = [...panels].filter((p) => p.kos === origin && (typeof chat !== "string" || p.conversation === undefined || p.conversation === chat));
+  const sender = showing.find((p) => p.said.includes(said));
+  // Taken once: the same words sent from two panels go back to each.
+  if (sender) {
+    const at = sender.said.lastIndexOf(said);
+    sender.said = sender.said.filter((_, i) => i !== at);
+  }
+  return sender ?? showing[0];
+}
+
 /**
  * What a KOS says to the side panels talking to it; the chat it shows them
  * is the one they are on. Only `chat.show` says that: a status, an ask or a
@@ -1925,11 +1943,13 @@ async function hand(tab: number, give: boolean): Promise<void> {
  */
 function toPanels(method: string, params: Record<string, unknown>, origin: string): void {
   const shown = method === "chat.show" && typeof params["conversation"] === "string" ? params["conversation"] : undefined;
+  // Words given back are one message's, so they go in one panel's box.
+  const taker = method === "chat.status" && typeof params["unread"] === "string" ? takerOf(params, origin) : undefined;
   for (const panel of panels) {
     if (panel.kos !== origin) continue;
     const moved = shown !== undefined && shown !== panel.conversation;
     if (shown !== undefined) panel.conversation = shown;
-    panel.port.postMessage({ type: method, ...params });
+    panel.port.postMessage({ type: method, ...params, ...(taker && taker !== panel ? { elsewhere: true } : {}) });
     if (moved) tellEnded(panel);
   }
 }
@@ -1972,6 +1992,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const link = panel.kos ? links.get(panel.kos) : undefined;
       if (!text) return;
       if (!link?.online) throw new Error("KOS is not connected. Connect it from the KOS icon.");
+      panel.said = [...panel.said, text].slice(-SAID_KEPT);
       // The session is paused for these very words, so they were heard during it, whether or not the panel knew of it yet.
       const during = message["duringSession"] === true || (worksFor(panel) && voiceHold.holding);
       // Said beside a tab while the panel's chat works in this Chrome: that tab is where KOS works now.
@@ -2250,7 +2271,7 @@ function ownPage(sender: chrome.runtime.MessageSender | undefined): boolean {
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "panel" || !ownPage(port.sender)) return;
-  const panel: Panel = { port, window: chrome.windows.WINDOW_ID_NONE };
+  const panel: Panel = { port, window: chrome.windows.WINDOW_ID_NONE, said: [] };
   panels.add(panel);
   port.onMessage.addListener((message: Record<string, unknown>) => {
     const done = ready.then(() => fromPanel(panel, message));

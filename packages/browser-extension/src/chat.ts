@@ -262,9 +262,9 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
     // this status's to end, and its own words are not given back: sent again, they would run the stopped task again.
     if (typeof message["unread"] === "string") {
       const { chat, own } = without(c, said);
-      // Another panel of this Chrome's shows them on their way too, and they are not its to give back. Known to none
-      // here, as after the panel was opened again, how they were said is not known: they are taken for heard.
-      if (!own && said !== undefined && c.sending.includes(said)) return chat;
+      // Another panel of this Chrome's takes them (the worker says which). Not sent from here, their panel closed since
+      // or this one opened again, how they were said is not known: they are taken for heard.
+      if (message["elsewhere"] === true) return { ...chat, own: c.own };
       const mark = own ? own.mark : { duringSession: true, at: [Date.now()] };
       return { ...chat, unsent: [...(c.unsent ?? []), { words: message["unread"], ...(mark ? { mark } : {}) }] };
     }
