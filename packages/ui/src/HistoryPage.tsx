@@ -525,11 +525,12 @@ function StepRow({ step: s, size = "compact", onOpen }: { step: TimelineStep; si
     <Row
       id={`step-${s.id}`}
       size={size}
-      label={`${s.title}${s.detail ? ` ${s.detail}` : ""}${s.isError ? ", failed" : ""}`}
+      label={`${s.title}${s.detail ? ` ${s.detail}` : ""}${s.wouldAsk ? ", would have asked" : ""}${s.isError ? ", failed" : ""}`}
       title={
         <>
           <span className="list-row-title-text">{s.title}</span>
           {s.detail && <span className="runs-step-detail">{s.detail}</span>}
+          {s.wouldAsk && <span className="runs-step-asked">{s.wouldAsk === 1 ? "Would have asked" : `${s.wouldAsk} would have asked`}</span>}
         </>
       }
       lead={s.isError ? <ErrorIcon size={13} /> : <span className="runs-step-dot" aria-hidden="true" />}

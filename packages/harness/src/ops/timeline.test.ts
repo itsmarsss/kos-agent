@@ -193,6 +193,17 @@ describe("timeline", () => {
     expect(runSteps(ws.db, 9999)).toBeUndefined();
   });
 
+  it("says how many steps of a call would have asked, each step once, and none of what nobody could judge", () => {
+    const run = runs.start("chat", "c1");
+    const skipped = [{ step: 1, hold: "presses Send" }, { step: 1, hold: "starts an app" }, { step: 3, hold: "pays" }];
+    const record = (over: Partial<Parameters<AuditLog["record"]>[0]>): number => audit.record({ tool: "computer.act", args: {}, result: "done", isError: false, conversationId: "c1", runId: run, ...over });
+    record({ skipped });
+    record({ skipped: [{ step: 1, hold: "not judged", unjudged: true }] });
+    record({ skipped: [] });
+    record({});
+    expect(runSteps(ws.db, run)!.steps.map((s) => s.wouldAsk)).toEqual([2, undefined, undefined, undefined]);
+  });
+
   it("holds the calls of a run's chat made while it ran, kept with no run id, and lists the rest outside a run by who started them", () => {
     const old = runs.start("chat", "c1");
     step(undefined, "files.read");

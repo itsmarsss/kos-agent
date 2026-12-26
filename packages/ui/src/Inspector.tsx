@@ -33,11 +33,15 @@ export function madeIn(conversationId: string | null | undefined): string {
 }
 
 /** A run's raw error, only when it says more than the sentence over it. */
-/** Who let a risky call run, and where: the ask's place ("Approved on Discord, 2:11 PM, #742"), a rule or Auto. */
+/** Who let a call run, and where: the ask's place ("Approved on Discord, 2:11 PM, #742"), a rule, Auto or Whole screen. */
 export function allowedWords(t: Pick<AuditRecord, "decidedVia" | "approvalId" | "createdAt">): string {
+  if (t.decidedVia === "whole-screen") return "By Whole screen";
   const words = decidedWords({ status: "approved", decidedVia: t.decidedVia ?? null, decidedAt: t.createdAt, requestedAt: t.createdAt });
   return t.approvalId ? `${words}, #${t.approvalId}` : words;
 }
+
+/** Why a step is held, as a line of its own. */
+const sentence = (hold: string): string => hold.charAt(0).toUpperCase() + hold.slice(1);
 
 function rawSaysMore(raw: string, said: string): boolean {
   return raw.trim().replace(/\.$/, "").toLowerCase() !== said.replace(/\.$/, "").toLowerCase();
@@ -104,6 +108,7 @@ export function Inspector(props: {
     case "tool": {
       const t = call && call.id === target.data.id ? call : target.data;
       const line = stepLine(t.tool, t.args);
+      const asked = (t.skipped ?? []).filter((s) => !s.unjudged);
       title = line.title;
       subtitle = `Step · ${t.isError ? "Failed" : "Done"}`;
       // What happened, in words, then when; the tool, its arguments and the
@@ -112,7 +117,19 @@ export function Inspector(props: {
         <>
           <p className={`insp-lead${t.isError ? " insp-lead--bad" : ""}`}>{t.isError ? errorWords(t.result, { root: props.workspace }) : (line.detail ?? summarizeAction(t.tool, t.args))}</p>
           {!t.isError && <Block label="What it returned" text={t.result || (call ? "Nothing" : "…")} />}
-          <Facts rows={[["When", momentWords(t.createdAt)], ...(t.riskTier === "risky" ? [["Allowed", allowedWords(t)] as [string, string]] : [])]} />
+          <Facts rows={[["When", momentWords(t.createdAt)], ...(t.riskTier === "risky" || t.decidedVia ? [["Allowed", allowedWords(t)] as [string, string]] : [])]} />
+          {asked.length > 0 && (
+            <Section title="Would have asked">
+              <ul className="insp-rows">
+                {asked.map((s) => (
+                  <li key={`${s.step}-${s.hold}`}>
+                    <span>{sentence(s.hold)}</span>
+                    <span className="insp-meta">Step {s.step}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
           <Details>
             <Facts
               rows={[

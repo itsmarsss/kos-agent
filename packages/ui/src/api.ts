@@ -910,6 +910,8 @@ export interface TimelineStep {
   askedAgain?: number;
   /** The ask whose yes ran it is no longer on record: nothing to ask again. */
   askGone?: true;
+  /** How many of its steps on a screen would have asked, had Whole screen not been on. */
+  wouldAsk?: number;
   createdAt: number;
 }
 
@@ -925,6 +927,8 @@ export interface AuditRecord {
   decidedVia?: string | null;
   /** The ask whose yes ran it, when there was one. */
   approvalId?: number | null;
+  /** With Whole screen on: the steps of the call that would have asked, and why; `unjudged` for one nobody could judge. */
+  skipped?: { step: number; hold: string; unjudged?: true }[] | null;
   /** The chat whose turn made the call; absent from an older host. */
   conversationId?: string | null;
   createdAt: number;

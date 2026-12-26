@@ -147,6 +147,7 @@ export const TOOL_WORDS: Readonly<Record<string, string>> = {
   "computer.start": "Work on your computer",
   "computer.act": "Work on your computer",
   "computer.end": "Give your computer back",
+  "computer.whole": "Whole screen",
   "discord.bind": "Link a Discord channel",
   "discord.make": "Make a Discord channel",
   "discord.access": "Set who may use a channel",

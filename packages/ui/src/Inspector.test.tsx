@@ -85,6 +85,26 @@ describe("who let a risky step run", () => {
   });
 });
 
+describe("a step Whole screen let run", () => {
+  const data = { id: 11, tool: "computer.act", args: "{}", result: "", isError: false, riskTier: "safe", decidedVia: "whole-screen", createdAt: Date.now() };
+
+  it("says so though it is a safe one, and each step that would have asked and why", () => {
+    vi.spyOn(api, "call").mockRejectedValue(new Error("offline"));
+    render(<Inspector target={{ kind: "tool", data: { ...data, skipped: [{ step: 2, hold: "presses “Send”, which sends or posts something others see" }, { step: 3, hold: "not judged: no list", unjudged: true }] } }} onClose={() => {}} />);
+    expect(screen.getByText("By Whole screen")).toBeTruthy();
+    expect(screen.getByText("Would have asked")).toBeTruthy();
+    expect(screen.getByText(/^Presses “Send”/).closest("li")!.textContent).toContain("Step 2");
+    expect(screen.queryByText(/not judged/i)).toBeNull();
+  });
+
+  it("says nothing of asking where nothing would have", () => {
+    vi.spyOn(api, "call").mockRejectedValue(new Error("offline"));
+    render(<Inspector target={{ kind: "tool", data: { ...data, skipped: [] } }} onClose={() => {}} />);
+    expect(screen.getByText("By Whole screen")).toBeTruthy();
+    expect(screen.queryByText("Would have asked")).toBeNull();
+  });
+});
+
 describe("where a step was made", () => {
   it("says a schedule, a blob or a chat, never the owner for a schedule's step", () => {
     expect([madeIn("cron:3"), madeIn("agent:plant-watcher"), madeIn("c-1"), madeIn(null)]).toEqual(["A schedule's run", "Plant watcher, a blob", "A chat", "—"]);

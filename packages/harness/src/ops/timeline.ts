@@ -1,5 +1,6 @@
 import { stepLine, toolWords } from "@kos/shared";
 
+import type { SkippedHold } from "../kernel/caller.js";
 import type { Db } from "../store/db.js";
 import { TALLY_BUCKET_MS, type RunRecord, type RunStatus } from "./runs.js";
 
@@ -56,6 +57,8 @@ export interface TimelineStep {
   askedAgain?: number;
   /** The ask whose yes ran it is no longer on record: nothing to ask again. */
   askGone?: true;
+  /** How many of its steps on a screen would have asked, had Whole screen not been on. */
+  wouldAsk?: number;
   createdAt: number;
 }
 
@@ -124,7 +127,7 @@ function innerOf(db: Db, roots: readonly number[]): Map<number, RunRecord[]> {
   return out;
 }
 
-const STEP_COLUMNS = `a.id, a.tool, a.args, a.is_error, substr(a.result, 1, ${STEP_ERROR_MAX * 2}) AS result, a.created_at, a.approval_id, a.conversation_id`;
+const STEP_COLUMNS = `a.id, a.tool, a.args, a.is_error, substr(a.result, 1, ${STEP_ERROR_MAX * 2}) AS result, a.created_at, a.approval_id, a.conversation_id, a.skipped`;
 /** How many of a thread's newest runs before a call are looked at to place it: a run further back holding it is rare, and its call is then listed outside a run, never lost. */
 export const OWNER_LOOK = 4;
 
@@ -326,11 +329,13 @@ interface StepRow {
   created_at: number;
   approval_id: number | null;
   conversation_id: string | null;
+  skipped: string | null;
 }
 
 const toStep = (s: StepRow): TimelineStep => {
   const line = stepLine(s.tool, s.args);
   const error = s.is_error === 1 ? s.result.replace(/\s+/g, " ").trim() : "";
+  const wouldAsk = new Set(s.skipped ? (JSON.parse(s.skipped) as SkippedHold[]).filter((k) => !k.unjudged).map((k) => k.step) : []).size;
   return {
     id: s.id,
     runId: s.run_id,
@@ -340,6 +345,7 @@ const toStep = (s: StepRow): TimelineStep => {
     ...(error ? { error: error.length > STEP_ERROR_MAX ? `${error.slice(0, STEP_ERROR_MAX - 1)}…` : error } : {}),
     ...(s.approval_id !== null ? { approvalId: s.approval_id } : {}),
     ...(s.conversation_id !== null ? { conversationId: s.conversation_id } : {}),
+    ...(wouldAsk > 0 ? { wouldAsk } : {}),
     createdAt: s.created_at,
   };
 };
@@ -348,7 +354,7 @@ const toStep = (s: StepRow): TimelineStep => {
 function readSteps(db: Db, union: string, params: Record<string, unknown>, limit: number): { steps: TimelineStep[]; total: number } {
   const total = (db.prepare(`SELECT COUNT(DISTINCT id) AS n FROM (${union})`).get(params) as { n: number }).n;
   // One row a call: a call kept with one inner run's id and owned by none is listed once.
-  const steps = db.prepare(`SELECT id, MIN(run_id) AS run_id, tool, args, is_error, result, created_at, approval_id, conversation_id FROM (${union}) GROUP BY id ORDER BY id LIMIT @limit`).all({ ...params, limit }) as StepRow[];
+  const steps = db.prepare(`SELECT id, MIN(run_id) AS run_id, tool, args, is_error, result, created_at, approval_id, conversation_id, skipped FROM (${union}) GROUP BY id ORDER BY id LIMIT @limit`).all({ ...params, limit }) as StepRow[];
   return { steps: steps.map(toStep), total };
 }
 

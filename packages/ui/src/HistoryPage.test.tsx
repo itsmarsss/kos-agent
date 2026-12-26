@@ -187,6 +187,16 @@ describe("History", () => {
     expect(screen.queryByRole("button", { name: /^You, from the dashboard/ })).toBeNull();
   });
 
+  it("says which steps would have asked, had Whole screen not been on", async () => {
+    setup();
+    vi.spyOn(api, "runSteps").mockResolvedValue({ run: run({ id: 3 }), steps: [step(1), step(2, { wouldAsk: 1 }), step(3, { wouldAsk: 3 })], total: 3 });
+    fireEvent.click(await screen.findByRole("button", { name: "7 steps of Weekend menu" }));
+    const fold = await screen.findByRole("list", { name: "Steps of Weekend menu" });
+    expect(await within(fold).findByText("Would have asked")).toBeTruthy();
+    expect(within(fold).getByText("3 would have asked")).toBeTruthy();
+    expect(within(fold).getAllByText(/would have asked/i)).toHaveLength(2);
+  });
+
   it("says a run's steps past those read are in its chat only when it has one", async () => {
     setup({ conversations: [] });
     vi.spyOn(api, "runSteps").mockResolvedValue({ run: page.runs[1]!, steps: [step(1)], total: 250 });
