@@ -377,7 +377,7 @@ private struct CaretAtEnd: NSViewRepresentable {
       super.viewDidMoveToWindow()
       keys = window?.observe(\.firstResponder, options: .initial) { [weak self] _, _ in
         // The field selects once it has them.
-        DispatchQueue.main.async { self?.settle() }
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { self?.settle() } }
       }
     }
 

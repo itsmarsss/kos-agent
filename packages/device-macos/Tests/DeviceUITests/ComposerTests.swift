@@ -251,6 +251,27 @@ struct ComposerTests {
     }
   }
 
+  /// Two quick clicks on Stop: the second, where it stood, is no click off the box, nor a press of what comes there.
+  @Test func aDoubleClickOnStopKeepsTheKeys() async throws {
+    // Another test's window may take the keys meanwhile: that try says nothing.
+    for last in [false, false, true] {
+      let box = Box(draft: "Tidy the slide")
+      box.chat.say("Restyle the chart")
+      box.chat.status(taken: false, story: .some("Working"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
+      box.wait()
+      _ = try box.keys()
+      let stop = try box.middle("Stop KOS")
+      box.click(stop)
+      box.chat.show(conversation: "mac:owner", title: "Q3 review", lines: [.kos("Done."), .you("Restyle the chart", files: []), .kos("Stopped.")])
+      box.click(stop)
+      #expect(!box.chat.stoppable)
+      await box.until(turns: 10) { false }
+      #expect(box.sent == ["Restyle the chart"] && box.voice.mic == .off && box.chat.draft == "Tidy the slide")
+      if box.drawn.window.firstResponder is NSText { return }
+      #expect(!last)
+    }
+  }
+
   /// Hands-free's words stand over the owner's own: Return sends nothing they do not see.
   @Test func returnSendsNothingHidden() async throws {
     let box = Box(draft: "Tidy the slide")
