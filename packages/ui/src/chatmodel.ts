@@ -87,7 +87,7 @@ function useRouteModel(on: boolean): ChatModel | undefined {
           onChange: (model) => {
             const was = current;
             setCurrent(model);
-            void api.saveModelSettings({ reasoning: { model } }).catch(() => setCurrent(was));
+            void api.setThinkingModel(model).catch(() => setCurrent(was));
           },
         },
       ],

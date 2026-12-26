@@ -25,12 +25,10 @@ import {
   activeOwnChat,
   approvalExpiry,
   connectChannel,
-  MODEL_SETTINGS_KEY,
   conversationEvents,
   conversationKind,
   mentionsOf,
   withFrames,
-  parseModelSettings,
   createDashboardServer,
   BrowserSessions,
   browserSessionOf,
@@ -625,8 +623,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     const engine = await kernel.chatModels(chat);
     if (engine) return enginePanelModels(engine);
     const current = kernel.routes()?.["reasoning"]?.model ?? "";
-    const choices = await kernel.availableModels().then((listed) => listed.map((m) => m.id)).catch((): string[] => []);
-    return { current, choices: current && !choices.includes(current) ? [current, ...choices] : choices };
+    const listed = await kernel.availableModels().catch((): Awaited<ReturnType<typeof kernel.availableModels>> => []);
+    const choices = listed.map((m) => m.id);
+    const names = Object.fromEntries(listed.flatMap((m) => (m.name ? [[m.id, m.name]] : [])));
+    return { current, choices: current && !choices.includes(current) ? [current, ...choices] : choices, ...(Object.keys(names).length ? { names } : {}) };
   };
   /** The chat a device panel shows (a Chrome's side panel, a Mac's window): its surface's current one, made only when the owner first speaks there. */
   const surfaceChat = (channel: PanelSurface) => (): { id: string; title: string } | undefined => {
@@ -736,10 +736,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         return panelModels(chat);
       }
       if (!model) return panelModels(current()?.id);
-      const saved = parseModelSettings(kernel.settings.get(MODEL_SETTINGS_KEY));
-      const next = { ...saved, reasoning: { ...saved.reasoning, model } };
-      kernel.settings.set(MODEL_SETTINGS_KEY, next);
-      kernel.applyModelSettings(next);
+      kernel.setThinkingModel(model);
       return panelModels(current()?.id);
     },
   });

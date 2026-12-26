@@ -6644,6 +6644,14 @@ export class Kernel {
     return applyModelSettings(this.inference as Parameters<typeof applyModelSettings>[0], settings);
   }
 
+  /** The model for thinking alone, its provider, effort and every other route left as they were. */
+  setThinkingModel(model: string): string[] {
+    const saved = parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY));
+    const next = { ...saved, reasoning: { ...saved.reasoning, model } };
+    this.settings.set(MODEL_SETTINGS_KEY, next);
+    return this.applyModelSettings(next);
+  }
+
   /**
    * Models this provider will actually accept, asked at call time rather than
    * kept in a list here. A hard-coded list is how the OpenAI route sat on

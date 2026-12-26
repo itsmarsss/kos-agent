@@ -61,13 +61,13 @@ describe("a model's short name, for a narrow message box", () => {
 describe("the box's model on the API loop", () => {
   it("offers the provider's models for thinking, by its names, the id behind each", async () => {
     mockModels("api", "vendor/large-4.8", ["vendor/large-4.8", "vendor/small-3"], { "vendor/large-4.8": "Large 4.8" });
-    const save = vi.spyOn(api, "saveModelSettings").mockResolvedValue({} as never);
+    const save = vi.spyOn(api, "setThinkingModel").mockResolvedValue({} as never);
     const { now } = await read();
     await waitFor(() => expect(now().model.name).toBe("Large 4.8"));
     expect(now().model.choices[0]!.options).toEqual([{ value: "vendor/large-4.8", label: "Large 4.8", tip: "vendor/large-4.8" }, { value: "vendor/small-3", label: "vendor/small-3" }]);
     now().model.choices[0]!.onChange("vendor/small-3");
     await waitFor(() => expect(now().model.name).toBe("vendor/small-3"));
-    expect(save).toHaveBeenCalledWith({ reasoning: { model: "vendor/small-3" } });
+    expect(save).toHaveBeenCalledWith("vendor/small-3");
   });
 
   it("is the way into Settings, Models", async () => {
@@ -80,10 +80,10 @@ describe("the box's model on the API loop", () => {
 
   it("goes back to the model there was when the change is not kept", async () => {
     mockModels("api", "stub", ["stub", "other"]);
-    vi.spyOn(api, "saveModelSettings").mockRejectedValue(new Error("no"));
+    vi.spyOn(api, "setThinkingModel").mockRejectedValue(new Error("no"));
     const { now } = await read();
     now().model.choices[0]!.onChange("other");
-    await waitFor(() => expect(api.saveModelSettings).toHaveBeenCalled());
+    await waitFor(() => expect(api.setThinkingModel).toHaveBeenCalled());
     await waitFor(() => expect(now().model.name).toBe("stub"));
   });
 
