@@ -358,11 +358,12 @@ public struct ChatView: View {
   }
 
   /// Command-Return is Stop's alone: with nothing to stop it does nothing, so pressed as a turn ends it never sends.
-  /// No key changes the mode, so Shift+Tab moves the focus back as anywhere. With the / or @ menu open, the arrows move through it, Tab takes the line picked and Escape
-  /// closes it; with neither, the keys are the box's.
+  /// No key changes the mode, so Shift+Tab moves the focus back as anywhere. With the / or @ menu open, the arrows
+  /// move through it, Tab takes the line picked and Escape closes it; with neither, or a card open over it, the keys
+  /// are not its.
   private func key(_ press: KeyPress) -> KeyPress.Result {
     if press.key == .return { return press.modifiers.contains(.command) ? .handled : .ignored }
-    guard let options = model.menu?.options else { return .ignored }
+    guard opened == nil, let options = model.menu?.options else { return .ignored }
     switch press.key {
     case .upArrow: picked = (picked + options.count - 1) % options.count
     case .downArrow: picked = (picked + 1) % options.count

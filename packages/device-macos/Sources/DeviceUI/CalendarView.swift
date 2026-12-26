@@ -202,7 +202,7 @@ public struct CalendarView: View {
           editing = nil
           model.opened = nil
         }
-        .keyboardShortcut(.cancelAction)
+        .pressedByEscape()
       }
       .padding(.horizontal, 10)
       .frame(height: 40)

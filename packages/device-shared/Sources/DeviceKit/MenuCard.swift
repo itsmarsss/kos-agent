@@ -53,11 +53,32 @@ extension View {
 
   /// Where the menus opened in this view are drawn: over all of it.
   public func menuCardHost() -> some View { modifier(MenuCardHost()) }
+
+  /// Escape presses this button, unless a menu is open in its window: that is the menu's to close, wherever the
+  /// keyboard is.
+  public func pressedByEscape() -> some View { modifier(PressedByEscape()) }
+}
+
+private struct MenuCardUp: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+  fileprivate var menuCardUp: Bool {
+    get { self[MenuCardUp.self] }
+    set { self[MenuCardUp.self] = newValue }
+  }
+}
+
+private struct PressedByEscape: ViewModifier {
+  @Environment(\.menuCardUp) private var menuUp
+
+  func body(content: Content) -> some View { content.keyboardShortcut(menuUp ? nil : .cancelAction) }
 }
 
 private struct MenuCardHost: ViewModifier {
+  @State private var up = false
+
   func body(content: Content) -> some View {
-    content.overlayPreferenceValue(MenuCards.self) { cards in
+    content.environment(\.menuCardUp, up).overlayPreferenceValue(MenuCards.self) { cards in
       GeometryReader { box in
         ZStack(alignment: .topLeading) {
           if !cards.isEmpty {
@@ -77,6 +98,7 @@ private struct MenuCardHost: ViewModifier {
         }
       }
       .animation(Theme.hover, value: cards.map(\.id))
+      .onChange(of: cards.isEmpty) { _, none in up = !none }
       #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in cards.forEach { $0.close() } }
       #endif
@@ -184,6 +206,7 @@ struct MenuList<Value: Hashable>: View {
         VStack(alignment: .leading, spacing: 1) {
           ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
         }
+        .padding(.vertical, Self.inset)
       }
       .padding(.horizontal, Self.inset)
       .onAppear { if let lit = walk.lit { reader.scrollTo(Self.id(lit), anchor: .center) } }
@@ -206,11 +229,13 @@ struct MenuList<Value: Hashable>: View {
       case .chose(let i): done(options[i].value)
       case .closed: done(nil)
       case .ignored: return .ignored
-        .padding(.vertical, Self.inset)
       }
       return .handled
     }
   }
+
+  /// The air round the lines.
+  private static var inset: CGFloat { 5 }
 
   /// A line's place to scroll to; bare numbers are `MoreBelow`'s own.
   private static func id(_ line: Int) -> String { "line \(line)" }
@@ -234,9 +259,6 @@ struct MenuList<Value: Hashable>: View {
     .accessibilityFocused($spoken, equals: i)
     .id(Self.id(i))
   }
-  /// The air round the lines.
-  private static var inset: CGFloat { 5 }
-
 }
 
 /// How the keys move through a menu: the arrows, Home and End, letters to the line they start, Return or Space to
