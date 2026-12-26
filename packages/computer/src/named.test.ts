@@ -328,6 +328,44 @@ for (const surface of PLACES) {
       await vi.waitFor(() => expect(new Set(said()).size).toBe(2));
     });
 
+    it("a chat deleted runs nothing more: its turn stops and what waits behind it goes back, in order, to who sent it", async () => {
+      let asked = 0;
+      // Never answers: only being stopped ends it.
+      const { device, caughtUp, refused, said, kernel, b } = await rig(surface, true, (_task, request) => {
+        asked += 1;
+        return new Promise((_, stopped) => request.signal?.addEventListener("abort", () => stopped(new Error("stopped"))));
+      });
+      caughtUp();
+      device.event("chat.switch", { conversation: b });
+      device.event("chat.send", { chat: b, text: "water the basil" });
+      await vi.waitFor(() => expect(asked).toBe(1), { timeout: 5_000 });
+      device.event("chat.send", { chat: b, text: "and the mint" });
+      device.event("chat.send", { chat: b, text: "and the thyme", voice: true });
+      await vi.waitFor(() => expect(kernel.pending.forConversation(b)).toHaveLength(2));
+      const elsewhere = [
+        kernel.handleMessage("from the dashboard", { sessionId: b, owner: true }),
+        kernel.handleMessage("with a file", { sessionId: b, owner: true, attachments: [{ name: "list.txt", mediaType: "text/plain", data: "basil" }] }),
+        kernel.handleMessage("from a job", { sessionId: b, origin: "system", via: "schedule" }),
+        kernel.dispatchTo(b, "from another chat"),
+      ].map((sent) => sent.then(() => "ran", (err: Error) => [err.name, err.message]));
+      await vi.waitFor(() => expect([kernel.pending.forConversation(b).length, kernel.laneDepth(b)]).toEqual([5, 4]));
+      // Changed on the dashboard as it waited, it goes back as changed.
+      kernel.pending.edit(kernel.pending.forConversation(b)[0]!.id, "and the mint, chopped");
+      const from = device.calls.length;
+      kernel.conversations.remove(b);
+      expect(kernel.pending.forConversation(b)).toEqual([]);
+      expect(await Promise.all(elsewhere)).toEqual(elsewhere.map(() => ["BindingGoneError", GONE]));
+      await vi.waitFor(() => expect(refused()).toHaveLength(2));
+      expect(refused()).toEqual(["and the mint", "and the thyme"].map((words) => [b, words, GONE]));
+      expect(device.calls.filter((c) => c.method === "chat.status" && c.params["gone"] === true).map((c) => c.params["unread"])).toEqual(["and the mint, chopped", undefined]);
+      // Another is shown for it first, for them to come back to its box.
+      const told = device.calls.slice(from).filter((c) => c.params["gone"] !== undefined);
+      expect(told[0]).toMatchObject({ method: "chat.show", params: { chat: null, gone: b } });
+      expect(told.findIndex((c) => c.method === "chat.status")).toBe(told.length - 2);
+      await vi.waitFor(() => expect(kernel.laneDepth(b)).toBe(0));
+      expect([asked, kernel.isWorking(b), said(b)]).toEqual([1, false, ["water the basil"]]);
+    });
+
     it("names no chat but the surface's own for a mode, a blob's thread that a turn from here runs in neither", async () => {
       const { device, panel, caughtUp, kernel, elsewhere } = await rig(surface);
       caughtUp();

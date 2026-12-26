@@ -234,6 +234,8 @@ export class DevicePanel implements ChannelAdapter {
   private readonly making = new WeakMap<InboundMessage, (chat: string | undefined) => void>();
   /** The chat a /new made, by device, until that device has answered that it is shown. */
   private readonly unseen = new Map<string, string>();
+  /** The latest words given back on each device for a chat that is gone: the next wait for them (ofGone). */
+  private readonly givingBack = new Map<string, Promise<unknown>>();
   /** How often the owner pressed Stop on each device: words that wait on a /new meanwhile do not run. */
   private readonly stops = new Map<string, number>();
   /** The approvals this panel showed its devices, by id, with the chat each is for: the only ones a device here may decide. */
@@ -521,8 +523,7 @@ export class DevicePanel implements ChannelAdapter {
       fail: async (message, unread, gone) => {
         over();
         if (gone) {
-          await this.show(device);
-          return status({ error: message, gone: true });
+          return this.ofGone(device, () => status({ error: message, gone: true, ...(unread === undefined || unread === msg.text ? {} : { unread }) }));
         }
         if (unread !== undefined) return status({ error: message, unread });
         await status({ story: null, error: message });
@@ -679,6 +680,16 @@ export class DevicePanel implements ChannelAdapter {
     this.screens.set(device, chat?.id ?? null);
     await this.asksOf(device);
     await this.soFar(device);
+  }
+
+  /** Words of a chat that is gone, given back on a device in the order they were refused, each once the chat it goes to is shown. */
+  private async ofGone(device: string, back: () => Promise<unknown>): Promise<void> {
+    const mine = (this.givingBack.get(device) ?? Promise.resolve()).then(async () => {
+      await this.show(device);
+      await back();
+    });
+    this.givingBack.set(device, mine.catch(() => undefined));
+    await mine;
   }
 
   /** What waits on the owner in the chat a device shows, to decide there. */
@@ -848,7 +859,7 @@ export class DevicePanel implements ChannelAdapter {
             const said = { said: text, error: why };
             // Of a chat that is not this panel's, nothing is told but its id, given back; the words come back to the box
             // in sight, so what the device shows is one that is there.
-            if (gone) void this.show(device).then(() => this.tell(device, "chat.status", { chat: chat ?? null, conversation: chat ?? null, held: false, gone: true, ...said }));
+            if (gone) void this.ofGone(device, () => this.tell(device, "chat.status", { chat: chat ?? null, conversation: chat ?? null, held: false, gone: true, ...said }));
             else void this.tell(device, "chat.status", this.statusOf(chat, { ...said, ...(stopped ? { unread: stopped.words } : {}) }));
             return;
           }

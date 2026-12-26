@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Kernel, RESTARTED, SHUT_DOWN, STOPPED_BEFORE } from "./kernel.js";
 import { handleApiRequest } from "./server.js";
@@ -320,6 +320,18 @@ describe("a message sent while a turn is running", () => {
     expect(asked).toBe(2);
     const notes = kernel.sessions.get(id).filter((m) => m.role === "assistant").flatMap((m) => m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])));
     expect(notes[0]).toBe("2 queued messages were not run after a restart; resend?\n> a schedule's\n> from before flags");
+  });
+
+  it("runs no more of what a restart left waiting once its chat is deleted", async () => {
+    const id = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Left" }).id;
+    for (const text of ["one", "two", "three"]) kernel.pending.add(id, text, [], undefined, { owner: true });
+    kernel.close();
+    kernel = await Kernel.boot({ rootDir: root, inference: held });
+    kernel.replayQueued();
+    await vi.waitFor(() => expect(asked).toBe(1));
+    kernel.conversations.remove(id);
+    await drain();
+    expect(asked).toBe(1);
   });
 
   it("keeps every flag of what it runs after a restart, and announces what waited too long or a shut room's guest", async () => {

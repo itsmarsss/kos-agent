@@ -39,6 +39,13 @@ export interface RoomSeed {
  */
 export class BindingGoneError extends Error {
   override name = "BindingGoneError";
+  /** `words`: the message as it stood when its chat was deleted under it, where it waited there. */
+  constructor(
+    message: string,
+    readonly words?: string,
+  ) {
+    super(message);
+  }
 }
 
 /**

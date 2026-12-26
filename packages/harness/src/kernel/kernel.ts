@@ -300,8 +300,18 @@ const TYPED_SURFACES: ReadonlySet<string> = new Set(["dashboard", "chrome", "mac
 
 /** What became of words said while a turn ran: heard by it, left for a turn of their own, dropped while they waited, or still waiting when the owner pressed Stop or the kill switch shut KOS off. */
 type Heard = "heard" | "left" | "dropped" | Unread;
-/** Which Stop took words before KOS read them: the owner's, or the kill switch. */
-type Unread = "stopped" | "shut";
+/** What took words before KOS read them: the owner's Stop, the kill switch, or their chat deleted. */
+type Unread = "stopped" | "shut" | "gone";
+/** One message on its way to a turn, from anyone: `how` is set by what takes it before `over`, `words` as they stood then. */
+interface Waiting {
+  /** The owner's own words, which a Stop takes too. */
+  readonly owners: boolean;
+  /** The row it waits in, which is the message meanwhile. */
+  row?: number;
+  how?: Unread;
+  words?: string;
+  over: () => void;
+}
 
 
 /** How long a button KOS sent stays pressable. */
@@ -517,6 +527,9 @@ export function heardNotRunNote(said: string[]): string {
   const more = said.length > shown.length ? `\n> and ${said.length - shown.length} more` : "";
   return `Heard before you stopped KOS, and not run:\n${shown.join("\n")}${more}`;
 }
+
+/** Said to whoever sent words to a chat that is gone, or that is deleted as they wait there. */
+const CHAT_GONE = "That chat is not here any more. Your words were not sent.";
 
 /** The owner's typed words a Stop took before KOS read them: said in the chat, whole, so they are kept even where no sender is left to take them back. */
 export function unreadNote(said: string, how: "stopped" | "shut"): string {
@@ -795,8 +808,8 @@ export class Kernel {
    * stopped at all.
    */
   private readonly stops = new Map<string, Map<string, AbortController>>();
-  /** The owner's words on their way to a turn in each chat, each marked by a Stop that lands before its turn comes: those are not run. Held only while they wait. */
-  private readonly unread = new Map<string, Set<{ how?: Unread }>>();
+  /** What is on its way to a turn in each chat, each marked by a Stop or a deletion that lands before its turn comes: those are not run. Held only while they wait. */
+  private readonly unread = new Map<string, Set<Waiting>>();
 
   /** Turn progress, for readers watching a conversation as it runs. */
   readonly progress = new ProgressBus({ scrub: (text) => this.secrets.scrub(text), settled: (text) => this.secrets.settled(text) });
@@ -1410,8 +1423,8 @@ export class Kernel {
       // and what is parked, recorded and sent is then only that.
       // A Stop pressed while the files are read lands after the send, not before it: the words are not a turn asked for since.
       const reading = this.awaitingTurn(sessionId, opts);
-      const read = await readAttachments(attachments).finally(() => reading?.over());
-      if (reading?.how) throw this.unreadBy(sessionId, text, reading.how);
+      const read = await readAttachments(attachments).finally(() => reading.over());
+      if (reading.how) throw this.unreadBy(sessionId, text, reading.how);
       opts = { ...opts, attachments: read, kept };
     }
 
@@ -1447,14 +1460,15 @@ export class Kernel {
     // What a device sends with them that they did not write (the title of the window beside its chat, words its
     // microphone heard while KOS worked it) holds nothing back: the turn that takes them is tainted with it (hear).
     // An ask that starts tainted by what it is about still waits for a turn of its own.
-    // The owner's own words, from here until their turn comes: a Stop pressed meanwhile takes them too.
+    // From here until its turn comes: a Stop pressed meanwhile takes the owner's own words, and a deletion anyone's.
     const mine = this.awaitingTurn(sessionId, opts);
     if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.tainted?.length && !opts.replyNote && !opts.roomTalk && !opts.quote) {
-      const waiting = this.pending.add(sessionId, text, [], originOf(opts), flagsOf(opts));
+      const waiting = (mine.row = this.pending.add(sessionId, text, [], originOf(opts), flagsOf(opts)));
       const how = await new Promise<Heard>((taken) => this.steered.set(sessionId, [...(this.steered.get(sessionId) ?? []), { id: waiting, ...(opts.channel ? { channel: opts.channel } : {}), taken }]));
-      if (how !== "left") mine?.over();
+      if (how !== "left") mine.over();
       if (how === "heard") return { reply: "", halted: false, sessionId, steered: true };
       if (how === "dropped") return dropped;
+      if (how === "gone") throw this.unreadBy(sessionId, mine.words ?? text, how);
       if (how !== "left") {
         // The row is the message: as the owner last edited it, and nothing at all once they dropped it.
         const row = this.pending.get(waiting);
@@ -1469,16 +1483,18 @@ export class Kernel {
         const row = this.pending.get(waiting);
         if (!row) return dropped;
         this.pending.take(waiting);
+        delete mine.row;
         ran = waiting;
         text = row.text;
       }
     } else if (useSession && this.queue.depthOf(sessionId) > 0) {
-      parked = this.pending.add(sessionId, text, opts.attachments ?? [], originOf(opts), flagsOf(opts));
+      parked = mine.row = this.pending.add(sessionId, text, opts.attachments ?? [], originOf(opts), flagsOf(opts));
     }
 
     return this.queue.enqueue(async () => {
-      const stopped = mine?.how;
-      mine?.over();
+      const stopped = mine.how;
+      mine.over();
+      if (stopped === "gone") throw this.unreadBy(sessionId, mine.words ?? text, stopped);
       if (parked !== undefined) {
         const row = this.pending.get(parked);
         if (!row) return dropped;
@@ -3013,7 +3029,8 @@ export class Kernel {
     for (const row of this.pending.leftover()) byChat.set(row.conversationId, [...(byChat.get(row.conversationId) ?? []), row]);
     const lateBy = Date.now() - LATE_RUN_MS;
     for (const [conversationId, rows] of byChat) {
-      const userId = this.conversations.get(conversationId)?.userId ?? this.profile.ownerId;
+      const known = this.conversations.get(conversationId);
+      const userId = known?.userId ?? this.profile.ownerId;
       const runs: { text: string; opts: Parameters<Kernel["handleMessage"]>[1] }[] = [];
       const notRun: string[] = [];
       for (const row of rows) {
@@ -3043,10 +3060,11 @@ export class Kernel {
         const quoted = notRun.map((t) => `> ${t.replace(/\s+/g, " ").slice(0, 200)}`).join("\n");
         this.noteIn(conversationId, `${notRun.length} queued message${notRun.length === 1 ? " was" : "s were"} not run after a restart; resend?\n${quoted}`);
       }
-      // One after another, in the order they were sent. A comment's turn takes its one-at-a-time place again, and lets it and its leave to reply go when it has really ended.
+      // One after another, in the order they were sent, for as long as their chat is there. A comment's turn takes its one-at-a-time place again, and lets it and its leave to reply go when it has really ended.
       void runs.reduce<Promise<unknown>>(
         (prev, r) =>
           prev.then(async () => {
+            if (known && !this.conversations.get(conversationId)) return;
             const asked = r.opts?.replyNote;
             const key = asked ? `note:${asked.artifact}#${asked.note}` : undefined;
             const took = key !== undefined && this.askTurns.begin(key);
@@ -4046,8 +4064,11 @@ export class Kernel {
     // project up, which it was dispatched to do.
     const projectChat = conversation.id.startsWith("project:");
     const orchestrates = projectChat || conversation.id === orchestratorId(this.profile.ownerId);
-    const turn = (): Promise<HandleResult> =>
-      this.runTurn(text, conversation.userId, conversation.id, {
+    const mine = this.awaitingTurn(conversation.id, { from });
+    const turn = async (): Promise<HandleResult> => {
+      mine.over();
+      if (mine.how) throw this.unreadBy(conversation.id, text, mine.how);
+      return this.runTurn(text, conversation.userId, conversation.id, {
         channel: "dispatch",
         attended: as.attended,
         owner: as.owner,
@@ -4058,6 +4079,7 @@ export class Kernel {
         // A guest's work is no orchestrator's: it runs with the guest tools the target's own scope allows.
         ...(orchestrates && !as.guest ? { grant: projectChat ? PROJECT_ORCHESTRATOR_GRANT : [...CHAT_TOOLS, ...BLOB_TOOLS, ...DISCORD_TOOLS], allow: projectChat ? [...PROJECT_ORCHESTRATOR_SCOPE] : [...ORCHESTRATOR_SCOPE] } : {}),
       });
+    };
     /*
      * In the target's own lane, behind anything already running there.
      *
@@ -5175,7 +5197,7 @@ export class Kernel {
   /** A chat of a surface's own that it named; one gone since is said so, never answered in another. */
   private ownConversation(id: string, channel: string): Conversation {
     const own = this.conversations.get(id);
-    if (own?.channel !== channel) throw new BindingGoneError("That chat is not here any more. Your words were not sent.");
+    if (own?.channel !== channel) throw new BindingGoneError(CHAT_GONE);
     return own;
   }
 
@@ -6910,7 +6932,7 @@ export class Kernel {
     for (const stop of stops.values()) stop.abort(why);
     // Words said before the press and not yet heard are not a turn the owner asked for after it: given back, not run.
     const how: Unread = why === KILL_SWITCH_STOP ? "shut" : "stopped";
-    for (const mine of this.unread.get(sessionId) ?? []) mine.how ??= how;
+    for (const mine of this.unread.get(sessionId) ?? []) if (mine.owners) mine.how ??= how;
     // What a microphone heard stays for the turn's end, which says in the chat that it was not run: no box holds it to give back to.
     // A row the owner dropped while it waited was not sent at all, and is not given back as if it were.
     const heard: NonNullable<ReturnType<typeof this.steered.get>> = [];
@@ -6927,12 +6949,32 @@ export class Kernel {
     return true;
   }
 
-  /** The owner's own words are on their way to a turn in this chat: `how` is set by a Stop that lands before `over`. Nothing for anyone else's. */
-  private awaitingTurn(sessionId: string, opts: { owner?: boolean; origin?: string; from?: unknown }): { how?: Unread; over: () => void } | undefined {
-    if (opts.owner !== true || opts.origin === "system" || opts.from) return undefined;
+  /**
+   * A chat was deleted: it runs nothing more. What waits for a turn there, whoever sent it, is taken as it stands and
+   * goes back to its sender, as to a chat that is gone, and the turns running there stop.
+   */
+  chatDeleted(id: string): void {
+    this.rememberGone(id);
+    for (const mine of this.unread.get(id) ?? []) {
+      const row = mine.row === undefined ? undefined : this.pending.get(mine.row);
+      // Dropped by the owner while it waited: not sent at all.
+      if (mine.row !== undefined && !row) continue;
+      mine.how = "gone";
+      if (row) mine.words = row.text;
+    }
+    const steered = this.steered.get(id) ?? [];
+    this.steered.delete(id);
+    for (const w of steered) w.taken(this.pending.get(w.id) ? "gone" : "dropped");
+    for (const row of this.pending.forConversation(id)) this.pending.remove(row.id);
+    this.stop(id);
+  }
+
+  /** Something is on its way to a turn in this chat, until `over`. */
+  private awaitingTurn(sessionId: string, opts: { owner?: boolean; origin?: string; from?: unknown }): Waiting {
     const waiting = this.unread.get(sessionId) ?? new Set();
     this.unread.set(sessionId, waiting);
-    const mine: { how?: Unread; over: () => void } = {
+    const mine: Waiting = {
+      owners: opts.owner === true && opts.origin !== "system" && !opts.from,
       over: () => {
         waiting.delete(mine);
         if (!waiting.size && this.unread.get(sessionId) === waiting) this.unread.delete(sessionId);
@@ -6946,9 +6988,10 @@ export class Kernel {
    * Words a Stop took before KOS read them, as they stood when it landed:
    * said in the chat for the owner alone (no model reads the line), so they
    * are kept where the sender is gone (a page reloaded, a phone locked, a
-   * restart), and handed back to a sender that is still there.
+   * restart), and handed back to a sender that is still there. A chat that is gone holds no line.
    */
-  private unreadBy(sessionId: string, words: string, how: Unread): StoppedUnreadError {
+  private unreadBy(sessionId: string, words: string, how: Unread): Error {
+    if (how === "gone") return new BindingGoneError(CHAT_GONE, words);
     this.noteForOwner(sessionId, unreadNote(words, how));
     return new StoppedUnreadError(words, how === "shut");
   }
