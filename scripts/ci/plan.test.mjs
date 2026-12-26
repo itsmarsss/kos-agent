@@ -18,12 +18,15 @@ const uiRan = [job("plan"), job("static"), ...shards("unit"), ...shards("chrome"
 const without = (name) => uiRan.filter((ran) => ran.name !== name);
 
 /** A push to main merging head `pr` on `m1`, whose tree `t` passed on the pull request in run 9. */
-function world({ changed = ["packages/ui/src/App.tsx"], main = [green("m1")], run = {}, tree = "t", jobs = [...uiRan, checked()], total = jobs.length, parents = ["m1", "pr"], broken } = {}) {
+function world({ changed = ["packages/ui/src/App.tsx"], main = [green("m1")], run = {}, tree = "t", jobs = [...uiRan, checked()], total = jobs.length, parents = ["m1", "pr"], broken, full = [], mainJobs = [] } = {}) {
   const since = [];
   const git = { tree, parents, history: ["m1", "m0"], changedSince: (sha) => (since.push(sha), changed) };
   const api = async (path) => {
     if (broken && path.includes(broken)) throw new Error("503");
-    if (path.includes("/workflows/ci.yml/runs?branch=main&")) return { workflow_runs: main };
+    const event = /ci\.yml\/runs\?branch=main&event=(\w+)&status=completed&per_page=1$/.exec(path)?.[1];
+    if (event) return { workflow_runs: full.filter((r) => r.event === event) };
+    if (path.includes("/runs/5/jobs?filter=latest&")) return { total_count: mainJobs.length, jobs: mainJobs };
+    if (path.includes("/workflows/ci.yml/runs?branch=main&status=success&")) return { workflow_runs: main };
     if (path.includes("/runs?head_sha=pr&")) return { workflow_runs: [{ ...own, id: 9, event: "pull_request", head_sha: "pr", html_url: "run 9", ...run }] };
     if (path.includes("/runs/9/jobs?filter=latest&")) return { total_count: total, jobs };
     throw new Error(`asked for ${path}`);
@@ -61,6 +64,41 @@ describe("the plan of a pull request", () => {
 
   it("is every job at night, by hand, and on a push elsewhere", async () => {
     for (const [event, ref] of [["schedule", "refs/heads/main"], ["workflow_dispatch", "refs/heads/main"], ["push", "refs/heads/x"]]) expect((await world().ask(event, ref)).jobs).toEqual(JOBS);
+  });
+});
+
+describe("a full run of main that did not succeed", () => {
+  const ended = (conclusion, over = {}) => green("m1", { event: "schedule", conclusion, created_at: "2026-12-20T06:17:00Z", ...over });
+  const push = (over = {}) => green("m1", { id: 5, created_at: "2026-12-20T10:00:00Z", ...over });
+  const every = JOBS.flatMap((name) => (SHARDS[name] ? shards(name) : [job(name)]));
+
+  it.each(["failure", "cancelled", "timed_out"])("makes every job run on main and on pull requests: %s, though its commit's own push passed", async (conclusion) => {
+    const w = world({ full: [ended(conclusion)], changed: ["docs/words.md"] });
+    expect((await w.pull()).jobs).toEqual(JOBS);
+    expect((await w.push()).jobs).toEqual(JOBS);
+    expect((await world({ full: [ended(conclusion)] }).push()).jobs).toEqual(JOBS);
+  });
+
+  it("no longer does once a later full run passed", async () => {
+    const full = [ended("failure"), ended("success", { event: "workflow_dispatch", created_at: "2026-12-20T09:00:00Z" })];
+    expect((await world({ full }).pull()).jobs).toEqual(UI);
+    expect((await world({ full: [ended("success"), { ...full[1], conclusion: "failure" }] }).pull()).jobs).toEqual(JOBS);
+  });
+
+  it("no longer does once a later push ran and passed every job", async () => {
+    expect((await world({ full: [ended("failure")], main: [push()], mainJobs: every }).pull()).jobs).toEqual(UI);
+  });
+
+  it.each([
+    ["left a job out", { mainJobs: every.map((ran) => (ran.name === "device-ios" ? job("device-ios", "skipped") : ran)) }],
+    ["was before it", { mainJobs: every, main: [push({ created_at: "2026-12-20T05:00:00Z" })] }],
+    ["is not behind this commit", { mainJobs: every, main: [green("m1"), push({ head_sha: "elsewhere" })] }],
+  ])("still does when the push that passed %s", async (_, over) => {
+    expect((await world({ full: [ended("failure")], main: [push()], ...over }).pull()).jobs).toEqual(JOBS);
+  });
+
+  it("is not a fork's", async () => {
+    expect((await world({ full: [ended("failure", { head_repository: { full_name: "x/kos" } })] }).pull()).jobs).toEqual(UI);
   });
 });
 
@@ -148,6 +186,16 @@ describe("the workflow", () => {
       const matrix = /\n {8}shard: \[(.*)\]\n/.exec(jobs.get(name))?.[1].split(", ").map(Number);
       expect(matrix, name).toEqual(SHARDS[name] && Array.from({ length: SHARDS[name] }, (_, i) => i + 1));
     }
+  });
+
+  it("gives every job a time limit, as the check waits for them all", () => {
+    for (const [name, text] of jobs) expect(Number(/\n {4}timeout-minutes: (\d+)\n/.exec(text)?.[1]), name).toBeLessThanOrEqual(30);
+  });
+
+  it("names every action by its digest", () => {
+    const used = [...text.matchAll(/uses: (.*)/g)].map((m) => m[1]);
+    expect(used.length).toBeGreaterThan(5);
+    for (const action of used) expect(action).toMatch(/^[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
   });
 
   it("records the tree last in the check, under the name the plan looks for", () => {
