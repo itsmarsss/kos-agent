@@ -34,6 +34,12 @@ describe("the list of files from outside", () => {
     expect(one).toEqual([...files, ...Array.from({ length: 6 }, (_, i) => `p/s${i}/f.md`)]);
   });
 
+  it("never marks all projects or all blobs whole", () => {
+    const wide = ["projects/a/x.md", "projects/b/y.md", "projects/c.md", "projects/d.md"];
+    expect(withListed(["q/1.md"], wide, 2)).toEqual(["q/1.md", ...wide]);
+    expect(withListed(["q/1.md"], ["blobs/a/x.md", "blobs/b/y.md"], 1)).toEqual(["q/1.md", "blobs/a/x.md", "blobs/b/y.md"]);
+  });
+
   it("folds twenty thousand files in four thousand folders in one pass", () => {
     const many = Array.from({ length: 20_000 }, (_, i) => `p/out/d${i % 4000}/f${i}.js`);
     const looks = vi.spyOn(String.prototype, "lastIndexOf");

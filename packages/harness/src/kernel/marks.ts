@@ -1,9 +1,6 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Db } from "../store/db.js";
-import { isKernelTable, tableNames } from "../tools/fence.js";
-
 /**
  * What a program changed, told by looking before and after: the files of a
  * folder by size and time, and the tables by their newest row and count. A
@@ -48,21 +45,6 @@ export function fileMarks(root: string, folder: string): Map<string, string> {
     }
   };
   walk(folder.replace(/\/+$/, ""));
-  return out;
-}
-
-/** The workspace's own tables, each with its newest row and its count. An update in place moves neither: see docs/security.md. */
-export function tableMarks(db: Db): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const name of tableNames(db)) {
-    if (isKernelTable(name)) continue;
-    try {
-      const row = db.prepare(`SELECT max(rowid) AS top, count(*) AS n FROM "${name.replace(/"/g, '""')}"`).get() as { top: number | null; n: number };
-      out.set(name, `${row.top ?? 0}:${row.n}`);
-    } catch {
-      // A view or a virtual table without rowids: nothing to compare.
-    }
-  }
   return out;
 }
 

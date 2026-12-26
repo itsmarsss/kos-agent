@@ -15,7 +15,7 @@ export type TaintKind = "page" | "mail" | "doc" | "file" | "artifact" | "guest" 
 /** One thing a turn read that the owner did not write: what kind, and where it came from (a host, a sender, a file, a table). */
 export interface TaintSource {
   kind: TaintKind;
-  /** Host, sender, file name, table or server: short, scrubbed, never a value of the owner's. */
+  /** Host, sender, file name, table or server: short and scrubbed. A row's words only in quotes (inQuotes), where they say which row it is. */
   where?: string;
 }
 
@@ -51,6 +51,15 @@ export function cleanWhere(where: string | undefined): string | undefined {
   const line = showInvisible((where ?? "").replace(BIDI, "").replace(/[\u0000-\u001f\u007f\u2028\u2029<>`"]+/g, " ").replace(/\s+/g, " ").trim());
   if (!line) return undefined;
   return line.length > WHERE_MAX ? `${line.slice(0, WHERE_MAX - 1).trimEnd()}…` : line;
+}
+
+/** The longest a title reads in quotes, so a place that holds one is never cut inside them. */
+const QUOTED_MAX = 27;
+
+/** Outside words as a part of KOS's own sentence: in quotes they cannot close, since none of their own is left in. */
+export function inQuotes(words: string): string {
+  const line = (cleanWhere(words.replace(/[\u201c-\u201f\u2033\u2036\u00ab\u00bb\u300c-\u300f\u301d-\u301f\uff02]+/g, " ")) ?? "").trim();
+  return `\u201c${line.length > QUOTED_MAX ? `${line.slice(0, QUOTED_MAX - 1).trimEnd()}\u2026` : line}\u201d`;
 }
 
 /** Whether two sources are the same one. */

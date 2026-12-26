@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { resolve } from "node:path";
+import { resolve, sep } from "node:path";
 
+import { envFilePath } from "../secrets/envpath.js";
 import { realOf, vaultDir } from "../secrets/vault.js";
 import { bubblewrap, bwrapCommand } from "./bwrap.js";
 import type { JailNat } from "./jailrun.js";
@@ -114,15 +115,19 @@ export function kosPorts(env: NodeJS.ProcessEnv = process.env): number[] {
 
 /**
  * Files no jailed program may read wherever they are: this boot's write key,
- * the env file KOS_ENV_FILE names, KOS's keys under every home's ~/.kos, and the secrets vault's folder (with its key and
- * scrub index) and sequence record wherever KOS_VAULT_DIR puts them, and
+ * the env file wherever it is (envFilePath), KOS's keys under every home's
+ * ~/.kos, HOME's own even where HOME is "/", and the secrets vault's folder
+ * (with its key and scrub index) and sequence record wherever KOS_VAULT_DIR puts them, and
  * the Google sign-in wherever KOS_GOOGLE_DIR puts it, and the owner's
  * connected accounts and their record wherever KOS_CONNECTIONS_DIR puts them.
  */
 export function kosSecretFiles(env: NodeJS.ProcessEnv = process.env, homes: readonly string[] = shutHomes()): string[] {
   // Real, so a vault folder reached through a link is denied where it really is.
   const vault = realOf(vaultDir(env));
-  return [...new Set([env.KOS_WRITE_KEY_FILE?.trim(), env.KOS_ENV_FILE?.trim() ? realOf(env.KOS_ENV_FILE.trim()) : undefined, env.KOS_WEBPUSH_KEY_FILE?.trim() ? resolve(env.KOS_WEBPUSH_KEY_FILE.trim()) : undefined, env.KOS_APNS_KEY_FILE?.trim() ? resolve(env.KOS_APNS_KEY_FILE.trim()) : undefined, env.KOS_UNDO_DIR?.trim() ? realOf(env.KOS_UNDO_DIR.trim()) : undefined, ...homes.map((home) => realOf(resolve(home, ".kos"))), vault, `${vault}.seq`, resolve(googleDir(env)), `${resolve(googleDir(env))}.settings.json`, realOf(connectionsDir(env)), registryFile(realOf(connectionsDir(env))), backupFile(realOf(connectionsDir(env)))].filter((p): p is string => !!p))];
+  const kos = [homedir(), ...homes].map((home) => realOf(resolve(home, ".kos")));
+  // One in a ~/.kos is shut with that folder.
+  const envFile = realOf(envFilePath(env));
+  return [...new Set([env.KOS_WRITE_KEY_FILE?.trim(), kos.some((folder) => envFile.startsWith(`${folder}${sep}`)) ? undefined : envFile, env.KOS_WEBPUSH_KEY_FILE?.trim() ? resolve(env.KOS_WEBPUSH_KEY_FILE.trim()) : undefined, env.KOS_APNS_KEY_FILE?.trim() ? resolve(env.KOS_APNS_KEY_FILE.trim()) : undefined, env.KOS_UNDO_DIR?.trim() ? realOf(env.KOS_UNDO_DIR.trim()) : undefined, ...kos, vault, `${vault}.seq`, resolve(googleDir(env)), `${resolve(googleDir(env))}.settings.json`, realOf(connectionsDir(env)), registryFile(realOf(connectionsDir(env))), backupFile(realOf(connectionsDir(env)))].filter((p): p is string => !!p))];
 }
 
 export interface JailedCommand {

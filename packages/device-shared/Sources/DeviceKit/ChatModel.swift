@@ -189,6 +189,9 @@ public final class ChatModel: ObservableObject {
     /// A choice as the owner reads it.
     public func label(_ choice: String) -> String { labels?[choice] ?? choice }
 
+    /// What answers, by its name alone: the list says which is the default.
+    public var name: String { ModelName.plain(label(current)) }
+
     /// Something to pick from, and something chosen to show.
     public var offered: Bool { !choices.isEmpty && (labels != nil || !current.isEmpty) }
   }
@@ -359,16 +362,18 @@ public final class ChatModel: ObservableObject {
   @Published public var besideHidden = false
   /// This chat's session on this Mac, working or paused for the owner: what the app card says of the app in front.
   @Published public var session: Session? {
-    didSet { if !busy { stopOver() } }
+    didSet { if !stoppable { stopOver() } }
   }
   /// This chat's ask for a session, up on the owner's screen.
   @Published public var consent: Consent? {
-    didSet { if !busy { stopOver() } }
+    didSet { if !stoppable { stopOver() } }
   }
   /// What KOS says the running turn waits on the owner for.
   @Published public private(set) var waiting: Wait?
   /// KOS says the owner has the Mac, and the turn waits for it back.
-  @Published public private(set) var held = false
+  @Published public private(set) var held = false {
+    didSet { if !stoppable { stopOver() } }
+  }
   /// Whether this Mac is paired with any KOS at all.
   @Published public var paired = false
   /// The line to the KOS this window talks to; none while nothing is paired.
@@ -909,11 +914,14 @@ public final class ChatModel: ObservableObject {
   /// The owner took the Mac over from this chat's turn: it waits for them to hand it back.
   public var heldByOwner: Bool { held || session == .paused }
 
-  /// Something of this chat's is going: a turn, a session, or an ask for one. The box's button stops it.
+  /// Something of this chat's is going: a turn, a session, or an ask for one.
   public var busy: Bool { working || session != nil || consent != nil }
 
+  /// Something Stop would end: what is going, or a session the owner holds with no turn running.
+  public var stoppable: Bool { busy || heldByOwner }
+
   /// Stop was pressed and what was going has not ended yet.
-  public var stopping: Bool { stopPressed != nil && busy }
+  public var stopping: Bool { stopPressed != nil && stoppable }
 
   /// The button is down: pressed, and not yet so late that it can be pressed again.
   public var stopDown: Bool { stopping && !stopLate }
@@ -921,7 +929,7 @@ public final class ChatModel: ObservableObject {
   /// Stop was pressed for this chat, in its box or on the bar, the menu or the key: said now, as KOS is told and
   /// whatever it takes to answer. Whoever tells KOS calls this (the Mac's `ChatController.tellStop`).
   public func stopTold() {
-    guard busy else { return }
+    guard stoppable else { return }
     let pressed = Date()
     stopPressed = pressed
     stopLate = false

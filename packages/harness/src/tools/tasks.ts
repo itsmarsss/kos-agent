@@ -1,3 +1,5 @@
+import { inQuotes } from "@kos/shared";
+
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { projectTable, slugify } from "../systems/identifiers.js";
@@ -244,7 +246,8 @@ function defineTasksTools(ctx: ModuleContext): void {
         const shown = rows.filter((row) => outside === "all" || kept.has(row.id));
         const first = shown[0];
         // By its title, and the app that made it, which an ask names: so the owner knows which task to tick off or reword.
-        return first && { kind: "stored", where: shown.length > 1 ? `${shown.length} tasks, one "${first.title}"` : `${first.made_by ? `${first.made_by.split(",")[0]!}'s` : "the"} task "${first.title}"` };
+        const maker = first?.made_by ? `, by ${first.made_by.split(",")[0]!}` : "";
+        return first && { kind: "stored", where: shown.length > 1 ? `tasks, one of them ${inQuotes(first.title)}` : `the task ${inQuotes(first.title)}${maker}` };
       },
     },
     { tags: ["tasks"] },

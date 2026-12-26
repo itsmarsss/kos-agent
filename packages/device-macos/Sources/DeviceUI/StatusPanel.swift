@@ -193,9 +193,6 @@ public struct RowPlacement: Equatable {
 /// is never moved, everything else is drawn at once; and a press on a deciding row counts only once the row has
 /// stood where it is for a moment.
 public enum StatusPanelRule {
-  /// How long a deciding row must have stood in its place before a press on it counts.
-  public static let settle: TimeInterval = 0.5
-
   /// The rows to draw now, and whether they are in their proper order. With no row under the pointer, or when the
   /// rows as they should be leave that row and all above it where they are, they are drawn as they should be. When
   /// they would move the row under the pointer (`hovered`, its place among `shown`), or the head over the rows has
@@ -228,12 +225,12 @@ public enum StatusPanelRule {
 
   /// Whether a press on a row counts, by the pointer or by Return. Any row that decides nothing, Stop above all,
   /// at once. Approve and Deny only for the ask that is waiting now (`ask`: a row kept under the pointer may be an
-  /// ask's that was settled since), and only after standing in place for `settle`.
+  /// ask's that was settled since), and only after standing in place for `Settle.time`.
   public static func mayPress(_ row: StatusRow, placed: RowPlacement?, ask: String?, now: Date) -> Bool {
     switch row.kind {
     case .approve(let id), .deny(let id):
       guard id == ask, let placed else { return false }
-      return now.timeIntervalSince(placed.since) >= settle
+      return Settle.counts(since: placed.since, now: now)
     default:
       return true
     }

@@ -141,6 +141,7 @@ struct CalendarSheet<Content: View>: View {
     ScrollView {
       content().padding(20)
     }
+    .menuCardHost()
     .background(Theme.panel)
     .presentationBackground(Theme.panel)
     .presentationDetents([.medium, .large])

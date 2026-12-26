@@ -6,6 +6,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { envFilePath } from "../secrets/envpath.js";
 import { runCaptured } from "./capture.js";
 import { HANDOFF_PROGRAMS, jailedCommand, jailedProgram, kosPorts, kosSecretFiles, ownJail, sandboxProfile, shutHomes } from "./jail.js";
 
@@ -51,6 +52,11 @@ describe("the shell jail", { timeout: 30_000 }, () => {
     const files = kosSecretFiles({ KOS_ENV_FILE: "/srv/kos/env" }, ["/srv/a", "/srv/b"]);
     expect(files).toEqual(expect.arrayContaining(["/srv/kos/env", "/srv/a/.kos", "/srv/b/.kos"]));
     expect(kosSecretFiles({ KOS_ENV_FILE: " " }, [])).not.toContain(process.cwd());
+    // Not named, it is where the CLI finds it: in HOME, or an older install's in the checkout.
+    expect(kosSecretFiles({ HOME: "/srv/no-such-home" }, [])).toContain(envFilePath({ HOME: "/srv/no-such-home" }));
+    // HOME may be the root, which is no home to shut whole, but its .kos is KOS's.
+    vi.stubEnv("HOME", "/");
+    expect(kosSecretFiles({ HOME: "/" })).toContain("/.kos");
   });
 
   /** Where a canary goes that only the defaults shut: beside the homes on a Mac, in the account's own on Linux. */

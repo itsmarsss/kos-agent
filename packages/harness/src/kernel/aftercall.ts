@@ -11,7 +11,7 @@ import { outsideCaller } from "./caller.js";
 import { pythonFolders, writeFolders } from "./home.js";
 import { changed } from "./marks.js";
 import type { OutsideRowids } from "./outsiderows.js";
-import { writesAnyTable, type RowWrites } from "./rowmarks.js";
+import type { RowWrites } from "./rowmarks.js";
 
 /**
  * What a call leaves behind it, kept by one function for every call that
@@ -42,10 +42,12 @@ export interface AfterCallDeps {
    * cell. A job's fixed post read from a kept row asks (kernel/jobposts.ts).
    */
   rowWrites?: RowWrites;
+  /** The project tables a call other than sql could write, for where its cells could not be compared. */
+  couldWrite?: (tool: string, input: Record<string, unknown>) => string[];
   /** Whether a chat's history holds text the owner did not write, for a call reading that chat. */
   chatTainted?: (conversationId: string) => boolean;
-  /** Looks at a folder's files and at the workspace's tables, before and after a program runs (marks.ts). */
-  marks?: { files(folder: string): Map<string, string>; tables(): Map<string, string> };
+  /** Looks at a folder's files, before and after a program runs (marks.ts). */
+  marks?: { files(folder: string): Map<string, string> };
   /** Files that came from outside or a tainted turn wrote, from the workspace's root, and the hook that keeps more. */
   taintedFiles?: { list(): readonly string[]; add(paths: readonly string[]): void };
   /** Told of each call that ran, once what it changed is known: how a connected account's text and an outside app's files are followed. */
@@ -131,11 +133,11 @@ export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: Tool
   const folder = ranFrom(input, home);
   let failure: string | undefined;
   const programFiles = marks && PROGRAMS.has(tool) && (step(leavesOutsideText) ?? true) ? between(() => new Map(writtenBy(tool, home, folder, input["writes"] !== undefined).flatMap((at) => [...marks.files(at)]))) : undefined;
-  const programTables = marks && tool === "skills.run" ? between(() => marks.tables()) : undefined;
   const rows = watchRows();
 
   return (result) => {
-    const tables = result.isError ? [] : rows();
+    // One that failed may have written before it did.
+    const tables = rows();
     const files = programFiles?.() ?? [];
     const read = step(() => source(result));
     step(() => {
@@ -151,11 +153,11 @@ export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: Tool
       }
       noteFollowed(tool, input, taint);
     });
-    if (programTables) step(() => deps.taintedTables?.add(programTables()));
     if (files.length) step(() => deps.taintedFiles?.add(files));
     const written = result.isError ? [] : targets();
     if (written.length && (taint.tainted || fromOutside())) step(() => deps.taintedFiles?.add(written));
-    if (!result.isError) step(() => deps.followed?.({ chat: call.chat, tool, input, result: result.content, read, tables, files, wrote: FILE_COPIES.has(tool) ? [] : written, place, folder }));
+    // A program that failed is followed where it changed something first.
+    if (!result.isError || tables.length || files.length) step(() => deps.followed?.({ chat: call.chat, tool, input, result: result.content, read, tables, files, wrote: FILE_COPIES.has(tool) ? [] : written, place, folder }));
     keepSafely(`${tool}: health was not told`, () => deps.settled?.(failure));
   };
 
@@ -198,7 +200,7 @@ export function watchCall(deps: AfterCallDeps, call: WatchedCall): (result: Tool
 
   function couldWrite(): string[] {
     if (tool === "sql") return typeof input["sql"] === "string" ? writtenTables(codeOf(input["sql"])) : [];
-    return writesAnyTable(tool) ? [...(marks?.tables().keys() ?? [])] : [];
+    return deps.couldWrite?.(tool, input) ?? [];
   }
 
   function context(): ReadContext {

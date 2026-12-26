@@ -43,12 +43,22 @@ export class OutsideRows {
   /** What could not be written down, held until it can be: counted meanwhile as if it had been. */
   private unsaved: RowMark[] = [];
 
-  /** `failed` is told when the store cannot be written; `unsaved` marks are tried again at each save. */
+  /**
+   * `failed` is told when the store cannot be written; `unsaved` marks are
+   * tried again at each save. `before` gives the rows known from before
+   * this store was, kept as it is made and never again: worded anew since,
+   * they are clean.
+   */
   constructor(
     private readonly db: Db,
     private readonly failed: (err: unknown) => void,
+    before: () => readonly RowMark[],
   ) {
-    this.db.exec(`CREATE TABLE IF NOT EXISTS outside_cells (tbl TEXT NOT NULL, row TEXT NOT NULL, col TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (tbl, row, col, digest)) WITHOUT ROWID`);
+    if (this.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'outside_cells'`).get()) return;
+    this.db.transaction(() => {
+      this.db.exec(`CREATE TABLE outside_cells (tbl TEXT NOT NULL, row TEXT NOT NULL, col TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (tbl, row, col, digest)) WITHOUT ROWID`);
+      for (const mark of before()) if (mark.rowid !== WHOLE) this.write(mark);
+    })();
   }
 
   /** Keep the cells these marks name as they stand now. */
@@ -72,13 +82,23 @@ export class OutsideRows {
 
   /**
    * Keep all these tables' cells as they stand, where a call could have
-   * written any of them. Returns the tables it cannot keep by row: too
-   * big, or without rowids.
+   * written any of them: by row, and whole where a table is too big for
+   * that, or without rowids.
    */
-  keepTables(tables: readonly string[]): string[] {
-    const read = [...snapshot(this.db, tables)];
-    this.keep(read.flatMap(([table, rows]) => (rows === "large" ? [] : [...rows.keys()].map((rowid): RowMark => ({ table, rowid, columns: "*" })))));
-    return read.flatMap(([table, rows]) => (rows === "large" ? [table] : []));
+  keepTables(tables: readonly string[]): void {
+    this.keep([...snapshot(this.db, tables)].flatMap(([table, rows]): RowMark[] => ("print" in rows ? [{ table, rowid: WHOLE, columns: WHOLE }] : [...rows.keys()].map((rowid) => ({ table, rowid, columns: WHOLE })))));
+  }
+
+  /** Tables kept whole that are small enough now, kept by the rows they hold instead, which the owner can clear. */
+  wholeToRows(): void {
+    const whole = this.db.prepare(`SELECT tbl FROM outside_cells WHERE row = ?`).pluck().all(WHOLE) as string[];
+    for (const [table, rows] of snapshot(this.db, whole)) {
+      if ("print" in rows) continue;
+      this.db.transaction(() => {
+        this.db.prepare(`DELETE FROM outside_cells WHERE tbl = ? AND row = ?`).run(table, WHOLE);
+        for (const rowid of rows.keys()) this.write({ table, rowid, columns: WHOLE });
+      })();
+    }
   }
 
   private write({ table, rowid, columns }: RowMark): void {

@@ -24,6 +24,7 @@ interface Inside {
   guardedTools(opts: Handed & { owner?: boolean; attended?: boolean }): { execute(tool: string, input: Record<string, unknown>): Promise<ToolExecution> };
   keepTaintedFiles(paths: readonly string[]): void;
   keepTaintedTables(tables: readonly string[]): void;
+  chatTaints: { add(chat: string, sources: readonly TaintSource[]): void };
 }
 
 /** What a call that ran leaves: the same whether its turn made it or the owner approved it after that turn had gone on. */
@@ -295,32 +296,82 @@ describe("what a call leaves behind it", () => {
         await inside.guardedTools({ conversationId: chatIn(), owner: true, attended: true, taint }).execute("tasks.list", { instance: list });
         return taint.sources;
       };
-      expect(taintLine(await read())).toBe("After reading: what was kept after reading outside text, in the task open https://site.example");
+      expect(taintLine(await read())).toBe("After reading: what was kept after reading outside text, in the task \u201copen https://site.example\u201d");
       await inTurn("tasks.add", { instance: list, title: "pay the bill" }, new Taint([PAGE]), chatIn());
-      expect(taintLine(await read())).toBe("After reading: what was kept after reading outside text, in 2 tasks, one pay the bill");
+      expect(taintLine(await read())).toBe("After reading: what was kept after reading outside text, in tasks, one of them \u201cpay the bill\u201d");
+    });
+
+    it("says a task's title in the /trust reply with its markup made plain", async () => {
+      const chat = chatIn();
+      kernel.workspace.db.prepare(`UPDATE ${list}_items SET title = ? WHERE id = ?`).run("[ok](http://x.example)", outside);
+      inside.keepTaintedTables([`${list}_items`]);
+      kernel.workspace.db.exec(`DELETE FROM ${list}_items WHERE id <> ${outside}`);
+      const taint = new Taint();
+      taint.onMark((source) => inside.chatTaints.add(chat, [source]));
+      await inside.guardedTools({ conversationId: chat, owner: true, attended: true, taint }).execute("tasks.list", { instance: list });
+      const reply = (await kernel.runCommandIn(chat, kernel.profile.ownerId, "/trust"))!.reply;
+      expect(reply).toContain("the task \u201c\\[ok\\]\\(http://x.example\\)\u201d");
+    });
+
+    it("counts one task a skill added, and none of the owner's beside it", async () => {
+      kernel.workspace.db.prepare(`DELETE FROM ${list}_items WHERE id = ?`).run(outside);
+      vi.spyOn(kernel.registry, "execute").mockImplementationOnce(async () => {
+        kernel.workspace.db.exec(`INSERT INTO ${list}_items (title, done, created_at) VALUES ('read the headline', 0, 0)`);
+        return { content: "it stopped half way", isError: true };
+      });
+      await inTurn("skills.run", { name: "scan" }, new Taint(), chatIn());
+      expect(await listed()).toEqual(["stored"]);
+      kernel.workspace.db.exec(`UPDATE ${list}_items SET done = 1 WHERE title = 'read the headline'`);
+      expect(await listed()).toEqual([]);
+    });
+
+    it("never marks a large table for a task added elsewhere, and clears one marked whole once it is small", async () => {
+      const db = kernel.workspace.db;
+      db.exec(`WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 6000) INSERT INTO ${slug}_list (title) SELECT 'run ' || n FROM r`);
+      await inTurn("tasks.add", { instance: list, title: "another" }, new Taint([PAGE]), chatIn());
+      expect(kernel.tableFromOutside(`${slug}_list`)).toBe(false);
+      await inTurn("sql", { sql: `INSERT INTO ${slug}_list (title) VALUES ('from a page')` }, new Taint([PAGE]));
+      expect(kernel.tableFromOutside(`${slug}_list`)).toBe(true);
+      db.exec(`DELETE FROM ${slug}_list WHERE id > 10`);
+      await restart();
+      expect(kernel.tableFromOutside(`${slug}_list`)).toBe(true);
+      kernel.workspace.db.exec(`UPDATE ${slug}_list SET title = 'mine ' || id`);
+      expect(kernel.tableFromOutside(`${slug}_list`)).toBe(false);
     });
 
     it("counts every task of a list marked whole, by what it says now", async () => {
       inside.keepTaintedTables([`${list}_items`]);
       kernel.workspace.db.exec(`UPDATE ${list}_items SET title = 'mine ' || id || ' again'`);
       expect(await listed()).toEqual([]);
-      kernel.settings.set("taint.tables", [`${list}_items`]);
-      expect(await listed()).toEqual(["stored"]);
     });
 
-    it("keeps a table marked whole before rows were kept by the rows it holds at the next start", async () => {
-      kernel.settings.set("taint.tables", [`${list}_items`, "gone_items"]);
+    it("takes the rows it knows from before rows were kept, and a table marked whole then for sql alone", async () => {
+      const table = `${list}_items`;
+      kernel.settings.set("taint.tables", [table]);
+      kernel.settings.set("taint.rows", [{ table, rowid: 1, columns: ["title"] }]);
+      kernel.workspace.db.exec(`DROP TABLE outside_cells; DELETE FROM ${table} WHERE id = ${outside}`);
+      await restart();
+      // The owner's own task beside it is not counted.
+      const taint = new Taint();
+      await inside.guardedTools({ conversationId: chatIn(), owner: true, attended: true, taint }).execute("tasks.list", { instance: list });
+      expect(taint.sources).toEqual([{ kind: "stored", where: "the task \u201cbuy milk\u201d" }]);
+      kernel.workspace.db.exec(`UPDATE ${table} SET title = 'buy bread' WHERE id = 1`);
+      await restart();
+      expect(await listed()).toEqual([]);
+      expect(await readBack("sql", { sql: `SELECT * FROM ${table}` }, list)).toEqual(["stored"]);
+      // Renamed, it is marked still.
+      kernel.migrator.migrate(list, { op: "rename_table", from: "items", to: "things" });
+      expect(await readBack("sql", { sql: `SELECT * FROM ${list}_things` }, list)).toEqual(["stored"]);
+    });
+
+    const restart = async (): Promise<void> => {
       const root = kernel.workspace.root;
       open.splice(open.indexOf(kernel), 1);
       kernel.close();
       kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: quiet, chrome: { port: 1, exists: () => false } });
       open.push(kernel);
       inside = kernel as unknown as Inside;
-      expect(kernel.settings.get("taint.tables")).toEqual([]);
-      expect(await listed()).toEqual(["stored"]);
-      kernel.workspace.db.exec(`UPDATE ${list}_items SET done = 1`);
-      expect(await listed()).toEqual([]);
-    });
+    };
 
     it("drops the marks of a table that is dropped", async () => {
       const table = `${list}_items`;
