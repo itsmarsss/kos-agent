@@ -30,19 +30,20 @@ export function cellText(value: unknown): string {
   return `${typeof value}:${String(value)}`;
 }
 
-const TOLD = "kos_own_write";
+/** The function the triggers call. Maintenance may read their text, the token in it, so the sql fence refuses the name to every statement. */
+export const OWN_WRITE_FUNCTION = "kos_own_write";
 const TRIGGER = "kos_own_";
 /** The most arguments an SQL function is sure to take: a table with more columns than fit is not watched. */
 const ARGS_MAX = 127;
 
-/** What each watch going on a connection is told, by its token: unguessable, so no statement of an agent's can speak for the owner. */
+/** What each watch going on a connection is told, by its token. */
 const watches = new WeakMap<Db, Map<string, (args: readonly unknown[]) => void>>();
 
 function watchesOf(db: Db): Map<string, (args: readonly unknown[]) => void> {
   const kept = watches.get(db);
   if (kept) return kept;
   const made = new Map<string, (args: readonly unknown[]) => void>();
-  db.function(TOLD, { varargs: true }, (token: unknown, ...args: unknown[]) => {
+  db.function(OWN_WRITE_FUNCTION, { varargs: true }, (token: unknown, ...args: unknown[]) => {
     made.get(String(token))?.(args);
     return null;
   });
@@ -55,7 +56,7 @@ const quoted = (name: string): string => `"${name.replace(/"/g, '""')}"`;
 /** Triggers that tell of every row this connection inserts, updates or deletes in a table, each cell before and after. */
 function triggersFor(token: string, n: number, table: string, columns: readonly string[]): string {
   const cells = (row: "old" | "new"): string[] => columns.map((c) => `${row}.${quoted(c)}`);
-  const told = (args: readonly string[]): string => `BEGIN SELECT ${TOLD}('${token}', ${[n, ...args].join(", ")}); END`;
+  const told = (args: readonly string[]): string => `BEGIN SELECT ${OWN_WRITE_FUNCTION}('${token}', ${[n, ...args].join(", ")}); END`;
   const on = (what: string): string => `CREATE TEMP TRIGGER ${quoted(`${TRIGGER}${token}_${n}_${what}`)} AFTER ${what} ON main.${quoted(table)}`;
   return [
     `${on("INSERT")} ${told(["NULL", "new.rowid", ...cells("new")])};`,
@@ -120,8 +121,10 @@ export function endOwnWatches(db: Db): void {
 
 /**
  * Whether anyone but this connection may have written the database since the
- * hook was made. By SQLite's count of the others' commits, and by the file
- * itself, which a program may write without SQLite.
+ * hook was made. By SQLite's count of the others' commits, and by the main
+ * file's change time, for a program that writes it without SQLite. One that
+ * edits the `-wal` file in place moves neither; this connection's cache would
+ * hide that from a second read as well.
  */
 export function watchOthersWrites(db: Db): () => boolean {
   const seen = (): string => `${String(db.pragma("data_version", { simple: true }))}:${statSync(db.name, { bigint: true }).ctimeNs}`;

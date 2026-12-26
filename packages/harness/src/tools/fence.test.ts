@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import * as sqliteVec from "sqlite-vec";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { MAINTENANCE } from "../kernel/caretaker.js";
 import type { Db } from "../store/db.js";
 import { codeOf, explainable, fence, isKernelTable, ownedBy, ownerOf, planOf, readsSchema, reachable, removesRows, writesKernelTable, type Reach } from "./fence.js";
 
@@ -159,6 +160,16 @@ describe("the fence around the tables", () => {
     // vec_each takes only its arguments apart, but is not counted: refused, the safe way.
     expect(fence(kos, "SELECT * FROM vec_each(?)", reach("books"), ["[1]"]).ok).toBe(false);
     kos.close();
+  });
+
+  it("refuses everyone the function that says which rows KOS wrote, however it is named", () => {
+    for (const project of ["books", MAINTENANCE.slug]) {
+      for (const sql of ["SELECT kos_own_write('t', 0)", 'SELECT "KOS_Own_Write" /* x */ (1)', "EXPLAIN SELECT kos_own_write(1)", "UPDATE books_items SET title = [kos_own_write](1)"]) {
+        expect([sql, fence(db, sql, { project, projects: [{ slug: "books", name: "Books" }] } as Reach)]).toMatchObject([sql, { ok: false }]);
+      }
+    }
+    // A value is no call.
+    expect(fence(db, "SELECT * FROM books_items WHERE title = 'kos_own_write'", { project: "books", projects: [{ slug: "books", name: "Books" }] } as Reach).ok).toBe(true);
   });
 
   it("keeps EXPLAIN for Maintenance", () => {

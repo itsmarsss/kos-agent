@@ -1,6 +1,7 @@
 import { MAINTENANCE } from "../kernel/caretaker.js";
 import type { GuestOrigin } from "../kernel/caller.js";
 import type { Db } from "../store/db.js";
+import { OWN_WRITE_FUNCTION } from "../store/ownwrites.js";
 
 /**
  * Which tables the sql tool may touch.
@@ -351,6 +352,8 @@ export function fence(db: Db, sql: string, reach: Reach, params: readonly unknow
     return refuse(reach.guest && !reachable(reach).length ? GUEST_ELSEWHERE : "the schema is Maintenance's to read, not yours: your project's tables and their columns are listed in your prompt.");
   }
   const code = codeOf(sql);
+  // KOS's own word on which rows it wrote (store/ownwrites.ts): nobody's to say, Maintenance's neither.
+  if (code.toLowerCase().includes(OWN_WRITE_FUNCTION)) return refuse(`${OWN_WRITE_FUNCTION} is KOS's own function, never called through sql.`);
   if (/^\s*explain\b/i.test(code)) {
     if (!maintains(reach)) return refuse("EXPLAIN is Maintenance's: send the statement itself.");
     // An EXPLAIN compiles what it explains, so a PRAGMA under one takes effect all the same: only a statement a plan is read for is explained.

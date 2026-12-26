@@ -254,6 +254,11 @@ function destination(what: string, names?: ActionNames): string {
 /** The words a rule's reason uses when a yes to the call is worth the whole machine; the rule's fullAccess is what marks the ask. */
 export const FULL_ACCESS = "as good as full access";
 
+/** Said where such an ask is not answered (a typed yes, a text message): where it is opened. */
+export function fullAccessElsewhere(id: number | string): string {
+  return `#${id} is ${FULL_ACCESS}, so it is decided on its opened card, never here: open its chat or the Inbox on the dashboard or a paired device.`;
+}
+
 /** What a remembered yes covers, as its button says it: the site, the folder, the host, the program, where it sends. */
 export function alwaysWords(scope: string | null, names?: ActionNames): string {
   const parts = scopeParts(scope);

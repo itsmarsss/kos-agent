@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { fullAccessElsewhere } from "@kos/shared";
+
 import type { PendingAction } from "../ops/approvals.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
 import { Taint } from "../risk/taint.js";
@@ -104,7 +106,7 @@ describe("approving", () => {
   it("carries the asking turn's taint into the turn it resumes, with what the approved call itself read", async () => {
     const seen: unknown[] = [];
     const resume = { handleMessage: async (_text: string, opts: { taint: Taint }) => { seen.push(opts.taint.sources); return { reply: "ok" }; } };
-    const watch: DecisionsDeps["watch"] = (action, input, taint) => watchCall({ registry: { untrusted: () => undefined } }, { tool: action.tool, input, taint });
+    const watch: DecisionsDeps["watch"] = (action, input, taint) => watchCall({ registry: { untrusted: () => undefined } }, { tool: action.tool, input, taint, conversationId: action.conversationId ?? undefined });
     const asked = pending({ tool: "http.fetch", args: JSON.stringify({ url: "https://news.example/a" }), taint: [{ kind: "mail", where: "x@evil.example" }] });
     await new Decisions(deps(asked, false, { ...resume, watch }).d).approve(5, undefined, { surface: "dashboard" });
     expect(seen.at(-1)).toEqual([{ kind: "mail", where: "x@evil.example" }, { kind: "page", where: "news.example" }]);
@@ -417,14 +419,26 @@ describe("an ask as good as full access", () => {
       const { d, log } = deps(ask, true);
       const typed = await new Decisions(d).approve(5, "owner", { surface, typed: true });
       expect(typed.ok).toBe(false);
-      expect(typed.message).toMatch(/^#5 is as good as full access.*Open its chat or the Inbox on the dashboard or a paired device\.$/);
+      expect(typed.message).toBe(fullAccessElsewhere(5));
       expect(log).toEqual([]);
     }
     const pressed = deps(ask, true);
     expect((await new Decisions(pressed.d).approve(5, "owner", { surface: "discord" })).ok).toBe(true);
     const denied = deps(ask, true);
-    await new Decisions(denied.d).deny(5, "owner", { surface: "sms", typed: true });
+    await new Decisions(denied.d).deny(5, "owner", { surface: "discord", typed: true });
     expect(denied.log).toContain("deny:5:owner");
+  });
+
+  it("is answered neither way by a text message, whatever its form", async () => {
+    for (const surface of ["sms", "imessage", "telegram"]) {
+      for (const typed of [false, true]) {
+        const { d, log } = deps(pending({ tool: "shell.run", args: "{}", fullAccess: true }), true);
+        const said = { ok: false, message: fullAccessElsewhere(5) };
+        expect(await new Decisions(d).approve(5, "owner", { surface, typed })).toEqual(said);
+        expect(await new Decisions(d).deny(5, "owner", { surface, typed })).toEqual(said);
+        expect(log).toEqual([]);
+      }
+    }
   });
 });
 
