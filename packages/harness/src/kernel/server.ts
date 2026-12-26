@@ -83,7 +83,7 @@ import type { ReviewItem } from "../memory/review.js";
 import { parseFaceLook, ROLE_NAME, type Role, type RoleRecord } from "../agents/roles.js";
 import type { BlobJob } from "../tools/agents.js";
 import { saidText, type ModelMessage } from "../models/types.js";
-import { CALLER_KEY_PREFIX, grantOf, oddGrantTags } from "../memory/callers.js";
+import { CALLER_KEY_PREFIX, grantOf, oddGrantTags, type Grant } from "../memory/callers.js";
 import { callerClaim, callerRecall, callerRemember, CallerMemoryRefusal, namesOf, tagsOf, visibleTo } from "../memory/callermemory.js";
 import { FORGET_HOLD_MS, normalizeKey, RenameError, callerScope } from "../memory/facts.js";
 import { MODULES_KEY, parseModuleSettings, pinModule, readWorkspaceModules, repinModule, runnableModules, withModuleEnabled, type ModulePin } from "../modules/workspace.js";
@@ -880,6 +880,8 @@ export async function handleApiRequest(
     const mine = callerScope(caller);
     const memory = { facts: kernel.facts, ownerId: owner };
     const sub = path.slice(CALLER_PREFIX.length);
+    /** What it changes through these routes is in the log, as its calls at the MCP endpoint are. */
+    const changed = (what: string): void => void kernel.audit.record({ tool: `caller.${what}`, args: {}, result: "ok", isError: false, riskTier: "safe", userId: `caller:${caller.name}` });
 
     if (method === "GET" && sub === "memory") {
       const query = queryParams(req.url).get("query") ?? "";
@@ -888,7 +890,9 @@ export async function handleApiRequest(
     }
     if (method === "POST" && sub === "memory") {
       try {
-        return ok(callerRemember(memory, caller, body));
+        const claim = callerRemember(memory, caller, body);
+        changed("memory");
+        return ok(claim);
       } catch (err) {
         if (err instanceof CallerMemoryRefusal) return { status: err.status, body: { error: err.message } };
         throw err;
@@ -900,6 +904,7 @@ export async function handleApiRequest(
       // Only its own scope: a caller cannot forget what the owner knows.
       const key = names.find((k) => kernel.facts.get(owner, k, mine)) ?? names[0]!;
       const gone = kernel.facts.delete(owner, key, mine);
+      if (gone.removed) changed("memory_delete");
       return ok({ key, removed: gone.removed });
     }
     if (method === "GET" && sub === "memory/trace") {
@@ -927,6 +932,7 @@ export async function handleApiRequest(
           conversationId: typeof ev.conversation === "string" ? `${mine}:${ev.conversation}` : null,
         }));
       }
+      if (ids.length) changed("ingest");
       return ok({ ingested: ids.length });
     }
     return { status: 404, body: { error: "not found" } };
@@ -3912,7 +3918,7 @@ export async function handleApiRequest(
     const readTags = Array.isArray(body.readTags) ? (body.readTags as unknown[]).filter((t): t is string => typeof t === "string") : [];
     if (body.grant !== undefined && body.grant !== null && !options.token) return { status: 400, body: { error: NO_GRANT_UNGUARDED } };
     try {
-      const made = kernel.callers.create(name, { readTags, writeGlobal: body.writeGlobal === true, ...(body.grant !== undefined && body.grant !== null ? { grant: grantOf(body.grant) } : {}) });
+      const made = kernel.makeCaller(name, { readTags, writeGlobal: body.writeGlobal === true, ...(body.grant !== undefined && body.grant !== null ? { grant: grantHere(kernel, body.grant) } : {}) });
       return ok(made);
     } catch (err) {
       return { status: 400, body: { error: err instanceof Error ? err.message : String(err) } };
@@ -3924,8 +3930,8 @@ export async function handleApiRequest(
     if (body.grant !== undefined && body.grant !== null && !options.token) return { status: 400, body: { error: NO_GRANT_UNGUARDED } };
     try {
       // A grant given replaces the one it had; null takes it away, leaving a memory-only caller.
-      const grant = body.grant === undefined ? {} : { grant: body.grant === null ? null : grantOf(body.grant) };
-      const updated = kernel.callers.update(id, { ...(readTags ? { readTags } : {}), ...(typeof body.writeGlobal === "boolean" ? { writeGlobal: body.writeGlobal } : {}), ...grant });
+      const grant = body.grant === undefined ? {} : { grant: body.grant === null ? null : grantHere(kernel, body.grant, kernel.callers.get(id)?.grant?.folders) };
+      const updated = kernel.changeCaller(id, { ...(readTags ? { readTags } : {}), ...(typeof body.writeGlobal === "boolean" ? { writeGlobal: body.writeGlobal } : {}), ...grant });
       if (!updated) return { status: 404, body: { error: "no such caller" } };
       return ok(updated);
     } catch (err) {
@@ -4103,6 +4109,14 @@ function hookAuthorized(req: ApiRequest, options: DashboardServerOptions): boole
   if (options.hookSecret !== undefined) return authorized(req, options.hookSecret);
   const given = bearerOf(req) ?? header(req.headers ?? {}, "x-kos-token");
   return given !== undefined && options.verifiers?.matches("hook", given) === true;
+}
+
+/** A grant as the owner gave it, its folders ones that are there: a name mistyped would open nothing and say nothing. */
+function grantHere(kernel: Kernel, raw: unknown, had: readonly string[] = []): Grant {
+  const grant = grantOf(raw);
+  const missing = grant.folders.find((name) => !had.includes(name) && !statSync(join(kernel.workspace.root, name), { throwIfNoEntry: false })?.isDirectory());
+  if (missing !== undefined) throw new Error(`there is no folder ${missing} at the workspace's root`);
+  return grant;
 }
 
 /** Said when a grant is asked for on a host that could not hold a key apart from the owner. */

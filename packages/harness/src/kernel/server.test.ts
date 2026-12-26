@@ -18,6 +18,7 @@ import { cronSessionId } from "./session.js";
 import { caller } from "./caller.js";
 
 import { readZip } from "../files/zip.js";
+import { grantOf } from "../memory/callers.js";
 import { crossSiteWrite, handleApiRequest, MEMORY_LIST_MAX, mentionsOf, withFrames } from "./server.js";
 import { FORGET_HOLD_MS } from "../memory/facts.js";
 
@@ -2541,17 +2542,17 @@ describe("handleApiRequest", () => {
       kernel.facts.upsert("owner", { key: "resume_target", value: "staff roles", kind: "fact", tags: ["career"] });
       kernel.facts.upsert("owner", { key: "dentist", value: "Dr Lee", kind: "fact", tags: ["health"] });
       kernel.facts.upsert("owner", { key: "pantry_db", value: "sqlite", kind: "fact", scope: "project:pantry" });
-      const { token } = kernel.callers.create("resume-ops", { readTags: ["career"] });
+      const { caller, token } = kernel.callers.create("resume-ops", { readTags: ["career"] });
       const seen = await asCaller(token, "GET", "memory");
       expect(seen.status).toBe(200);
       expect(((seen.body as { claims: { key: string }[] }).claims).map((c) => c.key)).toEqual(["resume_target"]);
       // Its own writes land in its scope, marked external, and come back to it; the owner's view keeps them apart.
       const wrote = await asCaller(token, "POST", "memory", { key: "last_posting", value: "Acme staff engineer", tags: ["career"] });
-      expect(wrote.body).toMatchObject({ scope: "caller:resume-ops", trust: "external" });
+      expect(wrote.body).toMatchObject({ scope: `caller:resume-ops#${caller.id}`, trust: "external" });
       expect(((await asCaller(token, "GET", "memory")).body as { claims: { key: string }[] }).claims.map((c) => c.key).sort()).toEqual(["last_posting", "resume_target"]);
       // The owner sees it too, in the caller's scope, never as a global claim.
       expect(kernel.facts.get("owner", "last_posting", "global")).toBeUndefined();
-      expect(kernel.facts.get("owner", "last_posting")?.scope).toBe("caller:resume-ops");
+      expect(kernel.facts.get("owner", "last_posting")?.scope).toBe(`caller:resume-ops#${caller.id}`);
       // No grant to write global, and no way to forget the owner's claims.
       expect((await asCaller(token, "POST", "memory", { key: "x", value: "y", scope: "global" })).status).toBe(403);
       await asCaller(token, "POST", "memory/delete", { key: "resume_target" });
@@ -2572,11 +2573,11 @@ describe("handleApiRequest", () => {
     });
 
     it("ingests a caller's conversation as the outside world's words, which a reader sees as such", async () => {
-      const { token } = kernel.callers.create("notes");
+      const { caller, token } = kernel.callers.create("notes");
       const res = await asCaller(token, "POST", "ingest", { events: [{ role: "owner", text: "we chose the blue theme", conversation: "c7" }, { role: "agent", text: "noted" }, { text: "" }] });
       expect(res.body).toEqual({ ingested: 2 });
       const hit = kernel.events.search({ userId: "owner", query: "blue theme" })[0]!;
-      expect(hit).toMatchObject({ caller: "notes", trust: "external", conversationId: "caller:notes:c7" });
+      expect(hit).toMatchObject({ caller: "notes", trust: "external", conversationId: `caller:notes#${caller.id}:c7` });
       const read = kernel.events.since("owner", 0).find((e) => e.caller === "notes")!;
       expect(read.trust).toBe("external");
     });
@@ -2591,6 +2592,30 @@ describe("handleApiRequest", () => {
       expect((await handleApiRequest(kernel, { method: "POST", path: "/api/callers", body: { name: "resume-ops" } })).status).toBe(400);
       const id = (made.body as { caller: { id: number } }).caller.id;
       expect((await handleApiRequest(kernel, { method: "POST", path: "/api/callers/revoke", body: { id } })).body).toEqual({ id, revoked: true });
+    });
+
+    it("logs a grant made and changed, and what an app keeps by these routes, with no key", async () => {
+      const post = (path: string, body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path, body, headers: { "x-kos-token": "dash" } }, { token: "dash" });
+      const made = (await post("/api/callers", { name: "logged", grant: { mode: "read" } })).body as { caller: { id: number }; token: string };
+      await post("/api/callers/update", { id: made.caller.id, grant: { mode: "act" } });
+      await post("/api/callers/update", { id: made.caller.id, grant: null });
+      await asCaller(made.token, "POST", "memory", { key: "k", value: "said by the app" });
+      await asCaller(made.token, "POST", "ingest", { events: [{ role: "owner", text: "hello" }] });
+      await asCaller(made.token, "POST", "memory/delete", { key: "k" });
+      const rows = kernel.audit.recent(50).filter((r) => r.tool.startsWith("caller.")).reverse();
+      expect(rows.map((r) => [r.tool, r.result, r.userId])).toEqual([
+        ["caller.made", "may read", "owner"], ["caller.changed", "may act", "owner"], ["caller.changed", "memory only", "owner"],
+        ["caller.memory", "ok", "caller:logged"], ["caller.ingest", "ok", "caller:logged"], ["caller.memory_delete", "ok", "caller:logged"],
+      ]);
+      expect(JSON.stringify(rows)).not.toMatch(/kosc_|said by the app/);
+    });
+
+    it("refuses a grant of a folder that is not there, and keeps one it had", async () => {
+      const post = (path: string, body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path, body, headers: { "x-kos-token": "dash" } }, { token: "dash" });
+      expect((await post("/api/callers", { name: "reader", grant: { mode: "read", folders: ["ntoes"] } })).body).toEqual({ error: "there is no folder ntoes at the workspace's root" });
+      const { caller } = kernel.callers.create("reader", { grant: grantOf({ mode: "read", folders: ["gone"] }) });
+      expect((await post("/api/callers/update", { id: caller.id, grant: { mode: "act", folders: ["gone"] } })).status).toBe(200);
+      expect((await post("/api/callers/update", { id: caller.id, grant: { mode: "act", folders: ["gone", "ntoes"] } })).status).toBe(400);
     });
   });
 
@@ -2728,12 +2753,12 @@ describe("handleApiRequest", () => {
     const { caller: app, token } = kernel.callers.create("notes-app", { readTags: ["career"] });
     const asCaller = (method: string, sub: string, body?: unknown) => handleApiRequest(kernel, { method, path: `/api/caller/${sub.split("?")[0]}`, url: `/api/caller/${sub}`, headers: { authorization: `Bearer ${token}` }, ...(body !== undefined ? { body } : {}) }, { token: "dash" });
     const wrote = await asCaller("POST", "memory", { key: "Reading List", value: "Dune" });
-    expect(wrote.body).toMatchObject({ key: "reading_list", scope: "caller:notes-app" });
+    expect(wrote.body).toMatchObject({ key: "reading_list", scope: `caller:notes-app#${app.id}` });
     // The model, by its own normaliser, finds what the app wrote.
-    expect(kernel.facts.get("owner", "reading_list", "caller:notes-app")!.value).toBe("Dune");
+    expect(kernel.facts.get("owner", "reading_list", `caller:notes-app#${app.id}`)!.value).toBe("Dune");
     expect((await asCaller("GET", "memory/trace?key=Reading%20List")).status).toBe(200);
     // A claim it kept under its own spelling before is still its own.
-    kernel.facts.upsert("owner", { key: "Old Name", value: "kept", kind: "fact", scope: "caller:notes-app", trust: "external" }, "caller:notes-app");
+    kernel.facts.upsert("owner", { key: "Old Name", value: "kept", kind: "fact", scope: `caller:notes-app#${app.id}`, trust: "external" }, `caller:notes-app#${app.id}`);
     // A global claim under the normalised name it may not read does not hide its own.
     kernel.facts.upsert("owner", { key: "old_name", value: "owner's own", kind: "fact", tags: ["health"] });
     expect((await asCaller("GET", "memory/trace?key=Old%20Name")).body).toMatchObject({ claim: { value: "kept" } });

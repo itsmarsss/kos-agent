@@ -4766,6 +4766,23 @@ export class Kernel {
     if (budget.usd >= (this.allowedPast(conversationId, budget) ?? budget.dailyUsd)) this.stop(conversationId);
   }
 
+  /** The owner makes an app, or changes what one may do: in the log as a revoked key is, with what it was given and never its key. */
+  makeCaller(name: string, settings: CallerSettings): { caller: Caller; token: string } {
+    const made = this.callers.create(name, settings);
+    this.logGrant("caller.made", made.caller);
+    return made;
+  }
+
+  changeCaller(id: number, settings: CallerSettings): Caller | undefined {
+    const changed = this.callers.update(id, settings);
+    if (changed) this.logGrant("caller.changed", changed);
+    return changed;
+  }
+
+  private logGrant(tool: string, { id, name, readTags, writeGlobal, grant }: Caller): void {
+    this.audit.record({ tool, args: { caller: name, id, readTags, writeGlobal, grant }, result: grant ? `may ${grant.mode}` : "memory only", isError: false, riskTier: "risky", userId: this.profile.ownerId });
+  }
+
   /**
    * Take a caller's key away, and end what it had going: what it has
    * waiting to run is dropped, its running turns stop, its schedules pause,
@@ -6704,6 +6721,18 @@ export class Kernel {
     return this.pageQueryRunner;
   }
 
+  /** What a page an outside app made saves is that app's doing, whoever had it open: the cells it changed read back as outside text, and the table's others do not. */
+  private savedByApp<T>(tables: string[], save: () => T): T {
+    const wrote = keepSafely("a page's save", () => cellsWritten(this.workspace.db, tables));
+    const done = save();
+    keepSafely("a page's save", () => {
+      const cells = wrote && keepSafely("a page's save", wrote);
+      if (cells) this.outsideRows.keep(cells);
+      else this.keepTaintedTables(tables);
+    });
+    return done;
+  }
+
   /** What an HTML page may reach, for the bridge: its project and the tables that project made. */
   bridgeFor(id: string): BridgePage | undefined {
     const got = this.pages.get(id);
@@ -6721,18 +6750,6 @@ export class Kernel {
    */
   async artifactCall(id: string, verb: "query" | "write" | "file" | "save", body: Record<string, unknown>): Promise<unknown> {
     const bridge = this.bridgeFor(id);
-  /** What a page an outside app made saves is that app's doing, whoever had it open: the cells it changed read back as outside text, and the table's others do not. */
-  private savedByApp<T>(tables: string[], save: () => T): T {
-    const wrote = keepSafely("a page's save", () => cellsWritten(this.workspace.db, tables));
-    const done = save();
-    keepSafely("a page's save", () => {
-      const cells = wrote && keepSafely("a page's save", wrote);
-      if (cells) this.outsideRows.keep(cells);
-      else this.keepTaintedTables(tables);
-    });
-    return done;
-  }
-
     if (!bridge) throw new BridgeRefusal("no such artifact");
     // In the trash it is only looked at: its reads are answered, nothing it asks changes a table.
     if (verb === "write" && this.pages.record(id)?.trashedAt !== undefined) {
