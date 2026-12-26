@@ -223,7 +223,17 @@ function defineTasksTools(ctx: ModuleContext): void {
             .all();
       return JSON.stringify(rows);
     },
-    { floor: "safe" },
+    {
+      floor: "safe",
+      // Only the rows it shows count: a task written after reading outside text, until the owner words it anew.
+      untrusted: (input, result, context) => {
+        if (result.isError) return undefined;
+        const table = itemsTable(str(input, "instance"));
+        const outside = context.outsideRows?.(table) ?? [];
+        const shown = (JSON.parse(result.content) as { id: number }[]).some((row) => outside === "all" || outside.includes(row.id));
+        return shown ? { kind: "stored", where: table } : undefined;
+      },
+    },
     { tags: ["tasks"] },
   );
 

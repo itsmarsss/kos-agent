@@ -52,6 +52,7 @@ export const KERNEL_TABLES = new Set([
   "chat_sessions",
   "chat_session_earlier",
   "chat_taint",
+  "outside_cells",
   "conversation_active",
   "conversations",
   "crons",
@@ -89,7 +90,7 @@ export const KERNEL_TABLE_PREFIXES = ["memory_", "sqlite_"];
  * its own history; `secret_uses` is the record of every secret used;
  * `browse_grants` what a chat may browse unasked.
  */
-export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses"]);
+export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "outside_cells", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses"]);
 
 /** The one project that reaches everything, by its slug, for the tools that judge reach. */
 export const MAINTENANCE_SLUG = MAINTENANCE.slug;

@@ -1,7 +1,7 @@
 import { isSqlWrite } from "../risk/rules.js";
 import type { Db } from "../store/db.js";
 import { ROWID_NAMES } from "../systems/identifiers.js";
-import { isKernelTable, planOf, tableNames } from "../tools/fence.js";
+import { codeOf, isKernelTable, planOf, tableNames } from "../tools/fence.js";
 
 /**
  * What a write made in a tainted turn changed, cell by cell, so a job's
@@ -203,6 +203,11 @@ const TASK_WRITERS = new Set(["tasks.add", "tasks.complete", "tasks.create_list"
 /** Programs: they can read and write any table. */
 const PROGRAMS = new Set(["skills.run", "skills.test", "shell.run", "python.run"]);
 
+/** Whether a tool may write any project table, whatever its words name. */
+export function writesAnyTable(tool: string): boolean {
+  return TASK_WRITERS.has(tool) || PROGRAMS.has(tool);
+}
+
 /** What a row watcher is told by the kernel. */
 export interface RowWatchDeps {
   marks: { get(): RowMark[]; set(marks: RowMark[]): void };
@@ -214,6 +219,19 @@ export interface RowWatchDeps {
   postTables?: () => string[];
   /** The text of every kept cell now, for spotting a copy of one. */
   markedValues?: () => string[];
+  /** Keeps the cells whose words came from outside, for whoever reads them back (outsiderows.ts). */
+  keepOutside?: (cells: readonly RowMark[]) => void;
+}
+
+/** A value given outright: a literal (each string already a `?`), a parameter or NULL. */
+const GIVEN = String.raw`(?:\?\d*|[:@$]\w+|[+-]?\d+(?:\.\d+)?|null)`;
+const LITERAL_UPDATE = new RegExp(String.raw`^\s*update\s+(?:main\.)?\w+\s+set\s+\w+\s*=\s*${GIVEN}(?:\s*,\s*\w+\s*=\s*${GIVEN})*\s*(?:where\b(?!.*\breturning\b)[^;]*)?;?\s*$`, "is");
+const LITERAL_INSERT = new RegExp(String.raw`^\s*insert\s+into\s+(?:main\.)?\w+\s*(?:\([\w\s,]*\)\s*)?values\s*\(\s*${GIVEN}(?:\s*,\s*${GIVEN})*\s*\)(?:\s*,\s*\(\s*${GIVEN}(?:\s*,\s*${GIVEN})*\s*\))*\s*;?\s*$`, "i");
+
+/** Whether a write puts only values given in it: it copies no cell, whatever its table holds. A quoted name is not judged. */
+export function givesItsValues(sql: string): boolean {
+  const code = codeOf(sql, "keep").replace(/'(?:[^']|'')*'/g, "?");
+  return !/["`[]/.test(code) && (LITERAL_UPDATE.test(code) || LITERAL_INSERT.test(code));
 }
 
 /** The shortest kept value a copy of is looked for: shorter ones turn up in ordinary text. */
@@ -268,8 +286,8 @@ export function reachesFurther(db: Db, tables: readonly string[]): boolean {
  * Its changes are kept when the turn read outside text before it, or when
  * the call can read a kept or tainted table and so could copy one: a sql
  * write whose plan reads one, or a program while anything is kept (a
- * promoted skill as approved, in a clean turn, aside). A clean write never
- * clears a mark; only the owner's yes to a post of the row, or the
+ * promoted skill as approved, in a clean turn, aside), not when all it puts
+ * is given in the statement. A clean write never clears a mark; only the owner's yes to a post of the row, or the
  * schedule's panel, does. A write to a table with a trigger, or one another
  * table's foreign key points at, is compared over every project table.
  */
@@ -288,7 +306,10 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
     const before = snapshot(db, tables);
     return () => {
       const copied = copiedCells(before, snapshot(db, tables), values);
-      if (copied.length) marks.set(addMarks(marks.get(), copied));
+      if (copied.length) {
+        marks.set(addMarks(marks.get(), copied));
+        deps.keepOutside?.(copied);
+      }
       return [...new Set(copied.map((m) => m.table))];
     };
   };
@@ -298,6 +319,8 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
       const db = dbOf();
       let tables: string[];
       let copies: boolean;
+      // A clean program's changes are outside text only where they hold a kept value; a statement's, where it read a table that does.
+      let copiesOutside = false;
       if (tool === "sql") {
         const sql = typeof input["sql"] === "string" ? input["sql"] : "";
         if (!sql || !isSqlWrite(sql)) return undefined;
@@ -305,7 +328,10 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
         const plan = planOf(db, sql, params);
         tables = plan?.writes ?? projectTables(db);
         // A write's own table counts: UPDATE t SET a = b copies within the row, through the write cursor alone.
-        copies = plan ? [...plan.reads, ...plan.writes].some(tainting) : marks.get().length > 0;
+        const reached = plan ? [...plan.reads, ...plan.writes] : undefined;
+        const given = plan !== undefined && givesItsValues(sql) && !reachesFurther(db, plan.writes);
+        copies = !given && (reached ? reached.some(tainting) : marks.get().length > 0);
+        copiesOutside = copies && (reached?.some((table) => deps.taintedTable?.(table) === true) ?? true);
       } else if (TASK_WRITERS.has(tool)) {
         tables = projectTables(db);
         copies = false;
@@ -322,9 +348,12 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
       if (!tables.length) return undefined;
       const before = snapshot(db, tables);
       return () => {
+        const after = snapshot(db, tables);
         // Which job's own run wrote them, so the owner's trust in that job's rows (PostTemplate.trustRows) covers its writes alone.
-        const changed = changes(before, snapshot(db, tables)).map((m) => writtenBy(m, job));
+        const changed = changes(before, after).map((m) => writtenBy(m, job));
+        const outside = tainted || copiesOutside ? changed : copiedCells(before, after, changed.length ? (deps.markedValues?.() ?? []) : []);
         if (changed.length) marks.set(addMarks(marks.get(), changed));
+        if (outside.length) deps.keepOutside?.(outside);
         return [...new Set(changed.map((m) => m.table))];
       };
     },
