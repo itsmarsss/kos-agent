@@ -363,11 +363,15 @@ function serverLines(a: Record<string, unknown>): StepLine[] {
   const word = (text: string): string => (/^[\w@%+=:,./-]+$/.test(text) ? text : JSON.stringify(text));
   const args = Array.isArray(a.args) ? a.args.filter((x): x is string => typeof x === "string") : [];
   const free = strings(a.tools).filter(([, floor]) => floor === "safe").map(([tool]) => tool);
+  const changed = Array.isArray(a.changed) ? a.changed.filter((x): x is string => typeof x === "string") : [];
+  const hides = /\[hidden, \d+ characters\]|\[secret /.test(JSON.stringify([a.command, a.args, a.env, a.headers]));
   return [
+    ...(changed.length ? [`Changed: ${changed.join(", ")}`] : []),
     typeof a.command === "string" ? `Runs ${[a.command, ...args].map(word).join(" ")}` : `Connects to ${String(a.url)}`,
     ...strings(a.env).map(([name, value]) => `With ${name}=${value}`),
     ...strings(a.headers).map(([name, value]) => `Sends ${name}: ${value}`),
     ...(a.risk === "safe" ? ["Its tools run without asking"] : free.length ? [`Without asking: ${free.join(", ")}`] : []),
+    ...(hides && typeof a.command === "string" ? ["A hidden value can be a command too: it is in mcp.json"] : []),
   ].map((text) => [{ text: showInvisible(text) }]);
 }
 

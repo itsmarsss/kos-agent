@@ -13,8 +13,8 @@ import {
   Kernel,
   MCP_CONFIG_FILE,
   approveServers,
-  askServerAgain,
   forgetServer,
+  turnOnServer,
   MODULES_DIR,
   SKILLS_DIR,
   SKILLS_KEY,
@@ -619,7 +619,7 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
     }
     if ((sub === "enable" || sub === "disable") && arg) {
       if (!setMcpServerEnabled(rootDir, arg, sub === "enable")) throw new Error(`no server named ${arg} in ${MCP_CONFIG_FILE}`);
-      if (sub === "enable") askServerAgain(rootDir, arg);
+      if (sub === "enable") turnOnServer(rootDir, arg);
       console.log(`${arg} ${sub}d`);
       await apply();
       return;
@@ -644,7 +644,7 @@ async function cmdMcp(rootDir: string, rest: string[], flags: Record<string, str
         const s = servers[name]!;
         const where = s.command ? [s.command, ...(s.args ?? [])].join(" ") : (s.url ?? "");
         const up = status[name];
-        const state = s.enabled === false ? "off" : up?.approval?.state === "waiting" ? "waits for your yes in the Inbox" : up?.approval?.state === "refused" ? "off, you said no" : up?.connected ? `connected, ${up.tools?.length ?? 0} tools` : up?.error ? `not connected (${up.error})` : "on";
+        const state = s.enabled === false ? "off" : up?.approval?.state === "waiting" ? "waits for your yes in the Inbox" : up?.approval?.state === "refused" ? "off, you said no" : up?.approval?.state === "unreadable" ? "off, ~/.kos/servers.json cannot be read" : up?.connected ? `connected, ${up.tools?.length ?? 0} tools` : up?.error ? `not connected (${up.error})` : "on";
         console.log(`${name}  ${s.risk ?? "risky"}  ${state}  ${where}`);
       }
       return;

@@ -245,7 +245,7 @@ export class KosClient {
 
   /** The servers in mcp.json, with whether each is up. */
   mcpServers(): Promise<{
-    servers: Array<{ name: string; transport: string; command: string; enabled: boolean; risk: string; approval?: { state: "approved" | "waiting" | "refused"; ask?: number }; connected?: boolean; tools?: string[]; error?: string }>;
+    servers: Array<{ name: string; transport: string; command: string; enabled: boolean; risk: string; approval?: { state: "approved" | "waiting" | "refused" | "unreadable"; ask?: number }; connected?: boolean; tools?: string[]; error?: string }>;
   }> {
     return this.get("/api/mcp");
   }

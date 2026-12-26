@@ -23,7 +23,7 @@ describe("which servers of mcp.json may start", () => {
   let said: string[];
   const make = (): McpGate => new McpGate({ workspaceRoot: root, approvals, secrets: new SecretsRegistry(), ownerId: "owner", reload: () => reloads++, report: (m) => said.push(m) });
   const plant = (servers: Record<string, McpServerConfig>): void => writeFileSync(join(root, "mcp.json"), JSON.stringify({ servers }));
-  const starts = (): string[] => Object.keys(gate.sift(readMcpConfig(root).servers)).sort();
+  const starts = (): string[] => Object.entries(gate.sift(readMcpConfig(root).servers)).filter(([, server]) => server.enabled !== false).map(([name]) => name).sort();
   const asked = () => approvals.pending().filter((a) => a.tool === SERVER_TRUST);
 
   beforeEach(() => {
@@ -214,7 +214,7 @@ describe("which servers of mcp.json may start", () => {
       const ask = asked()[0]!;
       const view = askView({ tool: ask.tool, args: ask.args, reason: ask.reason, fullAccess: true });
       expect(view.title).toBe("Changed server in mcp.json: a");
-      return view.steps![0]!.map((part) => part.text).join("");
+      return view.steps![0]!.map((part) => ("text" in part ? part.text : part.key)).join("");
     };
     expect(now({ ...was, untrusted: undefined })).toBe("Changed: what it returns is no longer marked as from outside");
     expect(now({ ...was, args: ["b"], env: { MODE: "z", NEW: "1" } })).toBe("Changed: arguments, MODE, NEW added, OLD removed");

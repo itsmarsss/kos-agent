@@ -365,7 +365,7 @@ export interface McpServerInfo {
   floors: Record<string, "safe" | "risky">;
   projects: string[];
   /** The owner's word on the entry: one KOS did not write waits on an ask before it starts. Absent from an older host. */
-  approval?: { state: "approved" | "waiting" | "refused"; ask?: number };
+  approval?: { state: "approved" | "waiting" | "refused" | "unreadable"; ask?: number };
   /** Set once the server was asked to come up. */
   connected?: boolean;
   tools?: string[];

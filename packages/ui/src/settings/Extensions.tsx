@@ -130,6 +130,7 @@ const waits = (s: McpServerInfo): boolean => s.enabled && s.approval?.state === 
 export function serverState(s: McpServerInfo): string {
   if (!s.enabled) return "Off";
   if (s.approval?.state === "refused") return "You refused";
+  if (s.approval?.state === "unreadable") return "Its approval cannot be read";
   if (waits(s)) return s.approval?.ask === undefined ? "Not approved: off and on asks" : "Waits for your yes";
   if (s.error) return `Not connected: ${s.error}`;
   if (!s.connected) return "Starting";
