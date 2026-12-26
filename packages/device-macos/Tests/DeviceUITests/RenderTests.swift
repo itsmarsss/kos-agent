@@ -25,9 +25,10 @@ struct RenderTests {
       window.appearance = NSAppearance(named: appearance)
       window.contentView = host
       host.layoutSubtreeIfNeeded()
-      // A menu goes to its choice, and says where the rest is, a pass or two after it opens.
+      // A menu goes to its choice, and says where the rest is, a pass or two after it opens; the keys come to the box
+      // no sooner.
       if settle {
-        for _ in 0..<5 {
+        for _ in 0..<8 {
           RunLoop.main.run(until: Date().addingTimeInterval(0.05))
           host.layoutSubtreeIfNeeded()
         }
@@ -44,6 +45,9 @@ struct RenderTests {
     #expect(sizes.first == sizes.last, "\(name) changed size with the theme")
     return sizes[0]
   }
+
+  /// Every change at once: a picture of the box is not of the way there.
+  private func still<V: View>(_ view: V) -> some View { view.transaction { $0.disablesAnimations = true } }
 
   private func kos(
     _ id: String = "d1", host: String = "127.0.0.1:4417", link: LinkState = .connected, askFirst: Bool = true
@@ -453,7 +457,7 @@ struct RenderTests {
     chat.paired = true
     chat.link = .connected
     chat.show(conversation: "mac:owner", title: "Tidy", lines: [.kos("Done.")])
-    let host = NSHostingView(rootView: ChatView(model: chat, voice: VoiceModel(recognizer: RenderSpeech())))
+    let host = NSHostingView(rootView: still(ChatView(model: chat, voice: VoiceModel(recognizer: RenderSpeech()))))
     host.frame = CGRect(origin: .zero, size: ChatView.size)
     let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: .darkAqua)
@@ -480,7 +484,7 @@ struct RenderTests {
       for (name, set, opened) in BoxCases.all {
         // Each from now: one time on every picture, however long the others took.
         let (chat, voice) = try await BoxCases.chat(set, auto: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60))))
-        #expect(try render("one-\(name)-\(at)", ChatView(model: chat, voice: voice, opened: opened), height: size.height, width: size.width, settle: true) == size)
+        #expect(try render("one-\(name)-\(at)", still(ChatView(model: chat, voice: voice, opened: opened)), height: size.height, width: size.width, settle: true) == size)
       }
     }
   }
