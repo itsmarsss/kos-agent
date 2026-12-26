@@ -767,6 +767,16 @@ function Thread({
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   });
+  // The box under it grows without the thread being drawn again.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return undefined;
+    const room = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    room.observe(el);
+    return () => room.disconnect();
+  }, []);
   const empty = !chat.lines.length && !chat.sending.length && !chat.extras.length;
   const items: ReactNode[] = [];
   let seen = 0;

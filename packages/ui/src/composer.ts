@@ -157,7 +157,17 @@ export function useStickToBottom<T extends HTMLElement>(
       el.scrollTop = el.scrollHeight;
     };
     const observer = new ResizeObserver(follow);
-    observer.observe(el);
+    // The box under it grew, a line or a file: the thread's foot is as far from what was read as it was, however little that is.
+    let height = el.clientHeight;
+    const room = new ResizeObserver(() => {
+      const lost = height - el.clientHeight;
+      height = el.clientHeight;
+      const at = el.scrollTop;
+      if (lost > 0 && stick.current && !restoring.current) el.scrollTop = at + lost;
+      if (el.scrollTop !== at) snapping = true;
+      follow();
+    });
+    room.observe(el);
     for (const child of Array.from(el.children)) observer.observe(child);
 
     // A streamed turn arrives as a child that did not exist when the observer
@@ -181,6 +191,7 @@ export function useStickToBottom<T extends HTMLElement>(
       el.removeEventListener("click", onOpen, true);
       cancelAnimationFrame(reveal);
       observer.disconnect();
+      room.disconnect();
       mutations.disconnect();
     };
     // Re-observe when the children change, so new turns are watched too.
