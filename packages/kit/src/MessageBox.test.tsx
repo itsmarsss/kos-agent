@@ -1,0 +1,317 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { BoxControl, BoxRow, BoxState, ChatMode } from "@kos/shared";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { domMax, LazyMotion } from "motion/react";
+import { useState, type ReactElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { MessageBox, type BoxVoice, type MessageBoxProps } from "./MessageBox.js";
+
+interface Contract {
+  settleMs: number;
+  rows: (BoxState & BoxRow)[];
+}
+const CONTRACT = JSON.parse(readFileSync(join(import.meta.dirname, "../../shared/fixtures/composer.json"), "utf8")) as Contract;
+
+const does = () => ({ start: vi.fn(), send: vi.fn(), cancel: vi.fn(), more: vi.fn(), moreEnded: vi.fn(), on: vi.fn(), mute: vi.fn(), unmute: vi.fn(), began: vi.fn(), ended: vi.fn() });
+type Does = ReturnType<typeof does>;
+const voiceOf = (did: Does, over: Partial<BoxVoice> = {}): BoxVoice => ({
+  mic: "off",
+  on: false,
+  sendable: true,
+  start: did.start,
+  send: did.send,
+  cancel: did.cancel,
+  more: did.more,
+  moreEnded: did.moreEnded,
+  handsFree: { on: did.on, mute: did.mute, unmute: did.unmute },
+  hold: { began: did.began, ended: did.ended },
+  ...over,
+});
+
+let now = 0;
+beforeEach(() => {
+  now = 10_000;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** The box over a plain field, with what the test says of it. */
+function Box(props: Partial<MessageBoxProps>): ReactElement {
+  const [mode, setMode] = useState<ChatMode>(props.mode ?? { mode: "ask" });
+  return (
+    <LazyMotion features={domMax} strict>
+      <MessageBox words="none" sendable={props.words !== undefined && props.words !== "none"} working={false} onStop={() => undefined} onSend={() => undefined} plus={[{ label: "Attach files", act: () => undefined }]} {...props} mode={mode} onMode={(m) => (setMode(m), props.onMode?.(m))}>
+        <textarea aria-label="Message" />
+      </MessageBox>
+    </LazyMotion>
+  );
+}
+
+/** A whole press by a pointer, as a browser tells it. */
+const pointer = (el: Element, lift = true): void => {
+  fireEvent.pointerDown(el, { button: 0, pointerId: 1 });
+  if (!lift) return;
+  fireEvent.pointerUp(el, { pointerId: 1 });
+  fireEvent.click(el, { detail: 1 });
+};
+const wait = (ms: number): void =>
+  act(() => {
+    now += ms;
+    vi.advanceTimersByTime(ms);
+  });
+
+const MAIN: Record<string, BoxControl> = { mic: "mic", mute: "mute", unmute: "unmute", send: "send" };
+/** What stands in the box, read back from it as the table's own words. */
+function drawn(): { lines: number; left: string[]; right: (BoxControl | undefined)[]; mark: boolean } {
+  const left = screen.getByRole("group", { name: "Message options" });
+  const right = screen.getByRole("group", { name: "Send" });
+  return {
+    lines: Number(document.querySelector<HTMLElement>(".composer-in")!.dataset["lines"]),
+    left: [...left.children]
+      .filter((el) => !el.matches(".composer-probe"))
+      .map((el) => (el.matches(".composer-plus") ? "plus" : el.matches(".composer-bolt") ? "bolt" : el.matches(".composer-chip") ? "chip" : el.matches(".listening-bars") ? "bars" : el.matches(".composer-muted") ? "muted" : "cross")),
+    right: [...right.querySelectorAll("button")].map((b) => (b.dataset["main"] ? MAIN[b.dataset["main"]] : b.matches(".send--stop") ? "stop" : "repeat")),
+    mark: document.querySelector(".composer-mark") !== null,
+  };
+}
+
+describe("the message box, in every state of the shared table", () => {
+  it("draws the controls the table names, in its order", () => {
+    // jsdom lays nothing out, so every chip fits: `narrow` is the Chrome test's.
+    const states = CONTRACT.rows.filter(({ width }) => width !== "narrow");
+    expect(states.length).toBeGreaterThan(80);
+    for (const { lines, left, right, mark, ...state } of states) {
+      render(
+        <Box
+          words={state.words === "hearing" ? "none" : state.words}
+          working={state.working}
+          oneLine={state.width === "phone"}
+          mode={state.auto ? { mode: "auto" } : { mode: "ask" }}
+          model={{ name: "Opus 5.5", choices: [] }}
+          voice={voiceOf(does(), { mic: state.mic, ...(state.words === "hearing" ? { hearing: { before: "", words: "so far", waiting: "Listening…" } } : {}) })}
+        />,
+      );
+      // The chip, the mode alone and Auto's time are one button in the box: what it says is tested below.
+      expect(drawn(), JSON.stringify(state)).toEqual({ lines, right, mark, left: left.map((c) => (c === "mode" || c === "time" ? "chip" : c)) });
+      cleanup();
+    }
+  });
+
+  it("leaves out what a surface cannot do, and nothing else", () => {
+    render(<Box words="none" />);
+    // No microphone at all: Send, off until there is something to send.
+    expect(drawn().right).toEqual(["send"]);
+    expect(screen.getByRole("button", { name: "Send" }).getAttribute("aria-disabled")).toBe("true");
+    cleanup();
+    const { handsFree: _none, ...voice } = voiceOf(does(), { mic: "dictating" });
+    render(<Box voice={voice} />);
+    expect(drawn().right).toEqual(["send"]);
+  });
+});
+
+describe("the chip and the one menu", () => {
+  const chip = (): HTMLElement => screen.getByRole("button", { name: /^Model and mode:/ });
+
+  it("says the model and the mode, and lights with what is left of Auto first", () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    render(<Box model={{ name: "Opus 5.5", choices: [] }} />);
+    expect(chip().textContent).toBe("Opus 5.5 · Ask");
+    cleanup();
+    render(<Box model={{ name: "Opus 5.5", choices: [] }} mode={{ mode: "auto", until: 1_000_000 + 460 * 60_000 }} />);
+    expect(chip().textContent).toBe("Auto 7h 40m · Opus 5.5");
+    expect(chip().dataset["mode"]).toBe("auto");
+    cleanup();
+    // On a phone's one line, Auto's sign and its time alone.
+    render(<Box oneLine voice={voiceOf(does())} model={{ name: "Opus 5.5", choices: [] }} mode={{ mode: "auto", until: 1_000_000 + 460 * 60_000 }} />);
+    expect(chip().textContent).toBe("7h 40m");
+    cleanup();
+    // Run out, it reads as Ask.
+    render(<Box model={{ name: "Opus 5.5", choices: [] }} mode={{ mode: "auto", until: 999_999 }} />);
+    expect(chip().textContent).toBe("Opus 5.5 · Ask");
+  });
+
+  it("goes into Auto only by a choice in the menu, which stays up for how long it lasts", () => {
+    const told = vi.fn();
+    render(<Box onMode={told} />);
+    fireEvent.click(chip());
+    expect(told).not.toHaveBeenCalled();
+    const menu = screen.getByRole("menu", { name: "Model and mode" });
+    expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: "Ask" }));
+    expect(menu.textContent).toBe("AskAutoWhat Auto never covers");
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Auto" }));
+    expect(told).toHaveBeenLastCalledWith({ mode: "auto" });
+    expect(screen.getByRole("menu").textContent).toBe("AskAutoUntil offThis task1 hour8 hoursStart sessions tooWhat Auto never covers");
+    fireEvent.click(screen.getByRole("switch"));
+    expect(told).toHaveBeenLastCalledWith({ mode: "auto", sessions: true });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /task/ }));
+    expect(told).toHaveBeenLastCalledWith({ mode: "auto", until: "task", sessions: true });
+    expect(screen.getByRole("button", { name: /^Model and mode:/ }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("links to what Auto never covers", () => {
+    render(<Box />);
+    fireEvent.click(chip());
+    const link = screen.getByRole("link", { name: "What Auto never covers" });
+    expect(link.getAttribute("href")).toMatch(/docs\/browser-extension\.md#the-chats-mode$/);
+    expect(link.getAttribute("target")).toBe("_blank");
+  });
+
+  it("has the models under the mode, then how hard it thinks, each a choice", () => {
+    const pick = vi.fn();
+    const think = vi.fn();
+    const all = vi.fn();
+    const model = {
+      name: "Opus 5.5",
+      choices: [
+        { label: "Model", value: "o", onChange: pick, options: [{ value: "o", label: "Opus 5.5" }, { value: "s", label: "Sonnet 5", tip: "sonnet-5" }] },
+        { label: "Thinking", short: true, value: "", onChange: think, options: [{ value: "", label: "Usual" }, { value: "high", label: "high" }] },
+      ],
+      settings: { label: "All model settings…", act: all },
+    };
+    render(<Box model={model} />);
+    fireEvent.click(chip());
+    expect(within(screen.getByRole("group", { name: "Model" })).getByRole("menuitemradio", { name: "Opus 5.5" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Sonnet 5" }));
+    expect(pick).toHaveBeenCalledWith("s");
+    fireEvent.click(chip());
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "high" }));
+    expect(think).toHaveBeenCalledWith("high");
+    fireEvent.click(chip());
+    fireEvent.click(screen.getByRole("button", { name: "All model settings…" }));
+    expect(all).toHaveBeenCalled();
+  });
+
+  it("is in the plus on a phone's one line in Ask, where there is no chip", () => {
+    render(<Box oneLine voice={voiceOf(does())} model={{ name: "Opus 5.5", choices: [] }} />);
+    expect(screen.queryByRole("button", { name: /^Model and mode:/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Model and mode/ }));
+    expect(screen.getByRole("menu", { name: "Model and mode" })).toBeTruthy();
+  });
+
+  it("holds the keyboard while it is open, so Return is never the field's", () => {
+    render(<Box />);
+    screen.getByLabelText("Message").focus();
+    fireEvent.click(chip());
+    expect(screen.getByRole("menu").contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe("a control come where another stood", () => {
+  it("takes no press of a pointer for half a second, and takes one after", () => {
+    const send = vi.fn();
+    const did = does();
+    const { rerender } = render(<Box words="typed" onSend={send} voice={voiceOf(did)} />);
+    wait(CONTRACT.settleMs);
+    pointer(screen.getByRole("button", { name: "Send" }));
+    expect(send).toHaveBeenCalledTimes(1);
+    // Sent, the box is empty and the microphone stands where Send did: the second press of two is not for it.
+    rerender(<Box words="none" onSend={send} voice={voiceOf(did)} />);
+    wait(CONTRACT.settleMs - 1);
+    pointer(screen.getByRole("button", { name: "Talk to KOS" }));
+    expect(did.start).not.toHaveBeenCalled();
+    wait(1);
+    pointer(screen.getByRole("button", { name: "Talk to KOS" }));
+    expect(did.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Stop from a press meant for hands-free, and the chip from one meant for the cross", () => {
+    const stop = vi.fn();
+    const did = does();
+    const { rerender } = render(<Box onStop={stop} voice={voiceOf(did, { mic: "dictating" })} />);
+    wait(1000);
+    rerender(<Box onStop={stop} working voice={voiceOf(did, { mic: "off" })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }), { detail: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }), { detail: 1 });
+    expect(stop).not.toHaveBeenCalled();
+    expect(screen.queryByRole("menu")).toBeNull();
+    // A key names what it presses.
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }), { detail: 0 });
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("never holds back a Stop come where nothing stood", () => {
+    const stop = vi.fn();
+    const { rerender } = render(<Box onStop={stop} voice={voiceOf(does())} />);
+    rerender(<Box onStop={stop} working voice={voiceOf(does())} />);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }), { detail: 1 });
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the main button", () => {
+  it("opens the microphone as it is pressed, once, and held sends as it is let go", () => {
+    const did = does();
+    render(<Box voice={voiceOf(did)} />);
+    const main = screen.getByRole("button", { name: "Talk to KOS" });
+    pointer(main);
+    expect(did.start).toHaveBeenCalledTimes(1);
+    expect(did.began).not.toHaveBeenCalled();
+    fireEvent.pointerDown(main, { button: 0, pointerId: 1 });
+    wait(400);
+    expect(did.began).toHaveBeenCalledTimes(1);
+    fireEvent.pointerUp(main, { pointerId: 1 });
+    fireEvent.click(main, { detail: 1 });
+    expect(did.ended).toHaveBeenCalledTimes(1);
+    expect(did.start).toHaveBeenCalledTimes(2);
+  });
+
+  it("dictates more while Send is held, from its own menu, by the keys and by the wave, and sends nothing for it", () => {
+    const did = does();
+    const send = vi.fn();
+    render(<Box words="heard" onSend={send} voice={voiceOf(did)} />);
+    const main = screen.getByRole("button", { name: "Send" });
+    fireEvent.pointerDown(main, { button: 0, pointerId: 1 });
+    wait(400);
+    expect(did.more).toHaveBeenLastCalledWith(true);
+    fireEvent.pointerUp(main, { pointerId: 1 });
+    fireEvent.click(main, { detail: 1 });
+    expect(did.moreEnded).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.contextMenu(main);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Dictate more/ }));
+    fireEvent.keyDown(screen.getByLabelText("Message"), { key: "d", ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Heard, not typed" }));
+    expect(did.more.mock.calls).toEqual([[true], [false], [false], [false]]);
+  });
+
+  it("mutes hands-free, sends words typed meanwhile, and the cross still ends it", () => {
+    const did = does();
+    const send = vi.fn();
+    const { rerender } = render(<Box voice={voiceOf(did, { mic: "handsfree", on: true })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Mute" }));
+    expect(did.mute).toHaveBeenCalled();
+    rerender(<Box voice={voiceOf(did, { mic: "muted" })} />);
+    expect(screen.getByText("Muted")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Unmute" }));
+    expect(did.unmute).toHaveBeenCalled();
+    rerender(<Box words="typed" onSend={send} voice={voiceOf(did, { mic: "handsfree", on: true })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(send).toHaveBeenCalled();
+    expect(did.send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Stop listening" }));
+    expect(did.cancel).toHaveBeenCalled();
+  });
+
+  it("puts what is heard in the field's place, after the words it will join, and gives the keyboard back", () => {
+    const did = does();
+    const { rerender } = render(<Box words="typed" voice={voiceOf(did)} />);
+    screen.getByLabelText("Message").focus();
+    rerender(<Box words="typed" voice={voiceOf(did, { mic: "dictating", hearing: { before: "Bring the notes", words: "and the outline", waiting: "Listening…" } })} />);
+    expect(screen.getByRole("status").textContent).toBe("Bring the notes and the outline");
+    fireEvent.click(screen.getByRole("button", { name: "Send what was heard" }));
+    expect(did.send).toHaveBeenCalled();
+    // A browser takes the focus off what is hidden; jsdom does not.
+    (document.activeElement as HTMLElement).blur();
+    rerender(<Box words="heard" voice={voiceOf(did)} />);
+    expect(document.activeElement).toBe(screen.getByLabelText("Message"));
+  });
+});

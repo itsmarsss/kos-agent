@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { backIn, changed, EMPTY_DRAFT, keptIn, type Draft } from "./draft.js";
+import { backIn, changed, dictated, EMPTY_DRAFT, keptIn, type Draft } from "./draft.js";
 
 const heard = (words: string, d: Draft = EMPTY_DRAFT, duringSession = true): Draft => keptIn(d, { words, why: "working", duringSession, byHand: false }, 100)!;
 const typed = (text: string): Draft => changed(EMPTY_DRAFT, text);
@@ -45,6 +45,16 @@ describe("the side panel's box", () => {
     expect(keptIn(mine, { ...cut, duringSession: true, byHand: true }, 100)).toMatchObject({ text: "email Sam the total and pay", mark });
     expect(keptIn(mine, { ...cut, duringSession: false, byHand: false }, 100)).toMatchObject({ text: "email Sam the total and pay", mark: { duringSession: false, at: [100] } });
     expect(keptIn(typed("Notes:\n"), { ...cut, duringSession: false, byHand: true })?.text).toBe("Notes:\nand pay");
+    // A mute under it is the owner's own hand, as a Stop is.
+    expect(keptIn(mine, { ...cut, why: "muted", duringSession: true, byHand: false })).toBeUndefined();
+    expect(keptIn(mine, { ...cut, why: "muted", duringSession: false, byHand: false })?.text).toBe("email Sam the total and pay");
+  });
+
+  it("takes more dictated after what is typed, and all of it is heard from then on", () => {
+    const more = dictated(typed("email Sam"), "the total", true, 100);
+    expect(more).toMatchObject({ text: "email Sam the total", mark });
+    expect(changed(more, "email Sam the total today").mark).toEqual(mark);
+    expect(dictated(EMPTY_DRAFT, "the total", false, 100)).toMatchObject({ text: "the total", mark: { duringSession: false, at: [100] } });
   });
 
   it("takes words given back ahead of what is typed, heard ones with their mark", () => {

@@ -437,6 +437,73 @@ describe("the microphone button's machine", () => {
     expect(machine.view().note).toBe(`${VOICE_WORDS.stopped} ${NOT_KEPT}`);
   });
 
+  it("hands-free, turned on under a press, goes on with the same listening: the box free to type in, no wait for a first word", async () => {
+    const { machine, speech, sent, byHand, order, timers, state } = voice();
+    machine.press();
+    await settle();
+    machine.setHandsFree(true);
+    // The press's hold on a session is given back, and nothing ends it for silence.
+    expect(order.at(-1)).toBe("done");
+    expect(machine.view()).toMatchObject({ handsFree: true, waitingOpen: true });
+    expect(timers.pending).toBeUndefined();
+    expect([speech.starts, speech.cancels, state()]).toEqual([1, 0, "listening"]);
+    speech.say("book the lab");
+    timers.fire();
+    speech.say("book the lab", true);
+    expect([sent, byHand]).toEqual([["book the lab"], [false]]);
+    // With words heard already they are the press's, and go as the owner's.
+    const spoken = voice();
+    spoken.machine.press();
+    await settle();
+    spoken.speech.say("tell the group");
+    spoken.machine.setHandsFree(true);
+    expect(spoken.machine.view().waitingOpen).toBe(false);
+    spoken.machine.press();
+    spoken.speech.say("tell the group", true);
+    expect([spoken.sent, spoken.byHand]).toEqual([["tell the group"], [true]]);
+  });
+
+  it("hands-free, closes the microphone when muted, keeps what it was hearing for the box, and opens only when unmuted", async () => {
+    const { machine, speech, sent, dropped, state, timers } = voice();
+    // Nothing to mute without hands-free.
+    machine.mute();
+    expect(machine.view().muted).toBe(false);
+    machine.setHandsFree(true);
+    await settle();
+    speech.say("and the invoice");
+    machine.mute();
+    expect(machine.view()).toMatchObject({ handsFree: true, muted: true, active: false, words: "", note: VOICE_WORDS.muted });
+    expect(dropped).toEqual([["and the invoice", "muted"]]);
+    expect(speech.cancels).toBe(1);
+    // A late word, a timer, a press, a hold, a session ending, KOS's line going: none opens it or sends.
+    speech.say("and the invoice to Alex", true);
+    timers.fire();
+    machine.press();
+    machine.hold();
+    machine.release();
+    machine.setSession(true);
+    machine.setSession(false);
+    machine.drop("offline");
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: true, muted: true });
+    expect(state()).toBe("idle");
+    expect(speech.starts).toBe(1);
+    expect(sent).toEqual([]);
+    machine.unmute();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: true, muted: false });
+    expect(state()).toBe("listening");
+    expect(speech.starts).toBe(2);
+    // A Stop while muted ends it all, and so does the cross.
+    for (const end of [() => machine.drop(), () => machine.cancel()]) {
+      machine.setHandsFree(true);
+      machine.mute();
+      end();
+      await settle();
+      expect(machine.view()).toMatchObject({ handsFree: false, muted: false, active: false });
+    }
+  });
+
   it("hands-free, is turned off by the owner's own off, and nothing listens after", async () => {
     // The cross, the control, the panel closing: all `cancel`. Off while it waits to try again, nothing starts.
     const { machine, speech, timers, state } = voice();

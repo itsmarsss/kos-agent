@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type Conversation } from "./api.js";
 import { briefModel } from "@kos/shared";
 
-import { middleEllipsis } from "./finder/names.js";
-import { MODELS_HREF, ModelPicker } from "./ModelPicker.js";
+import { MODELS_HREF, useChatModel, type ChatModel } from "./chatmodel.js";
 
 afterEach(() => {
   cleanup();
@@ -36,9 +35,15 @@ function mockEngine(fallback: { model?: string; effort?: "low" | "high" } = {}):
 
 const chat = (extra: Partial<Conversation> = {}): Conversation => ({ id: "c1", title: "Notes", ...extra }) as Conversation;
 
-const options = (): string[] => screen.getAllByRole("option").map((o) => o.textContent ?? "");
+/** What the box is given for a chat, once it is read. */
+async function read(of: Conversation = chat()): Promise<{ now: () => ChatModel; next: (c: Conversation) => void }> {
+  const { result, rerender } = renderHook(({ c }) => useChatModel(c), { initialProps: { c: of } });
+  await waitFor(() => expect(result.current).toBeDefined());
+  return { now: () => result.current!, next: (c) => rerender({ c }) };
+}
+const labels = (m: ChatModel, set = 0): string[] => m.model.choices[set]!.options.map((o) => o.label);
 
-describe("a model's short name, for a narrow composer", () => {
+describe("a model's short name, for a narrow message box", () => {
   it("drops what the name adds after the model", () => {
     expect(briefModel("Opus 5 with 1M context")).toBe("Opus 5");
     expect(briefModel("Sonnet 5 (new)")).toBe("Sonnet 5");
@@ -53,140 +58,93 @@ describe("a model's short name, for a narrow composer", () => {
   });
 });
 
-describe("the composer's model chip on the API loop", () => {
-  it("offers the provider's models for thinking, and is the way into Settings, Models from its menu's last item", async () => {
-    mockModels("api", "stub", ["other"]);
-    const save = vi.spyOn(api, "saveModelSettings");
-    render(<ModelPicker chat={chat()} />);
-    fireEvent.click(await screen.findByRole("button", { name: "The model for thinking" }));
-    expect(options()[0]).toContain("stub");
-    expect(options()[1]).toContain("other");
-    fireEvent.click(await screen.findByText("All model settings…"));
+describe("the box's model on the API loop", () => {
+  it("offers the provider's models for thinking, by its names, the id behind each", async () => {
+    mockModels("api", "vendor/large-4.8", ["vendor/large-4.8", "vendor/small-3"], { "vendor/large-4.8": "Large 4.8" });
+    const save = vi.spyOn(api, "saveModelSettings").mockResolvedValue({} as never);
+    const { now } = await read();
+    await waitFor(() => expect(now().model.name).toBe("Large 4.8"));
+    expect(now().model.choices[0]!.options).toEqual([{ value: "vendor/large-4.8", label: "Large 4.8", tip: "vendor/large-4.8" }, { value: "vendor/small-3", label: "vendor/small-3" }]);
+    now().model.choices[0]!.onChange("vendor/small-3");
+    await waitFor(() => expect(now().model.name).toBe("vendor/small-3"));
+    expect(save).toHaveBeenCalledWith({ reasoning: { model: "vendor/small-3" } });
+  });
+
+  it("is the way into Settings, Models", async () => {
+    mockModels("api", "stub", []);
+    const { now } = await read();
+    now().model.settings!.act();
     expect(window.location.hash).toBe(MODELS_HREF);
     expect(MODELS_HREF).toBe("#/settings/models");
-    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the model there was when the change is not kept", async () => {
+    mockModels("api", "stub", ["stub", "other"]);
+    vi.spyOn(api, "saveModelSettings").mockRejectedValue(new Error("no"));
+    const { now } = await read();
+    now().model.choices[0]!.onChange("other");
+    await waitFor(() => expect(api.saveModelSettings).toHaveBeenCalled());
+    await waitFor(() => expect(now().model.name).toBe("stub"));
+  });
+
+  it("says when no model is picked", async () => {
+    mockModels("api", "", []);
+    const { now } = await read();
+    expect(now().problem).toBe("No model picked");
+    expect(now().model.name).toBeUndefined();
   });
 });
 
-describe("the API loop's chip by the provider's names", () => {
-  it("names the model as its provider's list does, the id its hint, wherever the provider is", async () => {
-    mockModels("api", "anthropic/claude-opus-4.8", ["anthropic/claude-opus-4.8", "meta-llama/llama-3.3-70b", "mistral-large-2411"], { "anthropic/claude-opus-4.8": "Claude Opus 4.8", "meta-llama/llama-3.3-70b": "Llama 3.3 70B" });
-    render(<ModelPicker chat={chat()} />);
-    const chip = await screen.findByRole("button", { name: "The model for thinking" });
-    await waitFor(() => expect(chip.textContent).toContain("Claude Opus 4.8"));
-    expect(chip.getAttribute("title")).toBe("anthropic/claude-opus-4.8");
-    fireEvent.click(chip);
-    expect(options().slice(0, 3)).toEqual(["Claude Opus 4.8anthropic/claude-opus-4.8", "Llama 3.3 70Bmeta-llama/llama-3.3-70b", "mistral-large-2411"]);
-  });
-
-  it("falls back to the id, its date stamp trimmed, where the list gives no name", async () => {
-    mockModels("api", "claude-haiku-4-5-20251001", ["claude-haiku-4-5-20251001"]);
-    render(<ModelPicker chat={chat()} />);
-    const chip = await screen.findByRole("button", { name: "The model for thinking" });
-    expect(chip.querySelector(".sel-full")?.textContent).toBe("claude-haiku-4-5-20251001");
-    expect(chip.querySelector(".sel-brief-shown")?.textContent).toBe("claude-haiku-4-5");
-  });
-
-  it("cuts a long id in its middle when it still does not fit, so its version stays", () => {
-    // Ten characters' room, counted as characters.
-    for (const id of ["claude-opus-4-8", "gpt-4.1-mini", "llama-guard-3-8b", "deepseek-coder-v2"]) {
-      const cut = middleEllipsis(id, (t) => t.length <= 10, false);
-      expect(cut.length).toBeLessThanOrEqual(10);
-      expect(cut).toContain("…");
-      expect(id.endsWith(cut.split("…")[1]!)).toBe(true);
-      expect(id.startsWith(cut.split("…")[0]!)).toBe(true);
-    }
-    expect(middleEllipsis("claude-opus-4-8", (t) => t.length <= 10, false)).toBe("claud…-4-8");
-  });
-});
-
-describe("the composer's model chip on the chat engine", () => {
+describe("the box's model on the chat engine", () => {
   it("names what runs with nothing picked: the engine's own default, not the reasoning route", async () => {
     mockModels("sdk", "gpt-5.5", []);
     mockEngine();
-    render(<ModelPicker chat={chat()} />);
-    const chip = await screen.findByRole("button", { name: "This chat's model on Claude Code" });
-    expect(chip.textContent).toContain("Large model, long context");
-    expect(chip.textContent).not.toContain("gpt-5.5");
-    fireEvent.click(chip);
-    const offered = options();
-    expect(offered[0]).toContain("Default: Large model, long context");
-    expect(offered.slice(1, 3).map((o) => o.split("Large ·")[0]!.split("Small ·")[0])).toEqual(["Large", "Small"]);
-    expect(offered.at(-1)).toContain("All model settings…");
+    const { now } = await read();
+    expect(now().model.name).toContain("Large model, long context");
+    expect(labels(now())).toEqual([expect.stringContaining("Default: Large model, long context"), "Large", "Small"]);
   });
 
   it("sets this chat's own model, keeping its thinking, and the default puts it back", async () => {
     mockModels("sdk", "gpt-5.5", []);
     mockEngine();
     const set = vi.spyOn(api, "setChatModel").mockResolvedValue({ id: "c1", pick: null });
-    render(<ModelPicker chat={chat({ modelPick: { model: "large", effort: "low" } })} />);
-    const chip = await screen.findByRole("button", { name: "This chat's model on Claude Code" });
-    expect(chip.textContent).toContain("Large");
-    expect(screen.getByRole("button", { name: "How hard it thinks" }).textContent).toContain("low thinking");
-    fireEvent.click(chip);
-    fireEvent.click(screen.getAllByRole("option")[2]!);
-    expect(set).toHaveBeenLastCalledWith("c1", { model: "small", effort: "low" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "This chat's model on Claude Code" }).textContent).toContain("Small"));
-    // Small takes no thinking level: none is offered.
-    expect(screen.queryByRole("button", { name: "How hard it thinks" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "This chat's model on Claude Code" }));
-    fireEvent.click(screen.getAllByRole("option")[0]!);
-    expect(set).toHaveBeenLastCalledWith("c1", { effort: "low" });
-  });
-
-  it("on a phone offers the thinking choices in the model's menu, where its own chip has no room", async () => {
-    const phone = (query: string): MediaQueryList => ({ matches: query === "(max-width: 640px)", addEventListener: () => undefined, removeEventListener: () => undefined }) as unknown as MediaQueryList;
-    vi.spyOn(window, "matchMedia").mockImplementation(phone);
-    mockModels("sdk", "gpt-5.5", []);
-    mockEngine();
-    const set = vi.spyOn(api, "setChatModel").mockResolvedValue({ id: "c1", pick: null });
-    render(<ModelPicker chat={chat({ modelPick: { model: "large", effort: "low" } })} />);
-    fireEvent.click(await screen.findByRole("button", { name: "This chat's model on Claude Code" }));
-    const thinking = options().filter((o) => o.startsWith("Thinking: "));
-    expect(thinking.map((o) => o.replace(/(now|how hard it thinks)$/, ""))).toEqual(["Thinking: Usual", "Thinking: low", "Thinking: high"]);
-    expect(thinking[1]).toContain("now");
-    fireEvent.click(screen.getAllByRole("option").find((o) => o.textContent?.startsWith("Thinking: high"))!);
+    const { now } = await read(chat({ modelPick: { model: "large", effort: "low" } }));
+    expect(now().model.name).toBe("Large");
+    expect(now().model.choices[1]).toMatchObject({ label: "Thinking", value: "low", short: true });
+    expect(labels(now(), 1)).toEqual(["Usual", "low", "high"]);
+    now().model.choices[1]!.onChange("high");
     expect(set).toHaveBeenLastCalledWith("c1", { model: "large", effort: "high" });
-    // The chip says the level the thinking chip would have.
-    expect(screen.getByRole("button", { name: "This chat's model on Claude Code" }).textContent).toContain("Large · high");
+    await waitFor(() => expect(now().model.choices[1]!.value).toBe("high"));
+    now().model.choices[0]!.onChange("small");
+    expect(set).toHaveBeenLastCalledWith("c1", { model: "small", effort: "high" });
+    // Small takes no thinking level: none is offered.
+    await waitFor(() => expect(now().model.choices).toHaveLength(1));
+    now().model.choices[0]!.onChange("");
+    expect(set).toHaveBeenLastCalledWith("c1", { effort: "high" });
   });
 
-  it("keeps the thinking choices out of the model's menu at a desk, on their own chip", async () => {
-    mockModels("sdk", "gpt-5.5", []);
-    mockEngine();
-    render(<ModelPicker chat={chat({ modelPick: { model: "large" } })} />);
-    fireEvent.click(await screen.findByRole("button", { name: "This chat's model on Claude Code" }));
-    expect(options().some((o) => o.startsWith("Thinking: "))).toBe(false);
-  });
-
-  it("follows the owner's default for the engine, and says so in the menu", async () => {
+  it("follows the owner's default for the engine, and says so", async () => {
     mockModels("sdk", "gpt-5.5", []);
     mockEngine({ model: "small" });
-    render(<ModelPicker chat={chat()} />);
-    const chip = await screen.findByRole("button", { name: "This chat's model on Claude Code" });
-    expect(chip.textContent).toContain("Small");
-    fireEvent.click(chip);
-    expect(options()[0]).toContain("Default: Small");
-    expect(options()[0]).toContain("from Settings, Models");
+    const { now } = await read();
+    expect(now().model.name).toBe("Small");
+    expect(now().model.choices[0]!.options[0]).toMatchObject({ label: "Default: Small", tip: "From Settings, Models" });
   });
 
-  it("says on the chip itself when the engine is signed out", async () => {
+  it("says why when the engine is signed out", async () => {
     mockModels("sdk", "gpt-5.5", []);
     vi.spyOn(api, "chatModels").mockResolvedValue({ engine: "sdk", name: "Claude Code", models: [], fallback: {}, error: "Claude Code is signed out: run claude and log in" });
-    render(<ModelPicker chat={chat()} />);
-    const link = await screen.findByRole("link", { name: "Claude Code is signed out: run claude and log in" });
-    expect(link.getAttribute("href")).toBe(MODELS_HREF);
+    const { now } = await read();
+    expect(now().problem).toBe("Claude Code is signed out: run claude and log in");
   });
 
   it("reads the engine and its list again on another chat", async () => {
     mockModels("sdk", "gpt-5.5", []);
     mockEngine();
-    const { rerender } = render(<ModelPicker chat={chat()} />);
-    await screen.findByRole("button", { name: "This chat's model on Claude Code" });
-    rerender(<ModelPicker chat={chat({ id: "c2", modelPick: { model: "small" } })} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "This chat's model on Claude Code" }).textContent).toContain("Small"));
+    const { now, next } = await read();
+    next(chat({ id: "c2", modelPick: { model: "small" } }));
+    await waitFor(() => expect(now().model.name).toBe("Small"));
     expect(api.chatModels).toHaveBeenCalledTimes(2);
     expect(api.behaviour).toHaveBeenCalledTimes(2);
   });
 });
-

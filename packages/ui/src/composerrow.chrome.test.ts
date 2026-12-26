@@ -1,130 +1,116 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { stopChrome } from "./chrometest.js";
+import { launchChrome, type TestChrome } from "./chrometest.js";
 
 /**
- * The composer's control row in a real Chrome with the dashboard's own
- * sheets: attach, voice, the model and thinking chips, the mode, the meter,
- * memory and Send, from the components ChatsPage draws them with and the
- * answers a long model name and a full memory give. At a desk it is one row
- * with Send at its right end, whatever gives way; on a phone too, every
- * target a finger's, and only a box narrower than any phone takes two rows,
- * Send on the first. Skipped without Chrome.
+ * The one message box in a real Chrome, under the dashboard's sheets and
+ * under KOS for Chrome's: every state at a phone's, a side panel's, a
+ * tablet's and a desk's width, in both themes, with a long model's name and
+ * with larger text. In each its controls stand on one row in the table's
+ * order, equal gaps apart, whole and inside the box; under a finger each
+ * takes a press 44 high and wide, and no two share one. Skipped without
+ * Chrome.
  */
 
 const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
 const BOUND_MS = 15_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+const LONG = "Sonnet 5 Preview with 1M context";
+
 const ENTRY = `
-import { createElement as h, Fragment } from "react";
+import { createElement as h, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { ModeChip, SendIcon } from "@kos/kit";
-import { api } from "./api.js";
-import { AttachButton } from "./Attachments.js";
-import { ContextMeter } from "./ContextMeter.js";
-import { ModelPicker } from "./ModelPicker.js";
-import { VoiceInput } from "./VoiceInput.js";
-const chat = { id: "c1", title: "KOS", modelPick: { effort: undefined } };
-api.behaviour = async () => ({ behaviour: { engine: "sdk" }, defaults: {}, limits: {} });
-api.chatModels = async () => ({ engine: "sdk", name: "Claude Code", models: [{ value: "opus[1m]", label: "Opus 5 with 1M context", efforts: ["low", "medium", "high"] }], fallback: { model: "opus[1m]" } });
-const facts = Array.from({ length: 9 }, (_, i) => ({ id: i, key: "fact_" + i, value: "A made-up fact.", scope: "global", pinned: false, trust: "owner" }));
-const events = Array.from({ length: 4 }, (_, i) => ({ id: i, role: "user", text: "A past note", ts: 1 }));
-api.context = async () => ({ conversationId: "c1", history: { historyChars: 820, maxChars: 400000, exchanges: 2, maxExchanges: 4096 }, total: { inputTokens: 0, outputTokens: 0, calls: 0 }, recalled: { at: 1, projectSlug: null, facts, events } });
-function Bar() {
-  return h("div", { className: "composer-box" },
-    h("div", { className: "composer-input" }, h("textarea", { rows: 1 })),
-    h("div", { className: "sheet-composer-bar" },
-      h(AttachButton, { onAdd: () => undefined }),
-      h(VoiceInput, { onText: () => undefined }),
-      h(ModelPicker, { chat }),
-      h(ModeChip, { mode: "ask", onChange: () => undefined }),
-      h(ContextMeter, { conversationId: "c1" }),
-      h("span", { className: "composer-spacer" }),
-      h("button", { type: "button", className: "send", "aria-label": "Send" }, h(SendIcon))));
+import { flushSync } from "react-dom";
+import { LazyMotion, MotionConfig, domMax } from "motion/react";
+import { MessageBox, useAutoGrow } from "@kos/kit";
+import { HighlightedInput } from "./HighlightedInput.js";
+const none = () => undefined;
+function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine }) {
+  const ref = useRef(null);
+  useAutoGrow(ref, text, 12, hearing);
+  const area = h("textarea", { ref, rows: 1, value: text, onChange: none, className: dash ? "hl-area" : undefined, placeholder: "Message KOS" });
+  return h("div", { className: dash ? "chats-composer composer" : "composer" }, h(MessageBox, {
+    words, working, sendable: text !== "", oneLine, onStop: none, onSend: none, onMode: none, plus: [{ label: "Commands", act: none }],
+    mode: auto ? { mode: "auto", until: Date.now() + 27_630_000 } : { mode: "ask" },
+    model: { name: model, brief: model.replace(/ with.*/, ""), choices: [] },
+    voice: { mic, on: mic !== "muted", sendable: Boolean(hearing), start: none, send: none, cancel: none, more: none, moreEnded: none, handsFree: { on: none, mute: none, unmute: none }, ...(hearing === undefined ? {} : { hearing: { before: "", words: hearing, waiting: "Listening…" } }) },
+  }, dash ? h(HighlightedInput, { value: text, textareaRef: ref }, area) : area));
 }
-window.mount = (width) => {
-  const box = document.getElementById("root");
-  box.style.width = width + "px";
-  window.bar?.unmount();
-  window.bar = createRoot(box);
-  window.bar.render(h(Bar));
-};
+const root = createRoot(document.getElementById("root"));
+let turn = 0;
+window.draw = (state) => flushSync(() => root.render(h(LazyMotion, { features: domMax, strict: true }, h(MotionConfig, { reducedMotion: "always" }, h(Box, { key: ++turn, ...state })))));
 `;
 
-/** A stylesheet imported `?raw` is its text, as Vite gives it (the memory panel reaches the kit's scrollbars sheet). */
-const rawText: Plugin = {
-  name: "raw",
-  setup(b) {
-    b.onResolve({ filter: /\?raw$/ }, async (a) => {
-      const found = await b.resolve(a.path.replace(/\?raw$/, ""), { resolveDir: a.resolveDir, kind: a.kind });
-      return { path: found.path, namespace: "raw" };
-    });
-    b.onLoad({ filter: /.*/, namespace: "raw" }, (a) => ({ contents: readFileSync(a.path, "utf8"), loader: "text" }));
-  },
-};
-
-/** Each control's row, by its top, and where Send sits. */
+/** What stands in the box, each control by its name, where it is drawn and whether a press 44 wide and high round it is its own. */
 const MEASURE = `(() => {
-  const bar = document.querySelector(".sheet-composer-bar");
-  const items = [...bar.children].filter((el) => el.getBoundingClientRect().width > 0);
-  const tops = [...new Set(items.map((el) => Math.round(el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2)))];
-  const send = bar.querySelector(".send").getBoundingClientRect();
-  const box = bar.getBoundingClientRect();
-  const shown = (sel) => { const el = bar.querySelector(sel); return !!el && el.getBoundingClientRect().width > 0; };
+  const box = document.querySelector(".composer-shell").getBoundingClientRect();
+  const main = document.querySelector(".composer-right > .send[data-main]");
+  // How far from its middle each way a press still lands on it, a pixel at a time.
+  const reach = (el, dx, dy) => {
+    const r = el.getBoundingClientRect();
+    for (let i = 1; ; i++) if (!el.contains(document.elementFromPoint(r.x + r.width / 2 + dx * i, r.y + r.height / 2 + dy * i))) return i;
+  };
+  const own = (el) => reach(el, 1, 0) + reach(el, -1, 0) >= 44 && reach(el, 0, 1) + reach(el, 0, -1) >= 44;
+  const row = [...document.querySelectorAll(".composer-left > :not(.composer-probe), .composer-right > *")].map((el) => {
+    const r = el.getBoundingClientRect();
+    const button = el.matches("button") ? el : el.querySelector("button");
+    return { name: button?.getAttribute("aria-label") ?? el.className, left: r.left, right: r.right, middle: r.y + r.height / 2, whole: r.width < 3 || [...el.children].every((c) => c.getBoundingClientRect().left >= r.left - 1 && c.getBoundingClientRect().right <= r.right + 1), own: !button || own(button), end: !!el.closest(".composer-right") };
+  });
+  const field = document.querySelector(".composer-field").getBoundingClientRect();
+  const colour = getComputedStyle(document.querySelector(".composer-shell")).backgroundColor;
   return {
-    rows: tops.length,
-    sendRight: Math.round(box.right - send.right),
-    sendFirstRow: Math.abs(send.top - box.top) < 2,
-    // What is drawn, not a finger's box round Send that hangs past the end (touch.css).
-    overflow: items.some((el) => el.getBoundingClientRect().right > box.right + 1),
-    ready: !!bar.querySelector(".recall-chip") && !!bar.querySelector(".composer-model"),
-    meterWords: shown(".ctx-words"),
-    meterBar: shown(".ctx-track"),
-    memoryWords: shown(".recall-words"),
-    memoryCount: shown(".recall-count"),
-    modelBrief: shown(".composer-model .sel-brief"),
-    modeCaret: shown(".mode-chip-more"),
-    effortChip: shown(".composer-effort"),
-    // A finger's box: the button's own, or the one round it that nothing draws (touch.css).
-    smallest: Math.round(Math.min(...[...bar.querySelectorAll("button")].filter((b) => b.getBoundingClientRect().width > 0).map((b) => {
-      const r = b.getBoundingClientRect();
-      const hit = getComputedStyle(b, "::after");
-      const boxed = hit.position === "absolute" && hit.content !== "none";
-      return Math.min(Math.max(r.width, boxed ? parseFloat(hit.width) : 0), Math.max(r.height, boxed ? parseFloat(hit.height) : 0));
-    }))),
-    tallest: Math.round(Math.max(...[...bar.children].map((el) => el.getBoundingClientRect().height))),
+    names: row.map((c) => c.name),
+    rows: new Set(row.map((c) => Math.round(c.middle))).size,
+    gaps: [false, true].flatMap((end) => row.filter((c) => c.end === end).map((c, i, all) => (i ? Math.round(c.left - all[i - 1].right) : null)).filter((g) => g !== null)),
+    apart: Math.round(row.find((c) => c.end).left - row.filter((c) => !c.end).at(-1).right),
+    cut: row.filter((c) => !c.whole || c.left < box.left || c.right > box.right).map((c) => c.name),
+    missed: row.filter((c) => !c.own).map((c) => c.name),
+    chip: document.querySelector(".composer-left > .composer-chip")?.textContent ?? null,
+    mainEnd: Math.round(box.right - main.getBoundingClientRect().right),
+    field: field.width >= 60 && field.left >= box.left && field.right <= box.right,
+    page: document.documentElement.scrollWidth <= innerWidth,
+    colour,
   };
 })()`;
 
-interface Row {
+interface Drawn {
+  names: string[];
   rows: number;
-  sendRight: number;
-  sendFirstRow: boolean;
-  overflow: boolean;
-  ready: boolean;
-  meterWords: boolean;
-  meterBar: boolean;
-  memoryWords: boolean;
-  memoryCount: boolean;
-  modelBrief: boolean;
-  modeCaret: boolean;
-  effortChip: boolean;
-  smallest: number;
-  tallest: number;
+  gaps: number[];
+  apart: number;
+  cut: string[];
+  missed: string[];
+  chip: string | null;
+  mainEnd: number;
+  field: boolean;
+  page: boolean;
+  colour: string;
 }
 
-describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
+const TYPED = "Compare the two outlines and say which one reads better";
+const HEARD = "book the lab for Thursday and tell the group";
+const STATES = {
+  empty: {},
+  typed: { text: TYPED, words: "typed" },
+  "heard, kept": { text: HEARD, words: "heard" },
+  working: { working: true },
+  "working and typed": { working: true, text: TYPED, words: "typed" },
+  dictating: { mic: "dictating", hearing: "" },
+  "dictating while working": { mic: "dictating", hearing: HEARD, working: true },
+  "hands-free": { mic: "handsfree" },
+  "hands-free, typed, working": { mic: "handsfree", text: TYPED, words: "typed", working: true },
+  muted: { mic: "muted", working: true },
+} as const;
+
+describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
   let host: Server;
-  let chrome: ChildProcess;
-  let profile = "";
+  let chrome: TestChrome | undefined;
   let ws: WebSocket;
+  let base = "";
   let n = 0;
   let session = "";
   const wait = new Map<number, (m: { result?: Record<string, unknown>; error?: { message: string } }) => void>();
@@ -140,35 +126,32 @@ describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
     if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
     return out.result.value;
   };
-  const row = async (width: number): Promise<Row> => {
-    await value(`mount(${width})`);
-    for (const end = Date.now() + BOUND_MS; ; await pause(50)) {
-      const m = await value<Row>(MEASURE);
-      if (m.ready) return value<Row>(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(${MEASURE}))))`);
-      if (Date.now() >= end) throw new Error("the row did not fill");
-    }
+  const show = async (surface: "dash" | "chrome", width: number, finger: boolean, theme = "dark", zoom = 100): Promise<void> => {
+    await raw("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: finger });
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: finger, maxTouchPoints: finger ? 5 : 1 });
+    await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: finger ? "coarse" : "fine" }, { name: "hover", value: finger ? "none" : "hover" }] });
+    await raw("Page.navigate", { url: `${base}/?surface=${surface}&theme=${theme}&zoom=${zoom}&n=${++n}` });
+    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`typeof window.draw === "function"`).catch(() => false)); await pause(30)) if (Date.now() >= end) throw new Error("the page did not load");
   };
+  const drawn = (state: Record<string, unknown>): Promise<Drawn> =>
+    value(`(async () => { draw(${JSON.stringify({ text: "", words: "none", working: false, mic: "off", auto: false, oneLine: false, model: "Opus 5.5", ...state })}); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return ${MEASURE}; })()`);
 
   beforeAll(async () => {
     const { build } = await import("esbuild");
     const here = import.meta.dirname;
-    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "tsx" }, bundle: true, write: false, format: "esm", target: "chrome120", jsx: "automatic", logLevel: "silent", define: { "process.env.NODE_ENV": '"production"' }, loader: { ".css": "empty" }, plugins: [rawText] })).outputFiles[0]!.text;
-    const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "styles.css", "touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
+    const app = (await build({ stdin: { contents: ENTRY, resolveDir: here, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", jsx: "automatic", logLevel: "silent", define: { "process.env.NODE_ENV": '"production"' } })).outputFiles[0]!.text;
+    const css = (paths: string[]): string => ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", ...paths].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
+    const sheets = { dash: css(["styles.css", "touch.css"]), chrome: css(["../../browser-extension/static/kos.css"]) };
     host = createServer((req, res) => {
-      if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="light"><head><style>${css}</style></head><body style="margin:0;padding:16px"><script>window.errors=[];addEventListener("error",(e)=>errors.push(String(e.message)));</script><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
+      const at = new URL(req.url ?? "/", "http://box");
+      if (at.pathname === "/app.js") return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
+      const surface = at.searchParams.get("surface") === "chrome" ? "chrome" : "dash";
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="${at.searchParams.get("theme")}" style="font-size:${at.searchParams.get("zoom")}%"><head><meta name="viewport" content="width=device-width"><style>${sheets[surface]}</style></head><body class="${surface === "chrome" ? "side" : ""}"><div id="root" style="display:block;position:fixed;bottom:20px;left:0;right:0"></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
-    const base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
-    profile = mkdtempSync(join(tmpdir(), "kos-composer-row-chrome-"));
-    const port = 9800 + Math.floor(Math.random() * 150);
-    chrome = spawn(CHROME!, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, "--no-first-run", "--use-mock-keychain", "--hide-scrollbars", "about:blank"], { stdio: "ignore", detached: true });
-    let version: { webSocketDebuggerUrl: string } | undefined;
-    for (let i = 0; i < 300 && !version; i++) {
-      version = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json() as Promise<{ webSocketDebuggerUrl: string }>).catch(() => undefined);
-      if (!version) await pause(100);
-    }
-    ws = new WebSocket(version!.webSocketDebuggerUrl);
+    base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
+    chrome = await launchChrome(CHROME!, { prefix: "kos-message-box-chrome-", args: ["--hide-scrollbars"] });
+    ws = new WebSocket(chrome.wsUrl);
     await new Promise((r) => (ws.onopen = r));
     ws.onmessage = (e) => {
       const m = JSON.parse(String(e.data)) as { id?: number };
@@ -176,59 +159,85 @@ describe.skipIf(!CHROME)("the composer's control row in a real Chrome", () => {
     };
     const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
     session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
-    await raw("Emulation.setDeviceMetricsOverride", { width: 1800, height: 900, deviceScaleFactor: 1, mobile: false });
-    await raw("Page.navigate", { url: base });
-    for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`typeof window.mount === "function"`).catch(() => false)); await pause(50)) if (Date.now() >= end) throw new Error(`the page did not load: ${await value<string[]>("window.errors").catch(() => [])}`);
+    await raw("Page.enable");
   }, 60_000);
 
   afterAll(async () => {
     ws?.close();
     host?.close();
-    // Its whole group gone first, then the profile: a helper writes it until it has gone.
-    await stopChrome(chrome, profile);
+    await chrome?.close();
   });
 
-  // The composer's widths in a 1800, 1200 and 800 px window, and one narrower still.
-  for (const width of [896, 728, 736, 560]) {
-    it(`is one row at ${width} px, Send at its right end, nothing past it`, async () => {
-      const m = await row(width);
-      expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false });
-    });
+  /** One row, whole, its gaps equal, its two ends never touching, Send's end where it always is. */
+  const holds = (m: Drawn, gap: number, what: string): void => {
+    expect(m, what).toMatchObject({ rows: 1, cut: [], field: true, page: true });
+    expect(new Set([...m.gaps, gap]), `${what}: gaps ${m.gaps.join(", ")}`).toEqual(new Set([gap]));
+    expect(m.apart, `${what}: its two ends apart`).toBeGreaterThanOrEqual(gap);
+  };
+
+  for (const surface of ["dash", "chrome"] as const) {
+    for (const width of [320, 380, 768, 1280]) {
+      const finger = surface === "dash" && width < 1280;
+      const phone = finger && width <= 640;
+      const gap = phone ? 8 : finger ? 12 : 6;
+      it(`${surface === "dash" ? "the dashboard" : "KOS for Chrome"} at ${width}: every state on one row, whole, in both themes`, async () => {
+        const colours = new Set<string>();
+        for (const theme of ["dark", "light"]) {
+          await show(surface, width, finger, theme);
+          for (const auto of [false, true]) {
+            for (const model of ["Opus 5.5", LONG]) {
+              const ends = new Set<number>();
+              for (const [name, state] of Object.entries(STATES)) {
+                const what = `${name}${auto ? ", Auto" : ""}, ${model}, ${theme}`;
+                const m = await drawn({ dash: surface === "dash", ...state, auto, model, oneLine: phone });
+                if (!(phone && m.names.length < 2)) holds(m, gap, what);
+                // Under a finger each control's own 44, and nobody else's.
+                if (finger) expect(m.missed, what).toEqual([]);
+                // The model's name is whole or not there; Auto's sign outlasts it.
+                if (m.chip && auto) expect(m.chip, what).toMatch(/7h 40m/);
+                if (m.chip?.includes("Sonnet")) expect(m.chip, what).toMatch(/Sonnet 5 Preview( with 1M context)?( · Ask)?$/);
+                ends.add(m.mainEnd);
+                colours.add(m.colour);
+              }
+              // The main button never moves sideways, whatever stands beside it.
+              expect(ends.size, `${model}: the main button's ends ${[...ends].join(", ")}`).toBe(1);
+            }
+          }
+        }
+        expect(colours.size, "a panel's colour for each theme").toBe(2);
+      }, 90_000);
+    }
+
+    it(`${surface === "dash" ? "the dashboard" : "KOS for Chrome"} with text half as large again and twice as large: still one row, nothing cut`, async () => {
+      for (const [width, zoom] of [[380, 150], [320, 150], [380, 200]] as const) {
+        const finger = surface === "dash";
+        await show(surface, width, finger, "dark", zoom);
+        for (const auto of [false, true]) {
+          for (const [name, state] of Object.entries(STATES)) {
+            const m = await drawn({ dash: surface === "dash", ...state, auto, model: LONG, oneLine: finger });
+            holds(m, finger ? 8 : 6, `${name}${auto ? ", Auto" : ""} at ${width}, ${zoom}%`);
+          }
+        }
+      }
+    }, 60_000);
   }
 
-  it("gives way by priority: the meter's words first, then memory's, then the model's full name", async () => {
-    expect(await row(1100)).toMatchObject({ meterWords: true, memoryWords: true, modelBrief: false });
-    expect(await row(896)).toMatchObject({ meterWords: false, meterBar: true, memoryWords: true, modelBrief: false });
-    expect(await row(728)).toMatchObject({ meterWords: false, memoryWords: false, memoryCount: true, modelBrief: false });
-    expect(await row(560)).toMatchObject({ memoryWords: false, modelBrief: true });
+  it("names the model where there is room, and gives it up before Auto's sign", async () => {
+    await show("dash", 1280, false);
+    expect((await drawn({ dash: true, model: LONG, auto: true })).chip).toBe(`Auto 7h 40m · ${LONG}`);
+    await show("dash", 380, true);
+    expect((await drawn({ dash: true, model: LONG, ...STATES.typed, auto: true, oneLine: true })).chip).toBe("Auto 7h 40m · Sonnet 5 Preview");
+    expect((await drawn({ dash: true, model: LONG, ...STATES["working and typed"], auto: true, oneLine: true })).chip).toMatch(/^Auto 7h 40m/);
+    await show("chrome", 320, false);
+    expect((await drawn({ dash: false, model: LONG, auto: false })).chip).toMatch(/Ask$/);
   });
 
-  it("is one row in a phone's composer, the meter in memory's panel, the mode in Ask its chip alone", async () => {
-    const m = await row(326);
-    expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false, meterBar: false, modeCaret: false, modelBrief: true });
-  });
-
-  it("keeps the one row under a finger in a 390 px phone, drawn 32 high, every target 44, thinking in the model's menu", async () => {
-    // Not `mobile`: this page has no viewport tag, so a mobile one would lay it out 980 wide.
-    await raw("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
-    await raw("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-    await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }, { name: "hover", value: "none" }] });
-    try {
-      // 390 less the phone's gutters and the composer's 2 px inside them.
-      const m = await row(366);
-      expect(m).toMatchObject({ rows: 1, sendRight: 0, overflow: false, effortChip: false });
-      expect(m.smallest).toBeGreaterThanOrEqual(44);
-      // Drawn compact: a finger's box is not a finger's pill.
-      expect(m.tallest).toBeLessThanOrEqual(32);
-    } finally {
-      await raw("Emulation.setEmulatedMedia", { features: [] });
-      await raw("Emulation.setTouchEmulationEnabled", { enabled: false, maxTouchPoints: 1 });
-      await raw("Emulation.setDeviceMetricsOverride", { width: 1800, height: 900, deviceScaleFactor: 1, mobile: false });
-    }
-  });
-
-  it("takes two rows only in a box narrower than a phone's, Send on the first at its right end", async () => {
-    const m = await row(250);
-    expect(m).toMatchObject({ rows: 2, sendFirstRow: true, sendRight: 0, overflow: false });
+  it("is one line on a phone until there are words, then two rows", async () => {
+    await show("dash", 380, true);
+    const lines = (): Promise<{ lines: string; height: number }> => value(`(() => { const el = document.querySelector(".composer-shell"); return { lines: el.firstElementChild.dataset.lines, height: Math.round(el.getBoundingClientRect().height) }; })()`);
+    await drawn({ dash: true, oneLine: true });
+    expect(await lines()).toEqual({ lines: "1", height: 50 });
+    await drawn({ dash: true, oneLine: true, ...STATES.typed });
+    expect((await lines()).lines).toBe("2");
   });
 });

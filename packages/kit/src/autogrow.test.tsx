@@ -61,10 +61,9 @@ describe("a composer that grows", () => {
     expect([box.style.height, box.style.overflowY]).toEqual(["97px", "auto"]);
   });
 
-  it("takes its height in KOS for Chrome's column, under the same ceiling as the dashboard's", () => {
+  it("has the same ceiling in KOS for Chrome as in the dashboard", () => {
     const rule = (file: string, selector: RegExp): string => selector.exec(readFileSync(join(__dirname, file), "utf8"))?.[1] ?? "";
     const panel = rule("../../browser-extension/static/kos.css", /\.composer textarea \{([^}]*)\}/);
-    expect(panel).toContain("flex: none");
     expect(panel).toContain("max-height: 40vh");
     expect(rule("../../ui/src/styles.css", /\.chats-composer textarea \{([^}]*)\}/)).toContain("max-height: 40vh");
   });

@@ -364,6 +364,14 @@ export class VoiceMachine {
       this.failures = 0;
       this.listened = false;
       if (!this.active) return this.begin("open");
+      // Turned on under a press nobody has spoken into yet: the same listening goes on with no hand on it, and the
+      // session the press paused is given back.
+      if (this.way === "pressed" && !this.words && this.state.kind !== "finishing") {
+        this.rest();
+        this.timers.clear(this.timer);
+        this.way = "open";
+        this.listened = this.state.kind === "listening";
+      }
     } else if (this.way === "open" && (this.state.kind === "asking" || (this.state.kind === "listening" && !this.words))) {
       return this.cancel();
     }

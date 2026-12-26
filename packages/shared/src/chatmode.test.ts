@@ -1,15 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { ASK, cycled, leftWords, liveMode, modeLabel, nextMode, parseChatMode, spanOf, untilOf } from "./chatmode.js";
+import { ASK, autoLeft, leftWords, liveMode, modeLabel, modeTip, parseChatMode, spanOf, untilOf } from "./chatmode.js";
 
 const NOW = 1_700_000_000_000;
 
 describe("chat mode", () => {
-  it("cycles ask, auto and back", () => {
-    expect(nextMode("ask")).toBe("auto");
-    expect(nextMode("auto")).toBe("ask");
-  });
-
   it("reads as Ask once Auto's time is up", () => {
     expect(liveMode({ mode: "auto", until: NOW + 1 }, NOW)).toEqual({ mode: "auto", until: NOW + 1 });
     expect(liveMode({ mode: "auto", until: NOW }, NOW)).toBe(ASK);
@@ -44,9 +39,15 @@ describe("chat mode", () => {
   });
 });
 
-describe("cycled", () => {
-  it("goes Ask to Auto with no bounds, and Auto back to Ask", () => {
-    expect(cycled(ASK)).toEqual({ mode: "auto" });
-    expect(cycled({ mode: "auto", until: "task", sessions: true })).toBe(ASK);
+describe("the chip's words", () => {
+  it("say what is left of Auto, and nothing where there is no end to say", () => {
+    expect(autoLeft({ mode: "auto", until: NOW + 460 * 60_000 }, NOW)).toBe("7h 40m");
+    expect(autoLeft({ mode: "auto", until: "task" }, NOW)).toBe("this task");
+    for (const none of [{ mode: "auto" }, { mode: "auto", until: NOW }, ASK] as const) expect(autoLeft(none, NOW)).toBe("");
+  });
+
+  it("name the mode and what it does in the tooltip", () => {
+    expect(modeTip(ASK, NOW)).toMatch(/^Ask: /);
+    expect(modeTip({ mode: "auto", until: NOW + 60 * 60_000 }, NOW)).toMatch(/^Auto · 1h.*: /);
   });
 });
