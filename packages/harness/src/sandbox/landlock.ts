@@ -116,6 +116,8 @@ try:
     attributes = struct.pack("<QQQ", handled, 3 if "offline" in plan else 0, 3)[: 24 if abi >= 6 else 16 if abi >= 4 else 8]
     rules = call(libc.syscall, CREATE, attributes, len(attributes), 0)
     hidden = plan["hidden"]
+    with open("/proc/self/environ", "rb") as file:
+        given = [entry.split(b"=", 1) for entry in file.read().split(b"\\0") if b"=" in entry]
     for path in plan["read"]:
         readable(path)
     for path in plan["write"]:
@@ -136,7 +138,8 @@ try:
     # Python ignores these, and what it becomes would too.
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
-    os.execv(sys.argv[2], sys.argv[2:])
+    # The environment KOS gave, without the locale Python puts in its own.
+    os.execve(sys.argv[2], sys.argv[2:], dict(given))
 except Exception as err:
     print("KOS: not run, as its sandbox could not be set up: %s" % err, file=sys.stderr)
     sys.exit(126)

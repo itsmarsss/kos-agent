@@ -138,7 +138,7 @@ describe.runIf(held)("a command under Landlock", () => {
     expect((await run("echo mine >projects/a/f && mkdir -p projects/a/d/e && mv projects/a/f projects/a/d/e/f && cat projects/a/d/e/f", project())).out).toBe("mine");
     for (const line of ["echo x >projects/b/f", "echo x >new", "rm projects/b/notes", `echo x >${base}/out`, "mv projects/b/notes projects/a/"]) expect((await run(line, project())).code, line).not.toBe(0);
     expect(readFileSync(join(root, "projects/b/notes"), "utf8")).toBe("theirs");
-    expect((await run("ls; cat projects/b/notes; echo x >$TMPDIR/t && cat $TMPDIR/t", project())).out).toContain("theirs\nx");
+    expect((await run("ls; cat projects/b/notes; echo x >$TMPDIR/t && cat $TMPDIR/t", project())).out).toContain("theirsx");
     expect((await run("echo x >new && cat new")).out).toBe("x");
   });
 
