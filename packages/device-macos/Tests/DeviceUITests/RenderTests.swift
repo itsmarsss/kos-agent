@@ -321,9 +321,9 @@ struct RenderTests {
     model.status(taken: false, story: .some("› Open the airline's page"), error: nil, said: "Book the cheapest flight to Lisbon on Friday", conversation: "mac:owner")
     _ = try render("mac-auto-timed-working", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
     model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines)
-    _ = try render("mac-menu-ask", ChatView(model: model, modeMenu: true), height: ChatView.size.height, width: ChatView.size.width)
+    _ = try render("mac-menu-ask", ChatView(model: model, opened: .mode), height: ChatView.size.height, width: ChatView.size.width)
     model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines, mode: ChatMode(.auto, until: .task, sessions: true))
-    let size = try render("mac-menu-auto", ChatView(model: model, modeMenu: true), height: ChatView.size.height, width: ChatView.size.width)
+    let size = try render("mac-menu-auto", ChatView(model: model, opened: .mode), height: ChatView.size.height, width: ChatView.size.width)
     #expect(size.height == ChatView.size.height)
   }
 
@@ -366,6 +366,61 @@ struct RenderTests {
     #expect(model.draftHeard)
     let voice = VoiceModel(recognizer: RenderSpeech())
     _ = try render("chat-voice-heard", ChatView(model: model, voice: voice), height: ChatView.size.height, width: ChatView.size.width)
+  }
+
+  /// The box as it is worked: idle, a turn going with nothing to send and with words, words heard, muted, and the model's
+  /// menu open, at the window's own size, its narrowest and its shortest.
+  @Test func chatWindowComposer() async throws {
+    let labels = ["": "Default: Opus 5.5 with 1M context", "opus": "Opus 5.5 with 1M context", "sonnet": "Sonnet 5", "haiku": "Haiku 5", "opus-plan": "Opus 5.5, planning"]
+    let long = (1...24).map { "provider-model-\($0)" }
+    func chat(_ mode: ChatMode = .ask) -> ChatModel {
+      let model = ChatModel()
+      model.paired = true
+      model.link = .connected
+      model.kosChoices = [.init(id: "a", name: "Home"), .init(id: "b", name: "Studio")]
+      model.kosName = "Home"
+      model.models(.init(current: "", choices: ["", "opus", "sonnet", "haiku", "opus-plan"], labels: labels))
+      model.show(conversation: "mac:owner", title: "Q3 review", lines: [.you("Tidy the title slide", files: []), .kos("Done: the title is centred.")], mode: mode)
+      return model
+    }
+    func work(_ model: ChatModel) {
+      model.say("Restyle the chart")
+      model.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
+    }
+    let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60 + 20)))
+    for (at, size) in [("", ChatView.size), ("-narrow", ChatView.smallest)] {
+      for (name, mode) in [("ask", ChatMode.ask), ("auto", timed)] {
+        func draw(_ state: String, _ model: ChatModel, _ voice: VoiceModel? = nil, opened: ChatView.Opened? = nil) throws {
+          // Every state in Ask at the window's own size and in Auto at its narrowest; else the row at its fullest.
+          guard (name == "ask") == at.isEmpty || ["idle", "working-words", "everything"].contains(state) else { return }
+          let voice = voice ?? VoiceModel(recognizer: RenderSpeech())
+          #expect(try render("box-\(state)-\(name)\(at)", ChatView(model: model, voice: voice, opened: opened), height: size.height, width: size.width) == size)
+        }
+        let model = chat(mode)
+        try draw("idle", model)
+        try draw("model-menu", model, opened: .model)
+        try draw("mode-menu", model, opened: .mode)
+        try draw("kos-menu", model, opened: .kos)
+        model.models(.init(current: long[20], choices: long))
+        try draw("model-menu-long", model, opened: .model)
+        let working = chat(mode)
+        work(working)
+        try draw("working", working)
+        working.draft = "And match the legend"
+        try draw("working-words", working)
+        let heard = chat(mode)
+        heard.sayHeard("Make the chart on slide three a bar chart")
+        heard.giveBack("The line to KOS dropped. Your words are back in the box.")
+        try draw("heard", heard)
+        work(heard)
+        let voice = VoiceModel(recognizer: RenderSpeech(), sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
+        voice.setHandsFree(true)
+        try await until { voice.waitingOpen && voice.listening }
+        try draw("everything", heard, voice)
+        voice.mute()
+        try draw("muted", heard, voice)
+      }
+    }
   }
 
   /// The microphone in the box: idle; listening, what is heard where what is typed stands; hands-free on while KOS
@@ -839,7 +894,7 @@ final class RenderSpeech: SpeechRecognizer {
 extension ChatView {
   /// The chat as most renders draw it: with a microphone nobody presses.
   @MainActor
-  init(model: ChatModel, modeMenu: Bool = false) {
-    self.init(model: model, voice: VoiceModel(recognizer: NoSpeech("No microphone in a render")), modeMenu: modeMenu)
+  init(model: ChatModel, opened: Opened? = nil) {
+    self.init(model: model, voice: VoiceModel(recognizer: NoSpeech("No microphone in a render")), opened: opened)
   }
 }
