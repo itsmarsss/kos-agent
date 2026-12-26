@@ -82,6 +82,7 @@ function scripted(): Inference & Script {
       if (asked) return calls(asked[1]!, JSON.parse(asked[2]!) as Record<string, unknown>);
       if (text.includes("RUN DANGER")) return calls("tasks.danger", { what: "clear the cache" });
       if (text.includes("READ MAIL")) return calls("connections.mail_search", { account: "Work", query: "invoice" });
+      if (text.includes("LIST ACCOUNTS")) return calls("connections.accounts", {});
       if (text.includes("CALL BACK")) return calls("mcp.helper.ping", {});
       if (text.includes("ASK ME")) return said("Which folder do you mean?");
       return said("Done.");
@@ -1116,12 +1117,14 @@ describe("KOS served over MCP", () => {
       vi.spyOn(kernel.connections, "resolve").mockImplementation(() => record);
       vi.spyOn(kernel.connections, "providerOf").mockImplementation(() => ({ reads: { mailSearch: async () => "1 message: Invoice 42" }, present: (t: string) => t, signedOut: () => false }) as unknown as ReturnType<typeof kernel.connections.providerOf>);
       const reader = await connect(keyFor("reader", { mode: "read" }).token);
-      // A send leaves no taint, and is as much the account's: the step is named in the chat's run without what it was given.
+      // A call that reads no mail leaves no taint, and is as much the accounts': the step is named in the chat's run without what it was given.
       const sent = kernel.conversations.create({ userId: kernel.profile.ownerId, title: "Sent" });
       await kernel.handleMessage("hello", { sessionId: sent.id, owner: true });
       const run = kernel.runs.recent(20).find((r) => r.ref === sent.id)!.id;
       expect((await call(reader, "chats_read", { id: sent.id })).isError).toBe(false);
       kernel.audit.record({ tool: "connections.mail_send", args: { account: "Work", to: "boss@work.example", subject: "Resignation" }, result: "sent", isError: false, riskTier: "risky", conversationId: sent.id, runId: run });
+      await kernel.handleMessage("LIST ACCOUNTS", { sessionId: sent.id, owner: true });
+      expect(kernel.chatTaint(sent.id)).toEqual([]);
       expect((await call(reader, "chats_read", { id: sent.id })).error).toMatch(/connected account/);
       const steps = await call(reader, "runs_read", { id: run });
       expect(steps.steps).toHaveLength(1);

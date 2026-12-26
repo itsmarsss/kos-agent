@@ -72,11 +72,15 @@ export interface OutsideWorld {
   /** A chat of the owner's own, and the owner speaking in one. */
   chat(title?: string): string;
   say(chat: string, text: string): Promise<string>;
+  /** The owner's own turn to its end, with a yes to whatever it asks on the way. */
+  decided(turn: Promise<string>): Promise<void>;
   /** The owner's yes to every ask waiting now. */
   approveAll(): Promise<void>;
   idle(): Promise<void>;
   /** Everything a chat holds, as text. */
   words(chat: string): string;
+  /** What the chat's last tool call answered. */
+  lastResult(chat: string): string;
   close(): Promise<void>;
 }
 
@@ -103,7 +107,9 @@ export async function outsideWorld(): Promise<OutsideWorld> {
       // The turn's own words come last, behind whatever was recalled for them.
       const words = typeof last === "string" ? last : last.map((b) => (b.type === "text" ? b.text : "")).join("\n");
       const asked = [...words.matchAll(/CALL ([a-z_.]+) (\{.*\}) END/g)].at(-1);
-      return asked ? calling({ tool: asked[1]!, input: JSON.parse(asked[2]!) as Record<string, unknown> }) : said("Done.");
+      if (asked) return calling({ tool: asked[1]!, input: JSON.parse(asked[2]!) as Record<string, unknown> });
+      // Carried on after a decision, whose result comes in KOS's words rather than as a tool's.
+      return said(words.includes("System: the owner decided") && words.includes(MAIL) ? `Finished. ${MAIL}` : "Done.");
     },
   };
   const kernel: Kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference, onOwnerNotice: (notice) => notices.push(notice), chrome: { port: 1, exists: () => false }, connections: { dir: join(root, "connections"), install: async () => undefined } });
@@ -134,11 +140,27 @@ export async function outsideWorld(): Promise<OutsideWorld> {
     },
     chat: (title = "The owner's own") => kernel.conversations.create({ userId: kernel.profile.ownerId, title }).id,
     say: async (chat, text) => (await kernel.handleMessage(text, { sessionId: chat, owner: true })).reply,
+    async decided(turn) {
+      let over = false;
+      void turn.finally(() => (over = true));
+      while (!over) {
+        for (const ask of kernel.approvals.pending()) await kernel.approve(ask.id, "owner", { surface: "dashboard" });
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      await idle();
+      // It may have ended as it asked, between two looks.
+      await world.approveAll();
+    },
     async approveAll() {
       for (const ask of kernel.approvals.pending()) await kernel.approve(ask.id, "owner", { surface: "dashboard" });
       await idle();
     },
     words: (chat) => JSON.stringify(kernel.sessions.get(chat)),
+    lastResult(chat) {
+      const block = kernel.sessions.get(chat).flatMap((m) => (typeof m.content === "string" ? [] : m.content)).filter((b) => b.type === "tool_result").at(-1);
+      if (block?.type !== "tool_result") throw new Error("no tool answered in that chat");
+      return block.content;
+    },
     async close() {
       await idle();
       kernel.close();

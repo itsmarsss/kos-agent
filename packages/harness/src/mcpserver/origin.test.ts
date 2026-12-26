@@ -115,25 +115,14 @@ describe("an outside app's work", () => {
   });
 
   describe("N3: a connected account's text", () => {
-    /** The owner's own turn to its end, with a yes to whatever it asks on the way. */
-    const decided = async (turn: Promise<string>): Promise<void> => {
-      let over = false;
-      void turn.finally(() => (over = true));
-      while (!over) {
-        for (const ask of asks()) await w.kernel.approve(ask.id, "owner", { surface: "dashboard" });
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-      await w.idle();
-    };
-
     it("is not given to a key without the account, by way of a notice, a file or an artifact", async () => {
       const reader = w.app("reader", { mode: "read" });
       const mine = w.chat("Mail digest");
       await w.say(mine, CALL("connections.mail_search", { account: "Work", query: "invoice" }));
-      await decided(w.say(mine, CALL("notify", { text: `Today: ${MAIL}` })));
-      await decided(w.say(mine, CALL("files.write", { path: "workspace:notes/digest.md", content: MAIL })));
+      await w.decided(w.say(mine, CALL("notify", { text: `Today: ${MAIL}` })));
+      await w.decided(w.say(mine, CALL("files.write", { path: "workspace:notes/digest.md", content: MAIL })));
       const page = "<!doctype html><html><head><title>Digest</title></head><body><p>" + MAIL + "</p></body></html>";
-      await decided(w.say(mine, CALL("artifacts.write", { id: "digest", title: "Digest", kind: "page", html: page })));
+      await w.decided(w.say(mine, CALL("artifacts.write", { id: "digest", title: "Digest", kind: "page", html: page })));
       expect(w.words(primary)).toContain(MAIL);
       expect(readFileSync(join(w.root, "notes", "digest.md"), "utf8")).toContain(MAIL);
       const listed = JSON.stringify(await w.call(reader, "chats_read"));
@@ -146,7 +135,7 @@ describe("an outside app's work", () => {
       expect((await w.call(reader, "files_read", { path: w.kernel.pages.list().find((p) => p.id === "digest")!.path })).isError).toBe(true);
       expect(JSON.stringify(await w.call(reader, "runs_read"))).not.toContain(MAIL);
       // A copy holds what its original does.
-      await decided(w.say(w.chat("Another"), CALL("files.cp", { from: "workspace:notes/digest.md", to: "workspace:notes/copy.md" })));
+      await w.decided(w.say(w.chat("Another"), CALL("files.cp", { from: "workspace:notes/digest.md", to: "workspace:notes/copy.md" })));
       expect((await w.call(reader, "files_read", { path: "notes/copy.md" })).isError).toBe(true);
       // A key granted the account reads them.
       const granted = w.app("granted", { mode: "read", accounts: ["acc_00000000aa"] });

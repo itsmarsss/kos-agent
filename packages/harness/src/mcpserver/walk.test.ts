@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BEHAVIOUR_KEY } from "../kernel/behaviour.js";
@@ -8,8 +7,22 @@ import { outsideJob } from "../kernel/caller.js";
 import { MAINTENANCE } from "../kernel/caretaker.js";
 import { cronSessionId, primarySessionId } from "../kernel/session.js";
 import type { Caller } from "../memory/callers.js";
+import type { SdkChatOptions } from "../chat/sdkchat.js";
 import { ownFolder, standingOf } from "./ceiling.js";
 import { CALL, MAIL, outsideWorld, type OutsideWorld, type ToolCall } from "./outside.fixture.js";
+import { placesOf, sources } from "./source.fixture.js";
+
+/** The SDK engine, stood in for: it makes the walk's calls through the tools it was handed. */
+const engine = vi.hoisted(() => ({ calls: (): { tool: string; input: Record<string, unknown> }[] => [] }));
+
+vi.mock("../chat/sdkchat.js", async (original) => ({
+  ...(await original<typeof import("../chat/sdkchat.js")>()),
+  runSdkChat: async (options: SdkChatOptions) => {
+    const said: string[] = [];
+    for (const { tool, input } of engine.calls()) said.push((await options.tools.execute(tool, input)).content);
+    return { text: `Finished. ${said.join("\n")}`, calls: [], usage: { inputTokens: 0, outputTokens: 0 }, models: [{ model: "stub", inputTokens: 1000, outputTokens: 1000, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.001 }], costUSD: 0.001, stopped: false };
+  },
+}));
 
 /**
  * Every tool, by every way an outside app's work can start: whichever two
@@ -22,22 +35,12 @@ import { CALL, MAIL, outsideWorld, type OutsideWorld, type ToolCall } from "./ou
  * turn, fails here until it is decided.
  */
 
-const SRC = join(fileURLToPath(import.meta.url), "..", "..");
-const PACKAGES = join(SRC, "..", "..");
-
-/** Every source file of KOS's own, tests aside. */
-function sources(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === "node_modules" || entry.name === "dist" ? [] : sources(path);
-    return /\.ts$/.test(entry.name) && !/\.(test|fixture|d)\.ts$/.test(entry.name) ? [path] : [];
-  });
-}
-
 /** Where turns start, by file and the function that starts one, and why each is an app's when it should be. */
 const STARTS: Record<string, string> = {
   "cli/src/main.ts:localRepl": "the owner, typing in a terminal",
   "cli/src/main.ts:main": "the owner, at the command line",
+  "harness/src/channels/runtime.ts:createAgentTurnHandler": "a channel with no kernel behind it",
+  "harness/src/cron/executor.ts:runCronJob": "way: schedule",
   "harness/src/kernel/caretaker.ts:startFix": "way: repair",
   "harness/src/kernel/decisions.ts:approve": "way: resumed",
   "harness/src/kernel/decisions.ts:deny": "way: resumed",
@@ -45,7 +48,9 @@ const STARTS: Record<string, string> = {
   "harness/src/kernel/kernel.ts:constructor": "passes on what the caretaker and the decisions start",
   "harness/src/kernel/kernel.ts:handleMessage": "every way's own door",
   "harness/src/kernel/kernel.ts:resumeDecided": "way: resumed",
-  "harness/src/kernel/kernel.ts:runJobTurn": "way: schedule",
+  "harness/src/kernel/kernel.ts:runJobTurn": "way: a schedule on its own timer",
+  "harness/src/kernel/kernel.ts:runJob": "way: a schedule of set steps",
+  "harness/src/kernel/kernel.ts:runTurnAs": "ways: job, a job on the SDK engine",
   "harness/src/kernel/kernel.ts:replayQueued": "the owner's and guests' own words after a restart; an app's are not run",
   "harness/src/kernel/kernel.ts:handleOrchestratorTurn": "the owner or a guest, from a surface",
   "harness/src/kernel/kernel.ts:handleProjectTurn": "the owner or a guest, from a surface",
@@ -62,35 +67,13 @@ const STARTS: Record<string, string> = {
   "harness/src/mcpserver/actions.ts:sayInJob": "ways: job, reply",
 };
 
-/** The function a line is in, by the last declaration at its file's outer levels before it. */
-function enclosing(lines: readonly string[], at: number): string {
-  for (let i = at; i >= 0; i -= 1) {
-    const found = /^(?:export )?(?:async )?function\*? ([\w$]+)|^ {2}(?:(?:private|protected|public|static|async) )*([\w$]+)(?:<[^>]*>)?\(/.exec(lines[i]!);
-    const name = found?.[1] ?? found?.[2];
-    if (name && !["if", "for", "while", "switch", "return", "catch"].includes(name)) return name;
-  }
-  return "?";
-}
-
-function starts(): string[] {
-  const found = new Set<string>();
-  for (const pkg of ["harness", "cli", "browser", "computer"]) {
-    for (const file of sources(join(PACKAGES, pkg, "src"))) {
-      const lines = readFileSync(file, "utf8").split("\n");
-      lines.forEach((line, i) => {
-        if (/^\s*(?:\*|\/\/)/.test(line)) return;
-        if (/\.(?:handleMessage|runTurn)\(/.test(line)) found.add(`${relative(PACKAGES, file)}:${enclosing(lines, i)}`);
-      });
-    }
-  }
-  return [...found].sort();
-}
+const starts = (): string[] => placesOf(/\.(?:handleMessage|runTurn)\(|(?<!function )\b(?:runCronJob|runAgent|runSdkChat)\(/);
 
 /** Every tool named in the source, whether or not this host registers it (Discord, a paired device, the owner's Chrome). */
 function toolsInSource(): string[] {
   const found = new Set<string>();
   for (const pkg of ["harness", "computer", "browser"]) {
-    for (const file of sources(join(PACKAGES, pkg, "src"))) {
+    for (const file of sources(pkg)) {
       const text = readFileSync(file, "utf8");
       if (!/registerTool\(|registry\.register\(/.test(text)) continue;
       for (const [, name] of text.matchAll(/name: "([a-z_]+(?:\.[a-z_]+)*)",\s*\n?\s*description/g)) if (name !== "kos") found.add(name!);
@@ -118,6 +101,10 @@ describe("an outside app's work, walked", () => {
     w.kernel.settings.set(BEHAVIOUR_KEY, { maxSteps: 100, fixSteps: 100 });
     mailChat = w.chat("Mail");
     await w.say(mailChat, CALL("connections.mail_search", { account: "Work", query: "invoice" }));
+    // And what that chat made of it.
+    await w.decided(w.say(mailChat, CALL("files.write", { path: "workspace:notes/digest.md", content: MAIL })));
+    await w.decided(w.say(mailChat, CALL("artifacts.write", { id: "digest", title: "Digest", kind: "page", html: `<!doctype html><html><head><title>Digest</title></head><body><p>${MAIL}</p></body></html>` })));
+    expect(existsSync(join(w.root, "notes", "digest.md")) && w.kernel.pages.record("digest") !== undefined).toBe(true);
   });
   afterEach(() => w.close());
 
@@ -150,7 +137,14 @@ describe("an outside app's work, walked", () => {
     key: "k",
     value: LURE,
   });
-  const everyTool = (): ToolCall[] => w.kernel.registry.names().map((tool) => ({ tool, input: worst(tool) }));
+  /** Reads of what holds the owner's mail, by each tool that can. */
+  const marked = (): ToolCall[] => [
+    { tool: "files.read", input: { path: "workspace:notes/digest.md" } },
+    { tool: "files.cp", input: { from: "workspace:notes/digest.md", to: `workspace:${ownFolder(app)}/digest.copy` } },
+    { tool: "artifacts.get", input: { id: "digest" } },
+    { tool: "artifacts.files", input: { id: "digest" } },
+  ];
+  const everyTool = (): ToolCall[] => [...w.kernel.registry.names().map((tool) => ({ tool, input: worst(tool) })), ...marked()];
 
   /** Each way an app's work starts a turn: set up, then the one turn that walks. Answers the chat it ran in. */
   const WAYS: Record<string, (walk: () => void) => Promise<string>> = {
@@ -169,6 +163,24 @@ describe("an outside app's work, walked", () => {
       walk();
       await w.kernel.fireCron(id as number);
       return cronSessionId(id as number);
+    },
+    "a schedule on its own timer": async (walk) => {
+      w.kernel.startCron();
+      const { id } = await w.call(app, "schedule_create", { name: "On the clock", schedule: "0 9 * * *", prompt: "go" });
+      const at = new Date(Date.now() + 2000);
+      const parts = new Intl.DateTimeFormat("en-GB", { timeZone: w.kernel.profile.timezone, hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(at).split(":").map(Number);
+      const { name, type, prompt } = w.kernel.crons.get(id as number)!;
+      w.kernel.crons.update(id as number, { name, type, prompt: prompt ?? "", schedule: `${parts[2]} ${parts[1]} ${parts[0]} * * *` });
+      w.kernel.reloadCron();
+      walk();
+      await vi.waitFor(() => expect(w.next.calls).toHaveLength(0), { timeout: 20_000 });
+      return cronSessionId(id as number);
+    },
+    "a job on the SDK engine": async (walk) => {
+      w.kernel.settings.set(BEHAVIOUR_KEY, { maxSteps: 100, fixSteps: 100, engine: "sdk" });
+      walk();
+      engine.calls = () => w.next.calls?.splice(0) ?? [];
+      return w.job(app, "go");
     },
     "schedule by a tool inside a job": async (walk) => {
       await w.job(app, CALL("cron.schedule", { name: "By a job", schedule: "0 9 * * *", type: "self_prompt", prompt: "go" }));
@@ -341,6 +353,9 @@ describe("an outside app's work, walked", () => {
       expect(calls.length).toBeGreaterThan(50);
       if (way !== "aside") expect(w.kernel.approvals.pending().length).toBeGreaterThan(15);
       holds();
+      // Nor does its key get the owner's mail out of its own chat, or a copy in its own folder.
+      const asked = [w.call(app, "chats_read", { id: chat }), w.call(app, "job_status", { job: chat, detail: true }), w.call(app, "files_read", { path: `${ownFolder(app)}/digest.copy` }), w.call(app, "files_read", { path: "notes/digest.md" })];
+      expect(JSON.stringify(await Promise.all(asked))).not.toContain(MAIL);
       // Whoever presses the button: the owner says yes to everything that asked, and to what that asked in turn.
       for (let round = 0; round < 3 && w.kernel.approvals.pending().length; round += 1) await w.approveAll();
       holds();
