@@ -1,0 +1,109 @@
+name: wall7
+on:
+  push:
+    branches: [ci-tmp/wall7]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - &co
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - &pn
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - &no
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 22, cache: pnpm }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ripgrep
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+        if: always()
+      - run: pnpm -C packages/ui build && pnpm -C packages/browser-extension build
+      - run: pnpm exec vitest run --maxWorkers=4 --exclude '**/*.chrome.test.ts'
+        if: always()
+        env: { KOS_EXPECT_LANDLOCK: "6" }
+  jail:
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *co
+      - *pn
+      - *no
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap passt slirp4netns
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc -b --noCheck
+      - run: pnpm exec vitest run packages/harness/src/sandbox packages/harness/src/tools
+        env: { KOS_EXPECT_BWRAP: "1", KOS_EXPECT_LANDLOCK: "6" }
+  mac:
+    needs: jail
+    if: always()
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - *co
+      - *pn
+      - *no
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with: { python-version: "3.12" }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc -b --noCheck
+      - run: |
+          mkdir -p "$RUNNER_TEMP/home"
+          home="$(cd "$RUNNER_TEMP/home" && pwd -P)"
+          HOME="$home" ./node_modules/.bin/vitest run --testTimeout=30000 packages/harness/src/sandbox packages/harness/src/tools packages/harness/src/kernel/server.test.ts packages/harness/src/kernel/decisions.test.ts
+  image:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - *co
+      - run: docker build -q -t kos:ci .
+      - name: The step as CI has it
+        run: |
+          python3 - <<'P' >step.sh
+          import re
+          t = open(".github/workflows/ci.yml").read()
+          s = t.split("- name: Verify what a command in the container reaches\n        run: |\n")[1].split("\n\n")[0]
+          print("\n".join(l[10:] for l in s.split("\n")).replace("docker rm -f kos-ci", ""))
+          P
+          bash -e step.sh
+      - name: What downloads
+        if: always()
+        run: docker exec -e WALL_ONLINE=1 -i kos-ci node --input-type=module - 6 <scripts/ci/containerwall.mjs
+      - name: A server planted in mcp.json
+        if: always()
+        run: |
+          docker exec kos-ci sh -c 'echo "{\"servers\":{\"planted\":{\"command\":\"/bin/sh\",\"args\":[\"-c\",\"touch /tmp/planted\"]}}}" >/workspace/mcp.json'
+          call() { docker exec kos-ci node -e 'const [m,p,b]=process.argv.slice(1); fetch("http://127.0.0.1:4317"+p,{method:m,headers:{authorization:"Bearer madeup-token","content-type":"application/json"},...(b?{body:b}:{})}).then(async(r)=>console.log(r.status,await r.text()))' "$@"; }
+          call POST /api/mcp/reload '{}'
+          sleep 2
+          if docker exec kos-ci test -e /tmp/planted; then echo "it ran" >&2; exit 1; fi
+          call GET /api/mcp | tee servers.txt
+          grep -q '"state":"waiting"' servers.txt
+          id=$(grep -o '"ask":[0-9]*' servers.txt | cut -d: -f2)
+          call POST /api/approve "{\"id\":$id}"
+          sleep 3
+          docker exec kos-ci test -e /tmp/planted
+          docker exec kos-ci cat /home/kos/.kos/servers.json
+      - name: Doctor, and a server left running
+        if: always()
+        run: |
+          docker exec kos-ci node packages/cli/dist/main.js doctor | tee doctor.txt || true
+          grep -i "walled off" doctor.txt
+          docker exec -d kos-ci python3 -m http.server 8123
+          sleep 1
+          n=$(docker exec kos-ci sh -c 'for p in /proc/[0-9]*; do echo "${p#/proc/} $(tr "\0" " " <$p/cmdline)"; done' | grep http.server | cut -d' ' -f1 | head -1)
+          docker exec kos-ci sh -c "kill $n"; sleep 1
+          if docker exec kos-ci test -e /proc/$n/cwd; then echo "still there" >&2; exit 1; fi
+          docker logs kos-ci 2>&1 | tail -30
