@@ -346,7 +346,7 @@ struct RefusedAppsTests {
     #expect(AppReach(hidden: [], whole: false).unseen("com.apple.Passwords") == false)
     for reach in [whole, AppReach(hidden: ["com.apple.mail"], whole: false)] {
       #expect(reach.unseen("com.apple.Mail"))
-      #expect(reach.refusal(app("com.apple.mail", "Mail")) == DeviceError(.hiddenApp, "Mail is hidden from KOS on this Mac."))
+      #expect(reach.refusal(app("com.apple.mail", "Mail")) == DeviceError(.hiddenApp, "Mail is hidden from KOS on this Mac.", app: "Mail"))
     }
   }
 

@@ -150,7 +150,7 @@ public final class OwnerAway: NSObject {
 
 /// The once-a-second look for an end no notice told of. One reading alone ends nothing: a monitor unplugged or
 /// switched leaves the Mac with no display for a moment.
-public struct AwayLooks {
+public struct AwayLooks: Sendable {
   private var before = false
 
   public init() {}

@@ -90,7 +90,7 @@ final class OverlayController {
       return
     }
     putNoteAway()
-    if borders.isEmpty { borders = NSScreen.screens.map(WholeBorder.init) }
+    if borders.isEmpty { borders = NSScreen.screens.map { WholeBorder(screen: $0) } }
     borders.forEach { $0.setPaused(now.paused) }
     if hud == nil, let here = Displays.screen(for: Displays.underCursor()) {
       put(SessionBarModel(task: nil, until: now.until, face: now.face), on: here)
@@ -116,7 +116,7 @@ final class OverlayController {
   private func displaysChanged() {
     guard let now = whole else { return }
     borders.forEach { $0.leave() }
-    borders = NSScreen.screens.map(WholeBorder.init)
+    borders = NSScreen.screens.map { WholeBorder(screen: $0) }
     borders.forEach { $0.setPaused(now.paused) }
     guard let bar = hud?.bar, let here = hud.flatMap({ Displays.screen(for: $0.display) }) ?? Displays.screen(for: Displays.underCursor()) else { return }
     put(bar, on: here)
