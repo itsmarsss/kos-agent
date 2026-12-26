@@ -14,9 +14,6 @@ struct Composer: View {
   @FocusState private var typing: Bool
   @State private var picking: Picking.Source?
   @State private var menu: Bool
-  /// Counts the times words were put in an empty box, as those given back are. The field counts its lines by the
-  /// width it last stood at, which was the row's, and so would keep a line too many: a new one is drawn for them.
-  @State private var given = 0
   /// Which of the controls came into another's place, and when.
   @State private var came = Newcomers()
   @Environment(\.accessibilityReduceMotion) private var still
@@ -89,6 +86,7 @@ struct Composer: View {
         words
         ComposerLead(controls.row, came: came, chat: chat, voice: voice, size: .thumb, open: menu, menu: { menu = true }) { plus }
         ComposerEnd(controls.row, came: came, chat: chat, voice: voice, files: !tray.files.isEmpty, size: .thumb, listen: listen, send: sendDraft)
+        if chat.draft.isEmpty, !hearing { hint }
       }
       .padding(2)
     }
@@ -101,7 +99,6 @@ struct Composer: View {
     .overlay(shape.strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line).allowsHitTesting(false))
     .animation(still ? nil : Theme.spring, value: controls.row)
     .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
-    .onChange(of: open) { _, now in if now, !typing { given += 1 } }
     .animation(still ? nil : Theme.spring, value: tray.files)
     // It rides the keyboard as one, while what is in it moves on its own spring.
     .geometryGroup()
@@ -130,26 +127,8 @@ struct Composer: View {
           .textFieldStyle(.plain)
           .lineLimit(1...limit)
           .focused($typing)
-          .id(given)
           .submitLabel(.send)
           .onSubmit(sendDraft)
-          .overlay(alignment: .leading) {
-            if chat.draft.isEmpty {
-              // At rest over a turn there is less of the row: a word of it, or none.
-              ViewThatFits(in: .horizontal) {
-                Text(waiting ?? "Message KOS")
-                Text("Message")
-                Color.clear.frame(width: 0, height: 0)
-              }
-              .foregroundStyle(Theme.faint)
-              .lineLimit(1)
-              .allowsHitTesting(false)
-              .accessibilityHidden(true)
-              // Shown where the box comes to rest, not on its way there past the chip.
-              .id(open)
-              .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.1)), removal: .identity))
-            }
-          }
           .accessibilityLabel("Message KOS")
           .transition(Self.swap)
       }
@@ -165,6 +144,23 @@ struct Composer: View {
           .transition(.opacity)
       }
     }
+  }
+
+  /// What the empty box says, where its words begin. Less of the row is left over a turn: a word of it, or none.
+  private var hint: some View {
+    ViewThatFits(in: .horizontal) {
+      Text(waiting ?? "Message KOS")
+      Text("Message")
+      Color.clear.frame(width: 0, height: 0)
+    }
+    .font(.kos(.body))
+    .foregroundStyle(Theme.faint)
+    .lineLimit(1)
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+    // Shown where the box comes to rest, not on its way there past the chip.
+    .id(open)
+    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.1)), removal: .identity))
   }
 
   /// What the empty box says in place of its hint: no line to KOS, or the microphone open for hands-free.
@@ -214,8 +210,10 @@ struct Composer: View {
   }
 }
 
-/// The box's three parts, in the order they are read: the words, the controls that lead the row, and those that end
-/// it. Open, the words have the box's width over the row. At rest they stand in the row, between the controls. Where
+/// The box's parts, in the order they are read: the words, the controls that lead the row, those that end it, and in
+/// an empty box the hint, where the words begin. Open, the words have the box's width over the row. At rest they stand
+/// in the row, between the controls: the hint in the room there is, the field, empty then, as wide as it will be open,
+/// for it counts its lines by the width it last stood at and would open a line too tall. Where
 /// the text is so large that the hint has no room beside the microphone alone, they keep a line of their own; that is
 /// settled by the microphone, not by what stands there now, so KOS starting to work never changes the box's height.
 /// The end has its room first and the lead fits what is left.
@@ -234,6 +232,7 @@ struct ComposerLayout: Layout {
     let lead: CGSize
     let end: CGSize
     let words: CGSize
+    let hint: ProposedViewSize
     let inRow: Bool
     var row: CGFloat { max(lead.height, end.height) }
   }
@@ -244,8 +243,9 @@ struct ComposerLayout: Layout {
     let whole = views[1].sizeThatFits(.unspecified).width
     let inRow = !open && width - whole - RoundFace.reach - Self.gap >= line * 4.5
     let left = max(0, width - lead.width - end.width - Self.gap)
-    let words = views[0].sizeThatFits(ProposedViewSize(width: inRow ? left : max(0, width - inset * 2), height: nil))
-    return Parts(lead: lead, end: end, words: words, inRow: inRow)
+    let across = max(0, width - inset * 2)
+    let words = views[0].sizeThatFits(ProposedViewSize(width: across, height: nil))
+    return Parts(lead: lead, end: end, words: words, hint: ProposedViewSize(width: inRow ? left : across, height: nil), inRow: inRow)
   }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -263,6 +263,7 @@ struct ComposerLayout: Layout {
     subviews[0].place(at: words, proposal: ProposedViewSize(parts.words))
     subviews[1].place(at: CGPoint(x: bounds.minX, y: middle), anchor: .leading, proposal: ProposedViewSize(width: bounds.width - parts.end.width, height: nil))
     subviews[2].place(at: CGPoint(x: bounds.maxX, y: middle), anchor: .trailing, proposal: .unspecified)
+    if subviews.count > 3 { subviews[3].place(at: words, proposal: parts.hint) }
   }
 }
 
