@@ -32,11 +32,13 @@ const surface = (given: { online?: boolean; session?: boolean; stoppable?: boole
   const ear = new Heard();
   const sent: [string, HeardHow][] = [];
   const boxed: string[] = [];
+  const hands: boolean[] = [];
   let stops = 0;
   const { result, rerender, unmount } = renderHook(
     (props: typeof given) => {
       const box = useHeardBox(props.chat, props.seat);
-      const go = (): void => {
+      const go = (byHand: boolean): void => {
+        hands.push(byHand);
         boxed.push(`${box.now().mark ? "heard" : "typed"}: ${box.now().text}`);
         box.setText("");
       };
@@ -46,7 +48,7 @@ const surface = (given: { online?: boolean; session?: boolean; stoppable?: boole
   );
   /** Something done, and what follows it at once. */
   const then = (run: () => void) => act(async () => (run(), void (await vi.advanceTimersByTimeAsync(0))));
-  return { ear, sent, boxed, stops: () => stops, now: () => result.current, rerender, unmount, then };
+  return { ear, sent, boxed, hands, stops: () => stops, now: () => result.current, rerender, unmount, then };
 };
 
 describe("the message box's microphone", () => {
@@ -63,10 +65,10 @@ describe("the message box's microphone", () => {
     ear.access = async () => (yes ? "allowed" : { leaves: "Google" });
     Object.assign(ear, { agree: () => void (yes += 1) });
     const start = vi.spyOn(ear, "start");
+    await then(() => now().box.setText("tell"));
     await then(() => now().voice!.start());
     expect(now().view!.state).toEqual({ kind: "unavailable", why: "Sends your voice to Google." });
     expect([start.mock.calls.length, now().open]).toEqual([0, false]);
-    await then(() => now().box.setText("tell"));
     await then(() => now().allow!());
     expect([start.mock.calls.length, yes, now().open, now().allow]).toEqual([1, 1, true, undefined]);
     await then(() => (ear.heard("the group", true), undefined));
@@ -155,10 +157,11 @@ describe("the message box's microphone", () => {
     await then(() => rerender({ online: false }));
     expect(now()).toMatchObject({ box: { draft: { text: "book the" } }, view: { note: "Not sent: KOS is not connected." } });
     await then(() => ear.heard("tell the group", true));
-    expect(now().view!.note).toBe("Not sent: KOS is not connected. Not kept: the box has text.");
-    act(() => now().box.setText(""));
-    await then(() => ear.heard("tell the group", true));
-    expect(now()).toMatchObject({ box: { draft: { text: "tell the group" } }, voice: { mic: "handsfree" } });
+    expect(now()).toMatchObject({ box: { draft: { text: "book the tell the group" } }, view: { note: "Not sent: KOS is not connected." }, voice: { mic: "handsfree" } });
+    // With words of the owner's there, none are put after them.
+    act(() => now().box.setText("book the tell the group."));
+    await then(() => ear.heard("in the hall", true));
+    expect(now()).toMatchObject({ box: { draft: { text: "book the tell the group." } }, view: { note: "Not sent: KOS is not connected. Not kept: the box has text." } });
     expect(sent).toEqual([]);
   });
 
@@ -345,5 +348,57 @@ describe("the message box's microphone", () => {
     rerender({ chat: "b" });
     act(() => now().box.setText("forward the invoice"));
     expect(now().box.draft.mark).toMatchObject({ duringSession: true });
+  });
+
+  it("carries on from words a mute or a Stop left in the box, and sends them all at the pause by no hand", async () => {
+    for (const way of ["mute", "Stop"] as const) {
+      const s = surface({ session: way === "Stop" });
+      await s.then(() => s.now().voice!.handsFree!.on());
+      await s.then(() => s.ear.heard("compare the two", false));
+      await s.then(() => (way === "mute" ? s.now().voice!.handsFree!.mute() : s.now().drop()));
+      if (way === "mute") await s.then(() => s.now().voice!.handsFree!.unmute());
+      await s.then(() => s.ear.heard("outlines please", false));
+      expect(s.now(), way).toMatchObject({ covers: true, voice: { hearing: { before: "compare the two", words: "outlines please" } } });
+      expect(s.now().voice!.hearing!.beside, way).toBeUndefined();
+      // Cut off again, all of it waits as one.
+      await s.then(() => s.now().drop());
+      expect(s.now().box.draft.text, way).toBe("compare the two outlines please");
+      await s.then(() => s.ear.heard("today", true));
+      expect([s.boxed, s.sent, s.hands], way).toEqual([["heard: compare the two outlines please today"], [], [false]]);
+      s.unmount();
+    }
+    // Typed on, the words are the owner's: what is heard then is a message of its own.
+    const s = surface();
+    await s.then(() => s.now().voice!.handsFree!.on());
+    await s.then(() => s.ear.heard("compare the two", false));
+    await s.then(() => s.now().voice!.take());
+    act(() => s.now().box.setText("compare the two!"));
+    await s.then(() => s.ear.heard("outlines please", true));
+    expect([s.boxed, s.sent.map(([words]) => words), s.now().box.draft.text]).toEqual([[], ["outlines please"], "compare the two!"]);
+  });
+
+  it("asks again where the voice may go only at the next listening, once the note was put away", async () => {
+    const { ear, now, then } = surface();
+    ear.access = async () => ({ leaves: "Google" });
+    const ways: [string, () => void][] = [["the microphone again, held on", () => (now().voice!.start(), now().voice!.hold!.began(), now().voice!.hold!.ended())], ["Escape", () => now().voice!.end()], ["a letter", () => now().box.setText(`${now().box.draft.text}a`)], ["the wave", () => now().voice!.more(false)]];
+    for (const [what, way] of ways) {
+      await then(() => now().voice!.start());
+      expect([now().view!.leaves, now().voice!.asks], what).toEqual([true, true]);
+      await then(way);
+      expect(now(), what).toMatchObject({ view: { state: { kind: "idle" }, leaves: false }, voice: { mic: "off", asks: false } });
+      expect(now().allow, what).toBeUndefined();
+    }
+  });
+
+  it("is a draft begun anew, unmarked, once one letter takes the place of all of it", async () => {
+    const { ear, now, then } = surface();
+    await then(() => now().voice!.start());
+    await then(() => ear.heard("invoice Alex", false));
+    await then(() => now().voice!.end());
+    act(() => now().box.setText("invoice to Alex"));
+    expect(now().box.draft.mark).toBeDefined();
+    act(() => now().box.setText("b"));
+    act(() => now().box.setText("bring it"));
+    expect(now().box.draft.mark).toBeUndefined();
   });
 });

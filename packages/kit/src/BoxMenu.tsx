@@ -14,7 +14,7 @@ export interface BoxChoices {
   /** Its name, for a screen reader, and over it where `short` draws it as chips. */
   label: string;
   value: string;
-  options: { value: string; label: string; /** Said beside the name, muted: what a default is now. `tip` is what stands behind it (a model's id), in its tooltip. */ note?: string; tip?: string }[];
+  options: { value: string; label: string; /** Said beside the name, muted, or on a chip in its tooltip and to a reader alone: what a default is now, or a short name in full. `tip` is what stands behind it (a model's id), in its tooltip. */ note?: string; tip?: string }[];
   onChange: (value: string) => void;
   /** Words of one or two, side by side rather than a row each. */
   short?: boolean;
@@ -101,11 +101,12 @@ export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { o
   const walk = (e: KeyboardEvent<HTMLDivElement>): void => {
     const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
     if (e.key === "Tab") return shut();
-    if (!step) return;
+    const end = e.key === "Home" ? 0 : e.key === "End" ? -1 : undefined;
+    if (!step && end === undefined) return;
     e.preventDefault();
     const stops = [...(menu.current?.querySelectorAll<HTMLElement>(STOPS) ?? [])];
     const at = stops.indexOf(document.activeElement as HTMLElement);
-    stops[(at + step + stops.length) % stops.length]?.focus();
+    stops.at(end ?? (at + step) % stops.length)?.focus();
   };
   const inAuto = mode.mode === "auto";
   // What Auto adds moves the rows under the finger, so the second press of two is no press of the menu's: not its
@@ -131,10 +132,10 @@ export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { o
     shut();
   };
   const row = (choices: BoxChoices, option: BoxChoices["options"][number]): ReactElement => (
-    <button key={option.value} type="button" role="menuitemradio" aria-checked={choices.value === option.value} {...(option.tip ? { title: option.tip } : {})} onClick={() => pick(() => choices.onChange(option.value))}>
+    <button key={option.value} type="button" role="menuitemradio" aria-checked={choices.value === option.value} {...(option.tip || (choices.short && option.note) ? { title: [choices.short && option.note, option.tip].filter(Boolean).join(". ") } : {})} {...(choices.short && option.note ? { "aria-label": `${option.label}, ${option.note}` } : {})} onClick={() => pick(() => choices.onChange(option.value))}>
       <span>
         {option.label}
-        {option.note && <small> {option.note}</small>}
+        {!choices.short && option.note && <small> {option.note}</small>}
       </span>
       {!choices.short && choices.value === option.value && <CheckIcon size={13} title="" />}
     </button>

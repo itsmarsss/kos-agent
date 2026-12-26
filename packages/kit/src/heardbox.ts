@@ -51,8 +51,9 @@ export function changed(d: Draft, text: string): Draft {
   return back.length ? { ...next, mark: back.reduce((mark, p) => joinedMarks(p.mark, mark), d.mark)! } : next;
 }
 
-/** The box as the owner's own hand changed it. */
+/** The box as the owner's own hand changed it. One letter in place of everything in it is a draft begun anew. */
 function typedOn(d: Draft, text: string): Draft {
+  if ([...text.trim()].length === 1 && [...d.text].length > 2) return changed(changed(d, ""), text);
   const next = changed(d, text);
   return next.mark ? { ...next, byHand: true } : next;
 }
@@ -80,12 +81,13 @@ function put(d: Draft, text: string, added: Words[]): Draft {
 /**
  * The box with words heard and not sent, or undefined where it does not take
  * them. Under the owner's press or hold they were speaking on purpose, and
- * the words follow what is there. What hands-free heard while KOS worked may
- * be the room's, and like all that could not be sent takes an empty box only.
+ * the words follow what is there, as they do heard words nobody has typed on.
+ * What hands-free heard while KOS worked may be the room's, and like all that
+ * could not be sent takes an empty box only.
  */
 export function keptIn(d: Draft, unsent: Pick<Unsent, "words" | "duringSession" | "byHand"> & { why?: Unsent["why"] }, now = Date.now()): Draft | undefined {
   const { words, why, duringSession, byHand } = unsent;
-  const follows = (why === "stopped" || why === "muted") && (byHand || !duringSession);
+  const follows = (why === "stopped" || why === "muted") && (byHand || !duringSession || wordsIn(d) === "heard");
   if (why === "tookOver" || (d.text.trim() && !follows)) return undefined;
   return put(d, joined(d.text, words), [{ words, mark: { duringSession, at: [now] } }]);
 }

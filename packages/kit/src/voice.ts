@@ -483,6 +483,15 @@ export class VoiceMachine {
     return words ? { words, duringSession } : undefined;
   }
 
+  /** Why nothing listened was read: it goes, and the next listening asks again. */
+  dismiss(): void {
+    if (this.state.kind !== "unavailable") return;
+    this.state = { kind: "idle" };
+    this.denied = false;
+    this.leaves = false;
+    this.hooks.changed();
+  }
+
   /** Said under the box from outside the machine: what became of words that went. It stays as its own notes do. */
   tell(note: string): void {
     this.note = note;

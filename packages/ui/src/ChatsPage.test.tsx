@@ -715,6 +715,25 @@ describe("the dashboard's microphone", () => {
     clock.mockRestore();
   });
 
+  it("sends no secret by hands-free, which no press sends, however often it is said", async () => {
+    const sent = sends();
+    page();
+    await press("Talk to KOS");
+    await press("Hands-free");
+    const now = performance.now();
+    let later = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now + later);
+    for (const words of ["4242 4242 4242 4242", "send it", "please"]) {
+      await act(async () => Heard.last.say(words));
+      later += 1_000;
+      expect(sent(), words).toEqual([]);
+    }
+    expect((screen.getByRole("textbox", { name: "Message Garden" }) as HTMLTextAreaElement).value).toBe("4242 4242 4242 4242 send it please");
+    fireEvent.click(screen.getByLabelText("Send it as it is"));
+    await press("Send");
+    expect(sent()).toHaveLength(1);
+  });
+
   it("sends in order: what is typed after heard words waits behind them", async () => {
     const sent = sends();
     let answer: (s: never) => void = () => undefined;

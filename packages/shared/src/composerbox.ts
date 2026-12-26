@@ -10,7 +10,7 @@ import { autoLeft, liveMode, type ChatMode } from "./chatmode.js";
 export type BoxWords = "none" | "typed" | "hearing" | "heard" | "edited";
 /** The microphone: none on this surface, closed, open for one thing said, open until ended, or open and muted. */
 export type BoxMic = "none" | "off" | "dictating" | "handsfree" | "muted";
-/** `narrow` is a row the full chip has no room in; `phone` a box that is one line until there is something to send, `tight` such a box whose line has no room for words beside Auto's time. */
+/** `narrow` is a row the full chip has no room in; `phone` a box that is one line until there is something to send, `tight` such a box whose line has no room for Auto's bolt and time. */
 export type BoxWidth = "wide" | "narrow" | "phone" | "tight";
 
 export interface BoxState {
@@ -24,7 +24,7 @@ export interface BoxState {
 
 /** `chip` is model and mode, `mode` the mode alone, `time` Auto's bolt and time on a phone's one line, `bolt` Auto's sign alone, while the microphone is open and on a tight line: each opens the one menu. `bars` and `muted` are signs, not controls. */
 export type BoxLeft = "plus" | "chip" | "mode" | "time" | "cross" | "bolt" | "bars" | "muted";
-/** The last is the main button. `mute` and `unmute` are the microphone, lit and off, while hands-free. */
+/** The last is the main button; a `send` before it takes the words hands-free left in the box, where the main button is the microphone's. `mute` and `unmute` are the microphone, lit and off, while hands-free. */
 export type BoxRight = "repeat" | "stop" | "send" | "mic" | "mute" | "unmute";
 export type BoxControl = BoxLeft | BoxRight;
 
@@ -64,7 +64,7 @@ export function boxRow(state: BoxState): BoxRow {
   return {
     lines,
     left: closed ? ["plus", ...chipOf(state, lines)] : ["cross", ...(auto ? (["bolt"] as const) : []), mic === "muted" ? "muted" : "bars"],
-    right: [...(mic === "dictating" ? (["repeat"] as const) : []), ...(working ? (["stop"] as const) : []), mainOf(state)],
+    right: [...(mic === "dictating" ? (["repeat"] as const) : words === "heard" && !closed ? (["send"] as const) : []), ...(working ? (["stop"] as const) : []), mainOf(state)],
     mark: words === "heard" || words === "edited",
   };
 }

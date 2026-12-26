@@ -1007,6 +1007,8 @@ p.list-loading { padding: 4px 0; }
 .composer-box .composer-left > .composer-bolt::after { right: -14px; }
 /* What has just come fades in where it stands; what leaves is gone at once, never over it. */
 .composer-left > :not(.composer-probe), .composer-right > * { animation: box-arrive 160ms ease-out; }
+/* The plus is drawn before the field on one line and after it on two, and is not seen to go or come. */
+.composer-left > .composer-plus { animation: none; }
 /* The main button is never gone from sight: its sign turns into the next where it stands, on its colour at once. */
 .composer-right > .send[data-main] { transition: transform var(--press); }
 .composer-right > .send[data-main] > span { animation: box-turn 160ms ease-out; }
@@ -1046,7 +1048,8 @@ p.list-loading { padding: 4px 0; }
   .composer-over > :is(p, a):first-child { margin-top: 2px; }
   .composer-in[data-lines="2"] > .composer-field { margin: 2px 6px 6px; }
   .composer-mark { right: -6px; }
-  .composer-shell:has(> [data-lines="1"]) { border-radius: 999px; }
+  /* With something said over the line it is no capsule: two rows' corners, clear of the words. */
+  .composer-shell:has(> [data-lines="1"]):not(:has(> * > .composer-over:not(:empty))) { border-radius: 999px; }
   /* The chip comes once the field has left its place. */
   .composer-in[data-lines="2"] > .composer-left > .composer-chip { animation-delay: 90ms; animation-fill-mode: backwards; }
   .composer-left > .icon-btn:first-of-type { margin-left: 0; }
@@ -1083,6 +1086,9 @@ p.list-loading { padding: 4px 0; }
 @container (max-width: 17.5rem) { .box-menu-chips[data-four] { display: grid; grid-template-columns: 1fr 1fr; } }
 .box-menu-rows svg { flex: none; color: var(--accent); }
 .box-menu-short { margin-top: 8px; }
+/* On one line where they fit it, sharing it out. */
+.box-menu .box-menu-short button { flex: 1 1 auto; padding-inline: 4px; }
+.box-menu-short > .box-menu-chips { gap: 4px; }
 .box-menu-short > span { display: block; margin-bottom: 6px; color: var(--muted); font-size: var(--text-sm); }
 @media (pointer: coarse) {
   .box-menu-rows button, .box-menu-switch, .box-menu .box-menu-link { min-height: 44px; }

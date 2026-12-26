@@ -1225,7 +1225,7 @@ export function ChatsPage({
    * go marked so, for KOS to take as heard: no command, and tainted where
    * they were heard over its work (`voice` on the send).
    */
-  async function send(given?: Given): Promise<void> {
+  async function send(given?: Given, byHand = true): Promise<void> {
     const composed = given === undefined;
     const now = box.now();
     const text = given ? given.text : now.text.trim();
@@ -1240,7 +1240,7 @@ export function ChatsPage({
       return;
     }
     // What looks like a secret waits in the box under the offer to keep it, whichever way it came to be sent.
-    if (composed ? secrets.holds(now.text) : !given.again && secretsIn(text).length > 0) {
+    if (composed ? secrets.holds(now.text, byHand) : !given.again && secretsIn(text).length > 0) {
       if (composed) return;
       const next = heard ? dictated(now, text, heard.duringSession, heard.at[0]) : backIn(now, [{ words: text }]);
       box.put(next);
@@ -1505,7 +1505,7 @@ export function ChatsPage({
     stoppable: running,
     stopSaid: stop,
     send: (text, { duringSession }) => void send({ text, heard: { duringSession, at: [Date.now()] } }),
-    go: () => void send(),
+    go: (byHand) => void send(undefined, byHand),
   });
   // The tab says so for as long as the microphone is open: out of sight too, where hands-free stays the owner's to end.
   useEffect(() => {
