@@ -23,6 +23,10 @@ public struct RoundButton: View {
   /// The press now down turned into the longer one: letting go does nothing more.
   @State private var held = false
   @State private var holding: Task<Void, Never>?
+  /// Pressed now. What it does may go off under the finger, as Send is while the listening its hold began opens: the
+  /// press is one from down to up all the same, and the button stays on for it.
+  @State private var pressed = false
+  @Environment(\.isEnabled) private var enabled
 
   /// How long a press is before it is the longer one.
   static let long: Duration = .milliseconds(450)
@@ -43,12 +47,13 @@ public struct RoundButton: View {
 
   public var body: some View {
     Button {
-      if !held { action() }
+      if !held, enabled { action() }
       held = false
     } label: {
       RoundFace(symbol: symbol, kind: kind, size: size, reach: reach)
     }
     .buttonStyle(Pressed(down: down))
+    .environment(\.isEnabled, enabled || pressed)
     .accessibilityLabel(label)
     #if os(macOS)
     .help(help)
@@ -57,6 +62,7 @@ public struct RoundButton: View {
 
   private func down(_ on: Bool) {
     holding?.cancel()
+    pressed = on
     guard on else {
       // Let go of off the button there is no action to say so: a key or VoiceOver's press next is a press of its own.
       Task { held = false }
