@@ -1,4 +1,4 @@
-// Reads the shards' vitest JSON reports, one folder per shard as download-artifact lays them out.
+// Reads the shards' vitest JSON reports, one folder per shard as download-artifact lays them out; a shard may hold several.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -7,8 +7,8 @@ export function readReports(dir) {
   return readdirSync(dir)
     .sort()
     .map((name) => {
-      const report = JSON.parse(readFileSync(join(dir, name, "report.json"), "utf8"));
-      const files = report.testResults.map((file) => ({
+      const results = readdirSync(join(dir, name)).flatMap((report) => JSON.parse(readFileSync(join(dir, name, report), "utf8")).testResults);
+      const files = results.map((file) => ({
         // A runner's checkout is /home/runner/work/<repo>/<repo>/.
         path: file.name.replace(`${process.cwd()}/`, "").replace(/^\/home\/runner\/work\/[^/]+\/[^/]+\//, ""),
         seconds: (file.endTime - file.startTime) / 1000,

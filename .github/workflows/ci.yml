@@ -122,7 +122,7 @@ jobs:
         if: always()
         with:
           name: shard-${{ github.job }}-${{ matrix.shard }}
-          path: report.json
+          path: report*.json
           if-no-files-found: error
           # A shard run again replaces its report.
           overwrite: true
@@ -151,7 +151,11 @@ jobs:
       - name: Chrome present
         run: google-chrome --version
 
-      - run: pnpm exec vitest run --minWorkers=1 --maxWorkers=2 .chrome.test.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
+      # How soon a press is answered and a placeholder shows is measured frame by frame: with no other Chrome beside it.
+      - if: matrix.shard == 1
+        run: pnpm exec vitest run loadfeel.chrome.test.ts --reporter=default --reporter=json --outputFile.json=report-alone.json
+
+      - run: pnpm exec vitest run --minWorkers=1 --maxWorkers=2 .chrome.test.ts --exclude '**/loadfeel.chrome.test.ts' --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=report.json
 
       - *report
 

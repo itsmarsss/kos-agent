@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,6 +62,12 @@ describe("the check that every test file ran", () => {
 
   it("passes when each ran in one shard", () => {
     expect(check({ one: ["a.test.ts", "c.test.mjs"], two: ["b.chrome.test.tsx"] })).toEqual({ status: 0, said: "" });
+  });
+
+  it("reads every report of a shard", () => {
+    check({ one: ["a.test.ts", "c.test.mjs"], two: ["b.chrome.test.tsx"] });
+    renameSync(join(repo, "reports", "two", "report.json"), join(repo, "reports", "one", "report-alone.json"));
+    expect(check({ two: ["b.chrome.test.tsx"] }).said).toBe("b.chrome.test.tsx ran in one and two\n");
   });
 
   it.each([
