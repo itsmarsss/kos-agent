@@ -108,7 +108,7 @@ public final class VoiceModel: ObservableObject {
   /// One line at each change of state, for the device's log: what happened and counts, never a word that was heard.
   public var log: (String) -> Void = { _ in }
 
-  /// Whether the box holds heard words that what hands-free hears next goes on from.
+  /// Whether the box holds what a mute cut off, which what hands-free hears next goes on from.
   public var carries: () -> Bool = { false }
 
   private let recognizer: SpeechRecognizer
@@ -191,7 +191,7 @@ public final class VoiceModel: ObservableObject {
   public var adding: Bool { adds && active }
 
   /// What is heard is shown after the box's words, and goes with them: more dictated on to them, or, hands-free, the rest
-  /// of what a mute or a Stop cut off (`carries`).
+  /// of what a mute cut off (`carries`).
   public var follows: Bool { adding || (active && way == .open && carries()) }
 
   /// What it had to say for itself, why it could not listen among it, is read: it goes. Whether there was any.

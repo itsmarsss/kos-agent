@@ -954,7 +954,11 @@ enum BoxCases {
       chat.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
     }
     if set.contains(.typed) { chat.draft = "And match the legend" }
-    if set.contains(.heard) { chat.join("Make the chart on slide three", duringSession: false) }
+    if set.contains(.heard) {
+      // Cut off by a mute, as hands-free goes on from.
+      chat.keep("Make the chart on slide three", duringSession: false, box: .append, why: "", byMute: true)
+      chat.error = nil
+    }
     // No pause ever runs out here: a render takes as long as it takes.
     let voice = VoiceModel(recognizer: speech, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
     chat.hears(by: voice)

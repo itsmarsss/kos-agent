@@ -267,6 +267,28 @@ struct ComposerTests {
     #expect(box.sent == ["Restyle the chart"] && box.voice.mic == .off && box.chat.draft == "Tidy the slide")
   }
 
+  /// What a mute cut off is shown with what is heard after it, and goes with it. What a Stop kept stays in the box.
+  @Test func onlyAMutesWordsGoOn() async throws {
+    for muted in [true, false] {
+      let box = Box()
+      box.chat.hears(by: box.voice)
+      box.voice.dropped = { box.chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "Not sent.", byMute: $0.why == .muted) }
+      box.voice.send = { words, during, byHand in box.chat.sayHeard(words, duringSession: during, byHand: byHand) }
+      box.voice.startHandsFree()
+      try await box.heard("make the chart")
+      if muted {
+        box.voice.mute()
+        box.voice.unmute()
+      } else {
+        box.voice.drop()
+      }
+      await box.until { box.voice.state == .listening && box.voice.words.isEmpty }
+      #expect(box.chat.draft == "make the chart" && box.voice.follows == muted)
+      box.speech.heard?("blue", true)
+      #expect(box.sent == [muted ? "make the chart blue" : "blue"] && box.chat.draft == (muted ? "" : "make the chart"))
+    }
+  }
+
   /// Hands-free's words stand over the owner's own: Return sends nothing they do not see.
   @Test func returnSendsNothingHidden() async throws {
     let box = Box(draft: "Tidy the slide")

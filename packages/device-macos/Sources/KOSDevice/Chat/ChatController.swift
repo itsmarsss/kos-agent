@@ -107,7 +107,7 @@ final class ChatController {
     voice.join = { [weak self] words, duringSession, thenSend in self?.joined(words, duringSession: duringSession, thenSend: thenSend) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
     voice.dropped = { [weak self] unsent in
-      self?.keep(unsent.words, duringSession: unsent.duringSession, why: VoiceWords.desk.reason(unsent.why), box: unsent.box)
+      self?.keep(unsent.words, duringSession: unsent.duringSession, why: VoiceWords.desk.reason(unsent.why), box: unsent.box, byMute: unsent.why == .muted)
     }
     // Counts and reasons only: the model never hands a heard word to its log.
     voice.log = { Log.voice.notice("\($0, privacy: .public)") }
@@ -296,9 +296,9 @@ final class ChatController {
 
   /// Words the owner watched being heard that are not sent: never a silent discard. Why is said in the chat, and
   /// the words wait in the box, unsent, for them to send by hand (HeardBox).
-  private func keep(_ words: String, duringSession: Bool, why: String, box: HeardBox) {
+  private func keep(_ words: String, duringSession: Bool, why: String, box: HeardBox, byMute: Bool = false) {
     let before = model.draft
-    model.keep(words, duringSession: duringSession, box: box, why: why)
+    model.keep(words, duringSession: duringSession, box: box, why: why, byMute: byMute)
     Log.voice.notice("kept chars=\(words.count, privacy: .public) inBox=\(before != self.model.draft, privacy: .public)")
     // Said once, in the chat.
     voice.note = nil

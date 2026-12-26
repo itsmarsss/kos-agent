@@ -92,6 +92,29 @@ struct HandsFreeTests {
     #expect(rig.phone.chat.draft == "move the service" && rig.phone.chat.draftHeard && !rig.line.events.contains("chat.send"))
   }
 
+  /// What a mute cut off goes on after it; what a Stop kept, or what has a file beside it, waits for a press of Send.
+  @Test func onlyAMutesWordsGoOn() async throws {
+    for way in ["mute", "stop", "file"] {
+      let rig = try await Rig.online()
+      let voice = rig.phone.voice, chat = rig.phone.chat
+      voice.startHandsFree()
+      try await until("listening") { voice.state == .listening }
+      rig.speech.say("move the service")
+      if way == "stop" {
+        voice.drop()
+      } else {
+        voice.mute()
+        voice.unmute()
+      }
+      if way == "file" { rig.phone.tray.addFile(Data("hi".utf8), name: "note.txt") }
+      try await until("listening again") { voice.state == .listening && voice.words.isEmpty }
+      rig.speech.say("to nine", final: true)
+      let sent = try #require(rig.line.last("chat.send")?["text"] as? String)
+      #expect(sent == (way == "mute" ? "move the service to nine" : "to nine"), "\(way)")
+      #expect(chat.draft == (way == "mute" ? "" : "move the service"), "\(way)")
+    }
+  }
+
   @Test func listensToNothingUnpaired() async {
     let rig = Rig()
     rig.phone.start()

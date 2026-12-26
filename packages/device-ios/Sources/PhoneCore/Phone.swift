@@ -439,7 +439,7 @@ public final class Phone: ObservableObject {
     // Not sent, as by a Stop in the middle of them: they wait in the box, marked, and why is said once, over it.
     voice.dropped = { [weak self] unsent in
       guard let self else { return }
-      self.chat.keep(unsent.words, duringSession: unsent.duringSession, box: unsent.box, why: VoiceWords.phone.reason(unsent.why))
+      self.chat.keep(unsent.words, duringSession: unsent.duringSession, box: unsent.box, why: VoiceWords.phone.reason(unsent.why), byMute: unsent.why == .muted)
       self.voice.note = nil
     }
     // The owner's voice wins: a reply being read stops for it.

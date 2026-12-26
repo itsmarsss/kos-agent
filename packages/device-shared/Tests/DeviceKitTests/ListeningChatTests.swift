@@ -92,7 +92,7 @@ struct ListeningChatTests {
   @Test func whatAMuteCutOffGoesOnAfterIt() async throws {
     var sent: [(String, Said)] = []
     chat.send = { words, _, said in sent.append((words, said)) }
-    voice.dropped = { [chat] in chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "Not sent: muted.") }
+    voice.dropped = { [chat] in chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "Not sent: muted.", byMute: $0.why == .muted) }
     voice.send = { [chat] words, during, byHand in chat.sayHeard(words, duringSession: during, byHand: byHand) }
     let controls = { ComposerControls(chat: self.chat, voice: self.voice) }
     voice.setSession(true)
@@ -116,6 +116,60 @@ struct ListeningChatTests {
     try await until("listening again") { voice.state == .listening }
     speech.say("open the report", final: true)
     #expect(sent.last?.0 == "open the report" && chat.draft == "make the chart blue")
+  }
+
+  /// Kept for any other reason, or with anything of the owner's beside them, heard words wait for a press of Send: a
+  /// later sound is a message of its own and sends nothing old.
+  @Test func aLaterSoundSendsNothingOld() async throws {
+    typealias Way = (name: String, set: @MainActor (ChatModel, VoiceModel) -> Void)
+    let mute: @MainActor (ChatModel, VoiceModel) -> Void = { chat, voice in
+      voice.mute()
+      voice.unmute()
+    }
+    let ways: [Way] = [
+      ("a Stop", { _, voice in voice.drop() }),
+      ("KOS working", { chat, _ in chat.keep("old words", duringSession: true, box: .ifEmpty, why: "why") }),
+      ("not connected", { chat, _ in chat.keep("old words", duringSession: false, box: .afterHeard, why: "why") }),
+      ("dictated on", { chat, voice in mute(chat, voice); chat.join("more", duringSession: false) }),
+      ("typed on", { chat, voice in mute(chat, voice); chat.box(with: voice).wrappedValue += "!" }),
+      ("typed on and taken back", { chat, voice in mute(chat, voice); chat.box(with: voice).wrappedValue += "!"; chat.box(with: voice).wrappedValue.removeLast() }),
+      ("a file beside", { chat, voice in mute(chat, voice); chat.withFiles = { true } }),
+      ("a Stop after a mute", { chat, voice in mute(chat, voice); chat.keep("and more", duringSession: false, box: .append, why: "why") }),
+      ("a mute after a Stop", { chat, voice in
+        chat.keep("old words", duringSession: true, box: .ifEmpty, why: "why")
+        chat.keep("and more", duringSession: true, box: .afterHeard, why: "why", byMute: true)
+      }),
+      ("a send that failed", { chat, voice in chat.sayHeard("old words"); chat.giveBack("why") }),
+    ]
+    for (name, set) in ways {
+      let chat = ChatModel(), speech = FakeSpeech(), voice = VoiceModel(recognizer: speech, sleep: FakeSleeps().sleep)
+      var sent: [String] = []
+      chat.link = .connected
+      chat.hears(by: voice)
+      chat.show(conversation: "a", title: "a", lines: [])
+      voice.dropped = { [chat] in chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: "why", byMute: $0.why == .muted) }
+      voice.send = { [chat] words, during, byHand in chat.sayHeard(words, duringSession: during, byHand: byHand) }
+      voice.startHandsFree()
+      try await until("listening") { voice.state == .listening }
+      if name != "KOS working", name != "not connected", name != "a mute after a Stop", name != "a send that failed" { speech.say("old words") }
+      set(chat, voice)
+      let left = chat.draft
+      #expect(left.hasPrefix("old words") && !chat.carries, "\(name)")
+      chat.send = { words, _, _ in sent.append(words) }
+      try await until("listening again") { voice.state == .listening }
+      speech.say("a door", final: true)
+      #expect(sent == ["a door"] && chat.draft == left, "\(name)")
+    }
+  }
+
+  /// What a mute cut off goes on in its own chat alone, there again after another.
+  @Test func aMutesWordsAreHeldForTheirChat() {
+    chat.keep("move the service", duringSession: false, box: .append, why: "why", byMute: true)
+    #expect(chat.carries)
+    show("b")
+    #expect(!chat.carries && chat.draft.isEmpty)
+    show("a")
+    #expect(chat.carries && chat.draft == "move the service")
   }
 
   /// Why nothing listened, or what became of the words, goes as the owner types; not as the box changes by itself.

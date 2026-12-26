@@ -93,7 +93,7 @@ extension RenderTests {
       ("20-offline", false, { phone, _ in phone.chat.link = .offline("KOS is not answering.") }),
       ("22-offline-auto", true, { phone, _ in phone.chat.link = .offline("KOS is not answering.") }),
       ("23-heard-muted", true, { phone, speech in work(phone); phone.chat.join(heard, duringSession: false); phone.voice.startHandsFree(); await listen(phone, speech, nil); phone.voice.mute() }),
-      ("24-carried", false, { phone, speech in phone.chat.join(heard, duringSession: false); phone.voice.startHandsFree(); await listen(phone, speech, "a bar chart") }),
+      ("24-carried", false, { phone, speech in phone.voice.startHandsFree(); await listen(phone, speech, heard); phone.voice.mute(); phone.voice.unmute(); await listen(phone, speech, "a bar chart"); phone.chat.error = nil }),
       ("21-offline-typed", true, { phone, _ in phone.chat.draft = typed; phone.chat.link = .offline("KOS is not answering.") }),
     ]
     for one in cases {

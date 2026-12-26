@@ -306,11 +306,13 @@ public final class ChatModel: ObservableObject {
   /// Whether files wait beside the box's words, which are the owner's own hand in it.
   public var withFiles: () -> Bool = { false }
   /// The boxes of the chats not shown, by chat.
-  private var boxes: [String: (draft: String, mark: HeardMark?, typed: Bool)] = [:]
+  private var boxes: [String: (draft: String, mark: HeardMark?, typed: Bool, muted: Bool)] = [:]
   /// Why the words heard and kept in the box were not sent, while it is said.
   private var kept: String?
   /// The owner's own hand has been in the box since it was empty.
   public private(set) var draftTyped = false
+  /// All that is in the box is what a mute cut off.
+  private var heldByMute = false
   /// Heard words are being put in the box: no hand of the owner's.
   private var putting = false
   /// Whether heard words are in the box, for how what is sent from it is marked.
@@ -368,6 +370,7 @@ public final class ChatModel: ObservableObject {
       guard draft != oldValue else { return }
       heardInBox.changed(from: oldValue, to: draft)
       draftTyped = !draft.allSatisfy(\.isWhitespace) && (draftTyped || !putting)
+      heldByMute = heldByMute && putting && !draft.isEmpty
       // Why words wait in the box goes when they do.
       if draft.isEmpty, let why = kept {
         kept = nil
@@ -492,13 +495,14 @@ public final class ChatModel: ObservableObject {
     putting = true
     draft = HeardBox.append.draft(draft, adding: words)
     putting = false
+    heldByMute = false
     heardInBox.add(words, HeardMark(duringSession: duringSession, at: [at]))
   }
 
   /// Words heard and not sent: why is said, and they wait in the box as it takes them (HeardBox), for the owner to
-  /// send by hand. What the box does not take is said too, never lost without a word.
-  public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String, at: Date = Date()) {
-    let taken = put(words, HeardMark(duringSession: duringSession, at: [at]), as: box)
+  /// send by hand, or, `byMute`, for hands-free to go on from. What the box does not take is said too, never lost without a word.
+  public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String, byMute: Bool = false, at: Date = Date()) {
+    let taken = put(words, HeardMark(duringSession: duringSession, at: [at]), as: box, byMute: byMute)
     error = taken || box == .leave ? why : "\(why) \(VoiceWords.notKept)"
     kept = taken ? why : nil
   }
@@ -632,8 +636,13 @@ public final class ChatModel: ObservableObject {
     if fresh { takeOut() }
   }
 
-  /// The box holds heard words alone, nobody's hand in it: what hands-free hears next goes on from them.
-  public var carries: Bool { draftHeard && !draftTyped && !withFiles() }
+  /// The box holds heard words alone, nobody's hand in it.
+  private var onlyHeard: Bool { draftHeard && !draftTyped && !withFiles() }
+
+  /// What hands-free hears next goes on from what is in the box: what a mute cut off in this chat, nothing added since.
+  /// Anything else heard and kept there (KOS was working, a Stop, a send that failed) waits for a press of Send, so no
+  /// later sound sends it.
+  public var carries: Bool { heldByMute && onlyHeard }
 
   /// Ties the microphone to the chat: `voice` listens for the one shown, and what it was hearing as that is left stays
   /// in its box.
@@ -650,7 +659,7 @@ public final class ChatModel: ObservableObject {
 
   /// The chat shown is left: its box waits for it.
   private func putAway() {
-    if !draft.isEmpty { boxes[place] = (draft, heardInBox.mark, draftTyped) }
+    if !draft.isEmpty { boxes[place] = (draft, heardInBox.mark, draftTyped, heldByMute) }
     draft = ""
   }
 
@@ -659,22 +668,26 @@ public final class ChatModel: ObservableObject {
     for key in ["\(source) ", place] { if let box = boxes.removeValue(forKey: key) { takeOut(box) } }
   }
 
-  private func takeOut(_ box: (draft: String, mark: HeardMark?, typed: Bool)) {
+  private func takeOut(_ box: (draft: String, mark: HeardMark?, typed: Bool, muted: Bool)) {
+    let alone = draft.isEmpty
     putting = !box.typed
     draft = draft.isEmpty ? box.draft : "\(box.draft)\n\(draft)"
     putting = false
     if let mark = box.mark { heardInBox.add(box.draft, mark) }
+    heldByMute = box.muted && alone
   }
 
-  private func put(_ heard: Unsent) -> Bool { put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box) }
+  private func put(_ heard: Unsent) -> Bool { put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box, byMute: heard.why == .muted) }
 
   /// Heard words into the box, marked, where it takes them.
-  private func put(_ words: String, _ mark: HeardMark, as box: HeardBox) -> Bool {
-    let next = (box == .afterHeard ? carries ? .append : .ifEmpty : box).draft(draft, adding: words)
+  private func put(_ words: String, _ mark: HeardMark, as box: HeardBox, byMute: Bool) -> Bool {
+    let next = (box == .afterHeard ? onlyHeard ? .append : .ifEmpty : box).draft(draft, adding: words)
     guard next != draft else { return false }
+    let alone = heldByMute || draft.allSatisfy(\.isWhitespace)
     putting = true
     draft = next
     putting = false
+    heldByMute = byMute && alone
     heardInBox.add(words, mark)
     return true
   }
@@ -988,6 +1001,7 @@ public final class ChatModel: ObservableObject {
     putting = back.allSatisfy { $0.mark != nil }
     draft = (back.map(\.words) + typed).joined(separator: "\n")
     putting = false
+    heldByMute = false
     for sent in back {
       if let mark = sent.mark { heardInBox.add(sent.words, mark) }
     }

@@ -1972,8 +1972,11 @@ heard while KOS worked may be the room's, so it never joins the
 owner's own words: like all that could not be sent, it takes an empty box,
 or follows words heard before it that nobody typed on, and where the box has
 text the chat adds "Not kept: the box has text." Hands-free goes on from
-heard words left in the box, by a mute or a Stop: what is heard next is
-shown after them, and all of it goes as one message (`Said.carried`). The talk key held, or the microphone pressed, over words already being
+what a mute cut off in this chat, with nothing added since: what is heard
+next is shown after it, and all of it goes as one message (`Said.carried`).
+Words kept for any other reason (KOS was working, a Stop, a send that
+failed, a file beside them) wait for a press of Send, and what is heard next
+is a message of its own (`ChatModel.carries`). The talk key held, or the microphone pressed, over words already being
 heard makes them the owner's by hand, so a Stop then does add them. Stop
 said as Stop is pressed is not kept. Only a press or the key taking a
 listening over drops what came before it, and says "Earlier words dropped."
