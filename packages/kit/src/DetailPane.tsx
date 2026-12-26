@@ -29,7 +29,8 @@ const PANE_GAP = 8;
 
 /** The widths the pane changes at. */
 export const PANE_BESIDE_MIN = 1100;
-export const PANE_SHEET_MIN = 640;
+/** One past the phone's 640 (useSheetMode and the stylesheets' `max-width: 640px`), so a window of exactly 640 is a phone to all three. */
+export const PANE_SHEET_MIN = 641;
 
 export function paneModeOf(width: number): PaneMode {
   if (width >= PANE_BESIDE_MIN) return "beside";

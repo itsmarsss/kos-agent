@@ -592,11 +592,11 @@ export function BrowserWindow({ open, grab = false, onClose, doing, prefer, pick
         {!live.frame && (
           <EmptyState variant="inline" className="browserwin-empty">
             {live.lost
-              ? "The live stream dropped. It comes back on its own when the browser does."
+              ? "The live stream dropped. Reconnecting…"
               : live.gone
                 ? "That tab closed. Pick another above."
                 : !current
-                  ? "No tab open yet. Type an address above, press +, or wait for KOS to open a page."
+                  ? "No tab open yet."
                   : "Waiting for the first frame…"}
           </EmptyState>
         )}

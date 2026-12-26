@@ -24,7 +24,7 @@ export const MORE_MODELS = "__settings";
 /** Where the chip sends the owner for every model setting. */
 export const MODELS_HREF = hrefFor({ name: "settings", section: "models" });
 
-const MORE: SelectOption = { value: MORE_MODELS, label: "All model settings…", hint: "the default for every chat, the cheap and screen models" };
+const MORE: SelectOption = { value: MORE_MODELS, label: "All model settings…" };
 
 
 /** Where the thinking choices ride in the model chip's menu: its value, before the effort. */
@@ -167,15 +167,15 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
   };
 
   const listed = choice.models.map((m) => ({ value: m.value, label: m.label, ...(m.description ? { hint: m.description } : {}) }));
-  const unlisted = pick.model && !engineModel(choice, pick.model) ? [{ value: pick.model, label: pick.model, hint: "picked earlier; not in the engine's list now" }] : [];
-  const standardHint = choice.fallback.model ? "as Settings, Models sets it" : `${choice.name}'s own`;
+  const unlisted = pick.model && !engineModel(choice, pick.model) ? [{ value: pick.model, label: pick.model, hint: "no longer listed" }] : [];
+  const standardHint = choice.fallback.model ? "from Settings, Models" : `${choice.name}'s own`;
   const thinking = (effort: string | undefined): ModelPick => ({ ...(pick.model ? { model: pick.model } : {}), ...(effort ? { effort: effort as ModelPick["effort"] } : {}) });
   const chosenEffort = pick.effort && efforts.includes(pick.effort) ? pick.effort : "";
   const effortOptions = phone && efforts.length > 0
     ? [{ value: "", label: fallbackEffort ? `Default: ${fallbackEffort}` : "Usual" }, ...efforts.map((e) => ({ value: e, label: e }))].map((o) => ({
         value: `${EFFORT}${o.value}`,
         label: `Thinking: ${o.label}`,
-        hint: o.value === chosenEffort ? "now" : "how hard it thinks",
+        ...(o.value === chosenEffort ? { hint: "now" } : {}),
       }))
     : [];
 
@@ -218,7 +218,7 @@ function EngineModelPicker({ chat, onChanged }: { chat?: Conversation | undefine
           brief={runs.effort ?? "Usual"}
           disabled={!chat}
           options={[
-            { value: "", label: fallbackEffort ? `Default: ${fallbackEffort}` : "Usual", hint: fallbackEffort ? "as Settings, Models sets it" : "the model's own" },
+            { value: "", label: fallbackEffort ? `Default: ${fallbackEffort}` : "Usual", hint: fallbackEffort ? "from Settings, Models" : "the model's own" },
             ...efforts.map((e) => ({ value: e, label: e })),
           ]}
           onChange={(effort) => set(thinking(effort))}

@@ -34,9 +34,12 @@ document.documentElement.dataset.theme = "light";
 const answers = window.ANSWERS;
 const byPath = {};
 for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
-window.fetch = async (input) => {
+window.fetch = async (input, init) => {
   const url = new URL(String(input instanceof Request ? input.url : input), location.href);
   const key = url.pathname + url.search;
+  // A read of a path the fixture does not hold is answered as the host answers one it does not serve: 404, which each reader handles; never an empty 200 a page would take for its data.
+  const known = key in answers || url.pathname in byPath;
+  if (!known && (init?.method ?? "GET") === "GET" && !(input instanceof Request && input.method !== "GET")) return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
   const body = key in answers ? answers[key] : url.pathname in byPath ? byPath[url.pathname] : {};
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 };
@@ -95,7 +98,7 @@ describe.skipIf(!CHROME)("what is over the page under a finger at 390 px, in a r
     const answers = readFileSync(join(here, "phonetaps.fixture.json"), "utf8");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${answers};</script></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${answers};</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;

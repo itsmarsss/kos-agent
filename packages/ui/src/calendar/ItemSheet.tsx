@@ -30,7 +30,8 @@ export function ItemSheet({ item, zone, onClose, onOpenRun }: { item: CalendarIt
   const runId = item?.runId ?? more.detail?.run?.runId;
   const error = more.detail?.run?.error ?? item?.error;
   const recent = more.detail?.schedule?.recent ?? [];
-  const fixed = item ? fixedWords(item) : undefined;
+  // A schedule's run has Open schedule in the foot, which says it.
+  const fixed = item && item.source !== "cron" ? fixedWords(item) : undefined;
   const trust = item ? trustWords(item) : undefined;
   return (
     <Drawer

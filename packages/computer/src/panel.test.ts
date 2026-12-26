@@ -521,6 +521,14 @@ describe("the KOS for Mac window", () => {
     mac.event("chat.send", { text: "subscribe now", voice: true });
     await flush();
     expect(heard.slice(4).map((m) => [m.text, m.spoken, m.duringSession])).toEqual([["skip the ad", true, true], ["typed again", undefined, undefined], ["subscribe now", true, true]]);
+    // Sent since from a device's box, they are judged by when they were heard: an age this host knows nothing of, or cannot read, counts as over the work.
+    const lately = vi.spyOn(hub, "workedLately").mockImplementation((_within, ago = 0) => ago === 120_000);
+    const ages = [undefined, [0], [5_000, 120_000], [5_000], [], "2 min", [-1], [null]];
+    for (const heardAgo of ages) mac.event("chat.send", { text: "kept", voice: true, heardAgo });
+    mac.event("chat.send", { text: "kept", heardAgo: [120_000] });
+    await flush();
+    expect(heard.slice(7).map((m) => m.duringSession)).toEqual([undefined, undefined, true, undefined, true, true, true, true, undefined]);
+    lately.mockRestore();
     await panel.acknowledge(heard[0]!);
     await panel.acknowledge(heard[1]!);
     await flush();

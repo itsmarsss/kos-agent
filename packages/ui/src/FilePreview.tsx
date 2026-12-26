@@ -248,7 +248,7 @@ export function RawBody({ path }: { path: string }): ReactElement {
   if (!raw) return <p className="hint preview-hint">Reading…</p>;
   return (
     <div className="preview-extracted">
-      {raw.extracted && <p className="hint preview-extracted-note">The words read out of the document ({raw.extracted}), as KOS reads them.</p>}
+      {raw.extracted && <p className="hint preview-extracted-note">As KOS reads it ({raw.extracted})</p>}
       <pre className="preview-pre">{raw.text}</pre>
     </div>
   );

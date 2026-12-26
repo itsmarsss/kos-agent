@@ -132,6 +132,11 @@ public final class OwnerAway: NSObject {
     for act in told { act(note.name.rawValue) }
   }
 
+  /// The owner found away with no notice of it (`AwayLooks`): all that a notice ends, ends.
+  public func leftUnsaid() {
+    for act in told { act("no notice came") }
+  }
+
   @objc private func saverStopped(_: Notification) {
     saverSince = nil
   }

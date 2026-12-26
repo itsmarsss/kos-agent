@@ -108,8 +108,8 @@ export function MoveDialog({ paths, folders, projects, onMove, onClose }: { path
         <div className="file-move-places" onKeyDown={keys}>
           <PlacePicker places={places} {...(current !== undefined ? { current } : {})} value={places.some((p) => p.id === target) ? target : null} onChoose={(id) => setDir(id ?? "")} />
         </div>
-        <Field label="Or a folder by its path" hint="Further in than those above: projects/garden/notes.">
-          <input className="kos-input ops-mono" value={places.some((p) => p.id === target) ? "" : dir} onChange={(e) => setDir(e.target.value)} />
+        <Field label="Or a folder by its path">
+          <input className="kos-input ops-mono" placeholder="projects/garden/notes" value={places.some((p) => p.id === target) ? "" : dir} onChange={(e) => setDir(e.target.value)} />
         </Field>
       </form>
     </Modal>

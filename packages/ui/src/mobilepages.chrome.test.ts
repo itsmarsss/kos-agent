@@ -165,7 +165,7 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
     const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "./styles.css", "./touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-phone="" data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -263,17 +263,9 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         expect(await value("scrollY")).toBe(listY);
       }, 60_000);
 
-      it("opens a fold holding the room of the steps it is reading, so nothing moves when they come", async () => {
+      it("draws no fold on a row that opens: a run's steps are in its page, and the row ends in one thing", async () => {
         await open(width, "#/history", `document.querySelectorAll(${JSON.stringify(ROWS)}).length === 30`);
-        await value("window.stepsDelay = 800");
-        await tap(".list-row-fold-btn", 0);
-        await until(`!!document.querySelector(".list-row-fold [aria-busy='true']")`, "the fold reading");
-        await pause(300);
-        const reading = await value<number>(`Math.round(document.querySelector(".list-row-fold").getBoundingClientRect().height)`);
-        await until(`!document.querySelector(".list-row-fold [aria-busy='true']")`, "the steps");
-        await pause(100);
-        expect(await value<number>(`Math.round(document.querySelector(".list-row-fold").getBoundingClientRect().height)`)).toBe(reading);
-        await value("window.stepsDelay = 0");
+        expect(await value(`[...document.querySelectorAll(".list-row-fold-btn")].filter((b) => getComputedStyle(b).display !== "none").length`)).toBe(0);
       }, 60_000);
 
       it("leaves a claim's edit before the claim on Back, asks before throwing typed words away, and folds the decisions past the first", async () => {
@@ -316,12 +308,17 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
         await until(SETTLED_LIST, "the list");
       }, 60_000);
 
-      it("chooses a blob by a long press, opens one from a tap on its face, and comes back to its page from its chat", async () => {
+      it("chooses a blob from its long press menu, opens one from a tap on its face, and comes back to its page from its chat", async () => {
         await open(width, "#/blobs", `document.querySelectorAll(${JSON.stringify(ROWS)}).length === 3`);
         // A phone's row says when it runs, not what it is for.
         expect(await value(`document.querySelector(".list-row[data-row-id='recap'] .list-row-meta").textContent.includes("Looks after")`)).toBe(false);
         await tap(".list-row[data-row-id='price-watch'] [data-row-main]", 0, 700);
-        await until(`document.querySelector(".list-bulk-count")?.textContent === "1 blob chosen"`, "the long press choosing");
+        // The long press opens the row's menu; Select there ticks it.
+        await until(`[...document.querySelectorAll(".kos-menu [role=menuitem]")].some((e) => e.textContent.trim() === "Select")`, "the long press's menu");
+        await pause(200);
+        await value(`([...document.querySelectorAll(".kos-menu [role=menuitem]")].find((e) => e.textContent.trim() === "Select").click(), true)`);
+        await until(`document.querySelector(".list-bulk-count")?.textContent === "1 blob chosen" && !document.querySelector(".kos-menu")`, "the long press choosing");
+        await pause(200);
         expect(await value("!!document.querySelector('.list-pane')")).toBe(false);
         await tap(".list-row[data-row-id='recap'] [data-row-main]");
         await until(`document.querySelector(".list-bulk-count")?.textContent === "2 blobs chosen"`, "a tap choosing while choosing");
@@ -380,5 +377,20 @@ describe.skipIf(!CHROME)("the list pages on a phone, in a real Chrome", () => {
       expect(await value("location.hash")).toBe(hash);
       expect(await value("!!document.querySelector('.list-pane')")).toBe(false);
     }
+  }, 60_000);
+
+  it("at a desk, opens a fold holding the room of the steps it is reading, so nothing moves when they come", async () => {
+    await open(390, "#/history", `document.querySelectorAll(${JSON.stringify(ROWS)}).length === 30`);
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await raw("Emulation.setDeviceMetricsOverride", { width: 1280, height: 780, deviceScaleFactor: 1, mobile: false });
+    await until(`getComputedStyle(document.querySelector(".list-row-fold-btn")).display !== "none"`, "the fold's button at a desk");
+    await value("window.stepsDelay = 800");
+    await value(`(document.querySelector(".list-row-fold-btn").click(), true)`);
+    await until(`!!document.querySelector(".list-row-fold [aria-busy='true']")`, "the fold reading");
+    await pause(300);
+    const reading = await value<number>(`Math.round(document.querySelector(".list-row-fold").getBoundingClientRect().height)`);
+    await until(`!document.querySelector(".list-row-fold [aria-busy='true']")`, "the steps");
+    await pause(100);
+    expect(await value<number>(`Math.round(document.querySelector(".list-row-fold").getBoundingClientRect().height)`)).toBe(reading);
   }, 60_000);
 });

@@ -37,7 +37,7 @@ describe("a widget page", () => {
     const restore = vi.spyOn(api, "restoreArtifact").mockResolvedValue(page().record);
     const reload = vi.fn().mockResolvedValue(undefined);
     open(page(Date.now() - 60_000), reload);
-    expect(screen.getByRole("status").textContent).toMatch(/in the trash/);
+    expect(screen.getByRole("status").textContent).toMatch(/In the trash/);
     expect(screen.getByLabelText("Title").closest(".kos-page")?.hasAttribute("inert")).toBe(true);
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "from the trash" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

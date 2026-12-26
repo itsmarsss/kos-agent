@@ -47,14 +47,14 @@ afterEach(() => {
 interface Shown {
   onOpen: ReturnType<typeof vi.fn<(slug: string) => void>>;
   onDelete: ReturnType<typeof vi.fn<(slug: string) => Promise<void>>>;
-  onEditCron: ReturnType<typeof vi.fn<(job: CronJob) => void>>;
+  onEditCron: ReturnType<typeof vi.fn<(job?: CronJob, projectSlug?: string) => void>>;
   onChanged: ReturnType<typeof vi.fn<() => void>>;
   detail: MockInstance<typeof api.projectDetail>;
 }
 
 function show(over: Partial<Parameters<typeof ProjectsPage>[0]> = {}): Shown {
   const detail = vi.spyOn(api, "projectDetail").mockImplementation((slug) => Promise.resolve(detailOf(slug)));
-  const h = { onOpen: vi.fn<(slug: string) => void>(), onDelete: vi.fn<(slug: string) => Promise<void>>().mockResolvedValue(undefined), onEditCron: vi.fn<(job: CronJob) => void>(), onChanged: vi.fn<() => void>() };
+  const h = { onOpen: vi.fn<(slug: string) => void>(), onDelete: vi.fn<(slug: string) => Promise<void>>().mockResolvedValue(undefined), onEditCron: vi.fn<(job?: CronJob, projectSlug?: string) => void>(), onChanged: vi.fn<() => void>() };
   render(
     <ProjectsPage
       projects={PROJECTS}

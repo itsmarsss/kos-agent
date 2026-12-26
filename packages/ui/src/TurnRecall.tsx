@@ -118,7 +118,7 @@ export function groupRecall(recalled: Recall): RecallGroup[] {
         const words = describeScope(scope);
         return { id: scope, label: words.charAt(0).toUpperCase() + words.slice(1), scoped: false, items: facts.map(claim) };
       }),
-    { id: "moments", label: "Log", hint: "what was said, close to the last message", scoped: false, items: recalled.events.map((e) => ({ kind: "moment", id: `m${e.id}`, moment: e })) },
+    { id: "moments", label: "Log", hint: "near the last message", scoped: false, items: recalled.events.map((e) => ({ kind: "moment", id: `m${e.id}`, moment: e })) },
   ];
   return groups.filter((g) => g.items.length > 0);
 }

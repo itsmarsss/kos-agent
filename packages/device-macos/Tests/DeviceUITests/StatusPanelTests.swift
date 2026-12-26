@@ -22,33 +22,41 @@ struct StatusPanelTests {
     #expect(titles { _ in } == ["Pair with KOS…", "Pause KOS on this Mac", "Quit"])
   }
 
-  @Test("the microphone open is a row of its own, under Stop, and gone when it closes")
+  @Test("the microphone on is its mute and its off, under Stop, and both gone when it closes")
   func listening() {
-    let quiet = titles { $0.kos = [line]; $0.listening = true }
-    #expect(quiet.first == "Stop listening")
+    let quiet = titles { $0.kos = [line]; $0.mic = .live }
+    #expect(Array(quiet.prefix(2)) == ["Mute", "Stop listening"])
     #expect(!titles { $0.kos = [line] }.contains("Stop listening"))
-    let live = titles { $0.kos = [line]; $0.sessionLive = true; $0.listening = true }
-    #expect(Array(live.prefix(2)) == ["Stop KOS", "Stop listening"])
+    let live = titles { $0.kos = [line]; $0.sessionLive = true; $0.mic = .live }
+    #expect(Array(live.prefix(3)) == ["Stop KOS", "Mute", "Stop listening"])
     var state = StatusPanelState()
-    state.listening = true
-    let row = StatusRow.rows(for: state)[0]
-    #expect(row.kind == .stopListening && row.symbol == "mic.fill")
-    // It decides nothing for the owner: pressable the moment it is drawn, as Stop is.
-    #expect(!row.decides)
+    state.mic = .live
+    // The key only while KOS for Mac holds it.
+    #expect(StatusRow.rows(for: state)[0].keys == nil)
+    state.muteKey = "⌃⌥⌘M"
+    let mute = StatusRow.rows(for: state)[0]
+    #expect(mute.kind == .mute && mute.symbol == "mic.fill" && mute.keys == "⌃⌥⌘M")
+    state.mic = .muted
+    let rows = StatusRow.rows(for: state)
+    #expect(rows[0].kind == .mute && rows[0].title == "Unmute" && rows[0].symbol == "mic.slash.fill" && rows[1].kind == .stopListening)
+    // They decide nothing for the owner: pressable the moment they are drawn, as Stop is.
+    #expect(!rows[0].decides && !rows[1].decides)
   }
 
   @Test("the menu bar's own mark is a microphone for as long as the chat's is open, whatever KOS is at")
   func mark() {
-    #expect(StatusIcon.symbol(.idle, connected: true, listening: false).name == "cursorarrow")
-    #expect(StatusIcon.symbol(.idle, connected: false, listening: false).name == "cursorarrow.slash")
-    #expect(StatusIcon.symbol(.working, connected: true, listening: false).name == "cursorarrow.rays")
+    #expect(StatusIcon.symbol(.idle, connected: true).name == "cursorarrow")
+    #expect(StatusIcon.symbol(.idle, connected: false).name == "cursorarrow.slash")
+    #expect(StatusIcon.symbol(.working, connected: true).name == "cursorarrow.rays")
     for turn in [MenuTurn.State.idle, .working, .paused, .waiting] {
-      let open = StatusIcon.symbol(turn, connected: true, listening: true)
+      let open = StatusIcon.symbol(turn, connected: true, mic: .live)
       #expect(open.name == "mic.fill" && open.says.contains("listening"), "\(turn)")
-      let lost = StatusIcon.symbol(turn, connected: false, listening: true, reconnecting: true)
-      #expect(lost.name == "mic.slash.fill" && lost.says.contains("reconnecting"), "\(turn)")
+      let lost = StatusIcon.symbol(turn, connected: false, mic: .reconnecting)
+      #expect(lost.name == "mic.badge.xmark" && lost.says.contains("reconnecting"), "\(turn)")
+      let muted = StatusIcon.symbol(turn, connected: true, mic: .muted)
+      #expect(muted.name == "mic.slash.fill" && muted.says.contains("muted"), "\(turn)")
     }
-    #expect(StatusIcon.symbol(.paused, connected: true, listening: true).says == "KOS for Mac, listening, paused: you have control")
+    #expect(StatusIcon.symbol(.paused, connected: true, mic: .live).says == "KOS for Mac, listening, paused: you have control")
   }
 
   @Test("several KOS act together, as the menu's rows did")

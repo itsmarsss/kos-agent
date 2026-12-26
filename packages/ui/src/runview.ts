@@ -154,9 +154,9 @@ export function looseViews(buckets: readonly LooseBucket[]): LooseView[] {
 
 /** Why these calls are no run's, in plain words. */
 export const LOOSE_WHY: Record<LooseOrigin, string> = {
-  you: "Things you did yourself on the dashboard.",
-  approval: "Things you approved that ran after the chat that asked had finished.",
-  kos: "Things KOS did on its own, outside any chat or schedule.",
+  you: "Done by you on the dashboard.",
+  approval: "Approved by you; ran after its chat had finished.",
+  kos: "Done by KOS outside any chat or schedule.",
 };
 
 /** Whether a day's calls outside a run pass a filter, a project and the words: they are no chat's, schedule's or project's, so in no project. */

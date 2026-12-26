@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 
 /**
  * A sheet from the foot of a phone's window (docs/design.md, Touch): it
@@ -171,17 +171,34 @@ export function useSheetDrag(ref: RefObject<HTMLElement | null>, active: boolean
   }, [active, ref]);
 }
 
+/** One listener per query, shared by everything that reads it: a list of a hundred rows asks the window once. */
+const watched = new Map<string, { mq: MediaQueryList; heard: Set<() => void> }>();
+let asked: typeof window.matchMedia | undefined;
+function watch(query: string, heard: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return () => undefined;
+  // A window whose matchMedia was replaced (a test's) is asked afresh.
+  if (asked !== window.matchMedia) {
+    watched.clear();
+    asked = window.matchMedia;
+  }
+  let entry = watched.get(query);
+  if (!entry) {
+    const made = { mq: window.matchMedia(query), heard: new Set<() => void>() };
+    made.mq.addEventListener?.("change", () => made.heard.forEach((tell) => tell()));
+    watched.set(query, made);
+    entry = made;
+  }
+  const { heard: all } = entry;
+  all.add(heard);
+  return () => void all.delete(heard);
+}
+
 /** Whether a sheet comes from the foot here: the window is a phone's, kept as it turns. */
 export function useSheetMode(query: string = SHEET_QUERY): boolean {
   const read = (): boolean => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(query).matches;
-  const [on, setOn] = useState(read);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return undefined;
-    const mq = window.matchMedia(query);
-    const change = (): void => setOn(mq.matches);
-    change();
-    mq.addEventListener?.("change", change);
-    return () => mq.removeEventListener?.("change", change);
-  }, [query]);
-  return on;
+  return useSyncExternalStore(
+    (heard) => watch(query, heard),
+    read,
+    () => false,
+  );
 }

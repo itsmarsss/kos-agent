@@ -108,19 +108,22 @@ struct Composer: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(voice.words.isEmpty ? "Listening" : "Heard: \(voice.words)")
       } else {
-        TextField("", text: $chat.draft, axis: .vertical)
-          .textFieldStyle(.plain)
-          .font(.kos(.body))
-          .lineLimit(1...5)
-          .focused($typing)
-          .submitLabel(.send)
-          .onSubmit(sendDraft)
-          .overlay(alignment: .leading) {
-            if chat.draft.isEmpty {
-              Text("Message KOS").font(.kos(.body)).foregroundStyle(Theme.faint).allowsHitTesting(false)
+        HStack(spacing: 10) {
+          TextField("", text: $chat.draft, axis: .vertical)
+            .textFieldStyle(.plain)
+            .font(.kos(.body))
+            .lineLimit(1...5)
+            .focused($typing)
+            .submitLabel(.send)
+            .onSubmit(sendDraft)
+            .overlay(alignment: .leading) {
+              if chat.draft.isEmpty {
+                Text("Message KOS").font(.kos(.body)).foregroundStyle(Theme.faint).allowsHitTesting(false)
+              }
             }
-          }
-          .accessibilityLabel("Message KOS")
+            .accessibilityLabel("Message KOS")
+          if chat.draftHeard { HeardIcon() }
+        }
       }
     }
     .padding(.horizontal, 18)
@@ -148,10 +151,7 @@ struct Composer: View {
   }
 
   private func sendDraft() {
-    let words = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !words.isEmpty || !tray.files.isEmpty, chat.usable else { return }
-    chat.draft = ""
-    chat.say(words, files: tray.files.map(\.name))
+    if chat.usable { chat.sendDraft(files: tray.files.map(\.name)) }
   }
 }
 

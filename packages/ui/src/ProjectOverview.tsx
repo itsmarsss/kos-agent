@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
-import { ChatIcon, ClockIcon, EmptyState, Face, faceLookOf, GroupHead, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, SendIcon, StatusChip, useCrumbsFolded, useKosLook, useListKeys, usePaneMode, When } from "@kos/kit";
+import { ChatIcon, ClockIcon, EmptyState, Face, faceLookOf, GroupHead, IconLink, KOS_SEED, Markdown, moodOf, NavIcon, PageBar, Row, RowGroup, SendIcon, StatusChip, useCrumbsFolded, useKosLook, useListKeys, When, useSheetMode } from "@kos/kit";
 import { bytesWords, kindWord, momentWords, STATE_WORDS } from "@kos/shared";
 
 import { titleOf } from "./AgentEditor.js";
@@ -8,6 +8,7 @@ import { useOwnedArtifacts } from "./ArtifactRail.js";
 import { ArtifactCard } from "./ArtifactsPage.js";
 import { FileIcon } from "./FileIcon.js";
 import { withParams } from "./hashparams.js";
+import { KIND_WORD } from "./artifactowner.js";
 import { ConfirmButton } from "./kit.js";
 import { ProjectEdit } from "./ProjectEdit.js";
 import { ProjectMark } from "./ProjectMark.js";
@@ -61,13 +62,22 @@ const unsent = new Map<string, string>();
 /** What a project's page last read of it, so coming back does not pass through an empty page. */
 const remembered = new Map<string, ProjectDetail>();
 
+/** What a project's orchestrator last said. */
+interface LastWords {
+  text: string;
+  at?: number;
+}
+
+/** The last words each project's page showed: over all the rest, so on Back they are there at once, and the page it is scrolled down is as tall as it was left. */
+const lastWords = new Map<string, LastWords | null>();
+
 export function ProjectOverview({ project, projects, conversations, loading = false, crons, onOpenChat, onOpenFile, onOpenArtifact, onEditCron, onDelete, onBack, onChanged, onError }: ProjectOverviewProps): ReactElement {
   const { slug, name } = project;
   const own = project.type !== "system";
   const orchestratorId = `project:${slug}`;
   const orchestrator = conversations.find((c) => c.id === orchestratorId);
   const [detail, setDetail] = useState<ProjectDetail | undefined>(remembered.get(slug));
-  const [last, setLast] = useState<{ text: string; at?: number } | null>(null);
+  const [last, setLast] = useState<LastWords | null>(lastWords.get(slug) ?? null);
   const [ask, setAsk] = useState(() => unsent.get(slug) ?? "");
   const shown = useRef(true);
   useEffect(() => {
@@ -86,7 +96,7 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
   const theme = useDashboardTheme();
   const folded = useCrumbsFolded();
   // A phone keeps the name whole in its bar: New chat is in the bar's menu there.
-  const phone = usePaneMode() === "page";
+  const phone = useSheetMode();
   const artifacts = useOwnedArtifacts(useMemo(() => ({ project: slug }), [slug]));
 
   useEffect(() => {
@@ -129,7 +139,9 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
       .then((r) => {
         if (stale) return;
         const said = [...r.events].reverse().find((e) => e.kind === "message" && e.role === "kos" && e.text.trim() !== "");
-        setLast(said && said.kind === "message" ? { text: said.text, ...(said.at === undefined ? {} : { at: said.at }) } : null);
+        const spoken = said && said.kind === "message" ? { text: said.text, ...(said.at === undefined ? {} : { at: said.at }) } : null;
+        lastWords.set(slug, spoken);
+        setLast(spoken);
       })
       .catch(() => undefined);
     return () => {
@@ -354,13 +366,22 @@ export function ProjectOverview({ project, projects, conversations, loading = fa
                 </a>
               }
             />
-            <ul className="artifact-grid project-ov-cards">
-              {artifacts.slice(0, CARDS).map((a) => (
-                <li key={a.id}>
-                  <ArtifactCard a={a} theme={theme} onOpen={() => onOpenArtifact(a.id)} />
-                </li>
-              ))}
-            </ul>
+            {phone ? (
+              // On a phone's page of one project, an artifact is a row as its chats and files are: the kind's mark, its title, when.
+              <ul className="list-rows">
+                {artifacts.slice(0, CARDS).map((a) => (
+                  <Row key={a.id} id={`artifact:${a.id}`} lead={<NavIcon name={a.artifactKind} />} tone="muted" title={a.title} meta={[a.kind === "html" ? KIND_WORD[a.artifactKind] : "Widget page"]} time={<When at={a.updatedAt} />} onOpen={() => onOpenArtifact(a.id)} />
+                ))}
+              </ul>
+            ) : (
+              <ul className="artifact-grid project-ov-cards">
+                {artifacts.slice(0, CARDS).map((a) => (
+                  <li key={a.id}>
+                    <ArtifactCard a={a} theme={theme} onOpen={() => onOpenArtifact(a.id)} />
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         )}
 

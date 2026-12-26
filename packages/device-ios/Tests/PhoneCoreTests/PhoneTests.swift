@@ -260,6 +260,16 @@ struct PhoneTests {
     #expect(rig.phone.chat.draft == "are you there?")
   }
 
+  /// Heard on the Mac and shown here on their way: the Mac's to give back, not typed into this phone's box.
+  @Test func anotherDevicesWordsDoNotComeBackHereWhenTheLineDrops() async throws {
+    let rig = try await Rig.online()
+    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"forward the invoice","taken":true}"#)
+    #expect(rig.phone.chat.sending == ["forward the invoice"])
+    rig.line.onStatus?(.offline("KOS is not answering."))
+    #expect(rig.phone.chat.draft.isEmpty && rig.phone.chat.sending.isEmpty)
+    #expect(rig.phone.chat.error == "The line to KOS dropped.")
+  }
+
   @Test func aStoreThatRefusesIsSaid() {
     let rig = Rig()
     rig.vault.refuses = true

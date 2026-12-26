@@ -1,4 +1,4 @@
-import { Pill, SettingRow, Switch, toast, When } from "@kos/kit";
+import { HowTo, Pill, SettingRow, Switch, toast, When } from "@kos/kit";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { ConfirmButton } from "./kit.js";
@@ -51,7 +51,7 @@ export function PhoneApp(): ReactElement {
           <button
             type="button"
             className="btn btn--sm btn--ghost"
-            onClick={() => void pushApi.test(here).then((r) => (r.sent ? toast.success("Sent. It should show in a moment.") : toast.warning("The push service did not take it; try turning notifications off and on.")), (err: unknown) => toast.error(err))}
+            onClick={() => void pushApi.test(here).then((r) => (r.sent ? toast.success("Sent") : toast.warning("The push service did not take it; try turning notifications off and on.")), (err: unknown) => toast.error(err))}
           >
             Send a test
           </button>
@@ -74,36 +74,42 @@ export function PhoneApp(): ReactElement {
   );
 }
 
-function notifyHint(support: PushSupport): string {
+function notifyHint(support: PushSupport): string | undefined {
   switch (support) {
     case "install-first":
-      return "On an iPhone, KOS can notify you only from the Home Screen: add it there first (below), open it from there, then turn this on.";
+      return "On an iPhone, only from the Home Screen: install KOS first.";
     case "insecure":
-      return "Notifications need KOS over https, as through Tailscale Serve: this address is plain http.";
+      return "Needs https, as through Tailscale Serve: this address is plain http.";
     case "unsupported":
       return "This browser does not take notifications from websites.";
     default:
-      return "KOS's asks, reminders and failures, and what it tells you, on this phone's lock screen. A press opens them here.";
+      return undefined;
   }
 }
 
 /** How to put KOS on this phone's Home Screen: Chrome's own prompt where it offers one, else the steps for the platform. */
 function InstallHint(): ReactElement {
   const install = useInstallPrompt();
-  if (isStandalone()) return <SettingRow label="Install KOS on this phone" pills={<Pill tone="ok">Installed</Pill>} description="KOS is open from the Home Screen." />;
+  if (isStandalone()) return <SettingRow label="Install KOS on this phone" pills={<Pill tone="ok">Installed</Pill>} />;
   const where = platform();
   return (
     <SettingRow
       label="Install KOS on this phone"
-      description={
-        install
-          ? "KOS opens on its own, full screen, from the Home Screen, and can notify you."
-          : where === "ios"
-            ? "In Safari, press Share, then Add to Home Screen, then Add. Open KOS from its icon: notifications work only there."
-            : where === "android"
-              ? "In Chrome, open the menu (⋮), then Add to Home screen, then Install."
-              : "On your phone, open this address and add it to the Home Screen: Share, Add to Home Screen on an iPhone; the menu, Add to Home screen in Chrome on Android."
-      }
+      {...(install
+        ? {}
+        : {
+            below: (
+              <HowTo>
+                <p>
+                  {where === "ios"
+                    ? "In Safari, press Share, then Add to Home Screen, then Add. Open KOS from its icon: notifications work only there."
+                    : where === "android"
+                      ? "In Chrome, open the menu (⋮), then Add to Home screen, then Install."
+                      : "On your phone, open this address and add it to the Home Screen: Share, Add to Home Screen on an iPhone; the menu, Add to Home screen in Chrome on Android."}
+                </p>
+              </HowTo>
+            ),
+          })}
     >
       {install ? (
         <button type="button" className="btn btn--sm btn--primary" onClick={() => void install()}>

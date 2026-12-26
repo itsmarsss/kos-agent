@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, Menu, ModeChip, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, useAutoGrow, useGrowing, useStopping, Waiting } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HoldMore, Menu, type MenuItem, ModeChip, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, useAutoGrow, useGrowing, useHeldMenu, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
@@ -263,14 +263,14 @@ export function landingMode(composing: boolean): LandingMode {
 }
 
 /** The landing's heading for each choice, so it never promises KOS's routing for a chat of the owner's own. */
-export const LANDING_WORDS: Readonly<Record<LandingMode, { title: string; sub: string }>> = {
-  kos: { title: "What do you want done?", sub: "KOS finds the chat, project or blob it belongs in, or starts one." },
-  chat: { title: "Start a new chat", sub: "A chat of its own, empty until you write. KOS answers here." },
-  project: { title: "Start a project", sub: "Describe it, and KOS makes the project and its chat." },
+export const LANDING_WORDS: Readonly<Record<LandingMode, { title: string }>> = {
+  kos: { title: "What do you want done?" },
+  chat: { title: "Start a new chat" },
+  project: { title: "Start a project" },
 };
 
 /** What KOS's own chat is for, in place of the prompt it runs on. */
-export const KOS_CHAT_LINE = "Tell KOS what you want done. It finds the chat, project or blob the work belongs in, or starts one.";
+export const KOS_CHAT_LINE = "Tell KOS what you want done.";
 
 /**
  * The one line under a chat's title. KOS's chat, a project's orchestrator
@@ -419,6 +419,8 @@ export function ChatsPage({
    * is a drawer from the toggle, shut again when a chat is picked.
    */
   const narrow = useNarrow();
+  /** A phone's rows: no ⋯ of their own (styles.css), so each carries its menu's other door. */
+  const phoneRows = useSheetMode();
   /** A chat, or the landing, is open: on a phone, the layer over the list. */
   const hasView = Boolean(activeId) || composing;
   const [listOpen, setListOpen] = useState(false);
@@ -1621,32 +1623,8 @@ export function ChatsPage({
     );
   };
 
-  /** One chat in the list, at the root or under its project. */
-  /** A row for a chat; `label` says what to call it where its own title would not tell rows apart. */
-  const renderChat = (c: Conversation, label?: string, live = true): ReactElement => (
-      <li key={c.id}>
-        {/* Hover reveals what can be done with a chat, so the list is
-            a list until you need it to be more. */}
-        <div className="chats-row">
-          <IconButton
-            className="chats-more"
-            label={`Actions for ${c.title}`}
-            aria-haspopup="menu"
-            aria-expanded={live && menuFor === c.id}
-            onClick={(e) => {
-              e.stopPropagation();
-              menuAnchor.current = e.currentTarget;
-              setMenuFor(menuFor === c.id ? null : c.id);
-            }}
-          >
-            <MoreIcon />
-          </IconButton>
-          <Menu
-            open={live && menuFor === c.id}
-            onClose={closeMenu}
-            anchor={menuAnchor}
-            label={`Actions for ${c.title}`}
-            items={[
+  /** What can be done with a chat from its row: its ⋯ and a finger's long press hold the same. */
+  const chatItems = (c: Conversation): MenuItem[] => [
               // Renaming was only reachable by typing /rename, which is a strange thing to have to know for the one bit of a chat the owner is most likely to change.
               { label: "Rename", act: () => setRenaming({ id: c.id, title: c.title }) },
               {
@@ -1671,9 +1649,8 @@ export function ChatsPage({
                     else toast.success(`Unarchived “${c.title}”`);
                   }),
               },
-            ]}
-          >
-            {/* Asked once, beside the item: delete is the one thing here that cannot be undone, and a menu item that does it on one click is a trap beside Archive. */}
+            ];
+  const chatDelete = (c: Conversation): ReactElement => (
             <ConfirmButton
               role="menuitem"
               className="kos-menu-row is-danger"
@@ -1681,9 +1658,46 @@ export function ChatsPage({
               text={`Delete “${c.title}”?`}
               onConfirm={() => {
                 setMenuFor(null);
+                heldChat.close();
                 void api.deleteConversation(c.id).then(onChanged);
               }}
             />
+  );
+  const heldChat = useHeldMenu((id) => {
+    const c = conversations.find((each) => each.id === id);
+    if (!c) return undefined;
+    return { label: c.title, items: heldItems([{ label: "Open", act: () => onOpen(c.id) }, ...chatItems(c)]), rows: chatDelete(c) };
+  });
+
+  /** One chat in the list, at the root or under its project. */
+  /** A row for a chat; `label` says what to call it where its own title would not tell rows apart. */
+  const renderChat = (c: Conversation, label?: string, live = true): ReactElement => (
+      <li key={c.id}>
+        {/* Hover reveals what can be done with a chat, so the list is
+            a list until you need it to be more. */}
+        <div className="chats-row" data-hold-id={c.id}>
+          <IconButton
+            className="chats-more"
+            label={`Actions for ${c.title}`}
+            aria-haspopup="menu"
+            aria-expanded={live && menuFor === c.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              menuAnchor.current = e.currentTarget;
+              setMenuFor(menuFor === c.id ? null : c.id);
+            }}
+          >
+            <MoreIcon />
+          </IconButton>
+          <Menu
+            open={live && menuFor === c.id}
+            onClose={closeMenu}
+            anchor={menuAnchor}
+            label={`Actions for ${c.title}`}
+            items={chatItems(c)}
+          >
+            {/* Asked once, beside the item: delete is the one thing here that cannot be undone, and a menu item that does it on one click is a trap beside Archive. */}
+            {chatDelete(c)}
           </Menu>
           <a
           className={`chats-item ${c.id === activeId ? "is-active" : ""}`}
@@ -1714,6 +1728,8 @@ export function ChatsPage({
           {/* Title and state only. The brief and the tool list made every
               row a paragraph; a chat's details are one click away. */}
           </a>
+          {/* A phone's row draws no ⋯: its menu's door for a keyboard and a screen reader. */}
+          {phoneRows && <HoldMore id={c.id} name={c.title} menu={heldChat} />}
         </div>
       </li>
   );
@@ -1728,7 +1744,8 @@ export function ChatsPage({
     return project ? (
       /* The project's own rail: its orchestrator above, its agents below,
          and nothing from outside it. Back is the way out. */
-      <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys}>
+      <aside className="chats-list chats-list--project" aria-label="Chats in this project" onKeyDown={railRowKeys} {...heldChat.area}>
+        {live && heldChat.menu}
         <div className="chats-list-head">
           <SearchField className="chats-find" noun="chats" value={query} onChange={setQuery} onKeyDown={railSearchKeys} />
         </div>
@@ -1791,7 +1808,8 @@ export function ChatsPage({
         </ul>
       </aside>
     ) : (
-      <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys}>
+      <aside className="chats-list chats-list--root" aria-label="Chats" onKeyDown={railRowKeys} {...heldChat.area}>
+        {live && heldChat.menu}
         {/* On a phone the list is the page, under any chat opened over it: it has the page's bar, and the menu in it; the drawer's copy has neither. */}
         {narrow && !inDrawer && <PageBar className="chats-rail-bar" title="Chats" />}
         <div className="chats-list-head chats-list-head--root">
@@ -1915,7 +1933,7 @@ export function ChatsPage({
                   }
                 >
                   {ownProjects === 0 ? (
-                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet. Make one with +, or ask KOS and it stands one up when the work needs its own space.</EmptyState>
+                    <EmptyState variant="inline" loading={loading} className="chats-group-empty">None yet</EmptyState>
                   ) : (
                     /* A row is the project. It opens as its own page, with
                        its orchestrator and agents; nothing unfolds here. */
@@ -2035,7 +2053,7 @@ export function ChatsPage({
                     {filtered.slice(0, chatRows.shown).map((c) => renderChat(c, undefined, live))}
                     {chatRows.more && <GrowMore onMore={chatRows.more} />}
                     {filtered.length === 0 && (
-                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats. Type on the landing, or let KOS route work to a project.</EmptyState></li>
+                      <li><EmptyState variant="inline" loading={loading} className="chats-empty">No direct chats</EmptyState></li>
                     )}
                   </ul>
                 </RailGroup>
@@ -2260,7 +2278,6 @@ export function ChatsPage({
                 </m.span>
                 <m.div className="chats-welcome-head" variants={card}>
                   <h2 className="chats-welcome-title" tabIndex={-1}>{LANDING_WORDS[mode].title}</h2>
-                  <p className="chats-welcome-sub">{LANDING_WORDS[mode].sub}</p>
                 </m.div>
                 {/* The question has to be answerable here. A button that leads
                     to an empty chat is a detour; typing is the way in. */}

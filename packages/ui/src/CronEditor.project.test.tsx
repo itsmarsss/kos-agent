@@ -62,11 +62,11 @@ describe("what a job's runs cost", () => {
   });
 
   it("says a script job made no model turn, which is the saving", () => {
-    expect(spendWords({ runs: 3, calls: 0, inputTokens: 0, outputTokens: 0 })).toBe("3 runs, no model turn: they cost no tokens.");
+    expect(spendWords({ runs: 3, calls: 0, inputTokens: 0, outputTokens: 0 })).toBe("3 runs, no tokens.");
   });
 
   it("shows tokens and asks for a rate when the model is unpriced", () => {
-    expect(spendWords({ runs: 1, calls: 2, inputTokens: 5000, outputTokens: 400 })).toBe("1 run: 5.0k in, 400 out. Set the model's rate under Usage for a figure.");
+    expect(spendWords({ runs: 1, calls: 2, inputTokens: 5000, outputTokens: 400 })).toBe("1 run: 5.0k in, 400 out. No rate set in Usage.");
     expect(spendWords({ runs: 1, calls: 3, inputTokens: 5000, outputTokens: 400, cost: 0.5, unpricedCalls: 1 })).toBe("1 run: 5.0k in, 400 out, $0.50, about $0.50 a run. 1 call has no price and is left out.");
   });
 
@@ -78,7 +78,7 @@ describe("what a job's runs cost", () => {
         onCancel={() => {}}
       />,
     );
-    expect(screen.getByText("2 runs, no model turn: they cost no tokens.")).toBeTruthy();
+    expect(screen.getByText("2 runs, no tokens.")).toBeTruthy();
   });
 });
 
