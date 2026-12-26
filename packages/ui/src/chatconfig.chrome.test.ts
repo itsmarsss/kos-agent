@@ -199,7 +199,7 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     const heads = await value<Array<[string, string, string]>>(`[...${SHEET}.querySelectorAll(".list-pane-section")].map((s) => [s.querySelector(".label").textContent, getComputedStyle(s.querySelector(".label")).textTransform, s.querySelector(".chatcfg-now-value")?.textContent ?? ""])`);
     expect(heads).toEqual([
       ["Name", "uppercase", ""],
-      ["Model", "uppercase", "Atlas Large · medium"],
+      ["Model", "uppercase", "Atlas Large · Medium"],
       ["Mode", "uppercase", "Ask"],
       ["Brief", "uppercase", "5 words"],
       ["Tools", "uppercase", "3 of 10 groups"],

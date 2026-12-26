@@ -111,7 +111,7 @@ describe("the box's model on the chat engine", () => {
     const { now } = await read(chat({ modelPick: { model: "large", effort: "low" } }));
     expect(now().model.name).toBe("Large");
     expect(now().model.choices[1]).toMatchObject({ label: "Thinking", value: "low", short: true });
-    expect(labels(now(), 1)).toEqual(["Usual", "low", "high"]);
+    expect(labels(now(), 1)).toEqual(["Usual", "Low", "High"]);
     now().model.choices[1]!.onChange("high");
     expect(set).toHaveBeenLastCalledWith("c1", { model: "large", effort: "high" });
     await waitFor(() => expect(now().model.choices[1]!.value).toBe("high"));
