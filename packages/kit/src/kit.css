@@ -1029,7 +1029,7 @@ p.list-loading { padding: 4px 0; }
 .send[data-main="mic"][aria-disabled="true"] { opacity: 0.4; }
 .send[data-main="mic"]:hover:not([aria-disabled="true"]) { background: var(--panel-2); color: var(--text); }
 .send[data-main="mute"], .send[data-main="mute"]:hover:not([aria-disabled="true"]) { background: var(--accent-dim); color: var(--accent); }
-.send[data-main="unmute"], .send[data-main="unmute"]:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--muted) 17%, transparent); color: var(--muted); }
+.send[data-main="unmute"], .send[data-main="unmute"]:hover:not([aria-disabled="true"]) { background: var(--panel-2); color: var(--text); }
 /* A dot on the plus: something in it is worth a look. */
 .composer-plus[data-note]::before { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .composer-plus[data-note="warn"]::before { background: var(--warn); }
@@ -1045,6 +1045,7 @@ p.list-loading { padding: 4px 0; }
 .composer-chip[data-mode="auto"] > svg:first-child { fill: currentColor; }
 .composer-chip[data-running] > svg:first-child { animation: box-beat 1.2s ease-in-out infinite; }
 .composer-bolt { justify-content: center; width: min(1.75rem, 40px); padding: 0; }
+.composer-bolt > svg { width: 15px; height: 15px; }
 @keyframes box-beat { 50% { opacity: 0.7; } }
 .composer-probe { position: absolute; visibility: hidden; pointer-events: none; display: flex; width: 0; height: 0; overflow: hidden; }
 .composer-probe > * { flex: none; white-space: nowrap; }

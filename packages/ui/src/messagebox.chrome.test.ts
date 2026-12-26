@@ -295,7 +295,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
         return { lines: document.querySelector(".composer-in").dataset.lines, hint: own.placeholder, wide: pen.measureText(own.placeholder).width, room: own.clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight), chip: document.querySelector('${CHIP}')?.innerText ?? null };
       })()`);
       expect(box.lines, what).toBe("1");
-      expect(["Message Outlines", "Message", ""], what).toContain(box.hint);
+      expect(["Message KOS", "Message", ""], what).toContain(box.hint);
       expect(box.wide, what).toBeLessThanOrEqual(box.room + 1);
       if (auto === undefined) expect(box.chip, what).toBeNull();
       // The time just set, as it was set, wherever there is room for it at rest; the bolt alone past that. What the field says gives way first.
@@ -458,7 +458,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     expect(await main()).toBe("mute");
   }, 30_000);
 
-  it("asks where the voice may go once a press, over a line with two rows' corners, and is put away by Escape, a letter or the microphone", async () => {
+  it("asks where the voice may go once a press, over a line with the taller box's corners, and is put away by Escape, a letter or the microphone", async () => {
     const note = "document.querySelector('.voice-note')";
     for (const zoom of [100, 200]) {
       await open(380, { text: zoom, also: "&asks=1" });
@@ -471,7 +471,7 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
         const inside = [...box.querySelectorAll(".voice-note > *, .composer-plus svg, .send svg")].every((el) => { const r = el.getBoundingClientRect(); return [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]].every(([x, y]) => { const dx = Math.max(0, b.left + radius - x, x - (b.right - radius)), dy = Math.max(0, b.top + radius - y, y - (b.bottom - radius)); return Math.hypot(dx, dy) <= radius; }); });
         return { radius, inside, words: [${FIELD}.getBoundingClientRect().height, box.scrollHeight - box.clientHeight] };
       })()`);
-      expect(at.radius, `${zoom}%`).toBeCloseTo(14, 0);
+      expect(at.radius, `${zoom}%`).toBeCloseTo(24, 0);
       expect(at.inside, `${zoom}%`).toBe(true);
       expect(at.words[1], `${zoom}%`).toBeLessThanOrEqual(1);
       await pause(550);
