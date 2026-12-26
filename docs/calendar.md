@@ -562,3 +562,5 @@ days from the one it is on, as on the dashboard, and a month's days hold
 dots. Under 900 an item or the editor opens over the days, not beside them,
 and under 640 it fills the window, the days under it out of VoiceOver's and
 the keyboard's reach. What is being written stays through any resize.
+A scrolled grid's bar lies over it (`OverlayScroll`), so its columns keep
+under their headings where macOS always shows its own.

@@ -55,7 +55,7 @@ public struct CalendarTimeGrid: View {
       if allDay.contains(where: { !$0.isEmpty }) { allDayRow }
       Hairline()
       ScrollViewReader { scroller in
-        ScrollView(.vertical) {
+        PlainScroll {
           HStack(alignment: .top, spacing: 0) {
             hours
             ForEach(Array(days.enumerated()), id: \.element.id) { index, day in

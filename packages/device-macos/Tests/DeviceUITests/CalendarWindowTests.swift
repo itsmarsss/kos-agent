@@ -76,5 +76,49 @@ struct CalendarWindowTests {
     resize(window, 1000)
     #expect(drawn.element("Full screen") != nil && drawn.element("Minimise")?.enabled == true)
     #expect(lights.map(\.isHidden) == [true, true, true])
+    // Closed there with nothing said of leaving, then shown again as an ordinary window.
+    NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
+    resize(window, 1440)
+    #expect(drawn.element("Minimise")?.enabled == false)
+    NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+    resize(window, 1000)
+    #expect(drawn.element("Full screen") != nil && drawn.element("Minimise")?.enabled == true)
+  }
+
+  /// Each day's name, its all-day items and its hours share their edges, to the grid's own right one, whichever scroll
+  /// bars the Mac shows: read from the middle of the name's words, an all-day item's (2 in from its column) and a timed one's (2 in
+  /// at the left, 4 at the right).
+  @Test func aDaysThreeRowsShareItsEdges() throws {
+    let clock = CalendarClock(zone: try #require(TimeZone(identifier: "UTC"))), first = try #require(clock.date("2026-12-06"))
+    for (width, count) in [(440, 1), (440, 3), (640, 7), (1440, 7), (1440, 1)] as [(CGFloat, Int)] {
+      let items = (0..<count).flatMap { n in
+        let day = clock.day(n, after: first)
+        return [
+          CalendarItem(id: "all\(n)", source: .local, kind: .event, title: "All \(n)", start: day, end: clock.day(1, after: day), allDay: true, date: clock.key(day), endDate: clock.key(clock.day(1, after: day))),
+          CalendarItem(id: "at\(n)", source: .local, kind: .event, title: "At \(n)", start: day.addingTimeInterval(9 * 3600), end: day.addingTimeInterval(10 * 3600)),
+        ]
+      }
+      for style in [NSScroller.Style.overlay, .legacy] {
+        let name = "\(count) days at \(width), \(style == .legacy ? "legacy" : "overlay") bars"
+        let drawn = Drawn(CalendarTimeGrid(days: clock.days(items, from: first, count: count), clock: clock, now: first.addingTimeInterval(-86_400), open: { _ in }), size: CGSize(width: width, height: 600))
+        let scroll = try #require(drawn.window.contentView.flatMap(OverlayScrollTests.scrollView))
+        scroll.scrollerStyle = style
+        scroll.tile()
+        drawn.window.contentView?.layoutSubtreeIfNeeded()
+        #expect(scroll.contentView.bounds.width == width, "\(name): the hours have \(scroll.contentView.bounds.width)")
+        let shown = drawn.elements
+        func frame(_ words: String) throws -> CGRect { try #require(shown.first { $0.words.hasPrefix(words) }, "\(name): no \(words), of \(shown.map(\.words))").frame }
+        for n in 0..<count {
+          let all = try frame("All \(n), "), timed = try frame("At \(n), ")
+          let columns = [(all.minX - 2, all.maxX + 2), (timed.minX - 2, timed.maxX + 4)]
+          let own = (width - CalendarTimeGrid.gutter) / CGFloat(count), left = CalendarTimeGrid.gutter + own * CGFloat(n)
+          if count > 1 {
+            let head = try frame(CalendarWords.date(clock.day(n, after: first), clock, weekday: true))
+            #expect(abs(head.midX - left - own / 2) <= 1, "\(name): day \(n)'s name is on \(head.midX), not \(left + own / 2)")
+          }
+          for (from, to) in columns { #expect(abs(from - left) <= 1 && abs(to - left - own) <= 1, "\(name): day \(n) is \(columns), not \(left) to \(left + own)") }
+        }
+      }
+    }
   }
 }

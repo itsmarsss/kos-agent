@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 
+@testable import DeviceKit
 @testable import DeviceUI
 
 /// The overlay thumb (OverlayScroll.swift): where it sits, when it shows and takes a press, that it takes no

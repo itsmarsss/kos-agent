@@ -16,6 +16,8 @@ public final class WindowControls: NSObject, ObservableObject {
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(entered), name: NSWindow.didEnterFullScreenNotification, object: window)
     center.addObserver(self, selector: #selector(left), name: NSWindow.didExitFullScreenNotification, object: window)
+    // Closed while in full screen it may never be told it left: read again whenever it is shown.
+    center.addObserver(self, selector: #selector(shown), name: NSWindow.didBecomeKeyNotification, object: window)
   }
 
   func close() { window?.performClose(nil) }
@@ -23,6 +25,10 @@ public final class WindowControls: NSObject, ObservableObject {
   func fullScreen() { window?.toggleFullScreen(nil) }
 
   @objc private func entered() { full = true }
+
+  @objc private func shown() {
+    if window?.styleMask.contains(.fullScreen) == true { entered() } else if full { left() }
+  }
 
   @objc private func left() {
     full = false

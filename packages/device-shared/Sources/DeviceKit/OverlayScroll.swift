@@ -1,5 +1,7 @@
-import AppKit
 import SwiftUI
+
+#if os(macOS)
+import AppKit
 
 /// A vertical scroll view with the kit's overlay thumb (OverlayScroll.ts): no
 /// lane of its own, a thin thumb over the content's right edge that shows
@@ -33,14 +35,14 @@ public struct OverlayScroll<Content: View>: View {
   public var body: some View {
     ScrollView(.vertical) {
       content
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frame in
-          track.measure(offset: -frame.minY, content: frame.height)
+        .onGeometryChange(for: Measured.self) { Measured(top: $0.frame(in: .named(space)).minY, height: $0.size.height) } action: { page in
+          track.measure(offset: -page.top, content: page.height)
         }
         .background(ScrollFinder(track: track))
     }
     .scrollIndicators(.never)
     .coordinateSpace(.named(space))
-    .onGeometryChange(for: CGSize.self) { $0.size } action: { track.measure(size: $0) }
+    .onGeometryChange(for: Measured.self) { Measured(width: $0.size.width, height: $0.size.height) } action: { track.measure(size: CGSize(width: $0.width, height: $0.height)) }
     .overlay(alignment: .topTrailing) { OverlayThumb(track: track) }
     // Over the scroll view and its thumb, not a strip at its edge, so the content under the edge keeps its own pointer and presses.
     .onContinuousHover { phase in
@@ -319,3 +321,4 @@ private struct ScrollFinder: NSViewRepresentable {
     }
   }
 }
+#endif
