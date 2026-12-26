@@ -1,6 +1,6 @@
 import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { AskCard, backIn, type BoxModel, BrowserRecognizer, browserSpeech, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
+import { AskCard, backIn, type BoxModel, BrowserRecognizer, browserSpeech, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -36,6 +36,8 @@ interface Models {
   current: string;
   choices: string[];
   labels?: Record<string, string>;
+  /** The provider's names, where one model answers every chat. */
+  names?: Record<string, string>;
 }
 
 /** Something an @ can name, as KOS's index answers it. */
@@ -239,7 +241,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           return setChats((message["chats"] as ChatItem[]) ?? []);
         case "chat.models":
           if (typeof message["error"] === "string") setError(message["error"]);
-          return setModels(message["error"] ? undefined : { current: String(message["current"] ?? ""), choices: (message["choices"] as string[]) ?? [], ...(message["labels"] && typeof message["labels"] === "object" ? { labels: message["labels"] as Record<string, string> } : {}) });
+          return setModels(message["error"] ? undefined : { current: String(message["current"] ?? ""), choices: (message["choices"] as string[]) ?? [], ...(message["labels"] && typeof message["labels"] === "object" ? { labels: message["labels"] as Record<string, string> } : {}), ...(message["names"] && typeof message["names"] === "object" ? { names: message["names"] as Record<string, string> } : {}) });
         case "read.ask":
           return setReads((r) => [...r, { id: String(message["id"]), host: String(message["host"] ?? "") }]);
         case "read.done":
@@ -767,6 +769,16 @@ function Thread({
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   });
+  // The box under it grows without the thread being drawn again.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return undefined;
+    const room = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    room.observe(el);
+    return () => room.disconnect();
+  }, []);
   const empty = !chat.lines.length && !chat.sending.length && !chat.extras.length;
   const items: ReactNode[] = [];
   let seen = 0;
@@ -1346,7 +1358,7 @@ function Composer({
             <VoiceNote view={mic.view} onAllow={mic.allow ?? allowMicrophone} />
           </>
         }
-        words={!text.trim() ? "none" : draft.mark ? "heard" : "typed"}
+        words={wordsIn(draft)}
         sendable={online && text.trim() !== ""}
         usable={online}
         working={busy}
@@ -1361,12 +1373,14 @@ function Composer({
           { label: "Mention", keys: "@", act: () => typeIn("@") },
         ]}
         voice={mic.voice}
+        hints={online ? [mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS"), "Message"] : k?.held ? ["Disconnected. Connect it from the KOS icon.", "Disconnected"] : k ? [`${linkWords(k).word}. See the KOS icon.`, linkWords(k).word] : ["KOS is not connected", "Not connected"]}
       >
+        {(hint) => (
         <textarea
           ref={box}
           rows={1}
           value={text}
-          placeholder={online ? (mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS, / for commands, @ to name things")) : k?.held ? "Disconnected. Connect it from the KOS icon." : k ? `${linkWords(k).word}. See the KOS icon.` : "KOS is not connected"}
+          placeholder={hint}
           aria-describedby={draft.mark ? HEARD_MARK_ID : undefined}
           onChange={(e) => {
             mic.machine?.clearNote();
@@ -1379,6 +1393,7 @@ function Composer({
           onKeyDown={keys}
           autoFocus
         />
+        )}
       </MessageBox>
       <span className="sr-only" role="status">
         {returned}
@@ -1424,12 +1439,15 @@ function mentionOption(mn: Mention): Option {
  */
 function boxModel(models: Models | undefined, choose: (model: string) => void): BoxModel | undefined {
   if (!models?.choices.length || (!models.labels && !models.current)) return undefined;
-  const { labels, current, choices } = models;
-  const name = labels?.[current] ?? current;
+  const { labels, names, current, choices } = models;
+  const called = (id: string): string => labels?.[id] ?? names?.[id] ?? id;
+  // KOS names its default for what it runs, "Default: Opus": the menu's row has the two apart, and the chip what runs.
+  const [, fallback] = /^Default: (.+)$/.exec(called("")) ?? [];
+  const name = current === "" && fallback ? fallback : called(current);
   return {
     name,
     brief: briefModel(name),
-    choices: [{ label: labels ? "This chat's model" : "The model for every chat", value: current, options: choices.map((c) => ({ value: c, label: labels?.[c] ?? c })), onChange: choose }],
+    choices: [{ label: labels ? "This chat's model" : "The model for every chat", value: current, options: choices.map((c) => (c === "" && fallback ? { value: c, label: "Default", note: fallback } : { value: c, label: called(c) })), onChange: choose }],
   };
 }
 

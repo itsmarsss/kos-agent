@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
-import { chatRowWords, ChatsPage } from "./ChatsPage.js";
+import { chatDrafts, chatRowWords, ChatsPage } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { clearProgress, seedProgress } from "./progress.js";
 import { resetReach } from "./reach.js";
@@ -46,6 +46,7 @@ beforeEach(() => {
 afterEach(() => {
   clearToasts();
   cleanup();
+  chatDrafts.clear();
   vi.restoreAllMocks();
   // A long test's unanswered side reads add up to "KOS is not answering", which would hold the next test's send.
   resetReach();
@@ -707,6 +708,15 @@ describe("what stands over the words in the dashboard's box", () => {
     rerender(at("c1"));
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Send" })));
     expect(message.mock.calls.map(([, to, sent]) => [to, sent!.map((f) => f.name)])).toEqual([["c1", ["right.md"]]]);
+  });
+
+  it("keeps each chat's words while another page is open", async () => {
+    serve(() => ({ events: [] }));
+    const { unmount } = page();
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message Garden" }), { target: { value: "half a thought" } });
+    unmount();
+    page();
+    expect(((await screen.findByRole("textbox", { name: "Message Garden" })) as HTMLTextAreaElement).value).toBe("half a thought");
   });
 
   it("offers to keep a secret typed there", async () => {

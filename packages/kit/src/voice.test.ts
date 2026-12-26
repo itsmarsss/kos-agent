@@ -494,14 +494,14 @@ describe("the microphone button's machine", () => {
     expect(machine.view()).toMatchObject({ handsFree: true, muted: false });
     expect(state()).toBe("listening");
     expect(speech.starts).toBe(2);
-    // A Stop while muted ends it all, and so does the cross.
-    for (const end of [() => machine.drop(), () => machine.cancel()]) {
-      machine.setHandsFree(true);
-      machine.mute();
-      end();
-      await settle();
-      expect(machine.view()).toMatchObject({ handsFree: false, muted: false, active: false });
-    }
+    // A Stop is the turn's: muted it stays muted, as it stays listening when it listens. The cross ends it all.
+    machine.mute();
+    machine.drop();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: true, muted: true, active: false });
+    machine.cancel();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: false, muted: false, active: false });
   });
 
   it("hands-free, is turned off by the owner's own off, and nothing listens after", async () => {

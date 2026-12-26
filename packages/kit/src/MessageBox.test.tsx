@@ -15,13 +15,14 @@ interface Contract {
 }
 const CONTRACT = JSON.parse(readFileSync(join(import.meta.dirname, "../../shared/fixtures/composer.json"), "utf8")) as Contract;
 
-const does = () => ({ take: vi.fn(), start: vi.fn(), send: vi.fn(), cancel: vi.fn(), more: vi.fn(), moreEnded: vi.fn(), on: vi.fn(), mute: vi.fn(), unmute: vi.fn(), began: vi.fn(), ended: vi.fn() });
+const does = () => ({ take: vi.fn(), end: vi.fn(), start: vi.fn(), send: vi.fn(), cancel: vi.fn(), more: vi.fn(), moreEnded: vi.fn(), on: vi.fn(), mute: vi.fn(), unmute: vi.fn(), began: vi.fn(), ended: vi.fn() });
 type Does = ReturnType<typeof does>;
 const voiceOf = (did: Does, over: Partial<BoxVoice> = {}): BoxVoice => ({
   mic: "off",
   on: false,
   sendable: true,
   take: did.take,
+  end: did.end,
   start: did.start,
   send: did.send,
   cancel: did.cancel,
@@ -49,8 +50,8 @@ function Box(props: Partial<MessageBoxProps>): ReactElement {
   const [mode, setMode] = useState<ChatMode>(props.mode ?? { mode: "ask" });
   return (
     <LazyMotion features={domMax} strict>
-      <MessageBox words="none" sendable={props.words !== undefined && props.words !== "none"} working={false} onStop={() => undefined} onSend={() => undefined} plus={[{ label: "Attach files", act: () => undefined }]} {...props} mode={mode} onMode={(m) => (setMode(m), props.onMode?.(m))}>
-        <textarea aria-label="Message" />
+      <MessageBox words="none" sendable={props.words !== undefined && props.words !== "none"} working={false} onStop={() => undefined} onSend={() => undefined} plus={[{ label: "Attach files", act: () => undefined }]} hints={["Message"]} {...props} mode={mode} onMode={(m) => (setMode(m), props.onMode?.(m))}>
+        {(hint) => <textarea aria-label="Message" placeholder={hint} />}
       </MessageBox>
     </LazyMotion>
   );
@@ -383,12 +384,45 @@ describe("the main button", () => {
     for (const [name, next] of [["Hands-free", { mic: "handsfree", on: true }], ["Stop listening", {}]] as const) {
       screen.getByRole("button", { name }).focus();
       rerender(<Box voice={voiceOf(did, next)} />);
-      expect(document.activeElement, name).toBe(document.querySelector("[data-main]"));
+      expect(document.activeElement, name).toBe(screen.getByLabelText("Message"));
     }
     // Elsewhere on the page, it is left there.
     (document.activeElement as HTMLElement).blur();
     rerender(<Box words="typed" voice={voiceOf(did, { mic: "dictating" })} />);
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("gives the keyboard to the field after any press, and under a finger only where it had it", () => {
+    const field = (): HTMLElement => screen.getByLabelText("Message");
+    render(<Box words="typed" voice={voiceOf(does())} />);
+    expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Send" }))).toBe(false);
+    pointer(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).toBe(field());
+    fireEvent.click(screen.getByRole("button", { name: /^Model and mode/ }), { detail: 0 });
+    expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: "Ask" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(field());
+    field().blur();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("coarse") }));
+    pointer(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).toBe(document.body);
+    field().focus();
+    pointer(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).toBe(field());
+    vi.unstubAllGlobals();
+  });
+
+  it("says the fullest of its hints there is room for, and nothing before a cut", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.textContent.length * 10;
+    });
+    const room = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
+    for (const [wide, said] of [[400, "Message Outlines"], [100, "Message"], [60, ""]] as const) {
+      room.mockReturnValue(wide);
+      render(<Box hints={["Message Outlines", "Message"]} voice={voiceOf(does())} />);
+      expect((screen.getByLabelText("Message") as HTMLTextAreaElement).placeholder, String(wide)).toBe(said);
+      cleanup();
+    }
   });
 
   it("is read in the order it is seen: before the field on one line, after it on two", () => {
@@ -449,5 +483,31 @@ describe("the keyboard while the microphone is open", () => {
     expect(document.querySelector("[data-covered]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect([send.mock.calls.length, did.send.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it("ends on Escape, once, and leaves a list or a menu open over it to shut first", () => {
+    const did = does();
+    const { rerender } = render(<Box voice={voiceOf(did, { mic: "handsfree", hearing: HEARING })} />);
+    screen.getByLabelText("Message").focus();
+    const escape = (): boolean => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(escape()).toBe(false);
+    expect(did.end).toHaveBeenCalledTimes(1);
+    rerender(<Box list={<ul role="listbox" />} words="typed" voice={voiceOf(did, { mic: "handsfree" })} />);
+    escape();
+    rerender(<Box voice={voiceOf(did)} />);
+    escape();
+    expect(did.end).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts from an empty box with the keys that add to a full one, once for a press held", () => {
+    const did = does();
+    const { rerender } = render(<Box voice={voiceOf(did)} />);
+    const keys = { key: "d", ...(/Mac/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }) };
+    fireEvent.keyDown(screen.getByLabelText("Message"), keys);
+    expect(fireEvent.keyDown(screen.getByLabelText("Message"), { ...keys, repeat: true })).toBe(false);
+    expect([did.start.mock.calls.length, did.more.mock.calls.length]).toEqual([1, 0]);
+    rerender(<Box words="typed" voice={voiceOf(did)} />);
+    fireEvent.keyDown(screen.getByLabelText("Message"), keys);
+    expect([did.start.mock.calls.length, did.more.mock.calls.length]).toEqual([1, 1]);
   });
 });
