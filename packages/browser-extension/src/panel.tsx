@@ -481,7 +481,7 @@ function useChat(windowId: number | undefined, online: boolean): {
 
   function keepIn(chat: string | null, words: Words, why: string, gone: Pick<Stray, "gone"> = {}): void {
     setStrays((s) => [...s, { box: boxOf(chosen.current, chat), words, ...gone }]);
-    setError(chat === now.current.conversation ? why : `Not sent: kept in ${titles.current.get(chat ?? "") ?? "its chat"}.`);
+    setError(chat === now.current.conversation ? why : `Not sent: kept in ${titles.current.get(chat ?? "") || "its chat"}.`);
   }
 
   /** To the worker, or kept for it while it is away: a port it dropped throws, and a message to none is lost. */
