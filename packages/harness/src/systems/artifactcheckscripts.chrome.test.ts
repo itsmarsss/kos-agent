@@ -1,9 +1,9 @@
 import { existsSync, mkdtempSync, readdirSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { findChrome } from "@kos/browser";
+import { CdpClient, findChrome } from "@kos/browser";
 import type { HtmlPage } from "@kos/shared";
 
 import Database from "better-sqlite3";
@@ -26,6 +26,8 @@ main{max-width:640px;display:flex;flex-direction:column;gap:12px}
 p{color:var(--muted)} section{border-top:1px solid var(--line);padding-top:12px} .entry{border:1px solid var(--line);border-radius:var(--r-md);padding:12px;background:var(--panel)}
 </style><main><h1>Garden log</h1><a id="jump" href="#days">Jump to the days</a><p>Watering, week of 3 November.</p><div class="entry">Tomatoes: 2 L on Monday</div><section><table id="days"><tr><th>Day</th><th>Litres</th></tr><tr><td>Mon</td><td>2</td></tr></table></section></main>
 <script>jump.click();kos.query("SELECT 1 AS n").then(function(r){document.querySelector("p").textContent += " " + r.rows.length + " row."})</script>`;
+/** A page whose chart comes from a timer half a second after it has loaded, wider than any window. */
+const LATE = `<h1>Late</h1><p>Drawn in a moment.</p><script>addEventListener("load", function () { setTimeout(function () { var d = document.createElement("div"); d.className = "strip"; d.style.cssText = "width:1800px;height:40px;background:var(--panel)"; d.textContent = "a strip"; document.body.append(d); }, 500); })</script>`;
 const chrome = findChrome(undefined);
 const SCRIPTED = Object.keys(PLANTED).filter(scripted);
 
@@ -35,6 +37,7 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
 
   beforeAll(() => {
     const pages: Record<string, HtmlPage> = { good: { id: "good", title: "Garden log", html: GOOD } };
+    pages["late"] = { id: "late", title: "Late", html: LATE };
     for (const id of SCRIPTED) pages[id] = { id, title: id, html: PLANTED[id]!.html };
     ({ checker, done } = checkerOf(pages, { still: false }));
   });
@@ -55,6 +58,22 @@ describe.skipIf(!chrome)("artifacts.check in Chrome", () => {
     expect(quiet.images).toBeUndefined();
     expect(quiet.text).not.toMatch(/pictures/);
   }, 45_000);
+
+  it("waits for a page from when it is sent there, however long its tab took to make ready", async () => {
+    const send = CdpClient.prototype.send;
+    const slow = vi.spyOn(CdpClient.prototype, "send").mockImplementation(async function (this: CdpClient, ...args: Parameters<typeof send>) {
+      const answer = await send.apply(this, args);
+      if (args[0] === "Emulation.setEmulatedMedia") await new Promise((r) => setTimeout(r, 900));
+      return answer;
+    } as typeof send);
+    try {
+      expect((await checker.check("late")).findings.map((f) => f.kind)).toContain("overflow");
+      expect(slow.mock.calls.some(([method]) => method === "Emulation.setEmulatedMedia")).toBe(true);
+    } finally {
+      slow.mockRestore();
+    }
+  }, 45_000);
+
   it.each(SCRIPTED)("reports the planted problem in %s", async (id) => {
     expectPlanted(id, await checker.check(id));
   }, 45_000);

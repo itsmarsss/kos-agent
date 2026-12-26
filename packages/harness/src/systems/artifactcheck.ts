@@ -544,6 +544,8 @@ export class ArtifactChecker {
       await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme === "light" ? "dark" : "light" }] }, sessionId);
       const { loaderId } = (await cdp.send("Page.navigate", { url: await this.serve(host) }, sessionId)) as { loaderId?: string };
       const start = Date.now();
+      // Quiet from here, not from when its tab was made ready: on a busy host that alone can take longer than the wait.
+      lastCall = start;
       while (Date.now() - start < SETTLE_MS && (!loaded.has(loaderId) || inFlight > 0 || Date.now() - lastCall < waits.quietMs)) await sleep(Math.min(100, waits.quietMs));
       await sleep(waits.layoutMs);
       // A page that sent its frame away has no document left to measure; leaving is the finding.
