@@ -210,25 +210,27 @@ public struct ChatView: View {
       }
       // Listening, what is heard stands where what is typed does; the draft waits under it, as it was.
       ZStack(alignment: .topLeading) {
-        TextField("", text: $model.draft, axis: .vertical)
-          .textFieldStyle(.plain)
-          .lineLimit(1...12)
-          .focused($typing)
-          // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
-          .disabled(!model.usable || voice.hearing)
-          .onSubmit(sendDraft)
-          .onChange(of: model.menu?.token.raw) { picked = 0 }
-          .onChange(of: typing) { if typing { model.readSelection() } }
-          .onChange(of: model.draft) { voice.note = nil }
-          .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape, .return]) { press in key(press) }
-          // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
-          .overlay(alignment: .topLeading) {
-            if model.draft.isEmpty && !voice.hearing {
-              Text(voice.muted ? "Muted" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
-                .foregroundStyle(Theme.faint)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .allowsHitTesting(false)
+        FieldLines {
+          TextField("", text: $model.draft, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...12)
+            .focused($typing)
+            // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
+            .disabled(!model.usable || voice.hearing)
+            .onSubmit(sendDraft)
+            .onChange(of: model.menu?.token.raw) { picked = 0 }
+            .onChange(of: typing) { if typing { model.readSelection() } }
+            .onChange(of: model.draft) { voice.note = nil }
+            .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape, .return]) { press in key(press) }
+            // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
+            .overlay(alignment: .topLeading) {
+              if model.draft.isEmpty && !voice.hearing {
+                Text(voice.muted ? "Muted" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
+                  .foregroundStyle(Theme.faint)
+                  .lineLimit(1)
+                  .truncationMode(.tail)
+                  .allowsHitTesting(false)
+              }
             }
           }
           .opacity(voice.hearing ? 0 : 1)
@@ -383,6 +385,23 @@ private struct Heard: View {
 
   var body: some View {
     HStack(alignment: .top, spacing: 8) {
+/// A field as tall as the lines it draws. AppKit counts them in a little less than the width it draws them in, so words
+/// that just fill a line were given a blank one under them: it is asked at the width that makes the two agree.
+struct FieldLines: Layout {
+  /// What the count leaves out, both sides together.
+  static let uncounted: CGFloat = 4
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let field = subviews.first else { return .zero }
+    let size = field.sizeThatFits(ProposedViewSize(width: proposal.width.map { $0 + Self.uncounted }, height: proposal.height))
+    return CGSize(width: proposal.width ?? size.width, height: size.height)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+  }
+}
+
       ListeningBars(on: live, compact: true)
       Text(words.isEmpty ? (asking ? "Asking…" : "Listening…") : words)
         .foregroundStyle(words.isEmpty ? Theme.muted : Theme.text)
