@@ -2,10 +2,10 @@ import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type 
 import type { BlobMood } from "@kos/shared/blobmotion";
 import { AskCard, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, IconButton, Markdown, MessageTime, ModeChip, PageIcon, Pill, QuoteLine, SendIcon, spring, StepPicture, StepsIcon, StepTime, StopIcon, stoppingWords, type Stopping, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots, useStopping } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 
-import { asked, backInBox, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown, PANEL_COMMANDS, sent, shown, statused, STEP, storyStep, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
+import { asked, backInBox, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
 import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
@@ -209,6 +209,8 @@ function useChat(windowId: number | undefined, online: boolean): {
         case "chat.held":
           // Hands-free words went to a session the owner's hand holds: sent and shown, and it stays theirs.
           return setHeldHeard((n) => n + 1);
+        case "still.held":
+          return setError("Your words have not gone yet, so KOS is still paused. Hand back to go on without them.");
         case "talk":
           return setTalks((n) => n + 1);
         case "state":
@@ -745,7 +747,7 @@ function Thread({
   const words = yourWords(chat);
   const placed = (x: Extra): number => (x.said !== undefined && words.includes(x.said) ? words.lastIndexOf(x.said) + 1 : x.after);
   const after = (n: number): void => {
-    chat.stories.forEach((x, i) => (placed(x) === n ? items.push(<Story key={`story${i}-${n}`} text={x.text} frames={chat.live.find((l) => l.said === x.said)?.frames ?? []} />) : undefined));
+    chat.stories.forEach((x, i) => (placed(x) === n ? items.push(<Story key={`story${i}-${n}`} text={x.text} from={x.from} frames={chat.live.find((l) => l.said === x.said)?.frames ?? []} />) : undefined));
     chat.extras.forEach((x, i) => (placed(x) === n ? items.push(<Extra key={`x${i}`} extra={x} />) : undefined));
   };
   // The day where it changes and the time after a pause, over the line they are about.
@@ -820,9 +822,11 @@ const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, ex
 /**
  * One line of the chat. A line KOS said when shows its time on hover, focus
  * inside it or a tap, as the dashboard's: the owner's left of their bubble,
- * KOS's under its words, a note's after it.
+ * KOS's under its words, a note's after it. Drawn again only when the line
+ * changes: a reply tells its words several times a second, and the lines
+ * above it have not moved.
  */
-function LineView({ line, pending }: { line: Line; pending?: boolean }): ReactElement {
+const LineView = memo(function LineView({ line, pending }: { line: Line; pending?: boolean }): ReactElement {
   const reveal = useTimeReveal();
   const at = line.role !== "steps" && line.at && !pending ? line.at : undefined;
   const timed = reveal.shown ? " is-timed" : "";
@@ -868,7 +872,7 @@ function LineView({ line, pending }: { line: Line; pending?: boolean }): ReactEl
     case "steps":
       return <Steps steps={line.steps} />;
   }
-}
+});
 
 /** The pictures the chat holds, and the sites the owner hid here, whose pictures are never drawn. */
 const Pictures = createContext<{ cache: ReadonlyMap<number, Pictured>; hidden: readonly string[] }>({ cache: new Map(), hidden: [] });
@@ -977,17 +981,15 @@ function Held({ say }: { say: (m: Record<string, unknown>) => void }): ReactElem
   );
 }
 
-/** The running turn: its steps so far, and what KOS is saying between them. */
-function Story({ text, frames }: { text: string; frames: number[] }): ReactElement {
-  // A long story comes as its tail, cut mid-line after a "…": that first line is a fragment.
-  const lines = (text.startsWith("…") ? text.split("\n").slice(1) : text.split("\n")).filter((l) => l.trim());
-  const steps = lines.filter((l) => l.startsWith(STEP)).map(storyStep);
-  const words = lines.filter((l) => !l.startsWith(STEP)).join("\n");
+/** The running turn: its steps so far, and what KOS is saying between them, or a blob asked by name, under it. */
+function Story({ text, from, frames }: { text: string; from: string | undefined; frames: number[] }): ReactElement {
+  const { steps, words } = storyParts(text);
   return (
     <>
+      {from && <p className="from">{from}</p>}
       {steps.length > 0 && <Steps steps={steps} live frames={frames} />}
       {words && (
-        <m.div className="msg msg--kos msg--live" layout="position" {...enter}>
+        <m.div className="msg msg--kos" layout="position" {...enter}>
           <Markdown text={words} />
         </m.div>
       )}

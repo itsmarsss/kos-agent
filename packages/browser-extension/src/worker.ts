@@ -113,6 +113,8 @@ interface Panel {
   window: number;
   kos?: string;
   conversation?: string;
+  /** The owner's last words here, until they are with their KOS or could not go: a session is handed back after them. */
+  sending?: Promise<unknown> | undefined;
 }
 
 interface Asked {
@@ -147,7 +149,10 @@ const handFrames = new HandFrames((target, method, params) => chrome.debugger.se
 
 /** The pause a session is under while the owner speaks to KOS in a panel, and the panel they speak in. */
 const voiceHold = new VoiceHold();
+/** The panel whose chat has the session here and in which the owner is speaking. */
 let speakingIn: Panel | undefined;
+/** How long a session waits for the owner's words to be with KOS before it stays paused. */
+const WORDS_WAIT_MS = 2_000;
 /** The panels whose microphone is open, hands-free between words included: the toolbar icon says so while there is one. */
 const listeningIn = new Set<Panel>();
 /** What the owner's hand on a KOS tab took, while it may yet turn out to be the talk shortcut's keys. */
@@ -366,6 +371,7 @@ function hello(id: string): Hello {
     consent: asksFirst(settings, id) ? "device" : "kos",
     permissions: { tabs: true },
     displays: [],
+    story: 1,
     ...(build ? { build } : {}),
     ...(installType ? { install: installType } : {}),
     ...(live ? { session: live } : {}),
@@ -1967,6 +1973,8 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const link = panel.kos ? links.get(panel.kos) : undefined;
       if (!text) return;
       if (!link?.online) throw new Error("KOS is not connected. Connect it from the KOS icon.");
+      // The session is paused for these very words, so they were heard during it, whether or not the panel knew of it yet.
+      const during = message["duringSession"] === true || (worksFor(panel) && voiceHold.holding);
       // Said beside a tab while the panel's chat works in this Chrome: that tab is where KOS works now.
       if (session && owner === panel.kos && session.info.conversation === panel.conversation) {
         const there = await besideTab(panel);
@@ -1995,7 +2003,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       }
       // Heard by the microphone, not typed: KOS reads no command in it, and it lifts no Stop above.
       // Heard while KOS worked this Chrome says so too: the turn that takes it is tainted, as by a page's text.
-      const spoken = message["voice"] === true ? { voice: true, ...(message["duringSession"] === true ? { duringSession: true } : {}) } : {};
+      const spoken = message["voice"] === true ? { voice: true, ...(during ? { duringSession: true } : {}) } : {};
       link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });
@@ -2056,8 +2064,11 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       ownHand();
       return pause();
     case "handback":
+      if (!session?.paused) return;
       ownHand();
-      return resume();
+      // On its way back, as after speaking: a hand on the page or Take over meanwhile keeps it, and speech goes on holding it.
+      voiceHold.began(true);
+      return goOn(panel);
     case "speaking":
       return message["on"] === true ? voiceBegan(panel) : voiceEnded(panel, message["hand"] === true);
     case "listening":
@@ -2082,10 +2093,13 @@ function worksFor(panel: Panel): boolean {
   return session !== undefined && owner === panel.kos && session.info.conversation === panel.conversation;
 }
 
-/** The owner began to speak in a panel: the session at work for its chat pauses, as it does for their hand. */
+/** The owner began to speak in a panel: the session at work for its chat pauses, as it does for their hand. Another chat's speech is nothing to it. */
 async function voiceBegan(panel: Panel): Promise<void> {
+  if (!worksFor(panel)) return;
   speakingIn = panel;
-  if (voiceHold.began(worksFor(panel) && !session!.paused)) await pause();
+  // Still paused for what they said just before, whose words are on their way: it stays paused for this too.
+  if (session!.paused && voiceHold.holding) return;
+  if (voiceHold.began(!session!.paused)) await pause();
 }
 
 /** Their words went, or were dropped: the session is handed back, unless their hand took it meanwhile. */
@@ -2093,7 +2107,36 @@ async function voiceEnded(panel: Panel, byHand: boolean): Promise<void> {
   if (speakingIn !== panel) return;
   speakingIn = undefined;
   // Under a press or a hold their hand is leaving a button, as after Hand back; hands-free, no hand was anywhere.
-  if (voiceHold.ended() && worksFor(panel)) await resume(!byHand);
+  if (worksFor(panel)) await goOn(panel, !byHand);
+  else voiceHold.ended();
+}
+
+/**
+ * The session goes on once KOS has the panel's last words, if nothing took it
+ * meanwhile: the owner's hand ends the hold, and speech begun since hands it
+ * back when it ends. Words that will not go leave it paused, and the panel
+ * says so; Hand back pressed again waits for them no more.
+ */
+async function goOn(panel: Panel, byVoice = false): Promise<void> {
+  if (!voiceHold.holding) return;
+  const at = session;
+  const gone = await wordsGone(panel);
+  if (session !== at || speakingIn || !voiceHold.ended()) return;
+  if (gone) return resume(byVoice);
+  panel.sending = undefined;
+  note("still paused: the panel's words have not gone");
+  if (panels.has(panel)) panel.port.postMessage({ type: "still.held" });
+}
+
+/** Whether the panel's last words are with their KOS, or were refused, within the time a hand back waits for them. */
+async function wordsGone(panel: Panel): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((done) => (timer = setTimeout(() => done(false), WORDS_WAIT_MS)));
+  try {
+    return await Promise.race([Promise.resolve(panel.sending).then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Take over or Hand back, pressed: the pause is the owner's own, no voice's and no shortcut's. */
@@ -2208,9 +2251,9 @@ chrome.runtime.onConnect.addListener((port) => {
   const panel: Panel = { port, window: chrome.windows.WINDOW_ID_NONE };
   panels.add(panel);
   port.onMessage.addListener((message: Record<string, unknown>) => {
-    void ready
-      .then(() => fromPanel(panel, message))
-      .catch((err: unknown) => port.postMessage({ type: "error", message: err instanceof Error ? err.message : String(err) }));
+    const done = ready.then(() => fromPanel(panel, message));
+    if (message["type"] === "send") panel.sending = done.catch(() => undefined);
+    void done.catch((err: unknown) => port.postMessage({ type: "error", message: err instanceof Error ? err.message : String(err) }));
   });
   port.onDisconnect.addListener(() => {
     panels.delete(panel);
