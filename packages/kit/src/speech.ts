@@ -33,7 +33,7 @@ export interface BrowserSpeech {
 /** The browser's recognizer, where it has one. */
 export function browserSpeech(): (new () => BrowserSpeech) | undefined {
   const page = globalThis as { SpeechRecognition?: new () => BrowserSpeech; webkitSpeechRecognition?: new () => BrowserSpeech };
-  return page.SpeechRecognition ?? page.webkitSpeechRecognition;
+  return page.webkitSpeechRecognition ?? page.SpeechRecognition;
 }
 
 /** Why it stopped, in a few words; nothing for the ends that are not failures. */

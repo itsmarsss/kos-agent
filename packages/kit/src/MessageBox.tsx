@@ -223,7 +223,8 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
   const said = [model?.name, modeLabel(live, now)].filter(Boolean).join(", ");
   const opens = { "aria-haspopup": "menu", "aria-expanded": menu === "model", disabled: !usable, title: modeTip(live, now) } as const;
   const last = forms.at(-1)!.words;
-  const chipWords = row.left.includes("time") ? last : forms[fit]?.words;
+  // On the phone's line what the field says of KOS being out of reach has the room the time had.
+  const chipWords = !row.left.includes("time") ? forms[fit]?.words : usable ? last : undefined;
   const items: MenuItem[] = [
     ...plus,
     ...(row.lines === 1 && !auto ? [{ label: "Model and mode", hint: said, act: () => setMenu("model") }] : []),
