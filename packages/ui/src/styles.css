@@ -2885,7 +2885,10 @@ li:hover .chats-more,
 .mfile-acts .icon-btn { width: 1.5rem; height: 1.5rem; color: var(--muted); }
 .mfile-acts .icon-btn:hover { color: var(--text); }
 .strip { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
-.strip-item { position: relative; width: 3.5rem; }
+/* As wide as the name whole, up to a bound: the name is cut to that, never to the picture over it. */
+.strip-item { width: fit-content; min-width: 3.5rem; max-width: min(10rem, 60vw); font-size: var(--text-xs); }
+.strip-item::after { content: attr(data-name); display: block; height: 0; padding-right: 2px; overflow: hidden; visibility: hidden; white-space: nowrap; }
+.strip-pic { position: relative; width: 3.5rem; }
 .strip-tile {
   width: 3.5rem;
   height: 3.5rem;
@@ -2909,10 +2912,8 @@ li:hover .chats-more,
 .strip-name {
   display: block;
   margin-top: 0.2rem;
-  font-size: var(--text-xs);
   color: var(--faint);
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 /* The kit's IconButton, small and floating over the thumbnail's corner on its own ring. */

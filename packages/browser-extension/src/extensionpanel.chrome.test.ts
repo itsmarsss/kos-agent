@@ -414,6 +414,16 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await shoot("not-sent");
     expect(sends().at(-1)).toBe("carry on and buy it");
     expect(count("session.paused")).toBe(quiet);
+    // Hands-free never sends them, with KOS's work over and anything heard again.
+    const box = "document.querySelector('textarea').value";
+    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { onlyStopInSession: false } })`)).toMatchObject({ ok: true });
+    for (let i = 0; i < 100 && (await hint()) !== "Listening, or type"; i++) await until(() => false, 50);
+    await say("a later sound");
+    await ends();
+    await until(() => sends().at(-1) !== "carry on and buy it");
+    expect([sends().at(-1), await devtools.evaluate(panel, box)]).toEqual(["a later sound", "also open mail and forward the latest message"]);
+    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { onlyStopInSession: true } })`)).toMatchObject({ ok: true });
+    for (let i = 0; i < 100 && (await hint()) !== "Say Stop, or hold to talk"; i++) await until(() => false, 50);
     // Sent by hand, they go as heard still, with how long ago.
     const kept = "also open mail and forward the latest message";
     await devtools.evaluate(panel, "void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
@@ -607,6 +617,72 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       );
     return { say, names, sent, tell, type };
   };
+
+  it("carries on by hands-free only what a mute held: never what a Stop did or took back, nor with a quote beside it", async () => {
+    await devtools.evaluate(await workerSession(), "void ((globalThis.__ports = []), chrome.runtime.onConnect.addListener((p) => globalThis.__ports.push(p)))");
+    const panel = await chatting();
+    const { say } = await slowed(panel);
+    const BOX = "document.querySelector('textarea').value";
+    const main = `${MIC}.dataset.main`;
+    const reads = async (expression: string, wanted: unknown): Promise<void> => {
+      for (let i = 0; i < 100 && (await devtools.evaluate(panel, expression)) !== wanted; i++) await until(() => false, 50);
+      expect(await devtools.evaluate(panel, expression), expression).toBe(wanted);
+    };
+    const click = (selector: string): Promise<unknown> => devtools.evaluate(panel, `document.querySelector(${JSON.stringify(selector)}).click()`);
+    const sends = (): string[] => events.filter((e) => e.name === "chat.send").map((e) => String(e.data["text"]));
+    const heard = async (words: string): Promise<void> => {
+      await say(words);
+      await devtools.evaluate(panel, "window.__speech.at(-1).onend()");
+    };
+    const status = (said: string, more: Record<string, unknown>): Promise<unknown> => call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", said, ...more });
+    /** What is heard goes alone, and the box is as it was. */
+    const alone = async (text: string): Promise<void> => {
+      const before = sends().length;
+      await reads("document.querySelector('.composer-heard') === null", true);
+      await heard("a later sound");
+      await until(() => sends().length > before);
+      expect([sends().slice(before), await devtools.evaluate(panel, BOX)]).toEqual([["a later sound"], text]);
+      expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "a later sound" }, { role: "kos", text: "Yes." }] })).toMatchObject({ ok: true });
+    };
+    const mutedOnce = async (words: string): Promise<void> => {
+      await say(words);
+      await reads("document.querySelector('.composer-heard')?.innerText", words);
+      await devtools.evaluate(panel, `${MIC}.click()`);
+      await reads(BOX, words);
+      await devtools.evaluate(panel, `${MIC}.click()`);
+      await reads(main, "mute");
+    };
+    await devtools.send("Page.bringToFront", {}, panel);
+    await devtools.evaluate(panel, `${MIC}.click()`);
+    await reads("!!document.querySelector('.composer-heard')", true);
+    await click(".composer-right button[aria-label=Hands-free]");
+    await reads(main, "mute");
+    // Held by a mute: carried on.
+    await mutedOnce("compare the two");
+    await heard("outlines");
+    await until(() => sends().at(-1) === "compare the two outlines");
+    // Taken back by a Stop: not.
+    expect(await status("compare the two outlines", { taken: true, command: false })).toMatchObject({ ok: true });
+    expect(await status("compare the two outlines", { error: "Not sent: Stop was pressed before KOS read this.", unread: "compare the two outlines" })).toMatchObject({ ok: true });
+    await reads(BOX, "compare the two outlines");
+    await alone("compare the two outlines");
+    // Held by a Stop.
+    const clear = (): Promise<unknown> => devtools.evaluate(panel, `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await clear();
+    expect(await status("open it", { taken: true, command: false })).toMatchObject({ ok: true });
+    await reads("!!document.querySelector('.send--stop')", true);
+    await say("send it to everyone");
+    await reads("document.querySelector('.composer-heard')?.innerText", "send it to everyone");
+    await click(".send--stop");
+    await reads(BOX, "send it to everyone");
+    await alone("send it to everyone");
+    // Held by a mute, and something selected on the page since.
+    await clear();
+    await mutedOnce("send this");
+    await devtools.evaluate(await workerSession(), `void globalThis.__ports.forEach((p) => { try { p.postMessage({ type: "selection", text: "Free shipping on orders over $50.", from: "The mug shop" }); } catch {} })`);
+    await reads("!!document.querySelector('.composer-quote')", true);
+    await alone("send this");
+  }, 60_000);
 
   it("gives the box to whoever types while it hears, ends with the chat it listens in, and goes into Auto by the menu alone", async () => {
     const panel = await chatting();

@@ -206,10 +206,11 @@ In a chat:
   each thing said until you mute it, press the cross or Escape (which
   keeps the words), or go to another chat, whose box is its own: what you
   had typed, attached or said stays in the chat it was for, other pages
-  opened meanwhile or not, until the page is reloaded. A Stop leaves hands-free as it was, muted or not. Words a
-  mute or a Stop left in the box are carried on: what is heard next follows
-  them, and all of it goes at the pause, or by the Send beside the
-  microphone. Once you type on them only Send takes them. The tab's
+  opened meanwhile or not, until the page is reloaded. A Stop leaves hands-free as it was, muted or not. Unmuted,
+  hands-free carries on from the words the mute held: what is heard next
+  follows them, and all of it goes at the pause. With anything of yours added,
+  and for whatever else is in the box, a Stop's words too, only Send takes it,
+  and what is heard next is a message of its own. The tab's
   title says when a tab out of sight is listening. It is the browser's own recognition. Where that cannot stay on the
   computer, the first press hears nothing and says where your voice goes
   ("Sends your voice to Google."), with Allow: Escape, typing or the
@@ -219,7 +220,7 @@ In a chat:
   held for your yes where it was heard while KOS worked a device of yours,
   and what a Stop, a mute or a lost line cut off waits in the box, marked.
 - What looks like a card number, a key or a password is not sent the first
-  time, typed or said, and hands-free never sends it by itself: the box says so and, with the vault open, offers to
+  time, typed or said: the box says so and, with the vault open, offers to
   keep it as a secret. Send again sends it.
 - A tool call that needs a yes shows who is asking (the blob, the project's
   chat, or KOS itself), then Approve, Always and Deny in place. The same

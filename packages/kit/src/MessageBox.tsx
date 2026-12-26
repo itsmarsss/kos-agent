@@ -58,7 +58,7 @@ export interface MessageBoxProps {
   usable?: boolean;
   /** One line until there is something to send: a phone's. */
   oneLine?: boolean;
-  /** A turn, or a session, that can be stopped; `stopDown`, Stop was pressed and it has not ended; `stopOff`, a press now would not reach it. */
+  /** A turn, or a session, that can be stopped; `stopDown`, Stop was pressed and it has not ended; `stopOff`, a press now would reach nothing: only the dashboard's, KOS out of reach. Chrome's ends its own session there and then, and waits a minute for KOS's line. */
   working: boolean;
   stopDown?: boolean;
   stopOff?: boolean;

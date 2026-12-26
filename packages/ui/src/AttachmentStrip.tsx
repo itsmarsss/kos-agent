@@ -3,6 +3,7 @@ import { useState, type ReactElement } from "react";
 import { CloseIcon, IconButton } from "@kos/kit";
 
 import { FilePreview, PreviewLinks, type LocalFile } from "./FilePreview.js";
+import { FitName } from "./finder/names.js";
 
 /**
  * Attachments as a row of small squares, in the composer and in the message.
@@ -57,27 +58,29 @@ export function AttachmentStrip({
     <>
       <div className="strip">
         {items.map((item, i) => (
-          <div className="strip-item" key={`${item.name}-${i}`}>
-            <button
-              type="button"
-              className="strip-tile"
-              title={item.name}
-              onClick={() => setOpen(i)}
-            >
-              {item.src ? (
-                <img src={item.src} alt="" />
-              ) : (
-                <span className="strip-ext">
-                  {item.name.split(".").pop()?.slice(0, 4) ?? "file"}
-                </span>
+          <div className="strip-item" key={`${item.name}-${i}`} data-name={item.name}>
+            <div className="strip-pic">
+              <button
+                type="button"
+                className="strip-tile"
+                title={item.name}
+                onClick={() => setOpen(i)}
+              >
+                {item.src ? (
+                  <img src={item.src} alt="" />
+                ) : (
+                  <span className="strip-ext">
+                    {item.name.split(".").pop()?.slice(0, 4) ?? "file"}
+                  </span>
+                )}
+              </button>
+              {onRemove && (
+                <IconButton className="strip-x" label={`Remove ${item.name}`} onClick={() => onRemove(i)}>
+                  <CloseIcon size={10} title="" />
+                </IconButton>
               )}
-            </button>
-            {onRemove && (
-              <IconButton className="strip-x" label={`Remove ${item.name}`} onClick={() => onRemove(i)}>
-                <CloseIcon size={10} title="" />
-              </IconButton>
-            )}
-            <span className="strip-name">{item.name}</span>
+            </div>
+            <FitName name={item.name} isFile className="strip-name" />
           </div>
         ))}
       </div>

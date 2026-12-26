@@ -34,8 +34,10 @@ const keyOf = (f: FoundSecret): string => `${f.kind}:${f.start}:${f.end - f.star
 export interface SecretGate {
   offer: Offer;
   change: (next: Partial<Offer>) => void;
-  /** The one check before a draft is sent: a secret in it that the owner has not been shown holds it, once; sent by no press (hands-free), every time, until the offer is turned down. */
-  holds: (draft: string, byHand?: boolean) => boolean;
+  /** The one check before a draft is sent: a secret in it that the owner has not been shown holds it, once. */
+  holds: (draft: string) => boolean;
+  /** A secret in the draft that the owner has not said may go. */
+  asks: (draft: string) => boolean;
 }
 
 /** The offer over one chat's draft, and whether that draft may go. */
@@ -49,10 +51,11 @@ export function useSecretGate(chat: string, offers: Offers): SecretGate {
   return {
     offer: now(),
     change,
-    holds: (draft, byHand = true) => {
-      const { shown, declined } = now();
+    asks: (draft) => secretsIn(draft).some((f) => !now().declined.has(keyOf(f))),
+    holds: (draft) => {
+      const { shown } = now();
       const at = performance.now();
-      const unseen = secretsIn(draft).find((f) => (byHand ? !(at - (shown.get(keyOf(f)) ?? Infinity) >= BOX_SETTLE_MS) : !declined.has(keyOf(f))));
+      const unseen = secretsIn(draft).find((f) => !(at - (shown.get(keyOf(f)) ?? Infinity) >= BOX_SETTLE_MS));
       if (!unseen) return false;
       const key = keyOf(unseen);
       change({ held: key, shown: new Map(shown).set(key, shown.get(key) ?? at) });
