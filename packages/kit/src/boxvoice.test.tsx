@@ -43,6 +43,8 @@ const surface = (given: { online?: boolean; session?: boolean; stoppable?: boole
   const hands: boolean[] = [];
   const went: [string | undefined, string, HeardHow][] = [];
   let stops = 0;
+  /** What takes the words left behind puts them back in that chat's box: a secret, held under its offer. */
+  const putsBack = { current: false };
   const { result, rerender, unmount } = renderHook(
     (props: typeof given) => {
       const box = useHeardBox(props.chat, props.seat);
@@ -51,13 +53,13 @@ const surface = (given: { online?: boolean; session?: boolean; stoppable?: boole
         boxed.push(`${box.now().mark ? "heard" : "typed"}: ${box.now().text}`);
         box.setText("");
       };
-      return { box, ...useBoxVoice({ recognizer: "recognizer" in props ? undefined : ear, box, online: props.online ?? true, session: props.session ?? false, stoppable: props.stoppable ?? false, onlyStop: props.onlyStop ?? false, added: props.added ?? false, stopSaid: () => void (stops += 1), send: (words, how) => void sent.push([`${props.chat ? `${props.chat}: ` : ""}${words}`, how]), go, ...(props.away === undefined ? {} : { away: (words: string, how: HeardHow) => props.away === true && went.push([props.chat, words, how]) > 0 }) }) };
+      return { box, ...useBoxVoice({ recognizer: "recognizer" in props ? undefined : ear, box, online: props.online ?? true, session: props.session ?? false, stoppable: props.stoppable ?? false, onlyStop: props.onlyStop ?? false, added: props.added ?? false, stopSaid: () => void (stops += 1), send: (words, how) => void sent.push([`${props.chat ? `${props.chat}: ` : ""}${words}`, how]), go, ...(props.away === undefined ? {} : { away: (words: string, how: HeardHow) => (putsBack.current && box.put(backIn(box.now(props.chat), [{ words }]), props.chat), props.away === true && went.push([props.chat, words, how]) > 0) }) }) };
     },
     { initialProps: given },
   );
   /** Something done, and what follows it at once. */
   const then = (run: () => void) => act(async () => (run(), void (await vi.advanceTimersByTimeAsync(0))));
-  return { ear, sent, went, boxed, hands, stops: () => stops, now: () => result.current, rerender, unmount, then };
+  return { ear, sent, went, boxed, hands, putsBack, stops: () => stops, now: () => result.current, rerender, unmount, then };
 };
 
 describe("the message box's microphone", () => {
@@ -256,6 +258,69 @@ describe("the message box's microphone", () => {
     await more.then(() => more.ear.heard("book the", false));
     await more.then(() => more.ear.failed("network"));
     expect([more.boxed, more.sent, more.now().box.draft.text]).toEqual([[], [], "Tomorrow: book the"]);
+  });
+
+  it("keeps what the owner said in one place, whichever way the chat is left", async () => {
+    // On its way, or in the box of the chat it was said in; and nothing of it in the other's.
+    for (const draft of ["", "Tomorrow:"]) for (const live of [true, false]) for (const taken of [true, false]) for (const finished of [true, false]) {
+      const what = JSON.stringify({ draft, live, taken, finished });
+      const s = surface({ chat: "a", away: taken });
+      s.ear.live = live;
+      act(() => s.now().box.setText(draft));
+      await s.then(() => (draft ? s.now().voice!.more(false) : s.now().voice!.start()));
+      if (live) await s.then(() => s.ear.heard("book the lab", false));
+      if (finished) await s.then(() => s.now().voice!.send());
+      await s.then(() => s.rerender({ chat: "b", away: taken }));
+      // A recording's words come once it has been turned to them.
+      await s.then(() => s.ear.heard("book the lab", true));
+      const whole = `${draft} book the lab`.trim();
+      const box = s.now().box.now("a").text;
+      if (!live && !finished) expect([s.went, box, s.now().view?.note], what).toEqual([[], draft, "Recording dropped."]);
+      else if (finished && taken) expect([s.went.map(([, words]) => words), box], what).toEqual([[whole], ""]);
+      else expect([s.went, box], what).toEqual([[], whole]);
+      expect([s.now().box.now("b").text, s.sent, s.boxed], what).toEqual(["", [], []]);
+      s.unmount();
+    }
+  });
+
+  it("empties the box before its words go with the chat, so what sends them may put them back", async () => {
+    const { ear, now, then, rerender, putsBack } = surface({ chat: "a", away: true });
+    putsBack.current = true;
+    act(() => now().box.setText("pay with"));
+    await then(() => now().voice!.more(false));
+    await then(() => ear.heard("4242", false));
+    await then(() => now().voice!.send());
+    rerender({ chat: "b", away: true });
+    expect(now().box.now("a").text).toBe("pay with 4242");
+  });
+
+  it("stops at a Stop the recognizer fails after, while there is something to stop, and else keeps the word", async () => {
+    for (const handsFree of [false, true]) for (const stoppable of [true, false]) {
+      const s = surface({ stoppable });
+      await s.then(() => (handsFree ? s.now().voice!.handsFree!.on() : s.now().voice!.start()));
+      await s.then(() => s.ear.heard("Stop.", false));
+      await s.then(() => s.ear.failed("network"));
+      expect([s.stops(), s.sent, s.now().box.draft.text, s.now().view!.note]).toEqual(stoppable ? [1, [], "", undefined] : [0, [], "Stop.", "Interrupted"]);
+      s.unmount();
+    }
+  });
+
+  it("adds nothing to a typed draft unasked when hands-free is cut off, and nothing to follow it", async () => {
+    const s = surface();
+    await s.then(() => s.now().voice!.handsFree!.on());
+    act(() => s.now().box.setText("Email Sam the total"));
+    await s.then(() => s.ear.heard("the television", false));
+    await s.then(() => s.ear.failed("network"));
+    expect([s.now().box.draft, s.now().view!.note]).toMatchObject([{ text: "Email Sam the total" }, "Interrupted. Not kept: the box has text."]);
+    expect(s.now().box.draft.mark).toBeUndefined();
+    // Asked for, it follows: and the next thing heard after the cut is a message of its own.
+    await s.then(() => s.now().voice!.more(false));
+    await s.then(() => s.ear.heard("and the date", false));
+    await s.then(() => s.ear.failed("network"));
+    expect(s.now().box.draft).toMatchObject({ text: "Email Sam the total and the date", mark: {} });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(2_000)));
+    await s.then(() => s.ear.said("thanks"));
+    expect([s.sent.map(([words]) => words), s.now().box.draft.text]).toEqual([["thanks"], "Email Sam the total and the date"]);
   });
 
   it("listens for the chat it began in: another one ends it, hands-free too, and its words so far are that chat's draft", async () => {

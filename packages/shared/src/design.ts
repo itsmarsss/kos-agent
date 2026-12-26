@@ -40,7 +40,7 @@ export const LIGHT_COLOURS: Record<ColourToken, string> = {
   "panel-2": "#eceef3",
   line: "#dde1e8",
   "line-strong": "#bfc6d3",
-  track: "#868ea2",
+  track: "#7f879c",
   text: "#161a22",
   muted: "#58607a",
   faint: "#666f88",

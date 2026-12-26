@@ -207,6 +207,11 @@ export const chatDrafts = newDrafts();
 /** The files beside them, and what became of a secret in them. */
 export const chatFiles: ChatFiles = new Map();
 export const chatSecrets: Offers = new Map();
+/** Each message that did not reach KOS, by the bubble that says so in its chat, for its Retry and Edit. */
+export const chatUnsent = new Map<string, Map<ChatEvent, Given>>();
+
+/** A chat's events as KOS has them, with the owner's messages that did not reach it after them. */
+const withUnsent = (id: string, events: ChatEvent[]): ChatEvent[] => [...events, ...(chatUnsent.get(id)?.keys() ?? [])];
 
 /** How long a heard message waits to hear whether KOS works a device of the owner's: past it, it is taken as heard over that work. */
 const WORK_ASKED_MS = 2_000;
@@ -350,8 +355,6 @@ export function ChatsPage({
   const landingSecrets = useSecretGate("", landingOffers);
   // KOS not answering this tab: sending waits, and says so, until it is back.
   const reach = useReach();
-  // Each message that did not reach KOS, by its bubble, for its Retry and Edit.
-  const unsentOf = useRef(new Map<ChatEvent, Given>());
   /** References put in the composer after what is typed, and the composer focused for the question. */
   const addToDraft = (words: string): void => {
     setDraft((d) => (d.trim() ? `${d.replace(/\s+$/, "")} ${words} ` : `${words} `));
@@ -562,6 +565,8 @@ export function ChatsPage({
   const running = working || sendingIn === activeId;
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
+  const chatsRef = useRef(conversations);
+  chatsRef.current = conversations;
   /**
    * How much of a long chat is read: its newest `CHAT_WINDOW` events, more
    * at each Show earlier, back to that on opening another chat; and what is
@@ -577,8 +582,8 @@ export function ChatsPage({
       return got;
     });
   };
-  const showChat = (got: Awaited<ReturnType<typeof api.conversation>>): void => {
-    setEvents(got.events);
+  const showChat = (id: string, got: Awaited<ReturnType<typeof api.conversation>>): void => {
+    setEvents(withUnsent(id, got.events));
     const next = { earlier: got.earlier ?? 0, ownerAbove: got.ownerAbove ?? 0 };
     setCut((now) => (now.earlier === next.earlier && now.ownerAbove === next.ownerAbove ? now : next));
   };
@@ -826,7 +831,7 @@ export function ChatsPage({
     if (!kept) return;
     const id = activeId;
     startTransition(() => {
-      setEvents(kept.events);
+      setEvents(withUnsent(id, kept.events));
       setCut({ earlier: kept.earlier, ownerAbove: kept.ownerAbove });
       setLoadedFor({ id, stamp: Number.NaN });
     });
@@ -875,7 +880,7 @@ export function ChatsPage({
         if (kept && asked < shownRef.current) return setRetries((n) => n + 1);
         const show = (): void => {
           if (cancelled) return;
-          showChat(got);
+          showChat(id, got);
           setUnread((u) => (u === id ? null : u));
           setLoadedFor({ id, stamp });
           // The transcript now holds what the live view was holding, so the
@@ -929,7 +934,7 @@ export function ChatsPage({
     // Above what is read: read back to it first, and come here again when it is in.
     if (index < cut.earlier) {
       shownRef.current = cut.earlier + events.length - index + CHAT_WINDOW / 4;
-      void readChat(activeId).then((got) => activeIdRef.current === activeId && showChat(got)).catch(() => clearAt());
+      void readChat(activeId).then((got) => activeIdRef.current === activeId && showChat(activeId, got)).catch(() => clearAt());
       return;
     }
     clearAt();
@@ -1246,7 +1251,7 @@ export function ChatsPage({
     if (composed ? secrets.holds(now.text) : !given.again && secretsIn(text).length > 0) {
       if (composed) return;
       const next = heard ? dictated(now, text, heard.duringSession, heard.at[0]) : backIn(now, [{ words: text }]);
-      box.put(next, target);
+      box.put(typedOn ? { ...next, byHand: true } : next, target);
       attachments.restore(files, target);
       if (target === activeIdRef.current) secrets.holds(next.text);
       return;
@@ -1346,7 +1351,7 @@ export function ChatsPage({
       // approval answers here too, and the reload is what puts its approval
       // card on screen.
       const got = await readChat(target);
-      if (target === activeIdRef.current) showChat(got);
+      if (target === activeIdRef.current) showChat(target, got);
       showPending(target, got.pending);
       // Every path that replaces the transcript is a handover: leaving the
       // finished steps up as well shows each tool call twice until something
@@ -1367,17 +1372,25 @@ export function ChatsPage({
       // The owner's own bubble stays, marked as not sent and why, where KOS's reply would have gone before.
       // Never the browser's words in KOS's slot: that read as KOS answering "Error: Failed to fetch".
       // Its words and files are kept with it, for Retry or Edit, and not put back in the composer as well:
-      // in both places, Send and Retry sent it twice.
-      const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null });
-      if (home === "bubble") unsentOf.current.set(bubble, { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}) });
-      setEvents((e) => (home === "bubble" ? e.map((x) => (x === bubble ? { ...bubble, unsent: msg } : x)) : e.filter((x) => x !== bubble)));
+      // in both places, Send and Retry sent it twice. With another chat in sight there is no bubble to see: they are in
+      // their chat's box, or in this one's where theirs is gone, and the page says so.
+      const seen = target === activeIdRef.current;
+      const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null, seen });
+      if (home === "bubble") {
+        const kept: ChatEvent = { ...bubble, unsent: msg };
+        chatUnsent.set(target, new Map([...(chatUnsent.get(target) ?? []), [kept, { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}) }]]));
+        setEvents((e) => [...e.filter((x) => x !== bubble), kept]);
+      } else setEvents((e) => e.filter((x) => x !== bubble));
       // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
-      if (looksLikeCommand || aside) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
+      if (seen && (looksLikeCommand || aside)) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
       if (home === "composer") {
         // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
         const words = err instanceof UnreadError ? err.words : text;
-        box.put(backIn(box.now(target), [{ words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) }]), target);
-        attachments.restore(files, target);
+        const theirs = chatsRef.current.find((c) => c.id === target);
+        const to = theirs || seen ? target : (activeIdRef.current ?? target);
+        box.put(backIn(box.now(to), [{ words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) }]), to);
+        attachments.restore(files, to);
+        if (!seen) onNotice(theirs ? `Not sent: kept in ${theirs.title || "its chat"}.` : msg);
       }
     } finally {
       if (aside) setAsides((a) => a.filter((x) => x !== aside));
@@ -1605,7 +1618,7 @@ export function ChatsPage({
         settleProgress(target);
         showPending(target, got.pending);
         if (target !== activeIdRef.current) return;
-        showChat(got);
+        showChat(target, got);
       })
       .catch((err: unknown) =>
         setEvents((e) => [
@@ -1662,11 +1675,20 @@ export function ChatsPage({
     shownRef.current += CHAT_WINDOW;
     const got = await readChat(id);
     if (id !== activeIdRef.current) return 0;
-    showChat(got);
+    showChat(id, got);
     return Math.max(0, got.events.length - had);
   };
   const away = useAwayFromLatest(boxRef);
   const threadWho = active ? (active.kind === "orchestrator" ? "KOS" : active.title) : "KOS";
+
+  /** A message that did not reach KOS, out of its thread to be sent or changed: it is in one place only. */
+  const takeUnsent = (e: ChatEvent & { text: string }): Given => {
+    const here = chatUnsent.get(activeId ?? "");
+    const was = here?.get(e) ?? { text: e.text };
+    here?.delete(e);
+    setEvents((all) => all.filter((x) => x !== e));
+    return was;
+  };
 
   const renderEvent = (e: ChatEvent, i: number, turn: number, lastAt?: number): ReactElement => {
     if (e.kind === "tool") {
@@ -1714,16 +1736,12 @@ export function ChatsPage({
           down={reach.down}
           onRetry={() => {
             // Sent again from the bubble, which the send draws anew; the composer is left as it is.
-            const was = unsentOf.current.get(e) ?? { text: e.text };
-            unsentOf.current.delete(e);
-            setEvents((all) => all.filter((x) => x !== e));
+            const was = takeUnsent(e);
             void send({ ...was, again: true });
           }}
           onEdit={() => {
             // Back in the composer to change, and gone from the thread, so it is in one place only.
-            const was = unsentOf.current.get(e) ?? { text: e.text };
-            unsentOf.current.delete(e);
-            setEvents((all) => all.filter((x) => x !== e));
+            const was = takeUnsent(e);
             box.put(backIn(box.now(), [{ words: was.text, ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) }]));
             attachments.restore(was.files ?? []);
             inputRef.current?.focus();
@@ -2610,7 +2628,7 @@ export function ChatsPage({
                 onDone={() => {
                   refreshUndo();
                   const id = active.id;
-                  void readChat(id).then((got) => activeIdRef.current === id && showChat(got));
+                  void readChat(id).then((got) => activeIdRef.current === id && showChat(id, got));
                 }}
               />
 

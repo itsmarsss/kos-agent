@@ -46,8 +46,8 @@ export class KosRecognizer implements Recognizer {
   /** Longer than the panel waits on KOS, so a slow answer is said as KOS's rather than as silence. */
   readonly settleMs = 35_000;
   private recording: Recording | undefined;
-  /** Bumped when a recording is dropped, so its transcript, should it still come, is not taken. */
-  private round = 0;
+  /** The recording being turned to words; one dropped meanwhile is not taken, should its words still come. */
+  private turning: { dropped: boolean } | undefined;
   private heard: (words: string, final: boolean) => void = () => undefined;
   private failed: (why: string) => void = () => undefined;
 
@@ -67,20 +67,27 @@ export class KosRecognizer implements Recognizer {
     const recording = this.recording;
     this.recording = undefined;
     if (!recording) return;
-    const mine = this.round;
+    const mine = (this.turning = { dropped: false });
+    // Its own, though another recording begins before its words come.
+    const { heard, failed } = this;
     void recording
       .stop()
       .then((audio) => (audio ? this.transcribe(audio) : ""))
       .then(
-        (words) => mine === this.round && this.heard(words, true),
-        (err: unknown) => mine === this.round && this.failed(err instanceof Error ? err.message : ""),
+        (words) => mine.dropped || heard(words, true),
+        (err: unknown) => mine.dropped || failed(err instanceof Error ? err.message : ""),
       );
   }
 
   cancel(): void {
-    this.round += 1;
+    if (this.turning) this.turning.dropped = true;
+    this.turning = undefined;
     this.recording?.drop();
     this.recording = undefined;
+  }
+
+  letGo(): void {
+    this.turning = undefined;
   }
 }
 

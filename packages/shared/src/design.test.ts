@@ -344,6 +344,8 @@ describe("a switch that is off", () => {
     expect(contrast(COLOURS.text, COLOURS.track)).toBeGreaterThanOrEqual(3);
     expect(LIGHT_COLOURS["on-accent"]).toBe("#ffffff");
     for (const track of ["track", "faint"] as const) expect(contrast("#ffffff", LIGHT_COLOURS[track])).toBeGreaterThanOrEqual(3);
+    // And the track stands out from whatever a switch sits on: a card, the page, a row's panel-2.
+    for (const under of ["panel", "bg", "panel-2"] as const) expect(contrast(LIGHT_COLOURS[under], LIGHT_COLOURS.track), under).toBeGreaterThanOrEqual(3);
   });
 });
 
