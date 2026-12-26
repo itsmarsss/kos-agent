@@ -359,6 +359,8 @@ export function endingText(why: string, kind: "computer" | "browser" = "computer
       return `${device} was unpaired`;
     case "window":
       return "the window it was given closed";
+    case "away":
+      return "the Mac was locked, went to sleep, started its screen saver or changed user";
     case "detached":
       return "the owner closed Chrome's debugging bar";
     case "restarted":

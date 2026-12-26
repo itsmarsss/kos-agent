@@ -164,7 +164,8 @@ export type ErrorCode =
   | "partial"
   | "stale"
   | "not_here"
-  | "key";
+  | "key"
+  | "away";
 
 export interface Reply {
   t: "reply";
@@ -176,7 +177,7 @@ export interface Reply {
 
 export type EventName = "session.paused" | "session.resumed" | "session.scrolled" | "session.extended" | "session.ended";
 
-export type EndReason = "owner" | "expired" | "idle" | "quit" | "host" | "window" | "detached" | "restarted";
+export type EndReason = "owner" | "expired" | "idle" | "quit" | "host" | "window" | "away" | "detached" | "restarted";
 
 export interface DeviceEvent {
   t: "event";
@@ -516,7 +517,7 @@ function groupOf(raw: Record<string, unknown>): { dialog?: string; menu?: string
   return { ...(dialog ? { dialog } : {}), ...(menu ? { menu } : {}) };
 }
 
-const END_REASONS: readonly string[] = ["owner", "expired", "idle", "quit", "host", "window", "detached", "restarted"] satisfies EndReason[];
+const END_REASONS: readonly string[] = ["owner", "expired", "idle", "quit", "host", "window", "away", "detached", "restarted"] satisfies EndReason[];
 
 /** Why a device says a session ended; any other word is KOS's own end of it, `host`. */
 export function readEndReason(v: unknown): EndReason {
