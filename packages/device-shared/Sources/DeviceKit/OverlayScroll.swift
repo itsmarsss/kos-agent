@@ -1,5 +1,7 @@
-import AppKit
 import SwiftUI
+
+#if os(macOS)
+import AppKit
 
 /// A vertical scroll view with the kit's overlay thumb (OverlayScroll.ts): no
 /// lane of its own, a thin thumb over the content's right edge that shows
@@ -319,3 +321,4 @@ private struct ScrollFinder: NSViewRepresentable {
     }
   }
 }
+#endif

@@ -1,0 +1,287 @@
+import SwiftUI
+
+#if os(macOS)
+import AppKit
+#endif
+
+/// The menus these apps draw themselves: a card over the window, against what opened it. A window that has any wears
+/// `menuCardHost()` once, at its root, and each menu is said where it is opened (`menuCard`, or `menu` for a list to
+/// choose from). The host stands the card on the side with room, inside the window and no taller than it; a press
+/// anywhere else, or a window giving up the keyboard, closes it.
+struct MenuCard: Identifiable {
+  let id: String
+  let anchor: Anchor<CGRect>
+  let above: Bool
+  let width: CGFloat?
+  let close: () -> Void
+  let content: AnyView
+}
+
+private struct MenuCards: PreferenceKey {
+  static var defaultValue: [MenuCard] { [] }
+  static func reduce(value: inout [MenuCard], nextValue: () -> [MenuCard]) { value += nextValue() }
+}
+
+extension View {
+  /// A menu opened from this view, `above` it where there is room or else under it; as wide as what it holds unless
+  /// told. `label` is what VoiceOver calls it.
+  public func menuCard<Content: View>(
+    _ label: String, isOpen: Binding<Bool>, above: Bool = false, width: CGFloat? = nil, @ViewBuilder content: () -> Content
+  ) -> some View {
+    let content = AnyView(content())
+    return transformAnchorPreference(key: MenuCards.self, value: .bounds) { cards, anchor in
+      if isOpen.wrappedValue {
+        cards.append(MenuCard(id: label, anchor: anchor, above: above, width: width, close: { isOpen.wrappedValue = false }, content: content))
+      }
+    }
+  }
+
+  /// One of a list to choose, the chosen one checked, in place of the system's pull-down.
+  public func menu<Value: Hashable>(
+    _ label: String, isOpen: Binding<Bool>, above: Bool = false, options: [MenuOption<Value>], selected: Value?, choose: @escaping (Value) -> Void
+  ) -> some View {
+    menuCard(label, isOpen: isOpen, above: above) {
+      MenuList(options: options, selected: selected) { value in
+        isOpen.wrappedValue = false
+        if let value { choose(value) }
+      }
+    }
+  }
+
+  /// Where the menus opened in this view are drawn: over all of it.
+  public func menuCardHost() -> some View { modifier(MenuCardHost()) }
+}
+
+private struct MenuCardHost: ViewModifier {
+  @Environment(\.accessibilityReduceMotion) private var still
+
+  func body(content: Content) -> some View {
+    content.overlayPreferenceValue(MenuCards.self) { cards in
+      GeometryReader { box in
+        ZStack(alignment: .topLeading) {
+          if !cards.isEmpty {
+            Button { cards.forEach { $0.close() } } label: { Color.clear.contentShape(Rectangle()) }
+              .buttonStyle(.plain)
+              .focusable(false)
+              .accessibilityHidden(true)
+              .transition(.identity)
+          }
+          ForEach(cards) { card in
+            let anchor = box[card.anchor]
+            MenuCardPlace(anchor: anchor, above: card.above, width: card.width) { Self.chrome(card) }
+              .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: Self.hinge(anchor, above: card.above, in: box.size))))
+          }
+        }
+      }
+      .animation(Theme.hover, value: cards.map(\.id))
+      #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in cards.forEach { $0.close() } }
+      #endif
+    }
+  }
+
+  private static func chrome(_ card: MenuCard) -> some View {
+    let shape = RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous)
+    return card.content
+      .background(Theme.panel, in: shape)
+      .clipShape(shape)
+      .overlay(shape.strokeBorder(Theme.line).allowsHitTesting(false))
+      .shadow(color: .black.opacity(0.22), radius: 14, y: 4)
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel(card.id)
+      .accessibilityAddTraits(.isModal)
+      .accessibilityAction(.escape, card.close)
+  }
+
+  /// The corner of what opened it, which the card grows from.
+  private static func hinge(_ anchor: CGRect, above: Bool, in size: CGSize) -> UnitPoint {
+    UnitPoint(x: anchor.minX / max(1, size.width), y: (above ? anchor.minY : anchor.maxY) / max(1, size.height))
+  }
+}
+
+/// Stands one card against `anchor`, on the side asked for unless only the other has the room, cut to the room there is.
+struct MenuCardPlace: Layout {
+  let anchor: CGRect
+  let above: Bool
+  let width: CGFloat?
+
+  /// Between the card and what opened it, and between it and the window's edges.
+  static let gap: CGFloat = 6
+  static let margin: CGFloat = 12
+  /// The narrowest a card is under something wide; under something narrower it is as wide as that.
+  static let least: CGFloat = 200
+
+  /// The card's frame in a window of `size`, for content that would like to be `wanted`.
+  static func frame(_ wanted: CGSize, against anchor: CGRect, above: Bool, in size: CGSize) -> CGRect {
+    let over = anchor.minY - gap - margin
+    let under = size.height - anchor.maxY - gap - margin
+    let first = above ? over : under
+    let up = wanted.height <= first || first >= (above ? under : over) ? above : !above
+    let height = max(0, min(wanted.height, up ? over : under))
+    let width = min(wanted.width, size.width - margin * 2)
+    let x = max(margin, min(anchor.minX, size.width - margin - width))
+    return CGRect(x: x, y: up ? anchor.minY - gap - height : anchor.maxY + gap, width: width, height: height)
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    proposal.replacingUnspecifiedDimensions()
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    guard let card = subviews.first else { return }
+    let wide = min(width ?? max(min(anchor.width, Self.least), card.sizeThatFits(.unspecified).width), bounds.width - Self.margin * 2)
+    let wanted = CGSize(width: wide, height: card.sizeThatFits(ProposedViewSize(width: wide, height: nil)).height)
+    let frame = Self.frame(wanted, against: anchor, above: above, in: bounds.size)
+    card.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+  }
+}
+
+/// A line of a menu to choose from.
+public struct MenuOption<Value: Hashable>: Equatable {
+  public let value: Value
+  public let label: String
+
+  public init(_ value: Value, _ label: String) {
+    self.value = value
+    self.label = label
+  }
+}
+
+/// What a card's content scrolls in when the window is short.
+public struct MenuScroll<Content: View>: View {
+  private let content: Content
+
+  public init(@ViewBuilder content: () -> Content) {
+    self.content = content()
+  }
+
+  public var body: some View {
+    #if os(macOS)
+      OverlayScroll { content }
+    #else
+      ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+    #endif
+  }
+}
+
+/// The lines of a menu, a check on the chosen one. It has the keyboard while it is up: `MenuWalk`.
+struct MenuList<Value: Hashable>: View {
+  let options: [MenuOption<Value>]
+  let selected: Value?
+  /// The one chosen, or nil to close with none.
+  let done: (Value?) -> Void
+  @State private var walk: MenuWalk
+  /// When a key last moved the light: the lines scroll under a still pointer then, which is no pointing.
+  @State private var keyed = Date.distantPast
+  @FocusState private var focused: Bool
+  @AccessibilityFocusState private var spoken: Int?
+
+  #if os(macOS)
+    static var height: CGFloat { 30 }
+  #else
+    static var height: CGFloat { 44 }
+  #endif
+
+  init(options: [MenuOption<Value>], selected: Value?, done: @escaping (Value?) -> Void) {
+    self.options = options
+    self.selected = selected
+    self.done = done
+    _walk = State(initialValue: MenuWalk(labels: options.map(\.label), lit: options.firstIndex { $0.value == selected }))
+  }
+
+  var body: some View {
+    ScrollViewReader { reader in
+      MenuScroll {
+        VStack(alignment: .leading, spacing: 1) {
+          ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
+        }
+        .padding(5)
+      }
+      .onAppear { if let lit = walk.lit { reader.scrollTo(lit, anchor: .center) } }
+      .onChange(of: walk.lit) { _, lit in
+        if let lit { reader.scrollTo(lit) }
+      }
+    }
+    .focusable()
+    .focusEffectDisabled()
+    .focused($focused)
+    .onAppear {
+      focused = true
+      spoken = walk.lit
+    }
+    .onKeyPress(phases: [.down, .repeat]) { press in
+      switch walk.press(press.key, press.characters, command: !press.modifiers.isDisjoint(with: [.command, .control, .option]), now: Date()) {
+      case .moved:
+        keyed = Date()
+        spoken = walk.lit
+      case .chose(let i): done(options[i].value)
+      case .closed: done(nil)
+      case .ignored: return .ignored
+      }
+      return .handled
+    }
+  }
+
+  private func line(_ i: Int, _ option: MenuOption<Value>) -> some View {
+    MenuRow(lit: .clear, height: Self.height, action: { done(option.value) }) { _ in
+      HStack(spacing: 12) {
+        Text(option.label).font(.kos(.control)).lineLimit(1).truncationMode(.middle)
+        Spacer(minLength: 0)
+        Image(systemName: "checkmark").font(.kos(.tiny, .semibold)).foregroundStyle(Theme.accent).opacity(option.value == selected ? 1 : 0)
+          .accessibilityHidden(true)
+      }
+    }
+    .background(walk.lit == i ? Theme.panel2 : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
+    .onHover { over in if over, Date().timeIntervalSince(keyed) > 0.25 { walk.lit = i } }
+    .accessibilityAddTraits(option.value == selected ? .isSelected : [])
+    .accessibilityFocused($spoken, equals: i)
+    .id(i)
+  }
+}
+
+/// How the keys move through a menu: the arrows, Home and End, letters to the line they start, Return or Space to
+/// take it, Escape or Tab to leave.
+struct MenuWalk: Equatable {
+  enum Outcome: Equatable { case moved, chose(Int), closed, ignored }
+
+  let labels: [String]
+  var lit: Int?
+  private var typed = ""
+  private var typedAt = Date.distantPast
+
+  /// Letters this far apart are one word being typed.
+  static let pause: TimeInterval = 1
+
+  init(labels: [String], lit: Int? = nil) {
+    self.labels = labels
+    self.lit = lit
+  }
+
+  mutating func press(_ key: KeyEquivalent, _ characters: String, command: Bool = false, now: Date) -> Outcome {
+    guard !labels.isEmpty, !command else { return key == .escape ? .closed : .ignored }
+    switch key {
+    case .downArrow: lit = lit.map { ($0 + 1) % labels.count } ?? 0
+    case .upArrow: lit = lit.map { ($0 + labels.count - 1) % labels.count } ?? labels.count - 1
+    case .home: lit = 0
+    case .end: lit = labels.count - 1
+    case .escape, .tab: return .closed
+    case .return: return lit.map(Outcome.chose) ?? .ignored
+    default:
+      let going = now.timeIntervalSince(typedAt) < Self.pause
+      if key == .space, !going { return lit.map(Outcome.chose) ?? .ignored }
+      guard !characters.isEmpty, characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && $0.value < 0xF700 }) else { return .ignored }
+      typed = (going ? typed : "") + characters.lowercased()
+      typedAt = now
+      if let found = find(typed) { lit = found }
+      return .moved
+    }
+    typedAt = .distantPast
+    return .moved
+  }
+
+  /// The first line that starts so, else the first with a word that does.
+  private func find(_ typed: String) -> Int? {
+    let lower = labels.map { $0.lowercased() }
+    return lower.firstIndex { $0.hasPrefix(typed) } ?? lower.firstIndex { $0.contains(" " + typed) }
+  }
+}

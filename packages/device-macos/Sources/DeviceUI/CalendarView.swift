@@ -55,6 +55,7 @@ public struct CalendarView: View {
       }
     }
     .overlay(alignment: .bottomTrailing) { note }
+    .menuCardHost()
     .background(Theme.bg)
     .animation(Theme.spring, value: editing != nil || model.opened != nil)
     .sheet(item: Binding(get: { model.pendingMove }, set: { if $0 == nil { model.cancelMove() } })) { move in

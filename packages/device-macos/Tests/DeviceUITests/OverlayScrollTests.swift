@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 
-@testable import DeviceUI
+@testable import DeviceKit
 
 /// The overlay thumb (OverlayScroll.swift): where it sits, when it shows and takes a press, that it takes no
 /// lane, and that a drag on it moves the page.
