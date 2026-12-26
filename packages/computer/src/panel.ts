@@ -587,6 +587,8 @@ export class DevicePanel implements ChannelAdapter {
   private turnEnded(id: string): void {
     this.turns.delete(id);
     if (this.leftMidTurn.delete(id)) this.leaving?.(id);
+    // Deleted while the turn ran: the devices still showing it are shown one that is there.
+    if (!this.chat(id)) for (const d of this.online()) if (this.screens.get(d) === id) void this.show(d);
     const running = this.runs.get(id);
     this.runs.delete(id);
     if (!this.busy()) for (const l of [...this.settled]) l();

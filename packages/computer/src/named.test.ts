@@ -30,11 +30,13 @@ afterEach(() => {
   for (const close of open.splice(0)) close();
 });
 
+const REPLY: Awaited<ReturnType<Inference["generate"]>> = { content: [{ type: "text", text: "Done." }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
+
 /** A surface with two chats, `a` active, or with none yet. */
 async function rig({ on, place, platform }: (typeof PLACES)[number], chats = true, answer?: Inference["generate"]) {
   const root = mkdtempSync(join(tmpdir(), "kos-named-"));
   const secrets = new SecretsRegistry();
-  const inference: Inference = { generate: answer ?? (async () => ({ content: [{ type: "text", text: "Done." }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" })) };
+  const inference: Inference = { generate: answer ?? (async () => REPLY) };
   const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference, profileOverrides: { name: "Kenny", timezone: "UTC" } });
   const owner = kernel.profile.ownerId;
   const hostKey = generateKeyPairSync("ed25519").privateKey;
@@ -289,6 +291,24 @@ for (const surface of PLACES) {
       const since = device.calls.slice(from).filter((c) => c.method === "chat.show" || c.params["gone"] === true);
       expect(since.map((c) => c.method)).toEqual(["chat.show", "chat.status"]);
       expect(since[0]!.params["chat"]).not.toBe(b);
+    });
+
+    it("a chat deleted while its turn runs: the device that shows it is shown another as the turn ends", async () => {
+      let done = (): void => {};
+      const running = new Promise<void>((r) => (done = r));
+      let asked = false;
+      const { device, caughtUp, drawn, kernel, b } = await rig(surface, true, async () => {
+        asked = true;
+        await running;
+        return REPLY;
+      });
+      caughtUp();
+      device.event("chat.switch", { conversation: b });
+      device.event("chat.send", { chat: b, text: "water the basil" });
+      await vi.waitFor(() => expect(asked).toBe(true), { timeout: 5_000 });
+      kernel.conversations.remove(b);
+      done();
+      await vi.waitFor(() => expect(drawn().at(-1)?.[0]).not.toBe(b), { timeout: 5_000 });
     });
 
     it("names no chat but the surface's own for a mode, a blob's thread that a turn from here runs in neither", async () => {
