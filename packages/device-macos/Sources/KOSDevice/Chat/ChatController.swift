@@ -29,6 +29,8 @@ final class ChatController {
   /// Whether anything is going that Stop, said aloud, would stop; and the Stop itself.
   var going: () -> Bool = { false }
   var stopSaid: () -> Void = {}
+  /// Whole screen, paused for this KOS with no session, goes on.
+  var handBackWhole: (_ kos: String, _ byVoice: Bool) -> Void = { _, _ in }
   /// "Pause KOS on this Mac" is on: nothing heard is sent.
   var pausedHere: () -> Bool = { false }
   /// Where the microphone stands, and that it changed: the menu bar and the session's bar show it.
@@ -233,6 +235,8 @@ final class ChatController {
   /// `said` has no default: whoever sends says which it was, so words a microphone heard are never taken for typed.
   private func say(_ text: String, quote: ChatModel.Quote?, said: Said) {
     if VoiceCommand.liftsStop(spoken: said.spoken), let kos = talkingTo { saidAt[kos] = Date() }
+    // With no session the chat has nothing paused to say of it: the owner's own words hand Whole screen back here.
+    if said.handsBack, !ChatMenus.isCommand(text), let kos = talkingTo, !model.ownerBusy(said.aloud) { handBackWhole(kos, said.byVoice) }
     // A picture from the clipboard goes ahead of the words, in parts, as a phone's files do.
     let files = clipboardPicture.map { [$0] } ?? []
     clipboardPicture = nil

@@ -12,11 +12,12 @@ final class StatusMenu: NSObject {
   struct Snapshot {
     /// Each KOS this Mac is paired with, by name, and its line.
     var kos: [(name: String, link: Connection.Status)]
-    var session: LiveSession?
     /// What KOS is at, on this Mac and in the chat window.
     var turn: MenuTurn
-    /// The session's time left beside the icon.
+    /// The time left, beside the icon.
     var timeInMenuBar: Bool
+    /// When what is on ends: Whole screen, else the session.
+    var until: Date?
   }
 
   var snapshot: () -> Snapshot
@@ -45,6 +46,8 @@ final class StatusMenu: NSObject {
   /// "Pause KOS on this Mac": where it stands, and the owner's change to it.
   var pausedHere: () -> Bool = { false }
   var onSetPaused: ((Bool) -> Void)?
+  /// Whole screen's switch, where it is offered.
+  var whole: WholeSwitch?
   /// Why the pause could not be changed, when the Keychain refused: said in the panel beside the switch.
   var pauseProblem: () -> String? = { nil }
   var onExtend: (() -> Void)?
@@ -122,6 +125,8 @@ final class StatusMenu: NSObject {
   }
 
   func close() {
+    // Not under the sheet a press of it put up, which is what closed the panel.
+    if whole?.asking != true { whole?.putAway() }
     held?.invalidate()
     held = nil
     shown = []
@@ -149,6 +154,7 @@ final class StatusMenu: NSObject {
     state.mic = mic()
     state.muteKey = muteKey()
     state.pausedHere = pausedHere()
+    state.whole = whole?.state()
     let links = now.kos.map(\.link)
     state.canRetry = links.contains(where: Self.redialable)
     state.canConnect = links.contains(.disconnected)
@@ -192,6 +198,8 @@ final class StatusMenu: NSObject {
       self?.onSetPaused?(on)
       self?.redraw()
     }
+    actions.setWhole = { [weak self] on in self?.pressedWhole { $0.press(on: on) } }
+    actions.chooseWhole = { [weak self] kos in self?.pressedWhole { $0.choose(kos) } }
     actions.quit = { NSApp.terminate(nil) }
     actions.close = { [weak self] in self?.close() }
     actions.hover = { [weak self] index in self?.hovered = index }
@@ -199,6 +207,13 @@ final class StatusMenu: NSObject {
     let panel = StatusPanel(
       state: drawn, rows: shown, ask: state.turn.ask?.id, actions: actions, placed: placed, picked: StatusPanelRule.picked(picked, in: shown))
     return (panel, arranged.settled)
+  }
+
+  /// The panel leaves for the sheet that asks for the owner's hand; it stays to say why there is none, or for which KOS.
+  private func pressedWhole(_ press: (WholeSwitch) -> Void) {
+    guard let whole else { return }
+    press(whole)
+    if whole.asking { close() } else { redraw() }
   }
 
   /// The panel's content in a view of its own shape: rounded, hairlined, as tall as its rows.
@@ -243,19 +258,21 @@ final class StatusMenu: NSObject {
     let mic = mic()
     let connected = now.kos.contains { if case .connected = $0.link { return true } else { return false } }
     // The mark is a microphone for as long as the chat's is on, whatever KOS for Mac's windows do (StatusIcon).
-    let mark = StatusIcon.symbol(now.turn.state, connected: connected, mic: mic)
+    let mark = StatusIcon.symbol(now.turn.state, connected: connected, mic: mic, whole: now.turn.whole)
     var image = NSImage(systemSymbolName: mark.name, accessibilityDescription: mark.says)
-    var tint: NSColor?
-    switch now.turn.state {
-    case .idle: tint = mic == .off ? nil : mic == .muted ? Palette.danger : Palette.accent
-    case .working: tint = Palette.accent
-    case .paused: tint = Palette.amber
-    case .waiting: image = image.map { Self.badged($0, Palette.amber) }
+    let tint: NSColor? = switch StatusIcon.tint(now.turn.state, mic: mic, whole: now.turn.whole) {
+    case .none: nil
+    case .accent: Palette.accent
+    case .violet: Palette.violet
+    case .amber: Palette.amber
+    case .danger: Palette.danger
     }
+    // The badge is a picture of its own colours, which a tint would paint over.
+    if now.turn.state == .waiting, tint == nil { image = image.map { Self.badged($0, Palette.amber) } }
     image?.isTemplate = tint == nil && now.turn.state == .idle
     item.button?.image = image
     item.button?.contentTintColor = tint
-    let left = now.timeInMenuBar ? now.session.map { Self.left(until: $0.until) } : nil
+    let left = now.timeInMenuBar ? now.until.map { Self.left(until: $0) } : nil
     let words = now.turn.title ?? left
     item.length = words == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
     item.button?.title = words.map { " \($0)" } ?? ""

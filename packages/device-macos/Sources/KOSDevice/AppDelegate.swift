@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// KOS for Mac came to the front since the talk key was bound: what holds it may have changed.
   private var talkKeyStale = false
   private var stopKey: HotKey?
+  private let wholeSwitch = WholeSwitch()
   private var stopKeyArmed = Followed<StopKey>()
   /// The KOS this Mac is paired with, in the order they were paired.
   private var pairings: [Pairing] = []
@@ -78,7 +79,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     settings.onChange = { [unowned self] in
       appearance?.choice = settings.theme
       bindTalkKey()
-      if stopKeyArmed.changed(settings.stopKey) { armStopKey() }
       reportStateIfChanged()
       home.refreshSystem()
       changed()
@@ -105,6 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.actions.removeGrant = { [unowned self] target, kos in controller.removeGrant(target, for: kos) }
     model.actions.removeAllGrants = { [unowned self] in controller.removeAllGrants() }
     model.actions.setPausedHere = { [unowned self] on in setPausedHere(on) }
+    wireWhole()
     model.actions.setStopKey = { [unowned self] in
       settings.stopKey = $0
       // Asked of macOS again though it is the one kept: another app may have given it up since.
@@ -150,6 +151,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.isHidden = { [unowned self] bundle in settings.isHidden(bundle) }
     chat.typedFields = { [unowned self] in controller.typedFields }
     chat.model.handBack = { [unowned self] byVoice in controller.resume(byVoice: byVoice) }
+    chat.handBackWhole = { [unowned self] kos, byVoice in
+      if controller.whole.kos == kos, controller.live == nil { controller.resume(byVoice: byVoice) }
+    }
     chat.model.ownerBusy = { [unowned self] spoken in controller.ownerBusy(spoken: spoken) }
     chat.model.stop = { [unowned self] in ownerStop.chat() }
     chat.pause = { [unowned self] in controller.pause() }
@@ -222,8 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     menu.pausedHere = { [unowned self] in settings.pausedHere }
     menu.pauseProblem = { [unowned self] in home.model.pauseProblem }
     menu.onSetPaused = { [unowned self] on in setPausedHere(on) }
-    menu.sessionLive = { [unowned self] in controller.live != nil || controller.asking != nil }
-    if stopKeyArmed.changed(settings.stopKey) { armStopKey() }
+    menu.sessionLive = { [unowned self] in controller.live != nil || controller.asking != nil || controller.whole.phase != .off }
+    followStopKey()
     // A yes to an ask for a one-time code needs the code, typed on the card: the window opens to it.
     menu.onDecide = { [unowned self] id, approved in
       if approved, chat.model.asks.first(where: { $0.id == id })?.secret?.asksCode == true { chat.open() } else { chat.model.answer(id, approved: approved) }
@@ -236,7 +240,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       MainActor.assumeIsolated {
         self?.reportStateIfChanged()
         // The time left beside the icon counts down.
-        if self?.controller.live != nil { self?.menu.refresh() }
+        if let self, self.controller.live != nil || self.controller.whole.phase != .off {
+          self.menu.refresh()
+          self.showWhole()
+        }
         // A turn that went quiet lets the Mac nap.
         if let self, self.awake != nil { self.stayAwake(self.turn().state == .working) }
       }
@@ -500,7 +507,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         task: live.task, requester: live.requester, kos: pairings.count > 1 ? origin.map(Self.name) : nil,
         chat: live.conversation.flatMap { id in try? origin?.kosAddress().chat(id) }, until: live.until, paused: live.paused)
     }
+    showWhole()
+    followStopKey()
     turnChanged()
+  }
+
+  /// The home window's switch follows the mode, and its time.
+  private func showWhole() {
+    let whole = wholeSwitch.state()
+    if home.model.whole != whole { home.model.whole = whole }
+  }
+
+  /// Whole screen's switch, in the menu bar's panel and the home window: this Mac's own windows, and nothing KOS says.
+  private func wireWhole() {
+    controller.lineUp = { [unowned self] origin in lines[origin]?.isProven == true }
+    controller.logLink = { [unowned self] origin in try? pairing(origin)?.kosAddress().log }
+    wholeSwitch.connected = { [unowned self] in
+      pairings.filter { lines[$0.deviceId]?.isProven == true }.map { .init(id: $0.deviceId, name: Self.name($0)) }
+    }
+    wholeSwitch.lacks = { [unowned self] kos in controller.ready(for: kos).lacks }
+    wholeSwitch.turnOn = { [unowned self] kos in try await controller.turnOnWhole(for: kos) }
+    wholeSwitch.turnOff = { [unowned self] in ownerStop.everything() }
+    wholeSwitch.stands = { [unowned self] in (controller.whole.phase, controller.whole.until(.now)) }
+    wholeSwitch.changed = { [unowned self] in changed() }
+    menu.whole = wholeSwitch
+    home.model.actions.setWhole = { [unowned self] on in wholeSwitch.press(on: on) }
+    home.model.actions.chooseWhole = { [unowned self] kos in wholeSwitch.choose(kos) }
+    home.model.actions.setWholeMinutes = { [unowned self] in settings.wholeMinutes = $0 }
   }
 
   /// The calendar reads the KOS the chat talks to. Another KOS forgets the last one's; a line gone lets go of what
@@ -530,7 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// What KOS is at, on this Mac and in the chat window.
   private func turn() -> MenuTurn {
     let kos = pairings.count > 1 ? controller.liveOrigin.flatMap(pairing).map(Self.name) : nil
-    return MenuTurn.of(session: controller.live, kos: kos, chat: chat.model)
+    return MenuTurn.of(session: controller.live, kos: kos, chat: chat.model, whole: controller.whole.phase)
   }
 
   /// The turn moved: the menu bar says so, the chat window keeps clear of what KOS works in, and the Mac stays awake
@@ -607,18 +640,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     home.model.pauseProblem = controller.setPausedHere(on) ? nil : "The Keychain would not keep this. Allow KOS for Mac its Keychain item, then try again."
   }
 
+  /// While Whole screen is on there is a stop key whether or not they set one.
+  private var heldStopKey: StopKey { settings.stopKey.held(wholeOn: controller.whole.phase != .off) }
+
+  private func followStopKey() {
+    if stopKeyArmed.changed(heldStopKey) { armStopKey() }
+  }
+
   /// The owner's key to stop KOS, taken from macOS afresh whenever they change it. Stops as the menu's Stop does,
   /// mid-step too: the session ends on this Mac at once and KOS is told.
   private func armStopKey() {
+    let key = heldStopKey
     stopKey = nil
-    stopKey = HotKey.stop(settings.stopKey) { [unowned self] in ownerStop.everything() }
-    if stopKey == nil, settings.stopKey != .none { Log.app.error("the stop key is taken by another app; Stop is in the menu and on the bar") }
+    stopKey = HotKey.stop(key) { [unowned self] in ownerStop.everything() }
+    if stopKey == nil, key != .none { Log.app.error("the stop key is taken by another app; Stop is in the menu and on the bar") }
   }
 
   private func snapshot() -> StatusMenu.Snapshot {
     StatusMenu.Snapshot(
-      kos: pairings.map { (Self.name($0), lines[$0.deviceId]?.status ?? .disconnected) }, session: controller.live,
-      turn: turn(), timeInMenuBar: settings.timeInMenuBar)
+      kos: pairings.map { (Self.name($0), lines[$0.deviceId]?.status ?? .disconnected) },
+      turn: turn(), timeInMenuBar: settings.timeInMenuBar, until: controller.whole.until(.now) ?? controller.live?.until)
   }
 
   private static func link(_ status: Connection.Status) -> LinkState {

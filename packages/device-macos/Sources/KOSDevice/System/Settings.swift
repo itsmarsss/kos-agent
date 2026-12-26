@@ -176,6 +176,21 @@ final class Settings {
     set { change { $0.paused = newValue } }
   }
 
+  /// How long Whole screen lasts from when it is turned on.
+  var wholeMinutes: Int {
+    get { Self.oneOf(Durations.wholeChoices, rules.wholeMinutes ?? 0, else: WholeScreen.defaultMinutes) }
+    set {
+      guard Durations.wholeChoices.contains(newValue) else { return }
+      change { $0.wholeMinutes = newValue }
+    }
+  }
+
+  /// The apps the owner added to those Whole screen refuses, by bundle id.
+  var neverTouch: [String] { rules.neverTouch ?? [] }
+
+  func refuse(_ bundle: String) { change { $0.refuse(bundle) } }
+  func unrefuse(_ bundle: String) { change { $0.unrefuse(bundle) } }
+
   /// The key that stops KOS from any app, when the owner set one.
   var stopKey: StopKey {
     get { rules.stopKey }

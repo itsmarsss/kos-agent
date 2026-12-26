@@ -47,6 +47,14 @@ final class HomeWindow: NSObject, NSWindowDelegate {
       self?.settings.unhide(id)
       self?.refreshSystem()
     }
+    model.actions.refuse = { [weak self] id in
+      self?.settings.refuse(id)
+      self?.refreshSystem()
+    }
+    model.actions.unrefuse = { [weak self] id in
+      self?.settings.unrefuse(id)
+      self?.refreshSystem()
+    }
     model.actions.close = { [weak self] in self?.window.performClose(nil) }
     model.actions.minimize = { [weak self] in self?.window.miniaturize(nil) }
     model.actions.copyLog = { [weak self] in self?.copyLog() }
@@ -104,6 +112,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.longestMinutes = settings.longestMinutes
     model.promptWaitSeconds = settings.promptWaitSeconds
     model.idleMinutes = settings.idleMinutes
+    model.wholeMinutes = settings.wholeMinutes
     model.connectWhenOpened = settings.connectWhenOpened
     model.takeover = settings.takeover
     model.pace = settings.pace
@@ -138,6 +147,10 @@ final class HomeWindow: NSObject, NSWindowDelegate {
       .map { entry($0, running: running.contains($0)) }
       .sorted { a, b in a.running != b.running ? a.running : a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending }
     if pickable != model.pickable { model.pickable = pickable }
+    let refused = settings.neverTouch.map { entry($0, running: false) }
+    if refused != model.refused { model.refused = refused }
+    let refusable = pickable.filter { RefusedApps.kind(of: $0.id) == nil && !HiddenApps.contains($0.id, in: settings.neverTouch) }
+    if refusable != model.refusable { model.refusable = refusable }
   }
 
   /// Every app in the usual places, read off the main thread; the picker lists them as they arrive.

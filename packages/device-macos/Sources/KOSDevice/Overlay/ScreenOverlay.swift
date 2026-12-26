@@ -12,13 +12,22 @@ final class ScreenOverlay {
   /// The rounded corners of a MacBook's own screen, in points; other displays are square.
   private static let builtInCornerRadius: CGFloat = 10
 
+  static func cornerRadius(of display: CGDirectDisplayID) -> CGFloat {
+    CGDisplayIsBuiltin(display) != 0 ? builtInCornerRadius : 0
+  }
+
+  /// Whether the session's own border shows: not where Whole screen's is.
+  var framed = true {
+    didSet { border.isHidden = !framed }
+  }
+
   init(screen: NSScreen, display: CGDirectDisplayID) {
     displayFrame = CGDisplayBounds(display)
     window = OverlayWindow(frame: screen.frame)
     let view = NSView(frame: CGRect(origin: .zero, size: screen.frame.size))
     view.wantsLayer = true
     window.contentView = view
-    border = GlowBorder(topCornerRadius: CGDisplayIsBuiltin(display) != 0 ? Self.builtInCornerRadius : 0)
+    border = GlowBorder(topCornerRadius: Self.cornerRadius(of: display))
     cursor = KOSCursor(contentsScale: screen.backingScaleFactor)
     stage.frame = view.bounds
     border.frame = view.bounds
@@ -35,11 +44,8 @@ final class ScreenOverlay {
     window.fade(to: 1)
   }
 
-  func hide(done: @escaping () -> Void) {
-    window.fade(to: 0) { [window] in
-      window.orderOut(nil)
-      done()
-    }
+  func hide() {
+    window.fade(to: 0) { [window] in window.orderOut(nil) }
   }
 
   func setPaused(_ paused: Bool) {

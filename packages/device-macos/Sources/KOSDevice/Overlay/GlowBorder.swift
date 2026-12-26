@@ -5,9 +5,22 @@ import QuartzCore
 ///
 /// Two layers on one path that hugs the screen's edge: a soft bloom that
 /// breathes, and a crisp rim whose colour sweeps slowly round, KOS's blue
-/// into violet. Paused, both turn amber and hold still, so the state reads
-/// from across the room.
+/// into violet. Whole screen's is thicker, and violet all round. Paused, both
+/// turn amber and hold still, so the state reads from across the room.
 final class GlowBorder: CALayer {
+  enum Look {
+    case session, whole
+
+    var bloomWidth: CGFloat { self == .whole ? 18 : 10 }
+    var rimWidth: CGFloat { self == .whole ? 7 : 3.5 }
+    var colour: NSColor { self == .whole ? Palette.violet : Palette.accent }
+    /// The rim's, as it sweeps round.
+    var sweep: [NSColor] {
+      self == .whole ? [Palette.violet, Palette.violet] : [Palette.accent, Palette.violet, Palette.accent, Palette.violet, Palette.accent]
+    }
+  }
+
+  private let look: Look
   private let bloom = CAShapeLayer()
   private let rim = CALayer()
   private let rimMask = CAShapeLayer()
@@ -21,21 +34,19 @@ final class GlowBorder: CALayer {
   /// A macOS window's corner, which the glow follows when it wraps one.
   static let windowCornerRadius: CGFloat = 12
 
-  private static let bloomWidth: CGFloat = 10
-  private static let rimWidth: CGFloat = 3.5
-
   /// `topCornerRadius` follows the display's own rounded corners, so the light sits on the glass's edge.
-  init(topCornerRadius: CGFloat) {
+  init(topCornerRadius: CGFloat, look: Look = .session) {
+    self.look = look
     self.topCornerRadius = topCornerRadius
     super.init()
     bloom.fillColor = nil
-    bloom.lineWidth = Self.bloomWidth
+    bloom.lineWidth = look.bloomWidth
     bloom.shadowOffset = .zero
     bloom.shadowRadius = 26
     bloom.shadowOpacity = 1
     rimMask.fillColor = nil
     rimMask.strokeColor = NSColor.white.cgColor
-    rimMask.lineWidth = Self.rimWidth
+    rimMask.lineWidth = look.rimWidth
     rim.mask = rimMask
     sweep.type = .conic
     sweep.startPoint = CGPoint(x: 0.5, y: 0.5)
@@ -47,6 +58,7 @@ final class GlowBorder: CALayer {
   }
 
   override init(layer: Any) {
+    look = (layer as? GlowBorder)?.look ?? .session
     topCornerRadius = (layer as? GlowBorder)?.topCornerRadius ?? 0
     super.init(layer: layer)
   }
@@ -58,12 +70,12 @@ final class GlowBorder: CALayer {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     let path = aroundWindow
-      ? CGPath(roundedRect: bounds.insetBy(dx: Self.rimWidth / 2, dy: Self.rimWidth / 2),
+      ? CGPath(roundedRect: bounds.insetBy(dx: look.rimWidth / 2, dy: look.rimWidth / 2),
                cornerWidth: Self.windowCornerRadius, cornerHeight: Self.windowCornerRadius, transform: nil)
-      : Self.edgePath(in: bounds, topRadius: topCornerRadius)
+      : Self.edgePath(in: bounds.insetBy(dx: look.rimWidth / 2, dy: look.rimWidth / 2), topRadius: topCornerRadius)
     bloom.frame = bounds
     bloom.path = path
-    bloom.shadowPath = path.copy(strokingWithWidth: Self.bloomWidth, lineCap: .round, lineJoin: .round, miterLimit: 0)
+    bloom.shadowPath = path.copy(strokingWithWidth: look.bloomWidth, lineCap: .round, lineJoin: .round, miterLimit: 0)
     rim.frame = bounds
     rimMask.frame = bounds
     rimMask.path = path
@@ -77,12 +89,10 @@ final class GlowBorder: CALayer {
   func setPaused(_ paused: Bool) {
     CATransaction.begin()
     CATransaction.setAnimationDuration(0.35)
-    let colour = paused ? Palette.amber : Palette.accent
+    let colour = paused ? Palette.amber : look.colour
     bloom.strokeColor = colour.withAlphaComponent(0.9).cgColor
     bloom.shadowColor = colour.cgColor
-    sweep.colors = paused
-      ? [Palette.amber, Palette.amber].map(\.cgColor)
-      : [Palette.accent, Palette.violet, Palette.accent, Palette.violet, Palette.accent].map(\.cgColor)
+    sweep.colors = (paused ? [Palette.amber, Palette.amber] : look.sweep).map(\.cgColor)
     CATransaction.commit()
     if paused {
       bloom.removeAnimation(forKey: "breathe")
@@ -119,9 +129,8 @@ final class GlowBorder: CALayer {
     return turn
   }
 
-  /// The screen's edge, a little inside it so the rim is fully on the glass; rounded only where the display is.
-  private static func edgePath(in bounds: CGRect, topRadius: CGFloat) -> CGPath {
-    let rect = bounds.insetBy(dx: rimWidth / 2, dy: rimWidth / 2)
+  /// The screen's edge, `rect` a little inside it so the rim is fully on the glass; rounded only where the display is.
+  private static func edgePath(in rect: CGRect, topRadius: CGFloat) -> CGPath {
     let r = min(topRadius, rect.width / 2, rect.height / 2)
     let path = CGMutablePath()
     // Layer space is bottom-left origin, so the top edge is maxY.
