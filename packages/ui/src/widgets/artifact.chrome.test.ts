@@ -848,29 +848,34 @@ describe.skipIf(!CHROME)("a page's frame in a real Chrome", () => {
     </script></body>`);
     await send("Page.navigate", { url: `${base}${path}` });
   }
-  /** Ask the sheet page a probe until its answer passes `ready`, up to a bound; the last answer, which a test then holds. */
+  /** One probe of the sheet page, and its answer; undefined when none came in time. */
+  async function answerOf(name: string, bound: number): Promise<unknown> {
+    const key = JSON.stringify(name);
+    await value(`delete answers[${key}]; document.getElementById("f").contentWindow.frames[0].postMessage({ ask: ${key} }, "*")`);
+    for (const end = Date.now() + bound; Date.now() < end; ) {
+      await pause(50);
+      const raw = await value(`answers[${key}]`);
+      if (typeof raw === "string") return JSON.parse(raw);
+    }
+    return undefined;
+  }
+  /** Ask the sheet page a probe until its answer passes `ready`, up to a bound; the last answer, which a test then holds. A page still loading hears nothing, so it is asked again. */
   async function ask<T>(name: string, ready: (v: T) => boolean = () => true): Promise<T> {
     let last: T | undefined;
     for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(100)) {
-      await value(`delete answers[${JSON.stringify(name)}]; document.getElementById("f").contentWindow.frames[0].postMessage({ ask: ${JSON.stringify(name)} }, "*")`);
-      await pause(50);
-      const raw = await value(`answers[${JSON.stringify(name)}]`);
-      if (typeof raw !== "string") continue;
-      last = JSON.parse(raw) as T;
+      const got = (await answerOf(name, 1000)) as T | undefined;
+      if (got === undefined) continue;
+      last = got;
       if (ready(last)) return last;
     }
     if (last === undefined) throw new Error(`The sheet page never answered ${name} in ${BOUND_MS} ms`);
     return last;
   }
-
-  /** Do something on a sheet page that has answered: told once, however long its answer takes, as a second press would press again. */
+  /** Do something on a sheet page that has answered: told once, however late its answer, as told twice it would press twice. */
   async function tell(name: string): Promise<unknown> {
-    await value(`delete answers[${JSON.stringify(name)}]; document.getElementById("f").contentWindow.frames[0].postMessage({ ask: ${JSON.stringify(name)} }, "*")`);
-    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(50)) {
-      const told = await value(`answers[${JSON.stringify(name)}]`);
-      if (typeof told === "string") return JSON.parse(told);
-    }
-    throw new Error(`The sheet page never answered ${name} in ${BOUND_MS} ms`);
+    const got = await answerOf(name, BOUND_MS);
+    if (got === undefined) throw new Error(`The sheet page never answered ${name} in ${BOUND_MS} ms`);
+    return got;
   }
 
   const sheetData = (sheet: Record<string, unknown>): string => `<script type="application/json" data-sheet>${JSON.stringify({ sheets: [sheet] })}</script>`;
