@@ -32,8 +32,7 @@ public struct CalendarMoveSheet: View {
           .font(.kos(.small)).foregroundStyle(Theme.muted)
           .fixedSize(horizontal: false, vertical: true)
       }
-      HStack(spacing: 8) {
-        Spacer(minLength: 0)
+      ChipFlow(spacing: 8, trailing: true) {
         Button("Cancel") { model.cancelMove() }
           .buttonStyle(KOSButtonStyle(.secondary))
           .keyboardShortcut(.cancelAction)

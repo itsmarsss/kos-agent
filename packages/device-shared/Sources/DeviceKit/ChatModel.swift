@@ -238,6 +238,8 @@ public final class ChatModel: ObservableObject {
   public struct Story: Equatable, Sendable {
     public let said: String?
     public let text: String
+    /// Whose words it is, when not KOS's own: a blob asked by name.
+    public let from: String?
   }
 
   /// The frame ids a turn on the go saw, oldest first, by the words it is about.
@@ -253,6 +255,8 @@ public final class ChatModel: ObservableObject {
     public let from: String?
     /// A turn waiting on the owner: gone once the chat is shown again.
     public let waiting: Bool
+    /// Which of the owner's words it answers, when KOS says.
+    public let said: String?
   }
 
   @Published public private(set) var conversation: String?
@@ -272,6 +276,15 @@ public final class ChatModel: ObservableObject {
   }
   @Published private var onWay: [OnWay] = [] {
     didSet { sendingFiles = sendingFiles.filter { sending.contains($0.key) } }
+  }
+  /// The words on their way that nothing has answered: a blob's answer is a notice, and the words it answers never come
+  /// to the chat.
+  private var owed: [String] {
+    var owed = sending
+    for notice in notices where !notice.waiting {
+      if let said = notice.said, let at = owed.firstIndex(of: said) { owed.remove(at: at) }
+    }
+    return owed
   }
   /// Any of the words on their way were sent from here.
   public var sentFromHere: Bool { onWay.contains(where: \.mine) }
@@ -510,7 +523,7 @@ public final class ChatModel: ObservableObject {
   /// to the first: the chat a status named them in, or, before any did, the first one shown. An ask made in the chat now
   /// shown stays, though it came
   /// before it was: the first chat's first turn can ask while the window still shows none.
-  public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, mode: ChatMode = .ask, pictures: [Int: String] = [:]) {
+  public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, mode: ChatMode = .ask, pictures: [Int: String] = [:]) {
     let fresh = conversation != self.conversation
     // Words sent while no chat was shown are on their way to the chat they went in, what their turn saw with them.
     let theirs = self.conversation == nil && (upcoming.map { $0 == conversation } ?? unshown)
@@ -526,16 +539,25 @@ public final class ChatModel: ObservableObject {
     // Still waiting until the chat has them.
     onWay = fresh && !theirs ? [] : onWay.filter { !said.contains($0.words) }
     var kept = fresh ? [] : notices.filter { !$0.waiting }
-    if let notice { kept.append(Notice(after: said.count, text: notice.text, from: notice.from, waiting: notice.waiting)) }
+    if let notice { kept.append(Notice(after: said.count, text: notice.text, from: notice.from, waiting: notice.waiting, said: answering)) }
     notices = kept
+    // A turn of the chat left is not this one's; one this chat shows answered has its words there, never twice.
+    let elsewhere = fresh && !theirs
+    // One a notice answers (a blob's, whose words this chat never holds) is said there, under its name.
+    let noticed = notice?.waiting == false ? answering : nil
+    stories.removeAll { story in elsewhere || (story.said.map { $0 == noticed || Self.answer(to: $0, in: lines) } ?? false) }
+    if elsewhere {
+      live = []
+      working = false
+    }
     let lastIsKOS: Bool = {
       if case .kos = lines.last { return true }
       return false
     }()
     // Answered by KOS's words after the owner's, or by an answer outside them; a wait on the owner or words the turn
     // heard leave the turn running, its story and pictures with it.
-    let answered = sending.isEmpty && ((notice.map { !$0.waiting } ?? false) || lastIsKOS)
-    working = !sending.isEmpty || (working && !answered)
+    let answered = owed.isEmpty && ((notice.map { !$0.waiting } ?? false) || lastIsKOS)
+    working = !owed.isEmpty || (working && !answered)
     if answered {
       stories = []
       live = []
@@ -558,7 +580,7 @@ public final class ChatModel: ObservableObject {
   /// from before it said so (nil) took any words starting with "/" as one. `unread`, with `error`: a Stop took the
   /// words `said` before KOS read them, and these are the words as they stood.
   public func status(
-    taken: Bool, story: String??, error: String?, said: String? = nil, conversation: String? = nil, waiting: Wait? = nil, held: Bool = false,
+    taken: Bool, story: String??, from: String? = nil, error: String?, said: String? = nil, conversation: String? = nil, waiting: Wait? = nil, held: Bool = false,
     command: Bool? = nil, unread: String? = nil
   ) {
     guard isAbout(conversation, said: said, taken: taken) else { return }
@@ -610,14 +632,14 @@ public final class ChatModel: ObservableObject {
       // The steps of a turn the chat already shows answered, told once more as it closed: nothing new.
       if sending.isEmpty, let said, answered(said) { return }
       // Each turn keeps its own: one said meanwhile does not overwrite the one running.
-      let next = Story(said: said, text: steps)
+      let next = Story(said: said, text: steps, from: from)
       if let at = stories.firstIndex(where: { $0.said == said }) { stories[at] = next } else { stories.append(next) }
       working = true
     case .some(.none):
-      // That turn is done; one still going keeps the foot.
+      // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
       stories.removeAll { said == nil || $0.said == said }
       live.removeAll { said == nil || $0.said == said }
-      working = !stories.isEmpty
+      working = !stories.isEmpty || (said != nil && owed.contains { $0 != said })
     case .none:
       break
     }
@@ -685,6 +707,20 @@ public final class ChatModel: ObservableObject {
       case .you(let text, _, _) = lines[at], text == said
     else { return nil }
     return lines[(at + 1)...]
+  }
+
+  /// The latest such words of the owner's have KOS's answer somewhere under them.
+  private static func answer(to said: String, in lines: [Line]) -> Bool {
+    guard let at = lines.lastIndex(where: { if case .you(let text, _, _) = $0 { return text == said } else { return false } }) else { return false }
+    return lines[(at + 1)...].contains { if case .kos = $0 { return true } else { return false } }
+  }
+
+  /// A story told in pieces, whole again: the first `keep` characters of the one on the turn for `said`, and what
+  /// follows them. Nil when this window does not have that much of it.
+  public func pieced(_ said: String?, keep: Int, more: String) -> String? {
+    let has = (stories.first { $0.said == said }?.text ?? "").unicodeScalars
+    guard keep >= 0, let end = has.index(has.startIndex, offsetBy: keep, limitedBy: has.endIndex) else { return nil }
+    return String(String.UnicodeScalarView(has[..<end])) + more
   }
 
   /// The owner's words are the chat's latest and not yet answered: the turn on them is in the chat already.
@@ -848,17 +884,28 @@ public final class ChatModel: ObservableObject {
     story.map(Self.read) ?? ([], "")
   }
 
-  /// A story as the thread draws it: the steps so far, and what KOS is saying after them.
+  /// A story as the thread draws it: the steps so far, and what KOS is saying, its paragraphs as they were said.
   public static func read(_ story: String) -> (steps: [Step], words: String) {
-    // A long story comes as its tail, cut mid-line after a "…": that first line is a fragment.
+    // A KOS that sends only the end of a long story starts it with "…": its first line is then a fragment, left out
+    // where more follows.
     let all = story.components(separatedBy: "\n")
-    let lines = (story.hasPrefix("…") ? Array(all.dropFirst()) : all).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-    let steps = lines.filter { $0.hasPrefix(stepMark) }.map { line -> Step in
+    var steps: [Step] = []
+    var words: [String] = []
+    for line in story.hasPrefix("…") && all.count > 1 ? all.dropFirst() : all[...] {
+      guard line.hasPrefix(stepMark) else {
+        words.append(line)
+        continue
+      }
       let summary = String(line.dropFirst(stepMark.count))
-      if summary.hasSuffix(failedMark) { return Step(summary: String(summary.dropLast(failedMark.count)), failed: true) }
-      return Step(summary: summary.hasSuffix(doneMark) ? String(summary.dropLast(doneMark.count)) : summary)
+      if summary.hasSuffix(failedMark) {
+        steps.append(Step(summary: String(summary.dropLast(failedMark.count)), failed: true))
+      } else {
+        steps.append(Step(summary: summary.hasSuffix(doneMark) ? String(summary.dropLast(doneMark.count)) : summary))
+      }
+      // What is said after a step is another paragraph than what was said before it.
+      words.append("")
     }
-    return (steps, lines.filter { !$0.hasPrefix(stepMark) }.joined(separator: "\n"))
+    return (steps, words.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines))
   }
 
   /// An approval or a session ask is up: the running turn is held on the owner, and its foot says so with no dots and no clock.

@@ -5,11 +5,13 @@ import SwiftUI
 /// KOS for Mac's calendar window: the week by default, or a day, the month
 /// or the agenda, with the way back and forth and New at the top, where
 /// each connected account stands under them, and the item or the editor in a panel at the
-/// right. A double press on an empty time, or a sweep down it, makes an
+/// right: beside the days, or over them where they would be crushed. Narrow, a
+/// week is three days and a month's days hold dots. A double press on an empty time, or a sweep down it, makes an
 /// event there; a KOS event or a task dragged asks to move first; a day in
 /// the month opens that day.
 public struct CalendarView: View {
   @ObservedObject private var model: CalendarModel
+  @ObservedObject private var controls: WindowControls
   @State private var editing: Editing?
   /// The words of what just happened, shown for a moment at the foot.
   @State private var said: CalendarModel.Said?
@@ -22,42 +24,52 @@ public struct CalendarView: View {
   }
 
   public static let size = CGSize(width: 1000, height: 700)
-  public static let smallest = CGSize(width: 760, height: 480)
+  public static let smallest = CGSize(width: 440, height: 480)
   /// The panel's width, for an item or the editor.
   static let panel: CGFloat = 330
-  /// Room for the window's own lights at the top left.
-  static let lights: CGFloat = 76
+  /// Narrower than this seven columns cannot be read: the dashboard's `NARROW_PX`.
+  static let narrow: CGFloat = 640
+  /// The narrowest window whose week can be read with the panel beside it.
+  static let beside: CGFloat = 900
 
-  public init(model: CalendarModel) {
+  @MainActor
+  public init(model: CalendarModel, controls: WindowControls? = nil) {
     self.model = model
+    self.controls = controls ?? WindowControls()
   }
 
   private var clock: CalendarClock { model.clock }
 
-  /// The span's name: the day, or the month it is in.
-  private var title: String {
-    model.span == .day ? CalendarWords.date(model.anchor, clock, weekday: true) : CalendarWords.month(model.anchor, clock)
+  public var body: some View {
+    GeometryReader { window in page(width: window.size.width) }
+      // Up to the window's top edge: its title bar is clear, and its controls are the bar's own.
+      .ignoresSafeArea(.container, edges: .top)
   }
 
-  public var body: some View {
-    VStack(spacing: 0) {
-      bar
+  private func page(width: CGFloat) -> some View {
+    let narrow = width < Self.narrow, beside = width >= Self.beside
+    return VStack(spacing: 0) {
+      bar(narrow: narrow)
       CalendarStatusLine(model: model)
         .padding(.horizontal, 16)
         .padding(.bottom, model.standing == nil ? 0 : 8)
       Hairline()
-      HStack(spacing: 0) {
-        content.frame(maxWidth: .infinity, maxHeight: .infinity)
-        if editing != nil || model.opened != nil {
-          Rectangle().fill(Theme.line).frame(width: 1)
-          side.frame(width: Self.panel).transition(.move(edge: .trailing).combined(with: .opacity))
+      // The panel has one place at every width, so what is being written in it outlives a resize: beside the days they
+      // give it its room, and filling the window they are out of reach under it.
+      content(narrow: narrow)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.trailing, beside && panelOpen ? Self.panel : 0)
+        .disabled(narrow && panelOpen)
+        .accessibilityHidden(narrow && panelOpen)
+        .overlay(alignment: .trailing) {
+          if panelOpen { side(over: !beside, filling: narrow) }
         }
-      }
+        .clipped()
     }
     .overlay(alignment: .bottomTrailing) { note }
     .menuCardHost()
     .background(Theme.bg)
-    .animation(Theme.spring, value: editing != nil || model.opened != nil)
+    .animation(Theme.spring, value: panelOpen)
     .sheet(item: Binding(get: { model.pendingMove }, set: { if $0 == nil { model.cancelMove() } })) { move in
       CalendarMoveSheet(model: model, move: move)
     }
@@ -71,44 +83,24 @@ public struct CalendarView: View {
     }
   }
 
+  private var panelOpen: Bool { editing != nil || model.opened != nil }
+
   // MARK: The bar
 
-  private var bar: some View {
-    HStack(spacing: 8) {
-      IconButton(symbol: "chevron.left", label: "Before") { model.step(-1) }
-        .keyboardShortcut(.leftArrow, modifiers: .command)
-      Button("Today") { model.goToday() }
-        .buttonStyle(KOSButtonStyle(.secondary, small: true))
-        .keyboardShortcut("t", modifiers: .command)
-      IconButton(symbol: "chevron.right", label: "After") { model.step(1) }
-        .keyboardShortcut(.rightArrow, modifiers: .command)
-      Text(title).font(.kos(.title, .semibold)).foregroundStyle(Theme.text).lineLimit(1).padding(.leading, 4)
-      if model.loading { ProgressView().controlSize(.small) }
-      Spacer(minLength: 8)
-      HStack(spacing: 4) {
-        ForEach([CalendarModel.Span.day, .week, .month, .agenda]) { span in
-          Button(span.title) { model.span = span }.buttonStyle(ChipStyle(selected: model.span == span)).fixedSize()
-        }
-      }
-      Button {
+  private func bar(narrow: Bool) -> some View {
+    CalendarBar(
+      clock: clock, span: model.span, anchor: model.anchor, narrow: narrow, loading: model.loading, off: model.off, controls: controls,
+      step: { model.step($0, narrow: narrow) }, today: { model.goToday() }, choose: { model.span = $0 },
+      make: {
         model.opened = nil
         editing = .new(model.anchor)
-      } label: {
-        Label("New", systemImage: "plus")
-      }
-      .buttonStyle(KOSButtonStyle(.primary, small: true))
-      .keyboardShortcut("n", modifiers: .command)
-      .disabled(model.off)
-    }
-    .padding(.leading, Self.lights)
-    .padding(.trailing, 16)
-    .frame(height: 52)
+      })
   }
 
   // MARK: The span
 
   @ViewBuilder
-  private var content: some View {
+  private func content(narrow: Bool) -> some View {
     if model.off {
       VStack(spacing: 10) {
         Tile("calendar", tint: Theme.muted)
@@ -141,18 +133,19 @@ public struct CalendarView: View {
           .padding(.horizontal, 16)
           .padding(.vertical, 6)
         }
-        span
+        span(narrow: narrow)
       }
     }
   }
 
   @ViewBuilder
-  private var span: some View {
+  private func span(narrow: Bool) -> some View {
     let now = model.now()
+    let days = model.days(narrow: narrow)
     switch model.span {
     case .day, .week:
       CalendarTimeGrid(
-        days: model.days, clock: clock, now: now, selected: model.opened?.id, open: open,
+        days: days, clock: clock, now: now, selected: model.opened?.id, open: open,
         make: { time in
           model.opened = nil
           editing = .at(time, until: nil)
@@ -163,14 +156,19 @@ public struct CalendarView: View {
         },
         move: { model.ask($0) }
       )
-      .id(model.range.from)
+      .id(days.first?.day)
     case .month:
-      CalendarMonthGrid(month: model.anchor, days: model.days, clock: clock, now: now, picked: nil, titles: 3) { model.pick($0, as: .day) }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+      GeometryReader { grid in
+        CalendarMonthGrid(
+          month: model.anchor, days: days, clock: clock, now: now, picked: nil,
+          titles: narrow ? 0 : CalendarMonthGrid.titles(height: grid.size.height, most: 3)
+        ) { model.pick($0, as: .day) }
+      }
+      .padding(.horizontal, 8)
+      .padding(.bottom, 8)
     case .agenda:
       ScrollView {
-        CalendarAgenda(days: model.days, clock: clock, now: now, empty: "Nothing in these two weeks.", open: open)
+        CalendarAgenda(days: days, clock: clock, now: now, empty: "Nothing in these two weeks.", open: open)
           .padding(.horizontal, 20)
           .padding(.bottom, 20)
           .frame(maxWidth: 720, alignment: .leading)
@@ -186,11 +184,21 @@ public struct CalendarView: View {
 
   // MARK: The panel
 
-  private var side: some View {
+  /// `over` the days, lifted off them; `filling` the window, where what it left of them would be a sliver.
+  private func side(over: Bool, filling: Bool) -> some View {
+    card
+      .frame(width: filling ? nil : Self.panel)
+      // The ground alone casts the shadow: on the card, its words and buttons would each cast one.
+      .background { Theme.panel.shadow(color: .black.opacity(over && !filling ? 0.22 : 0), radius: 14) }
+      .overlay(alignment: .leading) { if !filling { Rectangle().fill(Theme.line).frame(width: 1) } }
+      .transition(.move(edge: .trailing).combined(with: .opacity))
+  }
+
+  private var card: some View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
         Spacer()
-        IconButton(symbol: "xmark", label: "Close") {
+        IconButton(symbol: "xmark", label: "Close the event") {
           editing = nil
           model.opened = nil
         }
@@ -211,7 +219,6 @@ public struct CalendarView: View {
         .padding(.bottom, 18)
       }
     }
-    .background(Theme.panel)
   }
 
   @ViewBuilder

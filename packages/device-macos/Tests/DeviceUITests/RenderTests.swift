@@ -847,7 +847,7 @@ struct RenderTests {
       chat: URL(string: "http://127.0.0.1:4417/#/chats/c1"), offered: [5, 15], timeout: 60)
     model.remaining = 44
     let size = try render("consent", ConsentView(model: model))
-    #expect(size.width == 380)
+    #expect(size.width == 420)
     // The last seconds: the bar and the words in warn, the sheet the same size.
     model.remaining = 8
     #expect(try render("consent-soon", ConsentView(model: model)) == size)

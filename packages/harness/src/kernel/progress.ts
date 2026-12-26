@@ -144,11 +144,14 @@ export type ProgressEvent =
 
 export type ProgressListener = (event: ProgressEvent) => void;
 
-/** What takes secrets out of a turn's words, and how much of a stream it needs held back to see a value whole. */
+/** What takes secrets out of a turn's words, and how much of a stream so far it can be shown with no value split. */
 export interface ProgressScrubber {
   scrub(text: string): string;
-  holdBack(): number;
+  settled(text: string): number;
 }
+
+/** What ends the words being said: the turn goes on to something else. Anything told beside them (a chat named, a note, a picture) leaves the held ones held. */
+const ENDS_WORDS: ReadonlySet<ProgressEvent["kind"]> = new Set(["turn-start", "turn-end", "tool-start", "fresh", "heard"]);
 
 /**
  * How much of a turn's streamed words are kept so a reader arriving late can
@@ -208,11 +211,11 @@ export class ProgressBus {
   private readonly inFlight = new Map<string, ProgressEvent[]>();
   private readonly textSize = new Map<string, number>();
 
-  /** Streamed words not yet passed on, per conversation: a secret's start, perhaps, its rest still to come. */
+  /** Streamed words not yet passed on, as they came, per conversation: a secret's start, perhaps, its rest still to come. */
   private readonly held = new Map<string, { of: "reasoning" | "text"; text: string }>();
 
   /** `scrubber` takes secret values out of an event's words before anyone sees or keeps them. */
-  constructor(private readonly scrubber: ProgressScrubber = { scrub: (text) => text, holdBack: () => 0 }) {}
+  constructor(private readonly scrubber: ProgressScrubber = { scrub: (text) => text, settled: (text) => text.length }) {}
 
   subscribe(listener: ProgressListener): () => void {
     this.listeners.add(listener);
@@ -291,28 +294,26 @@ export class ProgressBus {
   emit(given: ProgressEvent): void {
     if (given.kind === "delta") return this.stream(given);
     // Words held for this conversation go first, so they stay ahead of what follows them.
-    this.release(given.conversationId);
+    if (ENDS_WORDS.has(given.kind)) this.release(given.conversationId);
     // When a turn began, so a reader joining it later counts from then, not from when it joined.
     const stamped = given.kind === "turn-start" && given.at === undefined ? { ...given, at: Date.now() } : given;
     this.deliver(scrubbed(stamped, (text) => this.scrubber.scrub(text)));
   }
 
   /**
-   * A piece of streamed words, passed on scrubbed, all but its end: the
-   * scrubber's hold-back is kept until more come, so a secret split across
-   * pieces is whole when it is looked for. What is held goes
-   * out before the turn's next step, or its end.
+   * A piece of streamed words, passed on scrubbed at once, all but an end
+   * that may be the start of a secret: that is kept until more come, so a
+   * secret split across pieces is whole when it is looked for. What is held
+   * goes out before the turn's next step, or its end.
    */
   private stream(event: Extract<ProgressEvent, { kind: "delta" }>): void {
     const id = event.conversationId;
     if (this.held.get(id)?.of !== event.of) this.release(id);
-    const clean = this.scrubber.scrub((this.held.get(id)?.text ?? "") + event.text);
-    let cut = Math.max(0, clean.length - this.scrubber.holdBack());
-    // Never between the halves of a character.
-    if (cut > 0 && cut < clean.length && /[\uD800-\uDBFF]/.test(clean[cut - 1]!)) cut -= 1;
-    if (cut < clean.length) this.held.set(id, { of: event.of, text: clean.slice(cut) });
+    const text = (this.held.get(id)?.text ?? "") + event.text;
+    const cut = this.scrubber.settled(text);
+    if (cut < text.length) this.held.set(id, { of: event.of, text: text.slice(cut) });
     else this.held.delete(id);
-    if (cut > 0) this.deliver({ ...event, text: clean.slice(0, cut) });
+    if (cut > 0) this.deliver({ ...event, text: this.scrubber.scrub(text.slice(0, cut)) });
   }
 
   /** What is held for a conversation, passed on now. */
@@ -320,7 +321,7 @@ export class ProgressBus {
     const held = this.held.get(id);
     if (!held) return;
     this.held.delete(id);
-    this.deliver({ kind: "delta", conversationId: id, of: held.of, text: held.text });
+    this.deliver({ kind: "delta", conversationId: id, of: held.of, text: this.scrubber.scrub(held.text) });
   }
 
   private deliver(event: ProgressEvent): void {
