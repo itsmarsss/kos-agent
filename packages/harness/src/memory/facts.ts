@@ -474,10 +474,16 @@ export class FactsStore {
     })();
   }
 
-  private fact(row: Row): Fact {
+  private fact(row: Row, maker: string | null = this.origins.of("claim", row.id)?.name ?? null): Fact {
     // One an app kept before makers were, or through the caller routes, names it as its source.
-    const by = this.origins.of("claim", row.id)?.name ?? (row.source?.startsWith("caller:") ? row.source.slice("caller:".length) : undefined);
+    const by = maker ?? (row.source?.startsWith("caller:") ? row.source.slice("caller:".length) : undefined);
     return { ...toFact(row), ...(by === undefined ? {} : { by }) };
+  }
+
+  /** A list's makers are looked up once: every recall reads every claim. */
+  private facts(rows: Row[]): Fact[] {
+    const makers = this.origins.names("claim");
+    return rows.map((row) => this.fact(row, makers.get(String(row.id)) ?? null));
   }
 
   private byId(id: number): Fact | undefined {
@@ -516,7 +522,7 @@ export class FactsStore {
            ORDER BY updated_at DESC LIMIT ?`,
         ).all(userId, ...scopes, limit) as Row[])
       : (this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND superseded_at IS NULL AND forgotten_at IS NULL ORDER BY updated_at DESC LIMIT ?`).all(userId, limit) as Row[]);
-    return rows.map((row) => this.fact(row));
+    return this.facts(rows);
   }
 
   /** Entries that go into every prompt without needing to be matched. */
@@ -600,7 +606,7 @@ export class FactsStore {
 
   /** Every claim ever made under a key, any scope, oldest first. */
   history(userId: string, key: string): Fact[] {
-    return (this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND forgotten_at IS NULL ORDER BY created_at, id`).all(userId, key) as Row[]).map((row) => this.fact(row));
+    return this.facts(this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND forgotten_at IS NULL ORDER BY created_at, id`).all(userId, key) as Row[]);
   }
 
   /** Where a claim came from and what it replaced. */

@@ -87,6 +87,11 @@ export class Origins {
     return r ? { id: r.caller_id, name: r.caller, job: r.job === 1, stamp: r.stamp, at: r.at } : undefined;
   }
 
+  /** The app that made each thing of a kind, by its ref: one lookup for a whole list. */
+  names(kind: MadeKind): Map<string, string> {
+    return new Map(this.db.prepare(`SELECT ref, caller FROM caller_origins WHERE kind = ?`).raw().all(kind) as [string, string][]);
+  }
+
   /** Who made a schedule: the one with this id made at this moment, never another that has its id. */
   scheduleMaker(schedule: { id: number; createdAt: number }): Origin | undefined {
     const made = this.of("schedule", schedule.id);
