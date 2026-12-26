@@ -367,6 +367,8 @@ public struct ChatModels: Decodable, Equatable, Sendable {
   public let current: String
   public let choices: [String]
   public let labels: [String: String]?
+  /// Their display names, where one model answers every chat.
+  public let names: [String: String]?
   public let error: String?
 }
 

@@ -69,6 +69,12 @@ struct ComposerControlsTests {
     #expect(now.state.auto)
   }
 
+  /// A model one KOS answers every chat with goes by its display name too, where KOS says it, else by its id.
+  @Test func aModelGoesByItsName() {
+    chat.models(.init(current: "local-9", choices: ["local-9", "small-2"], names: ["local-9": "Local 9"]))
+    #expect(chat.models?.name == "Local 9" && chat.models?.label("small-2") == "small-2" && chat.models?.offered == true)
+  }
+
   /// Off the line only the microphone can still be shut; a Stop pressed is down until the turn ends.
   @Test func whatIsOff() {
     chat.draft = "Tidy"

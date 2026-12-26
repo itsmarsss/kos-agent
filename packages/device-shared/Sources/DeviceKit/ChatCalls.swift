@@ -53,7 +53,7 @@ public enum ChatCalls {
       model.chats(p.chats.map { .init(id: $0.id, title: $0.title, updated: Date(timeIntervalSince1970: $0.updatedAt / 1000), place: $0.place.map(place)) })
     case .models:
       let p = try call.params(ChatModels.self)
-      model.models(.init(current: p.current, choices: p.choices, labels: p.labels), error: p.error)
+      model.models(.init(current: p.current, choices: p.choices, labels: p.labels, names: p.names), error: p.error)
     case .mentions:
       let p = try call.params(ChatMentions.self)
       model.mentions(p.mentions.map { .init(kind: $0.kind, id: $0.id, label: $0.label, hint: $0.hint) }, for: p.q)

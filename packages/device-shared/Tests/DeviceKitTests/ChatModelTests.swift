@@ -593,6 +593,22 @@ struct ChatModelTests {
     #expect(marks(sent) == [nil, true])
   }
 
+  /// Why heard words wait in the box is said while they do.
+  @Test func whyWordsWaitGoesWithThem() {
+    let model = ChatModel()
+    model.keep("open the rep", duringSession: false, box: .ifEmpty, why: "Not sent: muted.")
+    #expect(model.error == "Not sent: muted.")
+    model.draft = "open the report"
+    #expect(model.error == "Not sent: muted.")
+    model.draft = ""
+    #expect(model.error == nil)
+    // Another's word is not theirs to take away.
+    model.keep("open the rep", duringSession: false, box: .ifEmpty, why: "Not sent: muted.")
+    model.error = "KOS is not answering."
+    model.draft = ""
+    #expect(model.error == "KOS is not answering.")
+  }
+
   /// The clipboard, a suggestion and New chat are not the box: its mark is not theirs, and it keeps both words and mark.
   @Test func whatIsNotSentFromTheBoxIsNotJudgedByIt() {
     let model = ChatModel()

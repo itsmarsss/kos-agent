@@ -180,15 +180,18 @@ public final class ChatModel: ObservableObject {
     public let choices: [String]
     /// What to call each choice, where the engine names its models apart from their ids ("" is its default).
     public let labels: [String: String]?
+    /// The names of models known by their ids, where one answers every chat.
+    public let names: [String: String]?
 
-    public init(current: String, choices: [String], labels: [String: String]? = nil) {
+    public init(current: String, choices: [String], labels: [String: String]? = nil, names: [String: String]? = nil) {
       self.current = current
       self.choices = choices
       self.labels = labels
+      self.names = names
     }
 
     /// A choice as the owner reads it.
-    public func label(_ choice: String) -> String { labels?[choice] ?? choice }
+    public func label(_ choice: String) -> String { labels?[choice] ?? names?[choice] ?? choice }
 
     /// What answers, by its name alone: the list says which is the default.
     public var name: String { ModelName.plain(label(current)) }
@@ -293,6 +296,8 @@ public final class ChatModel: ObservableObject {
   public var leaving: () -> Void = {}
   /// The boxes of the chats not shown, by chat.
   private var boxes: [String: (draft: String, mark: HeardMark?, typed: Bool)] = [:]
+  /// Why the words heard and kept in the box were not sent, while it is said.
+  private var kept: String?
   /// The owner's own hand has been in the box since it was empty.
   public private(set) var draftTyped = false
   /// Heard words are being put in the box: no hand of the owner's.
@@ -351,7 +356,12 @@ public final class ChatModel: ObservableObject {
     didSet {
       guard draft != oldValue else { return }
       heardInBox.changed(from: oldValue, to: draft)
-      draftTyped = !draft.allSatisfy(\.isWhitespace) && (draftTyped || (!putting && draft != oldValue))
+      draftTyped = !draft.allSatisfy(\.isWhitespace) && (draftTyped || !putting)
+      // Why words wait in the box goes when they do.
+      if draft.isEmpty, let why = kept {
+        kept = nil
+        if error == why { error = nil }
+      }
       typed()
     }
   }
@@ -473,6 +483,7 @@ public final class ChatModel: ObservableObject {
   public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String, at: Date = Date()) {
     let taken = put(words, HeardMark(duringSession: duringSession, at: [at]), as: box)
     error = taken || box == .leave ? why : "\(why) \(VoiceWords.notKept)"
+    kept = taken ? why : nil
   }
 
   /// What is in the box, sent by the owner's hand with the names of the files that go with it, the box empty after.
