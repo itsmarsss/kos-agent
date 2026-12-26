@@ -1951,9 +1951,12 @@ in that chat's box ("Not sent: kept in the other chat."; `ChatModel.hears`).
 Words typed while no chat is shown are kept for the KOS they were typed to.
 On the iPhone another tab, or an artifact opened, is another place: it ends the listening too, and
 what was heard waits in the chat's box; what the owner had finished saying,
-its last words still on their way, goes at once (`Phone.leaveChat`).
+its last words still on their way, goes at once (`Phone.leaveChat`). So it
+does, to the chat it was said in, before the owner's ask for another chat
+is sent (`ChatModel.leaveForAnother`); where KOS shows another by itself it
+waits in the box of the one left.
 A Send still waiting for the last words is called off by a Stop, the cross,
-a mute, a key or another chat, and by the line to KOS dropping.
+a mute, a key or another KOS, and by the line to KOS dropping.
 
 **Words heard are never lost.** A recognizer revises what it heard and
 also loses it: a last result that is empty or holds only the tail, a

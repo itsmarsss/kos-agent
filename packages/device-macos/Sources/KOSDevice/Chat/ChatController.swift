@@ -127,7 +127,7 @@ final class ChatController {
     model.list = { [weak self] in self?.tell(.list) }
     model.hears(by: voice)
     model.switchTo = { [weak self] id in
-      if id != self?.model.conversation { self?.model.leaving() }
+      if id != self?.model.conversation { self?.model.leaveForAnother() }
       self?.tell(.switchTo(conversation: id))
     }
     model.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }

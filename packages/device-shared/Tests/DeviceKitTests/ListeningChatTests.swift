@@ -38,6 +38,33 @@ struct ListeningChatTests {
     #expect(chat.draft == "Mine half a sentence")
   }
 
+  /// Send pressed, then another chat before the last words are in: asked for by the owner, they go first; shown by KOS,
+  /// they wait in the box of the chat they were said in.
+  @Test func whatWasSentGoesBeforeAnotherChatIsAskedFor() async throws {
+    var sent: [String] = []
+    chat.send = { words, _, _ in sent.append(words) }
+    voice.send = { [chat] words, during, byHand in chat.sayHeard(words, duringSession: during, byHand: byHand) }
+    try await hear("make the chart") { $0.press() }
+    voice.press()
+    chat.say("/new")
+    #expect(sent == ["make the chart", "/new"] && voice.mic == .off && chat.draft.isEmpty)
+    try await hear("in blue") { $0.press() }
+    voice.press()
+    show("b")
+    #expect(sent.count == 2 && chat.draft.isEmpty)
+    show("a")
+    #expect(chat.draft == "in blue" && chat.draftHeard)
+  }
+
+  /// Why, then that the box did not take them: two sentences.
+  @Test func whyAndNotKeptAreTwoSentences() {
+    for (why, said) in [("Interrupted", "Interrupted. \(VoiceWords.notKept)"), ("Not sent: stopped.", "Not sent: stopped. \(VoiceWords.notKept)")] {
+      chat.draft = "Mine"
+      chat.keep("and this", duringSession: true, box: .afterHeard, why: why)
+      #expect(chat.error == said && chat.draft == "Mine")
+    }
+  }
+
   /// Each chat has a box of its own, its mark with it.
   @Test func eachChatKeepsItsDraft() async throws {
     try await hear("make the chart") { $0.add() }

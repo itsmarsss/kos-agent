@@ -412,7 +412,7 @@ public final class Phone: ObservableObject {
     chat.withFiles = { [weak self] in self?.tray.files.isEmpty == false }
     tray.added = { [weak self] in self?.chat.letGo() }
     chat.switchTo = { [weak self] id in
-      if id != self?.chat.conversation { self?.chat.leaving() }
+      if id != self?.chat.conversation { self?.chat.leaveForAnother() }
       self?.tell(.switchTo(conversation: id))
     }
     chat.askMentions = { [weak self] q in self?.tell(.mentions(q)) }

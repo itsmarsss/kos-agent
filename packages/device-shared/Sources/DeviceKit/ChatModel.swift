@@ -308,6 +308,7 @@ public final class ChatModel: ObservableObject {
   public var sentFromHere: Bool { onWay.contains(where: \.mine) }
   /// Told as this chat is about to be left for another, by the owner here or by KOS: what is being heard is its own.
   public var leaving: () -> Void = {}
+  private var settle: () -> Void = {}
   /// Whether files wait beside the box's words, which are the owner's own hand in it.
   public var withFiles: () -> Bool = { false }
   /// The boxes of the chats not shown, by chat.
@@ -513,7 +514,7 @@ public final class ChatModel: ObservableObject {
   /// send by hand, or, `byMute`, for hands-free to go on from. What the box does not take is said too, never lost without a word.
   public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String, byMute: Bool = false, at: Date = Date()) {
     let taken = put(words, HeardMark(duringSession: duringSession, at: [at]), as: box, byMute: byMute)
-    error = taken || box == .leave ? why : "\(why) \(VoiceWords.notKept)"
+    error = taken || box == .leave ? why : "\(why)\(why.hasSuffix(".") ? "" : ".") \(VoiceWords.notKept)"
     kept = taken ? why : nil
   }
 
@@ -536,7 +537,7 @@ public final class ChatModel: ObservableObject {
     hint = nil
     // A command is about the chat, not the app: it goes without the selection, which waits for the next words.
     let command = !how.spoken && ChatMenus.isCommand(said)
-    if command, said.split(separator: " ").first == "/new" { leaving() }
+    if command, said.split(separator: " ").first == "/new" { leaveForAnother() }
     let quoted = command || !quoting ? nil : quote
     if !command {
       if !files.isEmpty { sendingFiles[said] = files }
@@ -663,10 +664,18 @@ public final class ChatModel: ObservableObject {
   public func hears(by voice: VoiceModel) {
     voice.carries = { [weak self] in self?.carries ?? false }
     voice.letGo = { [weak self] in self?.letGo() }
+    settle = { [weak voice] in voice?.settleNow() }
     leaving = { [weak self, weak voice] in
       guard let self, let heard = voice?.leaveChat() else { return }
       if !put(heard) { error = VoiceWords.notKept }
     }
+  }
+
+  /// The owner asks for another chat: what they had finished saying goes to this one before KOS is asked, and the rest
+  /// stays in its box. A chat KOS shows by itself is another matter: what was said would go to that one.
+  public func leaveForAnother() {
+    settle()
+    leaving()
   }
 
   /// The chat shown, on its KOS.
