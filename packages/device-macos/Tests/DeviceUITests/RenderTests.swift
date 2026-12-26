@@ -462,17 +462,20 @@ struct RenderTests {
     let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: .darkAqua)
     window.contentView = host
-    for _ in 0..<8 {
-      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-      host.layoutSubtreeIfNeeded()
-    }
     let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-    host.cacheDisplay(in: host.bounds, to: rep)
-    // Down the middle, clear of the row's controls: the border is the only accent there.
-    let edges = (0..<rep.pixelsHigh).filter { y in
-      guard let at = rep.colorAt(x: rep.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { return false }
-      return at.blueComponent > 0.8 && at.redComponent < 0.7
-    }
+    // Down the middle, clear of the row's controls: the border is the only accent there, once the box has the keys,
+    // which a busy machine is slow to give it.
+    var edges: [Int] = []
+    let end = Date().addingTimeInterval(20)
+    repeat {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+      host.layoutSubtreeIfNeeded()
+      host.cacheDisplay(in: host.bounds, to: rep)
+      edges = (0..<rep.pixelsHigh).filter { y in
+        guard let at = rep.colorAt(x: rep.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { return false }
+        return at.blueComponent > 0.8 && at.redComponent < 0.7
+      }
+    } while edges.isEmpty && Date() < end
     let first = try #require(edges.first), last = try #require(edges.last)
     #expect(CGFloat(last - first + 1) * host.bounds.height / CGFloat(rep.pixelsHigh) == look.desk.height)
   }
