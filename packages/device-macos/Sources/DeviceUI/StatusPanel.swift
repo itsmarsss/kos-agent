@@ -25,17 +25,32 @@ public struct StatusLine: Equatable, Identifiable {
 /// microphone is on. On, the mark is a microphone, struck through while muted, whatever else KOS is at (the tint and the words beside it
 /// still say that); off, it is the pointer, as ever.
 public enum StatusIcon {
-  public static func symbol(_ turn: MenuTurn.State, connected: Bool, mic: MicState = .off) -> (name: String, says: String) {
-    let at: String
+  public static func symbol(_ turn: MenuTurn.State, connected: Bool, mic: MicState = .off, whole: Bool = false) -> (name: String, says: String) {
+    var at: String
     switch turn {
     case .idle: at = ""
     case .working: at = ", working"
     case .paused: at = ", paused: you have control"
     case .waiting: at = ", waiting on you"
     }
+    if whole { at += ", Whole screen on" }
     if mic != .off { return (mic.symbol, "KOS for Mac, \(mic == .live ? "listening" : "microphone \(mic.says.lowercased())")\(at)") }
-    if turn == .idle { return (connected ? "cursorarrow" : "cursorarrow.slash", "KOS for Mac") }
+    if turn == .idle, !whole { return (connected ? "cursorarrow" : "cursorarrow.slash", "KOS for Mac") }
     return ("cursorarrow.rays", "KOS for Mac\(at)")
+  }
+
+  public enum Tint: Equatable { case none, accent, violet, amber, danger }
+
+  /// The mark's colour. Whole screen's own for as long as it is on, whatever else is, but amber while the owner has
+  /// the Mac: the mark is the sign of it that no window covers.
+  public static func tint(_ turn: MenuTurn.State, mic: MicState = .off, whole: Bool = false) -> Tint {
+    switch turn {
+    case .paused: return .amber
+    case _ where whole: return .violet
+    case .idle: return mic == .off ? .none : mic == .muted ? .danger : .accent
+    case .working: return .accent
+    case .waiting: return .none
+    }
   }
 }
 
@@ -49,6 +64,8 @@ public struct StatusPanelState: Equatable {
   public var mic = MicState.off
   /// The key that mutes, while KOS for Mac holds it.
   public var muteKey: String?
+  /// Whole screen's switch, where it is offered.
+  public var whole: WholeState?
   /// "Pause KOS on this Mac" is on.
   public var pausedHere = false
   /// A line dropped or was taken, which Try now dials again; some line is off; some line is on.
@@ -79,6 +96,9 @@ public struct StatusPanelActions {
   public var calendar: () -> Void = {}
   public var open: () -> Void = {}
   public var setPaused: (Bool) -> Void = { _ in }
+  public var setWhole: (Bool) -> Void = { _ in }
+  /// The KOS it is for, by its id, when several are connected.
+  public var chooseWhole: (String) -> Void = { _ in }
   public var quit: () -> Void = {}
   /// The row the pointer is over, by its place, or none: what an open panel never moves (StatusPanelRule.arrange).
   public var hover: (Int?) -> Void = { _ in }
@@ -96,9 +116,12 @@ public struct StatusRow: Equatable, Identifiable {
     case stop, mute, stopListening, approve(String), deny(String), takeOver, handBack, extend, retry, connect, disconnect, chat, sendClipboard, calendar, open, quit
     /// The pause switch, with where it stands.
     case pause(Bool)
+    /// Whole screen's switch, with where it stands, and a KOS to turn it on for.
+    case whole(Bool)
+    case wholeFor(String)
   }
 
-  public enum Tone: Equatable { case plain, accent, danger }
+  public enum Tone: Equatable { case plain, accent, violet, danger }
 
   public let kind: Kind
   public let title: String
@@ -114,6 +137,7 @@ public struct StatusRow: Equatable, Identifiable {
     switch kind {
     case .approve(let ask): return "approve \(ask)"
     case .deny(let ask): return "deny \(ask)"
+    case .wholeFor(let kos): return "whole \(kos)"
     default: return title
     }
   }
@@ -153,11 +177,11 @@ public struct StatusRow: Equatable, Identifiable {
     case .paused:
       out.append(StatusRow(kind: .handBack, title: "Hand back", symbol: "hand.raised", tone: .accent))
     case .working:
-      if turn.session { out.append(StatusRow(kind: .takeOver, title: "Take over", symbol: "hand.raised")) }
+      if turn.session || turn.whole { out.append(StatusRow(kind: .takeOver, title: "Take over", symbol: "hand.raised")) }
     case .idle:
-      break
+      if turn.whole { out.append(StatusRow(kind: .takeOver, title: "Take over", symbol: "hand.raised")) }
     }
-    if turn.session && turn.state != .idle { out.append(StatusRow(kind: .extend, title: "15 more minutes", symbol: "clock")) }
+    if (turn.session && turn.state != .idle) || turn.whole { out.append(StatusRow(kind: .extend, title: "15 more minutes", symbol: "clock")) }
     let several = state.kos.count > 1
     var lines: [StatusRow] = []
     if state.canRetry { lines.append(StatusRow(kind: .retry, title: several ? "Try all now" : "Try now", symbol: "arrow.clockwise")) }
@@ -171,7 +195,12 @@ public struct StatusRow: Equatable, Identifiable {
     lines.append(StatusRow(kind: .open, title: state.kos.isEmpty ? "Pair with KOS…" : "Open KOS for Mac…", symbol: "macwindow"))
     if !out.isEmpty, !lines.isEmpty { lines[0].leads = true }
     out += lines
-    out.append(StatusRow(kind: .pause(state.pausedHere), title: "Pause KOS on this Mac", symbol: "pause", leads: true))
+    if let whole = state.whole {
+      let on = whole.phase != .off
+      out.append(StatusRow(kind: .whole(on), title: "Whole screen", symbol: WholeState.symbol, keys: whole.left, tone: on ? .violet : .plain, leads: true))
+      out += whole.choices.map { StatusRow(kind: .wholeFor($0.id), title: "For \($0.name)", symbol: "arrow.turn.down.right") }
+    }
+    out.append(StatusRow(kind: .pause(state.pausedHere), title: "Pause KOS on this Mac", symbol: "pause", leads: state.whole == nil))
     out.append(StatusRow(kind: .quit, title: "Quit", symbol: "power", keys: "⌘Q", leads: true))
     return out
   }
@@ -286,7 +315,7 @@ public struct StatusPanel: View {
       ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
         if row.leads { Hairline().padding(.vertical, 3).padding(.horizontal, 8) }
         line(row, lit: picked == index).onHover { over in actions.hover(over ? index : nil) }
-        if case .pause = row.kind, let problem = state.pauseProblem {
+        if let problem = problem(under: row) {
           Text(problem).font(.kos(.detail)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8).padding(.leading, Self.symbolColumn + 8).padding(.bottom, 4)
         }
@@ -302,6 +331,15 @@ public struct StatusPanel: View {
     .onKeyPress { press in key(press, rows) }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("KOS for Mac")
+  }
+
+  /// Why a switch did not move, said under it.
+  private func problem(under row: StatusRow) -> String? {
+    switch row.kind {
+    case .pause: return state.pauseProblem
+    case .whole: return state.whole?.problem
+    default: return nil
+    }
   }
 
   /// Each KOS's line: a dot for where it stands, its host, and the words for it under.
@@ -352,17 +390,20 @@ public struct StatusPanel: View {
   }
 
   private func line(_ row: StatusRow, lit: Bool) -> some View {
-    let colour: Color = row.tone == .danger ? Theme.danger : row.tone == .accent ? Theme.accent : Theme.text
+    let colour: Color = Self.colour(row.tone)
     return MenuRow(on: false, lit: Theme.panel2, action: { press(row) }) { _ in
       HStack(spacing: 8) {
         // One column for the symbols, so every row's words start together.
         Image(systemName: row.symbol).frame(width: Self.symbolColumn).accessibilityHidden(true)
         Text(row.title).lineLimit(1)
         Spacer(minLength: 8)
+        if let keys = row.keys {
+          Text(keys).font(.kos(.detail)).monospacedDigit().foregroundStyle(row.tone == .violet ? Theme.muted : Theme.faint).accessibilityHidden(true)
+        }
         if case .pause(let on) = row.kind {
           KOSSwitch(isOn: on) { actions.setPaused($0) }.accessibilityLabel(row.title)
-        } else if let keys = row.keys {
-          Text(keys).font(.kos(.detail)).foregroundStyle(Theme.faint).accessibilityHidden(true)
+        } else if case .whole(let on) = row.kind {
+          KOSSwitch(isOn: on, tint: Theme.violet) { actions.setWhole($0) }.accessibilityLabel(row.title)
         }
       }
       .font(.kos(.control, row.tone == .plain ? .regular : .semibold))
@@ -373,12 +414,14 @@ public struct StatusPanel: View {
     .accessibilityLabel(row.keys.map { "\(row.title), \($0)" } ?? row.title)
   }
 
-  /// A row pressed, by the pointer or Return. The pause is a switch and leaves the panel up; any other is done with.
+  /// A row pressed, by the pointer or Return. A switch leaves the panel up; any other is done with.
   private func press(_ row: StatusRow) {
     // A row that decides, pressed before it has stood where it is: the press was aimed at what was there before.
     guard StatusPanelRule.mayPress(row, placed: placed[row.id], ask: ask, now: Date()) else { return }
     switch row.kind {
     case .pause(let on): return actions.setPaused(!on)
+    case .whole(let on): return actions.setWhole(!on)
+    case .wholeFor(let kos): return actions.chooseWhole(kos)
     case .stop: actions.stop()
     case .mute: actions.toggleMute()
     case .stopListening: actions.stopListening()
@@ -420,6 +463,15 @@ public struct StatusPanel: View {
     guard count > 0 else { return nil }
     guard let picked else { return delta > 0 ? 0 : count - 1 }
     return (picked + delta + count) % count
+  }
+
+  private static func colour(_ tone: StatusRow.Tone) -> Color {
+    switch tone {
+    case .plain: Theme.text
+    case .accent: Theme.accent
+    case .violet: Theme.violet
+    case .danger: Theme.danger
+    }
   }
 
   private static func colour(_ tone: StatusLine.Tone) -> Color {

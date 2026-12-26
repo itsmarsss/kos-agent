@@ -36,6 +36,7 @@ struct SettingsPage: View {
           }
         }
       }
+      if model.whole != nil { wholeSection }
       KOSSection("Always allowed") {
         Card {
           if model.grants.isEmpty {
@@ -142,6 +143,34 @@ struct SettingsPage: View {
             RowText("Log", "Each KOS's line and every session, since KOS for Mac opened. Tasks are kept out. Copy it to send when something went wrong.", setting: true)
             Spacer(minLength: 8)
             Button(model.logCopied ? "Copied" : "Copy log", action: model.actions.copyLog).buttonStyle(KOSButtonStyle(.secondary))
+          }
+        }
+      }
+    }
+  }
+
+  /// Whole screen's limit, and the apps it never touches: the built-in ones, which nothing takes off, then the owner's.
+  private var wholeSection: some View {
+    KOSSection("Whole screen") {
+      Card {
+        VStack(alignment: .leading, spacing: 8) {
+          RowText("Limit", setting: true)
+          KOSChoices(model.wholeChoices.map { ($0, minutesWords($0)) }, selected: model.wholeMinutes, choose: model.actions.setWholeMinutes)
+        }
+        Hairline()
+        VStack(alignment: .leading, spacing: 8) {
+          RowText("Never touch", setting: true)
+          FlowRow(spacing: 6) {
+            ForEach(RefusedApps.Kind.allCases, id: \.self) { kind in
+              Tag(kind.label) { Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(Theme.faint) }
+            }
+            ForEach(model.refused) { app in
+              AppChip(app: app, removes: "Allow") { model.actions.unrefuse(app.id) }
+            }
+          }
+          HStack {
+            Spacer()
+            AddAppButton(apps: model.refusable, add: model.actions.refuse)
           }
         }
       }

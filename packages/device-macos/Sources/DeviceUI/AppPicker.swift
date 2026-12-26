@@ -1,15 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// Hiding apps from KOS: the chips of those hidden, and a searchable picker for more.
+/// Apps kept from KOS, hidden or refused: the chips of those that are, and a searchable picker for more.
 
-/// A hidden app: a Tag led by its icon, its cross red under the pointer, so removing it reads before the click.
+/// One of them: a Tag led by its icon, its cross red under the pointer, so removing it reads before the click.
 struct AppChip: View {
   let app: AppEntry
+  /// What its cross does, before the app's name.
+  var removes = "Stop hiding"
   let remove: () -> Void
 
   var body: some View {
-    Tag(app.name, remove: (label: "Stop hiding \(app.name)", action: remove)) {
+    Tag(app.name, remove: (label: "\(removes) \(app.name)", action: remove)) {
       AppIcon(app: app, size: 14)
     }
     .help(app.id)
@@ -19,7 +21,7 @@ struct AppChip: View {
 /// "Add app", opening the picker beneath it: the ghost button "Add a KOS" is.
 struct AddAppButton: View {
   let apps: [AppEntry]
-  let hide: (String) -> Void
+  let add: (String) -> Void
   @State private var open = false
 
   var body: some View {
@@ -31,14 +33,14 @@ struct AddAppButton: View {
     .buttonStyle(KOSButtonStyle(.ghost))
     .popover(isPresented: $open, arrowEdge: .bottom) {
       AppPicker(apps: apps) { id in
-        hide(id)
+        add(id)
         open = false
       }
     }
   }
 }
 
-/// Every app that could be hidden, open ones first, narrowed as you type.
+/// Every app that could be added, open ones first, narrowed as you type.
 struct AppPicker: View {
   let apps: [AppEntry]
   let choose: (String) -> Void

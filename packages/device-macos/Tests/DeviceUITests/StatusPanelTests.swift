@@ -1,3 +1,4 @@
+import DeviceCore
 import DeviceKit
 import Foundation
 import Testing
@@ -100,6 +101,42 @@ struct StatusPanelTests {
     var state = StatusPanelState()
     state.turn = MenuTurn(state: .waiting, ask: ask, session: true)
     #expect(StatusRow.rows(for: state).contains { $0.kind == .approve("a1") })
+  }
+
+  @Test("Whole screen is a switch over the pause, with its time and the KOS to pick; none where it is not offered")
+  func whole() {
+    var state = StatusPanelState()
+    state.kos = [line]
+    #expect(!StatusRow.rows(for: state).contains { $0.title == "Whole screen" })
+    state.whole = WholeState(choices: [.init(id: "h", name: "home.local"), .init(id: "w", name: "work.local")])
+    #expect(StatusRow.rows(for: state).suffix(5).map(\.kind) == [.whole(false), .wholeFor("h"), .wholeFor("w"), .pause(false), .quit])
+    state.whole = WholeState(phase: .on, left: "28 min")
+    let row = StatusRow.rows(for: state).first { $0.kind == .whole(true) }
+    #expect(row?.keys == "28 min" && row?.tone == .violet && row?.decides == false)
+  }
+
+  @Test("on with no session it can be stopped, taken over, handed back and given more time")
+  func wholeWithNoSession() {
+    func rows(_ phase: WholeScreen.Phase) -> [String] {
+      Array(titles {
+        $0.kos = [line]
+        $0.turn = MenuTurn.of(session: nil, chat: ChatModel(), whole: phase)
+        $0.sessionLive = phase != .off
+      }.prefix(3))
+    }
+    #expect(rows(.on) == ["Stop KOS", "Take over", "15 more minutes"])
+    #expect(rows(.paused) == ["Stop KOS", "Hand back", "15 more minutes"])
+    #expect(MenuTurn.of(session: nil, chat: ChatModel()) == .idle)
+  }
+
+  @Test("the mark is violet for as long as it is on, whatever else is, and amber while the owner has the Mac")
+  func wholeMark() {
+    for turn in [MenuTurn.State.idle, .working, .waiting] {
+      for mic in [MicState.off, .live, .muted] { #expect(StatusIcon.tint(turn, mic: mic, whole: true) == .violet) }
+      #expect(StatusIcon.symbol(turn, connected: true, whole: true).says.hasSuffix("Whole screen on"))
+    }
+    #expect(StatusIcon.tint(.paused, whole: true) == .amber)
+    #expect(StatusIcon.tint(.idle) == .none && StatusIcon.tint(.working) == .accent && StatusIcon.tint(.idle, mic: .muted) == .danger)
   }
 
   @Test("the pause is a switch that says where it stands, above Quit")

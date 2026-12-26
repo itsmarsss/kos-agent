@@ -11,10 +11,15 @@ import SwiftUI
 /// bar grows and shrinks at its leading end, its trailing edge kept.
 @MainActor
 public final class SessionBarModel: ObservableObject {
-  @Published public var task: String
+  /// What KOS has this Mac for; none while Whole screen is on and nothing runs.
+  @Published public var task: String?
   @Published public var paused = false
   /// The step KOS says is under way, in its words: said in place of the task while there is one.
   @Published public var step: String?
+  /// Whole screen is on, and what the bar says is of it: a session in it, or none.
+  @Published public var whole = false
+  /// What the last step there was refused ("Refused: Terminal"), until one goes through.
+  @Published public var refused: String?
   /// KOS says the session's chat waits on the owner for an approval.
   @Published public var waiting = false
   /// The chat's microphone, the chat window in sight or not: the bar shows it for as long as it is on, with its mute.
@@ -24,14 +29,14 @@ public final class SessionBarModel: ObservableObject {
   /// When the session ends unless the owner gives it more.
   @Published public var until: Date
   /// The face of the KOS at work.
-  public let face: FaceLook
+  @Published public var face: FaceLook
   public var pause: () -> Void = {}
   public var resume: () -> Void = {}
   public var stop: () -> Void = {}
   public var extend: () -> Void = {}
   public var toggleMute: () -> Void = {}
 
-  public init(task: String, until: Date, face: FaceLook = .kos) {
+  public init(task: String?, until: Date, face: FaceLook = .kos) {
     self.task = task
     self.until = until
     self.face = face
@@ -61,18 +66,29 @@ public struct SessionBar: View {
     self.model = model
   }
 
-  private var tone: Color { model.paused || model.waiting ? Theme.warn : Theme.accent }
+  private var tone: Color { model.paused || model.waiting ? Theme.warn : model.whole ? Theme.violet : Theme.accent }
+
+  /// KOS is at something now, rather than Whole screen waiting for a turn.
+  private var working: Bool { model.task != nil && !model.paused && !model.waiting }
 
   private var headline: String {
     if model.paused { return "Paused, you have control" }
-    return model.waiting ? "Waiting on you" : "KOS is using this Mac"
+    if model.waiting { return "Waiting on you" }
+    return model.whole ? "Whole screen" : "KOS is using this Mac"
+  }
+
+  /// The step at work while KOS says one, else what the session is for. In Whole screen, what was refused goes first,
+  /// and paused there is only the time.
+  private var line: String? {
+    if model.whole, model.paused { return nil }
+    return (model.whole ? model.refused : nil) ?? model.step ?? model.task
   }
 
   public var body: some View {
     HStack(spacing: 12) {
       ZStack(alignment: .bottomTrailing) {
-        KOSFace(size: 26, mood: model.paused ? .idle : model.waiting ? .needsYou : .working, look: model.face)
-        Pulsing(period: 0.9, running: !(model.paused || model.waiting)) { beat in
+        KOSFace(size: 26, mood: model.waiting && !model.paused ? .needsYou : working ? .working : .idle, look: model.face)
+        Pulsing(period: 0.9, running: working) { beat in
           Dot(tone, size: 8)
             .overlay(Circle().strokeBorder(Theme.panel, lineWidth: 1.5))
             .opacity(1 - 0.65 * beat)
@@ -84,14 +100,15 @@ public struct SessionBar: View {
           .foregroundStyle(Theme.text)
           .lineLimit(1)
         HStack(spacing: 6) {
-          // The step at work while KOS says one, else what the session is for.
-          Text(model.step ?? model.task)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .frame(maxWidth: 230, alignment: .leading)
+          if let line {
+            Text(line)
+              .lineLimit(1)
+              .truncationMode(.tail)
+              .frame(maxWidth: 230, alignment: .leading)
+          }
           // Re-read each quarter minute: a countdown that ticks every second would only pull the eye.
           TimelineView(.periodic(from: .now, by: 15)) { context in
-            Text("· \(left(at: context.date))").monospacedDigit().lineLimit(1)
+            Text("\(line == nil ? "" : "· ")\(left(at: context.date))").monospacedDigit().lineLimit(1)
           }
           // The time left is said whole for as long as the task has anything to give.
           .layoutPriority(1)
@@ -125,12 +142,7 @@ public struct SessionBar: View {
     .padding(.leading, 12)
     .padding(.trailing, 8)
     .frame(height: Self.height)
-    .background(Theme.panel.opacity(0.96), in: Capsule())
-    .overlay(CapsuleEdge().strokeBorder(tone.opacity(Theme.edge)))
-    .shadow(color: tone.opacity(0.35), radius: 12)
-    // A dark lift under the glow, so the bar stands off a light page as well as a dark one.
-    .shadow(color: .black.opacity(0.18), radius: 4, y: 1)
-    .padding(Self.margin)
+    .floatingBar(tone.opacity(Theme.edge), glow: tone.opacity(0.35))
   }
 
   private func left(at now: Date) -> String {

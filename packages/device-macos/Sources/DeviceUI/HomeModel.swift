@@ -211,6 +211,13 @@ public struct HomeActions {
   public var removeGrant: (GrantTarget, String) -> Void = { _, _ in }
   public var removeAllGrants: () -> Void = {}
   public var setPausedHere: (Bool) -> Void = { _ in }
+  public var setWhole: (Bool) -> Void = { _ in }
+  /// The KOS Whole screen is for, by its id, when several are connected.
+  public var chooseWhole: (String) -> Void = { _ in }
+  public var setWholeMinutes: (Int) -> Void = { _ in }
+  /// An app added to those Whole screen refuses, or taken off again, by bundle id.
+  public var refuse: (String) -> Void = { _ in }
+  public var unrefuse: (String) -> Void = { _ in }
   public var setStopKey: (StopKey) -> Void = { _ in }
   public var hide: (String) -> Void = { _ in }
   public var unhide: (String) -> Void = { _ in }
@@ -272,6 +279,12 @@ public final class HomeModel: ObservableObject {
   @Published public var grants: [GrantEntry] = []
   /// "Pause KOS on this Mac" is on.
   @Published public var pausedHere = false
+  /// Whole screen's switch, where it is offered.
+  @Published public var whole: WholeState?
+  @Published public var wholeMinutes = WholeScreen.defaultMinutes
+  /// The apps the owner added to those Whole screen refuses, and those that could be.
+  @Published public var refused: [AppEntry] = []
+  @Published public var refusable: [AppEntry] = []
   /// Why the pause could not be changed, when the Keychain refused to keep it.
   @Published public var pauseProblem: String?
   /// Why the owner's rules (the hidden apps, the grants, the stop key) take no change now, when they do not.
@@ -314,6 +327,7 @@ public final class HomeModel: ObservableObject {
   /// The log was just copied: the button says so for a moment.
   @Published public var logCopied = false
   public var longestChoices = [15, 30, 60, 120, 240, 480]
+  public var wholeChoices = Durations.wholeChoices
   public var promptWaitChoices = [30, 60, 120, 300]
   public var idleChoices = [1, 3, 5, 10, 15]
 

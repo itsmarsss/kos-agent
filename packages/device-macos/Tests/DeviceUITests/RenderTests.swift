@@ -678,6 +678,66 @@ struct RenderTests {
     #expect(afresh.width > began.width + 100)
   }
 
+  /// Whole screen's bar, a session or none: the session's own height, and never wider than it.
+  @Test func wholeBar() throws {
+    let states: [(String, String?, (SessionBarModel) -> Void)] = [
+      ("working", "Export the deck as a PDF", { _ in }),
+      ("resting", nil, { _ in }),
+      ("refused", "Export the deck as a PDF", { $0.step = "Open Terminal"; $0.refused = "Refused: Terminal" }),
+      ("paused", "Export the deck as a PDF", { $0.paused = true }),
+      ("waiting", "Export the deck as a PDF", { $0.waiting = true }),
+    ]
+    for (name, task, set) in states {
+      let model = SessionBarModel(task: task, until: Date().addingTimeInterval(28 * 60))
+      model.whole = true
+      set(model)
+      let size = try render("whole-bar-\(name)", SessionBar(model: model))
+      #expect(size.height == SessionBar.height + 28 && size.width <= 760, "\(name)")
+    }
+  }
+
+  @Test func wholeEnded() throws {
+    let note = try render("whole-ended", WholeEndedNote(words: "41 steps · 6 would have asked · 1 refused", log: {}, close: {}))
+    #expect(note.height == SessionBar.height + 28)
+    #expect(try render("whole-ended-none", WholeEndedNote(words: "No steps", log: nil, close: {})).width < note.width)
+  }
+
+  /// Its switch in the menu bar's panel and on the home window, in each state.
+  @Test func wholeSwitch() throws {
+    let states: [(String, WholeState)] = [
+      ("off", WholeState()),
+      ("on", WholeState(phase: .on, left: "28 min")),
+      ("paused", WholeState(phase: .paused, left: "27 min")),
+      ("choosing", WholeState(choices: [.init(id: "1", name: "home.local:4417"), .init(id: "2", name: "work.tailnet.example:4417")])),
+      ("lacking", WholeState(problem: "Needs Screen Recording and Accessibility")),
+    ]
+    for (name, whole) in states {
+      var state = StatusPanelState()
+      state.kos = [StatusLine(id: "1", host: "home.local:4417", words: "Connected as Studio MacBook", tone: .ok)]
+      state.canDisconnect = true
+      state.whole = whole
+      state.sessionLive = whole.phase != .off
+      state.turn = MenuTurn.of(session: nil, chat: ChatModel(), whole: whole.phase)
+      #expect(try render("whole-panel-\(name)", StatusPanel(state: state, actions: StatusPanelActions())).width == StatusPanel.width)
+      let model = home {
+        $0.kos = [KOSEntry(id: "1", host: "home.local:4417", dashboard: nil, deviceName: "Studio MacBook", link: .connected, askFirst: true)]
+        $0.screenGranted = true
+        $0.inputGranted = true
+        $0.whole = whole
+      }
+      _ = try render("whole-home-\(name)", HomeView(model: model), height: HomeView.height)
+    }
+  }
+
+  @Test func wholeSettings() throws {
+    let model = home {
+      $0.page = .settings
+      $0.whole = WholeState()
+      $0.refused = [AppEntry(id: "com.example.bank", name: "Bank", icon: nil)]
+    }
+    _ = try render("whole-settings", HomeView(model: model), height: 1500)
+  }
+
   /// The mute button by itself, each state it is drawn in, at one size.
   @Test func micButton() throws {
     let states: [MicState] = [.live, .reconnecting, .muted]

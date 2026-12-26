@@ -20,30 +20,34 @@ public struct MenuTurn: Equatable {
   public var ask: ChatModel.Ask?
   /// A session is live: it can be taken over and given more time.
   public var session: Bool
+  /// Whole screen is on or paused, with a session or none.
+  public var whole: Bool
 
-  public init(state: State, step: String? = nil, task: String? = nil, kos: String? = nil, ask: ChatModel.Ask? = nil, session: Bool = false) {
+  public init(state: State, step: String? = nil, task: String? = nil, kos: String? = nil, ask: ChatModel.Ask? = nil, session: Bool = false, whole: Bool = false) {
     self.state = state
     self.step = step
     self.task = task
     self.kos = kos
     self.ask = ask
     self.session = session
+    self.whole = whole
   }
 
   public static let idle = MenuTurn(state: .idle)
 
   /// Paused while the owner has the Mac, waiting while an approval or a session's ask is up, working while a session or
-  /// the window's turn goes on, else idle. The step is the session's, as KOS said it, else the window's foot.
-  @MainActor public static func of(session: LiveSession?, kos: String? = nil, chat: ChatModel) -> MenuTurn {
+  /// the window's turn goes on, else idle. Whole screen paused with no session is paused too: it waits for Hand back,
+  /// and says so. The step is the session's, as KOS said it, else the window's foot.
+  @MainActor public static func of(session: LiveSession?, kos: String? = nil, chat: ChatModel, whole: WholeScreen.Phase = .off) -> MenuTurn {
     let state: State
-    if session?.paused == true || chat.heldByOwner {
+    if session?.paused == true || chat.heldByOwner || (whole == .paused && session == nil) {
       state = .paused
     } else if session?.waiting == true || chat.waitingOnOwner {
       state = .waiting
     } else if session != nil || chat.working {
       state = .working
     } else {
-      return .idle
+      return MenuTurn(state: .idle, whole: whole != .off)
     }
     let foot = chat.working && !chat.waitingOnOwner && !chat.heldByOwner ? chat.foot : nil
     // The ask the badge is about: the session's chat's when it is the session that waits, the window's otherwise.
@@ -53,7 +57,7 @@ public struct MenuTurn: Equatable {
     } else {
       ask = chat.asks.first
     }
-    return MenuTurn(state: state, step: (session?.step ?? foot).map(untyped), task: session?.task, kos: kos, ask: ask, session: session != nil)
+    return MenuTurn(state: state, step: (session?.step ?? foot).map(untyped), task: session?.task, kos: kos, ask: ask, session: session != nil, whole: whole != .off)
   }
 
   /// A step as the menu bar may say it, where anyone near the screen reads it: what is typed stays out.

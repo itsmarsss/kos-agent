@@ -38,13 +38,14 @@ public struct HomeView: View {
     let update: String?
     let openKOS: String?
     let hiddenOpen: Bool
+    let whole: WholeState?
   }
 
   private var layout: Layout {
     Layout(
       page: model.page, pairing: model.pairing, session: model.session != nil, allGranted: model.allGranted,
       permissionsOpen: permissionsOpen, needsRestart: model.needsRestart, kos: model.kos,
-      keychainProblem: model.keychainProblem != nil, update: model.update?.key, openKOS: openKOS, hiddenOpen: hiddenOpen)
+      keychainProblem: model.keychainProblem != nil, update: model.update?.key, openKOS: openKOS, hiddenOpen: hiddenOpen, whole: model.whole)
   }
 
   static let motion = Theme.spring
@@ -541,6 +542,10 @@ public struct HomeView: View {
 
   private var rulesCard: some View {
     Card {
+      if let whole = model.whole {
+        WholeRow(state: whole, set: model.actions.setWhole, choose: model.actions.chooseWhole, handBack: model.actions.resume)
+        Hairline()
+      }
       DrawerRow(
         icon: "eye.slash", tint: Theme.accent, title: "Hidden from KOS",
         detail: hiddenOpen ? "Blanked from every picture KOS gets, and closed to its clicks and keys." : hiddenSummary,
