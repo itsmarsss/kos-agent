@@ -80,6 +80,13 @@ Fixes:
   One elsewhere is named in Settings, Devices, Browser, or with `KOS_BROWSER_CHROME`
   in `.env`.
 
+**On a Mac, commands KOS runs cannot read an external disk** (`/Volumes`) or
+another account's folder (`/Users`), but for the workspace itself, which may
+be on one. If Xcode is on such a disk, `git` and `clang` fail there: point
+them at the command line tools with
+`sudo xcode-select -s /Library/Developer/CommandLineTools` (ask before
+`sudo`).
+
 **Linux needs a jail: bubblewrap or Docker.** On macOS a sandbox profile is
 the jail and KOS runs directly. On Linux KOS runs directly when bubblewrap
 works, and in Docker (step 5c) otherwise; with neither, it refuses the

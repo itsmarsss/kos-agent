@@ -75,6 +75,18 @@ public struct ChatMode: Codable, Equatable, Sendable {
     }
   }
 
+  /// The same where there is no room for "Auto" beside its time, which the chip's bolt and colour say.
+  public func brief(now: Date) -> String {
+    let live = live(now: now)
+    switch live.until {
+    case .task: return "This task"
+    case .at(let end):
+      let left = end.timeIntervalSince(now)
+      return left < 60 ? "<1m" : Self.leftWords(left)
+    case nil: return live.label(now: now)
+    }
+  }
+
   /// The chip's tooltip: the mode, what it does, and how to change it; `keys` for a pointer's press, else a tap.
   public func tip(now: Date, keys: Bool = true) -> String {
     let live = live(now: now)

@@ -251,13 +251,27 @@ What it does, each time it runs:
   out). It moves on only when there is at least one of each and every one
   finished `success`: a failed, cancelled, pending or missing check, an
   unreachable GitHub or its rate limit, and it does not touch the checkout.
+  A job that was skipped is taken only when GitHub Actions' own `check` (by
+  the App's id, not the name alone) passed on that exact commit, each time
+  it ran, and the newest finished full run on the branch (the nightly one,
+  or one started by hand) succeeded. So for a skipped job the box trusts
+  `check`, which is KOS's own workflow saying the job had nothing to test;
+  it trusted that workflow for the jobs that ran already. After a full run
+  that failed, a commit that ran every job is taken; one that skipped any
+  waits for the next full run that passes (start one: GitHub, Actions, CI,
+  Run workflow).
+  GitHub is asked again right before the commit is taken and before it is
+  built, so a run that failed on it since is seen.
+  The full run is at 06:17 UTC, a few hours before 04:00 in North America.
+  In other time zones 04:00 can be up to a day after it (in Europe it is),
+  so a box there takes the commits since then on their own checks alone.
   No code of the new commit runs before that. It only fast-forwards: never
   on local changes, a detached checkout (a tag or commit), or a branch
   rewritten on origin.
 - **Never what builds or runs as root.** A commit that changes any
   Dockerfile, any Compose file anywhere (`*compose*.yml` or `.yaml`, so a
   new one is held too, for you to deploy), `docker/`, `.dockerignore`,
-  `scripts/vm/` or `.github/workflows/`, or that adds, changes or removes a
+  `scripts/vm/`, `scripts/ci/` or `.github/workflows/`, or that adds, changes or removes a
   symlink anywhere, is not taken, at night or on Update now (which the
   container asks for, so it is no proof of you): it waits for your hand.
   The paths come from `git diff --no-renames --raw -z`, so a rename or an

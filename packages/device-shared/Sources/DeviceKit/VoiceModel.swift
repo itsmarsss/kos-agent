@@ -167,6 +167,8 @@ public final class VoiceModel: ObservableObject {
   public var byHand: Bool { way != .open }
   /// Hands-free with nothing heard yet: the field is still the owner's to type in.
   public var waitingOpen: Bool { way == .open && active && words.isEmpty }
+  /// What is heard stands in the field's place: any listening but hands-free's before a word.
+  public var hearing: Bool { active && !waitingOpen }
 
   /// The button: start listening, or send what was heard.
   public func press() {

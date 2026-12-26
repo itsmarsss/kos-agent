@@ -1,5 +1,4 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { guestOrigin, turnStop, underAuto } from "../kernel/caller.js";
@@ -14,7 +13,7 @@ import { shellBeyondAuto } from "../risk/shellauto.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
 import { childEnv } from "../sandbox/env.js";
 import { GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitGlobalConfig, gitHeldOn, gitHoldEnv } from "../sandbox/githold.js";
-import { isContained, jailedCommand, kosSecretFiles, type JailOptions } from "../sandbox/jail.js";
+import { isContained, jailedCommand, kosSecretFiles, shutHomes, type JailOptions } from "../sandbox/jail.js";
 import { outsideScratch } from "./files.js";
 import { homeDirs, INTO_ANOTHER, placeFor, reachOutside, writeScope } from "./home.js";
 
@@ -79,7 +78,7 @@ export const CONFIG_REFUSED =
  * was started with (provider keys, the vault key, the dashboard token), and
  * KOS's own home, its keys and the vault, which the one user shares.
  */
-export function namesContainerSecret(command: string, secrets: readonly string[] = [homedir(), ...kosSecretFiles()]): boolean {
+export function namesContainerSecret(command: string, secrets: readonly string[] = [...shutHomes(), ...kosSecretFiles()]): boolean {
   const folded = foldName(command);
   const named = (path: string): boolean => new RegExp(`(^|[^\\w.-])${escapeRegex(foldName(path.replace(/\/+$/, "")))}(?![\\w.-])`).test(folded);
   return ["/proc", ...secrets].some(named);

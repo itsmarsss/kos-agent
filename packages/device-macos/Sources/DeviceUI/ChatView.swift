@@ -20,8 +20,11 @@ public struct ChatView: View {
   /// Whether the thread follows its end as words arrive.
   @State private var end = ThreadEnd()
   @FocusState private var typing: Bool
-  /// The mode chip's menu, open over the box as the / menu is.
-  @State private var modeMenu: Bool
+  @Environment(\.accessibilityReduceMotion) private var still
+  /// The menu that is open, one at a time: which KOS, the model, the chat's mode.
+  @State private var opened: Opened?
+
+  public enum Opened: Sendable { case kos, model, mode }
 
   public static let size = CGSize(width: 380, height: 560)
   /// The room over the thread's first line, and the gap between its items.
@@ -32,10 +35,10 @@ public struct ChatView: View {
   /// The smallest the window may be: the box and a few lines above it.
   public static let smallest = CGSize(width: 320, height: 380)
 
-  public init(model: ChatModel, voice: VoiceModel, modeMenu: Bool = false) {
+  public init(model: ChatModel, voice: VoiceModel, opened: Opened? = nil) {
     self.model = model
     self.voice = voice
-    _modeMenu = State(initialValue: modeMenu)
+    _opened = State(initialValue: opened)
   }
 
   public var body: some View {
@@ -57,6 +60,9 @@ public struct ChatView: View {
       if model.paired && !model.silent { composer }
     }
     .frame(minWidth: Self.smallest.width, minHeight: Self.smallest.height)
+    .menuCardHost()
+    // A menu had the keyboard; the box has it back.
+    .onChange(of: opened) { _, now in if now == nil { typing = true } }
     // Up to the window's top edge: its title bar is hidden, and the header is where it is dragged from.
     .ignoresSafeArea(.container, edges: .top)
     .background(Theme.bg)
@@ -77,11 +83,7 @@ public struct ChatView: View {
       KOSFace(size: 30, mood: mood, look: model.face)
       VStack(alignment: .leading, spacing: 1) {
         if model.kosChoices.count > 1 {
-          Menu {
-            ForEach(model.kosChoices) { kos in
-              Button(kos.name) { model.chooseKOS(kos.id) }
-            }
-          } label: {
+          Button { toggle(.kos) } label: {
             HStack(spacing: 4) {
               Text(model.kosName.map { "KOS · \($0)" } ?? "KOS")
               Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.muted)
@@ -89,11 +91,13 @@ public struct ChatView: View {
             .font(.kos(.body, .semibold))
             .foregroundStyle(Theme.text)
           }
-          .menuStyle(.button)
           .buttonStyle(.plain)
-          .menuIndicator(.hidden)
+          .pointingHand()
           .fixedSize()
           .help("Which KOS this window talks to")
+          .menu(
+            "KOS", isOpen: isOpen(.kos), options: model.kosChoices.map { MenuOption($0.id, $0.name) },
+            selected: model.kosChoices.first { $0.name == model.kosName }?.id, choose: model.chooseKOS)
         } else {
           Text("KOS").font(.kos(.body, .semibold))
         }
@@ -113,6 +117,8 @@ public struct ChatView: View {
           Text(model.subtitle).font(.kos(.detail)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
         }
       }
+      // The room is the names' first, however narrow the KOS's own is.
+      .layoutPriority(1)
       Spacer(minLength: 8)
       if model.usable {
         IconButton(symbol: "doc.on.clipboard", label: "Send clipboard to KOS") { model.sendClipboard() }
@@ -193,7 +199,7 @@ public struct ChatView: View {
 
   private var composer: some View {
     VStack(alignment: .leading, spacing: 4) {
-      if let menu = model.menu, !modeMenu { CommandMenu(options: menu.options, picked: picked, take: model.take) }
+      if let menu = model.menu, opened == nil { CommandMenu(options: menu.options, picked: picked, take: model.take) }
       if let quote = model.quote {
         QuoteCard(text: quote.text, from: quote.from, label: "Selected text", lines: 2, remove: model.putQuoteAside).padding(.leading, -4).padding(.bottom, 2)
       }
@@ -203,22 +209,22 @@ public struct ChatView: View {
         Text(hint).font(.kos(.tiny)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 2)
       }
       // Listening, what is heard stands where what is typed does; the draft waits under it, as it was.
-      HStack(alignment: .top, spacing: 6) {
-        ZStack(alignment: .topLeading) {
+      ZStack(alignment: .topLeading) {
+        FieldLines {
           TextField("", text: $model.draft, axis: .vertical)
             .textFieldStyle(.plain)
             .lineLimit(1...12)
             .focused($typing)
             // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
-            .disabled(!model.usable || hearing)
+            .disabled(!model.usable || voice.hearing)
             .onSubmit(sendDraft)
             .onChange(of: model.menu?.token.raw) { picked = 0 }
             .onChange(of: typing) { if typing { model.readSelection() } }
             .onChange(of: model.draft) { voice.note = nil }
-            .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape]) { press in menuKey(press) }
+            .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape, .return]) { press in key(press) }
             // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
             .overlay(alignment: .topLeading) {
-              if model.draft.isEmpty && !hearing {
+              if model.draft.isEmpty && !voice.hearing {
                 Text(voice.muted ? "Muted" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
                   .foregroundStyle(Theme.faint)
                   .lineLimit(1)
@@ -226,111 +232,119 @@ public struct ChatView: View {
                   .allowsHitTesting(false)
               }
             }
-            .opacity(hearing ? 0 : 1)
-          if hearing {
-            Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening)
-          }
         }
-        // On the first line, over the round buttons' column.
-        if model.draftHeard && !hearing { HeardIcon().frame(width: 30, height: 19) }
+        .opacity(voice.hearing ? 0 : 1)
+        if voice.hearing {
+          Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening)
+        }
       }
       HStack(spacing: 6) {
-        if let models = model.models, models.offered {
-          Menu {
-            ForEach(models.choices, id: \.self) { choice in
-              Button(models.label(choice)) { model.chooseModel(choice) }
+        chips.frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 6) {
+          ForEach(ComposerControls(chat: model, voice: voice).desk, id: \.?.id) { place in
+            if let place {
+              control(place.control).disabled(!place.enabled).transition(.opacity)
+            } else {
+              // Stop's place, as wide as it is, so the cross never slides into it.
+              Color.clear.frame(width: Self.round, height: 1)
             }
-          } label: {
-            Chip(models.label(models.current), opens: false)
           }
-          .menuStyle(.button)
-          .buttonStyle(.plain)
-          .menuIndicator(.hidden)
-          .help(models.labels == nil ? "The model KOS answers with, everywhere" : "This chat's model on Claude Code; Default follows KOS, Settings, Models")
         }
-        ModeChip(mode: model.mode, open: modeMenu, cycle: { model.cycleMode() }, menu: { modeMenu.toggle() })
-        Spacer(minLength: 4)
-        // Always there beside the microphone, so the way to leave it on is not found only after a first press.
-        IconButton(
-          symbol: "repeat", label: voice.handsFree ? "Hands-free is on: listening until you turn it off" : "Hands-free: keep listening until you turn it off",
-          lit: voice.handsFree
-        ) {
-          voice.setHandsFree(!voice.handsFree)
-        }
-        .disabled(!model.usable)
-        if voice.mic != .off {
-          IconButton(symbol: "xmark", label: "Stop listening") { voice.cancel() }
-        }
-        // Hands-free sends by itself, so the microphone there is its mute, which works whatever the line is at.
-        if voice.handsFree || voice.muted {
-          MicButton(mic: voice.mic, key: voice.muteKey, toggle: voice.toggleMute)
-        } else {
-          IconButton(
-            symbol: voice.active ? "mic.fill" : "mic", label: voice.listening ? "Send what I said" : "Talk once: listens until you stop talking, then sends",
-            lit: voice.active
-          ) { voice.press() }
-            .disabled(!model.usable)
-        }
-        // While this chat has something going, the button stops it; words typed meanwhile still go with Return.
-        if model.busy {
-          Button(action: model.stop) {
-            Image(systemName: "stop.fill").font(.kos(.small, .bold))
-          }
-          .buttonStyle(KOSButtonStyle(.danger, round: 30))
-          .disabled(!model.usable || model.stopDown)
-          .keyboardShortcut(.return, modifiers: .command)
-          .accessibilityLabel(model.stopDown ? "Stopping" : "Stop")
-          .help("Stop KOS: the turn, and its session on this Mac")
-        } else {
-          // Listening, it sends what was heard, as the microphone's second press does.
-          Button(action: { voice.listening ? voice.press() : sendDraft() }) {
-            Image(systemName: "arrow.right").font(.kos(.dense, .bold))
-          }
-          .buttonStyle(KOSButtonStyle(.primary, round: 30))
-          .disabled(!(voice.listening || canSend))
-          .keyboardShortcut(.return, modifiers: .command)
-          .accessibilityLabel("Send")
-        }
+        .fixedSize()
       }
     }
     .padding(EdgeInsets(top: 7, leading: 11, bottom: 7, trailing: 7))
     .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous).strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line))
     .opacity(model.usable ? 1 : 0.6)
-    // The mode's menu floats over the thread, its foot just above the box, as tall as what it holds.
-    .overlay(alignment: .topLeading) {
-      // A line of no height along the box's top, which the card stands on.
-      Color.clear.frame(height: 0).overlay(alignment: .bottomLeading) {
-        if modeMenu { modeCard.frame(width: Self.modeMenuWidth).fixedSize(horizontal: false, vertical: true).padding(.bottom, 6) }
-      }
+    .animation(still ? nil : Theme.hover, value: model.stoppable)
+    .animation(still ? nil : Theme.hover, value: voice.mic)
+    // Both menus stand on the box's top edge.
+    .menuCard("Mode", isOpen: isOpen(.mode), above: true, width: Self.modeMenuWidth) {
+      MoreBelow(menu: 14) { modeMenu.padding(.vertical, 14) }.padding(.horizontal, 14)
     }
+    .menu(
+      "Model", isOpen: isOpen(.model), above: true, options: (model.models?.choices ?? []).map { MenuOption($0, model.models?.label($0) ?? $0) },
+      selected: model.models?.current, choose: model.chooseModel)
     .padding(.horizontal, 12)
     .padding(.bottom, 12)
   }
 
-  /// The mode chip's menu on a card of its own, scrolling when the window is short.
-  private var modeCard: some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous)
-    return ModeMenu(mode: model.mode) { mode in
+  private var chips: some View {
+    let models = model.models.flatMap { $0.offered ? $0 : nil }
+    return ComposerChips(
+      model: models.map { models in
+        .init(
+          name: models.name, open: opened == .model,
+          help: models.labels == nil ? "The model KOS answers with, everywhere" : "This chat's model on Claude Code; Default follows KOS, Settings, Models"
+        ) { toggle(.model) }
+      },
+      mode: model.mode, modeOpen: opened == .mode, mark: model.draftHeard && !voice.hearing ? .heard : .typed, stoppable: model.stoppable,
+      cycle: { model.cycleMode() }, menu: { toggle(.mode) })
+  }
+
+  /// One of the row's controls; `ComposerControls` says which stand there and which are off.
+  @ViewBuilder
+  private func control(_ control: ComposerControl) -> some View {
+    switch control {
+    case .cancel:
+      IconButton(symbol: "xmark", label: "Stop listening") { voice.cancel() }
+    // Always there beside the microphone, so the way to leave it on is not found only after a first press.
+    case .handsFree:
+      IconButton(
+        symbol: "repeat", label: voice.handsFree ? "Hands-free is on: listening until you turn it off" : "Hands-free: keep listening until you turn it off",
+        lit: voice.handsFree
+      ) {
+        voice.setHandsFree(!voice.handsFree)
+      }
+    case .stop:
+      Button(action: model.stop) {
+        Image(systemName: "stop.fill").font(.kos(.small, .bold))
+      }
+      .buttonStyle(KOSButtonStyle(.danger, round: Self.round))
+      .keyboardShortcut(.return, modifiers: .command)
+      .accessibilityLabel(model.stopDown ? "Stopping" : "Stop")
+      .help("Stop KOS: the turn, and its session on this Mac (⌘Return)")
+    case .mute:
+      MicButton(mic: voice.mic, key: voice.muteKey, toggle: voice.toggleMute)
+    case .talk:
+      IconButton(
+        symbol: voice.active ? "mic.fill" : "mic", label: voice.listening ? "Send what I said" : "Talk once: listens until you stop talking, then sends",
+        lit: voice.active
+      ) { voice.press() }
+    case .send:
+      Button(action: send) {
+        Image(systemName: "arrow.right").font(.kos(.dense, .bold))
+      }
+      .buttonStyle(KOSButtonStyle(.primary, round: Self.round))
+      // Listening under the owner's own press or key, the field is off and Return is the button's. What hands-free
+      // hears may be the room's: Return, meant for the box, never sends it as theirs.
+      .keyboardShortcut(voice.hearing && voice.byHand && opened == nil ? KeyboardShortcut(.return, modifiers: []) : nil)
+      .accessibilityLabel(voice.hearing ? "Send what I said" : "Send")
+      .help("Send (Return)")
+    }
+  }
+
+  private func isOpen(_ menu: Opened) -> Binding<Bool> {
+    Binding(get: { opened == menu }, set: { opened = $0 ? menu : opened == menu ? nil : opened })
+  }
+
+  private func toggle(_ menu: Opened) { opened = opened == menu ? nil : menu }
+
+  private var modeMenu: some View {
+    ModeMenu(mode: model.mode) { mode in
       // Going into Auto leaves the menu up, where how long it lasts now shows, and the sessions switch is not a
       // choice to close on; Ask, or a span picked, is done with.
       let stays = mode.mode == .auto && mode.until == model.mode.until
       model.choose(mode)
-      if !stays { modeMenu = false }
+      if !stays { opened = nil }
     }
-    .padding(14)
-    .background(Theme.panel, in: shape)
-    .clipShape(shape)
-    .overlay(shape.strokeBorder(Theme.line))
-    .shadow(color: .black.opacity(0.22), radius: 14, y: 4)
   }
 
-  /// How wide the mode's menu is: its four spans on one row.
+  /// Stop's and Send's size.
+  private static let round: CGFloat = 30
+  /// How wide the mode's menu is: its four spans on one row, where the window has the width.
   static let modeMenuWidth: CGFloat = 336
-
-  /// What is heard stands in the box's place: any listening but hands-free's with nothing heard yet, which leaves
-  /// the box to the owner.
-  private var hearing: Bool { voice.active && !voice.waitingOpen }
 
   /// What the empty box says while hands-free waits for a word.
   private var openHint: String {
@@ -343,19 +357,13 @@ public struct ChatView: View {
     return voice.note
   }
 
-  private var canSend: Bool {
-    model.usable && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-  }
-
-  /// Escape closes the mode's menu; no key changes the mode, so Shift+Tab moves the focus back as anywhere. With
-  /// the / or @ menu open, the arrows move through it, Tab takes the line picked and Escape closes it; with neither,
-  /// the keys are the box's.
-  private func menuKey(_ press: KeyPress) -> KeyPress.Result {
-    if modeMenu && press.key == .escape {
-      modeMenu = false
-      return .handled
-    }
-    guard let options = model.menu?.options else { return .ignored }
+  /// Command-Return is Stop's alone: with nothing to stop it does nothing, so pressed as a turn ends it never sends.
+  /// No key changes the mode, so Shift+Tab moves the focus back as anywhere. With the / or @ menu open, the arrows
+  /// move through it, Tab takes the line picked and Escape closes it; with neither, or a card open over it, the keys
+  /// are not its.
+  private func key(_ press: KeyPress) -> KeyPress.Result {
+    if press.key == .return { return press.modifiers.contains(.command) ? .handled : .ignored }
+    guard opened == nil, let options = model.menu?.options else { return .ignored }
     switch press.key {
     case .upArrow: picked = (picked + options.count - 1) % options.count
     case .downArrow: picked = (picked + 1) % options.count
@@ -365,13 +373,35 @@ public struct ChatView: View {
     return .handled
   }
 
+  /// The button: what is heard, as the microphone's second press, else what is typed.
+  private func send() {
+    if voice.hearing { voice.press() } else { sendDraft() }
+  }
+
   private func sendDraft() {
     // Return with the menu open takes the line picked, as Tab does.
     if let options = model.menu?.options {
       model.take(options[min(picked, options.count - 1)])
       return
     }
-    if canSend { model.sendDraft() }
+    if ComposerControls(chat: model, voice: voice).sends { model.sendDraft() }
+  }
+}
+
+/// A field as tall as the lines it draws. AppKit counts them in a little less than the width it draws them in, so words
+/// that just fill a line were given a blank one under them: it is asked at the width that makes the two agree.
+struct FieldLines: Layout {
+  /// What the count leaves out, both sides together.
+  static let uncounted: CGFloat = 4
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let field = subviews.first else { return .zero }
+    let size = field.sizeThatFits(ProposedViewSize(width: proposal.width.map { $0 + Self.uncounted }, height: proposal.height))
+    return CGSize(width: proposal.width ?? size.width, height: size.height)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
   }
 }
 

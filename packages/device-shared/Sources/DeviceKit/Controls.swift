@@ -341,26 +341,42 @@ public struct IconButton: View {
   }
 }
 
+/// How large a chip is drawn: for a pointer, 24 high, or for a thumb, 34, its words growing with the owner's text
+/// size as far as a row of them holds.
+public enum ChipSize: Sendable {
+  case desk, thumb
+
+  /// How much larger than set a thumb's row draws its words and symbols.
+  public static var growth: CGFloat { min(KOSType.dense.scaled / KOSType.dense.rawValue, 1.5) }
+
+  var words: Font { self == .desk ? .kos(.detail) : .system(size: KOSType.dense.rawValue * Self.growth) }
+  var symbol: CGFloat { self == .desk ? 10 : 13 * Self.growth }
+  var chevron: CGFloat { self == .desk ? 8 : 10 * Self.growth }
+  var ends: CGFloat { self == .desk ? 10 : 12 }
+  public var height: CGFloat { self == .desk ? 24 : max(34, (26 * Self.growth).rounded()) }
+}
+
 extension View {
   /// The dashboard's chip: 12 in the muted grey on a capsule of panel-2 with no edge, 24 high; the accent's tint
   /// when lit. One that can be pressed lightens under the pointer, as the panel's do.
-  public func chip(lit: Bool = false, pressable: Bool = true) -> some View {
-    modifier(ChipLook(lit: lit, pressable: pressable))
+  public func chip(lit: Bool = false, pressable: Bool = true, size: ChipSize = .desk) -> some View {
+    modifier(ChipLook(lit: lit, pressable: pressable, size: size))
   }
 }
 
 private struct ChipLook: ViewModifier {
   let lit: Bool
   let pressable: Bool
+  let size: ChipSize
   @State private var hovering = false
 
   func body(content: Content) -> some View {
     let lifted = hovering && pressable
     content
-      .font(.kos(.detail))
+      .font(size.words)
       .foregroundStyle(lit ? Theme.accent : lifted ? Theme.text : Theme.muted)
-      .padding(.horizontal, 10)
-      .frame(minHeight: 24)
+      .padding(.horizontal, size.ends)
+      .frame(minHeight: size.height)
       .background(Capsule().fill(lit ? Theme.accent.opacity(Theme.tint).blended(over: Theme.panel) : lifted ? Theme.line : Theme.panel2))
       .contentShape(Capsule())
       .onHover { hovering = $0 }
@@ -369,20 +385,32 @@ private struct ChipLook: ViewModifier {
   }
 }
 
-/// The box holds words the microphone heard: what is sent from it goes as heard.
-public struct HeardIcon: View {
-  public init() {}
+/// The box holds words the microphone heard: what is sent from it goes as heard. A quiet chip in the box's control
+/// row, after the mode; the waveform alone (`word` false) where the row has no room for the word.
+public struct HeardChip: View {
+  private let size: ChipSize
+  private let word: Bool
+
+  public init(size: ChipSize = .desk, word: Bool = true) {
+    self.size = size
+    self.word = word
+  }
 
   public var body: some View {
-    Image(systemName: "waveform")
-      .font(.kos(.small, .medium))
-      .foregroundStyle(Theme.accent)
-      .help("Heard, not typed")
-      .accessibilityLabel("Heard, not typed")
+    Group {
+      if word {
+        Chip("Heard", symbol: "waveform", pressable: false, size: size).fixedSize()
+      } else {
+        Image(systemName: "waveform").font(.system(size: size.symbol, weight: .semibold)).chip(pressable: false, size: size)
+      }
+    }
+    .help("Heard, not typed")
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Heard, not typed")
   }
 }
 
-/// A chip of a symbol and a word or two, cut at its end when there is no room.
+/// A chip of a symbol and a word or two, cut at its end (`cut`) when there is no room.
 /// `opens` adds the chevron of one that opens something: nil for none, true turned while it is open.
 public struct Chip: View {
   private let symbol: String?
@@ -390,24 +418,31 @@ public struct Chip: View {
   private let lit: Bool
   private let pressable: Bool
   private let opens: Bool?
+  private let size: ChipSize
+  private let cut: Text.TruncationMode
 
-  public init(_ text: String, symbol: String? = nil, lit: Bool = false, pressable: Bool = true, opens: Bool? = nil) {
+  public init(
+    _ text: String, symbol: String? = nil, lit: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk,
+    cut: Text.TruncationMode = .tail
+  ) {
     self.text = text
     self.symbol = symbol
     self.lit = lit
     self.pressable = pressable
     self.opens = opens
+    self.size = size
+    self.cut = cut
   }
 
   public var body: some View {
     HStack(spacing: 4) {
-      if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)) }
-      Text(text).lineLimit(1).truncationMode(.tail)
+      if let symbol { Image(systemName: symbol).font(.system(size: size.symbol, weight: .semibold)) }
+      Text(text).lineLimit(1).truncationMode(cut)
       if let opens {
-        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(opens ? 180 : 0))
+        Image(systemName: "chevron.down").font(.system(size: size.chevron, weight: .bold)).rotationEffect(.degrees(opens ? 180 : 0))
       }
     }
-    .chip(lit: lit, pressable: pressable)
+    .chip(lit: lit, pressable: pressable, size: size)
   }
 }
 
