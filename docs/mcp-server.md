@@ -82,9 +82,14 @@ that key back to life: revoke it again before the host is reached, or
 make the backup after.
 
 An app's id is never given to another app. Revoking `helper` and making
-`helper` again gives a new app that has none of the old one's jobs, asks
-or schedules. (Its memory scope is by name, so it does keep the old
-app's own claims.)
+`helper` again gives a new app, named `helper (2)`, that has none of the
+old one's jobs, asks, schedules, claims, files or projects. Those stay
+under `helper`, yours to read and clear. No two apps ever go by one name,
+so an ask and the log say which one it was.
+
+A host from before this kept claims by name. At its first start they go
+to the app that has the key now, but for those last made before that app
+was: they stay under the name alone, and no app reads them.
 
 ## Connecting a client
 
@@ -116,7 +121,8 @@ person has `holds_outside_text`.
 
 If the app also runs an MCP server that KOS is a client of, name that
 server in the grant (`"self": "<server name in mcp.json>"`, API only) or
-give the app the same name. KOS never offers that server's tools to a job
+give the app the same name (a number KOS added after it does not count).
+KOS never offers that server's tools to a job
 the app started.
 
 ## Grants
@@ -136,7 +142,7 @@ and the owner's under the tags it was given, and `memory_remember` adds
 to global memory only if the app may. What it adds is kept as outside
 text, and it never replaces a claim it did not write. A `read` key may
 do that too, and add events, over `/api/caller/*`, which has no rate
-limit and is not in the audit log.
+limit.
 
 A read grant is broad. It reads chats in full, one at a time, any
 file in `projects/`, `uploads/`, the workspace's root itself and the
@@ -152,7 +158,8 @@ are not read, listed, searched, copied, deleted or opened by a program,
 on a yes either, nor written by a program. `KOS_FOLDERS` in
 `kernel/files.ts` is the list. A folder at the root that is not on it is
 shut too, whoever made it, until the owner names it in the grant
-(`folders`); a folder of KOS's own cannot be named. What is left out of a
+(`folders`); a folder of KOS's own cannot be named, nor one that is not
+there. What is left out of a
 listing or a search is counted, not named, and a refusal says why. What an app may have of
 them comes by their own tools: `memory_recall`, `artifacts_read`.
 
@@ -188,10 +195,13 @@ the chat any other way.
 These marks spread: a chat that runs a program in a project holding one
 marked file is marked, and so is each file it then writes, so a key may
 in time lose most of a project. `/trust project`, typed by the owner in
-one of the project's chats (not from a text message), lets every app
-read what the project holds then: its files, tables, artifacts and
-description. Its chats stay kept from apps, and what is written from one
-later is marked anew, so go on in a new chat. If a mark cannot be written (a
+one of the project's chats (not from a text message), says what it would
+open and to which apps: the files, tables, artifacts and description
+held back now, to every app with read access, later ones too, for good.
+`/trust project yes`, in the same chat, does it. If what is held back or
+who reads has changed since, it says so and asks again. The project's
+chats stay kept from apps, and what is written from one later is marked
+anew, so go on in a new chat. If a mark cannot be written (a
 full disk), the thing is held back from every key without all accounts
 until one can, and health says so.
 
@@ -359,7 +369,9 @@ chat of the owner's that reads one has read outside text, and Auto asks
 more there, until the row is reworded, ticked off or deleted
 (docs/security.md). A project an app made marks a chat that lists it
 until the owner writes its description anew. The ask names the task or
-the project it is about. Only what the program's sandbox could write is
+the project it is about. A project's name stays the one the app chose,
+said as KOS's own once the description is the owner's, so rename it too
+if it misleads. Only what the program's sandbox could write is
 taken for the app's, so a file saved beside it stays the owner's.
 
 Not marked: a chat of the owner's that an app's work was sent to stays the
@@ -462,6 +474,11 @@ on the host, a wrong key, no grant, over the rate, a bad body, an unknown
 tool) is logged as `caller.refused`, and a call whose input the schema
 refuses under its tool's name: at most 20 refusals a minute and 300 a
 day per key, and the same for all unknown keys together, then one row
-saying the rest are not logged. A revoke is logged as `caller.revoked`. Actions an owner
-approved are logged as `outside.*` with the approval. Answers are
+saying the rest are not logged. A key made, changed or revoked is logged
+as `caller.made`, `caller.changed` (with what the app may do) or
+`caller.revoked`, and `/trust project yes` as `caller.opened`. A claim or
+an event an app keeps over `/api/caller/*` is logged by its kind
+(`caller.memory`, `caller.memory_delete`, `caller.ingest`), without its
+words; reads there are not logged. Actions an owner approved are logged as
+`outside.*` with the approval. Answers are
 scrubbed of every saved secret before they leave.
