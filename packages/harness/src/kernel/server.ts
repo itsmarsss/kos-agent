@@ -752,14 +752,32 @@ export function streamTo(body: Readable, res: Writable): void {
   });
 }
 
+/** Words a page's microphone heard, as every surface marks them (channels/types.ts). */
+interface HeardHow {
+  spoken: true;
+  duringSession?: true;
+}
+
+/**
+ * Whether a send says its words were heard, not typed: `voice`, true and
+ * nothing else, as a device's `chat.send` has it. It only tightens: heard
+ * words are no command, and where any were heard while KOS worked a device
+ * of the owner's, by the page's word or the host's own record, the turn
+ * that takes them is tainted. A send without it is typed, as it ever was.
+ */
+function heardIn(kernel: Kernel, body: Record<string, unknown>): HeardHow | undefined {
+  if (body["voice"] !== true) return undefined;
+  return { spoken: true, ...(body["duringSession"] === true || kernel.heardOverWork(body["heardAgo"]) ? { duringSession: true } : {}) };
+}
+
 /**
  * The owner's words as a turn in a thread: a project's, KOS's own at the
  * root, or any other (a blob's, a chat's). Only the owner holds the API, from
  * the dashboard, the extension or a device, so these are their own words.
  */
-async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {}): ReturnType<Kernel["handleMessage"]> {
+async function ownerTurn(kernel: Kernel, sessionId: string, text: string, { userId = kernel.profile.ownerId, attachments, tainted, replyNote, live, heard }: { userId?: string; attachments?: ReturnType<typeof parseAttachments>; tainted?: TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean; heard?: HeardHow | undefined } = {}): ReturnType<Kernel["handleMessage"]> {
   // Asked to be live, a thread still goes through its own door: a project's and KOS's own are run as theirs, never as a plain chat.
-  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}) };
+  const extra = { ...(attachments ? { attachments } : {}), ...(tainted?.length ? { tainted } : {}), ...(replyNote ? { replyNote } : {}), ...(live ? { live: true } : {}), ...heard };
   if (sessionId.startsWith("project:")) return kernel.handleProjectTurn(sessionId.slice("project:".length), text, { channel: "dashboard", ...extra, owner: true });
   if (sessionId === orchestratorId(kernel.profile.ownerId)) return kernel.handleOrchestratorTurn(text, { channel: "dashboard", ...extra, owner: true });
   return kernel.handleMessage(text, { sessionId, userId, ...extra, owner: true });
@@ -1030,6 +1048,8 @@ export async function handleApiRequest(
       restart: kernel.restartStatus(),
       // Whether the calendar module is on (docs/calendar.md): a field read, so the dashboard need not list the modules.
       calendar: kernel.calendar?.active === true,
+      // KOS works a device of the owner's, or did a moment ago: what the page's microphone hears may be the room's or a screen's.
+      ...(kernel.heardOverWork() ? { overWork: true } : {}),
       // Show in Finder: only a Mac host has a Finder to show a file in.
       finder: canReveal(options.opener ?? hostOpener()),
       // A surface that could not start says why here, where Settings can
@@ -2477,9 +2497,11 @@ export async function handleApiRequest(
       // Checked before the thread is routed: in a project's or KOS's own
       // thread the commands used to reach the model as prose, which
       // improvised an answer to "/status".
-      const command = await kernel.runCommandIn(sessionId, userId, text);
+      // Words a microphone heard are never one, whatever they begin with.
+      const heard = heardIn(kernel, body);
+      const command = heard ? null : await kernel.runCommandIn(sessionId, userId, text);
       if (command) return ok(command);
-      return ok(await ownerTurn(kernel, sessionId, text, { userId, attachments, ...(body.live === true ? { live: true } : {}) }));
+      return ok(await ownerTurn(kernel, sessionId, text, { userId, attachments, heard, ...(body.live === true ? { live: true } : {}) }));
     } catch (err) {
       // An attachment we cannot send is the caller's problem to fix, not a
       // server fault, and they need to be told which file and why.

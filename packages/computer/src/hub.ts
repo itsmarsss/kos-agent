@@ -118,6 +118,8 @@ const PANEL_TIMEOUT_MS = 10_000;
 const HOUR_MS = 60 * 60_000;
 /** How far back the hub can say whether KOS was working a device, for words heard then and sent since. */
 const WORKED_KEPT_MS = 24 * HOUR_MS;
+/** How long after a session ends a microphone's words still count as heard over it: a video goes on playing, and a turn runs on. */
+const HEARD_AFTER_MS = 60_000;
 /** How long KOS waits for the owner to hand back a session they took over, on any device. */
 export const HAND_BACK_WAIT_MS = 5 * 60_000;
 /**
@@ -352,6 +354,17 @@ export class DeviceHub {
     if (agoMs > 0 && (at < this.since + withinMs || agoMs > WORKED_KEPT_MS)) return true;
     if (this.worked.some((w) => w.from <= at && at - w.to < withinMs)) return true;
     return [...this.sessions.values()].some((s) => s.startedAt <= at && !this.cloudId(s.device));
+  }
+
+  /**
+   * Whether words a microphone heard were heard while KOS worked one of the
+   * owner's devices, or just after. Words sent from a box say how long ago
+   * each was heard (`ago`, a list of ms) and are judged then; any others,
+   * now. An age that cannot be read counts as heard over the work.
+   */
+  heardOverWork(ago?: unknown): boolean {
+    const ages: unknown[] = ago === undefined ? [0] : Array.isArray(ago) && ago.length ? ago : [undefined];
+    return ages.some((ms) => typeof ms !== "number" || !(ms >= 0) || this.workedLately(HEARD_AFTER_MS, ms));
   }
 
   private cloudId(id: string): boolean {

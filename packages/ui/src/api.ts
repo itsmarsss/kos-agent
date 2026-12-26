@@ -76,6 +76,8 @@ export interface Status {
   theme?: Theme;
   /** The palette a dashboard last reported drawing the theme in; absent before one has. */
   drawn?: DrawnTheme;
+  /** KOS works a device of the owner's, or did a moment ago. */
+  overWork?: true;
   queueDepth: number;
   crons: number;
   pendingApprovals: number;

@@ -812,6 +812,7 @@ export class Kernel {
   /** The chats with a live session now: one a chat. */
   private readonly liveChats = new Set<string>();
   private handsOn: ((device: string | undefined, conversationId: string | null) => string | undefined) | undefined;
+  private overWork: ((ago?: unknown) => boolean) | undefined;
   /** The owner's Discord server, when KOS lives in one; what a "#channel" in a message is comes from here. */
   readonly discord: DiscordServices | undefined;
   /** What the browser showed after each step, for the thread. */
@@ -3174,7 +3175,7 @@ export class Kernel {
    */
   async handleOrchestratorTurn(
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureOrchestratorConversation().id;
     const res = await this.handleMessage(text, {
@@ -3192,6 +3193,8 @@ export class Kernel {
       ...(opts.members?.length ? { members: opts.members } : {}),
       ...(opts.context ? { context: opts.context } : {}),
       ...(opts.roomTalk ? { roomTalk: opts.roomTalk } : {}),
+      ...(opts.spoken ? { spoken: true } : {}),
+      ...(opts.spoken && opts.duringSession ? { duringSession: true } : {}),
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
       ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
@@ -3937,7 +3940,7 @@ export class Kernel {
   async handleProjectTurn(
     slug: string,
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureProjectConversation(slug).id;
     const res = await this.handleMessage(text, {
@@ -3955,6 +3958,8 @@ export class Kernel {
       ...(opts.members?.length ? { members: opts.members } : {}),
       ...(opts.context ? { context: opts.context } : {}),
       ...(opts.roomTalk ? { roomTalk: opts.roomTalk } : {}),
+      ...(opts.spoken ? { spoken: true } : {}),
+      ...(opts.spoken && opts.duringSession ? { duringSession: true } : {}),
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
       ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
@@ -5755,6 +5760,16 @@ export class Kernel {
   /** Where KOS's own hand is on the paired devices, so a yes on a secret's ask is never taken from it (Decisions). */
   setHandsOn(judge: (device: string | undefined, conversationId: string | null) => string | undefined): void {
     this.handsOn = judge;
+  }
+
+  /** What knows of KOS's work on the paired devices, for words heard by a page of the dashboard's. */
+  setHeardOverWork(judge: (ago?: unknown) => boolean): void {
+    this.overWork = judge;
+  }
+
+  /** Whether words a microphone heard (`ago`, ms, a list; none, just now) were heard while KOS worked a device of the owner's, or just after. */
+  heardOverWork(ago?: unknown): boolean {
+    return this.overWork?.(ago) === true;
   }
 
   /** The screens a live session may watch, as a module offers them (computer use does); none, and no session is live. */
