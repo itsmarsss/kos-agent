@@ -226,7 +226,7 @@ While KOS works in your Chrome:
 - acting on a page asks you, trusted per site apart from KOS's own Chrome
   (a site trusted there is asked about again here, where you are signed in);
   in the side panel an approval offers **Always on** the site, and the
-  mode chip beside the model (Auto only from its menu, never by a key) sets the
+  message box's menu (never a key) sets the
   chat to **Ask** or **Auto**: in Auto, KOS goes ahead without asking for
   the risky steps of turns you start in that chat, in your Chrome and
   everywhere else, within what Auto never covers ([The chat's
@@ -240,10 +240,12 @@ While KOS works in your Chrome:
 ### Talking to KOS
 
 The side panel's microphone is the one KOS for Mac has
-([computer.md](computer.md), Voice): press to listen and press to send (a
-pause sends too), or hold the button and let go; the words so far take the
+([computer.md](computer.md), Voice): press it to listen and Send to send (a
+pause sends too), or hold it and let go; the words so far take the
 box's place, the cross drops them, and nothing is sent or acted on before
-you finish. Speaking while KOS works this Chrome for the chat pauses its
+you finish. With words already in the box, hold Send (or press the wave,
+or Command-D, Ctrl-D elsewhere) to dictate more: what is heard joins them
+and waits there for Send. Speaking while KOS works this Chrome for the chat pauses its
 session and your words hand it back, and "stop", said whole, is Stop.
 What is heard while KOS works this Chrome, for any chat, steers the work:
 it is sent as your words and says it was heard during a session
@@ -268,12 +270,13 @@ listens afresh, for anything again.
 Words heard are never lost to a later, emptier result of the recognizer's,
 and go when the thing said ends by any route, an error included. A press
 waits twenty seconds for a first word before it stops with "Heard
-nothing". The hands-free button is there before any press.
+nothing". The hands-free button is there while you dictate.
 
 Hands-free is your switch: on, it stays on until you turn it off (the
-repeat button or the cross), Chrome refuses the microphone, or you close
-the side panel, which is the page that holds the microphone (the button's
-tooltip says so). Silence never turns it off, nor Chrome's recognizer
+cross), Chrome refuses the microphone, or you close the side panel, which
+is the page that holds the microphone. The lit microphone mutes it: the
+microphone closes, what it was hearing waits in the box ("Not sent:
+muted."), and a press opens it again. A Stop while muted ends it. Silence never turns it off, nor Chrome's recognizer
 ending by itself, nor a session ending, nor Stop, which only drops what
 was being heard, nor KOS's line going down ("KOS is not connected, so
 that was not sent."). A recognizer that fails is tried again after 1 s,
@@ -676,9 +679,8 @@ Events, besides `session.paused`, `session.resumed` and `session.ended`
 
 ### The chat's mode
 
-Every chat is in one of two modes, set from any surface's composer (a chip
-beside the model: a press in Auto goes back to Ask, a press in Ask opens
-its menu, the one place Auto is chosen; no key changes it) and kept
+Every chat is in one of two modes, set from any surface's message box (its one
+menu, where the model is chosen too; no key changes it) and kept
 per chat on KOS, which alone decides what it lets through:
 
 - **Ask**, the default: a risky step asks the owner, as it always has.
