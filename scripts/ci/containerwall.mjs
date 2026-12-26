@@ -1,5 +1,6 @@
 // What a command and a Python run reach in KOS's image, beside a running KOS: with the container alone, and as KOS runs them.
 //   docker exec -i <kos> node --input-type=module - [the least Landlock expected, or "none"] <scripts/ci/containerwall.mjs
+// WALL_ONLINE=1 in its environment tries what downloads too (npm, npx, uvx, pnpm).
 // Every secret looked for is made up by the caller (.github/workflows/ci.yml, docker). Ends 1 when a wall is not where KOS says.
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

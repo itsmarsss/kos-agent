@@ -353,7 +353,7 @@ jobs:
         run: |
           docker run -d --name kos-ci --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:size=1g,mode=1777,exec -e KOS_DASHBOARD_TOKEN=madeup-token kos:ci
           docker exec kos-ci sh -c 'mkdir -p ~/.claude && for f in ~/.kos/vault.json ~/.claude.json ~/.claude/.credentials.json /tmp/kos.env; do echo madeup-secret >"$f"; done'
-          docker exec -i kos-ci node --input-type=module - 6 <scripts/ci/containerwall.mjs
+          docker exec -e WALL_ONLINE=1 -i kos-ci node --input-type=module - 6 <scripts/ci/containerwall.mjs
           docker rm -f kos-ci
 
       - name: Check the compose file
