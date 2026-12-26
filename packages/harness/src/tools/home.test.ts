@@ -13,6 +13,7 @@ import { exportModule } from "./export.js";
 import { filesModule } from "./files.js";
 import { createPythonModule } from "./python.js";
 import { createShellModule } from "./shell.js";
+import { outsideJob } from "../kernel/caller.js";
 
 const onMac = process.platform === "darwin";
 
@@ -314,6 +315,26 @@ describe("a turn's file home", () => {
     home = ROOT_HOME;
     project = undefined;
     expect(registry.classify("shell.run", { command: "make", writes: "workspace" })).toEqual({ tier: "risky", escalated: false, reason: "a command that may write" });
+  });
+
+  it.runIf(onMac)("gives an outside app's command no env file and nothing KOS or a coding agent takes its orders from", async () => {
+    mkdirSync(join(root, "projects", "school", "deep"), { recursive: true });
+    mkdirSync(join(root, "blobs", "watch"), { recursive: true });
+    for (const path of [".env.local", "deep/.env"]) writeFileSync(join(root, "projects", "school", path), "KEY=env-key-5520");
+    const sh = (command: string) => outsideJob.run({ id: 1, name: "helper" }, async () => (await registry.execute("shell.run", { command })).content);
+    expect(await sh("cat .env.local deep/.env; echo read")).not.toContain("env-key-5520");
+    for (const path of ["CLAUDE.md", "deep/AGENTS.md", ".mcp.json"]) {
+      await sh(`echo x > ${path}`);
+      expect(exists(`projects/school/${path}`)).toBe(false);
+    }
+    await sh("mkdir -p .claude && echo x > .claude/settings.json");
+    expect(exists("projects/school/.claude/settings.json")).toBe(false);
+    await sh("echo x > plain.md");
+    expect(exists("projects/school/plain.md")).toBe(true);
+    // A blob's folder is its instructions.
+    home = { folder: "blobs/watch" };
+    await sh("echo x > blob.md");
+    expect(exists("blobs/watch/blob.md")).toBe(false);
   });
 
   it.runIf(onMac)("starts Python in the home", async () => {

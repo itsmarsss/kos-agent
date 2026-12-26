@@ -5,9 +5,9 @@ import { homedir } from "node:os";
 import { dirname, extname, join, sep } from "node:path";
 
 import type { ToolImage } from "../models/types.js";
-import { turnStop } from "../kernel/caller.js";
+import { outsideCaller, turnStop } from "../kernel/caller.js";
 import { CONTAINED_BEYOND_AUTO } from "../risk/beyondauto.js";
-import { RESERVED } from "../kernel/files.js";
+import { ENV_FILES, SHUT_TO_APPS } from "../kernel/files.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
@@ -198,7 +198,8 @@ export function createPythonModule(options: PythonModuleOptions = {}): KosModule
             const command = jailedProgram(interpreter.file, [script], {
               workspaceRoot: ws.root,
               writes: [out, tmp, cache],
-              hidden: [...RESERVED, ".env"].map((name) => join(ws.root, name)),
+              hidden: SHUT_TO_APPS.map((name) => join(ws.root, name)),
+              ...(outsideCaller() ? { unreadable: [ENV_FILES] } : {}),
               reads: interpreter.libraries,
               network: false,
               // It runs unasked, so nothing it starts may act for it outside the sandbox: no app opened, no Apple Event, no daemon.

@@ -81,7 +81,8 @@ export function writeScope(ws: Workspace, ctx: ModuleContext): string[] | undefi
   const home = callerHome(ctx);
   const { tmp, cache } = homeDirs(ws, ctx);
   const app = outsideCaller();
-  if (app) return [...[...(home.folder === "" ? [] : [home.folder]), ownFolder(app)].map((folder) => join(ws.root, folder)), tmp, cache];
+  // A blob's folder is its instructions, so of homes only a project's is an app's to write.
+  if (app) return [...[...(home.folder.startsWith("projects/") ? [home.folder] : []), ownFolder(app)].map((folder) => join(ws.root, folder)), tmp, cache];
   if (home.folder === "" || inMaintenance(ctx.services?.callerProject?.())) return undefined;
   return [...[home.folder, ...(home.also ?? []), "scratch"].map((folder) => join(ws.root, folder)), tmp, cache];
 }

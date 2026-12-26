@@ -280,8 +280,32 @@ export function isReserved(root: string, rel: string): boolean {
 /** What an outside app's work never opens, at the workspace's root: KOS's own files, and an env file's keys. */
 export const SHUT_TO_APPS: readonly string[] = [...RESERVED, ".env"];
 
+/** An env file by any of its names (.env.local), wherever it is: as a sandbox names it, over absolute paths. */
+export const ENV_FILES = "/\\.[eE][nN][vV][^/]*(/|$)";
+
+/** A path's names, folded: as it was given, and as it lands on disk. */
+const namesOf = (root: string, rel: string): string[][] => [rel, foldedPath(root, rel)].map((path) => path.replace(/\\/g, "/").split("/").filter((part) => part !== "" && part !== ".").map(foldName));
+
 export function shutToApps(root: string, rel: string): boolean {
-  return isReserved(root, rel) || [rel, foldedPath(root, rel)].some((path) => foldName(firstSegment(path)) === ".env");
+  return isReserved(root, rel) || namesOf(root, rel).some((names) => names.some((name) => name.startsWith(".env")));
+}
+
+/** Folders at the workspace's root whose files KOS runs, or is told by, as its own: a blob's brief, a skill, a module, its memory's pages. */
+const OWN_WORDS: ReadonlySet<string> = new Set(["blobs", "agents", "skills", "modules", "memory"]);
+/** What a coding agent takes as its instructions, settings or servers, in whatever folder it is started in (builds/). */
+const AGENT_FILES: ReadonlySet<string> = new Set(["claude.md", "claude.local.md", "agents.md", ".claude", ".mcp.json"]);
+/** The same, as a sandbox names it, over absolute paths. */
+export const AGENT_FILE_WRITES = "/([cC][lL][aA][uU][dD][eE](\\.[lL][oO][cC][aA][lL])?\\.[mM][dD]|[aA][gG][eE][nN][tT][sS]\\.[mM][dD]|\\.[cC][lL][aA][uU][dD][eE]|\\.[mM][cC][pP]\\.[jJ][sS][oO][nN])(/|$)";
+
+/**
+ * Why an outside app's work may not write, move or remove `rel`: it would
+ * be KOS's own instructions or code from then on, which its ceiling never
+ * allows (mcpserver/ceiling.ts), whatever tool wrote the file and whatever
+ * the owner said to a card that named a path.
+ */
+export function appWriteRefusal(root: string, rel: string): string | undefined {
+  if (!namesOf(root, rel).some((names) => OWN_WORDS.has(names[0] ?? "") || names.some((name) => AGENT_FILES.has(name)))) return undefined;
+  return `${rel} is among what KOS runs or takes its instructions from, which an outside app's work never writes. No approval changes that.`;
 }
 
 /** A workspace-relative path's first name, past any "." or empty segment, either slash. */

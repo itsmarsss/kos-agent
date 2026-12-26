@@ -22,7 +22,7 @@ import { PDF_TEXT_MAX, isPdf, pdfText } from "../files/pdftext.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { outsideCaller } from "../kernel/caller.js";
-import { firstSegment, foldName, isReserved, shutToApps } from "../kernel/files.js";
+import { appWriteRefusal, firstSegment, foldName, isReserved, shutToApps } from "../kernel/files.js";
 import { SAFE, type Escalation, type ToolRisk } from "../risk/tiers.js";
 import { gitControlRefusal } from "../sandbox/githold.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
@@ -231,6 +231,8 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
     // A repository's config or hooks name programs a git read would run.
     const git = what === "replace" ? gitControlRefusal(foldedPath(ws.root, placed.rel)) : undefined;
     if (git) throw new Error(git);
+    const app = what !== "read" && outsideCaller() ? appWriteRefusal(ws.root, placed.rel) : undefined;
+    if (app) throw new Error(app);
     // Said after the artifacts' own refusals, which name what a folder holds.
     const laidOut = (): HomePath => {
       const refused = what === "remove" ? layoutRefusal(placed.rel) : undefined;

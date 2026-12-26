@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { outsideCaller, turnStop, underAuto } from "../kernel/caller.js";
 import { inMaintenance } from "../kernel/caretaker.js";
-import { foldName, RESERVED, SHUT_TO_APPS } from "../kernel/files.js";
+import { AGENT_FILE_WRITES, ENV_FILES, foldName, RESERVED, SHUT_TO_APPS } from "../kernel/files.js";
 import { BACKUP_GIT_DIR, DB_SNAPSHOT } from "../ops/backup.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
@@ -189,6 +189,12 @@ export async function runShell(
      * held as for a read-only run, and no reach past the sandbox (sealed).
      */
     auto?: boolean;
+    /**
+     * True for an outside app's work, on the owner's yes: it reads no env
+     * file wherever one is, and plants nothing in the folders it may write
+     * that KOS, git or a coding agent there would later run or be told by.
+     */
+    app?: boolean;
   },
 ): Promise<ShellResult> {
   // A home's own temp and caches, or the workspace's shared temp at the root; a read-only run's fresh temp inside it.
@@ -200,7 +206,7 @@ export async function runShell(
         workspaceRoot: opts.workspaceRoot,
         writes: [tmp],
         hidden: [...UNREAD.map((name) => join(opts.workspaceRoot, name)), ...(opts.hidden ?? [])],
-        unreadable: [GIT_INFO_ATTRIBUTES],
+        unreadable: [GIT_INFO_ATTRIBUTES, ...(opts.app ? [ENV_FILES] : [])],
         network: false,
         sealed: true,
       }
@@ -211,6 +217,7 @@ export async function runShell(
           readOnly: UNWRITTEN.map((name) => ownEntry(opts.workspaceRoot, name)),
           ...(opts.writes ? { writes: opts.writes } : {}),
           ...(opts.hidden ? { hidden: opts.hidden } : {}),
+          ...(opts.app ? { unreadable: [ENV_FILES], unwritable: [...GIT_CONTROL_WRITES, AGENT_FILE_WRITES] } : {}),
         };
   // A read-only run writes no cache; an approved one keeps its home's own.
   const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : opts.dirs ? cacheEnv(opts.dirs.cache) : {};
@@ -290,7 +297,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           const hidden = repairs ? undefined : (outsideCaller() ? SHUT_TO_APPS : DATABASE_FILES).map((name) => join(ws.root, name));
           // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives.
           const line = readOnly(command);
-          const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
+          const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(hidden ? { hidden } : {}), ...(outsideCaller() ? { app: true } : {}), ...(dirs ? { dirs } : {}) });
           return JSON.stringify(result);
         },
         // Risky by floor, as the spec says; a line that provably only reads

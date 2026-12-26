@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
 
-import { turnStop } from "../kernel/caller.js";
-import { RESERVED } from "../kernel/files.js";
+import { outsideCaller, turnStop } from "../kernel/caller.js";
+import { appWriteRefusal, ENV_FILES, SHUT_TO_APPS } from "../kernel/files.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { runCaptured, stopOf } from "../sandbox/capture.js";
@@ -104,8 +104,11 @@ export function createTexModule(options: TexModuleOptions = {}): KosModule {
         async (input) => {
           const rel = typeof input["path"] === "string" ? input["path"].trim() : "";
           if (extname(rel).toLowerCase() !== ".tex") throw new Error("path must name a .tex file");
-          const source = placeFor(ws, ctx, rel).abs;
+          const { abs: source, rel: lands } = placeFor(ws, ctx, rel);
           if (!existsSync(source)) throw new Error(`no such file: ${rel}`);
+          // The PDF is written beside it.
+          const refused = outsideCaller() ? appWriteRefusal(ws.root, lands) : undefined;
+          if (refused) throw new Error(refused);
           const seconds =
             typeof input["timeout"] === "number" && input["timeout"] > 0 ? Math.min(input["timeout"], MAX_TIMEOUT_SECONDS) : timeoutSeconds;
           const tmp = join(ws.root, ".kos", "tmp", `tex-${randomBytes(4).toString("hex")}`);
@@ -121,7 +124,8 @@ export function createTexModule(options: TexModuleOptions = {}): KosModule {
             const command = jailedProgram(file, ["-X", "compile", "--untrusted", "--keep-logs", "--outdir", tmp, basename(source)], {
               workspaceRoot: ws.root,
               writes: [tmp, cache],
-              hidden: [...RESERVED, ".env"].map((name) => join(ws.root, name)),
+              hidden: SHUT_TO_APPS.map((name) => join(ws.root, name)),
+              ...(outsideCaller() ? { unreadable: [ENV_FILES] } : {}),
               // It runs unasked, so nothing it starts may act for it outside the sandbox; the network stays, for the bundle.
               sealed: true,
               services: BUNDLE_SERVICES,

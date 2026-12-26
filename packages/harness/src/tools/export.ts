@@ -11,6 +11,8 @@ import { reservedRefusal } from "./files.js";
 import { placeFor, reachOutside } from "./home.js";
 import { reachOf } from "./sql.js";
 import { toPdf } from "./pdf.js";
+import { appWriteRefusal } from "../kernel/files.js";
+import { outsideCaller } from "../kernel/caller.js";
 
 /**
  * The `export` tool module: turn a read-only query into a file the owner can
@@ -117,6 +119,8 @@ function defineExportTool(ws: Workspace, ctx: ModuleContext): void {
         ...(rowCap !== undefined ? { rowCap } : {}),
       });
       const { abs, rel } = placeFor(ws, ctx, str(input, "path"));
+      const refused = outsideCaller() ? appWriteRefusal(ws.root, rel) : undefined;
+      if (refused) throw new Error(refused);
       const reserved = reservedRefusal(ws, rel) ?? gitControlRefusal(foldedPath(ws.root, rel));
       if (reserved) throw new Error(reserved);
       mkdirSync(dirname(abs), { recursive: true });
