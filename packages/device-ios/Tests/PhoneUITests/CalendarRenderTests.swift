@@ -89,6 +89,17 @@ extension RenderTests {
     }
   }
 
+  /// At an accessibility text size: the calendar's bar and what to ask first, whole on the screen.
+  @Test func atAnAccessibilityTextSize() async throws {
+    let phone = await calendarPhone(span: .agenda), empty = Phone.preview()
+    online(empty)
+    // Nothing waits between here and the end, so no other suite is drawn in it.
+    KOSType.scale = 2
+    defer { KOSType.scale = nil }
+    try render("calendar-accessibility-text", only: ["390"]) { Tabbed(tab: .more) { CalendarScreen(calendar: phone.board.calendar, toasts: phone.board.toasts) } }
+    try render("chat-empty-accessibility-text", only: ["390"]) { Tabbed { ChatScreen(phone: empty) } }
+  }
+
   @Test func theCalendarSwitchedOff() async throws {
     let phone = await calendarPhone(span: .agenda, off: true)
     #expect(phone.board.calendar.off)

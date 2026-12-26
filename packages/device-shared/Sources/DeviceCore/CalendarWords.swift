@@ -34,9 +34,9 @@ public enum CalendarWords {
     return day.formatted(style)
   }
 
-  /// A month and its year: "December 2026".
-  public static func month(_ day: Date, _ clock: CalendarClock) -> String {
-    var style = Date.FormatStyle(locale: clock.calendar.locale ?? .current, calendar: clock.calendar).month(.wide).year()
+  /// A month and its year: "December 2026", "Dec 2026" short.
+  public static func month(_ day: Date, _ clock: CalendarClock, short: Bool = false) -> String {
+    var style = Date.FormatStyle(locale: clock.calendar.locale ?? .current, calendar: clock.calendar).month(short ? .abbreviated : .wide).year()
     style.timeZone = clock.zone
     return day.formatted(style)
   }
