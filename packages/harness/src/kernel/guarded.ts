@@ -571,21 +571,19 @@ export class GuardedTools implements ToolBox {
       calling.then(tell, (err: unknown) => tell({ content: this.deps.secrets.scrub(err instanceof Error ? err.message : String(err)), isError: true }));
       return { content: STOPPED_RESULT, isError: true };
     }
-    const kept = this.deps.shelve && !called.isError ? { ...called, content: await this.shelved(name, input, called.content) } : called;
+    let content = called.content;
+    if (this.deps.shelve && !called.isError) {
+      try {
+        content = await this.deps.shelve(name, input, content, this.cutHuge);
+      } catch (err) {
+        // Whole as it came: the call ran either way.
+        console.error(`${name} ran, and its result was not set aside: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
     // A result's own text never passes for the owner's line; their real words ride beside it.
-    const result = { ...kept, content: defang(kept.content) };
+    const result = { ...called, content: defang(content) };
     const heard = signal?.aborted ? undefined : this.deps.heard?.();
     return heard ? { ...result, heard } : result;
-  }
-
-  /** A big result set aside, or whole as it came where it could not be: the call ran either way. */
-  private async shelved(name: string, input: Record<string, unknown>, content: string): Promise<string> {
-    try {
-      return (await this.deps.shelve?.(name, input, content, this.cutHuge)) ?? content;
-    } catch (err) {
-      console.error(`${name} ran, and its result was not set aside: ${err instanceof Error ? err.message : String(err)}`);
-      return content;
-    }
   }
 
   private async call(name: string, asked: Record<string, unknown>, started: { ran: boolean }): Promise<ToolExecution> {
