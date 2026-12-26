@@ -484,7 +484,7 @@ describe("the KOS for Mac window", () => {
     mac.event("chat.send", { text: " what is this? ", beside: { kind: "app", name: "Keynote", bundle: "com.apple.iWork.Keynote", title: "Q3 deck" } });
     chrome.event("chat.send", { text: "not a Mac" });
     await flush();
-    expect(heard).toEqual([{ channel: "mac", senderId: mac.id, text: "what is this?", context: expect.stringContaining('in front of Keynote, its window titled "Q3 deck"'), contextRides: true, contextTaint: { kind: "doc", where: "Keynote's window" } }]);
+    expect(heard).toEqual([{ channel: "mac", senderId: mac.id, text: "what is this?", context: expect.stringContaining('in front of Keynote, its window titled "Q3 deck"'), contextRides: true, contextTaint: { kind: "doc", where: "Keynote's window" }, conversationId: "chrome:owner" }]);
     expect(panel.identity("owner").resolve("mac", mac.id)).toBe("owner");
     expect(panel.identity("owner").resolve("mac", chrome.id)).toBeNull();
     // The chat is drawn on Macs, never on a Chrome.
@@ -532,7 +532,7 @@ describe("the KOS for Mac window", () => {
     await panel.acknowledge(heard[0]!);
     await panel.acknowledge(heard[1]!);
     await flush();
-    const taken = mac.calls.filter((c) => c.method === "chat.status").map((c) => (c.params as { command?: boolean }).command);
+    const taken = mac.calls.filter((c) => c.method === "chat.status" && c.params["taken"]).map((c) => c.params["command"]);
     expect(taken).toEqual([false, true]);
   });
 
@@ -739,7 +739,7 @@ describe("a Chrome's side panel", () => {
     mac.event("chat.send", { text: "not a Chrome" });
     chrome.event("chat.send", { text: "   " });
     await flush();
-    expect(heard).toEqual([{ channel: "chrome", senderId: chrome.id, text: "what is this?", context: expect.stringContaining('beside their tab at https://shop.example/mugs, titled "Mugs"'), contextRides: true, contextTaint: { kind: "page", where: "shop.example" } }]);
+    expect(heard).toEqual([{ channel: "chrome", senderId: chrome.id, text: "what is this?", context: expect.stringContaining('beside their tab at https://shop.example/mugs, titled "Mugs"'), contextRides: true, contextTaint: { kind: "page", where: "shop.example" }, conversationId: "chrome:owner" }]);
     const identity = panel.identity("owner");
     expect(identity.resolve("chrome", chrome.id)).toBe("owner");
     expect(identity.resolve("chrome", mac.id)).toBeNull();
@@ -774,7 +774,7 @@ describe("a Chrome's side panel", () => {
     const state = { chat: "chrome:owner", conversation: "chrome:owner", waiting: "approval", held: false };
     // The model chip goes beside these, in its own time.
     expect(chrome.calls.filter((c) => c.method !== "chat.models").slice(-3)).toEqual([
-      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "hi" }, { role: "kos", text: "Hello." }], mode: ASK, auto: false } },
+      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "hi" }, { role: "kos", text: "Hello." }], takesChat: true, mode: ASK, auto: false } },
       // What the chat is still waiting on, for a panel opened after it was asked.
       { method: "chat.ask", params: { chat: "chrome:owner", approval: { id: "3", tool: "files.write", why: "Saving the list." } } },
       // And its state: the foot says it waits on the owner.
@@ -854,7 +854,7 @@ describe("a Chrome's side panel", () => {
     await flush();
     // The chat as the turn left it, then the story's end: the finished reply is there as the live one goes.
     expect(chrome.calls.slice(-2)).toEqual([
-      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Mug check", messages: [{ role: "you", text: "compare these mugs" }, { role: "kos", text: "The 12 oz." }], mode: ASK, auto: false } },
+      { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Mug check", messages: [{ role: "you", text: "compare these mugs" }, { role: "kos", text: "The 12 oz." }], takesChat: true, mode: ASK, auto: false } },
       { method: "chat.status", params: { ...state, said: "compare these mugs", story: null } },
     ]);
   });

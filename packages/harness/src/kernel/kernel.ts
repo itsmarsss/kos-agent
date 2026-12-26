@@ -5172,6 +5172,13 @@ export class Kernel {
     this.settings.set(CHANNEL_AUDIENCE_KEY, next);
   }
 
+  /** A chat of a surface's own that it named; one gone since is said so, never answered in another. */
+  private ownConversation(id: string, channel: string): Conversation {
+    const own = this.conversations.get(id);
+    if (own?.channel !== channel) throw new BindingGoneError("That chat is not here any more. Your words were not sent.");
+    return own;
+  }
+
   /** A turn in a bound conversation, through the door that gives it its reach. */
   private boundTurn(
     conversation: Conversation,
@@ -5228,9 +5235,14 @@ export class Kernel {
     /** Several sent while away and too old to run, for one note to list. */
     missed?: string[];
   }): Promise<HandleResult & { conversationId: string; isCommand: boolean; from?: Sender }> {
-    const conversation = input.conversationId
-      ? this.boundConversation(input.conversationId, input.userId, input.channel, input.newIn)
-      : this.conversationFor(input.channel, input.userId, input.conversationKey);
+    // A surface that keeps to its own chats names which one was meant, with the reach it has there anyway; any other
+    // names the one it is bound to.
+    const bound = input.contained ? undefined : input.conversationId;
+    const conversation = bound
+      ? this.boundConversation(bound, input.userId, input.channel, input.newIn)
+      : input.conversationId
+        ? this.ownConversation(input.conversationId, input.channel)
+        : this.conversationFor(input.channel, input.userId, input.conversationKey);
 
     // Said while KOS was away, long enough ago that it may no longer be
     // wanted: not run, whoever said it. The room and the chat are told, to
@@ -5293,13 +5305,13 @@ export class Kernel {
     // conversation has: KOS's own tools in its channel, a project's in the
     // project's, a blob as itself (tagged) in its own, and a thread as an
     // ordinary chat.
-    if (input.conversationId) {
-      const bound = await this.boundTurn(conversation, input);
-      if (!input.guest && input.room?.id && input.room.kind !== "dm" && !bound.dropped) {
-        this.keepInRoom(input.room.id, { text: input.text, channel: input.channel, room: input.room }, bound.suspended || bound.steered ? "" : bound.reply);
+    if (bound) {
+      const answer = await this.boundTurn(conversation, input);
+      if (!input.guest && input.room?.id && input.room.kind !== "dm" && !answer.dropped) {
+        this.keepInRoom(input.room.id, { text: input.text, channel: input.channel, room: input.room }, answer.suspended || answer.steered ? "" : answer.reply);
       }
       const from = this.senderFor(conversation.id);
-      return { ...bound, ...(from ? { from } : {}), conversationId: conversation.id, isCommand: false };
+      return { ...answer, ...(from ? { from } : {}), conversationId: conversation.id, isCommand: false };
     }
 
     const res = await this.handleMessage(input.text, {

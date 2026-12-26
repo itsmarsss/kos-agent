@@ -710,9 +710,9 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, 40)
         .map((c) => ({ id: c.id, title: kernel.titleOf(c.id), updatedAt: c.updatedAt, place: placeOf(c) })),
+    owns: (id) => kernel.conversations.get(id)?.channel === channel,
     switchTo: (id) => {
-      const c = kernel.conversations.get(id);
-      if (c?.channel !== channel) return false;
+      if (kernel.conversations.get(id)?.channel !== channel) return false;
       kernel.conversations.setActive(channel, kernel.profile.ownerId, id);
       return true;
     },
