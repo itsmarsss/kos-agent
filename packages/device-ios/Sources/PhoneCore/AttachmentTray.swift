@@ -1,4 +1,5 @@
 import DeviceCore
+import DeviceKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -7,7 +8,7 @@ import UniformTypeIdentifiers
 /// downscaled as they are picked, and files as they are. Each is held to
 /// what KOS takes (docs/computer.md, Files with the words): four with one
 /// message, a hundred megabytes each, and only what it can read. Sent, they wait
-/// aside until KOS has the words, and come back to the box if it never does.
+/// aside until the chat has the words, and come back to the box as the words do.
 @MainActor
 public final class AttachmentTray: ObservableObject {
   public struct File: Equatable, Identifiable, Sendable {
@@ -43,16 +44,26 @@ public final class AttachmentTray: ObservableObject {
   /// The long side of a picture's thumbnail in the box, in pixels: 56 points at three to a point.
   static let thumbnailEdge = 168
 
-  @Published public private(set) var files: [File] = []
+  @Published public private(set) var files: [File] = [] {
+    didSet { if files.count > oldValue.count { added() } }
+  }
+  /// Told as a file is put beside the box's words.
+  public var added: () -> Void = {}
+  /// Those beside the boxes not in sight, by place.
+  private var others: [String: [File]] = [:]
   /// Said once over the box: why a file was not taken.
   @Published public var note: String?
-  /// Sent with words KOS has not taken yet.
-  private var away: [File] = []
-  /// Sent with words KOS has, by the words, until the chat shows them: a Stop that takes the words before they are
-  /// read gives them back, and these with them.
-  private var held: [(words: String, files: [File])] = []
-  /// The words `away` went with.
-  private var awayWith = ""
+  /// What went with one message: its words and the files.
+  struct Sent {
+    let words: String
+    let files: [File]
+  }
+  /// Sent, oldest first, until the chat shows the words: they may still come back, and these with them.
+  private(set) var sent: [Sent] = []
+  /// How many messages' files are held for that.
+  private static let sentMost = 8
+  /// What came back to a box, by the words it went with, the files under the ids they have there.
+  private var returned: [Sent] = []
 
   public init() {}
 
@@ -81,52 +92,55 @@ public final class AttachmentTray: ObservableObject {
     note = nil
   }
 
-  /// What goes with `words` now: taken out of the box, and held aside until KOS has them.
+  /// What goes with `words` now: taken out of the box, and held aside until the chat has them.
   public func take(with words: String) -> [File] {
-    away = files
-    awayWith = words
+    let taken = files
+    if !taken.isEmpty { sent = (sent + [Sent(words: words, files: taken)]).suffix(Self.sentMost) }
+    returned.removeAll { back in back.files.contains { taken.contains($0) } }
     files = []
     note = nil
-    return away
+    return taken
   }
 
-  /// KOS has the words: what went with them waits only for the chat to show them, or a Stop to hand them back.
-  public func kept() {
-    if !away.isEmpty { held.append((awayWith, away)) }
-    away = []
+  /// The chat as KOS shows it: what went with words no longer on their way, `onWay`, is done with.
+  public func shown(onWay: [String]) {
+    sent.removeAll { !onWay.contains($0.words) }
   }
 
-  /// The chat as KOS shows it: what went with words no longer on their way is done with.
-  public func shown(sending: [String]) {
-    held.removeAll { !sending.contains($0.words) }
-    if sending.isEmpty { away = [] }
-  }
-
-  /// A Stop took `words` before KOS read them: what went with them is back in the box with them.
-  public func giveBack(unread words: String) {
-    if let at = held.lastIndex(where: { $0.words == words }) {
-      back(held.remove(at: at).files)
-    } else if awayWith == words {
-      giveBack()
+  /// The files go where the words of their box do. Back with words that did not go, they are ahead of anything picked
+  /// since, each under a new id, so sending them again is a new file to KOS rather than the end of one it half has.
+  public func follow(_ move: ChatModel.BoxMove) {
+    switch move {
+    case .putAway(let place):
+      if !files.isEmpty { others[place] = join(others[place], files) }
+      files = []
+    case .takenOut(let place):
+      if let waiting = others.removeValue(forKey: place) { files = join(waiting, files) }
+    case .moved(let from, let to):
+      if let waiting = others.removeValue(forKey: from) { others[to] = join(others[to], waiting) }
+    case .wentBack(let words, let place):
+      guard let at = sent.lastIndex(where: { $0.words == words }) else { return }
+      let back = sent.remove(at: at).files.map(\.renewed)
+      returned = (returned + [Sent(words: words, files: back)]).suffix(Self.sentMost)
+      if let place { others[place] = join(back, others[place]) } else { files = join(back, files) }
+    case .tookAfterAll(let words):
+      guard let at = returned.lastIndex(where: { $0.words == words }) else { return }
+      let back = returned.remove(at: at)
+      let theirs = { (file: File) in back.files.contains { $0.id == file.id } }
+      files.removeAll(where: theirs)
+      for place in others.keys { others[place]?.removeAll(where: theirs) }
+      // KOS may yet fail them.
+      sent = (sent + [back]).suffix(Self.sentMost)
     }
   }
 
-  /// KOS never took the words: what went with them is back in the box, ahead of anything picked since, each under a
-  /// new id, so sending them again is a new file to KOS rather than the end of one it half has.
-  public func giveBack() {
-    guard !away.isEmpty else { return }
-    back(away)
-    away = []
-  }
-
-  private func back(_ given: [File]) {
-    files = Array((given.map(\.renewed) + files).prefix(Self.most))
-  }
+  private func join(_ first: [File]?, _ next: [File]?) -> [File] { Array(((first ?? []) + (next ?? [])).prefix(Self.most)) }
 
   public func reset() {
     files = []
-    away = []
-    held = []
+    others = [:]
+    sent = []
+    returned = []
     note = nil
   }
 

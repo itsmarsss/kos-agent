@@ -1,6 +1,4 @@
-import React, { useRef, useState, type ReactElement } from "react";
-
-import { IconButton, PaperclipIcon } from "@kos/kit";
+import React, { useReducer, useRef, useState, type ReactElement } from "react";
 
 import type { Attachment } from "./api.js";
 import { MAX_ATTACHMENTS } from "./AttachmentStrip.js";
@@ -31,17 +29,25 @@ export function readFile(file: File): Promise<Attachment> {
   });
 }
 
-export function useAttachments(): {
+/** The files in each chat's box, by chat. */
+export type ChatFiles = Map<string, Attachment[]>;
+
+/** The files in the open chat's box: each chat keeps its own, so one attached here is never sent there. `all` outlives the page, as the words beside them do. */
+export function useAttachments(chat: string, all: ChatFiles): {
   files: Attachment[];
   add: (list: FileList | null) => Promise<void>;
   remove: (index: number) => void;
   clear: () => void;
-  /** Put back what a send that failed carried, unless something new is in the composer by then. */
-  restore: (sent: Attachment[]) => void;
+  /** Put back what a send that failed carried, in the chat it was for, unless something new is in its box by then. */
+  restore: (sent: Attachment[], to?: string) => void;
 } {
-  const [files, setFiles] = useState<Attachment[]>([]);
+  const [, draw] = useReducer((n: number) => n + 1, 0);
+  const setFiles = (next: (was: Attachment[]) => Attachment[], of = chat): void => {
+    all.set(of, next(all.get(of) ?? []));
+    draw();
+  };
   return {
-    files,
+    files: all.get(chat) ?? [],
     add: async (list) => {
       if (!list?.length) return;
       const read = await Promise.all(Array.from(list).map(readFile));
@@ -50,23 +56,17 @@ export function useAttachments(): {
       setFiles((f) => [...f, ...read].slice(0, MAX_ATTACHMENTS));
     },
     remove: (index) => setFiles((f) => f.filter((_, i) => i !== index)),
-    clear: () => setFiles([]),
-    restore: (sent) => setFiles((f) => (f.length ? f : sent)),
+    clear: () => setFiles(() => []),
+    restore: (sent, to) => setFiles((f) => (f.length ? f : sent), to),
   };
 }
 
-/** The paperclip that sits inside the composer, beside the send button. */
-export function AttachButton({
-  onAdd,
-}: {
-  onAdd: (list: FileList | null) => void;
-}): ReactElement {
+/** The file chooser the message box's plus opens: `field` is drawn, unseen, beside it. */
+export function useFilePicker(onAdd: (list: FileList | null) => void): { pick: () => void; field: ReactElement } {
   const input = useRef<HTMLInputElement>(null);
-  return (
-    <>
-      <IconButton label="Attach files" onClick={() => input.current?.click()}>
-        <PaperclipIcon />
-      </IconButton>
+  return {
+    pick: () => input.current?.click(),
+    field: (
       <input
         ref={input}
         type="file"
@@ -78,8 +78,8 @@ export function AttachButton({
           e.target.value = "";
         }}
       />
-    </>
-  );
+    ),
+  };
 }
 
 /** Drop anywhere on the composer, which is where a file is aimed. */

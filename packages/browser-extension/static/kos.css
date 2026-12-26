@@ -12,6 +12,8 @@
   --panel-2: #181c26;
   --line: #262b36;
   --line-strong: #3a4150;
+  /* A switch that is off. */
+  --track: #3a4150;
   --text: #e7ebf3;
   --muted: #8b93a7;
   --faint: #758095;
@@ -60,6 +62,7 @@
   --panel-2: #eceef3;
   --line: #dde1e8;
   --line-strong: #bfc6d3;
+  --track: #7f879c;
   --text: #161a22;
   --muted: #58607a;
   --faint: #666f88;
@@ -289,11 +292,9 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 /* A turn's steps, folded to a line; the running one says what it is doing. */
 .steps { align-self: flex-start; max-width: 100%; }
 /* Folded in a narrow column, the steps are one chip, drawn as the composer's are. */
-/* —— a capsule chip: the steps of a turn, the model; one look for both, as KOS for Mac's Chip (the mode is the kit's .mode-chip) —— */
-.steps-head,
-.model { appearance: none; position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 3px 10px; border: 0; border-radius: 999px; background: var(--panel-2); color: var(--muted); font: inherit; font-size: 12px; line-height: 1.45; cursor: pointer; transition: color 140ms ease, background 140ms ease; }
-.steps-head:hover,
-.model:hover { color: var(--text); background: var(--line); }
+/* —— a capsule chip: the steps of a turn, as the message box's —— */
+.steps-head { appearance: none; position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 3px 10px; border: 0; border-radius: 999px; background: var(--panel-2); color: var(--muted); font: inherit; font-size: 12px; line-height: 1.45; cursor: pointer; transition: color 140ms ease, background 140ms ease; }
+.steps-head:hover { color: var(--text); background: var(--line); }
 .steps-head { gap: 6px; max-width: 100%; }
 .steps-head > span:not(.chev) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps[data-live] .steps-head { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); cursor: default; }
@@ -318,11 +319,10 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .empty-state { margin: auto; padding: 24px; max-width: 300px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .suggest { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 
-.composer { margin: 8px 12px 12px; padding: 7px 7px 7px 11px; display: flex; flex-direction: column; gap: 4px; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--panel); transition: border-color 140ms ease, box-shadow 140ms ease; }
-.composer { position: relative; }
-/* The selection going with the next words: the kit's QuoteLine, clipped while it opens and closes. */
-.composer-quote { overflow: hidden; flex: none; margin: 0 0 2px -4px; }
-.composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* The kit's message box (docs/components.md) round the panel's field. */
+.composer { position: relative; margin: 8px 12px 12px; }
+/* The selection going with the next words: the kit's QuoteLine. */
+.composer-quote { margin: 0 0 4px -6px; }
 
 /* The / and @ menu, over the box: what the owner can type next. */
 .ac-menu { position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(100% + 6px); margin: 0; padding: 3px; list-style: none; max-height: 260px; overflow-y: auto; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--panel); box-shadow: var(--float); }
@@ -331,40 +331,8 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .ac-label { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 500; }
 .ac-hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
 
-/* What the owner selected on the page, going with their words. */
-.composer-foot .send { flex: none; margin-left: auto; }
-/* The microphone, with hands-free and the cross while it listens, beside Send. */
-.voice-controls { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
-.voice-controls + .send { margin-left: 0; }
-/* The box alone, so its mark stays on its first line whatever is over it. */
-.composer-box { position: relative; flex: none; display: flex; flex-direction: column; }
-/* What is heard, in the box's place and on its line. */
-.heard { display: flex; align-items: center; gap: 8px; min-height: calc(15px * 1.45 + 10px); font-size: 15px; line-height: 1.45; }
-.heard-words { min-width: 0; overflow-wrap: anywhere; }
-.heard-words--waiting { color: var(--faint); }
-.voice-note { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; }
-/* In a narrow panel the model's name is cut, never its caret or the chips after it. */
-.model svg, .composer-foot .mode-chip { flex: none; }
-/* The model, as a quiet chip that opens Chrome's own list. */
-.model select { appearance: none; min-width: 0; max-width: 180px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; outline: none; text-overflow: ellipsis; }
-.model select option { background: var(--panel); color: var(--text); }
-/* The kit's mode chip, on the model chip's height. */
-.composer-foot .mode-chip button { padding-top: 3px; padding-bottom: 3px; }
-.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
-.composer[data-off] { opacity: 0.6; }
-/* Sized by useAutoGrow: flex: none, or the column takes its height from the one row it was given and never grows. */
-.composer textarea { flex: none; max-height: 40vh; padding: 5px 0; resize: none; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; line-height: 1.45; }
-/* Heard words are in the box: on its first line, over the round buttons' column. */
-.composer textarea[data-heard] { padding-right: 36px; }
-.composer-heard { position: absolute; top: 0; right: 0; width: 30px; height: calc(15px * 1.45 + 10px); display: grid; place-items: center; color: var(--accent); }
+.composer textarea { display: block; width: 100%; box-sizing: border-box; max-height: 40vh; padding: calc(0.3rem + 1px) calc(0.1rem + 1px); resize: none; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: var(--text-lg); line-height: 1.5; }
 .composer textarea::placeholder { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.send { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); cursor: pointer; transition: background 140ms ease; }
-.send:hover:not(:disabled) { background: var(--accent-lit); }
-.send:disabled { background: var(--line); color: var(--faint); cursor: default; }
-.send--stop { background: color-mix(in srgb, var(--danger) 17%, transparent); color: var(--danger); }
-.send--stop:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 27%, transparent); }
-/* Stop pressed and not yet answered: the button is down until the turn ends, or until it is late and can be pressed again. */
-body[data-stopping="pressed"] .send--stop { opacity: 0.5; pointer-events: none; }
 .panel-error { margin: 0 14px; }
 
 .chat-head .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

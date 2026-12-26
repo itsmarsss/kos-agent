@@ -341,19 +341,31 @@ public struct IconButton: View {
   }
 }
 
-/// How large a chip is drawn: for a pointer, 24 high, or for a thumb, 34, its words growing with the owner's text
-/// size as far as a row of them holds.
+/// How large a chip is drawn: for a pointer, 24 high, or 28 in the message box and its menu; or for a thumb, 34, its
+/// words growing with the owner's text size as far as a row of them holds.
 public enum ChipSize: Sendable {
-  case desk, thumb
+  case desk, box, thumb
 
   /// How much larger than set a thumb's row draws its words and symbols.
   public static var growth: CGFloat { min(KOSType.dense.scaled / KOSType.dense.rawValue, 1.5) }
 
-  var words: Font { self == .desk ? .kos(.detail) : .system(size: KOSType.dense.rawValue * Self.growth) }
-  var symbol: CGFloat { self == .desk ? 10 : 13 * Self.growth }
-  var chevron: CGFloat { self == .desk ? 8 : 10 * Self.growth }
-  var ends: CGFloat { self == .desk ? 10 : 12 }
-  public var height: CGFloat { self == .desk ? 24 : max(34, (26 * Self.growth).rounded()) }
+  var words: Font { self == .thumb ? .system(size: KOSType.dense.rawValue * Self.growth) : .kos(.detail) }
+  var symbol: CGFloat { self == .thumb ? 13 * Self.growth : 10 }
+  var chevron: CGFloat {
+    switch self {
+    case .desk: 8
+    case .box: 9
+    case .thumb: 11 * Self.growth
+    }
+  }
+  var ends: CGFloat { self == .thumb ? 12 : 10 }
+  public var height: CGFloat {
+    switch self {
+    case .desk: 24
+    case .box: 28
+    case .thumb: max(34, (26 * Self.growth).rounded())
+    }
+  }
 }
 
 extension View {
@@ -385,49 +397,26 @@ private struct ChipLook: ViewModifier {
   }
 }
 
-/// The box holds words the microphone heard: what is sent from it goes as heard. A quiet chip in the box's control
-/// row, after the mode; the waveform alone (`word` false) where the row has no room for the word.
-public struct HeardChip: View {
-  private let size: ChipSize
-  private let word: Bool
-
-  public init(size: ChipSize = .desk, word: Bool = true) {
-    self.size = size
-    self.word = word
-  }
-
-  public var body: some View {
-    Group {
-      if word {
-        Chip("Heard", symbol: "waveform", pressable: false, size: size).fixedSize()
-      } else {
-        Image(systemName: "waveform").font(.system(size: size.symbol, weight: .semibold)).chip(pressable: false, size: size)
-      }
-    }
-    .help("Heard, not typed")
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Heard, not typed")
-  }
-}
-
 /// A chip of a symbol and a word or two, cut at its end (`cut`) when there is no room.
 /// `opens` adds the chevron of one that opens something: nil for none, true turned while it is open.
 public struct Chip: View {
   private let symbol: String?
   private let text: String
   private let lit: Bool
+  private let dim: Bool
   private let pressable: Bool
   private let opens: Bool?
   private let size: ChipSize
   private let cut: Text.TruncationMode
 
   public init(
-    _ text: String, symbol: String? = nil, lit: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk,
+    _ text: String, symbol: String? = nil, lit: Bool = false, dim: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk,
     cut: Text.TruncationMode = .tail
   ) {
     self.text = text
     self.symbol = symbol
     self.lit = lit
+    self.dim = dim
     self.pressable = pressable
     self.opens = opens
     self.size = size
@@ -437,10 +426,14 @@ public struct Chip: View {
   public var body: some View {
     HStack(spacing: 4) {
       if let symbol { Image(systemName: symbol).font(.system(size: size.symbol, weight: .semibold)) }
-      Text(text).lineLimit(1).truncationMode(cut)
-      if let opens {
-        Image(systemName: "chevron.down").font(.system(size: size.chevron, weight: .bold)).rotationEffect(.degrees(opens ? 180 : 0))
+      // Dimmed, its symbol is not: Auto is never on without a sign in plain sight.
+      Group {
+        if !text.isEmpty { Text(text).lineLimit(1).truncationMode(cut) }
+        if let opens {
+          Image(systemName: "chevron.down").font(.system(size: size.chevron, weight: size == .desk ? .bold : .semibold)).rotationEffect(.degrees(opens ? 180 : 0))
+        }
       }
+      .opacity(dim ? 0.45 : 1)
     }
     .chip(lit: lit, pressable: pressable, size: size)
   }
@@ -862,11 +855,16 @@ public struct KOSLink: View {
   private let url: URL
   private let size: CGFloat
   private let help: String
+  private let quiet: Bool
+  private let reach: CGFloat?
   @Environment(\.openURL) private var open
   @State private var hovering = false
 
-  /// `help`: its tooltip, the address unless the title may be cut.
-  public init(_ title: String, to url: URL, size: CGFloat = 12, help: String? = nil) {
+  /// `help`: its tooltip, the address unless the title may be cut. `quiet`: muted until pointed at, with no arrow, as in a menu.
+  /// `reach`: how tall it is pressed.
+  public init(_ title: String, to url: URL, size: CGFloat = 12, help: String? = nil, quiet: Bool = false, reach: CGFloat? = nil) {
+    self.reach = reach
+    self.quiet = quiet
     self.help = help ?? url.absoluteString
     self.title = title
     self.url = url
@@ -879,12 +877,16 @@ public struct KOSLink: View {
     } label: {
       HStack(spacing: 3) {
         Text(title).underline(hovering)
-        Image(systemName: "arrow.up.right")
-          .font(.system(size: size * 0.72, weight: .bold))
-          .offset(x: hovering ? 1.5 : 0, y: hovering ? -1.5 : 0)
+        if !quiet {
+          Image(systemName: "arrow.up.right")
+            .font(.system(size: size * 0.72, weight: .bold))
+            .offset(x: hovering ? 1.5 : 0, y: hovering ? -1.5 : 0)
+        }
       }
-      .font(.system(size: size, weight: .medium))
-      .foregroundStyle(hovering ? Theme.accentLit : Theme.accent)
+      .font(.system(size: size, weight: quiet ? .regular : .medium))
+      .foregroundStyle(quiet ? (hovering ? Theme.accent : Theme.muted) : hovering ? Theme.accentLit : Theme.accent)
+      .frame(minHeight: reach)
+      .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .onHover { hovering = $0 }
@@ -935,21 +937,47 @@ public struct KOSChoices<Value: Hashable>: View {
   private let options: [(value: Value, label: String)]
   private let selected: Value
   private let choose: (Value) -> Void
+  private let paired: Bool
+  private let size: ChipSize
 
-  public init(_ options: [(value: Value, label: String)], selected: Value, choose: @escaping (Value) -> Void) {
+  /// `paired`: short of one row, two and two rather than one left over. `size`: other than `desk`, the message box's
+  /// menu's own, a thumb's answering past what is drawn.
+  public init(_ options: [(value: Value, label: String)], selected: Value, paired: Bool = false, size: ChipSize = .desk, choose: @escaping (Value) -> Void) {
+    self.paired = paired
+    self.size = size
     self.options = options
     self.selected = selected
     self.choose = choose
   }
 
   public var body: some View {
-    // The kit's .chips wrap: a row too long for the card goes on under itself.
-    ChipFlow(spacing: 6) {
-      ForEach(options, id: \.value) { option in
-        Button(option.label) { choose(option.value) }
-          .buttonStyle(ChipStyle(selected: option.value == selected))
+    if paired {
+      ViewThatFits(in: .horizontal) {
+        flow
+        VStack(spacing: rows) {
+          ForEach(Array(stride(from: 0, to: options.count, by: 2)), id: \.self) { i in
+            HStack(spacing: 6) {
+              ForEach(options[i..<min(i + 2, options.count)], id: \.value) { chip($0, wide: true) }
+            }
+          }
+        }
       }
+    } else {
+      flow
     }
+  }
+
+  /// Between rows: a thumb's chips have it in their reach.
+  private var rows: CGFloat { size == .thumb ? 0 : 6 }
+
+  /// The kit's .chips wrap: a row too long for the card goes on under itself.
+  private var flow: some View {
+    ChipFlow(spacing: 6, rows: rows) { ForEach(options, id: \.value) { chip($0, wide: false) } }
+  }
+
+  private func chip(_ option: (value: Value, label: String), wide: Bool) -> some View {
+    Button { choose(option.value) } label: { Text(option.label).frame(maxWidth: wide ? .infinity : nil) }
+      .buttonStyle(ChipStyle(selected: option.value == selected, size: size))
   }
 }
 
@@ -1057,10 +1085,13 @@ public struct AnswerRow: Layout {
 /// the row says how wide it came out, so what is beside it is pushed and never covered.
 public struct ChipFlow: Layout {
   let spacing: CGFloat
+  let between: CGFloat
   let trailing: Bool
 
-  public init(spacing: CGFloat, trailing: Bool = false) {
+  /// `rows`: between one row and the next, `spacing` unless told.
+  public init(spacing: CGFloat, rows: CGFloat? = nil, trailing: Bool = false) {
     self.spacing = spacing
+    between = rows ?? spacing
     self.trailing = trailing
   }
 
@@ -1069,7 +1100,7 @@ public struct ChipFlow: Layout {
     // As wide as offered, as a block of flex-wrap is; its widest row when offered any width.
     let widest = rows.map(\.width).max() ?? 0
     let width = max(widest, proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 0)
-    let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
+    let height = rows.map(\.height).reduce(0, +) + between * CGFloat(max(0, rows.count - 1))
     return CGSize(width: width, height: height)
   }
 
@@ -1082,7 +1113,7 @@ public struct ChipFlow: Layout {
         subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
         x += size.width + spacing
       }
-      y += row.height + spacing
+      y += row.height + between
     }
   }
 
@@ -1119,36 +1150,48 @@ public struct ChipFlow: Layout {
 /// A chip: lit when chosen, lighter under the pointer, a touch smaller pressed.
 public struct ChipStyle: ButtonStyle {
   private let selected: Bool
+  private let size: ChipSize
 
-  public init(selected: Bool) {
+  public init(selected: Bool, size: ChipSize = .desk) {
     self.selected = selected
+    self.size = size
   }
 
   public func makeBody(configuration: Configuration) -> some View {
-    Chip(selected: selected, configuration: configuration)
+    Chip(selected: selected, size: size, configuration: configuration)
   }
 
   private struct Chip: View {
     let selected: Bool
+    let size: ChipSize
     let configuration: ButtonStyleConfiguration
     @Environment(\.kosLabelsGiveWay) private var givesWay
     @State private var hovering = false
 
     var body: some View {
       LabelFit(givesWay: givesWay) { configuration.label }
-        .font(.kos(.detail, selected ? .semibold : .medium))
+        // The kit's .box-menu-chips weigh their words alike and stand on the panel until chosen or pointed at.
+        .font(size == .desk ? .kos(.detail, selected ? .semibold : .medium) : size.words)
         .foregroundStyle(selected ? Theme.accent : hovering ? Theme.text : Theme.muted)
         // The kit's .chips button: 0.3rem by 0.65rem around a line of 1.4, 28 high.
         .padding(.horizontal, 10.5)
         .padding(.vertical, 6.5)
-        .background(selected ? Theme.accent.opacity(Theme.tint) : hovering ? Theme.line.opacity(0.7) : Theme.panel2, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
+        .frame(minHeight: size == .desk ? nil : size.height)
+        .background(ground, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous).strokeBorder(selected ? Theme.accent.opacity(Theme.edge) : hovering ? Theme.lineStrong : Theme.line))
         .scaleEffect(configuration.isPressed ? 0.97 : 1)
+        .frame(minWidth: size == .thumb ? RoundFace.reach : nil, minHeight: size == .thumb ? RoundFace.reach : nil)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .pointingHand()
         .animation(Theme.hover, value: hovering)
         .animation(Theme.hover, value: selected)
+    }
+
+    private var ground: Color {
+      if selected { return Theme.accent.opacity(Theme.tint) }
+      if size == .desk { return hovering ? Theme.line.opacity(0.7) : Theme.panel2 }
+      return hovering ? Theme.panel2 : Theme.panel
     }
   }
 }
@@ -1239,10 +1282,13 @@ public struct KOSField: View {
 /// An on/off switch in KOS's colours.
 public struct KOSSwitch: View {
   private let isOn: Bool
+  private let reach: CGFloat?
   private let set: (Bool) -> Void
 
-  public init(isOn: Bool, set: @escaping (Bool) -> Void) {
+  /// `reach`: how large it is pressed, past what is drawn at its end.
+  public init(isOn: Bool, reach: CGFloat? = nil, set: @escaping (Bool) -> Void) {
     self.isOn = isOn
+    self.reach = reach
     self.set = set
   }
 
@@ -1255,13 +1301,15 @@ public struct KOSSwitch: View {
       set(!isOn)
     } label: {
       Capsule()
-        .fill(isOn ? (hovering ? Theme.accentLit : Theme.accent) : (hovering ? Theme.faint : Theme.lineStrong))
+        .fill(isOn ? (hovering ? Theme.accentLit : Theme.accent) : (hovering ? Theme.faint : Theme.track))
         .frame(width: 34, height: 20)
         .overlay(alignment: isOn ? .trailing : .leading) {
           Circle().fill(isOn ? Theme.onAccent : Self.offKnob).frame(width: 14, height: 14).padding(3)
         }
         .animation(Theme.hover, value: isOn)
         .animation(Theme.hover, value: hovering)
+        .frame(minWidth: reach, minHeight: reach, alignment: .trailing)
+        .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .onHover { hovering = $0 }

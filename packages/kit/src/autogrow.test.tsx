@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { render } from "@testing-library/react";
 import { useRef, type ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { COMPOSER_ROWS, grownHeight, useAutoGrow } from "./autogrow.js";
 
@@ -42,6 +42,19 @@ describe("a composer that grows", () => {
     expect(grownHeight(30 * 20 + 10, 20, 10, COMPOSER_ROWS)).toEqual({ height: 250, scrolls: true });
   });
 
+  it("keeps the height of what holds it while it is measured, so nothing round it moves", () => {
+    const { container, rerender } = render(<Box lines={4} />);
+    const holder = container as HTMLElement;
+    const seen: string[] = [];
+    vi.spyOn(holder, "getBoundingClientRect").mockReturnValue({ height: 90 } as DOMRect);
+    const style = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => (seen.push(holder.style.height), style(el, pseudo)));
+    rerender(<Box lines={5} />);
+    vi.restoreAllMocks();
+    expect(new Set(seen)).toEqual(new Set(["90px"]));
+    expect(holder.style.height).toBe("");
+  });
+
   it("keeps under the box's own max-height, and scrolls there rather than clipping", () => {
     const { container, rerender } = render(<Box lines={8} ceiling="100px" />);
     const box = container.querySelector("textarea")!;
@@ -61,10 +74,9 @@ describe("a composer that grows", () => {
     expect([box.style.height, box.style.overflowY]).toEqual(["97px", "auto"]);
   });
 
-  it("takes its height in KOS for Chrome's column, under the same ceiling as the dashboard's", () => {
+  it("has the same ceiling in KOS for Chrome as in the dashboard", () => {
     const rule = (file: string, selector: RegExp): string => selector.exec(readFileSync(join(__dirname, file), "utf8"))?.[1] ?? "";
     const panel = rule("../../browser-extension/static/kos.css", /\.composer textarea \{([^}]*)\}/);
-    expect(panel).toContain("flex: none");
     expect(panel).toContain("max-height: 40vh");
     expect(rule("../../ui/src/styles.css", /\.chats-composer textarea \{([^}]*)\}/)).toContain("max-height: 40vh");
   });

@@ -142,13 +142,13 @@ struct RenderTests {
     try render("phone-ask", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
     phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto))
     try render("phone-auto", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
-    phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60 + 20))))
+    phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60))))
     phone.chat.say("Book it for Sunday then")
     try render("phone-auto-timed-working", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
     phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines)
-    try render("phone-menu-ask", only: ["390"]) { ModeSheet(chat: phone.chat) }
+    try render("phone-menu-ask", only: ["390"]) { MenuSheet(chat: phone.chat) }
     phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto, until: .task, sessions: true))
-    try render("phone-menu-auto", only: ["390"]) { ModeSheet(chat: phone.chat) }
+    try render("phone-menu-auto", only: ["390"]) { MenuSheet(chat: phone.chat) }
   }
 
   /// The chat with when each line was said: the day over yesterday's and today's, the time after a pause; then every

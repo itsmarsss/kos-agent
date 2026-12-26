@@ -27,7 +27,11 @@ export function useAutoGrow(
   const size = (): void => {
     const el = ref.current;
     if (!el) return;
-    // Reset first: without it the box can only ever get taller.
+    // Reset first: without it the box can only ever get taller. What holds it keeps its height meanwhile, or all round
+    // it is laid out for a box of one line: a short thread over it then has nothing to scroll, and is put at its top.
+    const holder = el.parentElement!;
+    const { height, boxSizing } = holder.style;
+    Object.assign(holder.style, { height: `${holder.getBoundingClientRect().height}px`, boxSizing: "border-box" });
     el.style.height = "auto";
     const style = getComputedStyle(el);
     const line = parseFloat(style.lineHeight || "20") || 20;
@@ -40,6 +44,7 @@ export function useAutoGrow(
     const clamped = Number.isFinite(ceiling) && grown.height > ceiling;
     el.style.height = `${clamped ? ceiling : grown.height}px`;
     el.style.overflowY = grown.scrolls || clamped ? "auto" : "hidden";
+    Object.assign(holder.style, { height, boxSizing });
   };
   useEffect(size, [ref, value, maxRows, drawnFor]);
   // A window turned or resized wraps the words anew and may lower the ceiling: a box left as it was would clip its last lines unseen.

@@ -36,6 +36,8 @@ export interface MenuProps {
   label: string;
   /** The button that opened it: the menu hangs from it, and the focus goes back to it on Escape. */
   anchor?: RefObject<HTMLElement | null>;
+  /** What it stands clear of, over or under the whole of it and at its edge, where the anchor is one control of a larger thing. */
+  clear?: RefObject<HTMLElement | null>;
   /** Or a point (a right click, a selected row): the menu's corner goes there. */
   at?: { x: number; y: number };
   side?: MenuSide;
@@ -123,11 +125,11 @@ export function menuPlace(box: { width: number; height: number }, anchor: DOMRec
  * End walk the rows, Escape shuts it and gives the focus back to what opened
  * it, Tab shuts it and goes on. A press away, a scroll or a resize shuts it.
  */
-export function Menu({ open, onClose, label, anchor, at, side = "below", align = "end", items = [], children, className }: MenuProps): ReactElement {
+export function Menu({ open, onClose, label, anchor, clear, at, side = "below", align = "end", items = [], children, className }: MenuProps): ReactElement {
   return createPortal(
     <AnimatePresence>
       {open && (
-        <MenuBox onClose={onClose} label={label} anchor={anchor} at={at} side={side} align={align} items={items} className={className}>
+        <MenuBox onClose={onClose} label={label} anchor={anchor} clear={clear} at={at} side={side} align={align} items={items} className={className}>
           {children}
         </MenuBox>
       )}
@@ -136,7 +138,7 @@ export function Menu({ open, onClose, label, anchor, at, side = "below", align =
   );
 }
 
-function MenuBox({ onClose, label, anchor, at, side, align, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "at" | "children" | "className">): ReactElement {
+function MenuBox({ onClose, label, anchor, clear, at, side, align, items, children, className }: Required<Pick<MenuProps, "onClose" | "label" | "side" | "align" | "items">> & Pick<MenuProps, "anchor" | "clear" | "at" | "children" | "className">): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ left: number; top: number; origin: string } | null>(null);
   /** The presses down as it opened at a point: the long press that drew it under a finger, and any finger beside it. */
@@ -178,7 +180,9 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    setSpot(menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, anchor?.current?.getBoundingClientRect() ?? null, at, side, align));
+    const by = anchor?.current?.getBoundingClientRect() ?? null;
+    const off = clear?.current?.getBoundingClientRect();
+    setSpot(menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, by && (off ?? by), at, side, align));
   }, [at?.x, at?.y]);
   // Once placed (hidden until then, and a hidden row takes no focus), the focus goes to its first row.
   const placed = spot !== null;
@@ -189,7 +193,8 @@ function MenuBox({ onClose, label, anchor, at, side, align, items, children, cla
 
   const shut = (back: boolean): void => {
     onClose();
-    if (back) anchor?.current?.focus();
+    // To what opened it, unless closing it gave the focus a place of its own.
+    if (back && (box.current?.contains(document.activeElement) || document.activeElement === document.body)) anchor?.current?.focus();
   };
   const keys = (e: KeyboardEvent<HTMLDivElement>): void => {
     const rows = [...(box.current?.querySelectorAll<HTMLElement>(ROWS) ?? [])];

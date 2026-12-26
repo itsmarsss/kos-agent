@@ -1,3 +1,5 @@
+import SwiftUI
+
 /// Where the microphone stands, as the session's bar, the chat window and the menu bar all show it.
 public enum MicState: Equatable, Sendable {
   case off
@@ -36,4 +38,17 @@ public enum MicState: Equatable, Sendable {
     case .muted: return "Muted"
     }
   }
+
+  /// The colour it is lit in.
+  public var tone: Color {
+    switch self {
+    case .off, .live: return Theme.accent
+    case .reconnecting: return Theme.warn
+    // Not the danger's: that is Stop's alone.
+    case .muted: return Theme.muted
+    }
+  }
+
+  /// What a press on its mute does.
+  public var press: String { self == .muted ? "Unmute" : "Mute" }
 }

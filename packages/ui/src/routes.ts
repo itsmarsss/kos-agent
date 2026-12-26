@@ -330,6 +330,7 @@ export function placeWords(route: Route): string {
 }
 
 /** The tab's title for a page, "Inbox · KOS"; KOS alone read as "K-OS" on every page, "K dash O S" to a screen reader. */
-export function pageTitle(route: Route, named?: string): string {
-  return `${pageName(route, named)} · KOS`;
+export function pageTitle(route: Route, named?: string, listening = false): string {
+  // The microphone open is said first: a tab out of sight shows no more of its title than that.
+  return `${listening ? "Listening · " : ""}${pageName(route, named)} · KOS`;
 }

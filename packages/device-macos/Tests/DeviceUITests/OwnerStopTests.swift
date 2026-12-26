@@ -41,7 +41,7 @@ struct OwnerStopTests {
     }
 
     func listen(saying words: String? = nil) async {
-      voice.setHandsFree(true)
+      voice.startHandsFree()
       for _ in 0..<40 { await Task.yield() }
       if let words { speech.heard?(words, false) }
     }
@@ -68,7 +68,7 @@ struct OwnerStopTests {
     }
   }
 
-  @Test func everyStopClosesAMutedMicrophoneAndNoneOpensIt() async {
+  @Test func noStopOpensAMutedMicrophone() async {
     let presses: [@MainActor (App) -> Void] = [{ $0.stop.everything() }, { $0.stop.chat() }, { $0.end(.pressed) }]
     for (index, press) in presses.enumerated() {
       let app = App(session: true, busy: true)
@@ -76,7 +76,7 @@ struct OwnerStopTests {
       app.voice.mute()
       press(app)
       for _ in 0..<40 { await Task.yield() }
-      #expect(app.voice.mic == .off && !app.voice.handsFree && app.kept == ["open the rep"], "\(index)")
+      #expect(app.voice.mic == .muted && app.voice.handsFree && app.kept == ["open the rep"], "\(index)")
       // Not muted, the words are kept and hands-free listens on.
       let live = App(session: true, busy: true)
       await live.listen(saying: "open the rep")

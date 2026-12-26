@@ -10,6 +10,11 @@ public enum ModelName {
     label.hasPrefix(standard) ? String(label.dropFirst(standard.count)) : label
   }
 
+  /// The default's line in the list: "Default", and the name it has now beside it. Nil for any other.
+  public static func standing(_ label: String) -> (line: String, now: String)? {
+    label.hasPrefix(standard) ? (String(standard.dropLast(2)), plain(label)) : nil
+  }
+
   /// A name without what it adds, where there is little room: its notes ("Opus 5 with 1M context" is "Opus 5"), or an
   /// id's date ("gpt-4o-2024-08-06" is "gpt-4o"). `briefModel`, word for word.
   public static func brief(_ name: String) -> String {

@@ -7,8 +7,8 @@ import AppKit
 /// as the panel is drawn from the extension's. KOS's face and the chat's
 /// name lead it, the name opening the window's own chats; the app in front
 /// on its card, as the panel's tab; the thread, ending in what waits on the
-/// owner; then the box, with the model and the chat's mode (`ModeChip`) under it,
-/// and the microphone: listening, the box shows what is heard in place of what is typed.
+/// owner; then the box, its words over one row of controls (`ComposerControls`):
+/// listening, it shows what is heard in place of what is typed.
 public struct ChatView: View {
   @ObservedObject private var model: ChatModel
   @ObservedObject private var voice: VoiceModel
@@ -21,10 +21,12 @@ public struct ChatView: View {
   @State private var end = ThreadEnd()
   @FocusState private var typing: Bool
   @Environment(\.accessibilityReduceMotion) private var still
-  /// The menu that is open, one at a time: which KOS, the model, the chat's mode.
+  /// Which of the box's controls came into another's place, and when.
+  @State private var came = Newcomers()
+  /// The menu that is open, one at a time: which KOS, the box's plus, its mode and model.
   @State private var opened: Opened?
 
-  public enum Opened: Sendable { case kos, model, mode }
+  public enum Opened: Sendable { case kos, plus, menu }
 
   public static let size = CGSize(width: 380, height: 560)
   /// The room over the thread's first line, and the gap between its items.
@@ -121,7 +123,6 @@ public struct ChatView: View {
       .layoutPriority(1)
       Spacer(minLength: 8)
       if model.usable {
-        IconButton(symbol: "doc.on.clipboard", label: "Send clipboard to KOS") { model.sendClipboard() }
         IconButton(symbol: "square.and.pencil", label: "New chat") { model.say("/new") }
       }
       IconButton(symbol: "xmark", label: "Close", tint: Theme.danger) { model.close() }
@@ -197,35 +198,41 @@ public struct ChatView: View {
 
   // MARK: Composer
 
+  /// How far the ring of the box with the keys goes past it.
+  static let glow: CGFloat = 3
+  static let glowShare = 0.2
+
   private var composer: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      if let menu = model.menu, opened == nil { CommandMenu(options: menu.options, picked: picked, take: model.take) }
+    VStack(alignment: .leading, spacing: 0) {
+      if let menu = commands { CommandMenu(options: menu.options, picked: picked, take: model.take).padding(.top, 4) }
       if let quote = model.quote {
-        QuoteCard(text: quote.text, from: quote.from, label: "Selected text", lines: 2, remove: model.putQuoteAside).padding(.leading, -4).padding(.bottom, 2)
+        QuoteCard(text: quote.text, from: quote.from, label: "Selected text", lines: 2, remove: model.putQuoteAside).padding(.leading, -4).padding(.top, 4)
       }
       if let said = voiceNote {
-        VoiceNote(text: said, allow: voice.denied ? voice.allow : nil).padding(.bottom, 2)
+        VoiceNote(text: said, allow: voice.denied ? voice.allow : nil).padding(.top, 6)
       } else if let hint = model.hint, model.quote == nil {
-        Text(hint).font(.kos(.tiny)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 2)
+        Text(hint).font(.kos(.tiny)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
       }
       // Listening, what is heard stands where what is typed does; the draft waits under it, as it was.
       ZStack(alignment: .topLeading) {
         FieldLines {
-          TextField("", text: $model.draft, axis: .vertical)
+          TextField("", text: model.box(with: voice), axis: .vertical)
             .textFieldStyle(.plain)
             .lineLimit(1...12)
             .focused($typing)
-            // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
-            .disabled(!model.usable || voice.hearing)
+            // Under what is heard it is there still, and has the keys: typing brings it back, with the words in it.
+            .accessibilityHidden(voice.hearing)
             .onSubmit(sendDraft)
             .onChange(of: model.menu?.token.raw) { picked = 0 }
             .onChange(of: typing) { if typing { model.readSelection() } }
-            .onChange(of: model.draft) { voice.note = nil }
+            // More dictated on to the box, by the wave or by Send: the keys stay in it.
+            .onChange(of: voice.adding) { if voice.adding { typing = true } }
+            .background(CaretAtEnd())
             .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape, .return]) { press in key(press) }
             // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
             .overlay(alignment: .topLeading) {
               if model.draft.isEmpty && !voice.hearing {
-                Text(voice.muted ? "Muted" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
+                Text(!model.usable ? "Not connected" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS" : "Ask about the selection")
                   .foregroundStyle(Theme.faint)
                   .lineLimit(1)
                   .truncationMode(.tail)
@@ -235,116 +242,77 @@ public struct ChatView: View {
         }
         .opacity(voice.hearing ? 0 : 1)
         if voice.hearing {
-          Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening)
+          Heard(draft: voice.follows ? model.draft : "", words: voice.words, asking: voice.state == .asking)
         }
       }
-      HStack(spacing: 6) {
-        chips.frame(maxWidth: .infinity, alignment: .leading)
-        HStack(spacing: 6) {
-          ForEach(ComposerControls(chat: model, voice: voice).desk, id: \.?.id) { place in
-            if let place {
-              control(place.control).disabled(!place.enabled).transition(.opacity)
-            } else {
-              // Stop's place, as wide as it is, so the cross never slides into it.
-              Color.clear.frame(width: Self.round, height: 1)
-            }
-          }
-        }
-        .fixedSize()
+      .padding(.trailing, controls.row.mark ? HeardMarkButton.width(.box) : 0)
+      .overlay(alignment: .topTrailing) {
+        // On the first line, whose height is less than its own.
+        if controls.row.mark { HeardMarkButton(chat: model, voice: voice).padding(.vertical, -8).transition(.opacity) }
       }
+      // The web box's field: 34 high with one line, and that much air round more.
+      .padding(.vertical, 6)
+      .frame(minHeight: 34)
+      .padding(.bottom, 8)
+      HStack(spacing: ChipSize.box.gap) {
+        ComposerLead(controls.row, came: came, chat: model, voice: voice, open: opened == .menu, menu: { toggle(.menu) }, crossed: { typing = true }) {
+          RoundButton(symbol: "plus", label: "Add", kind: .bare, size: ChipSize.box.round, reach: ChipSize.box.reach) { toggle(.plus) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Dictating, Return is Send's wherever the keys are. What hands-free hears may be the room's: Return, meant for
+        // the box, never sends it.
+        ComposerEnd(controls.row, came: came, chat: model, voice: voice, returns: controls.speaks && opened == nil, listen: voice.press) {
+          sendDraft()
+          typing = true
+        }
+      }
+      // From the box's words out to the plus's own edge.
+      .padding(.leading, -8)
     }
-    .padding(EdgeInsets(top: 7, leading: 11, bottom: 7, trailing: 7))
+    .padding(EdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 10))
     .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous).strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line))
-    .opacity(model.usable ? 1 : 0.6)
-    .animation(still ? nil : Theme.hover, value: model.stoppable)
-    .animation(still ? nil : Theme.hover, value: voice.mic)
-    // Both menus stand on the box's top edge.
-    .menuCard("Mode", isOpen: isOpen(.mode), above: true, width: Self.modeMenuWidth) {
-      MoreBelow(menu: 14) { modeMenu.padding(.vertical, 14) }.padding(.horizontal, 14)
+    .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous).strokeBorder(typing ? Theme.accent : Theme.line))
+    .background {
+      // The web's focus: a soft ring outside the border.
+      RoundedRectangle(cornerRadius: Theme.radiusLg + Self.glow, style: .continuous).fill(Theme.accent.opacity(typing ? Self.glowShare : 0)).padding(-Self.glow)
     }
-    .menu(
-      "Model", isOpen: isOpen(.model), above: true, options: (model.models?.choices ?? []).map { MenuOption($0, model.models?.label($0) ?? $0) },
-      selected: model.models?.current, choose: model.chooseModel)
+    .animation(Theme.hover, value: typing)
+    .animation(still ? nil : Theme.spring, value: controls.row)
+    .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
+    // Both menus stand on the box's top edge.
+    .menuCard("Mode and model", isOpen: isOpen(.menu), above: true, width: ComposerMenu.width, least: ComposerMenu.least) {
+      ComposerMenu(chat: model) { opened = nil }
+    }
+    .menu("Add", isOpen: isOpen(.plus), above: true, options: additions, selected: nil, choose: add)
     .padding(.horizontal, 12)
     .padding(.bottom, 12)
   }
 
-  private var chips: some View {
-    let models = model.models.flatMap { $0.offered ? $0 : nil }
-    return ComposerChips(
-      model: models.map { models in
-        .init(
-          name: models.name, open: opened == .model,
-          help: models.labels == nil ? "The model KOS answers with, everywhere" : "This chat's model on Claude Code; Default follows KOS, Settings, Models"
-        ) { toggle(.model) }
-      },
-      mode: model.mode, modeOpen: opened == .mode, mark: model.draftHeard && !voice.hearing ? .heard : .typed, stoppable: model.stoppable,
-      cycle: { model.cycleMode() }, menu: { toggle(.mode) })
+  private var controls: ComposerControls { ComposerControls(chat: model, voice: voice) }
+
+  private enum Addition { case clipboard, command, mention }
+
+  /// What the plus offers: the clipboard while KOS is there to take it, a command only where one can begin.
+  private var additions: [MenuOption<Addition>] {
+    (model.usable ? [.init(.clipboard, "Send clipboard")] : []) + (model.draft.isEmpty ? [.init(.command, "Commands", keys: "/")] : []) + [.init(.mention, "Mention", keys: "@")]
   }
 
-  /// One of the row's controls; `ComposerControls` says which stand there and which are off.
-  @ViewBuilder
-  private func control(_ control: ComposerControl) -> some View {
-    switch control {
-    case .cancel:
-      IconButton(symbol: "xmark", label: "Stop listening") { voice.cancel() }
-    // Always there beside the microphone, so the way to leave it on is not found only after a first press.
-    case .handsFree:
-      IconButton(
-        symbol: "repeat", label: voice.handsFree ? "Hands-free is on: listening until you turn it off" : "Hands-free: keep listening until you turn it off",
-        lit: voice.handsFree
-      ) {
-        voice.setHandsFree(!voice.handsFree)
-      }
-    case .stop:
-      Button(action: model.stop) {
-        Image(systemName: "stop.fill").font(.kos(.small, .bold))
-      }
-      .buttonStyle(KOSButtonStyle(.danger, round: Self.round))
-      .keyboardShortcut(.return, modifiers: .command)
-      .accessibilityLabel(model.stopDown ? "Stopping" : "Stop")
-      .help("Stop KOS: the turn, and its session on this Mac (⌘Return)")
-    case .mute:
-      MicButton(mic: voice.mic, key: voice.muteKey, toggle: voice.toggleMute)
-    case .talk:
-      IconButton(
-        symbol: voice.active ? "mic.fill" : "mic", label: voice.listening ? "Send what I said" : "Talk once: listens until you stop talking, then sends",
-        lit: voice.active
-      ) { voice.press() }
-    case .send:
-      Button(action: send) {
-        Image(systemName: "arrow.right").font(.kos(.dense, .bold))
-      }
-      .buttonStyle(KOSButtonStyle(.primary, round: Self.round))
-      // Listening under the owner's own press or key, the field is off and Return is the button's. What hands-free
-      // hears may be the room's: Return, meant for the box, never sends it as theirs.
-      .keyboardShortcut(voice.hearing && voice.byHand && opened == nil ? KeyboardShortcut(.return, modifiers: []) : nil)
-      .accessibilityLabel(voice.hearing ? "Send what I said" : "Send")
-      .help("Send (Return)")
+  private func add(_ what: Addition) {
+    switch what {
+    case .clipboard: model.sendClipboard()
+    case .command: model.draft = "/"
+    case .mention: model.draft += model.draft.isEmpty || model.draft.last?.isWhitespace == true ? "@" : " @"
     }
   }
+
+  /// The / or @ menu, where it shows: not under another menu, nor while the microphone has the box.
+  private var commands: (token: ChatMenus.Token, options: [ChatMenus.Option])? { opened == nil && !voice.hearing ? model.menu : nil }
 
   private func isOpen(_ menu: Opened) -> Binding<Bool> {
     Binding(get: { opened == menu }, set: { opened = $0 ? menu : opened == menu ? nil : opened })
   }
 
   private func toggle(_ menu: Opened) { opened = opened == menu ? nil : menu }
-
-  private var modeMenu: some View {
-    ModeMenu(mode: model.mode) { mode in
-      // Going into Auto leaves the menu up, where how long it lasts now shows, and the sessions switch is not a
-      // choice to close on; Ask, or a span picked, is done with.
-      let stays = mode.mode == .auto && mode.until == model.mode.until
-      model.choose(mode)
-      if !stays { opened = nil }
-    }
-  }
-
-  /// Stop's and Send's size.
-  private static let round: CGFloat = 30
-  /// How wide the mode's menu is: its four spans on one row, where the window has the width.
-  static let modeMenuWidth: CGFloat = 336
 
   /// What the empty box says while hands-free waits for a word.
   private var openHint: String {
@@ -360,10 +328,12 @@ public struct ChatView: View {
   /// Command-Return is Stop's alone: with nothing to stop it does nothing, so pressed as a turn ends it never sends.
   /// No key changes the mode, so Shift+Tab moves the focus back as anywhere. With the / or @ menu open, the arrows
   /// move through it, Tab takes the line picked and Escape closes it; with neither, or a card open over it, the keys
-  /// are not its.
+  /// are not its, but Escape's while the microphone is on, which closes that.
   private func key(_ press: KeyPress) -> KeyPress.Result {
     if press.key == .return { return press.modifiers.contains(.command) ? .handled : .ignored }
-    guard opened == nil, let options = model.menu?.options else { return .ignored }
+    guard let options = commands?.options else {
+      return press.key == .escape && model.endHearing(by: voice) ? .handled : .ignored
+    }
     switch press.key {
     case .upArrow: picked = (picked + options.count - 1) % options.count
     case .downArrow: picked = (picked + 1) % options.count
@@ -373,18 +343,18 @@ public struct ChatView: View {
     return .handled
   }
 
-  /// The button: what is heard, as the microphone's second press, else what is typed.
-  private func send() {
-    if voice.hearing { voice.press() } else { sendDraft() }
-  }
-
   private func sendDraft() {
-    // Return with the menu open takes the line picked, as Tab does.
-    if let options = model.menu?.options {
+    // Another menu is open: Return is that one's.
+    guard opened == nil else { return }
+    if controls.speaks { return voice.press() }
+    // What hands-free hears stands over the box's own words: Return sends nothing the owner does not see.
+    guard !voice.hearing else { return }
+    // Return with the menu showing takes the line picked, as Tab does.
+    if let options = commands?.options {
       model.take(options[min(picked, options.count - 1)])
       return
     }
-    if ComposerControls(chat: model, voice: voice).sends { model.sendDraft() }
+    if controls.sends { model.sendDraft() }
   }
 }
 
@@ -405,23 +375,48 @@ struct FieldLines: Layout {
   }
 }
 
-/// What is heard, in the box's place: the bars, and the words as they firm up.
+/// AppKit selects all a field holds as the keys come to it, so the next one would write over it: the caret goes to the
+/// end. Part of it selected is the owner's own.
+private struct CaretAtEnd: NSViewRepresentable {
+  func makeNSView(context: Context) -> NSView { Watch() }
+  func updateNSView(_ view: NSView, context: Context) {}
+
+  /// Told of the window's keys going to another view: the field behind it takes them by the owner's click, as a menu
+  /// closes and as the window opens alike.
+  private final class Watch: NSView {
+    private var keys: NSKeyValueObservation?
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      keys = window?.observe(\.firstResponder, options: .initial) { [weak self] _, _ in
+        // The field selects once it has them.
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { self?.settle() } }
+      }
+    }
+
+    private func settle() {
+      guard let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView,
+        convert(bounds, to: nil).intersects(field.convert(field.bounds, to: nil)) else { return }
+      let all = (editor.string as NSString).length
+      if editor.selectedRange().length == all { editor.setSelectedRange(NSRange(location: all, length: 0)) }
+    }
+  }
+}
+
+/// What is heard, in the box's place as it firms up, after the words it is to join.
 private struct Heard: View {
+  let draft: String
   let words: String
   let asking: Bool
-  let live: Bool
 
   var body: some View {
-    HStack(alignment: .top, spacing: 8) {
-      ListeningBars(on: live, compact: true)
-      Text(words.isEmpty ? (asking ? "Asking…" : "Listening…") : words)
-        .foregroundStyle(words.isEmpty ? Theme.muted : Theme.text)
-        .lineLimit(4)
-        .truncationMode(.head)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-    .accessibilityElement(children: .combine)
-    .accessibilityLabel(words.isEmpty ? "Listening" : "Heard: \(words)")
+    let said = HeardBox.append.draft(draft, adding: words)
+    Text(said.isEmpty ? (asking ? "Asking…" : "Listening…") : said)
+      .foregroundStyle(said.isEmpty ? Theme.muted : Theme.text)
+      .lineLimit(12)
+      .truncationMode(.head)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityLabel(words.isEmpty ? "Listening" : "Heard: \(words)")
   }
 }
 

@@ -233,4 +233,120 @@ struct ChatCallsTests {
     try draw(model, "chat.show", #"{"chat":"d","title":"D","messages":[{"role":"you","text":"hm"}]}"#)
     #expect(model.stories.isEmpty && !model.working)
   }
+
+  // MARK: The chat words are for
+
+  private func show(_ model: ChatModel, _ chat: String?, _ more: String = "") throws {
+    let id = chat.map { "\"\($0)\"" } ?? "null"
+    try draw(model, "chat.show", #"{"chat":\#(id),"title":"T","messages":[],"takesChat":true\#(more)}"#)
+  }
+
+  @Test func wordsNameTheChatTheyWereSaidIn() throws {
+    let model = ChatModel()
+    var sent: [String] = []
+    model.send = { [weak model] words, _, _ in sent.append("\(words): \(model?.target.map { "\($0)" } ?? "unsaid")") }
+    model.say("before any chat is shown")
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[]}"#)
+    model.say("to an older KOS")
+    try show(model, nil)
+    model.say("the first")
+    try show(model, "c")
+    model.say("hello")
+    model.say("/new")
+    model.say("plan the trip")
+    #expect(sent == [
+      "before any chat is shown: unsaid", "to an older KOS: unsaid", "the first: new", #"hello: chat("c")"#, #"/new: chat("c")"#, "plan the trip: new",
+    ])
+    // The chat left is drawn again before the new one is: still for the new one, and on their way to it once it is shown.
+    try show(model, "c")
+    #expect(model.target == .new)
+    try show(model, "d", #","notice":{"text":"Started","said":"/new"}"#)
+    #expect(model.target == .chat("d") && model.sending == ["plan the trip"] && model.working)
+    // A /new that made none: the chat shown again.
+    model.say("/new")
+    #expect(model.target == .new)
+    try draw(model, "chat.status", #"{"chat":"d","said":"/new","story":null,"error":"KOS is paused."}"#)
+    #expect(model.target == .chat("d"))
+    model.reset()
+    #expect(model.target == nil)
+  }
+
+  /// Words KOS gives back once their chat was left wait in its box, marked as they were.
+  @Test func wordsForAChatSinceLeftComeBackToIt() throws {
+    let model = ChatModel()
+    try show(model, "c")
+    model.say("typed")
+    model.sayHeard("heard", byHand: true)
+    try show(model, "d")
+    model.draft = "Mine"
+    #expect(model.unsettled == ["typed", "heard"] && model.sending.isEmpty)
+    try draw(model, "chat.status", #"{"chat":"c","said":"heard","error":"That file did not arrive whole."}"#)
+    #expect(model.error == "Not sent: kept in T." && model.draft == "Mine" && !model.draftHeard)
+    #expect(model.unsettled == ["typed"])
+    try show(model, "c")
+    #expect(model.draft == "heard" && model.draftHeard && !model.draftTyped)
+  }
+
+  /// Their chat deleted, KOS shows another and then gives them back: in sight, taken or not, with what waited in the
+  /// box of the one gone.
+  @Test func wordsForAChatThatIsGoneComeBackInSight() throws {
+    for taken in [false, true] {
+      let model = ChatModel()
+      try show(model, "c")
+      model.say("typed")
+      model.draft = "half a thought"
+      if taken { try draw(model, "chat.status", #"{"chat":"c","said":"typed","taken":true}"#) }
+      try show(model, taken ? "d" : nil)
+      try draw(model, "chat.status", #"{"chat":"c","said":"typed","error":"Not here.","gone":true}"#)
+      #expect(model.error == "Not here." && model.draft == "typed\nhalf a thought" && model.unsettled.isEmpty && !model.working && !model.draftHeard)
+      try show(model, "c")
+      #expect(model.draft == (taken ? "" : "typed\nhalf a thought"))
+    }
+    // Deleted with only a draft in it: the chat shown in its place says so.
+    let left = ChatModel()
+    try show(left, "c")
+    left.draft = "half a thought"
+    try show(left, "d", #","gone":"c""#)
+    #expect(left.draft == "half a thought" && !left.draftHeard)
+    try show(left, "c")
+    #expect(left.draft.isEmpty)
+    // One never made: a New chat that failed. A command is not given back, and Stop's words are their chat's.
+    let model = ChatModel()
+    try show(model, "c")
+    model.say("/new")
+    model.sayHeard("plan the trip")
+    try draw(model, "chat.status", #"{"chat":null,"said":"plan the trip","error":"Not here.","gone":true}"#)
+    #expect(model.draft == "plan the trip" && model.draftHeard && model.target == .chat("c"))
+    try draw(model, "chat.status", #"{"chat":"x","said":"/rename Herbs","error":"Not here.","gone":true}"#)
+    #expect(model.draft == "plan the trip")
+  }
+
+  /// Taken, they are the chat's: a failure there gives nothing back twice, and a Stop before they were read does.
+  @Test func wordsTakenInAChatSinceLeftAreItsOwn() throws {
+    let model = ChatModel()
+    try show(model, "c")
+    model.say("one")
+    model.say("two")
+    try draw(model, "chat.status", #"{"chat":"c","said":"one","taken":true}"#)
+    try show(model, "d")
+    try draw(model, "chat.status", #"{"chat":"c","said":"two","taken":true}"#)
+    #expect(model.unsettled.isEmpty)
+    try draw(model, "chat.status", #"{"chat":"c","said":"one","story":null,"error":"KOS hit an error."}"#)
+    #expect(model.error == nil && model.draft.isEmpty)
+    try draw(model, "chat.status", #"{"chat":"c","said":"two","error":"Stopped before KOS read it.","unread":"two"}"#)
+    try show(model, "c")
+    #expect(model.draft == "two" && !model.draftHeard)
+  }
+
+  /// The line drops with words for a chat since left still on their way: they wait in its box.
+  @Test func wordsNeverTakenWaitInTheirOwnChat() throws {
+    let model = ChatModel()
+    try show(model, "c")
+    model.say("one")
+    try show(model, "d")
+    model.giveBack("why")
+    #expect(model.draft.isEmpty && model.unsettled.isEmpty)
+    try show(model, "c")
+    #expect(model.draft == "one")
+  }
 }

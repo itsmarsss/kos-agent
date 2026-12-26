@@ -261,6 +261,7 @@ describe("asking KOS about an artifact, and notes on it", () => {
   it("replays a parked ask after a restart still tainted", async () => {
     await boot([]);
     kernel.pages.writeFiles("bakery", { id: "memo", kind: "deck", title: "Memo" }, DECK);
+    kernel.ensureProjectConversation("bakery");
     kernel.pending.add("project:bakery", "what is this", [], undefined, { owner: true, channel: "dashboard", tainted: [{ kind: "artifact", where: "memo" }], replyNote: { artifact: "memo", note: 1 } });
     kernel.close();
     const model = scripted([said("ok")]);
@@ -377,6 +378,7 @@ describe("asking KOS about an artifact, and notes on it", () => {
 
   it("takes the comment's place again for a replayed comment turn, and lets it go when it ends", async () => {
     await boot([]);
+    kernel.ensureProjectConversation("bakery");
     kernel.pending.add("project:bakery", "add the date", [], undefined, { owner: true, channel: "dashboard", tainted: [{ kind: "artifact", where: "q3" }], replyNote: { artifact: "q3", note: 1 } });
     kernel.close();
     let release!: () => void;
@@ -410,6 +412,7 @@ describe("asking KOS about an artifact, and notes on it", () => {
   it("replays a comment turn without its leave to reply while another turn holds that comment, and leaves that turn's leave alone", async () => {
     await boot([]);
     await post("/api/artifacts/q3/notes", { anchor: null, text: "plain" });
+    kernel.ensureProjectConversation("bakery");
     kernel.pending.add("project:bakery", "add the date", [], undefined, { owner: true, channel: "dashboard", tainted: [{ kind: "artifact", where: "q3" }], replyNote: { artifact: "q3", note: 1 } });
     kernel.close();
     const model = scripted([call("n1", "artifacts.note", { id: "q3", note: 1, text: "from the replay" }), said("ok")]);

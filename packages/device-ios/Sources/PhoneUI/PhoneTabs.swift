@@ -78,6 +78,7 @@ struct PhoneHome: View {
   @ObservedObject private var glance: GlanceModel
   @ObservedObject private var toasts: Toasts
   @ObservedObject private var inbox: InboxModel
+  @ObservedObject private var voice: VoiceModel
   @State private var tab: PhoneTab
   @State private var shown: Set<PhoneTab>
   @State private var paths: [PhoneTab: [Place]] = [:]
@@ -88,6 +89,7 @@ struct PhoneHome: View {
     glance = phone.glance
     toasts = phone.board.toasts
     inbox = phone.board.inbox
+    voice = phone.voice
     // Opened by a tap on an ask's notification: the Inbox, which opens it.
     let first = phone.board.inbox.revealing != nil ? PhoneTab.inbox : tab
     _tab = State(initialValue: first)
@@ -119,6 +121,8 @@ struct PhoneHome: View {
     }
     .background(Theme.bg.ignoresSafeArea())
     .environment(\.showTab, pick)
+    // Listening asked for from outside (Ask KOS) shows the chat it is for.
+    .onChange(of: voice.active) { _, on in if on, tab != .chat { pick(.chat) } }
     .onChange(of: inbox.revealing) { _, id in if id != nil, tab != .inbox { pick(.inbox) } }
     #if os(iOS)
       .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
@@ -130,6 +134,7 @@ struct PhoneHome: View {
     if next == tab {
       paths[next] = []
     } else {
+      if tab == .chat { phone.leaveChat() }
       tab = next
       shown.insert(next)
     }

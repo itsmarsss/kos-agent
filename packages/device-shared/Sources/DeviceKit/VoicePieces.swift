@@ -1,35 +1,37 @@
 import SwiftUI
 
-/// Listening: three bars of the accent that rise and fall, still under Reduce Motion or while not `on`.
-/// `compact` is the size of a line of a Mac's text; else a phone's 44 point row's.
+/// Listening: a row of the accent's bars that rise and fall, still under Reduce Motion or while not `on`; as many of
+/// them as there is room for.
 public struct ListeningBars: View {
   private let on: Bool
-  private let compact: Bool
   @Environment(\.accessibilityReduceMotion) private var still
 
-  public init(on: Bool, compact: Bool = false) {
+  public init(on: Bool) {
     self.on = on
-    self.compact = compact
   }
+
+  /// Each bar at its tallest: a voice's shape, quiet at both ends.
+  private static let shape: [CGFloat] = [5, 8, 12, 7, 15, 10, 19, 11, 14, 8, 17, 12, 20, 9, 13, 7, 14, 10, 8, 5]
+  static let height: CGFloat = 20
 
   public var body: some View {
     LiveTimeline(.pulse, paused: still || !on) { date in
-      let t = date.timeIntervalSinceReferenceDate
-      let scale: CGFloat = compact ? 0.7 : 1
-      HStack(spacing: 3 * scale) {
-        ForEach(0..<3, id: \.self) { i in
-          Capsule()
-            .fill(Theme.accent)
-            .frame(width: 4 * scale, height: Self.height(at: t, bar: i, live: on && !still) * scale)
+      ViewThatFits(in: .horizontal) {
+        ForEach([20, 14, 9, 5], id: \.self) { count in
+          HStack(spacing: 3) {
+            ForEach(0..<count, id: \.self) { i in
+              Capsule().fill(Theme.accent).frame(width: 3, height: Self.height(at: date.timeIntervalSinceReferenceDate, bar: i, live: on && !still))
+            }
+          }
         }
       }
-      .frame(width: 20 * scale, height: 22 * scale)
+      .frame(height: Self.height)
     }
     .accessibilityHidden(true)
   }
 
   static func height(at t: Double, bar: Int, live: Bool) -> CGFloat {
-    guard live else { return [10, 16, 10][bar] }
-    return 6 + 14 * abs(sin(t * 5 + Double(bar) * 1.1))
+    let most = shape[bar % shape.count]
+    return live ? max(4, most * (0.35 + 0.65 * abs(sin(t * 5 + Double(bar) * 1.1)))) : most
   }
 }

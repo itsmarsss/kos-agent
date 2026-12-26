@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import { CloseIcon, Count, EmptyState, IconButton, NavIcon, PinIcon, RefChip, SearchIcon, Tag, useDismiss, useFocusTrap, useOverlayScroll, useSheetDrag, useSheetMode, When } from "@kos/kit";
+import { CloseIcon, Count, EmptyState, IconButton, PinIcon, RefChip, SearchIcon, Tag, useDismiss, useFocusTrap, useOverlayScroll, useSheetDrag, useSheetMode, When } from "@kos/kit";
 
 import type { TurnRecall as Recall } from "./api.js";
 import { useBackCloses } from "./backcloses.js";
@@ -14,8 +14,8 @@ import { hrefFor } from "./routes.js";
  *
  * Memory is sent to the model and then stripped from the transcript, so until
  * now the only way to see what KOS remembered for a turn was to read the
- * prompt. A chip says how much came along; opening it says what, grouped by
- * why it came (pinned, the project in play, everywhere, the log), so a wrong
+ * prompt. A row in the message box's plus says how much came along; pressed,
+ * this says what, grouped by why it came (pinned, the project in play, everywhere, the log), so a wrong
  * or stale claim can be found from the conversation it misled.
  */
 
@@ -144,90 +144,23 @@ function roleWord(role: string): string {
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
-/** Memory's mark, before the counts: what the chip is about, without a "memory:" label. */
-function MemoryGlyph(): ReactElement {
-  return (
-    <span className="recall-glyph" aria-hidden="true">
-      <NavIcon name="memory" />
-    </span>
-  );
-}
-
 /** The Memory page showing these claims alone, or its log when there are only moments. */
 function memoryHref(recalled: Recall): string {
   const base = hrefFor({ name: "memory" });
   return recalled.facts.length === 0 ? `${base}?tab=log` : `${base}?tab=claims&ids=${recalled.facts.map((f) => f.id).join(",")}`;
 }
 
-export function TurnRecall({ recalled, kept, meter }: {
-  recalled: Recall;
-  /** How full the chat's memory is, in words: said in the panel, for a composer too narrow for the meter (styles.css). */
-  kept?: string | undefined;
-  /** The chat's memory nearly full or full: a dot on the chip where the meter has no room (styles.css), and in its name. */
-  meter?: "high" | "full" | undefined;
-}): ReactElement | null {
-  // Open for the recall it was opened on: the next turn's, or none, shuts it.
-  const [openAt, setOpenAt] = useState<number | null>(null);
-  const open = openAt === recalled.at;
-  const wrap = useRef<HTMLDivElement>(null);
-  const chip = useRef<HTMLButtonElement>(null);
-  const pop = useRef<HTMLDivElement>(null);
-  const leave = (): void => setOpenAt(null);
-  const close = (): void => {
-    leave();
-    chip.current?.focus();
-  };
-  // A phone's sheet shuts as a drawer does, by a tap on the dimmed page, its ×, Back or a pull, not by a swipe that only crossed the page.
-  const sheet = useSheetMode();
-  useDismiss(open, close, { inside: [wrap, pop], away: !sheet, scroll: !sheet });
-
-  const facts = recalled.facts.length;
-  const moments = recalled.events.length;
-  const meterWords = meter === "full" ? "chat memory full" : meter === "high" ? "chat memory nearly full" : "";
-  const dot = meter ? <span className="recall-meter" data-meter={meter} aria-hidden="true" /> : null;
-  if (facts === 0 && moments === 0) {
-    return (
-      <span className="recall recall--none" title={`Nothing in memory matched the last message.${meterWords ? ` The ${meterWords}.` : ""}`}>
-        <MemoryGlyph />
-        <span className="sr-only">Memory: </span>
-        <span className="recall-words">nothing matched</span>
-        <span className="recall-count" aria-hidden="true">0</span>
-        {meterWords && <span className="sr-only">, {meterWords}</span>}
-        {dot}
-      </span>
-    );
-  }
-  const counts = [facts > 0 ? plural(facts, "thing it knows", "things it knows") : null, moments > 0 ? plural(moments, "past note") : null].filter(Boolean).join(" · ");
-
-  return (
-    <div className="recall" ref={wrap}>
-      <button
-        ref={chip}
-        type="button"
-        className={`recall-chip${open ? " is-open" : ""}`}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => (open ? close() : setOpenAt(recalled.at))}
-        title={`What KOS remembered for your last message: ${counts}. Press to see them.`}
-        aria-label={`Memory: ${counts}${meterWords ? `, ${meterWords}` : ""}`}
-      >
-        <MemoryGlyph />
-        {/* In a narrow composer the chip is its glyph and the total (styles.css); the counts stay in its name and title. */}
-        <span className="recall-words">{counts}</span>
-        <span className="recall-count" aria-hidden="true">{facts + moments}</span>
-        {dot}
-      </button>
-      {open && createPortal(<RecallPanel recalled={recalled} counts={counts} kept={kept} anchor={chip} wrap={wrap} pop={pop} onClose={close} onLeave={leave} />, document.body)}
-    </div>
-  );
+/** How much came along, in words; empty when nothing did. */
+export function recallCounts({ facts, events }: Recall): string {
+  return [facts.length > 0 ? plural(facts.length, "thing it knows", "things it knows") : null, events.length > 0 ? plural(events.length, "past note") : null].filter(Boolean).join(" · ");
 }
 
 /** The gap between the panel and what it sits over, and its least margin from the window's edge. */
 const GAP = 8;
 
 /**
- * Where the panel sits: over the composer the chip is in (the chip itself
- * outside one), never on it, and inside the window. With little room above,
+ * Where the panel sits: over the message box its opener is in (the opener
+ * itself outside one), never on it, and inside the window. With little room above,
  * it is shorter rather than over what the owner is typing. On a phone it is
  * a sheet from the foot instead (styles.css).
  */
@@ -252,32 +185,32 @@ function usePlacement(anchor: RefObject<HTMLElement | null>): CSSProperties {
 /** Whether the window answers a media query, false where it cannot be asked. */
 const media = (query: string): boolean => typeof window.matchMedia === "function" && window.matchMedia(query).matches;
 
-function RecallPanel({
+export function RecallPanel({
   recalled,
   counts,
   kept,
   anchor,
-  wrap,
-  pop,
   onClose,
   onLeave,
 }: {
   recalled: Recall;
   counts: string;
-  kept: string | undefined;
+  /** How full the chat's memory is, in words. */
+  kept?: string | undefined;
+  /** What opened it: the focus going there is not leaving. */
   anchor: RefObject<HTMLElement | null>;
-  /** The chip's own box: the focus going there is not leaving. */
-  wrap: RefObject<HTMLElement | null>;
-  pop: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   /** Closes without taking the focus back: it has gone somewhere else. */
   onLeave: () => void;
 }): ReactElement {
   const titleId = useId();
+  const pop = useRef<HTMLDivElement>(null);
   // A phone's sheet (styles.css) holds the focus as a dialog does; a touch screen's filter would raise its keyboard.
   const sheet = useSheetMode();
   const [touch] = useState(() => sheet || media("(pointer: coarse)"));
   useFocusTrap(pop, sheet);
+  // A phone's sheet shuts as a drawer does, by a tap on the dimmed page, its ×, Back or a pull, not by a swipe that only crossed the page.
+  useDismiss(true, onClose, { inside: [anchor, pop], away: !sheet, scroll: !sheet });
   // As every phone's sheet: Back shuts it, and a finger pulls it down to.
   useBackCloses(sheet, onClose);
   const dim = useRef<HTMLDivElement>(null);
@@ -301,7 +234,7 @@ function RecallPanel({
   /** Tabbing out of the panel on a desktop is leaving it, as pressing away is. */
   const blurred = (e: FocusEvent<HTMLDivElement>): void => {
     const to = e.relatedTarget;
-    if (sheet || !(to instanceof Node) || pop.current?.contains(to) || wrap.current?.contains(to)) return;
+    if (sheet || !(to instanceof Node) || pop.current?.contains(to) || anchor.current?.contains(to)) return;
     onLeave();
   };
 
@@ -329,7 +262,7 @@ function RecallPanel({
     next.scrollIntoView?.({ block: "nearest" });
   };
 
-  return (
+  return createPortal(
     <>
       <div ref={dim} className="recall-scrim" aria-hidden="true" onClick={onClose} />
       <div className={`kos-pop recall-pop${sheet ? " kos-sheet kos-sheet--rise" : ""}`} ref={pop} style={style} role="dialog" aria-modal={sheet || undefined} aria-labelledby={titleId} tabIndex={-1} onKeyDown={rove} onBlur={blurred}>
@@ -387,7 +320,8 @@ function RecallPanel({
           </div>
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
 

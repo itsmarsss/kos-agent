@@ -215,12 +215,12 @@ export function IconButton({ label, tone, lit, className, title, type = "button"
 }
 
 /** Listening: three bars of the accent that rise and fall, still under reduced motion or while not `on`. */
-export function ListeningBars({ on }: { on: boolean }): ReactElement {
+export function ListeningBars({ on, count = 3 }: { on: boolean; /** More than three fill a row, as in the message box. */ count?: number }): ReactElement {
   return (
-    <span className="listening-bars" data-on={on || undefined} aria-hidden="true">
-      <i />
-      <i />
-      <i />
+    <span className={count > 3 ? "listening-bars listening-bars--row" : "listening-bars"} data-on={on || undefined} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <i key={i} />
+      ))}
     </span>
   );
 }

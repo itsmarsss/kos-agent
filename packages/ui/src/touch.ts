@@ -51,7 +51,7 @@ const EDITABLE = "input, textarea, select, [contenteditable='true']";
  * Keep what is being typed into in sight while the keyboard comes and goes:
  * `--kb-inset` on the root says how much it covers, so a sheet can end above
  * it, and the focused field is scrolled into its scroller's view each time
- * the room changes. A sheet whose foot is pinned under its body hid a field
+ * the room changes; `data-keyboard`, that there is one. A sheet whose foot is pinned under its body hid a field
  * near the bottom behind the foot, the body having shrunk under it.
  */
 export function watchKeyboard(win: Window = window): () => void {
@@ -63,6 +63,7 @@ export function watchKeyboard(win: Window = window): () => void {
     frame = requestAnimationFrame(() => {
       const inset = vv ? keyboardInset(win.innerHeight, vv.height, vv.offsetTop, vv.scale) : 0;
       root.style.setProperty("--kb-inset", `${inset}px`);
+      root.toggleAttribute("data-keyboard", inset > 0);
       const field = win.document.activeElement;
       if (isCoarse() && field instanceof HTMLElement && field.matches(EDITABLE)) field.scrollIntoView({ block: "nearest" });
     });

@@ -88,7 +88,7 @@ describe("a chat's Configure sheet", () => {
   it("shows what is in force in each section's head, with nothing to save", async () => {
     render(<Sheet />);
     await ready();
-    await waitFor(() => expect(section("Model").textContent).toContain("Atlas Large · medium"));
+    await waitFor(() => expect(section("Model").textContent).toContain("Atlas Large · Medium"));
     expect(name().value).toBe("Flour order");
     expect(section("Mode").textContent).toContain("Ask");
     expect(section("Brief").textContent).toContain("4 words");
@@ -523,7 +523,7 @@ describe("a chat's Configure sheet", () => {
     await waitFor(() => expect(section("Model").textContent).toContain("Route One"));
     expect(within(section("Model")).queryByRole("combobox")).toBeNull();
     expect(within(section("Model")).getByRole("button", { name: "Model settings" })).toBeTruthy();
-    expect(section("Model").textContent).toContain("left-over · high");
+    expect(section("Model").textContent).toContain("left-over · High");
     expect(section("Defaults").textContent).toContain("Set here: Model, Brief, Tools");
     fireEvent.click(within(section("Model")).getByRole("button", { name: "Clear" }));
     // Said as what is written, not as the route's model.
@@ -545,7 +545,7 @@ describe("a chat's Configure sheet", () => {
     expect(section("Model").textContent).not.toContain("One model for every chat");
     modelsFail = false;
     fireEvent.click(within(said).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(section("Model").textContent).toContain("Atlas Large · medium"));
+    await waitFor(() => expect(section("Model").textContent).toContain("Atlas Large · Medium"));
   });
 
   it("says the tools could not be read, and reads them again on Retry", async () => {

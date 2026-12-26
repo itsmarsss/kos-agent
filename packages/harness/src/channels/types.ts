@@ -39,6 +39,13 @@ export interface RoomSeed {
  */
 export class BindingGoneError extends Error {
   override name = "BindingGoneError";
+  /** `words`: the message as it stood when its chat was deleted under it, where it waited there. */
+  constructor(
+    message: string,
+    readonly words?: string,
+  ) {
+    super(message);
+  }
 }
 
 /**
@@ -519,8 +526,8 @@ export interface TurnPresence {
    * follows: only that it was heard is said here.
    */
   complete(reply: OutboundMessage, how?: { waiting?: boolean; heard?: boolean }): Promise<void>;
-  /** `unread`: the turn never began, a Stop having taken the words first; they are these, as they stood, for a surface with a box to give them back to. */
-  fail(message: string, unread?: string): Promise<void>;
+  /** `unread`: the turn never began, a Stop having taken the words first; they are these, as they stood, for a surface with a box to give them back to. `gone`: the chat they were for is not there any more. */
+  fail(message: string, unread?: string, gone?: boolean): Promise<void>;
   /** Optional: the turn is over and its story is told; a surface that keeps it for a restart lets it go. */
   close?(): void;
 }

@@ -77,7 +77,6 @@
   [role="option"],
   .kos-menu-row,
   .ac-item,
-  .mode-chip button,
   .sel-option,
   .sel-button,
   .side-link,
@@ -96,11 +95,6 @@
   .sel-option,
   .kos-menu-row {
     align-items: center;
-  }
-  /* The mode chip under a finger: both its halves a finger's width too. */
-  .mode-chip button {
-    min-width: var(--tap);
-    justify-content: center;
   }
 
   /* A panel's rows (the Overview's chats, blobs, schedules) a finger's height each: drawn 32, their boxes lay over the next row's top, and its top opened the row above. */
@@ -295,9 +289,7 @@
     --filter-row-gap: calc(var(--tap) - var(--control-h-sm));
   }
   .chips button,
-  .mode-chip button,
-  .mode-menu-spans button,
-  :is(.sheet-composer-bar, .list-filters, .list-filter-bar, .artifacts-bar, .know-bar) .sel-button {
+  :is(.list-filters, .list-filter-bar, .artifacts-bar, .know-bar) .sel-button {
     min-height: 0;
   }
   /* An icon with a ring of its own (a card's menu) is drawn small, its 44 the box round it. */
@@ -316,11 +308,6 @@
   }
   /* A tool call's head and a fold's line are rows: a finger's height. */
   .toolcall-head {
-    min-height: var(--tap);
-  }
-  .mode-menu-link {
-    display: flex;
-    align-items: center;
     min-height: var(--tap);
   }
   /* The map's nodes are 18 px and 22 apart at a phone's width: no finger's box fits between them, so they are a picture there, and the panel's All goes to Projects. */
@@ -353,10 +340,6 @@
   .setting-ctl .chips button,
   .setting-ctl .btn {
     height: var(--control-h-sm);
-  }
-  /* What clipped a chip's words clipped its finger's box too: the words cut themselves (.sel-value). */
-  .sheet-composer-bar :is(.sel-button, .recall-chip) {
-    overflow: visible;
   }
   /* A list's filters: one row that scrolls sideways, not two. */
   .list-filter-bar > .chips {
@@ -397,18 +380,8 @@
   .cal-page .list-filter-tail {
     padding-block: calc((var(--tap) - var(--control-h-sm)) / 2);
   }
-  /* The composer's row: bare glyphs a finger wide and small chips 8 apart, so no finger's box reaches into the next one's; Send a small circle at its end. Over the field, so the field does not take the top of their boxes. */
-  .composer-box .sheet-composer-bar {
-    position: relative;
-    z-index: 1;
-    gap: 0.5rem;
-  }
-  .sheet-composer-bar > .icon-btn {
-    width: var(--tap);
-    height: var(--control-h-sm);
-  }
-  /* Under words a finger's box reaches down and to the sides, never up into them: a long press on the last line still selects it. The composer's row under its field, a message's actions under its words. */
-  :is(.sheet-composer-bar :is(.icon-btn, .sel-button, .recall-chip, .send, .mode-chip button), .acts > .icon-btn)::after {
+  /* Under words a finger's box reaches down and to the sides, never up into them: a long press on the last line still selects it. A message's actions under its words. */
+  .acts > .icon-btn::after {
     top: 0;
     transform: translateX(-50%);
   }
@@ -427,10 +400,6 @@
   }
   .turn--you > .acts > .icon-btn:last-child {
     justify-content: flex-end;
-  }
-  .sheet-composer-bar .icon-btn:not(:active) {
-    background: none;
-    border-color: transparent;
   }
 }
 
@@ -520,83 +489,33 @@
 /*
  * Short windows and the keyboard up (docs/design.md, Touch). A phone on its
  * side is 390 px tall, 220 with the keyboard up; upright with the keyboard up
- * it keeps about 500. The bar, the chat's head and a composer of three rows
- * left the messages 32 to 163 px of that. So: the composer folds to one row
- * (the field, then attach, the mode and Send), the bar goes while the chat is
- * typed into, and the head keeps one line, or none while typing on a side.
+ * it keeps about 500. So the bar goes while the chat is typed into, and the
+ * head keeps one line, or none while typing on a side.
  */
 @media (pointer: coarse) and (max-width: 860px), (pointer: coarse) and (max-height: 500px) {
-  .app:has(.composer-input textarea:focus) {
+  .app:has(.chats-composer textarea:focus) {
     --phonebar-h: 0px;
   }
-  .app:has(.composer-input textarea:focus) .phonebar {
+  .app:has(.chats-composer textarea:focus) .phonebar {
     display: none;
   }
-  .composer-box:has(textarea:focus) {
-    position: relative;
-    flex-flow: row wrap;
-    align-items: flex-end;
-  }
-  .composer-box:has(textarea:focus) > :not(.composer-input, .sheet-composer-bar) {
-    flex-basis: 100%;
-  }
-  /* The @ and / menus hang from the whole box, not the field narrowed beside the buttons. */
-  .composer-box:has(textarea:focus) > .composer-input {
-    position: static;
-    flex: 1 1 8rem;
-    min-width: 0;
-  }
-  .composer-box:has(textarea:focus) > .sheet-composer-bar {
-    flex: none;
-    flex-wrap: nowrap;
-  }
-  .composer-box:has(textarea:focus) .sheet-composer-bar > :is(.voice-input:not(.is-listening), .composer-model, .composer-engine, .ctx, .recall, .composer-spacer) {
-    display: none;
-  }
-  .ops-page--full:has(.composer-input textarea:focus) {
+  .ops-page--full:has(.chats-composer textarea:focus) {
     padding-bottom: 0;
   }
-  .chats:has(.composer-input textarea:focus) .chats-composer {
+  /* Once a keyboard is up, not at the tap: the box does not move under the finger. */
+  :root[data-keyboard] .chats:has(.chats-composer textarea:focus) .chats-composer {
     padding-block: 0.35rem;
   }
   /* Typing, the chat's head keeps only its title: the menu, the list, the panel and ⋯ are back when the keyboard goes. */
-  .chats:has(.composer-input textarea:focus) .chats-view-head :is(.page-bar-lead, .page-bar-acts) {
+  .chats:has(.chats-composer textarea:focus) .chats-view-head :is(.page-bar-lead, .page-bar-acts) {
     display: none;
   }
   /* The project's artifacts are not pinned over the keyboard: back when it goes. */
-  .chats.is-project:has(.composer-input textarea:focus) .artifact-strip {
+  .chats.is-project:has(.chats-composer textarea:focus) .artifact-strip {
     display: none;
   }
 }
-/* Upright, the row has no room for the mode: it is read again when the keyboard goes. */
-@media (pointer: coarse) and (max-width: 520px) {
-  .composer-box:has(textarea:focus) .sheet-composer-bar > .mode-chip {
-    display: none;
-  }
-}
-
 @media (pointer: coarse) and (max-height: 500px) {
-  /* Folded with the keyboard down too: a short window has no room for three rows. */
-  .composer-box {
-    position: relative;
-    flex-flow: row wrap;
-    align-items: flex-end;
-  }
-  .composer-box > :not(.composer-input, .sheet-composer-bar) {
-    flex-basis: 100%;
-  }
-  .composer-box > .composer-input {
-    position: static;
-    flex: 1 1 12rem;
-    min-width: 0;
-  }
-  .composer-box > .sheet-composer-bar {
-    flex: none;
-    flex-wrap: nowrap;
-  }
-  .sheet-composer-bar > :is(.voice-input:not(.is-listening), .composer-model, .composer-engine, .ctx, .recall, .composer-spacer) {
-    display: none;
-  }
   .ops-page--full {
     padding-bottom: 0;
   }
@@ -629,7 +548,7 @@
 
 @media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
   /* Typing, the head goes too: the list and the bar are back when the keyboard is. */
-  .chats:has(.composer-input textarea:focus) .chats-view-head {
+  .chats:has(.chats-composer textarea:focus) .chats-view-head {
     display: none;
   }
 }
@@ -718,7 +637,7 @@ body::before {
   html:root :is(
     .drawer-body, .modal-body, .recall-body, .pal-list, .side-nav, .preview-body, .artifact-notes-panel, .artifact-notes, .presenter-notes-body,
     .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .list-over, .details-card,
-    .set-rail, .set-pane-scroll, .finder-main, .finder-peek-contents, .ov-sheet-scroll, .cal-grid-scroll, .ask-details-scroll, .mode-menu, .chips, .chips--scroll
+    .set-rail, .set-pane-scroll, .finder-main, .finder-peek-contents, .ov-sheet-scroll, .cal-grid-scroll, .ask-details-scroll, .box-menu-body, .chips, .chips--scroll
   ) {
     overscroll-behavior-x: auto;
   }

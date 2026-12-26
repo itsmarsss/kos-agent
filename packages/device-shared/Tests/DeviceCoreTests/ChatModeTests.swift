@@ -15,7 +15,7 @@ struct ChatModeTests {
   }
 
   private func data(_ mode: ChatMode) throws -> [String: Any] {
-    let frame = try JSONSerialization.jsonObject(with: ChatEvent.mode(mode).frame()) as? [String: Any]
+    let frame = try JSONSerialization.jsonObject(with: ChatEvent.mode(mode, for: nil).frame()) as? [String: Any]
     #expect(frame?["name"] as? String == "chat.mode")
     return try #require(frame?["data"] as? [String: Any])
   }
@@ -27,6 +27,18 @@ struct ChatModeTests {
     #expect(try show(#""auto":true"#).chatMode == ChatMode(.auto))
     #expect(try show(#""auto":false"#).chatMode == .ask)
     #expect(try show("\"x\":1").chatMode == .ask)
+  }
+
+  /// The chat it is for goes beside it, null for one with no id yet.
+  @Test func namesTheChatTheModeIsFor() throws {
+    func named(_ chat: ChatTarget?) throws -> [String: Any] {
+      let frame = try JSONSerialization.jsonObject(with: ChatEvent.mode(ChatMode(.auto, until: .task), for: chat).frame()) as? [String: Any]
+      return try #require(frame?["data"] as? [String: Any])
+    }
+    let one = try named(.chat("mac:owner"))
+    #expect(one["chat"] as? String == "mac:owner" && one["mode"] as? String == "auto" && one["until"] as? String == "task")
+    #expect(try named(.new)["chat"] is NSNull)
+    #expect(try named(nil)["chat"] == nil)
   }
 
   @Test func writesTheModeAsKOSReadsIt() throws {
@@ -41,9 +53,7 @@ struct ChatModeTests {
     #expect(timed["sessions"] == nil)
   }
 
-  @Test func cyclesAndRunsOut() {
-    #expect(ChatMode.ask.cycled == ChatMode(.auto))
-    #expect(ChatMode(.auto, until: .task, sessions: true).cycled == .ask)
+  @Test func runsOut() {
     let hour = ChatMode(.auto, until: .at(now.addingTimeInterval(3600)))
     #expect(hour.live(now: now) == hour)
     #expect(hour.live(now: now.addingTimeInterval(3600)) == .ask)
@@ -58,9 +68,10 @@ struct ChatModeTests {
     #expect(auto.lasting(.eight, now: now) == ChatMode(.auto, until: .at(now.addingTimeInterval(8 * 3600)), sessions: true))
     #expect(ChatMode.ask.lasting(.off, now: now) == ChatMode(.auto))
     #expect(auto.starting(sessions: false) == ChatMode(.auto, until: .task))
-    #expect(ChatMode(.auto).span == .off)
-    #expect(auto.span == .task)
-    #expect(ChatMode(.auto, until: .at(now)).span == nil)
+    #expect(ChatMode(.auto).span(now: now) == .off)
+    #expect(auto.span(now: now) == .task)
+    #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(3601))).span(now: now) == .eight)
+    #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(3600))).span(now: now) == nil)
   }
 
   @Test func saysItAsTheDashboardDoes() {
@@ -72,9 +83,10 @@ struct ChatModeTests {
     #expect(ChatMode.leftWords(30) == "under a minute")
     #expect(ChatMode.leftWords(45 * 60) == "45m")
     #expect(ChatMode.leftWords(7 * 3600) == "7h")
-    #expect(ChatMode.ask.tip(now: now) == "Ask: KOS asks you before anything risky in this chat. Press to choose a mode.")
-    #expect(ChatMode.ask.tip(now: now, keys: false).hasSuffix("Tap to choose a mode."))
-    #expect(ChatMode(.auto).tip(now: now).hasSuffix("Press for Ask; more in the menu."))
+    #expect(ChatMode.ask.tip(now: now) == "Ask: KOS asks you before anything risky in this chat.")
+    #expect(ChatMode.ask.sign(now: now) == "Ask" && ChatMode(.auto).sign(now: now) == "Auto" && ChatMode(.auto, until: .task).sign(now: now) == "Auto this task")
+    #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(27_600))).sign(now: now) == "Auto 7h 40m")
+    #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(20))).sign(now: now) == "Auto <1m")
     #expect(ChatMode.neverDoc.fragment == "the-chats-mode")
   }
 }

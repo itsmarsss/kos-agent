@@ -182,13 +182,16 @@ describe.skipIf(!CHROME)("what is over the page under a finger at 390 px, in a r
 
   it("holds the thread still under a sheet from the foot", async () => {
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/chats/primary%3Aowner` });
-    await until(`!!document.querySelector(".recall-chip")`);
+    await until(`!!document.querySelector(".composer-plus")`);
     // The thread made long enough to scroll, and scrolled into it.
     await value(`(() => { const t = document.querySelector(".chats-scroll"); const room = document.createElement("div"); room.style.height = "2400px"; t.prepend(room); t.scrollTop = 500; return true; })()`);
-    // The scroll's own event is past before the chip is pressed: a scroll of the page shuts a panel that is not a sheet.
+    // The scroll's own event is past before the panel is opened: a scroll of the page shuts a panel that is not a sheet.
     await pause(400);
     const before = await value<number>(`document.querySelector(".chats-scroll").scrollTop`);
-    await value(`(document.querySelector(".recall-chip").click(), true)`);
+    const row = `[...document.querySelectorAll(".kos-menu-row")].find((r) => r.textContent.startsWith("What KOS remembered"))`;
+    await value(`(document.querySelector(".composer-plus").click(), true)`);
+    await until(`!!${row}`);
+    await value(`(${row}.click(), true)`);
     await until(`!!document.querySelector(".recall-pop.kos-sheet")`);
     await pause(400);
     const head = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".recall-head").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);

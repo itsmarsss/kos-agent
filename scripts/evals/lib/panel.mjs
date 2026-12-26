@@ -6,6 +6,20 @@ import { join } from "node:path";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Puts the chat the panel shows in Auto as the owner does, in the box's one menu, and says whether it is: `q` evaluates in the panel. */
+export async function autoOn(q) {
+  const auto = () => q("document.querySelector('.composer-left > .composer-chip')?.dataset.mode === 'auto'");
+  if (await auto()) return true;
+  await q("document.querySelector('.composer-left > .composer-chip')?.click()");
+  await sleep(500);
+  await q("[...document.querySelectorAll('.box-menu [role=menuitemradio]')].find((o) => o.textContent === 'Auto')?.click()");
+  await sleep(500);
+  // It stays up for how long Auto lasts: as it is, until turned off.
+  await q("document.querySelector('.composer-left > .composer-chip')?.click()");
+  await sleep(500);
+  return auto();
+}
+
 export async function chromePanel({ chrome, kos, extDist, workDir, tabUrl }) {
   const ext = join(workDir, "ext");
   cpSync(extDist, ext, { recursive: true });
@@ -47,16 +61,9 @@ export async function chromePanel({ chrome, kos, extDist, workDir, tabUrl }) {
     await sleep(600);
     await q("document.querySelector('.switcher-new')?.click()");
     await sleep(1500);
-    for (let i = 0; i < 40 && !(await q("!!document.querySelector('textarea') && !!document.querySelector('.mode-chip')").catch(() => false)); i++) await sleep(250);
+    for (let i = 0; i < 40 && !(await q("!!document.querySelector('textarea') && !!document.querySelector('.composer-left > .composer-chip')").catch(() => false)); i++) await sleep(250);
     await sleep(1000);
-    // In Ask the chip opens its menu, whose second row is Auto.
-    if ((await q("document.querySelector('.mode-chip')?.getAttribute('data-mode')")) !== "auto") {
-      await q("document.querySelector('.mode-chip-main')?.click()");
-      await sleep(500);
-      await q("document.querySelectorAll('.mode-menu-row')[1]?.click()");
-    }
-    await sleep(1000);
-    if ((await q("document.querySelector('.mode-chip')?.getAttribute('data-mode')")) !== "auto") throw new Error("the side panel's chat could not be put in Auto");
+    if (!(await autoOn(q))) throw new Error("the side panel's chat could not be put in Auto");
     // The panel's chat, as KOS keeps it: the newest chat on the Chrome surface, just made by New chat.
     chat = (await kos.conversations()).filter((x) => x.channel === "chrome").sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0]?.id;
     if (chat) kos.mine.add(chat);
@@ -68,7 +75,7 @@ export async function chromePanel({ chrome, kos, extDist, workDir, tabUrl }) {
   const say = async (text, { limitMs = 600_000 } = {}) => {
     const before = chat ? (await kos.replies(chat)).length : 0;
     const t0 = Date.now();
-    await q(`(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ${JSON.stringify(text)}); ta.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => document.querySelector('.send').click(), 50); })()`);
+    await q(`(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ${JSON.stringify(text)}); ta.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => document.querySelector('.send[data-main=send]').click(), 50); })()`);
     let idle = 0;
     let timedOut = true;
     let answer = "";

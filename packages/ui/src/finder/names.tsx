@@ -8,6 +8,8 @@ import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
  */
 
 const ELLIPSIS = "…";
+/** What a reader takes for one character: an emoji, or a letter with its accent, is never cut in two. */
+const CHARACTERS = new Intl.Segmenter();
 /** The longest ending read as an extension: longer, the dot is part of the name. */
 const EXT_MAX = 8;
 
@@ -26,9 +28,10 @@ export function splitExtension(name: string, isFile: boolean): [string, string] 
 export function middleEllipsis(name: string, fits: (text: string) => boolean, isFile = true): string {
   if (fits(name)) return name;
   const [stem, ext] = splitExtension(name, isFile);
-  const cut = (keep: number): string => `${stem.slice(0, Math.ceil(keep / 2))}${ELLIPSIS}${stem.slice(stem.length - Math.floor(keep / 2))}${ext}`;
+  const letters = Array.from(CHARACTERS.segment(stem), (s) => s.segment);
+  const cut = (keep: number): string => `${letters.slice(0, Math.ceil(keep / 2)).join("")}${ELLIPSIS}${letters.slice(letters.length - Math.floor(keep / 2)).join("")}${ext}`;
   let lo = 0;
-  let hi = stem.length - 1;
+  let hi = letters.length - 1;
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
     if (fits(cut(mid))) lo = mid;

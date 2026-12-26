@@ -1,6 +1,6 @@
 import AppKit
 import DeviceCore
-import DeviceKit
+@testable import DeviceKit
 import SwiftUI
 import Testing
 
@@ -25,9 +25,10 @@ struct RenderTests {
       window.appearance = NSAppearance(named: appearance)
       window.contentView = host
       host.layoutSubtreeIfNeeded()
-      // A menu goes to its choice, and says where the rest is, a pass or two after it opens.
+      // A menu goes to its choice, and says where the rest is, a pass or two after it opens; the keys come to the box
+      // no sooner.
       if settle {
-        for _ in 0..<5 {
+        for _ in 0..<8 {
           RunLoop.main.run(until: Date().addingTimeInterval(0.05))
           host.layoutSubtreeIfNeeded()
         }
@@ -44,6 +45,9 @@ struct RenderTests {
     #expect(sizes.first == sizes.last, "\(name) changed size with the theme")
     return sizes[0]
   }
+
+  /// Every change at once: a picture of the box is not of the way there.
+  private func still<V: View>(_ view: V) -> some View { view.transaction { $0.disablesAnimations = true } }
 
   private func kos(
     _ id: String = "d1", host: String = "127.0.0.1:4417", link: LinkState = .connected, askFirst: Bool = true
@@ -324,13 +328,13 @@ struct RenderTests {
     _ = try render("mac-ask", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
     model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines, mode: ChatMode(.auto))
     _ = try render("mac-auto", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
-    model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines, mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60 + 20))))
+    model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines, mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60))))
     model.status(taken: false, story: .some("› Open the airline's page"), error: nil, said: "Book the cheapest flight to Lisbon on Friday", conversation: "mac:owner")
     _ = try render("mac-auto-timed-working", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
     model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines)
-    _ = try render("mac-menu-ask", ChatView(model: model, opened: .mode), height: ChatView.size.height, width: ChatView.size.width)
+    _ = try render("mac-menu-ask", ChatView(model: model, opened: .menu), height: ChatView.size.height, width: ChatView.size.width)
     model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines, mode: ChatMode(.auto, until: .task, sessions: true))
-    let size = try render("mac-menu-auto", ChatView(model: model, opened: .mode), height: ChatView.size.height, width: ChatView.size.width)
+    let size = try render("mac-menu-auto", ChatView(model: model, opened: .menu), height: ChatView.size.height, width: ChatView.size.width)
     #expect(size.height == ChatView.size.height)
   }
 
@@ -360,7 +364,7 @@ struct RenderTests {
     #expect(model.hint == nil)
   }
 
-  /// Heard words back in the box: the mark says so in the row, after the mode, the words keeping the box's width.
+  /// Heard words back in the box: the wave at the end of their first line says so.
   @Test func chatWindowWithHeardWords() throws {
     let model = ChatModel()
     model.paired = true
@@ -375,8 +379,8 @@ struct RenderTests {
     _ = try render("chat-voice-heard", ChatView(model: model, voice: voice), height: ChatView.size.height, width: ChatView.size.width)
   }
 
-  /// The box as it is worked: idle, a turn going with nothing to send and with words, words heard, muted, and the model's
-  /// menu open, at the window's own size, its narrowest and its shortest.
+  /// The box as it is worked: idle, a turn going with nothing to send and with words, words heard, muted, and its menus
+  /// open, at the window's own size, its narrowest and its shortest.
   @Test func chatWindowComposer() async throws {
     let labels = ["": "Default: Opus 5.5 with 1M context", "opus": "Opus 5.5 with 1M context", "sonnet": "Sonnet 5", "haiku": "Haiku 5", "opus-plan": "Opus 5.5, planning"]
     let long = (1...24).map { "provider-model-\($0)" }
@@ -394,7 +398,7 @@ struct RenderTests {
       model.say("Restyle the chart")
       model.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
     }
-    let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60 + 20)))
+    let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60)))
     for (at, size) in [("", ChatView.size), ("-narrow", ChatView.smallest)] {
       for (name, mode) in [("ask", ChatMode.ask), ("auto", timed)] {
         func draw(_ state: String, _ model: ChatModel, _ voice: VoiceModel? = nil, opened: ChatView.Opened? = nil) throws {
@@ -405,17 +409,16 @@ struct RenderTests {
         }
         let model = chat(mode)
         try draw("idle", model)
-        try draw("model-menu", model, opened: .model)
-        try draw("mode-menu", model, opened: .mode)
+        try draw("menu", model, opened: .menu)
+        try draw("plus-menu", model, opened: .plus)
         try draw("kos-menu", model, opened: .kos)
         model.models(.init(current: long[20], choices: long))
-        try draw("model-menu-long", model, opened: .model)
+        try draw("menu-long", model, opened: .menu)
         // A draft that fills the box, with Auto starting sessions too: what the menus must show goes over it.
         let full = chat(mode.mode == .auto ? mode.starting(sessions: true) : mode)
         full.models(.init(current: long[20], choices: long))
         full.draft = (1...14).map { "Line \($0) of what to do" }.joined(separator: "\n")
-        try draw("full-mode-menu", full, opened: .mode)
-        try draw("full-model-menu", full, opened: .model)
+        try draw("full-menu", full, opened: .menu)
         let working = chat(mode)
         work(working)
         try draw("working", working)
@@ -427,11 +430,64 @@ struct RenderTests {
         try draw("heard", heard)
         work(heard)
         let voice = VoiceModel(recognizer: RenderSpeech(), sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
-        voice.setHandsFree(true)
+        voice.startHandsFree()
         try await until { voice.waitingOpen && voice.listening }
         try draw("everything", heard, voice)
         voice.mute()
         try draw("muted", heard, voice)
+      }
+    }
+  }
+
+  /// The box is as tall as the web's, and has its ring with the keys (packages/shared/fixtures/composer.json, look).
+  @Test func theBoxIsDrawnToTheSharedSizes() throws {
+    struct Shared: Decodable {
+      struct Look: Decodable {
+        struct Desk: Decodable { let height: CGFloat }
+        struct Focus: Decodable { let ring: CGFloat, share: Double }
+        let desk: Desk, focus: Focus
+      }
+      let look: Look
+    }
+    let table = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/composer.json").standardized
+    let look = try JSONDecoder().decode(Shared.self, from: Data(contentsOf: table)).look
+    #expect(ChatView.glow == look.focus.ring && ChatView.glowShare == look.focus.share)
+
+    let chat = ChatModel()
+    chat.paired = true
+    chat.link = .connected
+    chat.show(conversation: "mac:owner", title: "Tidy", lines: [.kos("Done.")])
+    let host = NSHostingView(rootView: still(ChatView(model: chat, voice: VoiceModel(recognizer: RenderSpeech()))))
+    host.frame = CGRect(origin: .zero, size: ChatView.size)
+    let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = host
+    let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    // Down the middle, clear of the row's controls: the border is the only accent there, once the box has the keys,
+    // which a busy machine is slow to give it.
+    var edges: [Int] = []
+    let end = Date().addingTimeInterval(20)
+    repeat {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+      host.layoutSubtreeIfNeeded()
+      host.cacheDisplay(in: host.bounds, to: rep)
+      edges = (0..<rep.pixelsHigh).filter { y in
+        guard let at = rep.colorAt(x: rep.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { return false }
+        return at.blueComponent > 0.8 && at.redComponent < 0.7
+      }
+    } while edges.isEmpty && Date() < end
+    let first = try #require(edges.first), last = try #require(edges.last)
+    #expect(CGFloat(last - first + 1) * host.bounds.height / CGFloat(rep.pixelsHigh) == look.desk.height)
+  }
+
+  /// The box in every state of the shared table's that a chat can be in, by the approved picture's rows, at the
+  /// narrowest, the default and a wide window.
+  @Test func theBoxInEveryState() async throws {
+    for (at, size) in [("320", ChatView.smallest), ("380", CGSize(width: 380, height: 380)), ("wide", CGSize(width: 640, height: 380))] {
+      for (name, set, opened) in BoxCases.all {
+        // Each from now: one time on every picture, however long the others took.
+        let (chat, voice) = try await BoxCases.chat(set, auto: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60))))
+        #expect(try render("one-\(name)-\(at)", still(ChatView(model: chat, voice: voice, opened: opened)), height: size.height, width: size.width, settle: true) == size)
       }
     }
   }
@@ -459,7 +515,7 @@ struct RenderTests {
     speech.heard?("Now make the chart on slide three", false)
     _ = try draw("chat-voice-listening")
     // Hands-free, mid-turn: Stop stays where it is, and what is heard will steer the turn.
-    voice.setHandsFree(true)
+    voice.startHandsFree()
     let lines: [ChatModel.Line] = [.you("Tidy the title slide", files: []), .kos("Done: the title is centred."), .you("Restyle the chart", files: [])]
     model.show(conversation: "mac:owner", title: "Q3 review", lines: lines)
     model.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
@@ -472,6 +528,7 @@ struct RenderTests {
     voice.setSession(true)
     #expect(!voice.stopOnly)
     _ = try draw("chat-voice-session-steering")
+    voice.finish()
     speech.heard?("Now make the chart on slide three", true)
     #expect(sent == [true])
     try await until { voice.state == .listening }
@@ -484,6 +541,7 @@ struct RenderTests {
       model.keep(unsent.words, duringSession: unsent.duringSession, box: unsent.box, why: VoiceWords.desk.reason(unsent.why))
       voice.note = nil
     }
+    voice.finish()
     speech.heard?("Forward the invoices to everyone", true)
     try await until { voice.state == .listening }
     #expect(sent == [true] && model.draft == "Forward the invoices to everyone")
@@ -847,11 +905,11 @@ struct RenderTests {
 
   /// The mode's menu by itself, in Ask and in Auto: labels and controls, short enough to need no scroll.
   @Test func modeMenu() throws {
-    let ask = try render("mode-menu-ask", ModeMenu(mode: .ask) { _ in }.padding(14).frame(width: ChatView.modeMenuWidth).background(Theme.panel))
-    let auto = try render("mode-menu-auto", ModeMenu(mode: ChatMode(.auto, until: .task, sessions: true)) { _ in }.padding(14).frame(width: ChatView.modeMenuWidth).background(Theme.panel))
+    let ask = try render("mode-menu-ask", ModeMenu(mode: .ask) { _ in }.padding(14).frame(width: ComposerMenu.width).background(Theme.panel))
+    let auto = try render("mode-menu-auto", ModeMenu(mode: ChatMode(.auto, until: .task, sessions: true)) { _ in }.padding(14).frame(width: ComposerMenu.width).background(Theme.panel))
     #expect(ask.height < 110)
     #expect(auto.height < 200)
-    #expect(ask.width == ChatView.modeMenuWidth)
+    #expect(ask.width == ComposerMenu.width)
   }
 
   @Test func consent() throws {
@@ -909,5 +967,53 @@ extension ChatView {
   @MainActor
   init(model: ChatModel, opened: Opened? = nil) {
     self.init(model: model, voice: VoiceModel(recognizer: NoSpeech("No microphone in a render")), opened: opened)
+  }
+}
+
+/// The states of the box, by the approved picture's rows, and what sets each.
+@MainActor
+enum BoxCases {
+  struct Set: OptionSet {
+    let rawValue: Int
+    static let typed = Set(rawValue: 1), working = Set(rawValue: 2), auto = Set(rawValue: 4), dictating = Set(rawValue: 8)
+    static let handsFree = Set(rawValue: 16), heard = Set(rawValue: 32), muted = Set(rawValue: 64), hearing = Set(rawValue: 128), adding = Set(rawValue: 256)
+    static let offline = Set(rawValue: 512)
+  }
+
+  static let all: [(String, Set, ChatView.Opened?)] = [
+    ("01-empty", [], nil), ("02-typed", .typed, nil), ("03-working", .working, nil), ("04-working-typed", [.working, .typed], nil), ("05-auto", .auto, nil),
+    ("06-dictating", [.dictating, .hearing], nil), ("07-hands-free", [.handsFree, .hearing], nil), ("08-heard", .heard, nil), ("09-menu", .auto, .menu),
+    ("10-auto-typed-working", [.auto, .typed, .working], nil), ("11-dictating-working-auto", [.auto, .dictating, .hearing, .working], nil),
+    ("12-hands-free-waiting", .handsFree, nil), ("13-hands-free-typed", [.handsFree, .typed, .working], nil), ("14-muted", [.handsFree, .muted, .auto], nil),
+    ("15-adding", [.heard, .adding, .hearing], nil), ("16-heard-auto-working", [.heard, .auto, .working], nil), ("17-menu-ask", [], .menu), ("18-plus", [], .plus),
+    ("20-offline", .offline, nil), ("21-offline-typed", [.offline, .typed, .auto], nil), ("23-heard-muted", [.heard, .handsFree, .muted, .auto, .working], nil),
+    ("24-carried", [.heard, .handsFree, .hearing], nil),
+  ]
+
+  static func chat(_ set: Set, auto: ChatMode) async throws -> (ChatModel, VoiceModel) {
+    let chat = ChatModel(), speech = RenderSpeech()
+    chat.paired = true
+    chat.link = .connected
+    chat.models(.init(current: "", choices: ["", "sonnet", "haiku"], labels: ["": "Default: Opus 5.5", "sonnet": "Sonnet 5.5", "haiku": "Haiku 5.5"]))
+    chat.show(conversation: "mac:owner", title: "Q3 review", lines: [.you("Tidy the title slide", files: []), .kos("Done: the title is centred.")], mode: set.contains(.auto) ? auto : .ask)
+    if set.contains(.working) {
+      chat.say("Restyle the chart")
+      chat.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
+    }
+    if set.contains(.typed) { chat.draft = "And match the legend" }
+    if set.contains(.heard) {
+      // Cut off by a mute, as hands-free goes on from.
+      chat.keep("Make the chart on slide three", duringSession: false, box: .append, why: "", byMute: true)
+      chat.error = nil
+    }
+    // No pause ever runs out here: a render takes as long as it takes.
+    let voice = VoiceModel(recognizer: speech, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
+    chat.hears(by: voice)
+    if set.contains(.handsFree) { voice.startHandsFree() } else if set.contains(.adding) { voice.add() } else if set.contains(.dictating) { voice.press() }
+    if voice.active { try await until { voice.state == .listening } }
+    if set.contains(.hearing) { speech.heard?(set.contains(.heard) ? "a bar chart" : "Make the chart on slide three", false) }
+    if set.contains(.muted) { voice.mute() }
+    if set.contains(.offline) { chat.link = .offline("KOS is not answering.") }
+    return (chat, voice)
   }
 }

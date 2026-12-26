@@ -1,6 +1,7 @@
 import {
   HOST_KEYS,
   parseChatCommand,
+  StoppedUnreadError,
   TurnNarrator,
   type ApprovalHandler,
   type ApprovalOutcome,
@@ -85,6 +86,8 @@ export interface PanelModels {
   choices: string[];
   /** What to call each choice, where the engine names its models apart from their ids. */
   labels?: Record<string, string>;
+  /** The provider's names for people by id, on the API loop, where one model answers every chat. */
+  names?: Record<string, string>;
   /** Why there is nothing to pick, said to the owner as it is (the chat engine signed out). */
   error?: string;
 }
@@ -98,11 +101,8 @@ export function enginePanelModels(choice: EngineChoice & { pick?: ModelPick }): 
   return { current, choices: ["", ...choice.models.map((m) => m.value), ...(current && !labels[current] ? [current] : [])], labels };
 }
 
-/** How long after a session ends a microphone's words still count as heard over it: a video goes on playing, and a turn runs on. */
-const HEARD_AFTER_MS = 60_000;
-
 export interface PanelDeps {
-  /** The chat the panel shows: the Chrome surface's current one, without making one. */
+  /** The surface's current chat, without making one: what a device that has opened none yet is shown. */
   current(): PanelChat | undefined;
   /** That chat, made now if there is none yet: for a setting the owner gives before their first words. */
   ensure?(): PanelChat;
@@ -112,14 +112,19 @@ export interface PanelDeps {
   waiting?(conversation: string): ApprovalRequest[];
   /** The chats the owner may continue from the panel. */
   chats?(): PanelChatItem[];
+  /** Any chat's title, for what is said of one the device does not show. */
+  titleOf?(conversation: string): string | undefined;
+  /** One of the surface's own chats by id, however old; without it, one of `chats`. */
+  chat?(conversation: string): PanelChat | undefined;
   /** Point the panel at another chat; false when there is no such chat to continue. */
   switchTo?(conversation: string): boolean;
-  models?(): Promise<PanelModels>;
+  /** The models for a chat, which on the chat engine has its own. */
+  models?(conversation?: string): Promise<PanelModels>;
   /** A chat's mode: Ask, or Auto within its bounds. */
   mode?(conversation: string): ChatMode;
   setMode?(conversation: string, mode: ChatMode): void;
   /** Answer with this model from now on, as the dashboard's picker does; "" is the default. */
-  setModel?(model: string): Promise<PanelModels>;
+  setModel?(model: string, conversation?: string): Promise<PanelModels>;
   /** A step's kept picture by its frame id, with the site it shows when it is a page. */
   picture?(frameId: number): { image: string; site?: string } | undefined;
   /** What an @ in the panel's box can name, best first, as the dashboard's @ menu asks. */
@@ -137,6 +142,12 @@ export interface PanelDeps {
   /** The host's log, where each panel's words and Stops are said as they arrive (never the words themselves); the console's error stream unless given. */
   log?(line: string): void;
 }
+
+/** Whether the owner's words ask for a new chat: said aloud, they are words. */
+const startsNew = (msg: InboundMessage): boolean => !msg.spoken && parseChatCommand(msg.text)?.kind === "new";
+
+/** Why words, or a mode, are refused that name a chat this panel may not write to: never done in the chat shown instead. */
+const NO_SUCH_CHAT = "That chat is not here any more. Your words were not sent.";
 
 /** As much of what the owner quoted (selected on a page) as rides with their words, and of where it came from. */
 const QUOTE_MAX = 4_000;
@@ -209,14 +220,24 @@ export class DevicePanel implements ChannelAdapter {
   private readonly turns = new Map<string, { device?: string; since: number }>();
   /** Chats the owner left on a device while a turn ran in them: their session ends with that turn. */
   private readonly leftMidTurn = new Set<string>();
-  /** The chat last shown on the devices, to hear the owner leave it. */
-  private shownChat: string | undefined;
+  /** The chat on each device's screen since it opened its panel, spoke or moved; null while none is. Another device's move leaves it be. */
+  private readonly screens = new Map<string, string | null>();
   /** Told the chat the owner left on a device: switched the panel to another. Closing or hiding it is not leaving. */
   private leaving: ((conversation: string) => void) | undefined;
   /** Told the chat the owner pressed Stop for on a device. */
   private stopping: ((conversation: string) => void) | undefined;
   /** Told each time the last turn in the panel's chats ends. */
   private readonly settled = new Set<() => void>();
+  /** The chat each device means by one it has no id of yet: what its own /new makes, still being made or made, or the panel's first. */
+  private readonly begun = new Map<string, string | Promise<string | undefined>>();
+  /** Told what a /new made, by its message. */
+  private readonly making = new WeakMap<InboundMessage, (chat: string | undefined) => void>();
+  /** The chat a /new made, by device, until that device has answered that it is shown. */
+  private readonly unseen = new Map<string, string>();
+  /** The latest words given back on each device for a chat that is gone: the next wait for them (ofGone). */
+  private readonly givingBack = new Map<string, Promise<unknown>>();
+  /** How often the owner pressed Stop on each device: words that wait on a /new meanwhile do not run. */
+  private readonly stops = new Map<string, number>();
   /** The approvals this panel showed its devices, by id, with the chat each is for: the only ones a device here may decide. */
   private readonly shownAsks = new Map<string, string>();
   /** The state each chat's devices were last told, so a change is told once. */
@@ -300,7 +321,7 @@ export class DevicePanel implements ChannelAdapter {
   deviceOf(conversation: string): string | undefined {
     const speaker = this.turns.get(conversation)?.device;
     if (speaker && this.isMine(speaker)) return speaker;
-    return this.last && this.isMine(this.last) && conversation === this.deps.current()?.id ? this.last : undefined;
+    return this.last && this.isMine(this.last) && conversation === this.on(this.last)?.id ? this.last : undefined;
   }
 
   /**
@@ -325,13 +346,12 @@ export class DevicePanel implements ChannelAdapter {
 
   /** A chat's model changed elsewhere (the dashboard, a fallback), or the default for every chat: the devices showing it redraw the chip. */
   modelChanged(conversation?: string): void {
-    if (conversation !== undefined && conversation !== this.deps.current()?.id) return;
-    for (const device of this.devices().filter((d) => d.online)) void this.modelsTo(device.id, () => this.deps.models?.());
+    for (const device of conversation === undefined ? this.online() : this.showing(conversation)) this.modelsOf(device);
   }
 
   /** A chat's mode changed elsewhere (the dashboard, Auto ending with its task): the devices showing it redraw. */
   modeChanged(conversation: string): void {
-    if (conversation === this.deps.current()?.id) void this.show(undefined);
+    void this.showAll(conversation);
   }
 
   /** The app in front of the KOS for Mac window when the owner last spoke there; none for an app they hid. */
@@ -365,33 +385,75 @@ export class DevicePanel implements ChannelAdapter {
   }
 
   /**
-   * The chat the panel shows now: one other than the last shown means the
-   * owner left that one. A turn still working there keeps its session until
-   * it ends; one held on an approval is not working, and could hold the
-   * session the owner walked away from for as long as the ask lasts, so its
-   * session ends now.
+   * The chat a device shows: the one it opened or was moved to, while that is
+   * there, or the surface's current one.
    */
-  private follow(): void {
-    const now = this.deps.current()?.id;
-    const left = this.shownChat;
-    this.shownChat = now;
-    if (!left || now === left) return;
+  private on(device: string): PanelChat | undefined {
+    const shown = this.screens.get(device);
+    return (shown ? this.chat(shown) : undefined) ?? this.deps.current();
+  }
+
+  /** One of the panel's own chats, by id; none for any other. */
+  private chat(id: string): PanelChat | undefined {
+    const current = this.deps.current();
+    if (current?.id === id) return current;
+    return this.deps.chat ? this.deps.chat(id) : this.deps.chats?.().find((c) => c.id === id);
+  }
+
+  /** The panel's devices that are on. */
+  private online(): string[] {
+    return this.devices().filter((d) => d.online).map((d) => d.id);
+  }
+
+  /** Those of them that show a chat. */
+  private showing(chat: string): string[] {
+    return this.online().filter((d) => this.on(d)?.id === chat);
+  }
+
+  /** The owner is at a device: the chat it shows, which it may name, stays there, whatever another device moves to. */
+  private pin(device: string, named?: unknown): void {
+    if (this.screens.has(device)) return;
+    const says = typeof named === "string" ? this.chat(named) : undefined;
+    this.screens.set(device, (says ?? this.on(device))?.id ?? null);
+  }
+
+  /**
+   * The owner moved a device to another chat, and so left the one it showed,
+   * unless another device still shows it. A turn still working there keeps
+   * its session until it ends; one held on an approval is not working, and
+   * could hold the session the owner walked away from for as long as the ask
+   * lasts, so its session ends now.
+   */
+  private move(device: string, chat: string): void {
+    const left = this.screens.get(device);
+    this.screens.set(device, chat);
+    this.leftMidTurn.delete(chat);
+    if (!left || left === chat || this.showing(left).length) return;
     const held = (this.deps.waiting?.(left).length ?? 0) > 0;
     if (this.turns.has(left) && !held) this.leftMidTurn.add(left);
     else this.leaving?.(left);
   }
 
-  /** A decision's outcome, or a resumed turn's answer: every open panel is shown the chat with it. */
-  async send(_recipient: string, msg: OutboundMessage): Promise<void> {
-    await this.show(undefined, msg);
+  /**
+   * A decision's outcome, or a resumed turn's answer: the devices that show
+   * its chat are shown it there. With none, the device it was decided on is,
+   * under that chat's name. News of no chat goes to every one.
+   */
+  async send(recipient: string, msg: OutboundMessage): Promise<void> {
+    const chat = msg.conversationId;
+    if (!chat) return void (await Promise.all(this.online().map((d) => this.show(d, msg))));
+    const there = this.showing(chat);
+    if (there.length) return void (await Promise.all(there.map((d) => this.show(d, msg))));
+    if (this.online().includes(recipient)) await this.show(recipient, { ...msg, from: { name: this.deps.titleOf?.(chat) || "Another chat" } });
   }
 
-  /** An approval the panel's chat asked for, to decide in the panel. Any other chat's is not the panel's to show. */
+  /** An approval a chat asked for, to decide on the devices that show it. One no device shows is not the panel's to show. */
   async requestApproval(_recipient: string, req: ApprovalRequest): Promise<void> {
     const chat = req.asker?.conversationId;
-    if (!chat || chat !== this.deps.current()?.id) return;
+    const there = chat ? this.showing(chat) : [];
+    if (!chat || !there.length) return;
     this.showAsk(req.id, chat);
-    await this.everyDevice("chat.ask", { chat, approval: approvalOf(req) });
+    await Promise.all(there.map((d) => this.tell(d, "chat.ask", { chat, approval: approvalOf(req) })));
     this.tellState();
   }
 
@@ -402,33 +464,23 @@ export class DevicePanel implements ChannelAdapter {
   }
 
   /**
-   * Whether a device's heard words were heard while KOS worked one of the
-   * owner's, or just after. Words sent from its box say how long ago each
-   * was heard (`heardAgo`, ms) and are judged then; any others, now. An age
-   * that cannot be read counts as heard over the work.
-   */
-  private heardOverWork(ago: unknown): boolean {
-    const ages: unknown[] = ago === undefined ? [0] : Array.isArray(ago) && ago.length ? ago : [undefined];
-    return ages.some((ms) => typeof ms !== "number" || !(ms >= 0) || this.hub?.workedLately(HEARD_AFTER_MS, ms) === true);
-  }
-
-  /**
    * The turn's story in the panel as it goes. Each says which chat it is
    * about: the one the turn runs in, learned once it has one (a chat's first
    * turn makes it), never the one the panel moved to meanwhile.
    */
   async acknowledge(msg: InboundMessage): Promise<TurnPresence> {
     const device = msg.senderId;
-    let chat: string | undefined;
-    const chatOf = (): string | undefined => (chat ??= this.deps.current()?.id);
+    let chat = msg.conversationId;
+    const chatOf = (): string | undefined => (chat ??= this.on(device)?.id);
     // Each says which of the owner's messages it is about: two can be on the go at once, one running and one said meanwhile.
     const status = async (params: Record<string, unknown>): Promise<void> => void (await this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...params })));
     // Taken: the panel stops waiting to hear that anyone has its words. A command is never in the chat's words, and says so.
     // Words a device heard are never a command, whatever they begin with.
     const command = !msg.spoken && Boolean(parseChatCommand(msg.text));
     await status({ taken: true, command });
-    // A command's answer is shown in the chat the panel is in once it has run: /new and /switch move it, and the chat
+    // A command's answer is shown in the chat the device is in once it has run: /new and /switch move it, and the chat
     // they were said in is the one left. A turn's answer is its own chat's, never drawn over one the owner moved to.
+    const from = chatOf();
     const ended = (): string | undefined => (command ? undefined : chatOf());
     const sent = { device, said: msg.text };
     if (!command) this.sent.push(sent);
@@ -451,15 +503,28 @@ export class DevicePanel implements ChannelAdapter {
       // A wait on the owner, or words the running turn took in: true until the chat moves on.
       complete: async (reply, how) => {
         over();
+        const to = reply.conversationId ?? this.deps.current()?.id;
+        const moved = command && to !== undefined && to !== from;
+        if (moved) {
+          this.move(device, to);
+          this.unseen.set(device, to);
+          this.making.get(msg)?.(to);
+        }
         await this.showFor(ended(), device, reply, how?.waiting === true || how?.heard === true, msg.text);
+        if (moved) await this.asksOf(device);
+        if (moved && this.unseen.get(device) === to) this.unseen.delete(device);
         // A command that moved the panel to a chat with a turn running in it: the turn so far, as on opening it.
         if (command) await this.soFar(device);
       },
       // Said, then the chat as it stands: the owner's words may be in it or not, and the panel tells which.
       // Words a Stop took before KOS read them (`unread`, as they stood) are one message given back: the turn that was
       // stopped is still ending and says so itself, so nothing here ends it or draws the chat over it.
-      fail: async (message, unread) => {
+      // Their chat gone, the one the device goes to is shown first, for the words to come back to its box.
+      fail: async (message, unread, gone) => {
         over();
+        if (gone) {
+          return this.ofGone(device, () => status({ error: message, gone: true, ...(unread === undefined || unread === msg.text ? {} : { unread }) }));
+        }
         if (unread !== undefined) return status({ error: message, unread });
         await status({ story: null, error: message });
         await this.showFor(ended(), device);
@@ -479,21 +544,20 @@ export class DevicePanel implements ChannelAdapter {
     const id = event.conversationId;
     if (event.kind === "turn-end") return this.turnEnded(id);
     if (event.kind === "renamed") return this.renamed(id);
-    const chat = this.deps.current();
+    const there = this.showing(id);
     if (event.kind === "turn-start") {
       this.forgetLost();
       const speaker = event.from === this.name ? this.speakerOf(event.said) : undefined;
       // The owner's words from one of this panel's devices: the chat is that device's until the turn ends.
       if (event.from === this.name) this.turns.set(id, { ...(speaker ? { device: speaker } : {}), since: Date.now() });
-      const shows = id === chat?.id;
-      if (!shows && !(this.deps.chats?.() ?? []).some((c) => c.id === id)) return;
+      if (!there.length && !(this.deps.chats?.() ?? []).some((c) => c.id === id)) return;
       // KOS's own words to itself (a repair it asked for) are never drawn as the owner's.
       const said = event.origin?.from?.kind === "kos" ? undefined : event.said;
       const running: Running = { conversation: id, narrator: new TurnNarrator(), since: event.at ?? Date.now(), frames: [], ...(said ? { said } : {}), ...(speaker ? { speaker } : {}) };
       this.runs.set(id, running);
-      if (!shows) return;
+      if (!there.length) return;
       // Working from the start: the owner's words taken, or, for a turn on none, its story so far, which is nothing yet.
-      if (said) void this.everyDevice("chat.status", this.statusOf(id, { said, taken: true, command: false, since: running.since }), speaker);
+      if (said) void this.everyOf(there, "chat.status", this.statusOf(id, { said, taken: true, command: false, since: running.since }), speaker);
       else this.narrate(running, true);
       return;
     }
@@ -502,11 +566,11 @@ export class DevicePanel implements ChannelAdapter {
     if (event.kind === "frame") {
       // To every device of the kind, the speaker too: its presence carries words, not pictures.
       running.frames = [...running.frames.filter((f) => f !== event.frameId), event.frameId];
-      const frame = id === chat?.id ? this.frameOf(event.frameId) : undefined;
-      if (frame) void this.everyDevice("chat.status", this.statusOf(id, { ...this.about(running), frame }));
+      const frame = there.length ? this.frameOf(event.frameId) : undefined;
+      if (frame) void this.everyOf(there, "chat.status", this.statusOf(id, { ...this.about(running), frame }));
       return;
     }
-    if (running.narrator.take(event) && id === chat?.id) this.narrate(running, event.kind !== "delta");
+    if (running.narrator.take(event) && there.length) this.narrate(running, event.kind !== "delta");
   }
 
   /** The device whose words a turn began on: the one that sent them, or, with none known by them, the last spoken from. */
@@ -519,8 +583,8 @@ export class DevicePanel implements ChannelAdapter {
   private renamed(id: string): void {
     const chats = this.deps.chats?.() ?? [];
     if (!chats.some((c) => c.id === id)) return;
-    void this.everyDevice("chat.chats", { chats, current: this.deps.current()?.id ?? null });
-    if (id === this.deps.current()?.id) void this.everyDevice("chat.show", this.drawn());
+    for (const d of this.online()) void this.tell(d, "chat.chats", { chats, current: this.on(d)?.id ?? null });
+    void this.showAll(id);
   }
 
   /** Turns kept as running past any wait they could be in: their end was never heard, so they end here. */
@@ -532,16 +596,19 @@ export class DevicePanel implements ChannelAdapter {
   /** A turn over in one of the panel's chats: its story closes, and a session it kept past a switch away ends. */
   private turnEnded(id: string): void {
     this.turns.delete(id);
-    if (this.leftMidTurn.delete(id) && id !== this.deps.current()?.id) this.leaving?.(id);
+    if (this.leftMidTurn.delete(id)) this.leaving?.(id);
+    // Deleted while the turn ran: the devices still showing it are shown one that is there.
+    if (!this.chat(id)) for (const d of this.online()) if (this.screens.get(d) === id) void this.show(d);
     const running = this.runs.get(id);
     this.runs.delete(id);
     if (!this.busy()) for (const l of [...this.settled]) l();
     if (!running) return;
     for (const d of this.devices()) this.teller.end(d.id, running);
+    const there = this.showing(id);
     // The chat first, so the finished reply is there as the live one goes, and to the speaker too: a turn that waited
     // on a decision made elsewhere was never answered there. Then the end of the story, to all but the speaker.
-    if (id === this.deps.current()?.id) void this.everyDevice("chat.show", this.drawn());
-    void this.everyDevice("chat.status", this.statusOf(id, { ...this.about(running), story: null }), running.speaker);
+    void this.showAll(id);
+    void this.everyOf(there, "chat.status", this.statusOf(id, { ...this.about(running), story: null }), running.speaker);
   }
 
   /** A step's picture as a status carries it; none when it is not kept. */
@@ -550,9 +617,9 @@ export class DevicePanel implements ChannelAdapter {
     return shown ? { id, image: shown.image, mediaType: "image/jpeg", ...(shown.site ? { site: shown.site } : {}) } : undefined;
   }
 
-  /** The running turn's story, to every device but the speaker: a step at once and words at most every so often. */
+  /** The running turn's story, to every device that shows its chat but the speaker: a step at once and words at most every so often. */
   private narrate(running: Running, now: boolean): void {
-    for (const d of this.devices()) if (d.online && d.id !== running.speaker) this.tellStory(d.id, running, now);
+    for (const d of this.showing(running.conversation)) if (d !== running.speaker) this.tellStory(d, running, now);
   }
 
   private tellStory(device: string, running: Running, now: boolean): void {
@@ -582,7 +649,7 @@ export class DevicePanel implements ChannelAdapter {
 
   /** The state of the chats the devices show or a turn runs in, told to them when it changed, as a status that says nothing else. */
   private tellState(): void {
-    const chats = new Set([this.deps.current()?.id, ...this.runs.keys()].filter((c): c is string => c !== undefined));
+    const chats = new Set([this.deps.current()?.id, ...this.online().map((d) => this.on(d)?.id), ...this.runs.keys()].filter((c): c is string => c !== undefined));
     for (const [chat] of this.told) if (!chats.has(chat)) this.told.delete(chat);
     for (const chat of chats) {
       const state = this.stateOf(chat);
@@ -595,27 +662,58 @@ export class DevicePanel implements ChannelAdapter {
   }
 
   /**
-   * The chat as it stands, to one device or every one that is on. What was
-   * answered and is not in the chat's words (a command's answer, a blob's, a
-   * turn waiting on the owner) goes with it as a notice; a wait is marked, so
-   * the panel lets it go once the turn goes on.
+   * The chat a device shows, as it stands. What was answered and is not in
+   * the chat's words (a command's answer, a blob's, a turn waiting on the
+   * owner) goes with it as a notice; a wait is marked, so the panel lets it
+   * go once the turn goes on.
    */
-  private async show(device: string | undefined, said?: OutboundMessage, waiting = false, about?: string): Promise<void> {
-    this.follow();
-    const params = this.drawn(said, waiting, about);
-    if (device) await this.tell(device, "chat.show", params);
-    else await this.everyDevice("chat.show", params);
+  private async show(device: string, said?: OutboundMessage, waiting = false, about?: string): Promise<void> {
+    const chat = this.on(device);
+    // None is shown (the last is gone): a chat begun before it is not what a device means by one it has no id of.
+    if (!chat && typeof this.begun.get(device) === "string") this.begun.delete(device);
+    const was = this.screens.get(device);
+    const gone = was && !this.chat(was) ? was : undefined;
+    if (was !== undefined && !gone) this.screens.set(device, chat?.id ?? null);
+    const told = await this.tell(device, "chat.show", { ...this.drawn(chat, said, waiting, about), ...(gone ? { gone } : {}) });
+    // What waits in the box of a chat that is gone is the device's to bring to this one: said until it has heard it.
+    if (!gone || !told || this.screens.get(device) !== gone) return;
+    this.screens.set(device, chat?.id ?? null);
+    await this.asksOf(device);
+    await this.soFar(device);
   }
 
-  /** A turn's chat as it ended, while the devices still show it; one the owner moved away from is not drawn over the one they are in. */
+  /** Words of a chat that is gone, given back on a device in the order they were refused, each once the chat it goes to is shown. */
+  private async ofGone(device: string, back: () => Promise<unknown>): Promise<void> {
+    const mine = (this.givingBack.get(device) ?? Promise.resolve()).then(async () => {
+      await this.show(device);
+      await back();
+    });
+    this.givingBack.set(device, mine.catch(() => undefined));
+    await mine;
+  }
+
+  /** What waits on the owner in the chat a device shows, to decide there. */
+  private async asksOf(device: string): Promise<void> {
+    const chat = this.on(device)?.id;
+    for (const req of (chat && this.deps.waiting?.(chat)) || []) {
+      this.showAsk(req.id, chat!);
+      await this.tell(device, "chat.ask", { chat, approval: approvalOf(req) });
+    }
+  }
+
+  /** A chat as it stands, to every device that shows it. */
+  private async showAll(chat: string): Promise<void> {
+    await Promise.all(this.showing(chat).map((d) => this.show(d)));
+  }
+
+  /** A turn's chat as it ended, while the device still shows it; one the owner moved away from is not drawn over the one they are in. */
   private async showFor(chat: string | undefined, device: string, said?: OutboundMessage, waiting = false, about?: string): Promise<void> {
-    if (chat && chat !== this.deps.current()?.id) return;
+    if (chat && chat !== this.on(device)?.id) return;
     await this.show(device, said, waiting, about);
   }
 
   /** What chat.show carries: the chat, and what was answered outside its words. */
-  private drawn(said?: OutboundMessage, waiting = false, about?: string): Record<string, unknown> {
-    const chat = this.deps.current();
+  private drawn(chat: PanelChat | undefined, said?: OutboundMessage, waiting = false, about?: string): Record<string, unknown> {
     const messages = chat ? panelLines(this.untold(chat.id)) : [];
     const last = messages.at(-1);
     const text = said?.text?.trim();
@@ -631,6 +729,8 @@ export class DevicePanel implements ChannelAdapter {
       conversation: chat?.id ?? null,
       title: chat?.title ?? this.place.title,
       messages,
+      // chat.send and chat.mode name their chat here: a device may send for a chat it is leaving.
+      takesChat: true,
       mode: chat ? this.modeOf(chat.id) : ASK,
       // What a device from before modes reads.
       auto: chat ? this.modeOf(chat.id).mode === "auto" : false,
@@ -670,21 +770,18 @@ export class DevicePanel implements ChannelAdapter {
   /** A panel opened, or moved to another chat: the chat, whatever in it is waiting on the owner, and the turn running in it so far. */
   private async opened(device: string): Promise<void> {
     // Its chip with it, not waited on: the models are the chat's own on the chat engine, so another chat's would be stale.
-    void this.modelsTo(device, () => this.deps.models?.());
+    this.modelsOf(device);
     await this.show(device);
-    const chat = this.deps.current();
+    const chat = this.on(device);
     if (!chat) return;
-    for (const req of this.deps.waiting?.(chat.id) ?? []) {
-      this.showAsk(req.id, chat.id);
-      await this.tell(device, "chat.ask", { chat: chat.id, approval: approvalOf(req) });
-    }
+    await this.asksOf(device);
     await this.soFar(device);
     await this.tell(device, "chat.status", this.statusOf(chat.id, {}));
   }
 
   /** The turn running in the chat shown, to a device just shown it: whose words it is on, all it has said and done, and the newest pictures. */
   private async soFar(device: string): Promise<void> {
-    const chat = this.deps.current();
+    const chat = this.on(device);
     const running = chat && this.runs.get(chat.id);
     if (running) {
       if (running.said) await this.tell(device, "chat.status", this.statusOf(chat.id, { said: running.said, taken: true, command: false, since: running.since }));
@@ -705,6 +802,7 @@ export class DevicePanel implements ChannelAdapter {
         void this.relay?.answer(device, data, (answer) => this.tell(device, "dashboard.reply", answer, ARTIFACT_TIMEOUT_MS));
         return;
       case "chat.open":
+        this.pin(device);
         void this.opened(device);
         return;
       case "voice.ask":
@@ -713,7 +811,7 @@ export class DevicePanel implements ChannelAdapter {
       case "voice.transcribe":
         // Never the words, nor the audio: only that a recording came, and how it went.
         void this.voice
-          .heard(device, data, this.deps.current()?.id)
+          .heard(device, data, this.on(device)?.id)
           .then((answer) => {
             if (!answer) return;
             this.said(device, `voice.transcribe: ${typeof answer["text"] === "string" ? `${answer["text"].length} chars heard` : `refused, ${String(answer["error"])}`}`);
@@ -727,20 +825,13 @@ export class DevicePanel implements ChannelAdapter {
       case "chat.send": {
         const text = typeof data["text"] === "string" ? data["text"].trim().slice(0, MAX_TEXT) : "";
         const taken = this.inbox.take(device, data["files"]);
-        // Files that cannot go stop the words too: the owner's words are given back with why, rather than sent without them.
-        if ("refused" in taken) {
-          void this.tell(device, "chat.status", this.statusOf(this.deps.current()?.id, { said: text, error: taken.refused }));
-          return;
-        }
-        const files = taken.files;
-        this.said(device, `chat.send to chat ${this.deps.current()?.id ?? "none yet"}: ${text.length} chars${files.length ? `, ${files.length} files` : ""}${data["quote"] ? ", a quote" : ""}, beside ${besideKind(data["beside"])}`);
-        if (!text && !files.length) return;
-        this.last = device;
-        this.lastBeside = data["beside"];
+        const files = "refused" in taken ? [] : taken.files;
+        if (!text && !files.length && !("refused" in taken)) return;
+        const what = `${text.length} chars${files.length ? `, ${files.length} files` : ""}${data["quote"] ? ", a quote" : ""}, beside ${besideKind(data["beside"])}`;
         const named = this.hub?.list().find((d) => d.id === device)?.name ?? device;
         const quote = quoteOf(data["quote"]);
         // Where they were says only that, so it rides with words a running turn takes in.
-        void this.messages?.({
+        const msg: InboundMessage = {
           channel: this.name,
           senderId: device,
           text,
@@ -753,14 +844,43 @@ export class DevicePanel implements ChannelAdapter {
           ...(data["voice"] === true ? { spoken: true as const } : {}),
           // Heard while KOS worked a device: they steer, and taint what they steer (a microphone hears the room too).
           // The device says so, and so does the hub, which knows of a session on another device or one just over.
-          ...(data["voice"] === true && (data["duringSession"] === true || this.heardOverWork(data["heardAgo"])) ? { duringSession: true as const } : {}),
-        });
+          ...(data["voice"] === true && (data["duringSession"] === true || this.hub?.heardOverWork(data["heardAgo"])) ? { duringSession: true as const } : {}),
+        };
+        this.pin(device, data["chat"]);
+        const stops = this.stops.get(device);
+        const go = (chat: string | undefined, gone?: string): void => {
+          // Stop was pressed while they waited on a /new.
+          const stopped = stops !== this.stops.get(device) ? new StoppedUnreadError(text) : undefined;
+          const refused = gone ?? stopped?.message;
+          const why = refused ?? ("refused" in taken ? taken.refused : undefined);
+          this.said(device, `chat.send to ${refused ? `chat ${loggable(String(data["chat"]))}, refused` : `chat ${chat ?? "none yet"}`}: ${what}`);
+          // Files that cannot go stop the words too: the owner's words are given back with why, rather than sent without them.
+          if (why) {
+            const said = { said: text, error: why };
+            // Of a chat that is not this panel's, nothing is told but its id, given back; the words come back to the box
+            // in sight, so what the device shows is one that is there.
+            if (gone) void this.ofGone(device, () => this.tell(device, "chat.status", { chat: chat ?? null, conversation: chat ?? null, held: false, gone: true, ...said }));
+            else void this.tell(device, "chat.status", this.statusOf(chat, { ...said, ...(stopped ? { unread: stopped.words } : {}) }));
+            return;
+          }
+          this.last = device;
+          this.lastBeside = data["beside"];
+          this.hand(device, chat ? { ...msg, conversationId: chat } : msg);
+        };
+        // Which chat they are for is settled now, before anything is waited on: a switch right behind them moves nothing.
+        // A new chat is made from any, one that is gone or itself still being made included.
+        if (startsNew(msg)) go((typeof data["chat"] === "string" ? this.chat(data["chat"]) : undefined)?.id ?? this.on(device)?.id);
+        else this.forChat(device, data["chat"], go);
         return;
       }
       case "chat.stop": {
+        this.stops.set(device, (this.stops.get(device) ?? 0) + 1);
+        // One it is still to be shown has nothing yet but what the owner said after New chat: that is stopped too.
+        const coming = this.unseen.get(device);
+        if (coming !== undefined && coming !== data["chat"]) this.stopping?.(coming);
         // The chat named, when it is one of this panel's; else the one it shows.
         const named = typeof data["chat"] === "string" ? data["chat"] : undefined;
-        const chat = named === undefined ? this.deps.current()?.id : this.isOwnChat(named) ? named : undefined;
+        const chat = named === undefined ? this.on(device)?.id : this.turns.has(named) || this.chat(named) ? named : undefined;
         // How long ago it was pressed, when it waited on the way: a Stop pressed before the turn running now began is not for it.
         const waited = typeof data["waited"] === "number" && data["waited"] >= 0 ? data["waited"] : 0;
         const stale = chat !== undefined && this.pressedBefore(chat, Date.now() - waited);
@@ -773,7 +893,7 @@ export class DevicePanel implements ChannelAdapter {
       }
       case "chat.decide":
         if (typeof data["approval"] === "string" && typeof data["approved"] === "boolean") {
-          if (!this.mayDecide(data["approval"])) {
+          if (!this.mayDecide(device, data["approval"])) {
             this.said(device, `chat.decide for approval ${loggable(data["approval"])}: not one this panel showed, refused`);
             return;
           }
@@ -785,22 +905,30 @@ export class DevicePanel implements ChannelAdapter {
       case "chat.mode": {
         // Only chat.mode sets it: a device from before modes sends chat.auto, which meant far less, and is not taken for Auto.
         const mode = parseChatMode(data);
-        const chat = this.deps.current() ?? this.deps.ensure?.();
-        this.said(device, `${event.name} for chat ${chat?.id ?? "none"}: ${mode ? mode.mode : "not a mode"}`);
-        if (chat && mode) {
-          this.deps.setMode?.(chat.id, mode);
-          void this.show(undefined);
-        }
+        this.pin(device, data["chat"]);
+        this.forChat(device, data["chat"], (chat, refused) => {
+          this.said(device, `${event.name} for ${refused ? `chat ${loggable(String(data["chat"]))}, refused` : `chat ${chat ?? "none"}`}: ${mode ? mode.mode : "not a mode"}`);
+          // Refused, the device drew it already: it is shown the chat as it is.
+          if (refused) return void this.show(device);
+          if (chat && mode) {
+            this.deps.setMode?.(chat, mode);
+            void this.showAll(chat);
+          }
+        });
         return;
       }
       case "chat.list":
-        void this.tell(device, "chat.chats", { chats: this.deps.chats?.() ?? [], current: this.deps.current()?.id ?? null });
+        void this.tell(device, "chat.chats", { chats: this.deps.chats?.() ?? [], current: this.on(device)?.id ?? null });
         return;
       case "chat.switch":
-        if (typeof data["conversation"] === "string" && this.deps.switchTo?.(data["conversation"])) void this.opened(device);
+        if (typeof data["conversation"] !== "string") return;
+        this.pin(device);
+        if (!this.deps.switchTo?.(data["conversation"])) return;
+        this.move(device, data["conversation"]);
+        void this.opened(device);
         return;
       case "chat.models":
-        void this.modelsTo(device, () => this.deps.models?.());
+        this.modelsOf(device);
         return;
       case "chat.mentions": {
         const q = typeof data["q"] === "string" ? data["q"].slice(0, 120) : "";
@@ -826,12 +954,57 @@ export class DevicePanel implements ChannelAdapter {
       case "chat.model":
         if (typeof data["model"] === "string") {
           const model = data["model"].trim();
-          void this.modelsTo(device, () => this.deps.setModel?.(model));
+          const had = this.deps.current();
+          void this.modelsTo(device, () => this.deps.setModel?.(model, this.on(device)?.id));
+          // The chat engine keeps the pick with a chat, made for it when there was none.
+          if (!had) this.first(this.deps.current()?.id);
         }
         return;
       default:
         return;
     }
+  }
+
+  /**
+   * The chat a device's words or mode are for, read as they arrive: the one
+   * named, which must be this panel's own; null, one the device has no id of
+   * yet, which is what its own newest /new makes, or the panel's first; or,
+   * from an app from before names, the one it shows. Refused otherwise, never
+   * done in that one instead. `then` runs at once, but for a /new still being
+   * made, which it follows.
+   */
+  private forChat(device: string, named: unknown, then: (chat: string | undefined, refused?: string) => void): void {
+    if (typeof named === "string") return this.chat(named) ? then(named) : then(named, NO_SUCH_CHAT);
+    if (named !== undefined && named !== null) return then(undefined, NO_SUCH_CHAT);
+    const begun = named === null ? this.begun.get(device) : undefined;
+    const to = (chat: string | undefined): void => (chat !== undefined && this.chat(chat) ? then(chat) : then(undefined, NO_SUCH_CHAT));
+    if (begun instanceof Promise) return void begun.then(to);
+    const current = this.on(device);
+    if (current) return to(named === null ? begun : current.id);
+    const made = this.deps.ensure?.().id;
+    this.first(made);
+    then(made);
+  }
+
+  /** The panel's first chat was made: what every device still shown none means by one it has no id of. */
+  private first(chat: string | undefined): void {
+    if (chat !== undefined) for (const d of this.devices()) if (!(this.begun.get(d.id) instanceof Promise)) this.begun.set(d.id, chat);
+  }
+
+  /** The owner's words to the host; a /new is remembered as the chat its device goes to, whose id it learns only once shown it. */
+  private hand(device: string, msg: InboundMessage): void {
+    if (!startsNew(msg)) return void this.messages?.(msg);
+    let made: (chat: string | undefined) => void = () => undefined;
+    const making = new Promise<string | undefined>((done) => (made = done));
+    this.making.set(msg, made);
+    this.begun.set(device, making);
+    void making.then((chat) => {
+      if (this.begun.get(device) !== making) return;
+      if (chat === undefined) this.begun.delete(device);
+      else this.begun.set(device, chat);
+    });
+    // Over with nothing made (it failed, or nobody took it): what waits on it is refused, not left waiting.
+    void Promise.resolve(this.messages?.(msg)).finally(() => made(undefined));
   }
 
   /** One artifact on its way to a device at a time: one asked for meanwhile waits, the latest replacing any before it. */
@@ -854,6 +1027,13 @@ export class DevicePanel implements ChannelAdapter {
     const online = new Set(this.hub?.list().filter((d) => d.online).map((d) => d.id) ?? []);
     this.inbox.keepOnly(online);
     this.reader?.keepOnly(online);
+    const paired = new Set(this.hub?.list().map((d) => d.id) ?? []);
+    for (const kept of [this.screens, this.begun, this.unseen, this.stops]) for (const d of kept.keys()) if (!paired.has(d)) kept.delete(d);
+  }
+
+  /** The models, for the chat a device shows. */
+  private modelsOf(device: string): void {
+    void this.modelsTo(device, () => this.deps.models?.(this.on(device)?.id));
   }
 
   /** The models, as asked or as just changed; a list that cannot be had says so rather than nothing. */
@@ -864,11 +1044,6 @@ export class DevicePanel implements ChannelAdapter {
     } catch (err) {
       await this.tell(device, "chat.models", { current: "", choices: [], error: `The model was not changed: ${err instanceof Error ? err.message : String(err)}` });
     }
-  }
-
-  /** A chat of this panel's own: the one it shows, one a turn from it runs in, or one it may switch to. */
-  private isOwnChat(id: string): boolean {
-    return id === this.deps.current()?.id || this.turns.has(id) || (this.deps.chats?.().some((c) => c.id === id) ?? false);
   }
 
   /** Whether a press at `at` came before the turn running in the chat began; false when none runs (a Stop still ends its session and asks). */
@@ -901,14 +1076,14 @@ export class DevicePanel implements ChannelAdapter {
 
   /**
    * Whether a device's yes or no may settle an approval. KOS for Chrome and
-   * KOS for Mac decide only what their panel showed for the chat it shows
-   * now, never another chat's. A phone is the owner's decider for every
+   * KOS for Mac decide only what their panel showed for the chat the device
+   * shows now, never another chat's. A phone is the owner's decider for every
    * ask (its glance lists them all and each is pushed to its lock screen),
    * so it may decide any that is open.
    */
-  private mayDecide(id: string): boolean {
+  private mayDecide(device: string, id: string): boolean {
     if (this.place.kind === "phone") return true;
-    const chat = this.deps.current()?.id;
+    const chat = this.on(device)?.id;
     return chat !== undefined && this.shownAsks.get(id) === chat;
   }
 
@@ -927,8 +1102,11 @@ export class DevicePanel implements ChannelAdapter {
 
   /** Said to every device of the panel's kind that is on, but the one left out. */
   private async everyDevice(method: PanelMethod, params: Record<string, unknown>, except?: string): Promise<void> {
-    const on = this.devices().filter((d) => d.online && d.id !== except);
-    await Promise.all(on.map((d) => this.tell(d.id, method, params)));
+    await this.everyOf(this.online(), method, params, except);
+  }
+
+  private async everyOf(devices: string[], method: PanelMethod, params: Record<string, unknown>, except?: string): Promise<void> {
+    await Promise.all(devices.filter((d) => d !== except).map((d) => this.tell(d, method, params)));
   }
 }
 

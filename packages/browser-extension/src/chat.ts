@@ -1,6 +1,6 @@
 import { ASK, CHAT_COMMANDS, parseChatMode, type AskView, type ChatMode } from "@kos/shared";
 
-import type { HeardMark, Words } from "./draft.js";
+import type { HeardMark, Words } from "@kos/kit";
 import { keep, frameOf, picturesOf, type Pictured } from "./frames.js";
 import type { ConsentRequest } from "./worker.js";
 
@@ -66,6 +66,8 @@ export interface Extra {
 
 export interface Chat {
   conversation: string | null;
+  /** Counts the times another chat was shown in this one's place: the first, given its name, is the same one. */
+  seat: number;
   title: string;
   lines: Line[];
   /** The owner's words on their way, until the chat has them. */
@@ -98,7 +100,7 @@ export interface Chat {
   held: boolean;
 }
 
-export const EMPTY: Chat = { conversation: null, title: "Chrome", lines: [], sending: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false };
+export const EMPTY: Chat = { conversation: null, seat: 0, title: "Chrome", lines: [], sending: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false };
 export const STEP = "› ";
 /** How a story's step line ends once it finished, or failed (TurnNarrator's marks). */
 export const DONE = " (done)";
@@ -146,11 +148,11 @@ export function isCommand(said: string): boolean {
  * The owner's words, sent. A command (/new, /switch) is never in the chat's
  * words, so it waits for nothing but its answer. The turn already running
  * keeps its story: these words go to it at its next step, or run after it.
- * `mark`: they were heard, and are never a command.
+ * `mark`: they were heard, and are never a command; `byHand`, and typed on.
  */
-export function sent(c: Chat, said: string, mark?: HeardMark): Chat {
+export function sent(c: Chat, said: string, mark?: HeardMark, byHand?: boolean): Chat {
   if (!mark && isCommand(said)) return { ...c, working: true, unsent: undefined };
-  return { ...c, sending: [...c.sending, said], own: [...c.own, { words: said, ...(mark ? { mark } : {}) }], unshown: true, working: true, unsent: undefined };
+  return { ...c, sending: [...c.sending, said], own: [...c.own, { words: said, ...(mark ? { mark } : {}), ...(mark && byHand ? { byHand: true } : {}) }], unshown: true, working: true, unsent: undefined };
 }
 
 /** What a status may say beyond the chat's state: one with none of these says the state alone. */
@@ -225,6 +227,7 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     // Shown none again, the words still wait for the first chat.
     ...(conversation !== null ? { upcoming: undefined, unshown: undefined } : {}),
     conversation,
+    seat: c.seat + (elsewhere ? 1 : 0),
     title: String(message["title"] ?? "Chrome"),
     // A KOS from before modes says only whether the chat acts alone.
     mode: parseChatMode(message["mode"]) ?? (message["auto"] === true ? { mode: "auto" } : ASK),
@@ -303,14 +306,17 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
       // Not sent from here, their panel closed since or this one opened again, how they were said is not known: they
       // are taken for heard.
       const mark = own ? own.mark : { duringSession: true, at: [Date.now()] };
-      return { ...chat, unsent: [...(c.unsent ?? []), { words: message["unread"], ...(mark ? { mark } : {}) }] };
+      const words = message["unread"];
+      const byHand = mark !== undefined && own !== undefined && (own.byHand === true || words !== own.words);
+      return { ...chat, unsent: [...(c.unsent ?? []), { words, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }] };
     }
     // A failed turn: its words go back to the owner. What waits behind it is still KOS's to run.
     if (said !== undefined && c.sending.includes(said)) {
       const { chat, own } = without(c, said);
       return { ...chat, working: false, stories: [], live: [], ...(own ? { unsent: [...(c.unsent ?? []), own] } : {}) };
     }
-    return givenBack(c);
+    // Of a message this chat is not waiting for: what it does wait for is still on its way.
+    return said === undefined ? givenBack(c) : { ...c, working: c.sending.length > 0, stories: c.stories.filter((x) => x.said !== said) };
   }
   // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
   if (story === null) {
@@ -338,6 +344,12 @@ function framed(c: Chat, message: Record<string, unknown>): Chat {
   const entry = at >= 0 ? c.live[at]! : { ...(said !== undefined ? { said } : {}), frames: [] };
   const next = { ...entry, frames: [...entry.frames.filter((id) => id !== frame[0]), frame[0]] };
   return { ...c, pictures: keep(c.pictures, [frame]), live: at >= 0 ? c.live.map((x, i) => (i === at ? next : x)) : [...c.live, next] };
+}
+
+/** The chat with these words of the owner's no longer on their way, and nothing working on them. */
+export function notSent(c: Chat, said: string): Chat {
+  const { chat } = without(c, said);
+  return { ...chat, working: chat.sending.length > 0 || chat.stories.length > 0 };
 }
 
 /** Words that went from this panel and were never taken, back in the box for the owner to send again; nothing works on them. Another device's are that device's to give back. */

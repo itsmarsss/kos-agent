@@ -1,0 +1,85 @@
+import { backIn, changed, EMPTY_DRAFT, type HeardBox, type Words } from "@kos/kit";
+
+/**
+ * The words given back that stand in each chat's box, at its head: in the
+ * order they were said, ahead of what the owner typed since. Each can be
+ * taken out again should KOS have had it after all, from a box nobody has
+ * touched since.
+ */
+
+interface Given {
+  /** Its place among the messages that went. */
+  n: number;
+  words: Words;
+}
+
+/** `text`: the box as it was left with them, nothing touched since while it still reads so. */
+interface Held {
+  given: Given[];
+  text: string;
+}
+
+export class GivenBack {
+  private readonly held = new Map<string, Held>();
+
+  /** One given back, into the box named; "" is the one in sight, whatever its chat is called by now. */
+  put(box: HeardBox, name: string, n: number, words: Words): void {
+    const at = name || box.chat;
+    const { given } = this.standing(box, at);
+    const before = given.filter((g) => g.n < n);
+    box.put(backIn(box.now(at), [words], headOf(before)), at);
+    this.keep(box, at, [...before, { n, words }, ...given.filter((g) => g.n >= n)]);
+  }
+
+  /** The box of a chat that is gone, into another: what was given back there among what was here, and what was typed under both. */
+  move(box: HeardBox, from: string, to: string): void {
+    const at = to || box.chat;
+    const { given, typed } = this.standing(box, from);
+    const { mark, byHand } = box.now(from);
+    box.put(EMPTY_DRAFT, from);
+    this.held.delete(from);
+    for (const { n, words } of given) this.put(box, at, n, words);
+    if (!typed.trim()) return;
+    const here = this.standing(box, at).given;
+    box.put(backIn(box.now(at), [{ words: typed, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }], headOf(here)), at);
+    this.keep(box, at, here);
+  }
+
+  /** KOS had it: out of the box, unless the owner has touched the box since. Whether it is there still. */
+  take(box: HeardBox, name: string, n: number): boolean {
+    const at = name || box.chat;
+    const { given, typed, touched } = this.standing(box, at);
+    // A box touched since is theirs, these words in it or not: sent from it, they are not there.
+    if (touched) return this.held.get(at)!.given.some((g) => g.n === n && box.now(at).text.includes(g.words.words));
+    if (!given.some((g) => g.n === n)) return false;
+    const rest = given.filter((g) => g.n !== n);
+    box.put(changed(box.now(at), [headOf(rest), typed].filter((t) => t !== "").join("\n")), at);
+    this.keep(box, at, rest);
+    return false;
+  }
+
+  /** What of it stands at the head of a box still, untouched, and what follows. */
+  private standing(box: HeardBox, at: string): { given: Given[]; typed: string; touched: boolean } {
+    this.named(box);
+    const { text } = box.now(at);
+    const was = this.held.get(at);
+    if (!was) return { given: [], typed: text, touched: false };
+    let given = was.given;
+    while (given.length && !(text === headOf(given) || text.startsWith(`${headOf(given)}\n`))) given = given.slice(0, -1);
+    return { given, typed: given.length ? text.slice(headOf(given).length + 1) : text, touched: text !== was.text };
+  }
+
+  private keep(box: HeardBox, at: string, given: Given[]): void {
+    this.held.set(at, { given, text: box.now(at).text });
+  }
+
+  /** A box with no name yet has the chat's once that is shown, as the box itself does. */
+  private named(box: HeardBox): void {
+    const held = this.held.get("");
+    if (!held || box.chat === "") return;
+    this.held.delete("");
+    this.held.set(box.chat, held);
+  }
+}
+
+const headOf = (given: Given[]): string => given.map((g) => g.words.words).join("\n");

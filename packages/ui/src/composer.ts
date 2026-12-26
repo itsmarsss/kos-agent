@@ -5,24 +5,15 @@ import { holdPlace, placeIn, type Place } from "./scrollmemory.js";
 import { isCoarse } from "./touch.js";
 
 /**
- * The composer after words were not run (a send that failed, a Stop that took
- * them first): the words back, ahead of anything the owner has typed since.
- * Never in place of it and never dropped, as on every surface (the devices'
- * backInBox).
- */
-export function backInComposer(now: string, sent: string): string {
-  return now.trim() ? `${sent}\n${now}` : sent;
-}
-
-/**
  * Where a message that did not reach KOS is kept, in one place only so it
  * cannot be sent twice: under its own bubble, with Retry and Edit; back in
- * the composer when it has no bubble (a command, words sent mid-turn); and
+ * the composer when it has no bubble (a command, words sent mid-turn, a chat
+ * no longer `seen`); and
  * nowhere when the server queued it all the same, where it shows as its row.
  */
-export function unsentHome(sent: { reached: boolean; command: boolean; midTurn: boolean }): "bubble" | "composer" | "none" {
+export function unsentHome(sent: { reached: boolean; command: boolean; midTurn: boolean; seen: boolean }): "bubble" | "composer" | "none" {
   if (sent.reached) return "none";
-  return sent.command || sent.midTurn ? "composer" : "bubble";
+  return sent.command || sent.midTurn || !sent.seen ? "composer" : "bubble";
 }
 
 /**
@@ -167,7 +158,17 @@ export function useStickToBottom<T extends HTMLElement>(
       el.scrollTop = el.scrollHeight;
     };
     const observer = new ResizeObserver(follow);
-    observer.observe(el);
+    // The box under it grew, a line or a file: the thread's foot is as far from what was read as it was, however little that is.
+    let height = el.clientHeight;
+    const room = new ResizeObserver(() => {
+      const lost = height - el.clientHeight;
+      height = el.clientHeight;
+      const at = el.scrollTop;
+      if (lost > 0 && stick.current && !restoring.current) el.scrollTop = at + lost;
+      if (el.scrollTop !== at) snapping = true;
+      follow();
+    });
+    room.observe(el);
     for (const child of Array.from(el.children)) observer.observe(child);
 
     // A streamed turn arrives as a child that did not exist when the observer
@@ -191,6 +192,7 @@ export function useStickToBottom<T extends HTMLElement>(
       el.removeEventListener("click", onOpen, true);
       cancelAnimationFrame(reveal);
       observer.disconnect();
+      room.disconnect();
       mutations.disconnect();
     };
     // Re-observe when the children change, so new turns are watched too.
@@ -271,30 +273,25 @@ const KEY_PATTERNS: readonly { re: RegExp; what: string }[] = [
 ];
 
 /**
- * The first thing in a draft that looks like a secret: a card number (13
+ * What in a draft looks like a secret, as it stands in it: a card number (13
  * to 19 digits, spaced or dashed, Luhn-valid), a key by its prefix, or a
  * "password: ..." line. The composer offers to keep it as a secret instead
  * of sending it; the host masks values it stores either way.
  */
-export function detectSecret(text: string): FoundSecret | null {
+export function secretsIn(text: string): FoundSecret[] {
   const found: FoundSecret[] = [];
   for (const m of text.matchAll(/(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])/g)) {
     const digits = m[0].replace(/[ -]/g, "");
     if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) {
       found.push({ kind: "card", field: "number", what: "a card number", value: digits, start: m.index, end: m.index + m[0].length });
-      break;
     }
   }
   for (const { re, what } of KEY_PATTERNS) {
-    const m = re.exec(text);
-    re.lastIndex = 0;
-    if (m) found.push({ kind: "apikey", field: "token", what, value: m[0], start: m.index, end: m.index + m[0].length });
+    for (const m of text.matchAll(re)) found.push({ kind: "apikey", field: "token", what, value: m[0], start: m.index, end: m.index + m[0].length });
   }
   // A sentence's own punctuation after it ("password: hunter2.") is not the password's.
-  const pw = /\bpass(?:word|wd)\s*[:=]\s*(\S+?)[.,;:!?)\]"']*(?=\s|$)/i.exec(text);
-  if (pw) found.push({ kind: "login", field: "password", what: "a password", value: pw[1]!, start: pw.index, end: pw.index + pw[0].lastIndexOf(pw[1]!) + pw[1]!.length });
-  found.sort((a, b) => a.start - b.start);
-  return found[0] ?? null;
+  for (const pw of text.matchAll(/\bpass(?:word|wd)\s*[:=]\s*(\S+?)[.,;:!?)\]"']*(?=\s|$)/gi)) found.push({ kind: "login", field: "password", what: "a password", value: pw[1]!, start: pw.index, end: pw.index + pw[0].lastIndexOf(pw[1]!) + pw[1]!.length });
+  return found.sort((a, b) => a.start - b.start);
 }
 
 /** The draft with what was found taken out, the gap it leaves closed. */

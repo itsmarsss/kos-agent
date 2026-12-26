@@ -23,7 +23,7 @@ import type { PermissionContext } from "../ops/permissions.js";
 import { FrameStore } from "../ops/frames.js";
 import { SeenPages } from "./seen.js";
 import { CallTimer } from "./calltimer.js";
-import { toolUse } from "./caller.js";
+import { toolUse, turnStop } from "./caller.js";
 import { ChatModes } from "./chatmodes.js";
 import { ownerLinesIn } from "./transcript.js";
 
@@ -300,8 +300,18 @@ const TYPED_SURFACES: ReadonlySet<string> = new Set(["dashboard", "chrome", "mac
 
 /** What became of words said while a turn ran: heard by it, left for a turn of their own, dropped while they waited, or still waiting when the owner pressed Stop or the kill switch shut KOS off. */
 type Heard = "heard" | "left" | "dropped" | Unread;
-/** Which Stop took words before KOS read them: the owner's, or the kill switch. */
-type Unread = "stopped" | "shut";
+/** What took words before KOS read them: the owner's Stop, the kill switch, or their chat deleted. */
+type Unread = "stopped" | "shut" | "gone";
+/** One message on its way to a turn, from anyone: `how` is set by what takes it before `over`, `words` as they stood then. */
+interface Waiting {
+  /** The owner's own words, which a Stop takes too. */
+  readonly owners: boolean;
+  /** The row it waits in, which is the message meanwhile. */
+  row?: number;
+  how?: Unread;
+  words?: string;
+  over: () => void;
+}
 
 
 /** How long a button KOS sent stays pressable. */
@@ -517,6 +527,12 @@ export function heardNotRunNote(said: string[]): string {
   const more = said.length > shown.length ? `\n> and ${said.length - shown.length} more` : "";
   return `Heard before you stopped KOS, and not run:\n${shown.join("\n")}${more}`;
 }
+
+/** The one turn that runs under no chat, sent with none named: KOS at the root, as the Main chat is. */
+const noChatId = (userId: string): string => `chat:${userId}`;
+
+/** Said to whoever sent words to a chat that is gone, or that is deleted as they wait there. */
+const CHAT_GONE = "That chat is not here any more. Your words were not sent.";
 
 /** The owner's typed words a Stop took before KOS read them: said in the chat, whole, so they are kept even where no sender is left to take them back. */
 export function unreadNote(said: string, how: "stopped" | "shut"): string {
@@ -795,8 +811,10 @@ export class Kernel {
    * stopped at all.
    */
   private readonly stops = new Map<string, Map<string, AbortController>>();
-  /** The owner's words on their way to a turn in each chat, each marked by a Stop that lands before its turn comes: those are not run. Held only while they wait. */
-  private readonly unread = new Map<string, Set<{ how?: Unread }>>();
+  /** What runs on a yes after its turn, by chat, each with its stop: a deletion of the chat ends it. */
+  private readonly approvedRuns = new Map<string, Set<AbortController>>();
+  /** What is on its way to a turn in each chat, each marked by a Stop or a deletion that lands before its turn comes: those are not run. Held only while they wait. */
+  private readonly unread = new Map<string, Set<Waiting>>();
 
   /** Turn progress, for readers watching a conversation as it runs. */
   readonly progress = new ProgressBus({ scrub: (text) => this.secrets.scrub(text), settled: (text) => this.secrets.settled(text) });
@@ -819,6 +837,7 @@ export class Kernel {
   /** The chats with a live session now: one a chat. */
   private readonly liveChats = new Set<string>();
   private handsOn: ((device: string | undefined, conversationId: string | null) => string | undefined) | undefined;
+  private overWork: ((ago?: unknown) => boolean) | undefined;
   /** The owner's Discord server, when KOS lives in one; what a "#channel" in a message is comes from here. */
   readonly discord: DiscordServices | undefined;
   /** What the browser showed after each step, for the thread. */
@@ -1103,13 +1122,20 @@ export class Kernel {
       inConversation: async (conversationId, work) => {
         const previous = this.currentConversationId;
         if (conversationId) this.currentConversationId = conversationId;
+        const stop = new AbortController();
+        const running = conversationId ? (this.approvedRuns.get(conversationId) ?? new Set()) : new Set<AbortController>();
+        running.add(stop);
+        if (conversationId) this.approvedRuns.set(conversationId, running);
         try {
-          return await work();
+          return await turnStop.run(stop.signal, work);
         } finally {
+          running.delete(stop);
+          if (conversationId && !running.size) this.approvedRuns.delete(conversationId);
           this.currentConversationId = previous;
         }
       },
       onToolRan: (tool) => this.afterToolRan(tool),
+      chatGone: (id) => !this.hasChat(id),
       handleMessage: (text, opts) => this.resumeDecided(text, opts),
       handsOn: (device, conversationId) => this.handsOn?.(device, conversationId),
       halted: () => this.killSwitch.halted,
@@ -1362,8 +1388,8 @@ export class Kernel {
       return { reply: "KOS is halted (kill switch engaged).", halted: true };
     }
     const userId = opts.userId ?? this.profile.ownerId;
-    const sessionId =
-      opts.sessionId ?? `chat:${userId}`;
+    const sessionId = opts.sessionId ?? noChatId(userId);
+    this.assertChat(sessionId, opts);
     /*
      * A secret's value pasted into a message is masked before anything keeps
      * it, sends it to a model or shows it back: the stored words, the model
@@ -1409,8 +1435,8 @@ export class Kernel {
       // and what is parked, recorded and sent is then only that.
       // A Stop pressed while the files are read lands after the send, not before it: the words are not a turn asked for since.
       const reading = this.awaitingTurn(sessionId, opts);
-      const read = await readAttachments(attachments).finally(() => reading?.over());
-      if (reading?.how) throw this.unreadBy(sessionId, text, reading.how);
+      const read = await readAttachments(attachments).finally(() => reading.over());
+      if (reading.how) throw this.unreadBy(sessionId, text, reading.how);
       opts = { ...opts, attachments: read, kept };
     }
 
@@ -1446,14 +1472,15 @@ export class Kernel {
     // What a device sends with them that they did not write (the title of the window beside its chat, words its
     // microphone heard while KOS worked it) holds nothing back: the turn that takes them is tainted with it (hear).
     // An ask that starts tainted by what it is about still waits for a turn of its own.
-    // The owner's own words, from here until their turn comes: a Stop pressed meanwhile takes them too.
+    // From here until its turn comes: a Stop pressed meanwhile takes the owner's own words, and a deletion anyone's.
     const mine = this.awaitingTurn(sessionId, opts);
     if (useSession && this.working.has(sessionId) && opts.origin !== "system" && opts.owner === true && !opts.from && !opts.attachments?.length && !opts.guest && !opts.guested && !opts.contextFrom && (!opts.context || opts.contextRides) && !opts.tainted?.length && !opts.replyNote && !opts.roomTalk && !opts.quote) {
-      const waiting = this.pending.add(sessionId, text, [], originOf(opts), flagsOf(opts));
+      const waiting = (mine.row = this.pending.add(sessionId, text, [], originOf(opts), flagsOf(opts)));
       const how = await new Promise<Heard>((taken) => this.steered.set(sessionId, [...(this.steered.get(sessionId) ?? []), { id: waiting, ...(opts.channel ? { channel: opts.channel } : {}), taken }]));
-      if (how !== "left") mine?.over();
+      if (how !== "left") mine.over();
       if (how === "heard") return { reply: "", halted: false, sessionId, steered: true };
       if (how === "dropped") return dropped;
+      if (how === "gone") throw this.unreadBy(sessionId, mine.words ?? text, how);
       if (how !== "left") {
         // The row is the message: as the owner last edited it, and nothing at all once they dropped it.
         const row = this.pending.get(waiting);
@@ -1468,16 +1495,18 @@ export class Kernel {
         const row = this.pending.get(waiting);
         if (!row) return dropped;
         this.pending.take(waiting);
+        delete mine.row;
         ran = waiting;
         text = row.text;
       }
     } else if (useSession && this.queue.depthOf(sessionId) > 0) {
-      parked = this.pending.add(sessionId, text, opts.attachments ?? [], originOf(opts), flagsOf(opts));
+      parked = mine.row = this.pending.add(sessionId, text, opts.attachments ?? [], originOf(opts), flagsOf(opts));
     }
 
     return this.queue.enqueue(async () => {
-      const stopped = mine?.how;
-      mine?.over();
+      const stopped = mine.how;
+      mine.over();
+      if (stopped === "gone") throw this.unreadBy(sessionId, mine.words ?? text, stopped);
       if (parked !== undefined) {
         const row = this.pending.get(parked);
         if (!row) return dropped;
@@ -1560,6 +1589,7 @@ export class Kernel {
   ): Promise<HandleResult> {
     // Every turn starts here, however it came: a message queued before the switch was thrown, a dispatch, a handoff, a schedule's prompt.
     if (this.killSwitch.halted) return { reply: "KOS is halted (kill switch engaged).", halted: true };
+    this.assertChat(sessionId, opts);
     {
       // Kept with the chat it ran in, so a run in the log leads to its chat.
       // Inside the run that started it while that run is going (a schedule's, or a turn that passed work on); a finished one is a stale context, not a parent.
@@ -3207,7 +3237,7 @@ export class Kernel {
    */
   async handleOrchestratorTurn(
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureOrchestratorConversation().id;
     const res = await this.handleMessage(text, {
@@ -3225,6 +3255,8 @@ export class Kernel {
       ...(opts.members?.length ? { members: opts.members } : {}),
       ...(opts.context ? { context: opts.context } : {}),
       ...(opts.roomTalk ? { roomTalk: opts.roomTalk } : {}),
+      ...(opts.spoken ? { spoken: true } : {}),
+      ...(opts.spoken && opts.duringSession ? { duringSession: true } : {}),
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
       ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
@@ -3970,7 +4002,7 @@ export class Kernel {
   async handleProjectTurn(
     slug: string,
     text: string,
-    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
+    opts: { channel?: string; attachments?: Attachment[]; guest?: Guest; room?: MessageRoom; members?: { id: string; name: string }[]; context?: string; roomTalk?: string; spoken?: boolean; duringSession?: boolean; owner?: boolean; sentAt?: number; tainted?: readonly TaintSource[]; replyNote?: { artifact: string; note: number }; live?: boolean } = {},
   ): Promise<HandleResult & { conversationId: string }> {
     const id = this.ensureProjectConversation(slug).id;
     const res = await this.handleMessage(text, {
@@ -3988,6 +4020,8 @@ export class Kernel {
       ...(opts.members?.length ? { members: opts.members } : {}),
       ...(opts.context ? { context: opts.context } : {}),
       ...(opts.roomTalk ? { roomTalk: opts.roomTalk } : {}),
+      ...(opts.spoken ? { spoken: true } : {}),
+      ...(opts.spoken && opts.duringSession ? { duringSession: true } : {}),
       ...(opts.owner ? { owner: true } : {}),
       ...(opts.sentAt !== undefined ? { sentAt: opts.sentAt } : {}),
       ...(opts.tainted?.length ? { tainted: opts.tainted } : {}),
@@ -4041,8 +4075,11 @@ export class Kernel {
     // project up, which it was dispatched to do.
     const projectChat = conversation.id.startsWith("project:");
     const orchestrates = projectChat || conversation.id === orchestratorId(this.profile.ownerId);
-    const turn = (): Promise<HandleResult> =>
-      this.runTurn(text, conversation.userId, conversation.id, {
+    const mine = this.awaitingTurn(conversation.id, { from });
+    const turn = async (): Promise<HandleResult> => {
+      mine.over();
+      if (mine.how) throw this.unreadBy(conversation.id, text, mine.how);
+      return this.runTurn(text, conversation.userId, conversation.id, {
         channel: "dispatch",
         attended: as.attended,
         owner: as.owner,
@@ -4053,6 +4090,7 @@ export class Kernel {
         // A guest's work is no orchestrator's: it runs with the guest tools the target's own scope allows.
         ...(orchestrates && !as.guest ? { grant: projectChat ? PROJECT_ORCHESTRATOR_GRANT : [...CHAT_TOOLS, ...BLOB_TOOLS, ...DISCORD_TOOLS], allow: projectChat ? [...PROJECT_ORCHESTRATOR_SCOPE] : [...ORCHESTRATOR_SCOPE] } : {}),
       });
+    };
     /*
      * In the target's own lane, behind anything already running there.
      *
@@ -5167,6 +5205,13 @@ export class Kernel {
     this.settings.set(CHANNEL_AUDIENCE_KEY, next);
   }
 
+  /** A chat of a surface's own that it named; one gone since is said so, never answered in another. */
+  private ownConversation(id: string, channel: string): Conversation {
+    const own = this.conversations.get(id);
+    if (own?.channel !== channel) throw new BindingGoneError(CHAT_GONE);
+    return own;
+  }
+
   /** A turn in a bound conversation, through the door that gives it its reach. */
   private boundTurn(
     conversation: Conversation,
@@ -5223,9 +5268,14 @@ export class Kernel {
     /** Several sent while away and too old to run, for one note to list. */
     missed?: string[];
   }): Promise<HandleResult & { conversationId: string; isCommand: boolean; from?: Sender }> {
-    const conversation = input.conversationId
-      ? this.boundConversation(input.conversationId, input.userId, input.channel, input.newIn)
-      : this.conversationFor(input.channel, input.userId, input.conversationKey);
+    // A surface that keeps to its own chats names which one was meant, with the reach it has there anyway; any other
+    // names the one it is bound to.
+    const bound = input.contained ? undefined : input.conversationId;
+    const conversation = bound
+      ? this.boundConversation(bound, input.userId, input.channel, input.newIn)
+      : input.conversationId
+        ? this.ownConversation(input.conversationId, input.channel)
+        : this.conversationFor(input.channel, input.userId, input.conversationKey);
 
     // Said while KOS was away, long enough ago that it may no longer be
     // wanted: not run, whoever said it. The room and the chat are told, to
@@ -5288,13 +5338,13 @@ export class Kernel {
     // conversation has: KOS's own tools in its channel, a project's in the
     // project's, a blob as itself (tagged) in its own, and a thread as an
     // ordinary chat.
-    if (input.conversationId) {
-      const bound = await this.boundTurn(conversation, input);
-      if (!input.guest && input.room?.id && input.room.kind !== "dm" && !bound.dropped) {
-        this.keepInRoom(input.room.id, { text: input.text, channel: input.channel, room: input.room }, bound.suspended || bound.steered ? "" : bound.reply);
+    if (bound) {
+      const answer = await this.boundTurn(conversation, input);
+      if (!input.guest && input.room?.id && input.room.kind !== "dm" && !answer.dropped) {
+        this.keepInRoom(input.room.id, { text: input.text, channel: input.channel, room: input.room }, answer.suspended || answer.steered ? "" : answer.reply);
       }
       const from = this.senderFor(conversation.id);
-      return { ...bound, ...(from ? { from } : {}), conversationId: conversation.id, isCommand: false };
+      return { ...answer, ...(from ? { from } : {}), conversationId: conversation.id, isCommand: false };
     }
 
     const res = await this.handleMessage(input.text, {
@@ -5857,6 +5907,16 @@ export class Kernel {
   /** Where KOS's own hand is on the paired devices, so a yes on a secret's ask is never taken from it (Decisions). */
   setHandsOn(judge: (device: string | undefined, conversationId: string | null) => string | undefined): void {
     this.handsOn = judge;
+  }
+
+  /** What knows of KOS's work on the paired devices, for words heard by a page of the dashboard's. */
+  setHeardOverWork(judge: (ago?: unknown) => boolean): void {
+    this.overWork = judge;
+  }
+
+  /** Whether words a microphone heard (`ago`, ms, a list; none, just now) were heard while KOS worked a device of the owner's, or just after. */
+  heardOverWork(ago?: unknown): boolean {
+    return this.overWork?.(ago) === true;
   }
 
   /** The screens a live session may watch, as a module offers them (computer use does); none, and no session is live. */
@@ -6731,6 +6791,14 @@ export class Kernel {
     return applyModelSettings(this.inference as Parameters<typeof applyModelSettings>[0], settings);
   }
 
+  /** The model for thinking alone, its provider, effort and every other route left as they were. */
+  setThinkingModel(model: string): string[] {
+    const saved = parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY));
+    const next = { ...saved, reasoning: { ...saved.reasoning, model } };
+    this.settings.set(MODEL_SETTINGS_KEY, next);
+    return this.applyModelSettings(next);
+  }
+
   /**
    * Models this provider will actually accept, asked at call time rather than
    * kept in a list here. A hard-coded list is how the OpenAI route sat on
@@ -6875,7 +6943,7 @@ export class Kernel {
     for (const stop of stops.values()) stop.abort(why);
     // Words said before the press and not yet heard are not a turn the owner asked for after it: given back, not run.
     const how: Unread = why === KILL_SWITCH_STOP ? "shut" : "stopped";
-    for (const mine of this.unread.get(sessionId) ?? []) mine.how ??= how;
+    for (const mine of this.unread.get(sessionId) ?? []) if (mine.owners) mine.how ??= how;
     // What a microphone heard stays for the turn's end, which says in the chat that it was not run: no box holds it to give back to.
     // A row the owner dropped while it waited was not sent at all, and is not given back as if it were.
     const heard: NonNullable<ReturnType<typeof this.steered.get>> = [];
@@ -6892,12 +6960,49 @@ export class Kernel {
     return true;
   }
 
-  /** The owner's own words are on their way to a turn in this chat: `how` is set by a Stop that lands before `over`. Nothing for anyone else's. */
-  private awaitingTurn(sessionId: string, opts: { owner?: boolean; origin?: string; from?: unknown }): { how?: Unread; over: () => void } | undefined {
-    if (opts.owner !== true || opts.origin === "system" || opts.from) return undefined;
+  /**
+   * A chat was deleted: it runs nothing more. What waits for a turn there, whoever sent it, is taken as it stands and
+   * goes back to its sender, as to a chat that is gone, and the turns running there stop.
+   */
+  chatDeleted(id: string): void {
+    this.rememberGone(id);
+    for (const mine of this.unread.get(id) ?? []) {
+      const row = mine.row === undefined ? undefined : this.pending.get(mine.row);
+      // Dropped by the owner while it waited: not sent at all.
+      if (mine.row !== undefined && !row) continue;
+      mine.how = "gone";
+      if (row) mine.words = row.text;
+    }
+    const steered = this.steered.get(id) ?? [];
+    this.steered.delete(id);
+    for (const w of steered) w.taken(this.pending.get(w.id) ? "gone" : "dropped");
+    for (const row of this.pending.forConversation(id)) this.pending.remove(row.id);
+    this.stop(id);
+    for (const stop of this.approvedRuns.get(id) ?? []) stop.abort();
+  }
+
+  /** Whether a chat is there: its row is, or it is the one that goes by no chat. A sessionless kernel keeps none to ask after. */
+  private hasChat(id: string): boolean {
+    return this.sessionless || id === noChatId(this.profile.ownerId) || this.conversations.get(id) !== undefined;
+  }
+
+  /**
+   * A turn runs only in a chat that is there. Its project, brief and tool scope are the chat's row, so a turn with no
+   * row, the chat deleted or never made, would reach as KOS at the root does: it is refused instead. An aside is held
+   * to the chat it is asked about.
+   */
+  private assertChat(sessionId: string, opts: { userId?: string; noSession?: boolean; contextFrom?: string }): void {
+    const chat = opts.noSession ? opts.contextFrom : sessionId;
+    if (chat === undefined || chat === noChatId(opts.userId ?? this.profile.ownerId) || this.hasChat(chat)) return;
+    throw new BindingGoneError(CHAT_GONE);
+  }
+
+  /** Something is on its way to a turn in this chat, until `over`. */
+  private awaitingTurn(sessionId: string, opts: { owner?: boolean; origin?: string; from?: unknown }): Waiting {
     const waiting = this.unread.get(sessionId) ?? new Set();
     this.unread.set(sessionId, waiting);
-    const mine: { how?: Unread; over: () => void } = {
+    const mine: Waiting = {
+      owners: opts.owner === true && opts.origin !== "system" && !opts.from,
       over: () => {
         waiting.delete(mine);
         if (!waiting.size && this.unread.get(sessionId) === waiting) this.unread.delete(sessionId);
@@ -6911,9 +7016,10 @@ export class Kernel {
    * Words a Stop took before KOS read them, as they stood when it landed:
    * said in the chat for the owner alone (no model reads the line), so they
    * are kept where the sender is gone (a page reloaded, a phone locked, a
-   * restart), and handed back to a sender that is still there.
+   * restart), and handed back to a sender that is still there. A chat that is gone holds no line.
    */
-  private unreadBy(sessionId: string, words: string, how: Unread): StoppedUnreadError {
+  private unreadBy(sessionId: string, words: string, how: Unread): Error {
+    if (how === "gone") return new BindingGoneError(CHAT_GONE, words);
     this.noteForOwner(sessionId, unreadNote(words, how));
     return new StoppedUnreadError(words, how === "shut");
   }
@@ -7287,6 +7393,9 @@ export class Kernel {
       ...(waiting.flags?.tainted?.length ? { tainted: waiting.flags.tainted } : {}),
       ...(waiting.flags?.contextTaint ? { contextTaint: waiting.flags.contextTaint } : {}),
       ...(waiting.flags?.quote ? { quote: waiting.flags.quote } : {}),
+      // Heard words are heard in the copy too: no command, and over a session not the owner's typing.
+      ...(waiting.flags?.spoken ? { spoken: true } : {}),
+      ...(waiting.flags?.spoken && waiting.flags.duringSession ? { duringSession: true } : {}),
     });
     return fork.id;
   }
@@ -7364,6 +7473,8 @@ export class Kernel {
       userId: source.userId,
       ...passedOn,
       ...(guested ? { guested } : {}),
+      // Asked again as they were heard; what they were heard over is in the chat's own taint.
+      ...(opts.text === undefined && original?.origin?.spoken ? { spoken: true } : {}),
       ...(guest
         ? { guest, ...(original?.origin?.via ? { channel: original.origin.via } : {}), ...(original?.origin?.room ? { room: original.origin.room } : {}) }
         : // The owner's again only if it was theirs, or the words are new ones of theirs: not a chat's sent again.
