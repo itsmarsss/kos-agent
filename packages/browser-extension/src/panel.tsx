@@ -3,6 +3,7 @@ import type { BlobMood } from "@kos/shared/blobmotion";
 import { AskCard, backIn, type BoxModel, BrowserRecognizer, browserSpeech, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, type HeardHow, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, type Recognizer, spring, StepPicture, StepsIcon, StepTime, type Stopping, stoppingWords, TimeLine, type Tone, useAutoGrow, useBoxVoice, useDismiss, useHeardBox, useOverlayScroll, useStopping, useTimeReveal, wordsIn, VOICE_WORDS, VoiceNote, type Words, WorkingDots } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { asked, DONE, EMPTY, FAILED, givenBack, givenBackAsk, isCommand, isShown, PANEL_COMMANDS, sent, shown, statused, STEP, storyParts, unsentTaken, yourWords, type Approval, type Chat, type Extra, type Line, type Quote, type Step } from "./chat.js";
@@ -454,9 +455,10 @@ function Panel(): ReactElement {
   // When it was pressed goes with it: a Stop that waited for the worker is not for a turn begun since.
   const stop = (): void => say({ type: "stop", at: Date.now() });
   const micOpen = useCallback((on: boolean) => say({ type: "listening", on }), [say]);
-  // The owner asked for another chat or another KOS: what is being heard was for this one, before the other is shown.
+  // The owner asked for another chat or another KOS: what is being heard was for this one, before the other is shown,
+  // and what they had finished saying is on its way there before the ask is.
   const [moves, setMoves] = useState(0);
-  const moving = (): void => setMoves((n) => n + 1);
+  const moving = (): void => flushSync(() => setMoves((n) => n + 1));
   // Words to a chat whose session the owner holds hand it back with them, when their hand sent them: typed, or
   // heard under their press or hold. KOS takes them at its next step, and nobody has to press Hand back first. A
   // command of the chat's hands nothing back, and nor does what hands-free heard: a voice in the room does not end
@@ -1207,6 +1209,8 @@ function Composer({
   seat: string;
 }): ReactElement {
   const words = useHeardBox(chat, seat);
+  const chatNow = useRef(chat);
+  chatNow.current = chat;
   const { draft, setText } = words;
   const text = draft.text;
   /** What KOS last gave back, for a screen reader, until the owner types or sends. */
@@ -1266,6 +1270,12 @@ function Composer({
       if (quoting) setSetAside(quoting.text);
     },
     go,
+    // KOS sends to the chat it has open: once that is another, these wait in the box of theirs.
+    away: (said, how) => {
+      if (!online || chatNow.current !== chat) return false;
+      send(said, quoting, how);
+      return true;
+    },
     speaking,
   });
   // Grows with what is typed, as the dashboard's composer does, then scrolls. Words kept while it was hidden are sized as it comes back.

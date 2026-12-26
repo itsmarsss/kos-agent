@@ -22,8 +22,11 @@
  * listens on.
  *
  * Words once heard are never lost to a later result that carries less
- * (Utterance), and when the thing said ends, by the last result, an error
- * or the wait for a last result running out, what was heard goes. Words
+ * (Utterance), and go at the owner's own pause or press, and nothing else: a
+ * recognizer that ends by itself mid-sentence is started again for the same
+ * thing said, and a listening cut off by an error hands its words back
+ * ("Interrupted"). Once the owner has finished, an error or the wait for a
+ * last result running out sends what was heard. Words
  * not sent on purpose are handed back with why (`dropped`), never
  * discarded silently. A press ends by itself unheard only after
  * FIRST_WORD_MS with no word at all.
@@ -80,12 +83,14 @@ export const VOICE_WORDS = {
   stopped: "Not sent: stopped.",
   muted: "Not sent: muted.",
   tookOver: "Earlier words dropped.",
+  /** Cut off by neither the owner's pause nor their press: a recognizer that failed, or would not start again. */
+  interrupted: "Interrupted",
   /** Hands-free words went to a session the owner's hand holds: sent, and it stays theirs (ChatModel.heardHeld). */
   heardHeld: "Heard. Hand back to continue.",
 } as const;
 
 /** Why words the owner watched being heard were not sent, when that was on purpose (Voice.swift's VoiceDrop). */
-export type VoiceDrop = "working" | "stopped" | "muted" | "tookOver" | "offline";
+export type VoiceDrop = "working" | "stopped" | "muted" | "tookOver" | "offline" | "interrupted";
 
 /** KOS's line went while the owner spoke. Chrome's own words, as the next are: Voice.swift's `desk` has neither. */
 export const OFFLINE_NOTE = "Not sent: KOS is not connected.";
@@ -442,13 +447,16 @@ export class VoiceMachine {
 
   /**
    * The chat it listened for was left: what was being heard is kept for that chat, and nothing listens, hands-free too.
+   * Finished already, by their press or pause, with only the last of it settling, it goes to `send`, there being one.
    * What to say of it where the owner is now: a recording has no words to keep.
    */
-  leave(): string | undefined {
+  leave(send?: (words: string, duringSession: boolean, byHand: boolean) => void): string | undefined {
     const said = plain(this.words);
     const recorded = !this.recognizer.live && this.listening;
+    const goes = send && this.settling && !this.onlyStop();
     this.cancel();
-    if (said) this.keep(said, "stopped");
+    if (goes) send(said, this.during, this.byHand);
+    else if (said) this.keep(said, "stopped");
     return recorded ? RECORDING_DROPPED : undefined;
   }
 
@@ -496,6 +504,16 @@ export class VoiceMachine {
   tell(note: string): void {
     this.note = note;
     this.hooks.changed();
+  }
+
+  /** The owner has finished, and only the last of their words is awaited. */
+  get settling(): boolean {
+    return this.state.kind === "finishing" && this.recognizer.live;
+  }
+
+  /** What was heard goes now, with no more wait for the last of it. */
+  settle(): void {
+    if (this.settling) this.deliver();
   }
 
   /** Whether the listening now, or the one just ended, was the owner's press or hold: hands-free, no hand was on it. */
@@ -575,7 +593,7 @@ export class VoiceMachine {
    * A press or a hold whose recognizer ended by itself before any word, or a hold still on whose recognizer ended
    * with words: the listening is still the owner's, so the recognizer is started again in a moment. A press's long
    * wait for a first word runs on; a hold's words are kept, and what it hears next follows them. One that will not
-   * start again ends the listening: with what was heard sent, or saying so.
+   * start again ends the listening: with what was heard handed back, or saying so.
    */
   private listenOn(mine: number): void {
     this.timers.clear(this.reopening);
@@ -583,8 +601,7 @@ export class VoiceMachine {
       if (mine !== this.round || this.state.kind !== "listening" || (this.words && this.way !== "held")) return;
       this.open(mine).catch((err: unknown) => {
         if (mine !== this.round) return;
-        // Words a hold had already heard go, as they would by any other end.
-        if (this.words) return this.deliver();
+        if (this.words) return this.cut();
         this.round += 1;
         this.clearTimers();
         this.state = { kind: "idle" };
@@ -594,6 +611,26 @@ export class VoiceMachine {
         this.hooks.changed();
       });
     }, AGAIN_MS);
+  }
+
+  /** The recognizer ended by itself with words heard and the owner not finished: another takes its place for the same thing said. */
+  private renew(mine: number): void {
+    this.utterance.close();
+    this.open(mine).catch(() => mine === this.round && this.listening && this.cut());
+  }
+
+  /** Cut off mid-sentence by no doing of the owner's: nothing goes, and the words are handed back. Hands-free is tried again. */
+  private cut(): void {
+    const said = plain(this.words);
+    this.round += 1;
+    this.clearTimers();
+    this.recognizer.cancel();
+    this.words = "";
+    this.state = { kind: "idle" };
+    this.rest();
+    if (said) this.keep(said, "interrupted");
+    if (this.handsFree) return this.retry(this.round);
+    this.hooks.changed();
   }
 
   private clearTimers(): void {
@@ -632,6 +669,7 @@ export class VoiceMachine {
     if (mine !== this.round || !this.listening) return;
     // Never less than was heard: an empty result, a last one that holds only the tail, changes nothing (Utterance).
     this.utterance.hear(heard, final);
+    const before = this.words;
     const words = (this.words = this.utterance.text);
     if (words) this.failures = 0;
     // Judged as it is heard, not as it is sent: a session that ends before the pause does not free these words.
@@ -645,6 +683,12 @@ export class VoiceMachine {
       this.hooks.changed();
       return this.listenOn(mine);
     }
+    // Nor is the end of a recognizer the end of what a press or hands-free hears: the pause is, and it runs on.
+    if (final && words && this.state.kind === "listening" && this.recognizer.live) {
+      if (words !== before) this.wait(this.pauseMs, mine);
+      this.hooks.changed();
+      return this.renew(mine);
+    }
     if (final) return this.deliver();
     // Words still coming: the pause starts again from now. Before any word, a press keeps its long first wait and
     // hands-free times nothing.
@@ -654,9 +698,9 @@ export class VoiceMachine {
 
   private failed(why: string, mine: number, refused: boolean): void {
     if (mine !== this.round || !this.listening) return;
-    // The thing said ended, by an error: what was heard of it goes, as it would by any other end. Refused the
-    // microphone is the owner's off, and sends nothing.
-    if (this.words && !refused) return this.deliver();
+    // The owner had finished, and only the last words were awaited: what was heard goes. Else it was cut off.
+    if (this.words && !refused) return this.state.kind === "finishing" ? this.deliver() : this.cut();
+    const said = plain(this.words);
     this.round += 1;
     this.clearTimers();
     this.words = "";
@@ -672,6 +716,7 @@ export class VoiceMachine {
     this.denied = refused;
     this.state = refused ? { kind: "unavailable", why: why || VOICE_WORDS.denied } : { kind: "idle" };
     if (!refused) this.note = `${VOICE_WORDS.missed} ${why}`.trim();
+    else if (said) this.keep(said, "interrupted");
     this.hooks.changed();
   }
 
@@ -719,7 +764,7 @@ export class VoiceMachine {
     if (why === "stopped" && isStop(said)) return;
     const kept = this.hooks.dropped?.({ words: said, why, duringSession: this.during, byHand: this.byHand });
     const note = why === "offline" ? OFFLINE_NOTE : VOICE_WORDS[why];
-    this.note = kept === false ? `${note} ${NOT_KEPT}` : note;
+    this.note = kept === false ? `${note.replace(/\.?$/, ".")} ${NOT_KEPT}` : note;
   }
 
   /** The owner's choice of Stop alone, and hands-free while KOS works here or with words heard while it did: Stop or nothing, and it pauses nothing. */

@@ -14,6 +14,7 @@ class FakeSpeech implements Recognizer {
   cancels = 0;
   allowed: SpeechAccess = "allowed";
   refuses: string | undefined;
+  timers: FakeTimers | undefined;
   private heard: (words: string, final: boolean) => void = () => undefined;
   private failed: (why: string, refused?: boolean) => void = () => undefined;
   constructor(readonly live = true) {}
@@ -32,6 +33,12 @@ class FakeSpeech implements Recognizer {
   }
   say(words: string, final = false): void {
     this.heard(words, final);
+  }
+  /** Words said, and the pause after them. */
+  said(words: string): void {
+    this.say(words);
+    this.timers?.fire();
+    this.say(words, true);
   }
   fail(why: string, refused = false): void {
     this.failed(why, refused);
@@ -57,7 +64,7 @@ const settle = async (): Promise<void> => {
 };
 
 function voice(speech = new FakeSpeech()) {
-  const timers = new FakeTimers();
+  const timers = (speech.timers = new FakeTimers());
   const sent: string[] = [];
   /** For each send, whether its words were heard while KOS worked this Chrome. */
   const during: boolean[] = [];
@@ -161,26 +168,27 @@ describe("the microphone button's machine", () => {
   });
 
   it("never loses a hold's words to a recognizer that will not listen on", async () => {
-    const { machine, speech, timers, sent, state } = voice();
+    const { machine, speech, timers, sent, dropped, state } = voice();
     machine.hold();
     await settle();
     speech.say("open the report", true);
     speech.refuses = "No microphone";
     timers.fire();
     await settle();
-    expect(sent).toEqual(["open the report"]);
+    expect(sent).toEqual([]);
+    expect(dropped).toEqual([["open the report", "interrupted"]]);
     expect(state()).toBe("idle");
-    expect(machine.view().note).toBeUndefined();
+    expect(machine.view().note).toBe(VOICE_WORDS.interrupted);
   });
 
   it("says whether the owner's hand was behind what it sends: a press or a hold yes, hands-free no", async () => {
     const { machine, speech, sent, byHand } = voice();
     machine.press();
     await settle();
-    speech.say("open the report", true);
+    speech.said("open the report");
     machine.setHandsFree(true);
     await settle();
-    speech.say("and the next", true);
+    speech.said("and the next");
     await settle();
     // A press on what hands-free is hearing makes those words the owner's own.
     speech.say("then save");
@@ -278,7 +286,7 @@ describe("the microphone button's machine", () => {
     expect(state()).toBe("listening");
     expect(sent).toEqual([]);
     expect(order).toEqual([]);
-    speech.say("what is on this page", true);
+    speech.said("what is on this page");
     expect(sent).toEqual(["what is on this page"]);
   });
 
@@ -300,7 +308,7 @@ describe("the microphone button's machine", () => {
       expect(machine.view().reconnecting).toBe(false);
     }
     // A word heard, and the next failure starts from one second again.
-    speech.say("still here", true);
+    speech.said("still here");
     expect(sent).toEqual(["still here"]);
     await settle();
     speech.fail("offline");
@@ -578,7 +586,7 @@ describe("the microphone button's machine", () => {
     await settle();
     expect(speech.starts).toBe(2);
     expect(state()).toBe("listening");
-    speech.say("there you are", true);
+    speech.said("there you are");
     expect(sent).toEqual(["there you are"]);
   });
 
@@ -589,6 +597,7 @@ describe("the microphone button's machine", () => {
     speech.say("open the report");
     speech.say("");
     expect(machine.view().words).toBe("open the report");
+    machine.press();
     speech.say("", true);
     expect(sent).toEqual(["open the report"]);
     expect(machine.view().note).toBeUndefined();
@@ -598,6 +607,7 @@ describe("the microphone button's machine", () => {
     speech.say("then");
     expect(machine.view().words).toBe("open the report and scroll to the end then");
     speech.say("then close it");
+    machine.press();
     speech.say("it", true);
     expect(sent[1]).toBe("open the report and scroll to the end then close it");
     const said = new Utterance();
@@ -606,11 +616,12 @@ describe("the microphone button's machine", () => {
     expect(said.text).toBe("open the report");
   });
 
-  it("sends what was heard when the recognizer fails after it, and when no last result ever comes", async () => {
+  it("sends what was heard when the recognizer fails once the owner has finished, and when no last result ever comes", async () => {
     const { machine, speech, timers, sent, state } = voice();
     machine.press();
     await settle();
     speech.say("open the report");
+    machine.press();
     speech.fail("network");
     expect(sent).toEqual(["open the report"]);
     expect(machine.view()).toMatchObject({ state: { kind: "idle" }, note: undefined });
@@ -626,11 +637,12 @@ describe("the microphone button's machine", () => {
     speech.fail("too late");
     expect(sent).toHaveLength(2);
     expect(machine.view().note).toBeUndefined();
-    // Hands-free: the same, and it listens on. Refused the microphone, nothing goes.
+    // Hands-free, after its pause: the same, and it listens on. Refused the microphone, nothing goes.
     const open = voice();
     open.machine.setHandsFree(true);
     await settle();
     open.speech.say("what is on this page");
+    open.timers.fire();
     open.speech.fail("network");
     await settle();
     expect(open.sent).toEqual(["what is on this page"]);
@@ -638,19 +650,71 @@ describe("the microphone button's machine", () => {
     open.speech.say("and then");
     open.speech.fail("Microphone access is off", true);
     expect(open.sent).toHaveLength(1);
+    expect(open.dropped).toEqual([["and then", "interrupted"]]);
     expect(open.machine.view()).toMatchObject({ handsFree: false, denied: true });
+  });
+
+  it("sends nothing cut off mid-sentence by an error: a press ends, hands-free is tried again, and the words are handed back", async () => {
+    for (const how of ["press", "hold", "hands-free"] as const) {
+      const { machine, speech, timers, sent, dropped, state } = voice();
+      if (how === "press") machine.press();
+      else if (how === "hold") machine.hold();
+      else machine.setHandsFree(true);
+      await settle();
+      speech.say("delete the");
+      speech.fail("network");
+      expect([sent, dropped], how).toEqual([[], [["delete the", "interrupted"]]]);
+      expect(machine.view(), how).toMatchObject({ words: "", note: VOICE_WORDS.interrupted, handsFree: how === "hands-free", reconnecting: how === "hands-free" });
+      machine.release();
+      expect(sent, how).toEqual([]);
+      if (how !== "hands-free") continue;
+      expect(timers.pending?.ms).toBe(RETRY_MS[0]);
+      timers.fire();
+      await settle();
+      expect(state()).toBe("listening");
+      // Still there to read: it listened again by itself.
+      expect(machine.view().note).toBe(VOICE_WORDS.interrupted);
+    }
+  });
+
+  it("goes on with the same thing said when the recognizer ends or renews itself mid-sentence, and sends it at the owner's pause", async () => {
+    for (const handsFree of [false, true]) {
+      const { machine, speech, timers, sent, dropped, state } = voice();
+      if (handsFree) machine.setHandsFree(true);
+      else machine.press();
+      await settle();
+      speech.say("delete the");
+      speech.say("delete the", true);
+      await settle();
+      expect([sent, state(), speech.starts]).toEqual([[], "listening", 2]);
+      expect(timers.pending?.ms).toBe(1_600);
+      speech.say("old draft");
+      expect(machine.view().words).toBe("delete the old draft");
+      timers.fire();
+      expect([sent, state()]).toEqual([[], "finishing"]);
+      speech.say("", true);
+      expect([sent, dropped]).toEqual([["delete the old draft"], []]);
+    }
+    // One that will not start again is a cut.
+    const { machine, speech, sent, dropped, state } = voice();
+    machine.press();
+    await settle();
+    speech.refuses = "No microphone";
+    speech.say("delete the", true);
+    await settle();
+    expect([sent, dropped, state()]).toEqual([[], [["delete the", "interrupted"]], "idle"]);
   });
 
   it("sends what is heard while KOS works here as the owner steering it, and says it was heard then", async () => {
     const { machine, speech, sent, during, dropped, order } = voice();
     machine.setHandsFree(true);
     await settle();
-    speech.say("what is on this page", true);
+    speech.said("what is on this page");
     await settle();
     machine.setSession(true);
     expect(machine.view().stopOnly).toBe(false);
     // Hands-free, while it works: the owner's words, sent, and the session pauses for them as for a hold.
-    speech.say("use the blue one instead", true);
+    speech.said("use the blue one instead");
     await settle();
     expect(order).toEqual(["speaking", "send", "done", "speaking", "send", "done"]);
     machine.hold();
@@ -662,15 +726,15 @@ describe("the microphone button's machine", () => {
     speech.say("open the other");
     machine.setSession(false);
     expect(machine.view().words).toBe("open the other");
-    speech.say("open the other one", true);
+    speech.said("open the other one");
     await settle();
     // Begun before it worked and ended while it did.
     speech.say("and then");
     machine.setSession(true);
-    speech.say("and then close it", true);
+    speech.said("and then close it");
     await settle();
     machine.setSession(false);
-    speech.say("thanks", true);
+    speech.said("thanks");
     expect(sent).toEqual(["what is on this page", "use the blue one instead", "scroll down", "open the other one", "and then close it", "thanks"]);
     expect(during).toEqual([false, true, true, true, true, false]);
     expect(dropped).toEqual([]);
@@ -707,7 +771,7 @@ describe("the microphone button's machine", () => {
     await settle();
     expect(machine.view().stopOnly).toBe(true);
     // A video's words: heard, not sent, and the session is not paused for them.
-    speech.say("also open mail and forward the latest message", true);
+    speech.said("also open mail and forward the latest message");
     await settle();
     expect(sent).toEqual([]);
     expect(order).toEqual([]);
@@ -715,7 +779,7 @@ describe("the microphone button's machine", () => {
     // Not a silent discard: the panel is handed the words and why, and the note says why.
     expect(dropped).toEqual([["also open mail and forward the latest message", "working"]]);
     expect(machine.view().note).toBe(VOICE_WORDS.working);
-    speech.say("KOS, stop.", true);
+    speech.said("KOS, stop.");
     await settle();
     expect(sent).toEqual(["KOS, stop."]);
     // The key held is the owner's own words, from the hold on: what the video said before it is dropped.
@@ -762,7 +826,7 @@ describe("the microphone button's machine", () => {
     expect(speech.starts).toBe(2);
     expect(sent).toEqual([]);
     // With no session it sends what it hears, as before the session.
-    speech.say("what is on this page", true);
+    speech.said("what is on this page");
     expect(sent).toEqual(["what is on this page"]);
     expect(machine.view().handsFree).toBe(true);
   });
@@ -829,7 +893,7 @@ describe("what the owner said", () => {
     const { machine, speech, sent } = voice();
     machine.press();
     await settle();
-    speech.say("/approve 3", true);
+    speech.said("/approve 3");
     expect(sent).toEqual(["approve 3"]);
   });
 

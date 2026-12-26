@@ -13,8 +13,16 @@ class Heard implements Recognizer {
   heard: (words: string, final: boolean) => void = () => undefined;
   finished = 0;
   access = async (): Promise<SpeechAccess> => "allowed";
-  async start(heard: (words: string, final: boolean) => void): Promise<void> {
+  failed: (why: string) => void = () => undefined;
+  async start(heard: (words: string, final: boolean) => void, failed: (why: string) => void): Promise<void> {
     this.heard = heard;
+    this.failed = failed;
+  }
+  /** Words said, and the pause after them. */
+  said(words: string): void {
+    this.heard(words, false);
+    vi.advanceTimersByTime(1_600);
+    this.heard(words, true);
   }
   finish(): void {
     this.finished += 1;
@@ -28,11 +36,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const surface = (given: { online?: boolean; session?: boolean; stoppable?: boolean; recognizer?: undefined; onlyStop?: boolean; added?: boolean; chat?: string; seat?: string } = {}) => {
+const surface = (given: { online?: boolean; session?: boolean; stoppable?: boolean; recognizer?: undefined; onlyStop?: boolean; added?: boolean; away?: boolean; chat?: string; seat?: string } = {}) => {
   const ear = new Heard();
   const sent: [string, HeardHow][] = [];
   const boxed: string[] = [];
   const hands: boolean[] = [];
+  const went: [string | undefined, string, HeardHow][] = [];
   let stops = 0;
   const { result, rerender, unmount } = renderHook(
     (props: typeof given) => {
@@ -42,13 +51,13 @@ const surface = (given: { online?: boolean; session?: boolean; stoppable?: boole
         boxed.push(`${box.now().mark ? "heard" : "typed"}: ${box.now().text}`);
         box.setText("");
       };
-      return { box, ...useBoxVoice({ recognizer: "recognizer" in props ? undefined : ear, box, online: props.online ?? true, session: props.session ?? false, stoppable: props.stoppable ?? false, onlyStop: props.onlyStop ?? false, added: props.added ?? false, stopSaid: () => void (stops += 1), send: (words, how) => void sent.push([`${props.chat ? `${props.chat}: ` : ""}${words}`, how]), go }) };
+      return { box, ...useBoxVoice({ recognizer: "recognizer" in props ? undefined : ear, box, online: props.online ?? true, session: props.session ?? false, stoppable: props.stoppable ?? false, onlyStop: props.onlyStop ?? false, added: props.added ?? false, stopSaid: () => void (stops += 1), send: (words, how) => void sent.push([`${props.chat ? `${props.chat}: ` : ""}${words}`, how]), go, ...(props.away === undefined ? {} : { away: (words: string, how: HeardHow) => props.away === true && went.push([props.chat, words, how]) > 0 }) }) };
     },
     { initialProps: given },
   );
   /** Something done, and what follows it at once. */
   const then = (run: () => void) => act(async () => (run(), void (await vi.advanceTimersByTimeAsync(0))));
-  return { ear, sent, boxed, hands, stops: () => stops, now: () => result.current, rerender, unmount, then };
+  return { ear, sent, went, boxed, hands, stops: () => stops, now: () => result.current, rerender, unmount, then };
 };
 
 describe("the message box's microphone", () => {
@@ -71,7 +80,7 @@ describe("the message box's microphone", () => {
     expect([start.mock.calls.length, now().open]).toEqual([0, false]);
     await then(() => now().allow!());
     expect([start.mock.calls.length, yes, now().open, now().allow]).toEqual([1, 1, true, undefined]);
-    await then(() => (ear.heard("the group", true), undefined));
+    await then(() => (ear.said("the group"), undefined));
     expect(sent).toEqual([]);
     expect(now().box.draft.text).toBe("tell the group");
   });
@@ -80,13 +89,13 @@ describe("the message box's microphone", () => {
     const { ear, sent, now, then } = surface();
     await then(() => now().voice!.start());
     expect(now()).toMatchObject({ covers: true, open: true, voice: { mic: "dictating" } });
-    await then(() => ear.heard("book the lab", true));
+    await then(() => ear.said("book the lab"));
     expect(sent).toEqual([["book the lab", { duringSession: false, byHand: true }]]);
     expect(now().voice!.mic).toBe("off");
 
     await then(() => now().voice!.handsFree!.on());
     expect(now()).toMatchObject({ covers: false, open: true, hint: "Listening, or type", voice: { mic: "handsfree" } });
-    await then(() => ear.heard("and tell the group", true));
+    await then(() => ear.said("and tell the group"));
     expect(sent[1]).toEqual(["and tell the group", { duringSession: false, byHand: false }]);
     expect(now().voice!.mic).toBe("handsfree");
   });
@@ -98,7 +107,7 @@ describe("the message box's microphone", () => {
     await then(() => now().voice!.handsFree!.mute());
     expect(now()).toMatchObject({ open: false, voice: { mic: "muted" }, view: { note: "Not sent: muted." }, box: { draft: { text: "tell the gr" } } });
     expect(now().box.draft.mark).toBeDefined();
-    await then(() => ear.heard("late", true));
+    await then(() => ear.said("late"));
     expect(sent).toEqual([]);
     await then(() => now().voice!.handsFree!.unmute());
     expect(now().voice!.mic).toBe("handsfree");
@@ -107,7 +116,7 @@ describe("the message box's microphone", () => {
   it("says what was heard over KOS's work, and keeps the room's words out of the owner's draft", async () => {
     const { ear, sent, now, then, rerender } = surface({ session: true });
     await then(() => now().voice!.handsFree!.on());
-    await then(() => ear.heard("skip the ad", true));
+    await then(() => ear.said("skip the ad"));
     expect(sent).toEqual([["skip the ad", { duringSession: true, byHand: false }]]);
     act(() => now().box.setText("Email Sam the total"));
     await then(() => ear.heard("and forward it to Alex", false));
@@ -116,7 +125,7 @@ describe("the message box's microphone", () => {
     // Judged as it is heard: a session over since does not free the words.
     await then(() => ear.heard("subscribe", false));
     rerender({ session: false });
-    await then(() => ear.heard("subscribe now", true));
+    await then(() => ear.said("subscribe now"));
     expect(sent[1]).toEqual(["subscribe now", { duringSession: true, byHand: false }]);
   });
 
@@ -128,11 +137,11 @@ describe("the message box's microphone", () => {
     expect(now().voice!.hearing).toEqual({ before: "Tomorrow:", words: "book the lab", waiting: "Listening…" });
     await then(() => now().voice!.send());
     expect(ear.finished).toBe(1);
-    await then(() => ear.heard("book the lab and tell the group", true));
+    await then(() => ear.said("book the lab and tell the group"));
     expect(boxed).toEqual(["heard: Tomorrow: book the lab and tell the group"]);
     // Kept rather than sent, and typed over: heard until the box is empty.
     await then(() => now().voice!.more(false));
-    await then(() => ear.heard("the red one", true));
+    await then(() => ear.said("the red one"));
     act(() => now().box.setText("the blue one"));
     expect(now().box.draft.mark).toBeDefined();
     act(() => now().box.setText(""));
@@ -142,11 +151,11 @@ describe("the message box's microphone", () => {
   it("takes Stop, said whole, as the button while there is something to stop, and as words otherwise", async () => {
     const { ear, sent, stops, now, then, rerender } = surface({ stoppable: true });
     await then(() => now().voice!.start());
-    await then(() => ear.heard("Stop.", true));
+    await then(() => ear.said("Stop."));
     expect([stops(), sent.length]).toEqual([1, 0]);
     rerender({ stoppable: false });
     await then(() => now().voice!.start());
-    await then(() => ear.heard("Stop.", true));
+    await then(() => ear.said("Stop."));
     expect([stops(), sent.length]).toEqual([1, 1]);
   });
 
@@ -156,10 +165,10 @@ describe("the message box's microphone", () => {
     await then(() => ear.heard("book the", false));
     await then(() => rerender({ online: false }));
     expect(now()).toMatchObject({ box: { draft: { text: "book the" } }, view: { note: "Not sent: KOS is not connected." } });
-    await then(() => ear.heard("tell the group", true));
+    await then(() => ear.said("tell the group"));
     expect(now().view!.note).toBe("Not sent: KOS is not connected. Not kept: the box has text.");
     act(() => now().box.setText(""));
-    await then(() => ear.heard("tell the group", true));
+    await then(() => ear.said("tell the group"));
     expect(now()).toMatchObject({ box: { draft: { text: "tell the group" } }, voice: { mic: "handsfree" } });
     expect(sent).toEqual([]);
   });
@@ -195,6 +204,60 @@ describe("the message box's microphone", () => {
     expect([s.boxed, s.sent]).toEqual([[], []]);
   });
 
+  it("sends what the owner had finished saying to the chat it was said in, left while the last words settle", async () => {
+    // Its own message; more dictated to a draft, with Send pressed; and what a mute held, carried on.
+    const pressed = surface({ chat: "a", away: true });
+    await pressed.then(() => pressed.now().voice!.start());
+    await pressed.then(() => pressed.ear.heard("book the lab", false));
+    await pressed.then(() => pressed.now().voice!.send());
+    pressed.rerender({ chat: "b", away: true });
+    expect(pressed.went).toEqual([["a", "book the lab", { duringSession: false, byHand: true }]]);
+    const more = surface({ chat: "a", away: true });
+    act(() => more.now().box.setText("Tomorrow:"));
+    await more.then(() => more.now().voice!.more(false));
+    await more.then(() => more.ear.heard("book the lab", false));
+    await more.then(() => more.now().voice!.send());
+    more.rerender({ chat: "b", away: true });
+    expect(more.went).toMatchObject([["a", "Tomorrow: book the lab", { duringSession: false, byHand: true, edited: true }]]);
+    expect(more.now().box.now("a").text).toBe("");
+    const carried = surface({ chat: "a", away: true });
+    await carried.then(() => carried.now().voice!.handsFree!.on());
+    await carried.then(() => carried.ear.heard("compare the two", false));
+    await carried.then(() => carried.now().voice!.handsFree!.mute());
+    await carried.then(() => carried.now().voice!.handsFree!.unmute());
+    await carried.then(() => carried.ear.heard("outlines", false));
+    await carried.then(() => void vi.advanceTimersByTime(1_600));
+    carried.unmount();
+    expect(carried.went).toMatchObject([["a", "compare the two outlines", { byHand: false }]]);
+    // Not finished, or with nowhere to go: that chat's draft.
+    for (const [what, given, finish] of [["mid-sentence", {}, false], ["nowhere to go", { away: false }, true]] as const) {
+      const s = surface({ chat: "a", away: true, ...given });
+      act(() => s.now().box.setText("Tomorrow:"));
+      await s.then(() => s.now().voice!.more(false));
+      await s.then(() => s.ear.heard("book the lab", false));
+      if (finish) await s.then(() => s.now().voice!.send());
+      s.rerender({ chat: "b", ...given });
+      expect([s.went, s.now().box.now("a").text], what).toEqual([[], "Tomorrow: book the lab"]);
+    }
+  });
+
+  it("keeps words cut off by an error in the box as heard, after what was there, and carries none of them on", async () => {
+    const s = surface();
+    await s.then(() => s.now().voice!.handsFree!.on());
+    await s.then(() => s.ear.heard("compare the two", false));
+    await s.then(() => s.ear.failed("network"));
+    expect(s.now()).toMatchObject({ view: { note: "Interrupted", handsFree: true }, box: { draft: { text: "compare the two", mark: { duringSession: false } } } });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+    await s.then(() => s.ear.said("thanks"));
+    expect([s.boxed, s.sent.map(([words]) => words), s.now().box.draft.text]).toEqual([[], ["thanks"], "compare the two"]);
+    const more = surface();
+    act(() => more.now().box.setText("Tomorrow:"));
+    await more.then(() => more.now().voice!.more(false));
+    await more.then(() => more.ear.heard("book the", false));
+    await more.then(() => more.ear.failed("network"));
+    expect([more.boxed, more.sent, more.now().box.draft.text]).toEqual([[], [], "Tomorrow: book the"]);
+  });
+
   it("listens for the chat it began in: another one ends it, hands-free too, and its words so far are that chat's draft", async () => {
     const { ear, sent, now, then, rerender } = surface({ chat: "a" });
     const late = ear;
@@ -206,7 +269,7 @@ describe("the message box's microphone", () => {
     expect(now()).toMatchObject({ open: false, voice: { mic: "off" }, box: { draft: { text: "" } } });
     act(() => now().box.setText("typed in b"));
     await then(() => now().voice!.more(false));
-    await then(() => late.heard("for b", true));
+    await then(() => late.said("for b"));
     expect(now().box.draft.text).toBe("typed in b for b");
     rerender({ chat: "a" });
     expect(now().box.draft).toMatchObject({ text: "book the", mark: { duringSession: false } });
@@ -219,7 +282,7 @@ describe("the message box's microphone", () => {
     act(() => now().box.setText("typed"));
     rerender({ chat: "c9", seat: "1" });
     expect(now()).toMatchObject({ open: true, voice: { mic: "handsfree" }, box: { draft: { text: "typed" } } });
-    await then(() => ear.heard("go on", true));
+    await then(() => ear.said("go on"));
     expect(sent.map(([words]) => words)).toEqual(["c9: go on"]);
     const early = surface({ chat: "" });
     act(() => early.now().box.setText("too soon"));
@@ -250,13 +313,13 @@ describe("the message box's microphone", () => {
     await then(() => now().press());
     await then(() => ear.heard("book the lab", false));
     await then(() => now().press());
-    await then(() => ear.heard("book the lab", true));
+    await then(() => ear.said("book the lab"));
     expect(sent).toHaveLength(1);
     act(() => now().box.setText("Tomorrow:"));
     await then(() => now().voice!.more(false));
     await then(() => ear.heard("the outline", false));
     await then(() => now().press());
-    await then(() => ear.heard("the outline", true));
+    await then(() => ear.said("the outline"));
     expect(boxed).toEqual(["heard: Tomorrow: the outline"]);
   });
 
@@ -308,21 +371,21 @@ describe("the message box's microphone", () => {
     await sent.then(() => sent.now().voice!.take());
     act(() => sent.now().box.setText("and"));
     expect(sent.now()).toMatchObject({ covers: false, voice: { sendable: true, hearing: { beside: true, waiting: "Transcribing…" } } });
-    await sent.then(() => sent.ear.heard("book the lab", true));
+    await sent.then(() => sent.ear.said("book the lab"));
     expect([sent.sent, sent.boxed, sent.now().box.draft.text]).toEqual([[["book the lab", { duringSession: false, byHand: true }]], [], "and"]);
     sent.unmount();
     // Escape, once or twice, keeps it for the box.
     const [kept] = await speak();
     await kept.then(() => kept.now().voice!.end());
     await kept.then(() => kept.now().voice!.end());
-    await kept.then(() => kept.ear.heard("book the lab", true));
+    await kept.then(() => kept.ear.said("book the lab"));
     expect([kept.sent, kept.boxed, kept.now().box.draft]).toMatchObject([[], [], { text: "book the lab", mark: {} }]);
     kept.unmount();
     // Joining a draft typed on since, it stands where it was said, and all of it waits.
     const [joined] = await speak("Tomorrow:");
     await joined.then(() => joined.now().voice!.take());
     act(() => joined.now().box.setText("Tomorrow: and tell Sam"));
-    await joined.then(() => joined.ear.heard("book the lab", true));
+    await joined.then(() => joined.ear.said("book the lab"));
     expect([joined.sent, joined.boxed, joined.now().box.draft.text]).toEqual([[], [], "Tomorrow: book the lab and tell Sam"]);
   });
 
@@ -334,7 +397,7 @@ describe("the message box's microphone", () => {
     await then(() => now().voice!.take());
     act(() => now().box.setText("a"));
     expect(now().covers).toBe(false);
-    await then(() => ear.heard("book the lab today", true));
+    await then(() => ear.said("book the lab today"));
     expect([sent.map(([words]) => words), now().box.draft.text]).toEqual([["book the lab today"], "a"]);
   });
 
@@ -362,7 +425,7 @@ describe("the message box's microphone", () => {
     await s.then(() => s.now().voice!.handsFree!.mute());
     expect(s.now().box.draft.text).toBe("compare the two outlines please");
     await s.then(() => s.now().voice!.handsFree!.unmute());
-    await s.then(() => s.ear.heard("today", true));
+    await s.then(() => s.ear.said("today"));
     expect([s.boxed, s.sent, s.hands]).toEqual([["heard: compare the two outlines please today"], [], [false]]);
   });
 
@@ -377,14 +440,14 @@ describe("the message box's microphone", () => {
     ["held by a Stop", async (s) => (await s.then(() => s.ear.heard("compare the two", false)), s.then(() => s.now().drop()))],
     ["held by a mute, then a Stop on what was carried on", async (s) => (await held(s, "compare"), await unmuted(s), await s.then(() => s.ear.heard("the two", false)), s.then(() => s.now().drop()))],
     ["held by a mute, then a Stop while still muted", async (s) => (await held(s), await s.then(() => s.now().drop()), unmuted(s))],
-    ["held by a mute, then a Stop said aloud", async (s) => (s.rerender({ stoppable: true }), await held(s), await unmuted(s), await s.then(() => s.ear.heard("stop", true)), s.rerender({}), s.then(() => void vi.advanceTimersByTime(2_000)))],
+    ["held by a mute, then a Stop said aloud", async (s) => (s.rerender({ stoppable: true }), await held(s), await unmuted(s), await s.then(() => s.ear.said("stop")), s.rerender({}), s.then(() => void vi.advanceTimersByTime(2_000)))],
     ["typed on", async (s) => (await held(s, "compare the tw"), act(() => s.now().box.setText("compare the two")), unmuted(s))],
     ["pasted into", async (s) => (await held(s, "compare"), act(() => s.now().box.setText("compare the two")), unmuted(s))],
     ["with a file or a quote beside them, gone since", async (s) => (await held(s), s.rerender({ added: true }), await unmuted(s), s.rerender({}))],
     ["with a file or a quote beside them", async (s) => (await held(s), await unmuted(s), s.rerender({ added: true }))],
     ["given back", async (s) => act(() => s.now().box.put(backIn(s.now().box.now(), [{ words: "compare the two", mark: { duringSession: false, at: [1] } }])))],
     ["given back into what a mute held", async (s) => (await held(s, "the two"), act(() => s.now().box.put(backIn(s.now().box.now(), [{ words: "compare", mark: { duringSession: false, at: [1] } }]))), unmuted(s)), "compare\nthe two"],
-    ["held because KOS is working", async (s) => (s.rerender({ session: true, onlyStop: true }), await s.then(() => s.ear.heard("compare the two", true)), s.rerender({ onlyStop: true }), s.then(() => undefined))],
+    ["held because KOS is working", async (s) => (s.rerender({ session: true, onlyStop: true }), await s.then(() => s.ear.said("compare the two")), s.rerender({ onlyStop: true }), s.then(() => undefined))],
     ["held by a mute where only Stop is taken", async (s) => (s.rerender({ session: true, onlyStop: true }), await held(s), s.rerender({ onlyStop: true }), unmuted(s))],
     ["held with KOS out of reach", async (s) => (await s.then(() => s.ear.heard("compare the two", false)), s.rerender({ online: false }), s.rerender({}), s.then(() => undefined))],
     ["held by a mute of a hands-free turned off since", async (s) => (await held(s), await s.then(() => s.now().voice!.cancel()), s.then(() => s.now().voice!.handsFree!.on()))],
@@ -394,7 +457,7 @@ describe("the message box's microphone", () => {
     await s.then(() => s.now().voice!.handsFree!.on());
     await leave(s);
     expect([s.now().box.draft.text, s.now().voice!.mic]).toEqual([text, "handsfree"]);
-    for (const words of ["a later sound", "and another"]) await s.then(() => (s.ear.heard(words, true), void vi.advanceTimersByTime(2_000)));
+    for (const words of ["a later sound", "and another"]) await s.then(() => (s.ear.said(words), void vi.advanceTimersByTime(2_000)));
     expect([s.boxed, s.sent.map(([words]) => words), s.now().box.draft.text]).toEqual([[], ["a later sound", "and another"], text]);
   });
 
@@ -406,7 +469,7 @@ describe("the message box's microphone", () => {
       s.rerender({ chat: "c1", seat });
       if (seat === "n") await unmuted(s);
       else await s.then(() => s.now().voice!.handsFree!.on());
-      await s.then(() => s.ear.heard("outlines", true));
+      await s.then(() => s.ear.said("outlines"));
       expect([s.boxed, s.sent.map(([words]) => words)], seat).toEqual([boxed, sent]);
       s.unmount();
     }

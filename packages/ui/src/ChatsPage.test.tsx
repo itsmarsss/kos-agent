@@ -569,12 +569,17 @@ describe("the dashboard's microphone", () => {
       Heard.last = this;
     }
     start(): void {}
-    stop(): void {}
-    abort(): void {}
-    /** A whole thing said, as the recognizer ends it. */
-    say(words: string): void {
-      this.onresult?.({ results: [[{ transcript: words }]] });
+    stop(): void {
       this.onend?.();
+    }
+    abort(): void {}
+    /** A whole thing said, and the pause after it, which is not waited out. */
+    async say(words: string): Promise<void> {
+      const timeout = globalThis.setTimeout;
+      const quick = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number) => timeout(run, ms === 1_600 ? 0 : ms)) as typeof setTimeout);
+      this.onresult?.({ results: [[{ transcript: words }]] });
+      quick.mockRestore();
+      await new Promise((done) => timeout(done, 5));
     }
   }
   beforeEach(() => {
@@ -703,6 +708,40 @@ describe("the dashboard's microphone", () => {
     expect((screen.getByRole("textbox", { name: "Message Kitchen" }) as HTMLTextAreaElement).value).toBe("");
     await act(async () => rerender(at("c1")));
     expect((screen.getByRole("textbox", { name: "Message Garden" }) as HTMLTextAreaElement).value).toBe("water the");
+  });
+
+  it("sends what was finished to the chat it was said in, left while its last words settle, and holds a secret in that chat's box", async () => {
+    sends();
+    const at = (id: string) => pageOf(id, [chat, { ...chat, id: "c2", title: "Kitchen" }]);
+    const { rerender } = render(at("c1"));
+    const kitchen = async (): Promise<string> => ((await screen.findByRole("textbox", { name: "Message Kitchen" })) as HTMLTextAreaElement).value;
+    // Send was pressed for all of the box: the file in it goes too, and none of it is left in either chat.
+    await screen.findByRole("textbox", { name: "Message Garden" });
+    fireEvent.change(field(), { target: { value: "Read this and" } });
+    await act(async () => void fireEvent.change(document.querySelector('.chats-composer input[type="file"]')!, { target: { files: [new File(["words"], "notes.md", { type: "text/markdown" })] } }));
+    await screen.findByRole("button", { name: "Remove notes.md" });
+    await act(async () => void fireEvent.keyDown(field(), { key: "d", ctrlKey: true }));
+    Heard.last.stop = () => undefined;
+    await partly("list the plants");
+    await press("Send what was heard");
+    await act(async () => rerender(at("c2")));
+    expect(vi.mocked(api.message).mock.calls.map(([text, to, files]) => [text, to, files?.map((f) => f.name)])).toEqual([["Read this and list the plants", "c1", ["notes.md"]]]);
+    await act(async () => rerender(at("c1")));
+    expect([field().value, screen.queryByRole("button", { name: "Remove notes.md" })]).toEqual(["", null]);
+    vi.mocked(api.message).mockClear();
+    for (const words of ["water the plants", "4242 4242 4242 4242"]) {
+      await press("Talk to KOS");
+      // Its last words are late.
+      Heard.last.stop = () => undefined;
+      await partly(words);
+      await press("Send what was heard");
+      await act(async () => rerender(at("c2")));
+      expect(await kitchen()).toBe("");
+      expect(screen.queryByText(/^Not sent\./)).toBeNull();
+      await act(async () => rerender(at("c1")));
+    }
+    expect(vi.mocked(api.message).mock.calls.map(([text, to, , heard]) => [text, to, heard?.at.length])).toEqual([["water the plants", "c1", 1]]);
+    expect(field().value).toBe("4242 4242 4242 4242");
   });
 
   it("holds back what sounds like a secret, in the box", async () => {
