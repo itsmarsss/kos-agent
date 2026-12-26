@@ -29,6 +29,7 @@ const { Kernel } = await import("../kernel/kernel.js");
 const { BEHAVIOUR_KEY } = await import("../kernel/behaviour.js");
 const { grantOf } = await import("../memory/callers.js");
 const { startJob } = await import("./actions.js");
+const { jobStart } = await import("./writes.js");
 
 describe("a caller's job on the SDK engine", () => {
   let root: string;
@@ -70,7 +71,9 @@ describe("a caller's job on the SDK engine", () => {
   it("waits for the owner once the engine's own figures reach the day's dollars, and by its jobs alone where it gives none", async () => {
     const { caller } = kernel.callers.create("helper", { grant: grantOf({ mode: "act", dailyJobs: 3, dailyUsd: 1 }) });
     const run = async (task: string): Promise<string> => {
-      const { status } = jobStart(kernel, caller, { task });
+      const ran = sdk.asked.length;
+      const { status } = jobStart(kernel, kernel.callers.get(caller.id)!, { task });
+      if (status === "started") await vi.waitFor(() => expect(sdk.asked).toHaveLength(ran + 1));
       await vi.waitFor(() => expect(kernel.busyConversations()).toEqual([]));
       return status as string;
     };
