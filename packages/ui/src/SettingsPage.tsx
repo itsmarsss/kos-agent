@@ -169,7 +169,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
   );
   const results = (
     <div className="set-results" role="listbox" aria-label="Settings found">
-      {hits.length === 0 && <EmptyState variant="inline" className="set-results-none">Nothing called that. Try another word.</EmptyState>}
+      {hits.length === 0 && <EmptyState variant="inline" className="set-results-none">Nothing called that</EmptyState>}
       {hits.map((hit, i) => (
         <button
           key={`${hit.tab}:${hit.sub ?? ""}:${hit.label ?? ""}`}
@@ -278,7 +278,7 @@ function SettingsShell({ data, error, stale = false, failed = false, onRetry, ta
             ) : (
               <SettingsLoading />
             )}
-            {active === "general" && <p className="page-note">Changes save as you make them; each can be undone from its toast.</p>}
+
           </m.div>
         </Unconfirmed>
       </div>

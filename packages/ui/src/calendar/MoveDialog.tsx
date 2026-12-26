@@ -96,8 +96,8 @@ export function MoveDialog({
           {repeating && pending.item.occurrence && (
             <p className="hint">
               {allowAll
-                ? `It repeats. Move only the one on ${dayWords(pending.item.occurrence, "long")}, or every one in the series by as much?`
-                : `It repeats on a day its rule names, which cannot move by this much: only the one on ${dayWords(pending.item.occurrence, "long")} moves.`}
+                ? `It repeats. Move only the one on ${dayWords(pending.item.occurrence, "long")}, or the whole series?`
+                : `Only the one on ${dayWords(pending.item.occurrence, "long")} moves: its series is fixed to its day.`}
             </p>
           )}
         </div>

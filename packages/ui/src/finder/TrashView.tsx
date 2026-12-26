@@ -76,6 +76,7 @@ export function TrashView({ onChanged, onDone, onError, onCount, where }: { onCh
                 const r = [...document.querySelectorAll<HTMLElement>(".finder-trash [data-row-id]")].find((el) => el.dataset.rowId === item.id)?.getBoundingClientRect();
                 setMenu({ item, at: r ? { x: r.left + 24, y: r.bottom } : { x: 0, y: 0 } });
               }}
+              onHold={(_, at) => setMenu({ item, at })}
             />
           ))}
         </RowGroup>

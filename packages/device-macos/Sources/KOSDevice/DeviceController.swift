@@ -26,12 +26,14 @@ final class DeviceController {
   /// A KOS's face, as it last sent it.
   var faceOf: (String) -> FaceLook = { _ in .kos }
   /// The owner stopped the session or the ask, by the KOS and the chat it was for: that chat's turn stops too.
-  var onOwnerStop: ((String, String?) -> Void)?
+  var onOwnerStop: ((String, String?, OwnerStop.Reason) -> Void)?
   /// The owner's own hand took the Mac, or pressed the bar's Pause.
   var onOwnerHand: (() -> Void)?
   /// The key the owner holds to talk, and whether KOS for Mac holds it: held, it is theirs to KOS and never their
   /// hand taking over; held or not, KOS never presses it.
   var talkKey: () -> TalkKey.Binding = { .none }
+  /// The key that mutes the microphone, while KOS for Mac holds it: theirs to KOS as the talk key is.
+  var muteKey: () -> KeyCombo? = { nil }
   /// KOS for Mac's own windows beyond the overlay (the chat), stepping aside for KOS's pointer: true while it acts.
   var letThrough: ((Bool) -> Void)?
   /// KOS for Mac's own windows give up the keyboard, so what KOS types lands in the app it works in.
@@ -111,7 +113,7 @@ final class DeviceController {
       self?.ownerInput(kind)
     }
     owner.onDoubleEscape = { [weak self] in self?.stop() }
-    owner.talkKey = { [weak self] in self?.talkKey().exempt }
+    owner.voiceKeys = { [weak self] in [self?.talkKey().exempt, self?.muteKey()].compactMap { $0 } }
     owner.onOwnerScroll = { [weak self] in self?.scrolled() }
     owner.isFromKOS = { [weak injector] event in injector?.posted(event) ?? false }
     // Keys typed to KOS's own windows are no takeover, and are still the owner typing: KOS waits for them (OwnerTyping).
@@ -640,8 +642,8 @@ final class DeviceController {
   }
 
   private func tick() {
-    // A notice missed ends it two seconds late rather than never.
-    if awayLooks.saw(away: OwnerAway.system.isAwayNow) { return ownerLeft() }
+    // A notice missed ends it, and the listening with it, two seconds late rather than never.
+    if awayLooks.saw(away: OwnerAway.system.isAwayNow) { return OwnerAway.system.leftUnsaid() }
     if let reason = sessions.due(Date()) { end(reason) }
   }
 
@@ -726,14 +728,16 @@ final class DeviceController {
   }
 
   /// The owner's Stop, from the bar, the menu or the chat: the session or the ask ends here at once.
-  func stop() {
+  func stop(_ reason: OwnerStop.Reason = .pressed) {
     // Remembered for the KOS that was at work or asking: its next start asks, grant or not (Stops).
-    for origin in Set([sessions.origin, whole.kos].compactMap { $0 }) { stops.stopped(origin, now: Date()) }
+    // A grant removed is no Stop of Whole screen's: a session on a grant is not in it (turnOnWhole).
+    let ofWhole = reason == .pressed ? whole.kos : nil
+    for origin in Set([sessions.origin, ofWhole].compactMap { $0 }) { stops.stopped(origin, now: Date()) }
     if let origin = sessions.origin {
       let conversation = sessions.live?.conversation ?? asking?.conversation
-      onOwnerStop?(origin, conversation)
+      onOwnerStop?(origin, conversation, reason)
     }
-    endWhole(.owner)
+    if ofWhole != nil { endWhole(.owner) }
     end(.owner)
   }
 
@@ -763,6 +767,9 @@ final class DeviceController {
     RunLoop.main.add(ticker, forMode: .common)
     wholeTicker = ticker
     if let session = sessions.live, inWhole {
+      // It stands on the mode now and ends with it, whatever becomes of the grant it began on.
+      grantInUse = nil
+      grantKOS = nil
       if session.paused { whole.pause() }
       emit(.sessionWhole, SessionWholeEvent(session: session.id, on: true), to: sessions.origin)
     }
@@ -791,19 +798,19 @@ final class DeviceController {
   /// A standing grant removed in Settings: gone at once, and a live session started on it ends with it.
   func removeGrant(_ target: GrantTarget, for kos: String) {
     settings.editGrants { $0.remove(target, for: kos) }
-    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: target, from: kos) { stop() }
+    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: target, from: kos) { stop(.grantRemoved) }
   }
 
   func removeAllGrants() {
     settings.editGrants { $0.removeAll() }
-    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: nil, from: nil) { stop() }
+    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: nil, from: nil) { stop(.grantRemoved) }
   }
 
   /// A KOS unpaired: its grants are gone with it (Settings.forget), and a session of its that started on one ends.
   func forgot(kos: String) {
     stops.forget(kos: kos)
     if whole.kos == kos { endWhole(.line) }
-    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: nil, from: kos) { stop() }
+    if ShutOff.ends(sessionOn: grantInUse, of: grantKOS, removed: nil, from: kos) { stop(.grantRemoved) }
   }
 
   /// "Pause KOS on this Mac": on, whatever is live or being asked ends now, and nothing starts until it is off.

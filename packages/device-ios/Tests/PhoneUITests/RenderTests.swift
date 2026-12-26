@@ -197,6 +197,18 @@ struct RenderTests {
     try render("chat-listening") { Tabbed { ChatScreen(phone: phone) } }
   }
 
+  @Test func heardWordsInTheBox() throws {
+    let phone = Phone.preview()
+    conversation(phone)
+    for (name, words) in [("one", "Forward the invoice"), ("lines", "Remind me to call the bike shop at nine and move the service to Sunday morning")] {
+      phone.chat.sayHeard(words)
+      phone.chat.giveBack("The line to KOS dropped. Your words are back in the box.")
+      #expect(phone.chat.draftHeard)
+      try render("chat-heard-draft-\(name)") { Tabbed { ChatScreen(phone: phone) } }
+      phone.chat.draft = ""
+    }
+  }
+
   @Test func anAskWaiting() throws {
     let phone = Phone.preview()
     conversation(phone)

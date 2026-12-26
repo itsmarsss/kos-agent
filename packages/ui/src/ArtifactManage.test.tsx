@@ -208,7 +208,7 @@ describe("managing an artifact from its viewer", () => {
     openViewer(BRIEF, back);
     vi.spyOn(api, "trashArtifact").mockResolvedValue({ ...BRIEF, trashedAt: Date.now() });
     fireEvent.click(await menuItem("Move to trash"));
-    const notice = await screen.findByText(/This artifact is in the trash/);
+    const notice = await screen.findByText(/^In the trash/);
     expect(screen.queryByRole("button", { name: "History" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Ask KOS" })).toBeNull();
     // The menu now holds the way back too.
@@ -229,10 +229,10 @@ describe("managing an artifact from its viewer", () => {
   it("restores one opened from the trash", async () => {
     openViewer(OLD);
     const restored = vi.spyOn(api, "restoreArtifact").mockResolvedValue({ ...OLD, trashedAt: undefined } as never);
-    const box = (await screen.findByText(/This artifact is in the trash/)).closest(".artifact-trashed") as HTMLElement;
+    const box = (await screen.findByText(/^In the trash/)).closest(".artifact-trashed") as HTMLElement;
     fireEvent.click(within(box).getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(restored).toHaveBeenCalledWith("old"));
-    await waitFor(() => expect(screen.queryByText(/This artifact is in the trash/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/^In the trash/)).toBeNull());
     expect(screen.getByText("Restored “Old memo”").closest(".kos-toast--success")).toBeTruthy();
     expect(screen.getByRole("button", { name: "History" })).toBeTruthy();
   });

@@ -139,6 +139,12 @@ struct ChatTests {
     // Heard while KOS worked the device: both marks.
     let over = try #require(object(ChatEvent.send(text: "hi", beside: .none, said: .heard(duringSession: true, byHand: false)).frame())["data"] as? [String: Any])
     #expect(over["voice"] as? Bool == true && over["duringSession"] as? Bool == true)
+    // Sent since from the box: how long ago each thing in it was heard, never less than none.
+    #expect(plain["heardAgo"] == nil && over["heardAgo"] == nil)
+    let now = Date(timeIntervalSince1970: 1_000)
+    let kept = Said.kept(HeardMark(duringSession: false, at: [now.addingTimeInterval(-120), now.addingTimeInterval(5)]))
+    let later = try #require(object(ChatEvent.send(text: "hi", beside: .none, said: kept).frame(now: now))["data"] as? [String: Any])
+    #expect(later["voice"] as? Bool == true && later["duringSession"] == nil && later["heardAgo"] as? [Int] == [120_000, 0])
     #expect(plain["quote"] == nil)
     let stop = try object(ChatEvent.stop.frame())
     #expect(stop["name"] as? String == "chat.stop")

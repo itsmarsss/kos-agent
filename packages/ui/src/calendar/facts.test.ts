@@ -20,7 +20,7 @@ describe("what an item's sheet and card say", () => {
     expect(work({ ...run, blob: "watch" }, {})).toEqual({ Blob: [{ kind: "blob", id: "watch" }] });
     expect(said.Schedule).toBe("Every hour at 7 minutes past");
     expect(said["Next run"]).toMatch(/^Today, 10:07/);
-    expect(fixedWords(run)).toBe("Change the schedule to move this.");
+    expect(fixedWords(run)).toBe("Moves with its schedule.");
     const paused = facts(run, { detail: { ...detail, schedule: { ...detail.schedule, enabled: false, nextRun: null } } });
     expect(paused.Schedule).toMatch(/, paused$/);
     expect(paused["Next run"]).toBe("None while paused");

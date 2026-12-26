@@ -6,12 +6,12 @@ import { foldWords, isFold } from "./runs.js";
 import { addDays, clockOf, dayWords, daysBetween, todayIn, wallOf } from "./time.js";
 
 /** The sources, each by the name the owner knows it by. An account's own label names its events (`sourceWords`). */
-export const SOURCES: readonly { id: CalendarSource; label: string; hint: string }[] = [
-  { id: "local", label: "KOS", hint: "Events, deadlines and reminders you or KOS made" },
-  { id: "google", label: "Google", hint: "A Google account's calendars, read only" },
-  { id: "microsoft", label: "Outlook", hint: "A Microsoft account's Outlook calendars, read only" },
-  { id: "cron", label: "Runs", hint: "Each schedule's runs, to come and past" },
-  { id: "task", label: "Tasks", hint: "Tasks with a due date" },
+export const SOURCES: readonly { id: CalendarSource; label: string; hint?: string }[] = [
+  { id: "local", label: "KOS" },
+  { id: "google", label: "Google", hint: "Read only" },
+  { id: "microsoft", label: "Outlook", hint: "Read only" },
+  { id: "cron", label: "Runs" },
+  { id: "task", label: "Tasks" },
 ];
 
 /** Each provider's calendar by the name the owner knows it by. */
@@ -23,7 +23,8 @@ export interface LegendEntry {
   key: string;
   source: CalendarSource;
   label: string;
-  hint: string;
+  /** What cannot be told from its name. */
+  hint?: string;
   color?: string;
 }
 
@@ -31,9 +32,9 @@ export interface LegendEntry {
 export function legendOf(feed: Pick<CalendarFeed, "accounts"> | null): LegendEntry[] {
   const own = (id: CalendarSource): LegendEntry => {
     const s = SOURCES.find((x) => x.id === id)!;
-    return { key: id, source: id, label: s.label, hint: s.hint };
+    return { key: id, source: id, label: s.label, ...(s.hint ? { hint: s.hint } : {}) };
   };
-  const accounts = Object.entries(feed?.accounts ?? {}).map(([id, a]): LegendEntry => ({ key: id, source: a.provider, label: a.label, hint: `${a.label}'s ${PROVIDER_CALENDAR[a.provider]}, read only`, color: a.color }));
+  const accounts = Object.entries(feed?.accounts ?? {}).map(([id, a]): LegendEntry => ({ key: id, source: a.provider, label: a.label, hint: "Read only", color: a.color }));
   return [own("local"), ...accounts, own("cron"), own("task")];
 }
 

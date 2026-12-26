@@ -1,4 +1,4 @@
-import { type ChipOption, Chips, Count, EmptyState, Face, NavIcon, NotFound, PageBar, PlusIcon, Skeleton, useSheetMode, When } from "@kos/kit";
+import { type ChipOption, Chips, Count, EmptyState, Face, heldItems, HoldMore, NavIcon, NotFound, PageBar, PlusIcon, Skeleton, Tile, useHeldMenu, useSheetMode, When, type HeldMenu } from "@kos/kit";
 import { SPAN_COLUMNS, WORKSPACE_SCOPE, sameAnchor, type ArtifactKind, type HtmlPage, type PartAnchor, type WidgetOutline, timeWords } from "@kos/shared";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type Ref } from "react";
 
@@ -13,7 +13,7 @@ import { Select, type SelectOption } from "./Select.js";
 import { ArtifactHead, ArtifactMenu, type MenuItem } from "./ArtifactHead.js";
 import { emptyWords, TrashNotice, useArtifactOps, type ArtifactChange } from "./ArtifactManage.js";
 import { TrashList } from "./ArtifactTrash.js";
-import { ConfirmButton } from "./kit.js";
+import { ConfirmButton, ConfirmRow } from "./kit.js";
 import { NewArtifactDialog, type NewArtifactProps } from "./NewArtifact.js";
 import { DeckPresenter } from "./DeckPresenter.js";
 import { openAudience, presentSession } from "./presentlink.js";
@@ -93,17 +93,7 @@ export function ArtifactCard({ a, projects, theme, onOpen, menu }: { a: Artifact
   return (
     <div className="artifact-card-wrap">
       <button type="button" className="artifact-card" onClick={onOpen}>
-        <span className="artifact-thumb" data-kind={a.artifactKind}>
-          {a.capturedAt ? (
-            <Signed url={`/api/artifacts/${encodeURIComponent(a.id)}/thumb?theme=${theme}&v=${Math.round(a.capturedAt)}`}>{(src, again) => <img src={src} alt="" loading="lazy" onError={again} />}</Signed>
-          ) : a.outline?.length ? (
-            <WidgetOutlineThumb outline={a.outline} />
-          ) : (
-            <span className="artifact-thumb-mark">
-              <NavIcon name={a.artifactKind} />
-            </span>
-          )}
-        </span>
+        <ArtifactThumb a={a} theme={theme} />
         <span className="artifact-card-body">
           <span className="artifact-card-title">{a.title}</span>
           {a.description && <span className="artifact-card-desc">{a.description}</span>}
@@ -126,6 +116,46 @@ export function ArtifactCard({ a, projects, theme, onOpen, menu }: { a: Artifact
   );
 }
 
+/** An artifact's capture, an older widget page's outline, or its kind's mark. */
+export function ArtifactThumb({ a, theme }: { a: ArtifactSummary; theme: "light" | "dark" }): ReactElement {
+  return (
+    <span className="artifact-thumb" data-kind={a.artifactKind}>
+      {a.capturedAt ? (
+        <Signed url={`/api/artifacts/${encodeURIComponent(a.id)}/thumb?theme=${theme}&v=${Math.round(a.capturedAt)}`}>{(src, again) => <img src={src} alt="" loading="lazy" onError={again} />}</Signed>
+      ) : a.outline?.length ? (
+        <WidgetOutlineThumb outline={a.outline} />
+      ) : (
+        <span className="artifact-thumb-mark">
+          <NavIcon name={a.artifactKind} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * One artifact on a phone: the kit's tile, its capture small in the lead's
+ * place, the title, one line of kind, owner and when. No ⋯ on it: its verbs
+ * are a long press away (`held`, the gallery's menu).
+ */
+export function ArtifactTile({ a, projects, theme, onOpen, held }: { a: ArtifactSummary; projects?: Project[] | undefined; theme: "light" | "dark"; onOpen: () => void; held: HeldMenu }): ReactElement {
+  return (
+    <Tile
+      id={a.id}
+      title={a.title}
+      onOpen={onOpen}
+      held={held.held === a.id}
+      quiet={a.trashedAt !== undefined}
+      className="artifact-tile"
+      lead={<ArtifactThumb a={a} theme={theme} />}
+      meta={[kindWord(a), projects && <span className="artifact-card-owner"><OwnerMark record={a} projects={projects} /></span>]}
+      time={<When at={a.trashedAt ?? a.updatedAt} />}
+    >
+      <HoldMore id={a.id} name={a.title} menu={held} />
+    </Tile>
+  );
+}
+
 /**
  * An older widget page, which artifacts.check never draws, as the shape its
  * spec gives it: a title, then each widget in its width on the page's twelve
@@ -145,7 +175,13 @@ function WidgetOutlineThumb({ outline }: { outline: WidgetOutline[] }): ReactEle
   );
 }
 
-function CardGrid({ items, label, children }: { items: ArtifactSummary[]; label: string; children: (a: ArtifactSummary) => ReactElement }): ReactElement {
+function CardGrid({ items, label, tiles, children }: { items: ArtifactSummary[]; label: string; /** A phone: the cards are tiles (each its own item), and a long press on one is the list's to hear. */ tiles?: HeldMenu["area"] | undefined; children: (a: ArtifactSummary) => ReactElement }): ReactElement {
+  if (tiles)
+    return (
+      <ul className="tiles arrive" aria-label={label} {...tiles}>
+        {items.map(children)}
+      </ul>
+    );
   return (
     <ul className="artifact-grid arrive" aria-label={label}>
       {items.map((a) => (
@@ -277,7 +313,8 @@ export function ArtifactsPage({
       KINDS.flatMap(([value, word]): ChipOption<ArtifactKind | "all">[] => {
         const n = value === "all" ? matching.length : matching.filter((a) => a.artifactKind === value).length;
         const held = value === "all" || value === kind || (source ?? []).some((a) => a.artifactKind === value);
-        return held ? [[value, <>{word}<Count n={n} /></>]] : [];
+        // All's figure is the bar's only while no search or project narrows it.
+        return held ? [[value, <>{word}<Count n={n} said={value === "all" && n === source?.length} /></>]] : [];
       }),
     [matching, kind, source],
   );
@@ -309,7 +346,22 @@ export function ArtifactsPage({
     setProject(ALL_PROJECTS);
     setQuery("");
   };
-  const card = (a: ArtifactSummary): ReactElement => <ArtifactCard a={a} projects={projects} theme={theme} onOpen={() => onOpen(a.id)} menu={ops.items(a)} />;
+  // A phone: tiles, and what a card's ⋯ holds is a long press away, the same items by the same calls.
+  const phone = useSheetMode();
+  const held = useHeldMenu((id) => {
+    const a = (source ?? []).find((each) => each.id === id);
+    if (!a) return undefined;
+    const verbs = ops.items(a);
+    const asks = verbs.filter((item) => item.confirm);
+    return {
+      label: a.title,
+      // While one is on its way no other is sent, as the card's own buttons hold.
+      items: heldItems([{ label: "Open", act: () => onOpen(a.id) }, ...verbs.filter((item) => !item.confirm && !item.danger).map((item) => ({ ...item, divided: false, disabled: ops.busy }))], { danger: verbs.filter((item) => !item.confirm && item.danger).map((item) => ({ ...item, disabled: ops.busy })) }),
+      rows: asks.map((item) => <ConfirmRow key={item.label} label={item.label} text={item.confirm!} disabled={ops.busy} onConfirm={item.act} onDone={() => held.close()} />),
+    };
+  });
+  const card = (a: ArtifactSummary): ReactElement =>
+    phone ? <ArtifactTile key={a.id} a={a} projects={projects} theme={theme} onOpen={() => onOpen(a.id)} held={held} /> : <ArtifactCard a={a} projects={projects} theme={theme} onOpen={() => onOpen(a.id)} menu={ops.items(a)} />;
   const show = (next: View): void => {
     if (onView) return onView(next);
     setView(next);
@@ -342,7 +394,6 @@ export function ArtifactsPage({
         search={{ value: query, onChange: setQuery, noun: inTrash ? "the trash" : "artifacts" }}
         actions={actions}
       />
-      {inTrash && trash && trash.length > 0 && <p className="page-note">Nothing here is deleted until you empty the trash or delete it forever.</p>}
       {trashed && !inTrash && (
         <div className="ops-alert artifact-preview" role="status">
           <span>“{trashed.title}” is in the trash.</span>
@@ -394,21 +445,21 @@ export function ArtifactsPage({
       )}
       {source && source.length === 0 &&
         (inTrash ? (
-          <div className="artifacts-empty">
-            <EmptyState title="The trash is empty">What you move to the trash waits here until you restore it or delete it for good.</EmptyState>
-          </div>
+          <EmptyState title="The trash is empty" />
         ) : (
-          <div className="artifacts-empty">
-            <EmptyState title="Nothing made yet">Ask KOS for a doc, a deck, a sheet or a page, and it shows up here.</EmptyState>
-            {newArtifact}
-          </div>
+          <EmptyState title="No artifacts yet" action={newArtifact} />
         ))}
       {source && source.length > 0 && shown.length === 0 && <EmptyState query={{ noun: inTrash ? "items in the trash" : "artifacts", onClear: clearFilters }} />}
-      {shown.length > 0 && inTrash && (
+      {shown.length > 0 && inTrash && phone && (
+        <CardGrid items={shown} label="Trash" tiles={held.area}>
+          {card}
+        </CardGrid>
+      )}
+      {shown.length > 0 && inTrash && !phone && (
         <TrashList items={shown} theme={theme} ops={ops} kindOf={kindWord} owner={(a) => <OwnerMark record={a} projects={projects} />} onOpen={onOpen} />
       )}
       {shown.length > 0 && !inTrash && grouping === "recent" && (
-        <CardGrid items={shown} label="Artifacts">
+        <CardGrid items={shown} label="Artifacts" tiles={phone ? held.area : undefined}>
           {card}
         </CardGrid>
       )}
@@ -418,15 +469,16 @@ export function ArtifactsPage({
             <section key={ownerValue(items[0]!)} className="artifact-group" role="listitem">
               <h2 className="label">
                 {ownerName(items[0]!, projects)}
-                <Count n={items.length} />
+                <Count n={items.length} said={items.length === shown.length} />
               </h2>
-              <CardGrid items={items} label={ownerName(items[0]!, projects)}>
+              <CardGrid items={items} label={ownerName(items[0]!, projects)} tiles={phone ? held.area : undefined}>
                 {card}
               </CardGrid>
             </section>
           ))}
         </div>
       )}
+      {held.menu}
       {onAsked && <NewArtifactDialog open={making} projects={projects} onClose={() => setMaking(false)} onAsked={onAsked} onAskFailed={onAskFailed} />}
       {ops.dialogs}
     </div>

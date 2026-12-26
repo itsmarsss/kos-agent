@@ -26,6 +26,9 @@ describe("Row", () => {
     );
     expect(container.querySelector(".list-row")?.classList.contains("list-row--two")).toBe(true);
     expect([...container.querySelectorAll(".list-row-bit")].map((b) => b.textContent)).toEqual(["Writes a recap", "Every day"]);
+    // The time is said once, in the trail, where a reader finds it at any width.
+    expect(container.querySelectorAll(".list-row-time")).toHaveLength(1);
+    expect(container.querySelector(".list-row-trail .list-row-time")?.textContent).toBe("now");
     expect(container.querySelector(".list-row-trail .st")?.textContent).toBe("Working");
     expect(container.querySelector(".list-row-time")?.textContent).toBe("now");
   });
@@ -114,6 +117,32 @@ describe("Row", () => {
 });
 
 describe("a row held by a finger", () => {
+  it("opens its menu rather than choosing when it has both, and offers More to a keyboard", () => {
+    vi.useFakeTimers();
+    try {
+      const onHold = vi.fn();
+      const onChoose = vi.fn();
+      const { container } = render(<ul><Row id="a" title="A" label="Alpha" onOpen={() => undefined} onHold={onHold} onChoose={onChoose} held /></ul>);
+      const main = container.querySelector("[data-row-main]")!;
+      fireEvent.pointerDown(main, { pointerType: "touch", clientX: 5, clientY: 6 });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(onHold).toHaveBeenCalledWith("a", { x: 5, y: 6 });
+      expect(onChoose).not.toHaveBeenCalled();
+      expect(container.querySelector(".list-row")?.classList.contains("is-held")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers its menu to a keyboard and a screen reader as More", () => {
+    const onHold = vi.fn();
+    const { container } = render(<ul><Row id="a" title="A" label="Alpha" onOpen={() => undefined} onHold={onHold} /></ul>);
+    const more = container.querySelector<HTMLButtonElement>(".list-row-more")!;
+    expect(more.getAttribute("aria-label")).toBe("More for Alpha");
+    fireEvent.click(more);
+    expect(onHold).toHaveBeenCalledTimes(1);
+  });
+
   it("tells the list where, for its menu, when it does not choose; a mouse or a finger that moved off does not", () => {
     vi.useFakeTimers();
     try {
@@ -618,8 +647,8 @@ function Pane({ mode, onClose = () => undefined }: { mode: PaneMode; onClose?: (
 }
 
 describe("DetailPane", () => {
-  it("is beside the list from 1100 px, a sheet from 640, the page below", () => {
-    expect([1440, 1100, 1099, 640, 639, 390].map(paneModeOf)).toEqual(["beside", "beside", "sheet", "sheet", "page", "page"]);
+  it("is beside the list from 1100 px, a sheet from 641, the page at a phone's 640 and below", () => {
+    expect([1440, 1100, 1099, 641, 640, 390].map(paneModeOf)).toEqual(["beside", "beside", "sheet", "sheet", "page", "page"]);
   });
 
   it("beside, sits after the list under the bar and the filters, with its actions and danger line", () => {

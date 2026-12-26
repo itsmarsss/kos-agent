@@ -24,27 +24,19 @@ function useChanged<K extends keyof Behaviour>(k: K, set: ((v: Behaviour[K]) => 
 }
 
 /** One of Behaviour's numbers as a row: saved on blur, held to its range by the host, Changed when it is not the default. */
-export function BehaviourNumber({ k, label, unit, description, more, words }: { k: NumberKey; label: string; unit?: string; description: ReactNode; more?: ReactNode; words?: string }): ReactElement {
-  const { limits, defaults } = useSettings();
+export function BehaviourNumber({ k, label, unit, description, about, words }: { k: NumberKey; label: string; unit?: string; description?: ReactNode; about?: ReactNode; words?: string }): ReactElement {
+  const { limits } = useSettings();
   const control = useBehaviour(k, numberWords(words ?? label, unit));
   const changed = useChanged(k, control?.set, control?.value);
   const range = limits[k];
-  const usual = defaults?.[k];
   return (
     <NumberRow
       label={label}
       control={control}
       {...(unit ? { unit } : {})}
       {...(range ? { range } : {})}
-      description={description}
-      more={
-        <>
-          {more}
-          {more ? " " : ""}
-          {usual !== undefined ? `Usually ${usual.toLocaleString("en")}.` : ""}
-          {range ? ` From ${range[0].toLocaleString("en")} to ${range[1].toLocaleString("en")}.` : ""}
-        </>
-      }
+      {...(description ? { description } : {})}
+      {...(about ? { about } : {})}
       {...(changed.pills ? { pills: changed.pills } : {})}
       {...(changed.reset ? { after: changed.reset } : {})}
     />
@@ -52,7 +44,7 @@ export function BehaviourNumber({ k, label, unit, description, more, words }: { 
 }
 
 /** One of Behaviour's switches as a row. */
-export function BehaviourSwitch({ k, label, description, more }: { k: SwitchKey; label: string; description: ReactNode; more?: ReactNode }): ReactElement {
+export function BehaviourSwitch({ k, label, description, about }: { k: SwitchKey; label: string; description?: ReactNode; about?: ReactNode }): ReactElement {
   const control = useBehaviour(k, switchWords(label));
-  return <SwitchRow label={label} control={control} description={description} {...(more ? { more } : {})} />;
+  return <SwitchRow label={label} control={control} {...(description ? { description } : {})} {...(about ? { about } : {})} />;
 }

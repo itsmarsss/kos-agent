@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "@kos/kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, type PairedDevice, type PushStatus } from "./api.js";
-import { buildWords, canUpdate, describeDevice, DevicesPanel, pairingLink, phoneLink, pushStanding, pushWords, updateWords } from "./DevicesPanel.js";
+import { buildWords, canUpdate, copyCommand, describeDevice, DevicesPanel, pairingLink, phoneLink, pushStanding, pushWords, updateWords } from "./DevicesPanel.js";
 import { secretsApi } from "./secrets.js";
 
 afterEach(() => {
@@ -42,14 +43,14 @@ describe("a paired computer, in words", () => {
 
   it("says a Chrome is a Chrome, that asks in Chrome and needs no grants", () => {
     const chrome: PairedDevice = { ...laptop, name: "Chrome", platform: "chrome", kind: "browser", os: "macOS", permissions: { screen: false, input: false, tabs: true } };
-    expect(describeDevice(chrome)).toBe("Your own Chrome on macOS, through KOS for Chrome; not KOS's browser · asks in Chrome");
+    expect(describeDevice(chrome)).toBe("Your own Chrome on macOS · asks in Chrome");
     expect(describeDevice({ ...chrome, online: false, lastSeen: null })).toMatch(/Pair it from KOS for Chrome/);
   });
 
   it("says the cloud browser is KOS's, watched in its viewer, and starts through the owner's approvals", () => {
     const cloud: PairedDevice = { ...laptop, name: "Cloud browser", platform: "chrome", kind: "browser", os: "Linux", consent: "kos", cloud: true, permissions: { screen: false, input: false, tabs: true } };
     expect(describeDevice(cloud)).toBe(
-      "KOS's cloud browser, a Chromium beside KOS on its server, through KOS for Chrome; you watch and take over in its viewer · starts through your approvals",
+      "A Chromium on KOS's server; watch and take over in its viewer · starts through your approvals",
     );
   });
 
@@ -138,12 +139,15 @@ describe("the Devices panel", () => {
     render(<DevicesPanel />);
     // With nothing paired, it says where each app comes from before asking for a code.
     expect(await screen.findByText("Get the apps")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "How to install KOS for Mac" }));
+    fireEvent.click(screen.getByRole("button", { name: "How to install KOS for Chrome" }));
     expect(screen.getByText("packages/device-macos/scripts/bundle.sh --install")).toBeTruthy();
     expect(screen.getByText(/Load unpacked/)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Add a device" }));
     expect(await screen.findByLabelText("Pairing code")).toBeTruthy();
     expect(screen.getByText("Open KOS for Mac").getAttribute("href")).toMatch(/^kos-device:\/\/pair\?url=.*&code=K7QX-M2PA$/);
     expect(screen.getByText(/works once, for 10 more minutes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "How to pair" }));
     expect(screen.getByText(/In Chrome: open KOS for Chrome/)).toBeTruthy();
 
     devices.mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
@@ -160,7 +164,10 @@ describe("the Devices panel", () => {
     render(<DevicesPanel />);
     const toggle = await screen.findByRole("switch", { name: "Phones on this Wi-Fi" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByText(/Off by default. On, KOS for iPhone/)).toBeTruthy();
+    // How it works waits behind the row's info mark; the warning does not.
+    expect(screen.queryByText(/encrypted and pinned at pairing/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "About Phones on this Wi-Fi" }));
+    expect(screen.getByText(/encrypted and pinned at pairing/)).toBeTruthy();
     // Said before it is on, and while it is: the pairing page is the whole network's.
     expect(screen.getByText(/leave it off on a shared network/)).toBeTruthy();
     devices.mockResolvedValue({ devices: [], settings: { askMinutes: 15, unattended: false, lan: true, autoUpdate: true, browser: "cloud" }, lan });
@@ -206,11 +213,15 @@ describe("the Devices panel", () => {
 
   it("makes a cloud browser's code apart from a device's, with its own steps", async () => {
     vi.spyOn(api, "devices").mockResolvedValue({ devices: [laptop], settings: { askMinutes: 15, unattended: false, lan: false, autoUpdate: true, browser: "cloud" } });
-    const made = vi.spyOn(api, "deviceCode").mockResolvedValue({ code: "K7QX-M2PA", expiresAt: Date.now() + 600_000 });
+    const made = vi.spyOn(api, "deviceCode").mockResolvedValue({ code: "K7QX-M2PA", expiresAt: Date.now() + 600_000, lan: { url: "https://192.168.1.20:4319", urls: ["https://192.168.1.20:4319"], pin: "PIN", words: "4F2A 91C3 77D0 1B5E" } });
     render(<DevicesPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Add the cloud browser" }));
     expect(made).toHaveBeenCalledWith(true);
-    expect(await screen.findByText(/It pairs as KOS's cloud browser/)).toBeTruthy();
+    expect(await screen.findByText(/Nothing typed or decided in the cloud browser speaks for you/)).toBeTruthy();
+    // A phone's link would show without the words to check it by.
+    expect(screen.queryByRole("button", { name: "Copy phone link" })).toBeNull();
+    // The steps wait in one disclosure, shut until asked for.
+    expect(screen.getByRole("button", { name: "How to pair it" }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("Open KOS for Mac")).toBeNull();
   });
 
@@ -241,7 +252,7 @@ describe("the Devices panel", () => {
     render(<DevicesPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Add a device" }));
     expect(await screen.findByText("4F2A 91C3 77D0 1B5E")).toBeTruthy();
-    expect(screen.getByText(/enter https:\/\/192\.168\.1\.20:4319 and this code/)).toBeTruthy();
+    expect(screen.getByText(/iPhone on this Wi-Fi: https:\/\/192\.168\.1\.20:4319/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy phone link" })).toBeTruthy();
   });
 });
@@ -297,5 +308,43 @@ describe("a phone's notifications", () => {
     expect(await screen.findByText("Push needs the bundle ID.")).toBeTruthy();
     await act(async () => {});
     expect(teamId.value).toBe("DEF1");
+  });
+});
+
+describe("the command that updates a device by hand", () => {
+  const withClipboard = async (clipboard: unknown, run: () => Promise<void>): Promise<void> => {
+    const was = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
+    try {
+      await run();
+    } finally {
+      if (was) Object.defineProperty(navigator, "clipboard", was);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  };
+
+  it("is copied, and says so", async () => {
+    const success = vi.spyOn(toast, "success");
+    const writeText = vi.fn(() => Promise.resolve());
+    await withClipboard({ writeText }, async () => {
+      copyCommand("scripts/bundle.sh --install");
+      await waitFor(() => expect(success).toHaveBeenCalledWith("Copied the update command"));
+    });
+    expect(writeText).toHaveBeenCalledWith("scripts/bundle.sh --install");
+  });
+
+  it("is said to be typed where the page has no clipboard, or the browser refuses", async () => {
+    const info = vi.spyOn(toast, "info");
+    const success = vi.spyOn(toast, "success");
+    // A plain-HTTP origin that is not this computer: no clipboard at all, and nothing thrown.
+    await withClipboard(undefined, async () => {
+      expect(() => copyCommand("scripts/bundle.sh --install")).not.toThrow();
+    });
+    expect(info).toHaveBeenLastCalledWith("Run this on the device", { description: "scripts/bundle.sh --install", duration: null });
+    await withClipboard({ writeText: () => Promise.reject(new Error("NotAllowedError")) }, async () => {
+      copyCommand("kos update");
+      await waitFor(() => expect(info).toHaveBeenLastCalledWith("Run this on the device", { description: "kos update", duration: null }));
+    });
+    expect(success).not.toHaveBeenCalled();
   });
 });
