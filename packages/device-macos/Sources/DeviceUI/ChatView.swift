@@ -245,7 +245,7 @@ public struct ChatView: View {
             if let place {
               control(place.control).disabled(!place.enabled).transition(.opacity)
             } else {
-              // Stop's place, as wide as it is, so nothing slides into it and the chips stay out of it.
+              // Stop's place, as wide as it is, so the cross never slides into it.
               Color.clear.frame(width: Self.round, height: 1)
             }
           }
@@ -279,8 +279,8 @@ public struct ChatView: View {
           help: models.labels == nil ? "The model KOS answers with, everywhere" : "This chat's model on Claude Code; Default follows KOS, Settings, Models"
         ) { toggle(.model) }
       },
-      mode: model.mode, modeOpen: opened == .mode, mark: model.draftHeard && !voice.hearing ? .heard : .typed, cycle: { model.cycleMode() },
-      menu: { toggle(.mode) })
+      mode: model.mode, modeOpen: opened == .mode, mark: model.draftHeard && !voice.hearing ? .heard : .typed, stoppable: model.stoppable,
+      cycle: { model.cycleMode() }, menu: { toggle(.mode) })
   }
 
   /// One of the row's controls; `ComposerControls` says which stand there and which are off.

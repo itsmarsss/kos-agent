@@ -87,16 +87,16 @@ struct Composer: View {
           .padding(.horizontal, Self.inset)
           .transition(.opacity)
       }
-      ComposerLayout(open: open, inset: Self.inset, line: KOSType.body.scaled, end: RoundFace.reach * CGFloat(controls.thumb.count)) {
+      ComposerLayout(open: open, inset: Self.inset, line: KOSType.body.scaled) {
         words
         HStack(spacing: 0) {
           attach
           ComposerChips(
             mode: chat.mode, modeOpen: modeSheet, mark: hearing ? .listening(on: voice.state == .listening) : chat.draftHeard ? .heard : .typed,
-            size: .thumb, caret: false, cycle: { chat.cycleMode() }, menu: { modeSheet = true })
+            size: .thumb, caret: false, stoppable: chat.stoppable, cycle: { chat.cycleMode() }, menu: { modeSheet = true })
         }
         HStack(spacing: 0) {
-          ForEach(controls.thumb.compactMap { $0 }) { place in
+          ForEach(controls.thumb) { place in
             control(place).disabled(!place.enabled).transition(Self.swap)
           }
         }
@@ -241,8 +241,6 @@ struct ComposerLayout: Layout {
   let inset: CGFloat
   /// The words' size: the room the hint needs, and the air under the last line, go by it.
   let line: CGFloat
-  /// The width of every place at the end of the row, Stop's too while it is empty: the lead never comes into it.
-  let end: CGFloat
 
   /// From the lead's last chip to the hint in the row.
   private static let gap: CGFloat = 10
@@ -259,7 +257,7 @@ struct ComposerLayout: Layout {
 
   private func parts(_ width: CGFloat, _ views: Subviews) -> Parts {
     let end = views[2].sizeThatFits(.unspecified)
-    let lead = views[1].sizeThatFits(ProposedViewSize(width: max(0, width - self.end), height: nil))
+    let lead = views[1].sizeThatFits(ProposedViewSize(width: max(0, width - end.width), height: nil))
     let whole = views[1].sizeThatFits(.unspecified).width
     let inRow = !open && width - whole - RoundFace.reach - Self.gap >= line * 6.5
     let left = max(0, width - lead.width - end.width - Self.gap)
@@ -280,7 +278,7 @@ struct ComposerLayout: Layout {
       ? CGPoint(x: bounds.minX + parts.lead.width + Self.gap, y: middle - parts.words.height / 2)
       : CGPoint(x: bounds.minX + inset, y: bounds.minY + Self.top)
     subviews[0].place(at: words, proposal: ProposedViewSize(parts.words))
-    subviews[1].place(at: CGPoint(x: bounds.minX, y: middle), anchor: .leading, proposal: ProposedViewSize(width: bounds.width - end, height: nil))
+    subviews[1].place(at: CGPoint(x: bounds.minX, y: middle), anchor: .leading, proposal: ProposedViewSize(width: bounds.width - parts.end.width, height: nil))
     subviews[2].place(at: CGPoint(x: bounds.maxX, y: middle), anchor: .trailing, proposal: .unspecified)
   }
 }

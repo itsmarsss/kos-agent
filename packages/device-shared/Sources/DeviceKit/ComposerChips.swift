@@ -2,7 +2,8 @@ import DeviceCore
 import SwiftUI
 
 /// The chips at the start of a box's control row: the model where there is one to pick, the chat's mode, and where the
-/// box's words come from. They never pass the room they are given: they give up words in the order of `forms`.
+/// box's words come from. They never pass the room they are given: they give up words in the order of `forms`. With no
+/// Stop they may stand where it was, so just after it went a press on Auto's words opens the menu, and Auto stays on.
 public struct ComposerChips: View {
   /// Where the box's words come from.
   public enum Mark: Equatable, Sendable {
@@ -47,12 +48,15 @@ public struct ComposerChips: View {
   private let mark: Mark
   private let size: ChipSize
   private let caret: Bool
+  private let stoppable: Bool
+  private let settle: TimeInterval
   private let cycle: () -> Void
   private let menu: () -> Void
+  @State private var stopLeft = Date.distantPast
 
   public init(
-    model: Model? = nil, mode: ChatMode, modeOpen: Bool, mark: Mark, size: ChipSize = .desk, caret: Bool = true, cycle: @escaping () -> Void,
-    menu: @escaping () -> Void
+    model: Model? = nil, mode: ChatMode, modeOpen: Bool, mark: Mark, size: ChipSize = .desk, caret: Bool = true, stoppable: Bool,
+    settle: TimeInterval = Settle.time, cycle: @escaping () -> Void, menu: @escaping () -> Void
   ) {
     self.model = model
     self.mode = mode
@@ -60,6 +64,8 @@ public struct ComposerChips: View {
     self.mark = mark
     self.size = size
     self.caret = caret
+    self.stoppable = stoppable
+    self.settle = settle
     self.cycle = cycle
     self.menu = menu
   }
@@ -68,6 +74,11 @@ public struct ComposerChips: View {
     ViewThatFits(in: .horizontal) {
       ForEach(Self.forms, id: \.self) { chips(without: $0) }
     }
+    .onChange(of: stoppable) { _, now in if !now { stopLeft = Date() } }
+  }
+
+  private func words() {
+    if Settle.counts(since: stopLeft, now: Date(), after: settle) { cycle() } else { menu() }
   }
 
   private func chips(without gone: Set<Part>) -> some View {
@@ -87,7 +98,7 @@ public struct ComposerChips: View {
         .accessibilityHint("Opens the models to choose from")
         .help("\(model.name). \(model.help)")
       }
-      ModeChip(mode: mode, open: modeOpen, size: size, caret: caret && !gone.contains(.askCaret), words: gone.contains(.mode) ? .none : gone.contains(.auto) ? .time : .all, cycle: cycle, menu: menu)
+      ModeChip(mode: mode, open: modeOpen, size: size, caret: caret && !gone.contains(.askCaret), words: gone.contains(.mode) ? .none : gone.contains(.auto) ? .time : .all, cycle: words, menu: menu)
       switch mark {
       case .typed: EmptyView()
       case .heard: HeardChip(size: size, word: !gone.contains(.heard))

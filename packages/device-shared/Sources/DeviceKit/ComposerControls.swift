@@ -16,10 +16,11 @@ public enum ComposerControl: Hashable, Sendable {
 
 /// What the end of a chat's box offers, left to right, on the Mac and the phone alike: the one place that is decided.
 ///
-/// Stop is there for as long as there is something to stop, in a place of its own counted from the end, which nothing
-/// else ever takes: a second press on it as the turn ends does nothing, and one on any other control never stops what
-/// the first one sent. While it is there Send is too, off until there is something to send, so words that come or go
-/// move nothing.
+/// Stop is there for as long as there is something to stop, always as far from the end, and no control that sends,
+/// listens, mutes or cancels ever stands there: a second press on it as the turn ends does none of that, and one on
+/// any other control never stops what the first one sent. The chips may come there while it is away, and a press on
+/// them then opens a menu at most (`ComposerChips`). While Stop is there Send is too, off until there is something to
+/// send, so words that come or go move nothing.
 public struct ComposerControls: Equatable, Sendable {
   public struct Place: Equatable, Identifiable, Sendable {
     public let control: ComposerControl
@@ -35,9 +36,6 @@ public struct ComposerControls: Equatable, Sendable {
 
     public var id: [AnyHashable] { [control, leads] }
   }
-
-  /// A row of them, nil where Stop's place is kept empty.
-  public typealias Row = [Place?]
 
   /// Something of this chat's can be stopped: a turn, a session, one asked for, or one the owner holds.
   public var stoppable: Bool
@@ -83,19 +81,19 @@ public struct ComposerControls: Equatable, Sendable {
 
   private var stop: Place? { stoppable ? Place(.stop, enabled: usable && !stopDown) : nil }
 
-  /// The Mac's, Stop fourth from the end: hands-free always beside the microphone, and the cross outside them all, so
-  /// neither comes to stand where Stop was.
-  public var desk: Row {
-    (micOn ? [Place(.cancel)] : []) + [
-      stop, Place(.handsFree, enabled: usable), handsFree || muted ? Place(.mute) : Place(.talk, enabled: usable), Place(.send, enabled: sends),
+  /// The Mac's, Stop fourth from the end: hands-free always beside the microphone, and the cross outside them all,
+  /// nil between them while there is nothing to stop, so neither comes to stand where Stop was.
+  public var desk: [Place?] {
+    (micOn ? [Place(.cancel), stop] : stop.map { [$0] } ?? []) + [
+      Place(.handsFree, enabled: usable), handsFree || muted ? Place(.mute) : Place(.talk, enabled: usable), Place(.send, enabled: sends),
     ]
   }
 
   /// The phone's, Stop third from the end, which has neither hands-free nor a mute: at rest the microphone alone, its
   /// one thing to do.
-  public var thumb: Row {
-    guard hearing || draft || stoppable else { return [nil, nil, Place(.talk, enabled: usable, leads: true)] }
-    return [stop, hearing ? Place(.cancel) : Place(.talk, enabled: usable), Place(.send, enabled: sends)]
+  public var thumb: [Place] {
+    guard hearing || draft || stoppable else { return [Place(.talk, enabled: usable, leads: true)] }
+    return (stop.map { [$0] } ?? []) + [hearing ? Place(.cancel) : Place(.talk, enabled: usable), Place(.send, enabled: sends)]
   }
 }
 
@@ -104,7 +102,7 @@ public struct ComposerControls: Equatable, Sendable {
 public enum Settle {
   public static let time: TimeInterval = 0.5
 
-  public static func counts(since: Date?, now: Date) -> Bool {
+  public static func counts(since: Date?, now: Date, after time: TimeInterval = time) -> Bool {
     since.map { now.timeIntervalSince($0) >= time } ?? false
   }
 }
