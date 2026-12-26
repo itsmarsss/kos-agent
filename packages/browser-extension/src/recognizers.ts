@@ -2,22 +2,22 @@
  * What listens for the side panel's microphone button (kit's voice.ts), and which
  * of the two the owner gets.
  *
- * Chrome has no speech recognition that stays on the computer: its own
- * (`webkitSpeechRecognition`) sends the audio to Google. So it is used only
- * when the owner turned it on in Settings, where that is said. Otherwise a
- * recording goes to the owner's own KOS, when KOS has a speech to text route
- * set (Settings, Models), and to nowhere else. With neither there is no
- * microphone button at all.
+ * Chrome's own recognizer (kit's speech.ts) comes first only where the owner
+ * turned it on. Otherwise a recording goes to the owner's own KOS, when KOS
+ * has a speech to text route set (Settings, Models), and to nowhere else.
+ * With no route it is Chrome's again, which hears nothing that would go to
+ * Google until the owner allows it, in the box or in Settings.
  */
 
 import { micAccess, type Recognizer, type SpeechAccess } from "@kos/kit";
 
 export type VoiceSource = "chrome" | "kos";
 
-/** Which recognizer the panel uses: Chrome's only by the owner's own setting, else their KOS's route, else none. */
+/** Which recognizer the panel uses: Chrome's by the owner's setting, else their KOS's route, else Chrome's, which asks first. */
 export function voiceSource(has: { chromeSpeech: boolean; chromeHas: boolean; kosRoute: boolean; recorder: boolean }): VoiceSource | undefined {
   if (has.chromeSpeech && has.chromeHas) return "chrome";
-  return has.kosRoute && has.recorder ? "kos" : undefined;
+  if (has.kosRoute && has.recorder) return "kos";
+  return has.chromeHas ? "chrome" : undefined;
 }
 
 /** What was recorded, ready for the device line. */

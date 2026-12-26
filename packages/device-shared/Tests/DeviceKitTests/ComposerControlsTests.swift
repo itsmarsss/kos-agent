@@ -55,6 +55,11 @@ struct ComposerControlsTests {
     chat.draft = ""
     chat.join("and the chart", duringSession: false)
     #expect(now.state.words == .heard && now.row.mark)
+    // Hands-free, they do not take the microphone's place; the owner's own typing does.
+    voice.setHandsFree(true)
+    #expect(now.row.right == [.mute])
+    chat.box(with: voice).wrappedValue += "s"
+    #expect(now.state.words == .edited && now.row.right == [.send] && now.row.mark)
   }
 
   @Test func aModeWhoseTimeRanOutIsNoAuto() {

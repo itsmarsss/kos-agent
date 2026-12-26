@@ -32,13 +32,13 @@ const none = () => undefined;
 function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine, models = 0, usable = true }) {
   const ref = useRef(null);
   useAutoGrow(ref, text, 12, hearing);
-  const area = h("textarea", { ref, rows: 1, value: text, onChange: none, className: dash ? "hl-area" : undefined, placeholder: usable ? "Message KOS" : "Not connected" });
+  const area = (hint) => h("textarea", { ref, rows: 1, value: text, onChange: none, className: dash ? "hl-area" : undefined, placeholder: hint });
   return h("div", { className: dash ? "chats-composer composer" : "composer" }, h(MessageBox, {
-    words, working, usable, sendable: text !== "", oneLine, onStop: none, onSend: none, onMode: none, plus: [{ label: "Commands", act: none }],
+    hints: [usable ? "Message KOS" : "Not connected"], words, working, usable, sendable: text !== "", oneLine, onStop: none, onSend: none, onMode: none, plus: [{ label: "Commands", act: none }],
     mode: auto ? { mode: "auto", until: Date.now() + 27_630_000 } : { mode: "ask" },
     model: { name: model, brief: model.replace(/ with.*/, ""), choices: models ? [{ label: "Model", value: "1", onChange: none, options: Array.from({ length: models }, (_, i) => ({ value: String(i), label: "Model " + i })) }, { label: "Thinking", short: true, value: "", onChange: none, options: [{ value: "", label: "Usual" }] }] : [] },
-    voice: { mic, on: mic !== "muted", sendable: Boolean(hearing), start: none, send: none, cancel: none, more: none, moreEnded: none, handsFree: { on: none, mute: none, unmute: none }, ...(hearing === undefined ? {} : { hearing: { before: "", words: hearing, waiting: "Listening…" } }) },
-  }, dash ? h(HighlightedInput, { value: text, textareaRef: ref }, area) : area));
+    voice: { mic, on: mic !== "muted", end: none, take: none, sendable: Boolean(hearing), start: none, send: none, cancel: none, more: none, moreEnded: none, handsFree: { on: none, mute: none, unmute: none }, ...(hearing === undefined ? {} : { hearing: { before: "", words: hearing, waiting: "Listening…" } }) },
+  }, (hint) => (dash ? h(HighlightedInput, { value: text, textareaRef: ref }, area(hint)) : area(hint))));
 }
 const root = createRoot(document.getElementById("root"));
 let turn = 0;
@@ -194,7 +194,7 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
                 // Under a finger each control's own 44, and nobody else's.
                 if (finger) expect(m.missed, what).toEqual([]);
                 // The model's name is whole or not there; Auto's sign outlasts it.
-                if (m.chip && auto) expect(m.chip, what).toMatch(/7h 40m/);
+                if (m.chip && auto) expect(m.chip, what).toMatch(/7h 41m/);
                 if (m.chip?.includes("Sonnet")) expect(m.chip, what).toMatch(/Sonnet 5 Preview( with 1M context)?( · Ask)?$/);
                 ends.add(m.mainEnd);
                 colours.add(m.colour);
@@ -224,10 +224,10 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
 
   it("names the model where there is room, and gives it up before Auto's sign", async () => {
     await show("dash", 1280, false);
-    expect((await drawn({ dash: true, model: LONG, auto: true })).chip).toBe(`Auto 7h 40m · ${LONG}`);
+    expect((await drawn({ dash: true, model: LONG, auto: true })).chip).toBe(`Auto 7h 41m · ${LONG}`);
     await show("dash", 380, true);
-    expect((await drawn({ dash: true, model: LONG, ...STATES.typed, auto: true, oneLine: true })).chip).toBe("Auto 7h 40m · Sonnet 5 Preview");
-    expect((await drawn({ dash: true, model: LONG, ...STATES["working and typed"], auto: true, oneLine: true })).chip).toMatch(/^Auto 7h 40m/);
+    expect((await drawn({ dash: true, model: LONG, ...STATES.typed, auto: true, oneLine: true })).chip).toBe("Auto 7h 41m · Sonnet 5 Preview");
+    expect((await drawn({ dash: true, model: LONG, ...STATES["working and typed"], auto: true, oneLine: true })).chip).toMatch(/^Auto 7h 41m/);
     await show("chrome", 320, false);
     expect((await drawn({ dash: false, model: LONG, auto: false })).chip).toMatch(/Ask$/);
   });
@@ -256,6 +256,24 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
     }
   });
 
+  it("is one height and one inset on the dashboard and in Chrome", async () => {
+    const at: unknown[] = [];
+    for (const surface of ["dash", "chrome"] as const) {
+      await show(surface, 768, false);
+      const seen: unknown[] = [];
+      for (const state of [{}, STATES.typed, STATES.dictating, STATES["heard, kept"]]) {
+        await drawn({ dash: surface === "dash", ...state });
+        seen.push(await value(`(() => {
+          const box = document.querySelector(".composer-shell").getBoundingClientRect(), own = document.querySelector(".composer-heard") ?? document.querySelector("textarea"), r = own.getBoundingClientRect(), look = getComputedStyle(own);
+          const from = (side) => parseFloat(look["padding" + side]) + parseFloat(look["border" + side + "Width"]);
+          return { height: box.height, left: r.left + from("Left") - box.left, top: r.top + from("Top") - box.top, size: look.fontSize };
+        })()`));
+      }
+      at.push(seen);
+    }
+    expect(at[1]).toEqual(at[0]);
+  });
+
   it("is as tall while it listens as it was, on either surface", async () => {
     for (const surface of ["dash", "chrome"] as const) {
       await show(surface, 768, false);
@@ -263,6 +281,15 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
       const still = await tall({});
       expect([await tall(STATES.typed), await tall(STATES.dictating), await tall(STATES.muted)], surface).toEqual([still, still, still]);
     }
+  });
+
+  it("on a phone with no room for words beside Auto's time is one line still, with the bolt alone, as the shared table's tight row", async () => {
+    await show("dash", 320, true, "dark", 200);
+    const m = await drawn({ dash: true, oneLine: true, auto: true, working: true, model: "O5" });
+    expect(m.chip).toBe("");
+    expect(m).toMatchObject({ cut: [], missed: [], page: true });
+    expect(m.names.slice(-2)).toEqual(["Stop", "Talk to KOS"]);
+    expect(await value(`document.querySelector(".composer-in").dataset.lines`)).toBe("1");
   });
 
   it("opens the one menu inside the window and over the row, its words on one edge and of one size, and scrolls past the room", async () => {

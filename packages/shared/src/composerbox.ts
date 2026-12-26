@@ -6,12 +6,12 @@
 
 import { autoLeft, liveMode, type ChatMode } from "./chatmode.js";
 
-/** What there is to send: nothing; words in the box by the owner's hand (a file counts); words being heard now; or heard words left in the box. */
-export type BoxWords = "none" | "typed" | "hearing" | "heard";
-/** The microphone: closed, open for one thing said, open until ended, or open and muted. */
-export type BoxMic = "off" | "dictating" | "handsfree" | "muted";
-/** `narrow` is a row the full chip has no room in; `phone` a box that is one line until there is something to send. */
-export type BoxWidth = "wide" | "narrow" | "phone";
+/** What there is to send: nothing; words in the box by the owner's hand (a file counts); words being heard now; heard words left in the box; or heard words there that the owner has typed on. */
+export type BoxWords = "none" | "typed" | "hearing" | "heard" | "edited";
+/** The microphone: none on this surface, closed, open for one thing said, open until ended, or open and muted. */
+export type BoxMic = "none" | "off" | "dictating" | "handsfree" | "muted";
+/** `narrow` is a row the full chip has no room in; `phone` a box that is one line until there is something to send, `tight` such a box whose line has no room for words beside Auto's time. */
+export type BoxWidth = "wide" | "narrow" | "phone" | "tight";
 
 export interface BoxState {
   words: BoxWords;
@@ -22,7 +22,7 @@ export interface BoxState {
   width: BoxWidth;
 }
 
-/** `chip` is model and mode, `mode` the mode alone, `time` Auto's bolt and time on a phone's one line, `bolt` Auto's sign while the microphone is open: each opens the one menu. `bars` and `muted` are signs, not controls. */
+/** `chip` is model and mode, `mode` the mode alone, `time` Auto's bolt and time on a phone's one line, `bolt` Auto's sign alone, while the microphone is open and on a tight line: each opens the one menu. `bars` and `muted` are signs, not controls. */
 export type BoxLeft = "plus" | "chip" | "mode" | "time" | "cross" | "bolt" | "bars" | "muted";
 /** The last is the main button. `mute` and `unmute` are the microphone, lit and off, while hands-free. */
 export type BoxRight = "repeat" | "stop" | "send" | "mic" | "mute" | "unmute";
@@ -33,13 +33,13 @@ export interface BoxRow {
   lines: 1 | 2;
   left: readonly BoxLeft[];
   right: readonly BoxRight[];
-  /** The wave at the end of the first line: the words in the box were heard. */
+  /** The wave at the end of the first line: words in the box were heard. */
   mark: boolean;
 }
 
-export const BOX_WORDS: readonly BoxWords[] = ["none", "typed", "hearing", "heard"];
-export const BOX_MICS: readonly BoxMic[] = ["off", "dictating", "handsfree", "muted"];
-export const BOX_WIDTHS: readonly BoxWidth[] = ["wide", "narrow", "phone"];
+export const BOX_WORDS: readonly BoxWords[] = ["none", "typed", "hearing", "heard", "edited"];
+export const BOX_MICS: readonly BoxMic[] = ["none", "off", "dictating", "handsfree", "muted"];
+export const BOX_WIDTHS: readonly BoxWidth[] = ["wide", "narrow", "phone", "tight"];
 
 /** Whether a box can be so: words are being heard only by an open microphone. */
 export function possibleBox({ words, mic }: Pick<BoxState, "words" | "mic">): boolean {
@@ -47,23 +47,25 @@ export function possibleBox({ words, mic }: Pick<BoxState, "words" | "mic">): bo
 }
 
 function chipOf({ width, auto }: BoxState, lines: 1 | 2): BoxLeft[] {
-  if (lines === 1) return auto ? ["time"] : [];
-  return [width === "narrow" ? "mode" : "chip"];
+  if (lines === 1) return auto ? [width === "tight" ? "bolt" : "time"] : [];
+  return [width === "narrow" || width === "tight" ? "mode" : "chip"];
 }
 
+/** Hands-free, muted or not, the button is the microphone's until the owner types: words it heard do not take it. */
 function mainOf({ words, mic }: BoxState): BoxRight {
-  if (mic === "dictating" || words === "typed" || words === "heard") return "send";
+  if (mic === "none" || mic === "dictating" || words === "typed" || words === "edited" || (words === "heard" && mic === "off")) return "send";
   return mic === "off" ? "mic" : mic === "muted" ? "unmute" : "mute";
 }
 
 export function boxRow(state: BoxState): BoxRow {
   const { words, working, mic, auto, width } = state;
-  const lines = width === "phone" && words === "none" && mic === "off" ? 1 : 2;
+  const closed = mic === "off" || mic === "none";
+  const lines = (width === "phone" || width === "tight") && words === "none" && closed ? 1 : 2;
   return {
     lines,
-    left: mic === "off" ? ["plus", ...chipOf(state, lines)] : ["cross", ...(auto ? (["bolt"] as const) : []), mic === "muted" ? "muted" : "bars"],
+    left: closed ? ["plus", ...chipOf(state, lines)] : ["cross", ...(auto ? (["bolt"] as const) : []), mic === "muted" ? "muted" : "bars"],
     right: [...(mic === "dictating" ? (["repeat"] as const) : []), ...(working ? (["stop"] as const) : []), mainOf(state)],
-    mark: words === "heard",
+    mark: words === "heard" || words === "edited",
   };
 }
 
@@ -84,6 +86,8 @@ export function boxChipWords(mode: ChatMode, now: number, model?: { name: string
 export const BOX_SETTLE_MS = 500;
 
 const SIGNS: ReadonlySet<BoxControl> = new Set<BoxControl>(["bars", "muted"]);
+/** The one chip however much of it is drawn: a press on any of them opens the same menu. */
+const CHIPS: ReadonlySet<BoxControl> = new Set<BoxControl>(["chip", "mode", "time", "bolt"]);
 
 /**
  * The controls of `now` standing where another control stood in `was`, so a
@@ -95,7 +99,7 @@ export function boxNewcomers(was: Pick<BoxRow, "left" | "right">, now: Pick<BoxR
   const taken = (before: readonly BoxControl[], after: readonly BoxControl[]): BoxControl[] =>
     after.filter((control, i) => {
       const stood = before[i];
-      return stood !== undefined && stood !== control && !SIGNS.has(stood) && !SIGNS.has(control);
+      return stood !== undefined && stood !== control && !(CHIPS.has(stood) && CHIPS.has(control)) && !SIGNS.has(stood) && !SIGNS.has(control);
     });
   return [...taken(was.left, now.left), ...taken([...was.right].reverse(), [...now.right].reverse())];
 }

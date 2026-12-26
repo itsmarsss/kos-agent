@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { backIn, changed, dictated, EMPTY_DRAFT, keptIn, type Draft } from "./heardbox.js";
+import { backIn, changed, dictated, EMPTY_DRAFT, keptIn, wordsIn, type Draft } from "./heardbox.js";
 
 const heard = (words: string, d: Draft = EMPTY_DRAFT, duringSession = true): Draft => keptIn(d, { words, why: "working", duringSession, byHand: false }, 100)!;
 const typed = (text: string): Draft => changed(EMPTY_DRAFT, text);
@@ -63,5 +63,17 @@ describe("the side panel's box", () => {
     const both = backIn(heard("go on", EMPTY_DRAFT, false), [{ words: "wait" }, { words: "use the Visa", mark: { duringSession: true, at: [7] } }]);
     expect(both.text).toBe("wait\nuse the Visa\ngo on");
     expect(both.mark).toEqual({ duringSession: true, at: [7, 100] });
+  });
+});
+
+describe("what the box holds, for its row", () => {
+  it("is heard until the owner's own hand is in it, a file or words of theirs, and typed where nothing was heard", () => {
+    expect([wordsIn(EMPTY_DRAFT), wordsIn(EMPTY_DRAFT, true), wordsIn(typed("a"))]).toEqual(["none", "typed", "typed"]);
+    expect([wordsIn(heard("book the lab")), wordsIn(heard("book the lab"), true)]).toEqual(["heard", "edited"]);
+    // Dictated after what the owner had typed, both are there.
+    expect(wordsIn(dictated(typed("Tomorrow:"), "book the lab", false))).toBe("edited");
+    expect(wordsIn(dictated(heard("book the lab"), "on Friday", false))).toBe("heard");
+    const emptied = changed(dictated(typed("Tomorrow:"), "book the lab", false), "");
+    expect([wordsIn(emptied), wordsIn(dictated(emptied, "again", false))]).toEqual(["none", "heard"]);
   });
 });

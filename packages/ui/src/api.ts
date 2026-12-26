@@ -2184,6 +2184,9 @@ export const api = {
   setChatModel: (id: string, pick: ModelPick) => post<{ id: string; pick: ModelPick | null }>("/api/conversations/model", { id, ...pick }),
   /** The owner's default model on the chat engine, under any chat's own. */
   saveEngineModel: (pick: ModelPick) => post<{ engine: ModelPick }>("/api/settings/models/engine", pick),
+  /** The model for thinking on the API loop, every other setting left as it is. */
+  setThinkingModel: (model: string) => post<{ routes: unknown }>("/api/settings/models/thinking", { model }),
+  /** Every model setting, in place of those saved. */
   saveModelSettings: (settings: ModelSettings) =>
     post<{ saved: ModelSettings }>("/api/settings/models", settings),
   saveClassifierEndpoint: (url: string) =>

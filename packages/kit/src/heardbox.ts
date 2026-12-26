@@ -7,6 +7,7 @@
  * undo or a paste, after the box was emptied.
  */
 
+import type { BoxWords } from "@kos/shared";
 import { useMemo, useRef, useState } from "react";
 
 import type { Unsent } from "./voice.js";
@@ -29,6 +30,8 @@ export interface Draft {
   text: string;
   /** Heard words are in the box. */
   mark?: HeardMark;
+  /** Beside heard words the owner's own hand is in it. */
+  byHand?: true;
   /** Heard phrases of two words or more that were in it, the latest last. */
   phrases: { words: string; mark: HeardMark }[];
 }
@@ -40,12 +43,24 @@ const joinedMarks = (a: HeardMark, b: HeardMark | undefined): HeardMark => (b ? 
 
 /** The box changed, by any hand. Typed a letter at a time, words heard before are the owner's own. */
 export function changed(d: Draft, text: string): Draft {
-  const { mark: _was, ...rest } = d;
+  const { mark: _was, byHand: _hand, ...rest } = d;
   if (!text.trim()) return { ...rest, text };
   const next = { ...d, text };
   if (text.length === d.text.length + 1) return next;
   const back = d.phrases.filter((p) => text.includes(p.words) && !d.text.includes(p.words));
   return back.length ? { ...next, mark: back.reduce((mark, p) => joinedMarks(p.mark, mark), d.mark)! } : next;
+}
+
+/** The box as the owner's own hand changed it. */
+function typedOn(d: Draft, text: string): Draft {
+  const next = changed(d, text);
+  return next.mark ? { ...next, byHand: true } : next;
+}
+
+/** What the box holds, for the row of controls under it (packages/shared's table): a file is the owner's own hand. */
+export function wordsIn({ text, mark, byHand }: Draft, files = false): Exclude<BoxWords, "hearing"> {
+  if (!text.trim()) return files ? "typed" : "none";
+  return !mark ? "typed" : byHand || files ? "edited" : "heard";
 }
 
 /** Words after what is in the box, a space between. */
@@ -58,7 +73,7 @@ function put(d: Draft, text: string, added: Words[]): Draft {
   return added.reduce<Draft>((now, { words, mark }) => {
     if (!mark) return now;
     const phrases = words.trim().split(/\s+/).length > 1 ? [...now.phrases, { words, mark }].slice(-REMEMBERED) : now.phrases;
-    return { ...now, mark: joinedMarks(mark, now.mark), phrases };
+    return { ...now, mark: joinedMarks(mark, now.mark), ...(d.text.trim() && !d.mark ? { byHand: true as const } : {}), phrases };
   }, changed(d, text));
 }
 
@@ -86,26 +101,47 @@ export function backIn(d: Draft, back: Words[]): Draft {
   return put(d, d.text.trim() ? `${words}\n${d.text}` : words, back);
 }
 
-/** A box's draft, and the ways its surface changes it. */
+/** The box of each chat, the one shown now by default, and the ways its surface changes it. */
 export interface HeardBox {
+  /** The chat shown, and what makes it the same one: a new chat keeps its seat when it gets its name. */
+  chat: string;
+  seat: string;
   draft: Draft;
-  /** The box as it stands, for what is heard or given back between two renders. */
-  now: () => Draft;
-  put: (next: Draft) => void;
+  /** A box as it stands, for what is heard or given back between two renders, or for a chat left since. */
+  now: (chat?: string) => Draft;
+  put: (next: Draft, chat?: string) => void;
   /** Words by the owner's hand, or the surface's, in place of what is there. */
   setText: (next: string | ((was: string) => string)) => void;
 }
 
-export function useHeardBox(): HeardBox {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
-  const held = useRef(draft);
+/** The boxes of a surface that is drawn anew without its page going (another page of the dashboard's opened): in memory, and no longer. */
+export type Drafts = Map<string, Draft>;
+
+/**
+ * A draft for each chat, so what was typed or heard in one never stands in
+ * another's box. With no chat shown yet ("") it is the next one's.
+ */
+export function useHeardBox(chat = "", seat = chat, kept?: Drafts): HeardBox {
+  const drafts = useRef(kept ?? new Map<string, Draft>());
+  const at = useRef({ chat, seat });
+  const [, draw] = useState(0);
+  const was = at.current;
+  if (was.chat !== chat) {
+    const left = drafts.current.get(was.chat);
+    if (left && (was.chat === "" || was.seat === seat)) {
+      drafts.current.delete(was.chat);
+      drafts.current.set(chat, left.text ? backIn(drafts.current.get(chat) ?? EMPTY_DRAFT, [{ words: left.text, ...(left.mark ? { mark: left.mark } : {}) }]) : left);
+    }
+  }
+  at.current = { chat, seat };
   const ways = useMemo(() => {
-    const now = (): Draft => held.current;
-    const put = (next: Draft): void => {
-      held.current = next;
-      setDraft(next);
+    const of = (named: string | undefined): string => named || at.current.chat;
+    const now = (named?: string): Draft => drafts.current.get(of(named)) ?? EMPTY_DRAFT;
+    const put = (next: Draft, named?: string): void => {
+      drafts.current.set(of(named), next);
+      draw((n) => n + 1);
     };
-    return { now, put, setText: (next: string | ((was: string) => string)) => put(changed(now(), typeof next === "string" ? next : next(now().text))) };
+    return { now, put, setText: (next: string | ((was: string) => string)) => put(typedOn(now(), typeof next === "string" ? next : next(now().text))) };
   }, []);
-  return { draft, ...ways };
+  return { chat, seat, draft: ways.now(chat), ...ways };
 }

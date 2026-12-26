@@ -78,7 +78,7 @@ struct ComposerTests {
     /// The keys put in the field, and what reaches it from them: a window that is not the front one's is told no key.
     func keys() throws -> NSTextView {
       if let editor = drawn.window.firstResponder as? NSTextView { return editor }
-      drawn.window.makeFirstResponder(try #require(drawn.fields.first))
+      drawn.window.makeFirstResponder(try #require(drawn.fields.first { $0.isEditable }, "no field"))
       return try #require(drawn.window.firstResponder as? NSTextView)
     }
 

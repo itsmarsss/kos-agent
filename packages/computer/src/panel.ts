@@ -85,6 +85,8 @@ export interface PanelModels {
   choices: string[];
   /** What to call each choice, where the engine names its models apart from their ids. */
   labels?: Record<string, string>;
+  /** The provider's names for people by id, on the API loop, where one model answers every chat. */
+  names?: Record<string, string>;
   /** Why there is nothing to pick, said to the owner as it is (the chat engine signed out). */
   error?: string;
 }

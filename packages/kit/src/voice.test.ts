@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
-import { BrowserRecognizer, micAccess, type BrowserSpeech } from "./speech.js";
+import { BrowserRecognizer, micAccess, type BrowserSpeech, type BrowserSpeechMaker } from "./speech.js";
 import { AGAIN_MS, FIRST_WORD_MS, isStop, LIMIT_NOTE, NOT_KEPT, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
 
 /** A recognizer played by the test: it says what the test says, when the test says it. */
@@ -494,14 +494,14 @@ describe("the microphone button's machine", () => {
     expect(machine.view()).toMatchObject({ handsFree: true, muted: false });
     expect(state()).toBe("listening");
     expect(speech.starts).toBe(2);
-    // A Stop while muted ends it all, and so does the cross.
-    for (const end of [() => machine.drop(), () => machine.cancel()]) {
-      machine.setHandsFree(true);
-      machine.mute();
-      end();
-      await settle();
-      expect(machine.view()).toMatchObject({ handsFree: false, muted: false, active: false });
-    }
+    // A Stop is the turn's: muted it stays muted, as it stays listening when it listens. The cross ends it all.
+    machine.mute();
+    machine.drop();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: true, muted: true, active: false });
+    machine.cancel();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: false, muted: false, active: false });
   });
 
   it("hands-free, is turned off by the owner's own off, and nothing listens after", async () => {
@@ -885,7 +885,7 @@ describe("what listens", () => {
     let now = 0;
     const heard: [string, boolean][] = [];
     const failures: string[] = [];
-    const recognizer = new BrowserRecognizer(FakeChrome, "en-GB", async () => "allowed", () => now);
+    const recognizer = new BrowserRecognizer(FakeChrome, "en-GB", { given: () => true, give: () => undefined }, async () => "allowed", () => now);
     await recognizer.start(
       (words, final) => void heard.push([words, final]),
       (why) => void failures.push(why),
@@ -928,6 +928,41 @@ describe("what listens", () => {
     expect(made[4]!.aborted).toBe(true);
     made[4]!.onend?.();
     expect(heard).toHaveLength(2);
+  });
+
+  it("listens only once the owner has said yes to where the audio goes, or where it stays on the computer", async () => {
+    const made: { processLocally?: boolean }[] = [];
+    const maker = (has: string | undefined, holds = true): BrowserSpeechMaker => {
+      class Fake {
+        declare processLocally?: boolean;
+        constructor() {
+          made.push(this);
+        }
+        start(): void {}
+      }
+      if (holds) Object.assign(Fake.prototype, { processLocally: false });
+      return Object.assign(Fake, has === undefined ? {} : { available: async () => (has === "throws" ? Promise.reject(new Error(has)) : has) }) as unknown as BrowserSpeechMaker;
+    };
+    let yes = false;
+    const listener = (make: BrowserSpeechMaker): BrowserRecognizer => new BrowserRecognizer(make, "en-GB", { given: () => yes, give: () => void (yes = true) }, async () => "allowed");
+    vi.stubGlobal("navigator", { vendor: "Google Inc.", userAgentData: { brands: [{ brand: "Chromium" }, { brand: "Google Chrome" }] } });
+    // Not known to stay, or it would first have to be fetched: asked, by whom it goes to.
+    for (const make of [maker(undefined), maker("downloadable"), maker("unavailable"), maker("throws"), maker("available", false)]) expect(await listener(make).access()).toEqual({ leaves: "Google" });
+    vi.stubGlobal("navigator", { vendor: "Apple Computer, Inc." });
+    expect(await listener(maker(undefined)).access()).toEqual({ leaves: "Apple" });
+    vi.stubGlobal("navigator", { vendor: "" });
+    expect(await listener(maker(undefined)).access()).toEqual({ leaves: "your browser's maker" });
+    // On the computer: not asked, and held to it.
+    const local = listener(maker("available"));
+    expect(await local.access()).toBe("allowed");
+    await local.start(() => undefined, () => undefined);
+    expect(made.at(-1)!.processLocally).toBe(true);
+    const away = listener(maker("downloadable"));
+    away.agree();
+    expect(await away.access()).toBe("allowed");
+    await away.start(() => undefined, () => undefined);
+    expect(made.at(-1)!.processLocally).toBe(false);
+    vi.unstubAllGlobals();
   });
 
   it("may listen where the page is allowed, or can ask, and never where it is refused", async () => {

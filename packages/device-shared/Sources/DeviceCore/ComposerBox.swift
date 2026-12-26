@@ -12,18 +12,21 @@ public enum ComposerBox {
     case hearing
     /// Heard words left in the box.
     case heard
+    /// Heard words there that the owner has typed on.
+    case edited
   }
 
-  /// The microphone: closed, open for one thing said, open until ended, or open and muted.
-  public enum Mic: String, CaseIterable, Codable, Sendable { case off, dictating, handsfree, muted }
+  /// The microphone: none on this surface, closed, open for one thing said, open until ended, or open and muted.
+  public enum Mic: String, CaseIterable, Codable, Sendable { case none, off, dictating, handsfree, muted }
 
-  /// `narrow` is a row the full chip has no room in; `phone` a box that is one line until there is something to send.
-  public enum Width: String, CaseIterable, Codable, Sendable { case wide, narrow, phone }
+  /// `narrow` is a row the full chip has no room in; `phone` a box that is one line until there is something to send,
+  /// `tight` such a box whose line has no room for words beside Auto's time.
+  public enum Width: String, CaseIterable, Codable, Sendable { case wide, narrow, phone, tight }
 
   public enum Control: String, Codable, Sendable {
     case plus
     /// The one menu's own: the model and the mode, the mode alone, Auto's time on a phone's one line, and Auto's sign
-    /// while the microphone is open.
+    /// alone, while the microphone is open and on a tight line.
     case chip, mode, time, bolt
     /// Ends the listening.
     case cross
@@ -36,6 +39,8 @@ public enum ComposerBox {
     case mute, unmute
 
     var sign: Bool { self == .bars || self == .muted }
+    /// The one chip, however much of it is drawn: a press on any of them opens the same menu.
+    var chips: Bool { [.chip, .mode, .time, .bolt].contains(self) }
   }
 
   public struct State: Hashable, Sendable {
@@ -76,27 +81,33 @@ public enum ComposerBox {
     /// nobody was pressing there, and a Stop is never swallowed for it.
     public func newcomers(since was: Row) -> [Control] {
       func taken(_ before: [Control], _ after: [Control]) -> [Control] {
-        zip(before, after).compactMap { stood, stands in stood == stands || stood.sign || stands.sign ? nil : stands }
+        zip(before, after).compactMap { stood, stands in stood == stands || (stood.chips && stands.chips) || stood.sign || stands.sign ? nil : stands }
       }
       return taken(was.left, left) + taken(was.right.reversed(), right.reversed())
     }
   }
 
   public static func row(_ state: State) -> Row {
-    let open = state.mic != .off
-    let one = state.width == .phone && state.words == .none && !open
+    let closed = state.mic == .off || state.mic == .none
+    let one = (state.width == .phone || state.width == .tight) && state.words == .none && closed
     let left: [Control] =
-      open ? [.cross] + (state.auto ? [.bolt] : []) + [state.mic == .muted ? .muted : .bars]
-      : [.plus] + (one ? (state.auto ? [.time] : []) : [state.width == .narrow ? .mode : .chip])
+      closed ? [.plus] + chip(state, one: one) : [.cross] + (state.auto ? [.bolt] : []) + [state.mic == .muted ? .muted : .bars]
     let right: [Control] = (state.mic == .dictating ? [.repeat] : []) + (state.working ? [.stop] : []) + [main(state)]
-    return Row(lines: one ? 1 : 2, left: left, right: right, mark: state.words == .heard)
+    return Row(lines: one ? 1 : 2, left: left, right: right, mark: state.words == .heard || state.words == .edited)
   }
 
+  private static func chip(_ state: State, one: Bool) -> [Control] {
+    if one { return state.auto ? [state.width == .tight ? .bolt : .time] : [] }
+    return [state.width == .narrow || state.width == .tight ? .mode : .chip]
+  }
+
+  /// Hands-free, muted or not, the button is the microphone's until the owner types: words it heard go by themselves,
+  /// and do not take it.
   private static func main(_ state: State) -> Control {
-    // Hands-free, what is heard goes by itself: Send is for the owner's own typing alone.
-    if state.mic == .dictating || state.words == .typed || (state.words == .heard && state.mic == .off) { return .send }
+    if state.words == .typed || state.words == .edited || (state.words == .heard && state.mic == .off) { return .send }
     switch state.mic {
-    case .off, .dictating: return .mic
+    case .none, .dictating: return .send
+    case .off: return .mic
     case .handsfree: return .mute
     case .muted: return .unmute
     }

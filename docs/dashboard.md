@@ -203,9 +203,14 @@ In a chat:
   chip beside the plus is the model and the mode, in one menu.
 - Where your browser has speech recognition the box has a microphone: a
   press, or a hold, sends what you say; hands-free listens again after
-  each thing said until you mute it, press the cross, or have no chat
-  open. It is the browser's own recognition, so Chrome sends your voice to
-  Google while it listens. What it hears is sent as heard, as from KOS for
+  each thing said until you mute it, press the cross or Escape (which
+  keeps the words), or go to another chat, whose box is its own: what you
+  had typed or said stays in the chat it was for, until the page is
+  reloaded. A Stop leaves hands-free as it was, muted or not. The tab's
+  title says when a tab out of sight is listening. It is the browser's own recognition. Where that cannot stay on the
+  computer, the first press hears nothing and says where your voice goes
+  ("Sends your voice to Google."), with Allow: asked once in each browser,
+  and forgotten with the site's data. What it hears is sent as heard, as from KOS for
   Chrome ([browser-extension.md](browser-extension.md)): never a command,
   held for your yes where it was heard while KOS worked a device of yours,
   and what a Stop, a mute or a lost line cut off waits in the box, marked.

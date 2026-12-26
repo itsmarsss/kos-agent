@@ -88,6 +88,8 @@ export function App(): React.ReactElement {
   const shown = useRef(route);
   shown.current = route;
   const [status, setStatus] = useState<Status | null>(null);
+  /** The chat's microphone is open. */
+  const [listening, setListening] = useState(false);
   /** Whether the calendar module is on: its nav entry and Home's strip go while it is off. */
   const calendarOn = useCalendarOn();
   useEffect(() => {
@@ -751,7 +753,7 @@ export function App(): React.ReactElement {
       : shownId
         ? conversations.find((c) => c.id === shownId)?.title
         : undefined;
-  const title = pageTitle(route, named);
+  const title = pageTitle(route, named, listening);
   useEffect(() => {
     document.title = title;
   }, [title]);
@@ -1109,6 +1111,7 @@ export function App(): React.ReactElement {
     return shell(
       <ChatsPage
         overWork={status?.overWork === true}
+        onListening={setListening}
         conversations={conversations}
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}
@@ -1178,6 +1181,7 @@ export function App(): React.ReactElement {
     return shell(
       <ChatsPage
         overWork={status?.overWork === true}
+        onListening={setListening}
         conversations={conversations}
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}
@@ -1276,6 +1280,7 @@ export function App(): React.ReactElement {
     return shell(
       <ChatsPage
         overWork={status?.overWork === true}
+        onListening={setListening}
         conversations={conversations}
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}

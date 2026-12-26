@@ -10,9 +10,6 @@
 
 export type ChatModeName = "ask" | "auto";
 
-/** The order a press on the chip goes through. */
-export const CHAT_MODES: readonly ChatModeName[] = ["ask", "auto"];
-
 export interface ChatMode {
   mode: ChatModeName;
   /** When Auto ends of itself: an epoch ms, or "task" for when the chat's next turn finishes. None lasts until turned off. */
@@ -79,10 +76,10 @@ export function spanOf(mode: ChatMode, now: number): Exclude<AutoSpan["id"], "1h
   return mode.until - now > HOUR_MS ? "8h" : "timed";
 }
 
-/** Time left, as a person says it: "45m", "7h", "7h 40m", "under a minute". */
+/** Time left, as a person says it, a minute begun counted whole, so one hour just set is "1h": "45m", "7h", "7h 40m", "under a minute". */
 export function leftWords(ms: number): string {
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return "under a minute";
+  if (ms < 60_000) return "under a minute";
+  const minutes = Math.ceil(ms / 60_000);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h === 0 ? `${m}m` : m === 0 ? `${h}h` : `${h}h ${m}m`;

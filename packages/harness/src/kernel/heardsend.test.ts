@@ -97,4 +97,16 @@ describe("words heard by the dashboard's microphone", () => {
     kernel.setHeardOverWork(() => true);
     expect(await status()).toMatchObject({ overWork: true });
   });
+
+  it("keeps both marks when a waiting one is asked in a copy of the chat, and the mark when it is asked again", async () => {
+    const waiting = kernel.pending.add(chat, "/mode auto", [], { via: "dashboard", spoken: true }, { owner: true, spoken: true, duringSession: true });
+    const fork = await kernel.forkPending(kernel.pending.get(waiting)!);
+    await expect.poll(() => spoken(fork)).toBe(1);
+    expect(kernel.chatTaint(fork)).toEqual([{ kind: "speech" }]);
+    expect(kernel.chatMode(fork).mode).toBe("ask");
+
+    await send("/mode auto", { voice: true });
+    await kernel.rewind(chat, 0, { owner: true });
+    expect([spoken(), kernel.chatMode(chat).mode]).toEqual([1, "ask"]);
+  });
 });

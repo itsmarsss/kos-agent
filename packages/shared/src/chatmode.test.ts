@@ -38,6 +38,8 @@ describe("chat mode", () => {
     expect(modeLabel({ mode: "auto", until: NOW - 1 }, NOW)).toBe("Ask");
     expect(leftWords(30_000)).toBe("under a minute");
     expect(leftWords(45 * 60_000)).toBe("45m");
+    // Just set, and read a moment later.
+    expect([leftWords(3_600_000 - 1_500), leftWords(8 * 3_600_000 - 1_500), leftWords(60_000)]).toEqual(["1h", "8h", "1m"]);
   });
 });
 

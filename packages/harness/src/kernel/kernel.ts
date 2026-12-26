@@ -6742,6 +6742,14 @@ export class Kernel {
     return applyModelSettings(this.inference as Parameters<typeof applyModelSettings>[0], settings);
   }
 
+  /** The model for thinking alone, its provider, effort and every other route left as they were. */
+  setThinkingModel(model: string): string[] {
+    const saved = parseModelSettings(this.settings.get(MODEL_SETTINGS_KEY));
+    const next = { ...saved, reasoning: { ...saved.reasoning, model } };
+    this.settings.set(MODEL_SETTINGS_KEY, next);
+    return this.applyModelSettings(next);
+  }
+
   /**
    * Models this provider will actually accept, asked at call time rather than
    * kept in a list here. A hard-coded list is how the OpenAI route sat on
@@ -7298,6 +7306,9 @@ export class Kernel {
       ...(waiting.flags?.tainted?.length ? { tainted: waiting.flags.tainted } : {}),
       ...(waiting.flags?.contextTaint ? { contextTaint: waiting.flags.contextTaint } : {}),
       ...(waiting.flags?.quote ? { quote: waiting.flags.quote } : {}),
+      // Heard words are heard in the copy too: no command, and over a session not the owner's typing.
+      ...(waiting.flags?.spoken ? { spoken: true } : {}),
+      ...(waiting.flags?.spoken && waiting.flags.duringSession ? { duringSession: true } : {}),
     });
     return fork.id;
   }
@@ -7375,6 +7386,8 @@ export class Kernel {
       userId: source.userId,
       ...passedOn,
       ...(guested ? { guested } : {}),
+      // Asked again as they were heard; what they were heard over is in the chat's own taint.
+      ...(opts.text === undefined && original?.origin?.spoken ? { spoken: true } : {}),
       ...(guest
         ? { guest, ...(original?.origin?.via ? { channel: original.origin.via } : {}), ...(original?.origin?.room ? { room: original.origin.room } : {}) }
         : // The owner's again only if it was theirs, or the words are new ones of theirs: not a chat's sent again.

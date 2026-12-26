@@ -292,7 +292,11 @@ public final class ChatModel: ObservableObject {
   /// Told as this chat is about to be left for another, by the owner here or by KOS: what is being heard is its own.
   public var leaving: () -> Void = {}
   /// The boxes of the chats not shown, by chat.
-  private var boxes: [String: (draft: String, mark: HeardMark?)] = [:]
+  private var boxes: [String: (draft: String, mark: HeardMark?, typed: Bool)] = [:]
+  /// The owner's own hand has been in the box since it was empty.
+  public private(set) var draftTyped = false
+  /// Heard words are being put in the box: no hand of the owner's.
+  private var putting = false
   /// Whether heard words are in the box, for how what is sent from it is marked.
   @Published private var heardInBox = HeardInBox()
   /// The box holds heard words: sent, they go as heard, and are no command.
@@ -347,6 +351,7 @@ public final class ChatModel: ObservableObject {
     didSet {
       guard draft != oldValue else { return }
       heardInBox.changed(from: oldValue, to: draft)
+      draftTyped = !draft.allSatisfy(\.isWhitespace) && (draftTyped || !putting)
       typed()
     }
   }
@@ -612,14 +617,16 @@ public final class ChatModel: ObservableObject {
   /// The chat shown is left: its box waits for it.
   private func putAway() {
     guard let place else { return }
-    if !draft.isEmpty { boxes[place] = (draft, heardInBox.mark) }
+    if !draft.isEmpty { boxes[place] = (draft, heardInBox.mark, draftTyped) }
     draft = ""
   }
 
   /// The box of the chat now shown, before what was typed while none was.
   private func takeOut() {
     guard let place, let box = boxes.removeValue(forKey: place) else { return }
+    putting = !box.typed
     draft = draft.isEmpty ? box.draft : "\(box.draft)\n\(draft)"
+    putting = false
     if let mark = box.mark { heardInBox.add(box.draft, mark) }
   }
 
@@ -629,7 +636,9 @@ public final class ChatModel: ObservableObject {
   private func put(_ words: String, _ mark: HeardMark, as box: HeardBox) -> Bool {
     let next = box.draft(draft, adding: words)
     guard next != draft else { return false }
+    putting = true
     draft = next
+    putting = false
     heardInBox.add(words, mark)
     return true
   }
@@ -935,7 +944,9 @@ public final class ChatModel: ObservableObject {
     let back = sent.filter { !$0.words.isEmpty }
     guard !back.isEmpty else { return }
     let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [draft]
+    putting = back.allSatisfy { $0.mark != nil }
     draft = (back.map(\.words) + typed).joined(separator: "\n")
+    putting = false
     for sent in back {
       if let mark = sent.mark { heardInBox.add(sent.words, mark) }
     }

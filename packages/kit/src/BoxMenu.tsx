@@ -1,6 +1,6 @@
-import { AUTO_NEVER_DOC, AUTO_SESSIONS, AUTO_SPANS, MODE_WORDS, spanOf, untilOf, type AutoSpan, type ChatMode } from "@kos/shared";
+import { BOX_SETTLE_MS, AUTO_NEVER_DOC, AUTO_SESSIONS, AUTO_SPANS, MODE_WORDS, spanOf, untilOf, type AutoSpan, type ChatMode } from "@kos/shared";
 import { AnimatePresence, m } from "motion/react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { CheckIcon } from "./icons.js";
@@ -14,7 +14,7 @@ export interface BoxChoices {
   /** Its name, for a screen reader, and over it where `short` draws it as chips. */
   label: string;
   value: string;
-  options: { value: string; label: string; /** What stands behind the name (a model's id), in its tooltip. */ tip?: string }[];
+  options: { value: string; label: string; /** Said beside the name, muted: what a default is now. `tip` is what stands behind it (a model's id), in its tooltip. */ note?: string; tip?: string }[];
   onChange: (value: string) => void;
   /** Words of one or two, side by side rather than a row each. */
   short?: boolean;
@@ -53,36 +53,42 @@ function withSessions(mode: ChatMode, on: boolean): ChatMode {
  * no press on the box does. It leaves the menu up, where how long it lasts
  * now shows; anything else picked shuts it.
  */
-export function BoxMenu({ open, onClose, anchor, mode, onMode, model }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; mode: ChatMode; onMode: (mode: ChatMode) => void; model: BoxModel | undefined }): ReactElement {
+export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; /** The whole message box, which it stands over. */ box: RefObject<HTMLElement | null>; mode: ChatMode; onMode: (mode: ChatMode) => void; model: BoxModel | undefined }): ReactElement {
   const menu = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const scroll = useOverlayScroll(body);
   const [spot, setSpot] = useState<{ left: number; bottom: number; maxHeight: string } | null>(null);
   const shut = (): void => {
-    const held = menu.current?.contains(document.activeElement) === true;
     onClose();
-    // The focus goes back to what opened it when it was in the menu, rather than to the top of the page.
-    if (held) anchor.current?.focus({ preventScroll: true });
+    // The focus goes back to what opened it when it is in the menu still, rather than to the top of the page.
+    if (menu.current?.contains(document.activeElement)) anchor.current?.focus({ preventScroll: true });
   };
   // The box holds its place while a turn scrolls the thread over it, and moves as a keyboard comes or goes, when the menu is placed again.
   useDismiss(open, shut, { inside: [anchor, menu], scroll: false, resize: false });
-  // Over the row it was opened from, never over its Stop, and no taller than the room there: past that it scrolls.
+  // Over the whole box, so never over the draft or Stop, and no taller than the room there: past that it scrolls.
   useLayoutEffect(() => {
     if (!open) return undefined;
     const place = (): void => {
       const at = anchor.current?.getBoundingClientRect();
-      if (!at) return;
+      const over = box.current?.getBoundingClientRect().top;
+      if (!at || over === undefined) return;
       const top = window.visualViewport?.offsetTop ?? 0;
       setSpot({
         left: Math.max(MARGIN, Math.min(at.left, window.innerWidth - (menu.current?.offsetWidth ?? 0) - MARGIN)),
-        bottom: window.innerHeight - at.top + GAP,
-        maxHeight: `calc(${Math.max(0, at.top - GAP - MARGIN - top)}px - var(--safe-top, 0px))`,
+        bottom: window.innerHeight - over + GAP,
+        maxHeight: `calc(${Math.max(0, over - GAP - MARGIN - top)}px - var(--safe-top, 0px))`,
       });
     };
     place();
     const views = [window, window.visualViewport];
     for (const view of views) view?.addEventListener("resize", place);
-    return () => views.forEach((view) => view?.removeEventListener("resize", place));
+    // What is heard meanwhile may make the box taller under it.
+    const grows = typeof ResizeObserver === "function" && box.current ? new ResizeObserver(place) : undefined;
+    if (box.current) grows?.observe(box.current);
+    return () => {
+      views.forEach((view) => view?.removeEventListener("resize", place));
+      grows?.disconnect();
+    };
   }, [open]);
   // Placed (hidden until then, and a hidden row takes no focus), the focus goes in, onto the mode in force: going into Auto is then a step and a press, never the first key.
   const placed = open && spot !== null;
@@ -102,6 +108,22 @@ export function BoxMenu({ open, onClose, anchor, mode, onMode, model }: { open: 
     stops[(at + step + stops.length) % stops.length]?.focus();
   };
   const inAuto = mode.mode === "auto";
+  // What Auto adds moves the rows under the finger, so the second press of two is no press of the menu's: not its
+  // sessions switch, not another span. A key names what it presses.
+  const grew = useRef({ inAuto, at: -Infinity });
+  useLayoutEffect(() => {
+    if (open && grew.current.inAuto !== inAuto) grew.current.at = performance.now();
+    grew.current.inAuto = inAuto;
+  }, [open, inAuto]);
+  const early = useRef(false);
+  const settling = (): boolean => performance.now() - grew.current.at < BOX_SETTLE_MS;
+  const unmeant = (e: MouseEvent): void => {
+    const swallowed = early.current || (e.detail > 0 && settling());
+    early.current = false;
+    if (!swallowed || e.detail === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   const span = picked.get(mode.until) ?? spanOf(mode, Date.now());
   const sessions = mode.sessions ? { sessions: true } : {};
   const pick = (act: () => void): void => {
@@ -110,14 +132,17 @@ export function BoxMenu({ open, onClose, anchor, mode, onMode, model }: { open: 
   };
   const row = (choices: BoxChoices, option: BoxChoices["options"][number]): ReactElement => (
     <button key={option.value} type="button" role="menuitemradio" aria-checked={choices.value === option.value} {...(option.tip ? { title: option.tip } : {})} onClick={() => pick(() => choices.onChange(option.value))}>
-      <span>{option.label}</span>
+      <span>
+        {option.label}
+        {option.note && <small> {option.note}</small>}
+      </span>
       {!choices.short && choices.value === option.value && <CheckIcon size={13} title="" />}
     </button>
   );
   return createPortal(
     <AnimatePresence>
       {open && (
-        <m.div ref={menu} className="box-menu kos-pop" role="menu" aria-label="Model and mode" style={spot ? { ...spot, transformOrigin: "bottom left" } : { visibility: "hidden" }} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={walk}>
+        <m.div ref={menu} className="box-menu kos-pop" role="menu" aria-label="Model and mode" style={spot ? { ...spot, transformOrigin: "bottom left" } : { visibility: "hidden" }} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={walk} onPointerDownCapture={() => (early.current = settling())} onClickCapture={unmeant}>
           <div className="box-menu-body" ref={scroll}>
             <div className="box-menu-chips" role="group" aria-label="Mode">
               {(["ask", "auto"] as const).map((name) => (
@@ -128,7 +153,7 @@ export function BoxMenu({ open, onClose, anchor, mode, onMode, model }: { open: 
             </div>
             {inAuto && (
               <>
-                <div className="box-menu-chips" role="group" aria-label="Auto lasts">
+                <div className="box-menu-chips" data-four="" role="group" aria-label="Auto lasts">
                   {AUTO_SPANS.map((s) => (
                     <button
                       key={s.id}

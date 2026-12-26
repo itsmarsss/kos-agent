@@ -46,7 +46,8 @@
 
 export type VoiceState = { kind: "idle" } | { kind: "asking" } | { kind: "listening" } | { kind: "finishing" } | { kind: "unavailable"; why: string };
 
-export type SpeechAccess = "allowed" | "denied" | { unavailable: string };
+/** `leaves`: the audio would go to that company, and the owner has not said yes to it. */
+export type SpeechAccess = "allowed" | "denied" | { unavailable: string } | { leaves: string };
 
 export interface Recognizer {
   /** Whether words come as they are said. */
@@ -55,6 +56,8 @@ export interface Recognizer {
   readonly settleMs: number;
   /** Whether it may listen, without asking: a side panel cannot show Chrome's prompt, so a page of the extension's asks. */
   access(): Promise<SpeechAccess>;
+  /** The owner said yes to where the audio goes: kept, and not asked again. */
+  agree?(): void;
   /**
    * Start listening. `heard` has everything said so far, and `final` once no more is coming. `failed` says why it
    * stopped, and `refused` when the owner or Chrome will not let it listen at all. Throws with why when it cannot start.
@@ -173,6 +176,8 @@ export interface VoiceView {
   handsFree: boolean;
   /** The microphone is not allowed yet: the owner's to allow, on a page of the extension's. */
   denied: boolean;
+  /** Nothing listened: the audio leaves the computer, and the owner has yet to say yes to that. */
+  leaves: boolean;
   /** Listening, or about to: the button and the box show it. */
   active: boolean;
   /** Words come as they are said, so hands-free can be offered. */
@@ -228,6 +233,7 @@ export class VoiceMachine {
   private handsFree = false;
   private muted = false;
   private denied = false;
+  private leaves = false;
   /** Bumped at every start and stop, so a late word from a listening that ended is not taken. */
   private round = 0;
   private timer: unknown;
@@ -265,9 +271,9 @@ export class VoiceMachine {
   }
 
   view(): VoiceView {
-    const { state, words, note, handsFree, denied, muted } = this;
+    const { state, words, note, handsFree, denied, leaves, muted } = this;
     const waitingOpen = this.way === "open" && this.active && !words;
-    return { state, words, note, handsFree, denied, active: this.active, live: this.recognizer.live, stopOnly: this.session && handsFree && this.onlyStopInSession, reconnecting: this.reconnecting, waitingOpen, muted };
+    return { state, words, note, handsFree, denied, leaves, active: this.active, live: this.recognizer.live, stopOnly: this.session && handsFree && this.onlyStopInSession, reconnecting: this.reconnecting, waitingOpen, muted };
   }
 
   private get listening(): boolean {
@@ -404,9 +410,8 @@ export class VoiceMachine {
    * has no words to keep, which is said. Hands-free stays on and listens afresh.
    */
   drop(why: "stopped" | "offline" = "stopped"): void {
-    // Muted, a Stop ends the listening rather than open the microphone again or leave a mute behind; the line going changes nothing.
-    if (this.muted) return why === "stopped" ? this.cancel() : undefined;
-    if (!this.active) return;
+    // Muted, there is nothing being heard: the mute is the owner's, and stays.
+    if (this.muted || !this.active) return;
     if (!this.handsFree) {
       const said = plain(this.words);
       const recorded = !this.recognizer.live && this.state.kind !== "asking";
@@ -435,6 +440,49 @@ export class VoiceMachine {
     this.hooks.changed();
   }
 
+  /**
+   * The chat it listened for was left: what was being heard is kept for that chat, and nothing listens, hands-free too.
+   * What to say of it where the owner is now: a recording has no words to keep.
+   */
+  leave(): string | undefined {
+    const said = plain(this.words);
+    const recorded = !this.recognizer.live && this.listening;
+    this.cancel();
+    if (said) this.keep(said, "stopped");
+    return recorded ? RECORDING_DROPPED : undefined;
+  }
+
+  /**
+   * The owner ends it and keeps the words: what was heard so far is theirs, for the box, and nothing listens,
+   * hands-free too. Where hands-free took only Stop, what it heard is kept as it would be at any other end.
+   */
+  end(): { words: string; duringSession: boolean } | undefined {
+    const words = plain(this.words);
+    const { during: duringSession } = this;
+    const only = this.onlyStop();
+    this.cancel();
+    if (!words) return undefined;
+    if (!only) return { words, duringSession };
+    this.keep(words, "working");
+    this.hooks.changed();
+    return undefined;
+  }
+
+  /**
+   * The owner types: what was heard so far is theirs to type on, so it is not sent. Hands-free listens on, afresh; a
+   * press ends. Where hands-free takes only Stop, what it heard is not for the box.
+   */
+  yield(): { words: string; duringSession: boolean } | undefined {
+    if (!this.active) return undefined;
+    if (this.onlyStop()) return void this.takeOver("open", "working");
+    const words = plain(this.words);
+    const duringSession = this.during;
+    this.words = "";
+    if (this.handsFree) this.takeOver("open", "stopped");
+    else this.cancel();
+    return words ? { words, duringSession } : undefined;
+  }
+
   /** Said under the box from outside the machine: what became of words that went. It stays as its own notes do. */
   tell(note: string): void {
     this.note = note;
@@ -459,6 +507,7 @@ export class VoiceMachine {
     if (!quietly) this.note = undefined;
     this.pending = false;
     this.denied = false;
+    this.leaves = false;
     this.state = { kind: "asking" };
     this.way = way;
     this.during = false;
@@ -473,11 +522,13 @@ export class VoiceMachine {
     if (mine !== this.round || this.state.kind !== "asking") return;
     if (access !== "allowed") {
       // Not the owner's refusal, and hands-free has listened before: something to try again, not an end.
-      if (access !== "denied" && this.triesAgain()) return this.retry(mine);
+      const leaves = typeof access === "object" && "leaves" in access;
+      if (access !== "denied" && !leaves && this.triesAgain()) return this.retry(mine);
       this.handsFree = false;
       this.reconnecting = false;
       this.denied = access === "denied";
-      this.state = { kind: "unavailable", why: access === "denied" ? VOICE_WORDS.denied : access.unavailable };
+      this.leaves = leaves;
+      this.state = { kind: "unavailable", why: access === "denied" ? VOICE_WORDS.denied : "leaves" in access ? `Sends your voice to ${access.leaves}.` : access.unavailable };
       return this.hooks.changed();
     }
     this.words = "";

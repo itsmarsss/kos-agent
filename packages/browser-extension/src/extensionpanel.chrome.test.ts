@@ -182,12 +182,36 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       }
       expect(looks, `${selector} ${there ? "drawn" : "gone"}`).toBe(2);
     };
-    // Nothing to listen with: Chrome's recognizer is off until the owner turns it on, and this KOS has no speech to text.
+    // This KOS has no speech to text, so it is Chrome's recognizer, off until the owner allows it.
     await until(() => events.some((e) => e.name === "voice.ask"));
     expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
-    expect(await devtools.evaluate(panel, `${mic}.dataset.main`)).toBe("send");
     const say = await hearing(panel);
-    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: true } })`)).toMatchObject({ ok: true });
+    const allowed = (): Promise<unknown> => devtools.evaluate(popup, "chrome.storage.local.get('settings').then((kept) => kept.settings?.chromeSpeech === true)");
+    const crossed = async (): Promise<void> => {
+      await shown(".composer-heard");
+      await devtools.evaluate(panel, "document.querySelector('.composer-left button[aria-label=\"Stop listening\"]').click()");
+      await shown(".composer-heard", false);
+    };
+    // The panel drawn again, with the recognizer the test plays.
+    expect(await call("chat.voice", { transcribe: true })).toMatchObject({ ok: true });
+    expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
+    await shown(".send[data-main=mic]");
+    // Where Chrome hears on the computer alone it is not asked, and is held to that.
+    await devtools.evaluate(panel, "void ((webkitSpeechRecognition.prototype.processLocally = false), (webkitSpeechRecognition.available = async () => 'available'))");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await crossed();
+    expect([await devtools.evaluate(panel, "window.__speech.at(-1).processLocally"), await allowed()]).toEqual([true, false]);
+    // Elsewhere, once, before anything listens: the yes is the setting.
+    await devtools.evaluate(panel, "void delete webkitSpeechRecognition.available");
+    const heardBy = await devtools.evaluate(panel, "window.__speech.length");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".voice-note button");
+    expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText")).toMatch(/^Sends your voice to .+\.\s*Allow$/);
+    expect([await devtools.evaluate(panel, "window.__speech.length"), await allowed()]).toEqual([heardBy, false]);
+    await shoot("leaves");
+    await devtools.evaluate(panel, "document.querySelector('.voice-note button').click()");
+    await crossed();
+    expect(await allowed()).toBe(true);
     await shown(".send[data-main=mic]");
     // Hands-free stands there while the owner dictates, and at no other time.
     await shown(".composer-right button[aria-label=Hands-free]", false);
@@ -206,7 +230,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await say("What does shipping cost");
     await until(() => false, 150);
     expect(await devtools.evaluate(panel, "document.querySelector('.composer-heard').innerText")).toBe("What does shipping cost");
-    expect(await devtools.evaluate(panel, "!!document.querySelector('textarea').closest('[hidden]')")).toBe(true);
+    expect(await devtools.evaluate(panel, "!!document.querySelector('textarea').closest('[data-covered]')")).toBe(true);
     expect(sends()).toHaveLength(before);
     await shoot("listening");
     // The next press sends them, whole, as the owner's words.
@@ -327,7 +351,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await devtools.evaluate(panel, "document.querySelector('.composer-right button[aria-label=Hands-free]').click()");
     await shown(".send[data-main=mute]");
     // Waiting for a word, the box is still the owner's to type in.
-    const hint = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('textarea').closest('[hidden]') ? '' : document.querySelector('textarea').placeholder");
+    const hint = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('textarea').closest('[data-covered]') ? '' : document.querySelector('textarea').placeholder");
     for (let i = 0; i < 100 && (await hint()) !== "Listening, or type"; i++) await until(() => false, 50);
     expect(await hint()).toBe("Listening, or type");
     // The toolbar icon says the microphone is open, wherever the panel is.
@@ -397,7 +421,17 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     // Said while the panel shows another chat, Stop still ends the session at work here, and is no message to the chat shown.
     const owned = events.filter((e) => e.name === "chat.stop" && e.data["chat"] === "chrome:owner").length;
     expect(await call("chat.show", { conversation: "chrome:two", title: "Two", messages: [] })).toMatchObject({ ok: true });
-    await until(() => false, 300);
+    // Hands-free was that chat's: it does not follow, and is turned on again here.
+    const again = async (): Promise<void> => {
+      await shown(".send[data-main=mic]");
+      expect(await badge()).not.toBe("MIC");
+      await devtools.evaluate(panel, `${mic}.click()`);
+      await shown(".composer-right button[aria-label=Hands-free]");
+      await devtools.evaluate(panel, "document.querySelector('.composer-right button[aria-label=Hands-free]').click()");
+      await shown(".send[data-main=mute]");
+    };
+    await again();
+    for (let i = 0; i < 100 && (await hint()) !== "Say Stop, or hold to talk"; i++) await until(() => false, 50);
     expect(await hint()).toBe("Say Stop, or hold to talk");
     await say("KOS, stop.");
     await ends();
@@ -414,6 +448,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(sends().at(-1)).toBe(kept);
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { onlyStopInSession: false } })`)).toMatchObject({ ok: true });
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and wrap it as a gift" }, { role: "kos", text: "Wrapped." }] })).toMatchObject({ ok: true });
+    await again();
     // Chrome's recognizer ending by itself on silence, again and again, changes nothing.
     for (let i = 0; i < 3; i++) {
       // After more than a second of listening: sooner is Chrome failing to listen, which is tried again and said.
@@ -456,13 +491,17 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await devtools.evaluate(panel, "window.__speech.length")).toBe(made);
     await shoot("denied");
 
-    // A KOS with speech to text: with Chrome's recognizer off again, the button stays, and records for that KOS instead.
+    // Turned off again, Chrome's asks as at first; a KOS with speech to text records instead, and nothing is asked.
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: false } })`)).toMatchObject({ ok: true });
-    await shown(".send[data-main=mic]", false);
+    await devtools.evaluate(panel, `void (window.__mic = "granted")`);
+    await shown(".voice-note", false);
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".voice-note button");
+    expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText")).toMatch(/^Sends your voice to /);
     expect(await call("chat.voice", { transcribe: true })).toMatchObject({ ok: true });
+    await shown(".voice-note", false);
     await shown(".send[data-main=mic]");
     expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
-    await shown(".send[data-main=mic]", false);
   }, 60_000);
 
   it("gives words a Stop took to one panel, the one they went from or one still open, and keeps the quote's x clear of the heard mark", async () => {
@@ -565,6 +604,65 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       );
     return { say, names, sent, tell, type };
   };
+
+  it("gives the box to whoever types while it hears, ends with the chat it listens in, and goes into Auto by the menu alone", async () => {
+    const panel = await chatting();
+    const { say } = await slowed(panel);
+    const BOX = "document.querySelector('textarea').value";
+    const reads = async (expression: string, wanted: unknown): Promise<void> => {
+      for (let i = 0; i < 100 && (await devtools.evaluate(panel, expression)) !== wanted; i++) await until(() => false, 50);
+      expect(await devtools.evaluate(panel, expression), expression).toBe(wanted);
+    };
+    const key = async (text: string): Promise<void> => {
+      for (const type of ["keyDown", "keyUp"]) await devtools.send("Input.dispatchKeyEvent", { type, key: text, ...(type === "keyDown" ? { text } : {}) }, panel);
+    };
+    await devtools.send("Page.bringToFront", {}, panel);
+    await devtools.evaluate(panel, `${MIC}.click()`);
+    await reads("!!document.querySelector('.composer-heard')", true);
+    await devtools.evaluate(panel, "document.querySelector('.composer-right button[aria-label=Hands-free]').click()");
+    await say("water the");
+    await reads("document.querySelector('.composer-heard')?.innerText", "water the");
+    // Real keys, with the focus on no field: every letter lands after the words.
+    await devtools.evaluate(panel, "document.activeElement.blur()");
+    for (const letter of "red?") await key(letter);
+    await reads(BOX, "water the red?");
+    await reads(`${MIC}.dataset.main`, "send");
+    // What the room says now is over the field, not in it.
+    await say("the television");
+    await reads("document.querySelector('.composer-aside')?.innerText", "the television");
+    await reads(BOX, "water the red?");
+
+    // Another chat: nothing said to this one reaches it, and hands-free does not follow.
+    const before = events.filter((e) => e.name === "chat.send").length;
+    await devtools.evaluate(panel, "document.querySelector('.chat-head button[aria-label=\"New chat\"]').click()");
+    await reads("!!document.querySelector('.composer-aside, .listening-bars')", false);
+    expect(await call("chat.show", { conversation: "c2", title: "New chat", messages: [] })).toMatchObject({ ok: true });
+    await reads(BOX, "");
+    expect(events.filter((e) => e.name === "chat.send").slice(before).map((e) => e.data["text"])).toEqual(["/new"]);
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [] })).toMatchObject({ ok: true });
+    // Cut off by the change, what was being heard waits there too, unsent.
+    await reads(BOX, "water the red? the television");
+
+    // What answers, by its name: the engine's default named for what it runs, or the provider's own word for an id.
+    const chip = "document.querySelector('.composer-left > .composer-chip').innerText.trim()";
+    expect(await call("chat.models", { current: "", choices: ["", "large"], labels: { "": "Default: Large 5", large: "Large 5" } })).toMatchObject({ ok: true });
+    await reads(chip, "Large 5 · Ask");
+    await devtools.evaluate(panel, "document.querySelector('.composer-left > .composer-chip').click()");
+    await reads("document.querySelector('.box-menu-rows button')?.innerText", "Default Large 5");
+    await devtools.evaluate(panel, "document.querySelector('.composer-left > .composer-chip').click()");
+    await reads("!!document.querySelector('.box-menu')", false);
+    expect(await call("chat.models", { current: "vendor/large-5", choices: ["vendor/large-5"], names: { "vendor/large-5": "Large 5" } })).toMatchObject({ ok: true });
+    await reads(chip, "Large 5 · Ask");
+    expect(await devtools.evaluate(panel, "document.querySelector('textarea').placeholder")).toBe("Message KOS");
+
+    // The evals' own way into Auto, through the box as it is.
+    const evals = join(import.meta.dirname, "../../../scripts/evals/lib/panel.mjs");
+    const { autoOn } = (await import(evals)) as { autoOn: (q: (expression: string) => Promise<unknown>) => Promise<boolean> };
+    const on = autoOn((expression) => devtools.evaluate(panel, expression));
+    await until(() => events.some((e) => e.name === "chat.mode"));
+    expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [], mode: { mode: "auto" } })).toMatchObject({ ok: true });
+    expect(await on).toBe(true);
+  }, 60_000);
 
   it("goes on only once KOS has the owner's words, however slow Chrome is to say which tab they were said beside", async () => {
     const panel = await chatting();

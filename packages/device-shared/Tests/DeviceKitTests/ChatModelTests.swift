@@ -602,9 +602,8 @@ struct ChatModelTests {
     model.say("/new")
     model.say("New on the clipboard", files: [], quoting: false)
     #expect(marks(sent) == [nil, nil] && model.sending == ["New on the clipboard"])
-    // A switch of chat or of KOS leaves what is in the box, so it leaves its mark.
+    // The first chat shown takes the box as it stands, mark and all.
     model.show(conversation: "mac:2", title: "Other", lines: [])
-    model.reset()
     #expect(model.draft == "New" && model.draftHeard)
     // Heard words are never a command, so none is offered over them.
     model.draft = "/ne"

@@ -34,10 +34,15 @@ describe("the message box's controls", () => {
       // Stop only while there is something to stop, and always straight left of the main button.
       expect(stop, said).toBe(row.working ? row.right.length - 2 : -1);
       expect(row.right.includes("repeat"), said).toBe(row.mic === "dictating");
-      expect(row.left[0], said).toBe(row.mic === "off" ? "plus" : "cross");
+      expect(row.left[0], said).toBe(row.mic === "off" || row.mic === "none" ? "plus" : "cross");
+      // No microphone, and none of its controls.
+      if (row.mic === "none") expect([row.right.at(-1), row.left.length], said).toEqual(["send", row.lines === 1 && !row.auto ? 1 : 2]);
+      // Hands-free, the button is the microphone's, muted or not, until the owner types.
+      if (row.mic === "handsfree" || row.mic === "muted") expect(main, said).toBe(row.words === "typed" || row.words === "edited" ? "send" : row.mic === "muted" ? "unmute" : "mute");
+      if (row.width === "tight") expect(row.left.some((c) => c === "chip" || c === "time"), said).toBe(false);
       // Auto is never on without a sign.
       if (row.auto) expect(row.left.some((c) => ["chip", "mode", "time", "bolt"].includes(c)), said).toBe(true);
-      expect(row.lines === 1, said).toBe(row.width === "phone" && row.words === "none" && row.mic === "off");
+      expect(row.lines === 1, said).toBe((row.width === "phone" || row.width === "tight") && row.words === "none" && (row.mic === "off" || row.mic === "none"));
     }
   });
 
@@ -46,7 +51,10 @@ describe("the message box's controls", () => {
     expect(boxNewcomers(at({ words: "typed" }), at({}))).toEqual(["mic"]);
     expect(boxNewcomers(at({ words: "typed" }), at({ working: true }))).toEqual(["mic"]);
     expect(boxNewcomers(at({ words: "hearing", mic: "dictating" }), at({ working: true }))).toEqual(["plus", "mic", "stop"]);
-    expect(boxNewcomers(at({ mic: "handsfree", auto: true }), at({ auto: true }))).toEqual(["plus", "chip", "mic"]);
+    expect(boxNewcomers(at({ mic: "handsfree", auto: true }), at({ auto: true }))).toEqual(["plus", "mic"]);
+    // The chip on a phone's line, just emptied, is the one that stood in the row: a tap on it counts.
+    expect(boxNewcomers(at({ words: "typed", auto: true, width: "narrow" }), at({ auto: true, width: "phone" }))).toEqual(["mic"]);
+    expect(boxNewcomers(at({ words: "typed", auto: true }), at({ auto: true, width: "tight" }))).toEqual(["mic"]);
     expect(boxNewcomers(at({ mic: "handsfree" }), at({ mic: "muted" }))).toEqual(["unmute"]);
     expect(boxNewcomers(at({ working: true }), at({}))).toEqual([]);
     expect(boxNewcomers(at({ auto: true }), at({ auto: true }))).toEqual([]);

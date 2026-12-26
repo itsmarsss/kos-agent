@@ -15,12 +15,14 @@ interface Contract {
 }
 const CONTRACT = JSON.parse(readFileSync(join(import.meta.dirname, "../../shared/fixtures/composer.json"), "utf8")) as Contract;
 
-const does = () => ({ start: vi.fn(), send: vi.fn(), cancel: vi.fn(), more: vi.fn(), moreEnded: vi.fn(), on: vi.fn(), mute: vi.fn(), unmute: vi.fn(), began: vi.fn(), ended: vi.fn() });
+const does = () => ({ take: vi.fn(), end: vi.fn(), start: vi.fn(), send: vi.fn(), cancel: vi.fn(), more: vi.fn(), moreEnded: vi.fn(), on: vi.fn(), mute: vi.fn(), unmute: vi.fn(), began: vi.fn(), ended: vi.fn() });
 type Does = ReturnType<typeof does>;
 const voiceOf = (did: Does, over: Partial<BoxVoice> = {}): BoxVoice => ({
   mic: "off",
   on: false,
   sendable: true,
+  take: did.take,
+  end: did.end,
   start: did.start,
   send: did.send,
   cancel: did.cancel,
@@ -48,8 +50,8 @@ function Box(props: Partial<MessageBoxProps>): ReactElement {
   const [mode, setMode] = useState<ChatMode>(props.mode ?? { mode: "ask" });
   return (
     <LazyMotion features={domMax} strict>
-      <MessageBox words="none" sendable={props.words !== undefined && props.words !== "none"} working={false} onStop={() => undefined} onSend={() => undefined} plus={[{ label: "Attach files", act: () => undefined }]} {...props} mode={mode} onMode={(m) => (setMode(m), props.onMode?.(m))}>
-        <textarea aria-label="Message" />
+      <MessageBox words="none" sendable={props.words !== undefined && props.words !== "none"} working={false} onStop={() => undefined} onSend={() => undefined} plus={[{ label: "Attach files", act: () => undefined }]} hints={["Message"]} {...props} mode={mode} onMode={(m) => (setMode(m), props.onMode?.(m))}>
+        {(hint) => <textarea aria-label="Message" placeholder={hint} />}
       </MessageBox>
     </LazyMotion>
   );
@@ -85,8 +87,8 @@ function drawn(): { lines: number; left: string[]; right: (BoxControl | undefine
 
 describe("the message box, in every state of the shared table", () => {
   it("draws the controls the table names, in its order", () => {
-    // jsdom lays nothing out, so every chip fits: `narrow` is the Chrome test's.
-    const states = CONTRACT.rows.filter(({ width }) => width !== "narrow");
+    // jsdom lays nothing out, so every chip fits: `narrow` and `tight` are the Chrome test's.
+    const states = CONTRACT.rows.filter(({ width }) => width !== "narrow" && width !== "tight");
     expect(states.length).toBeGreaterThan(80);
     for (const { lines, left, right, mark, ...state } of states) {
       render(
@@ -96,7 +98,7 @@ describe("the message box, in every state of the shared table", () => {
           oneLine={state.width === "phone"}
           mode={state.auto ? { mode: "auto" } : { mode: "ask" }}
           model={{ name: "Opus 5.5", choices: [] }}
-          voice={voiceOf(does(), { mic: state.mic, ...(state.words === "hearing" ? { hearing: { before: "", words: "so far", waiting: "Listening…" } } : {}) })}
+          voice={state.mic === "none" ? undefined : voiceOf(does(), { mic: state.mic, ...(state.words === "hearing" ? { hearing: { before: "", words: "so far", waiting: "Listening…" } } : {}) })}
         />,
       );
       // The chip, the mode alone and Auto's time are one button in the box: what it says is tested below.
@@ -154,6 +156,25 @@ describe("the chip and the one menu", () => {
     fireEvent.click(screen.getByRole("menuitemradio", { name: /task/ }));
     expect(told).toHaveBeenLastCalledWith({ mode: "auto", until: "task", sessions: true });
     expect(screen.getByRole("button", { name: /^Model and mode:/ }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("takes no second press of a double click for what Auto brings under it", () => {
+    const told = vi.fn();
+    render(<Box onMode={told} />);
+    wait(1000);
+    fireEvent.click(chip(), { detail: 1 });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Auto" }), { detail: 1 });
+    const second = (el: Element): void => (fireEvent.pointerDown(el), void fireEvent.click(el, { detail: 2 }));
+    second(screen.getByRole("switch"));
+    second(screen.getByText("Start sessions too"));
+    second(screen.getByRole("menuitemradio", { name: "For 8 hours" }));
+    // Pressed early and let go late, it was still not meant.
+    fireEvent.pointerDown(screen.getByRole("switch"));
+    wait(CONTRACT.settleMs);
+    fireEvent.click(screen.getByRole("switch"), { detail: 1 });
+    expect(told.mock.calls).toEqual([[{ mode: "auto" }]]);
+    second(screen.getByRole("switch"));
+    expect(told).toHaveBeenLastCalledWith({ mode: "auto", sessions: true });
   });
 
   it("lights how long Auto was set for, as far as it is known", () => {
@@ -337,7 +358,7 @@ describe("the main button", () => {
     expect(did.cancel).toHaveBeenCalled();
   });
 
-  it("puts what is heard in the field's place, after the words it will join, and gives the keyboard back", () => {
+  it("puts what is heard in the field's place, after the words it will join, and leaves the keyboard with the field under it", () => {
     const did = does();
     const { rerender } = render(<Box words="typed" voice={voiceOf(did)} />);
     screen.getByLabelText("Message").focus();
@@ -345,9 +366,148 @@ describe("the main button", () => {
     expect(screen.getByRole("status").textContent).toBe("Bring the notes and the outline");
     fireEvent.click(screen.getByRole("button", { name: "Send what was heard" }));
     expect(did.send).toHaveBeenCalled();
-    // A browser takes the focus off what is hidden; jsdom does not.
-    (document.activeElement as HTMLElement).blur();
+    expect([document.activeElement, screen.getByLabelText("Message").closest("[hidden]")]).toEqual([screen.getByLabelText("Message"), null]);
     rerender(<Box words="heard" voice={voiceOf(did)} />);
     expect(document.activeElement).toBe(screen.getByLabelText("Message"));
+  });
+
+  it("presses once for a Return held down, whatever comes to stand there", () => {
+    render(<Box words="typed" voice={voiceOf(does())} />);
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(fireEvent.keyDown(send, { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(send, { key: "Enter", repeat: true })).toBe(false);
+  });
+
+  it("has the focus once the control that had it is gone", () => {
+    const did = does();
+    const { rerender } = render(<Box voice={voiceOf(did, { mic: "dictating" })} />);
+    for (const [name, next] of [["Hands-free", { mic: "handsfree", on: true }], ["Stop listening", {}]] as const) {
+      screen.getByRole("button", { name }).focus();
+      rerender(<Box voice={voiceOf(did, next)} />);
+      expect(document.activeElement, name).toBe(screen.getByLabelText("Message"));
+    }
+    // Elsewhere on the page, it is left there.
+    (document.activeElement as HTMLElement).blur();
+    rerender(<Box words="typed" voice={voiceOf(did, { mic: "dictating" })} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("gives the keyboard to the field after any press, and under a finger only where it had it", () => {
+    const field = (): HTMLElement => screen.getByLabelText("Message");
+    render(<Box words="typed" voice={voiceOf(does())} />);
+    expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Send" }))).toBe(false);
+    pointer(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).toBe(field());
+    fireEvent.click(screen.getByRole("button", { name: /^Model and mode/ }), { detail: 0 });
+    expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: "Ask" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(document.activeElement).toBe(field());
+    field().blur();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("coarse") }));
+    pointer(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).toBe(document.body);
+    field().focus();
+    pointer(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).toBe(field());
+    vi.unstubAllGlobals();
+  });
+
+  it("says the fullest of its hints there is room for, and nothing before a cut", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.textContent.length * 10;
+    });
+    const room = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
+    for (const [wide, said] of [[400, "Message Outlines"], [100, "Message"], [60, ""]] as const) {
+      room.mockReturnValue(wide);
+      render(<Box hints={["Message Outlines", "Message"]} voice={voiceOf(does())} />);
+      expect((screen.getByLabelText("Message") as HTMLTextAreaElement).placeholder, String(wide)).toBe(said);
+      cleanup();
+    }
+  });
+
+  it("is read in the order it is seen: before the field on one line, after it on two", () => {
+    const { rerender } = render(<Box oneLine voice={voiceOf(does())} />);
+    const field = screen.getByLabelText("Message");
+    const order = (): boolean => (screen.getByRole("button", { name: "Add" }).compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    field.focus();
+    expect(order()).toBe(true);
+    rerender(<Box oneLine words="typed" voice={voiceOf(does())} />);
+    expect([order(), document.activeElement]).toEqual([false, field]);
+    rerender(<Box oneLine voice={voiceOf(does())} />);
+    expect([order(), document.activeElement]).toEqual([true, field]);
+  });
+});
+
+describe("the keyboard while the microphone is open", () => {
+  const HEARING = { before: "", words: "book the lab", waiting: "Listening…" };
+
+  it("is the field's at the first letter, from wherever in the box or the page it comes", () => {
+    const did = does();
+    const page = vi.fn();
+    window.addEventListener("keydown", page);
+    render(<Box voice={voiceOf(did, { mic: "handsfree", on: true, hearing: HEARING })} />);
+    const field = screen.getByLabelText("Message");
+    fireEvent.keyDown(document.body, { key: "?" });
+    expect([did.take.mock.calls.length, document.activeElement, page.mock.calls.length]).toEqual([1, field, 0]);
+    screen.getByRole("button", { name: "Mute" }).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "a" });
+    expect([did.take.mock.calls.length, document.activeElement]).toEqual([2, field]);
+    // A space presses the button it is on, and a shortcut is not typing.
+    screen.getByRole("button", { name: "Mute" }).focus();
+    for (const key of [{ key: " " }, { key: "c", metaKey: true }, { key: "Shift" }]) fireEvent.keyDown(document.activeElement!, key);
+    expect(did.take).toHaveBeenCalledTimes(2);
+    window.removeEventListener("keydown", page);
+  });
+
+  it("sends what is heard with Return, and stops with the Stop key, in every state", () => {
+    const did = does();
+    const stop = vi.fn();
+    const states: Partial<BoxVoice>[] = [{}, { mic: "dictating", hearing: HEARING }, { mic: "handsfree" }, { mic: "handsfree", hearing: HEARING }, { mic: "handsfree", hearing: { ...HEARING, beside: true } }, { mic: "muted" }];
+    for (const over of states) {
+      render(<Box words="typed" working onStop={stop} voice={voiceOf(did, over)} />);
+      screen.getByLabelText("Message").focus();
+      fireEvent.keyDown(document.activeElement!, { key: "Enter", metaKey: true });
+      if (over.hearing) fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+      cleanup();
+    }
+    expect(stop).toHaveBeenCalledTimes(states.length);
+    // Beside the field, Return is the field's own.
+    expect(did.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the field in sight with what is heard over it, and Send the box's, while the owner types", () => {
+    const send = vi.fn();
+    const did = does();
+    render(<Box words="typed" onSend={send} voice={voiceOf(did, { mic: "handsfree", on: true, hearing: { ...HEARING, beside: true } })} />);
+    expect(screen.getByRole("status").textContent).toBe("book the lab");
+    expect(document.querySelector("[data-covered]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect([send.mock.calls.length, did.send.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it("ends on Escape, once, and leaves a list or a menu open over it to shut first", () => {
+    const did = does();
+    const { rerender } = render(<Box voice={voiceOf(did, { mic: "handsfree", hearing: HEARING })} />);
+    screen.getByLabelText("Message").focus();
+    const escape = (): boolean => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(escape()).toBe(false);
+    expect(did.end).toHaveBeenCalledTimes(1);
+    rerender(<Box list={<ul role="listbox" />} words="typed" voice={voiceOf(did, { mic: "handsfree" })} />);
+    escape();
+    rerender(<Box voice={voiceOf(did)} />);
+    escape();
+    expect(did.end).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts from an empty box with the keys that add to a full one, once for a press held", () => {
+    const did = does();
+    const { rerender } = render(<Box voice={voiceOf(did)} />);
+    const keys = { key: "d", ...(/Mac/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }) };
+    fireEvent.keyDown(screen.getByLabelText("Message"), keys);
+    expect(fireEvent.keyDown(screen.getByLabelText("Message"), { ...keys, repeat: true })).toBe(false);
+    expect([did.start.mock.calls.length, did.more.mock.calls.length]).toEqual([1, 0]);
+    rerender(<Box words="typed" voice={voiceOf(did)} />);
+    fireEvent.keyDown(screen.getByLabelText("Message"), keys);
+    expect([did.start.mock.calls.length, did.more.mock.calls.length]).toEqual([1, 1]);
   });
 });

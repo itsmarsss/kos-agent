@@ -69,7 +69,9 @@ struct ComposerBoxTests {
     #expect(came(.init(mic: .dictating), .init(working: true, mic: .dictating)) == [.stop])
     #expect(came(.init(), .init(working: true)) == [])
     #expect(came(.init(mic: .dictating), .init()) == [.plus, .mic])
-    #expect(came(.init(mic: .handsfree, auto: true), .init(auto: true)) == [.plus, .chip, .mic])
+    #expect(came(.init(mic: .handsfree, auto: true), .init(auto: true)) == [.plus, .mic])
+    // The chip on a phone's line, just emptied, is the one that stood in the row.
+    #expect(came(.init(words: .typed, auto: true), .init(auto: true, width: .phone)) == [.mic])
     #expect(came(.init(mic: .handsfree), .init(mic: .muted)) == [.unmute])
     #expect(came(.init(), .init()) == [])
   }

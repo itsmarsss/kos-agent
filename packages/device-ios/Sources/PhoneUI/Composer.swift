@@ -14,6 +14,8 @@ struct Composer: View {
   @FocusState private var typing: Bool
   @State private var picking: Picking.Source?
   @State private var menu: Bool
+  /// How wide the box is.
+  @State private var across: CGFloat = 0
   /// Which of the controls came into another's place, and when.
   @State private var came = Newcomers()
   @Environment(\.accessibilityReduceMotion) private var still
@@ -99,12 +101,17 @@ struct Composer: View {
     .overlay(shape.strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line).allowsHitTesting(false))
     .animation(still ? nil : Theme.spring, value: controls.row)
     .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { across = $0 }
     .animation(still ? nil : Theme.spring, value: tray.files)
     // It rides the keyboard as one, while what is in it moves on its own spring.
     .geometryGroup()
   }
 
-  private var controls: ComposerControls { ComposerControls(chat: chat, voice: voice, files: !tray.files.isEmpty, width: .phone) }
+  private var controls: ComposerControls {
+    // A line with no room for words beside Auto's time has its bolt alone.
+    let tight = across > 0 && across < KOSType.body.scaled * 19
+    return ComposerControls(chat: chat, voice: voice, files: !tray.files.isEmpty, width: tight && chat.draft.isEmpty ? .tight : .phone)
+  }
   private var hearing: Bool { voice.hearing }
   /// The words have a line of their own.
   private var open: Bool { controls.row.lines == 2 }

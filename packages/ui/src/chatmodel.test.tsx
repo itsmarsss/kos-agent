@@ -61,13 +61,13 @@ describe("a model's short name, for a narrow message box", () => {
 describe("the box's model on the API loop", () => {
   it("offers the provider's models for thinking, by its names, the id behind each", async () => {
     mockModels("api", "vendor/large-4.8", ["vendor/large-4.8", "vendor/small-3"], { "vendor/large-4.8": "Large 4.8" });
-    const save = vi.spyOn(api, "saveModelSettings").mockResolvedValue({} as never);
+    const save = vi.spyOn(api, "setThinkingModel").mockResolvedValue({} as never);
     const { now } = await read();
     await waitFor(() => expect(now().model.name).toBe("Large 4.8"));
     expect(now().model.choices[0]!.options).toEqual([{ value: "vendor/large-4.8", label: "Large 4.8", tip: "vendor/large-4.8" }, { value: "vendor/small-3", label: "vendor/small-3" }]);
     now().model.choices[0]!.onChange("vendor/small-3");
     await waitFor(() => expect(now().model.name).toBe("vendor/small-3"));
-    expect(save).toHaveBeenCalledWith({ reasoning: { model: "vendor/small-3" } });
+    expect(save).toHaveBeenCalledWith("vendor/small-3");
   });
 
   it("is the way into Settings, Models", async () => {
@@ -80,10 +80,10 @@ describe("the box's model on the API loop", () => {
 
   it("goes back to the model there was when the change is not kept", async () => {
     mockModels("api", "stub", ["stub", "other"]);
-    vi.spyOn(api, "saveModelSettings").mockRejectedValue(new Error("no"));
+    vi.spyOn(api, "setThinkingModel").mockRejectedValue(new Error("no"));
     const { now } = await read();
     now().model.choices[0]!.onChange("other");
-    await waitFor(() => expect(api.saveModelSettings).toHaveBeenCalled());
+    await waitFor(() => expect(api.setThinkingModel).toHaveBeenCalled());
     await waitFor(() => expect(now().model.name).toBe("stub"));
   });
 
@@ -101,7 +101,8 @@ describe("the box's model on the chat engine", () => {
     mockEngine();
     const { now } = await read();
     expect(now().model.name).toContain("Large model, long context");
-    expect(labels(now())).toEqual([expect.stringContaining("Default: Large model, long context"), "Large", "Small"]);
+    expect(labels(now())).toEqual(["Default", "Large", "Small"]);
+    expect(now().model.choices[0]!.options[0]!.note).toContain("Large model, long context");
   });
 
   it("sets this chat's own model, keeping its thinking, and the default puts it back", async () => {
@@ -111,7 +112,7 @@ describe("the box's model on the chat engine", () => {
     const { now } = await read(chat({ modelPick: { model: "large", effort: "low" } }));
     expect(now().model.name).toBe("Large");
     expect(now().model.choices[1]).toMatchObject({ label: "Thinking", value: "low", short: true });
-    expect(labels(now(), 1)).toEqual(["Usual", "Low", "High"]);
+    expect(labels(now(), 1)).toEqual(["Default", "Low", "High"]);
     now().model.choices[1]!.onChange("high");
     expect(set).toHaveBeenLastCalledWith("c1", { model: "large", effort: "high" });
     await waitFor(() => expect(now().model.choices[1]!.value).toBe("high"));
@@ -128,7 +129,7 @@ describe("the box's model on the chat engine", () => {
     mockEngine({ model: "small" });
     const { now } = await read();
     expect(now().model.name).toBe("Small");
-    expect(now().model.choices[0]!.options[0]).toMatchObject({ label: "Default: Small", tip: "From Settings, Models" });
+    expect(now().model.choices[0]!.options[0]).toMatchObject({ label: "Default", note: "Small", tip: "From Settings, Models" });
   });
 
   it("says why when the engine is signed out", async () => {

@@ -24,7 +24,7 @@ public struct ComposerControls {
   public var state: ComposerBox.State {
     let words: ComposerBox.Words =
       // What joins the box leaves its own words in sight; anything else heard stands in their place.
-      voice.hearing && !voice.adding ? .hearing : !draft ? .none : chat.draftHeard ? .heard : .typed
+      voice.hearing && !voice.adding ? .hearing : !draft ? .none : !chat.draftHeard ? .typed : files || chat.draftTyped ? .edited : .heard
     let mic: ComposerBox.Mic = voice.muted ? .muted : voice.handsFree ? .handsfree : voice.active ? .dictating : .off
     return .init(words: words, working: chat.stoppable, mic: mic, auto: chat.mode.live(now: Date()).mode == .auto, width: width)
   }

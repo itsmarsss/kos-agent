@@ -1282,6 +1282,14 @@ export async function handleApiRequest(
     return ok({ engine: kernel.setEngineModelDefault(parseModelPick(body)) });
   }
 
+  /** The model for thinking on the API loop, picked in a chat's message box: that and nothing else of the settings. */
+  if (method === "POST" && path === "/api/settings/models/thinking") {
+    const model = typeof body.model === "string" ? body.model.trim() : "";
+    if (!model) return { status: 400, body: { error: "model is required" } };
+    const warnings = kernel.setThinkingModel(model);
+    return ok({ routes: kernel.routes() ?? null, ...(warnings.length ? { warnings } : {}) });
+  }
+
   if (method === "GET" && path === "/api/models") {
     try {
       // The ids, as ever, and the names for people the provider gave, by id.
