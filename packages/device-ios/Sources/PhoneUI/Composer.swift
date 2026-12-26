@@ -150,7 +150,7 @@ struct Composer: View {
   private var hint: some View {
     ViewThatFits(in: .horizontal) {
       Text(waiting ?? "Message KOS")
-      Text("Message")
+      if waiting == nil { Text("Message") }
       Color.clear.frame(width: 0, height: 0)
     }
     .font(.kos(.body))

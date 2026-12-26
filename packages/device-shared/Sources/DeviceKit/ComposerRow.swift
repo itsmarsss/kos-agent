@@ -193,8 +193,9 @@ public struct ComposerChip: View {
   private let brief: Bool
   private let size: ChipSize
   private let press: () -> Void
+  @Environment(\.isEnabled) private var enabled
 
-  /// `brief`: Auto's bolt and time alone, for a phone's one line.
+  /// `brief`: Auto's bolt and time alone, for a phone's one line; off, the bolt alone, whose line says why.
   public init(model: String?, mode: ChatMode, open: Bool, brief: Bool = false, size: ChipSize = .desk, press: @escaping () -> Void) {
     self.model = model
     self.mode = mode
@@ -218,8 +219,8 @@ public struct ComposerChip: View {
       let now = context.date, auto = mode.live(now: now).mode == .auto
       Button(action: press) {
         ViewThatFits(in: .horizontal) {
-          ForEach(Self.forms(model: model, mode: mode, brief: brief, now: now), id: \.self) { words in
-            Chip(words, symbol: auto ? "bolt.fill" : nil, lit: auto, opens: words.isEmpty ? nil : open, size: size).fixedSize()
+          ForEach(Self.forms(model: model, mode: mode, brief: brief, now: now).suffix(brief && !enabled ? 1 : .max), id: \.self) { words in
+            Chip(words, symbol: auto ? "bolt.fill" : nil, lit: auto, opens: open, size: size).fixedSize()
           }
         }
         .frame(minWidth: size == .thumb ? RoundFace.reach : nil, minHeight: size == .thumb ? RoundFace.reach : nil)

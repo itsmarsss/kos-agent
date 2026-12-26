@@ -91,6 +91,7 @@ extension RenderTests {
       ("16-heard-auto-working", true, { phone, _ in work(phone); phone.chat.join(heard, duringSession: false) }),
       ("19-auto-working", true, { phone, _ in work(phone) }),
       ("20-offline", false, { phone, _ in phone.chat.link = .offline("KOS is not answering.") }),
+      ("22-offline-auto", true, { phone, _ in phone.chat.link = .offline("KOS is not answering.") }),
       ("21-offline-typed", true, { phone, _ in phone.chat.draft = typed; phone.chat.link = .offline("KOS is not answering.") }),
     ]
     for one in cases {
