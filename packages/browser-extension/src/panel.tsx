@@ -1174,6 +1174,8 @@ function Composer({
   };
   const text = draft.text;
   const setText = (next: string): void => put(changed(held.current, next));
+  /** What KOS last gave back, for a screen reader, until the owner types. */
+  const [returned, setReturned] = useState("");
   const [caret, setCaret] = useState(0);
   const [picked, setPicked] = useState(0);
   /** The token the owner closed the menu on, so it stays closed until they type on. */
@@ -1193,12 +1195,14 @@ function Composer({
   useEffect(() => {
     if (!unsent) return;
     put(backIn(held.current, unsent));
+    setReturned(`Back in the box: ${unsent.map((u) => u.words).join(", ")}`);
     unsentTaken();
   }, [unsent]);
   const go = (): void => {
+    // The box as it stands: words kept in it since it was last drawn go too, with their mark.
+    const { text, mark } = held.current;
     if (!online || !text.trim()) return;
     // Heard words left in the box go as heard, though the owner sent them: never a command, and lifting no Stop.
-    const mark = draft.mark;
     // A command is about the chat, not the page: it goes without the selection.
     const about = quoting && (mark || !isCommand(text)) ? quoting : undefined;
     send(text, about, mark && { ...mark, byHand: true });
@@ -1263,7 +1267,7 @@ function Composer({
   }, [talks]);
   // KOS's line went while listening: what was being said could not be sent, and waits in the box. Hands-free stays on.
   useEffect(() => {
-    if (!online) voice?.machine.drop();
+    if (!online) voice?.machine.drop("offline");
   }, [online]);
   /** What was picked in the menu, in place of the token typed. */
   const take = (option: Option): void => {
@@ -1324,30 +1328,37 @@ function Composer({
           </m.div>
         )}
       </AnimatePresence>
-      <textarea
-        data-heard={draft.mark ? "" : undefined}
-        ref={box}
-        rows={1}
-        value={text}
-        placeholder={online ? (waiting ? waitingWords : quoting ? "Ask about the selection" : "Message KOS, / for commands, @ to name things") : k?.held ? "Disconnected. Connect it from the KOS icon." : k ? `${linkWords(k).word}. See the KOS icon.` : "KOS is not connected"}
-        disabled={!online}
-        hidden={listening}
-        onChange={(e) => {
-          voice?.machine.clearNote();
-          setText(e.target.value);
-          setCaret(e.target.selectionStart ?? e.target.value.length);
-          setClosedAt(undefined);
-        }}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
-        onKeyDown={keys}
-        autoFocus
-      />
-      {draft.mark && !listening && (
-        <span className="composer-heard" role="img" aria-label="Heard, not typed" title="Heard, not typed">
-          <HeardIcon size={15} />
-        </span>
-      )}
-      {voice && listening && <Heard view={voice.view} />}
+      <div className="composer-box">
+        <textarea
+          data-heard={draft.mark ? "" : undefined}
+          aria-describedby={draft.mark ? "composer-heard" : undefined}
+          ref={box}
+          rows={1}
+          value={text}
+          placeholder={online ? (waiting ? waitingWords : quoting ? "Ask about the selection" : "Message KOS, / for commands, @ to name things") : k?.held ? "Disconnected. Connect it from the KOS icon." : k ? `${linkWords(k).word}. See the KOS icon.` : "KOS is not connected"}
+          disabled={!online}
+          hidden={listening}
+          onChange={(e) => {
+            voice?.machine.clearNote();
+            setReturned("");
+            setText(e.target.value);
+            setCaret(e.target.selectionStart ?? e.target.value.length);
+            setClosedAt(undefined);
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+          onKeyDown={keys}
+          autoFocus
+        />
+        {draft.mark && !listening && (
+          <span id="composer-heard" className="composer-heard" role="img" aria-label="Heard, not typed" title="Heard, not typed">
+            <HeardIcon size={15} />
+          </span>
+        )}
+        {voice && listening && <Heard view={voice.view} />}
+      </div>
+      <span className="sr-only" role="status">
+        {returned}
+      </span>
       {voice && <VoiceNote view={voice.view} />}
       <div className="composer-foot">
         <ModelChoice models={models} choose={chooseModel} />

@@ -81,7 +81,13 @@ export const VOICE_WORDS = {
 } as const;
 
 /** Why words the owner watched being heard were not sent, when that was on purpose (Voice.swift's VoiceDrop). */
-export type VoiceDrop = "working" | "stopped" | "tookOver";
+export type VoiceDrop = "working" | "stopped" | "tookOver" | "offline";
+
+/** KOS's line went while the owner spoke. Chrome's own words, as the next are: Voice.swift's `desk` has neither. */
+export const OFFLINE_NOTE = "Not sent: KOS is not connected.";
+/** A Stop, or the line going, ended a recording KOS had not turned to words. */
+export const RECORDING_DROPPED = "Recording dropped.";
+
 
 /** After why words were not sent, where the box had words of the owner's own and did not take them (Voice.swift's notKept). */
 export const NOT_KEPT = "Not kept: the box has text.";
@@ -379,16 +385,21 @@ export class VoiceMachine {
     this.hooks.changed();
   }
 
-  /** A Stop: what was being heard is not sent, and is kept with why, under a press too. Hands-free stays on and listens afresh. */
-  drop(): void {
+  /**
+   * A Stop, or KOS's line gone: what was being heard is not sent, and is kept with why, under a press too. A recording
+   * has no words to keep, which is said. Hands-free stays on and listens afresh.
+   */
+  drop(why: "stopped" | "offline" = "stopped"): void {
     if (!this.active) return;
     if (!this.handsFree) {
       const said = plain(this.words);
+      const recorded = !this.recognizer.live && this.state.kind !== "asking";
       this.cancel();
-      if (said) this.keep(said, "stopped");
+      if (said) this.keep(said, why);
+      else if (recorded) this.note = RECORDING_DROPPED;
       return this.hooks.changed();
     }
-    this.takeOver("open", "stopped");
+    this.takeOver("open", why);
   }
 
   /** The owner's off: the cross, the hands-free control, the panel closing. Listening stops, hands-free too, and what was heard is dropped. */
@@ -630,7 +641,8 @@ export class VoiceMachine {
     // The Stop they said and the one they pressed are one.
     if (why === "stopped" && isStop(said)) return;
     const kept = this.hooks.dropped?.({ words: said, why, duringSession: this.during, byHand: this.byHand });
-    this.note = kept === false ? `${VOICE_WORDS[why]} ${NOT_KEPT}` : VOICE_WORDS[why];
+    const note = why === "offline" ? OFFLINE_NOTE : VOICE_WORDS[why];
+    this.note = kept === false ? `${note} ${NOT_KEPT}` : note;
   }
 
   /** The owner's choice of Stop alone, and hands-free while KOS works here or with words heard while it did: Stop or nothing, and it pauses nothing. */

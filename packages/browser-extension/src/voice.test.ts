@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { ChromeRecognizer, KosRecognizer, voiceSource, type ChromeSpeech, type Recorded } from "./recognizers.js";
-import { AGAIN_MS, FIRST_WORD_MS, isStop, LIMIT_NOTE, NOT_KEPT, plain, RETRY_MS, Utterance, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
+import { AGAIN_MS, FIRST_WORD_MS, isStop, LIMIT_NOTE, NOT_KEPT, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
 
 /** A recognizer played by the test: it says what the test says, when the test says it. */
 class FakeSpeech implements Recognizer {
@@ -393,6 +393,33 @@ describe("the microphone button's machine", () => {
       machine.drop();
       expect(dropped).toEqual([]);
       expect(machine.view().note).toBeUndefined();
+    }
+  });
+
+  it("says KOS is not connected, not that anyone stopped, when its line goes under what is being heard", async () => {
+    for (const handsFree of [true, false]) {
+      const { machine, speech, unsent, box } = voice();
+      box.takes = !handsFree;
+      if (handsFree) machine.setHandsFree(true);
+      else machine.press();
+      await settle();
+      speech.say("and forward the invoice");
+      machine.drop("offline");
+      expect(unsent).toMatchObject([{ words: "and forward the invoice", why: "offline", byHand: !handsFree }]);
+      expect(machine.view()).toMatchObject({ handsFree, note: handsFree ? `${OFFLINE_NOTE} ${NOT_KEPT}` : OFFLINE_NOTE });
+    }
+  });
+
+  it("says a recording was dropped, before its words or while they come", async () => {
+    for (const finishing of [false, true]) {
+      const { machine, speech, sent, unsent } = voice(new FakeSpeech(false));
+      machine.press();
+      await settle();
+      if (finishing) machine.press();
+      machine.drop();
+      expect(machine.view()).toMatchObject({ state: { kind: "idle" }, note: RECORDING_DROPPED });
+      speech.say("book the earlier train", true);
+      expect([...sent, ...unsent]).toEqual([]);
     }
   });
 
