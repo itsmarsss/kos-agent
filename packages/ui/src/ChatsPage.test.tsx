@@ -293,7 +293,7 @@ describe("the chat's box", () => {
     const leaving = fireEvent.keyDown(box, { key: "Tab", shiftKey: true });
     // Not prevented: the browser moves the focus back, as from any box.
     expect(leaving).toBe(true);
-    expect(screen.getByRole("button", { name: /^Model and mode: .*Ask$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Mode and model: .*Ask$/ })).toBeTruthy();
     expect(setMode).not.toHaveBeenCalled();
   });
 });

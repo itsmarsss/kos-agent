@@ -67,18 +67,17 @@ export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { o
   };
   // The box holds its place while a turn scrolls the thread over it, and moves as a keyboard comes or goes, when the menu is placed again.
   useDismiss(open, shut, { inside: [anchor, menu], scroll: false, resize: false });
-  // Over the whole box, so never over the draft or Stop, and no taller than the room there: past that it scrolls.
+  // From the box's left edge, and over the whole of it, so never over the draft or Stop, and no taller than the room there: past that it scrolls.
   useLayoutEffect(() => {
     if (!open) return undefined;
     const place = (): void => {
-      const at = anchor.current?.getBoundingClientRect();
-      const over = box.current?.getBoundingClientRect().top;
-      if (!at || over === undefined) return;
+      const at = box.current?.getBoundingClientRect();
+      if (!at) return;
       const top = window.visualViewport?.offsetTop ?? 0;
       setSpot({
         left: Math.max(MARGIN, Math.min(at.left, window.innerWidth - (menu.current?.offsetWidth ?? 0) - MARGIN)),
-        bottom: window.innerHeight - over + GAP,
-        maxHeight: `calc(${Math.max(0, over - GAP - MARGIN - top)}px - var(--safe-top, 0px))`,
+        bottom: window.innerHeight - at.top + GAP,
+        maxHeight: `calc(${Math.max(0, at.top - GAP - MARGIN - top)}px - var(--safe-top, 0px))`,
       });
     };
     place();
@@ -145,7 +144,7 @@ export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { o
   return createPortal(
     <AnimatePresence>
       {open && (
-        <m.div ref={menu} className="box-menu kos-pop" role="menu" aria-label="Model and mode" style={spot ? { ...spot, transformOrigin: "bottom left" } : { visibility: "hidden" }} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={walk} onPointerDownCapture={() => (early.current = settling())} onClickCapture={unmeant}>
+        <m.div ref={menu} className="box-menu kos-pop" role="menu" aria-label="Mode and model" style={spot ? { ...spot, transformOrigin: "bottom left" } : { visibility: "hidden" }} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={walk} onPointerDownCapture={() => (early.current = settling())} onClickCapture={unmeant}>
           <div className="box-menu-body" ref={scroll}>
             <div className="box-menu-chips" role="group" aria-label="Mode">
               {(["ask", "auto"] as const).map((name) => (

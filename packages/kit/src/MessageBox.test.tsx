@@ -120,7 +120,7 @@ describe("the message box, in every state of the shared table", () => {
 });
 
 describe("the chip and the one menu", () => {
-  const chip = (): HTMLElement => screen.getByRole("button", { name: /^Model and mode:/ });
+  const chip = (): HTMLElement => screen.getByRole("button", { name: /^Mode and model:/ });
 
   it("says the model and the mode, and lights with what is left of Auto first", () => {
     vi.spyOn(Date, "now").mockReturnValue(1_000_000);
@@ -145,7 +145,7 @@ describe("the chip and the one menu", () => {
     render(<Box onMode={told} />);
     fireEvent.click(chip());
     expect(told).not.toHaveBeenCalled();
-    const menu = screen.getByRole("menu", { name: "Model and mode" });
+    const menu = screen.getByRole("menu", { name: "Mode and model" });
     expect(document.activeElement).toBe(within(menu).getByRole("menuitemradio", { name: "Ask" }));
     expect(menu.textContent).toBe("AskAutoWhat Auto never covers");
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: "Auto" }));
@@ -155,7 +155,7 @@ describe("the chip and the one menu", () => {
     expect(told).toHaveBeenLastCalledWith({ mode: "auto", sessions: true });
     fireEvent.click(screen.getByRole("menuitemradio", { name: /task/ }));
     expect(told).toHaveBeenLastCalledWith({ mode: "auto", until: "task", sessions: true });
-    expect(screen.getByRole("button", { name: /^Model and mode:/ }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: /^Mode and model:/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
   it("takes no second press of a double click for what Auto brings under it", () => {
@@ -200,7 +200,7 @@ describe("the chip and the one menu", () => {
     const stop = vi.fn();
     const off = (name: string | RegExp): boolean => { const b = screen.getByRole("button", { name }); return b.getAttribute("aria-disabled") === "true" || (b as HTMLButtonElement).disabled; };
     render(<Box usable={false} working onStop={stop} words="typed" voice={voiceOf(did)} />);
-    expect([off("Send"), off(/^Model and mode/), off("Add"), off("Stop")]).toEqual([true, true, false, false]);
+    expect([off("Send"), off(/^Mode and model/), off("Add"), off("Stop")]).toEqual([true, true, false, false]);
     expect((screen.getByLabelText("Message") as HTMLTextAreaElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(stop).toHaveBeenCalledOnce();
@@ -261,10 +261,10 @@ describe("the chip and the one menu", () => {
 
   it("is in the plus on a phone's one line in Ask, where there is no chip", () => {
     render(<Box oneLine voice={voiceOf(does())} model={{ name: "Opus 5.5", choices: [] }} />);
-    expect(screen.queryByRole("button", { name: /^Model and mode:/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Mode and model:/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Model and mode/ }));
-    expect(screen.getByRole("menu", { name: "Model and mode" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Mode and model/ }));
+    expect(screen.getByRole("menu", { name: "Mode and model" })).toBeTruthy();
   });
 
   it("holds the keyboard while it is open, so Return is never the field's", () => {
@@ -411,7 +411,7 @@ describe("the main button", () => {
     expect(fireEvent.mouseDown(screen.getByRole("button", { name: "Send" }))).toBe(false);
     pointer(screen.getByRole("button", { name: "Send" }));
     expect(document.activeElement).toBe(field());
-    fireEvent.click(screen.getByRole("button", { name: /^Model and mode/ }), { detail: 0 });
+    fireEvent.click(screen.getByRole("button", { name: /^Mode and model/ }), { detail: 0 });
     expect(document.activeElement).toBe(screen.getByRole("menuitemradio", { name: "Ask" }));
     fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(document.activeElement).toBe(field());

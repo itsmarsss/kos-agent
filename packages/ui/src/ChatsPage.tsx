@@ -2990,7 +2990,7 @@ export function ChatsPage({
                   plusNote={memory.note}
                   plusRef={plusRef}
                   voice={mic.voice}
-                  hints={reach.down ? ["Not connected"] : mic.hint ? [mic.hint] : [...(narrow ? [] : [`Message ${active.title}, / for commands, @ to name things`]), `Message ${active.title}`, "Message"]}
+                  hints={reach.down ? ["Not connected"] : [mic.hint ?? "Message KOS", ...(mic.hint ? [] : ["Message"])]}
                 >
                   {(hint) => (
                     <HighlightedInput value={draft} textareaRef={inputRef} channels={channelNames}>

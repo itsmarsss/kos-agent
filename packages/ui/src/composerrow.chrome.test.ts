@@ -19,6 +19,22 @@ const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", 
 const BOUND_MS = 15_000;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** How the box is drawn on every surface, KOS for Mac's and iPhone's too. */
+const LOOK = (JSON.parse(readFileSync(join(import.meta.dirname, "../../shared/fixtures/composer.json"), "utf8")) as { look: Look }).look;
+interface Size {
+  height: number;
+  round: number;
+  chip: number;
+  gap: number;
+  words: number;
+}
+interface Look extends Record<"stop" | "plus" | "cross" | "arrow" | "microphone" | "line" | "menuChip", number> {
+  chevron: { desk: number; phone: number };
+  desk: Size;
+  phone: Size & { radius: number };
+  focus: { ring: number; share: number };
+}
+
 const LONG = "Sonnet 5 Preview with 1M context";
 
 const ENTRY = `
@@ -296,6 +312,61 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
     }
     expect(at[1]).toEqual(at[0]);
   });
+
+  it("is drawn to the shared table's sizes: its signs in one weight, its row, its corners, its ring and its menus' edge", async () => {
+    // A sign's ink, its stroke in it, as shares of the circle it stands in.
+    const ink = (of: string, side: "width" | "height"): Promise<number> =>
+      value(`(() => {
+        const svg = document.querySelector(${JSON.stringify(of)} + " svg"), round = svg.closest("button").getBoundingClientRect().width, scale = svg.getBoundingClientRect().width / 24;
+        const parts = [...svg.querySelectorAll("path, rect")].filter((p) => !p.closest("mask")).map((p) => [p.getBBox(), getComputedStyle(p).stroke === "none" ? 0 : parseFloat(getComputedStyle(p).strokeWidth)]);
+        const from = ${JSON.stringify(side)} === "width" ? "x" : "y";
+        return (Math.max(...parts.map(([b, w]) => (b[from] + b.${side}) * scale + w / 2)) - Math.min(...parts.map(([b, w]) => b[from] * scale - w / 2))) / round;
+      })()`);
+    const main = ".send[data-main]";
+    for (const [surface, width, finger] of [["dash", 1280, false], ["chrome", 380, false], ["dash", 380, true]] as const) {
+      const what = `${surface} at ${width}`;
+      const size = finger ? LOOK.phone : LOOK.desk;
+      await show(surface, width, finger);
+      // Drawn, and its controls done coming in.
+      const at = async (state: Record<string, unknown>): Promise<void> => (await drawn({ dash: surface === "dash", oneLine: finger, ...state }), pause(300));
+      await at({ ...STATES["working and typed"], text: "And match the legend" });
+      expect(await ink(main, "height"), `${what}: arrow`).toBeCloseTo(LOOK.arrow, 1.7);
+      expect(await ink(".composer-plus", "width"), `${what}: plus`).toBeCloseTo(LOOK.plus, 1.7);
+      expect(await ink(".send--stop", "width"), `${what}: Stop`).toBeCloseTo(LOOK.stop, 1.7);
+      const box = await value<Record<string, number>>(`(() => {
+        const r = (of) => document.querySelector(of).getBoundingClientRect(), shell = document.querySelector(".composer-shell"), look = getComputedStyle(shell);
+        const own = document.querySelector("textarea"), from = getComputedStyle(own), chevron = document.querySelector(".composer-left > .composer-chip .composer-open");
+        const line = parseFloat(getComputedStyle(chevron).strokeWidth) * chevron.getBoundingClientRect().width / 24;
+        return { height: r(".composer-shell").height, round: r(".composer-plus").width, chip: r(".composer-left > .composer-chip").height, gap: r(".composer-left > .composer-chip").left - r(".composer-plus").right,
+          words: r("textarea").left + parseFloat(from.paddingLeft) + parseFloat(from.borderLeftWidth) - r(".composer-shell").left, radius: parseFloat(look.borderTopLeftRadius),
+          chevron: 12 * chevron.getBoundingClientRect().width / 24 + line,
+          line: parseFloat(getComputedStyle(document.querySelector(".composer-plus path")).strokeWidth) / r(".composer-plus").width };
+      })()`);
+      for (const [name, wanted] of Object.entries({ ...size, line: LOOK.line, chevron: finger ? LOOK.chevron.phone : LOOK.chevron.desk })) expect(Math.abs(box[name]! - wanted), `${what}: ${name} is ${box[name]}`).toBeLessThanOrEqual(name === "line" ? 0.002 : 0.5);
+      if (!finger) {
+        await value(`document.querySelector("textarea").focus()`);
+        await pause(300);
+        const ring = await value<string>(`getComputedStyle(document.querySelector(".composer-shell")).boxShadow`);
+        expect(ring, `${what}: the ring`).toMatch(new RegExp(`[ /]${LOOK.focus.share}\\) 0px 0px 0px ${LOOK.focus.ring}px`));
+      }
+      await at({ auto: true });
+      for (const opens of [".composer-plus", ".composer-left > .composer-chip"]) {
+        await value(`document.querySelector(${JSON.stringify(opens)}).click()`);
+        await pause(300);
+        const edge = await value<number[]>(`[document.querySelector("[role=menu]").getBoundingClientRect().left, document.querySelector(".composer-shell").getBoundingClientRect().left]`);
+        expect(Math.abs(edge[0]! - edge[1]!), `${what}: ${opens}'s menu from ${edge.join(" and ")}`).toBeLessThanOrEqual(1);
+        if (finger && opens !== ".composer-plus") expect(await value(`document.querySelector(".box-menu-chips button").getBoundingClientRect().height`)).toBe(LOOK.menuChip);
+        await value(`document.querySelector(${JSON.stringify(opens)}).click()`);
+        await pause(300);
+      }
+      await at({ mic: "handsfree", hearing: "tell" });
+      expect(await ink(main, "height"), `${what}: microphone`).toBeCloseTo(LOOK.microphone, 1.7);
+      expect(await ink(".composer-cross", "width"), `${what}: cross`).toBeCloseTo(LOOK.cross, 1.7);
+      expect(await value(`document.querySelector(".send[data-main] rect").getAttribute("fill")`), `${what}: filled while it listens`).toBe("currentColor");
+      await at({ mic: "muted" });
+      expect(await ink(main, "height"), `${what}: crossed microphone`).toBeCloseTo(LOOK.microphone, 1.3);
+    }
+  }, 60_000);
 
   it("is as tall while it listens as it was, on either surface", async () => {
     for (const surface of ["dash", "chrome"] as const) {
