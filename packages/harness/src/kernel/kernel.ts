@@ -1089,6 +1089,7 @@ export class Kernel {
           input,
           taint,
           job: action.job ?? undefined,
+          conversationId: conversationId ?? undefined,
           home: this.permissionContextFor(tool, conversationId).home,
           site: () => this.permissionContextFor(tool, conversationId).browser?.site,
         });
@@ -5018,7 +5019,8 @@ export class Kernel {
   /** What a call could write, read before and compared after (kernel/rowmarks.ts). */
   readonly rowWrites: RowWrites = rowWritesOver(() => this.workspace.db, {
     marks: { get: () => this.rowMarks(), set: (marks) => this.setRowMarks(marks) },
-    keptFrom: (tool, input) => databaseKeptFrom(tool, input, this.projectOf(this.callerConversationId ?? "") === MAINTENANCE.slug),
+    // A call no chat is known for is taken for Maintenance's: looked at.
+    keptFrom: (tool, input, conversationId) => databaseKeptFrom(tool, input, conversationId === undefined || this.projectOf(conversationId) === MAINTENANCE.slug),
     taintedTable: (table) => this.tableFromOutside(table),
     ownerCode: (tool, input) => tool === "skills.run" && typeof input["name"] === "string" && this.promotedNow(input["name"]),
     postTables: () =>

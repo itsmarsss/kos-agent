@@ -809,6 +809,17 @@ describe("GuardedTools", () => {
     expect(ran).toBe(0);
   });
 
+  it("looks at a call's rows and names its secret as the chat that calls, though another turn started since", async () => {
+    const looked: unknown[] = [];
+    const heard: (string | undefined)[] = [];
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "ran", { ...RISKY, secret: () => void heard.push(caller.getStore()) });
+    const call = caller.run("c2", () => guarded({ conversationId: "c1", rowWrites: { watch: (...asked) => void looked.push(asked.at(-1)) } }).execute("danger", {}));
+    await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+    approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+    await call;
+    expect([looked, heard]).toEqual([["c1"], ["c1"]]);
+  });
+
   it("keeps on the ask that a yes is as good as full access, by its rule and not its words", async () => {
     registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "ran", { ...RISKY, fullAccess: (input) => input["all"] === true });
     for (const all of [true, false]) {

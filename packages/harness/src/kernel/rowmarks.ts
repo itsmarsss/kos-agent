@@ -38,8 +38,12 @@ function writtenBy(mark: RowMark, job: number | undefined): RowMark {
 
 /** What a call could write, read before it runs: the returned hook compares after and names the tables whose cells changed. Undefined for a call not watched. */
 export interface RowWrites {
-  /** `job` is the scheduled job whose run makes the call, when one does: the marks it leaves are that job's own. */
-  watch(tool: string, input: Record<string, unknown>, tainted: boolean, job?: number): (() => string[]) | undefined;
+  /**
+   * `job` is the scheduled job whose run makes the call, when one does: the
+   * marks it leaves are that job's own. `conversationId` is the chat that
+   * makes it, never whichever turn started last.
+   */
+  watch(tool: string, input: Record<string, unknown>, tainted: boolean, job?: number, conversationId?: string): (() => string[]) | undefined;
 }
 
 /** The most rows a table is compared by; past it, a write to it marks it whole. */
@@ -255,7 +259,7 @@ function besideProgram(db: Db, tablesOf: () => string[], tainted: boolean): () =
 export interface RowWatchDeps {
   marks: { get(): RowMark[]; set(marks: RowMark[]): void };
   /** Whether the jail keeps the database from the program this call runs: nothing it does reaches a row, so no table is read. */
-  keptFrom?: (tool: string, input: Record<string, unknown>) => boolean;
+  keptFrom?: (tool: string, input: Record<string, unknown>, conversationId: string | undefined) => boolean;
   /** Tables a turn reading them is tainted by, beside the marked ones: a guest project's, or one a tainted program wrote. */
   taintedTable?: (table: string) => boolean;
   /** A promoted script skill whose files are as approved: in a clean turn, its fixed code is the owner's, not the model's. */
@@ -375,8 +379,8 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
   };
   const tainting = (table: string): boolean => marks.get().some((m) => m.table === table.toLowerCase()) || deps.taintedTable?.(table) === true;
   return {
-    watch: (tool, input, tainted, job) => {
-      if (deps.keptFrom?.(tool, input)) return undefined;
+    watch: (tool, input, tainted, job, conversationId) => {
+      if (deps.keptFrom?.(tool, input, conversationId)) return undefined;
       const db = dbOf();
       let tables: string[];
       let written: string[] = [];

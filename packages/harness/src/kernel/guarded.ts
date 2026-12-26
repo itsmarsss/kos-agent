@@ -631,7 +631,7 @@ export class GuardedTools implements ToolBox {
         const bare = (): Promise<ToolExecution> => (site ? onSite.run(site, () => registry.execute(n, placed.input)) : registry.execute(n, placed.input));
         const execute = (): Promise<ToolExecution> => (hold ? onGrant.run(hold, bare) : bare());
         const given = this.deps.permissionContext?.(n);
-        const settle = watchCall(this.deps, { tool: n, input: placed.input, taint: this.taint, job: this.deps.scheduled, home: given?.home, site: () => this.deps.permissionContext?.(n)?.browser?.site });
+        const settle = watchCall(this.deps, { tool: n, input: placed.input, taint: this.taint, job: this.deps.scheduled, conversationId, home: given?.home, site: () => this.deps.permissionContext?.(n)?.browser?.site });
         // Journaled from the call as stamped, its secrets still named rather than placed.
         const journaled = this.deps.undo?.(n, i, { home: given?.home ?? { folder: "" } });
         let done: ToolExecution;
@@ -928,7 +928,7 @@ export class GuardedTools implements ToolBox {
       const site = context?.browser?.site;
       // A grant's card carries no line of the model's beside the owner's choice: its purpose is the model's words, said as such.
       const why = name === BROWSE_GRANT_TOOL ? undefined : this.deps.whyFor?.(conversationId)?.trim();
-      const placing = registry.secretAsk(name, input);
+      const placing = await within(async () => registry.secretAsk(name, input));
       // The turn's own judgment, kept on the ask whatever the chat's mode: its path rules read the turn's home, and a
       // browser step's page is read now, which a surface listing the ask later cannot do. A page not read is said so.
       const pageSays =
