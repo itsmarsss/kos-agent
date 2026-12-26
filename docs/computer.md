@@ -66,10 +66,11 @@ not ask again. Stop while the device is asking withdraws the ask: KOS sends
 `session.end` for it, the device takes the prompt down, and a yes given after
 it, or after the turn ended, is given back at once.
 
-**Stop.** The Stop in either device's chat (the send button while a turn, a
-session or an ask is on the go, or Cmd+Enter), and the Stop on the bar, stop
-the chat's turn as the dashboard's does, end its session on any device and
-withdraw any ask for one; the rest of that turn asks for no session again.
+**Stop.** The Stop in either device's chat (there while a turn, a session or
+an ask is on the go: beside Send in KOS for Mac, in its place in KOS for
+Chrome; or Cmd+Enter), and the Stop on the bar, stop the chat's turn as the
+dashboard's does, end its session on any device and withdraw any ask for
+one; the rest of that turn asks for no session again.
 The owner ending a session on the device while a turn runs is the same Stop.
 Stop on the chat anywhere else (the dashboard, a channel's `/stop`) is that
 Stop too: the chat's session ends on its device in the press, whoever
