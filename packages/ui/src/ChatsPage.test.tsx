@@ -811,24 +811,8 @@ describe("the dashboard's microphone", () => {
     await act(async () => rerender(at("c1")));
     expect([field().value, screen.queryByRole("button", { name: "Remove notes.md" })]).toEqual(["", null]);
     vi.mocked(api.message).mockClear();
-    // A secret dictated after what the box held: all of it, once, back in that box.
-    let last = Heard.last;
-    /** What listens now is the one just begun: words played before it is would go to the last. */
-    const begun = (): Promise<void> => waitFor(() => expect(Heard.last).not.toBe(last)).then(() => void (last = Heard.last));
-    fireEvent.change(field(), { target: { value: "pay with" } });
-    await act(async () => void fireEvent.keyDown(field(), { key: "d", ctrlKey: true }));
-    await begun();
-    Heard.last.stop = () => undefined;
-    await partly("4242 4242 4242 4242");
-    await press("Send what was heard");
-    await act(async () => rerender(at("c2")));
-    expect(await kitchen()).toBe("");
-    await act(async () => rerender(at("c1")));
-    expect([vi.mocked(api.message).mock.calls.length, field().value]).toEqual([0, "pay with 4242 4242 4242 4242"]);
-    fireEvent.change(field(), { target: { value: "" } });
     for (const words of ["water the plants", "4242 4242 4242 4242"]) {
       await press("Talk to KOS");
-      await begun();
       // Its last words are late.
       Heard.last.stop = () => undefined;
       await partly(words);
@@ -840,6 +824,21 @@ describe("the dashboard's microphone", () => {
     }
     expect(vi.mocked(api.message).mock.calls.map(([text, to, , heard]) => [text, to, heard?.at.length])).toEqual([["water the plants", "c1", 1]]);
     expect(field().value).toBe("4242 4242 4242 4242");
+  });
+
+  it("holds a secret dictated after what the box held, left for another chat: all of it, once, back in that box", async () => {
+    const sent = sends();
+    const at = (id: string) => pageOf(id, [chat, { ...chat, id: "c2", title: "Kitchen" }]);
+    const { rerender } = render(at("c1"));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message Garden" }), { target: { value: "pay with" } });
+    await act(async () => void fireEvent.keyDown(field(), { key: "d", ctrlKey: true }));
+    Heard.last.stop = () => undefined;
+    await partly("4242 4242 4242 4242");
+    await press("Send what was heard");
+    await act(async () => rerender(at("c2")));
+    expect(((await screen.findByRole("textbox", { name: "Message Kitchen" })) as HTMLTextAreaElement).value).toBe("");
+    await act(async () => rerender(at("c1")));
+    expect([sent(), field().value]).toEqual([[], "pay with 4242 4242 4242 4242"]);
   });
 
   it("holds back what sounds like a secret, in the box", async () => {
