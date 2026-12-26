@@ -404,9 +404,13 @@ stored value in any form it is looked for, a card's or a code's digits
 however they are spaced, and the word they may be in; while the vault is
 locked, the last five characters, any run whose first six match the index,
 and digits or a word that may be a card or a key by its shape. That is a few
-characters of ordinary words, whatever is stored. Only one form keeps a fixed
-hold, a run of digits while the vault is locked: at most 343 characters, the
-longest a card can be written. What is held goes out with the turn's next
+characters of ordinary words, whatever is stored. Where what stands beside a
+value says whether it is one (a card, a code, a shape) the word at the cut is
+kept whole, so a long encoded address waits for its end. A hold past 512
+characters is looked at again only once it has grown by an eighth. Only one
+form keeps a fixed hold, a run of digits while the vault is locked: the last
+343 characters, the longest a card can be written, or, once the run holds a
+card, all of it until it ends. What is held goes out with the turn's next
 step or its end, and not for what is told beside the words (a chat named, a
 note, a picture). A device's story is scrubbed whole again before it is cut
 into pieces (`computer/src/story.ts`).

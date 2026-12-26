@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { luhn, scrubShapes } from "./shapes.js";
+import { cardSpans, luhn, scrubShapes } from "./shapes.js";
 
 describe("scrubShapes", () => {
   it.each([
@@ -80,5 +80,39 @@ describe("scrubShapes finds a card pasted with more around it", () => {
     ["an expiry before", "exp 12/27 4111 1111 1111 1111", "exp 12/27 [secret card ••1111]"],
   ])("with %s", (_how, text, masked) => {
     expect(scrubShapes(text).text).toBe(masked);
+  });
+});
+
+describe("a long run of numbers", () => {
+  /** Every leading and trailing span tried, however long the run: the rule before it was bounded. */
+  const everySpan = (groups: string[]): string => {
+    let best: [number, number] | undefined;
+    const length = ([from, to]: [number, number]): number => groups.slice(from, to).join("").length;
+    const spans = [...groups.map((_, i): [number, number] => [0, i + 1]), ...groups.map((_, i): [number, number] => [groups.length - 1 - i, groups.length]).slice(0, -1)];
+    for (const span of spans) {
+      const n = length(span);
+      if (n >= 13 && n <= 19 && luhn(groups.slice(...span).join("")) && (!best || n > length(best))) best = span;
+    }
+    if (!best) return groups.join(" ");
+    return [...groups.slice(0, best[0]), `[secret card ••${groups.slice(...best).join("").slice(-4)}]`, ...groups.slice(best[1])].join(" ");
+  };
+
+  it("finds the card a look at every span would", () => {
+    let seed = 5;
+    const roll = (n: number): number => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0), (seed >>> 8) % n);
+    let cards = 0;
+    for (let i = 0; i < 4_000; i++) {
+      const most = 1 + roll(4);
+      const groups = Array.from({ length: 2 + roll(40) }, () => Array.from({ length: 1 + roll(most) }, () => String(roll(10))).join(""));
+      const expected = everySpan(groups);
+      if (expected.includes("card")) cards += 1;
+      expect(scrubShapes(groups.join(" ")).text).toBe(expected);
+    }
+    expect(cards).toBeGreaterThan(500);
+  });
+
+  it("tries no more spans of it than a card has digits, from each end", () => {
+    expect([...cardSpans(15_000)]).toHaveLength(38);
+    expect([...cardSpans(3)]).toEqual([[0, 1], [0, 2], [0, 3], [2, 3], [1, 3]]);
   });
 });

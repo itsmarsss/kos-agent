@@ -284,6 +284,23 @@ microphone is open.
 What was heard goes to KOS marked as heard (`chat.send` with
 `"voice": true`), and KOS reads no chat command in it.
 
+**Words not sent wait in the box.** A Stop sends nothing of what was being
+heard, under a press too: the words go in the box with "Not sent: stopped."
+What hands-free heard while KOS worked this Chrome may be the room's, so it
+takes only an empty box, and where there is text the panel adds "Not kept:
+the box has text." KOS's line going does the same, into an empty box only:
+"Not sent: KOS is not connected." A recording cut off has no words yet, and
+the note says so ("Recording dropped."). From the moment heard words are in
+the box until it is empty, what is sent from it goes as heard, whatever you
+added or corrected, and a small wave in the box says so ("Heard, not
+typed"): no command, no Stop lifted, and `heardAgo` says how long ago each
+thing was heard. Emptied, the box is yours again, unless two or more of the
+words come back whole in one step (an undo, a paste). Words KOS did not take
+come back to one panel, the last they were sent from; that one closed or on
+another chat, an open one showing theirs takes them, marked. A failed turn's
+come back only where they were sent from. The rules are KOS for Mac's
+(`draft.ts`, Voice.swift).
+
 Two shortcuts, yours to change at `chrome://extensions/shortcuts` (Settings,
 Voice shows them): **Open the side panel** (suggested Alt+Shift+K) and
 **Talk to KOS** (suggested Alt+Shift+Space), which opens the panel if it is
@@ -643,7 +660,7 @@ Events, besides `session.paused`, `session.resumed` and `session.ended`
 | `tab.closed` | `session`, `tab` |
 | `tab.handed` | `tab`, `url`, `title`, `focus?` (sent outside a session too; `focus` when the owner spoke from the side panel beside it) |
 | `chat.open` | `{}`: a panel opened on this KOS, and asks to be shown the chat |
-| `chat.send` | `text`: the owner's words in the panel; `beside?`: the tab they were said beside, `{ kind: "page", url, title }`, `{ kind: "hidden" }` or `{ kind: "other" }` (not a web page), told to that turn (and taken into a running one with the words) and not kept; `quote? { text, from }`: what they selected on that page and its address, kept with the message; `files? [id]`: files sent ahead with `chat.attach`, to go with the words ([computer.md](computer.md), A phone); `voice? true`: the words were heard by the microphone, so KOS reads no chat command in them and keeps the mark with the message |
+| `chat.send` | `text`: the owner's words in the panel; `beside?`: the tab they were said beside, `{ kind: "page", url, title }`, `{ kind: "hidden" }` or `{ kind: "other" }` (not a web page), told to that turn (and taken into a running one with the words) and not kept; `quote? { text, from }`: what they selected on that page and its address, kept with the message; `files? [id]`: files sent ahead with `chat.attach`, to go with the words ([computer.md](computer.md), A phone); `voice? true`: the words were heard by the microphone, so KOS reads no chat command in them and keeps the mark with the message; `duringSession? true`: heard while KOS worked this Chrome; `heardAgo? [ms]`: sent by hand from a box holding heard words, how long ago each was heard |
 | `chat.attach` | `id`, `name`, `mediaType`, `part`, `parts`, `data`: one part of a file's base64, ahead of the `chat.send` that names it |
 | `chat.stop` | `chat?`: the owner pressed Stop for that chat, or the one shown; `waited?`: how many ms ago it was pressed, when it waited on the way (KOS ignores it when the chat's running turn began after the press): its turn stops, its sessions end on every device, an ask for one is withdrawn, and the rest of the turn asks for none |
 | `chat.decide` | `approval`, `approved`: taken only for an ask this panel was shown (`chat.ask`) for the chat it shows now, and never from KOS's cloud browser, whose panel events KOS ignores |
