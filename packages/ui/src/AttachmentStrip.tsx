@@ -63,6 +63,7 @@ export function AttachmentStrip({
               <button
                 type="button"
                 className="strip-tile"
+                aria-label={item.name}
                 title={item.name}
                 onClick={() => setOpen(i)}
               >
