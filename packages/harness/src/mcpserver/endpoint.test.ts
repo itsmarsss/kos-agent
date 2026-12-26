@@ -483,8 +483,8 @@ describe("KOS served over MCP", () => {
         await call(client, "delete_request", { request_id: "d3", kind: "file", path: "docs/draft.txt" }),
       ];
       expect(asks.map((a) => a.status)).toEqual(["waiting_for_owner", "waiting_for_owner", "waiting_for_owner"]);
-      expect(asks[0]!.preview).toBe("helper asks to delete the schedule Old report");
-      expect(asks[1]!.preview).toBe("helper asks KOS to forget old_note");
+      expect(asks[0]!.preview).toBe("helper asks to delete the schedule Old report, with its thread and every answer in it, for good");
+      expect(asks[1]!.preview).toBe("helper asks KOS to forget old_note, and what was said that it was learned from");
       expect(asks[2]!.preview).toBe("helper asks to move docs/draft.txt to the trash");
       // Acting before the owner decided: everything is still there.
       expect(kernel.crons.get(schedule)).toBeDefined();
@@ -497,10 +497,10 @@ describe("KOS served over MCP", () => {
 
       const inbox = (await owner("/api/inbox")).body.approvals as { id: number; asker: string; summary: string; waits: boolean; attended: boolean; owner: boolean; taint: unknown; barred: unknown }[];
       expect(inbox.map((a) => a.asker)).toEqual(["helper, an outside app", "helper, an outside app", "helper, an outside app"]);
-      expect(inbox[0]).toMatchObject({ summary: "helper asks to delete the schedule Old report", waits: false, attended: false, owner: false, taint: [{ kind: "agent", where: "helper" }] });
+      expect(inbox[0]).toMatchObject({ summary: "helper asks to delete the schedule Old report, with its thread and every answer in it, for good", waits: false, attended: false, owner: false, taint: [{ kind: "agent", where: "helper" }] });
       // Decided by its button alone, never a key.
       expect(inbox[0]!.barred).not.toBeNull();
-      expect((await call(client, "inbox_read")).approvals).toEqual(expect.arrayContaining([expect.objectContaining({ id: asks[0]!.approval, summary: "helper asks to delete the schedule Old report" })]));
+      expect((await call(client, "inbox_read")).approvals).toEqual(expect.arrayContaining([expect.objectContaining({ id: asks[0]!.approval, summary: "helper asks to delete the schedule Old report, with its thread and every answer in it, for good" })]));
     });
 
     it("does each delete once the owner approves it through the dashboard, and tells the caller what was done", async () => {
@@ -1064,23 +1064,23 @@ describe("KOS served over MCP", () => {
 
   describe("an approved delete", () => {
     it("is refused when what the owner was shown has changed since (M6)", async () => {
-      mkdirSync(join(root, "scratch", "junk"), { recursive: true });
-      writeFileSync(join(root, "scratch", "junk", "a.txt"), "junk");
-      mkdirSync(join(root, "scratch", "keep"));
-      writeFileSync(join(root, "scratch", "keep", "thesis.md"), "the thesis");
-      writeFileSync(join(root, "scratch", "note.txt"), "old words");
+      mkdirSync(join(root, "notes", "junk"), { recursive: true });
+      writeFileSync(join(root, "notes", "junk", "a.txt"), "junk");
+      mkdirSync(join(root, "notes", "keep"));
+      writeFileSync(join(root, "notes", "keep", "thesis.md"), "the thesis");
+      writeFileSync(join(root, "notes", "note.txt"), "old words");
       const client = await connect(keyFor("helper", { mode: "act" }).token);
       await call(client, "memory_remember", { request_id: "f0", key: "old_note", value: "stale" });
-      const folder = await call(client, "delete_request", { request_id: "f1", kind: "file", path: "scratch/junk" });
-      const file = await call(client, "delete_request", { request_id: "f2", kind: "file", path: "scratch/note.txt" });
+      const folder = await call(client, "delete_request", { request_id: "f1", kind: "file", path: "notes/junk" });
+      const file = await call(client, "delete_request", { request_id: "f2", kind: "file", path: "notes/note.txt" });
       const claim = await call(client, "delete_request", { request_id: "f3", kind: "memory", key: "old_note" });
       const schedule = await call(client, "schedule_create", { request_id: "f4", name: "Mine", schedule: "0 8 * * *", prompt: "first" });
       const gone = await call(client, "delete_request", { request_id: "f5", kind: "schedule", id: schedule.id });
 
       // Each swapped for something else under the same name.
-      rmSync(join(root, "scratch", "junk"), { recursive: true });
-      renameSync(join(root, "scratch", "keep"), join(root, "scratch", "junk"));
-      writeFileSync(join(root, "scratch", "note.txt"), "new words the owner never saw");
+      rmSync(join(root, "notes", "junk"), { recursive: true });
+      renameSync(join(root, "notes", "keep"), join(root, "notes", "junk"));
+      writeFileSync(join(root, "notes", "note.txt"), "new words the owner never saw");
       await call(client, "memory_remember", { request_id: "f6", key: "old_note", value: "something else now" });
       await call(client, "schedule_change", { request_id: "f7", id: schedule.id, prompt: "second" });
 
@@ -1088,8 +1088,8 @@ describe("KOS served over MCP", () => {
         expect((await owner("/api/approve", { id: ask.approval })).body).toMatchObject({ isError: true });
         expect(await call(client, "approval_status", { id: ask.approval })).toMatchObject({ result: { error: expect.stringMatching(/changed/) } });
       }
-      expect(existsSync(join(root, "scratch", "junk", "thesis.md"))).toBe(true);
-      expect(existsSync(join(root, "scratch", "note.txt"))).toBe(true);
+      expect(existsSync(join(root, "notes", "junk", "thesis.md"))).toBe(true);
+      expect(existsSync(join(root, "notes", "note.txt"))).toBe(true);
       expect(kernel.facts.get(kernel.profile.ownerId, "old_note", "caller:helper")?.value).toBe("something else now");
       expect(kernel.crons.get(schedule.id as number)).toBeDefined();
     });

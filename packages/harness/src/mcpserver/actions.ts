@@ -6,7 +6,7 @@ import { titleFromText } from "../kernel/conversations.js";
 import { outsideJob, type OutsideCaller } from "../kernel/caller.js";
 import { MAINTENANCE } from "../kernel/caretaker.js";
 import { managedPath, refuseLayout } from "../kernel/files.js";
-import { trashEntry } from "../kernel/filetrash.js";
+import { placeInTrash, trashEntry } from "../kernel/filetrash.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { outsideName } from "../kernel/appvoice.js";
 import type { Caller } from "../memory/callers.js";
@@ -14,8 +14,9 @@ import { callerScope, GLOBAL_SCOPE } from "../memory/facts.js";
 import type { PendingAction } from "../ops/approvals.js";
 import { parseRates, RATES_KEY } from "../ops/spend.js";
 import { NOT_MAINTENANCE } from "../tools/cron.js";
+import { removalRefusal } from "../tools/files.js";
 import { budgetUse, turnShare, type BudgetUse } from "./budget.js";
-import { claimMark, fileMark, scheduleMark } from "./fingerprint.js";
+import { claimMark, fileMark, filesUnder, scheduleMark } from "./fingerprint.js";
 
 /**
  * What a caller does through the MCP endpoint that outlives the call: the
@@ -162,7 +163,7 @@ function text(input: Record<string, unknown>, key: string): string {
 export type DeleteTarget =
   | { kind: "schedule"; id: number; name: string; schedule: string; mark: string }
   | { kind: "memory"; key: string; scope: string; value: string; mark: string }
-  | { kind: "file"; path: string; what: "folder" | "file"; mark: string };
+  | { kind: "file"; path: string; what: "folder" | "file"; files?: number; mark: string };
 
 export function scheduleTarget(kernel: Kernel, id: number): DeleteTarget | undefined {
   const job = kernel.crons.get(id);
@@ -175,11 +176,13 @@ export function claimTarget(kernel: Kernel, key: string, scope: string): DeleteT
 }
 
 export function fileTarget(kernel: Kernel, path: string): DeleteTarget | undefined {
-  // Through the jail, and refused for what KOS keeps for itself or its layout, as the Files page's own trash is.
+  // Through the jail, and refused for all files.rm refuses an app's work, and for what the trash itself does.
   const { rel, abs } = managedPath(kernel.workspace, path);
+  const why = removalRefusal(kernel.workspace, kernel.pages, rel, { project: undefined, projects: [] }, true);
+  if (why) throw new Refused(why);
   refuseLayout(rel);
   if (!existsSync(abs)) return undefined;
-  return { kind: "file", path: rel, what: statSync(abs).isDirectory() ? "folder" : "file", mark: fileMark(abs) };
+  return { kind: "file", path: rel, ...(statSync(abs).isDirectory() ? { what: "folder", files: filesUnder(abs) } : { what: "file" }), mark: fileMark(abs) };
 }
 
 const CHANGED = "what this would delete has changed since the owner was shown it, so nothing was done. Ask again.";
@@ -208,6 +211,7 @@ function perform(kernel: Kernel, caller: Caller, tool: string, input: Record<str
     case OUTSIDE.trashFile: {
       same(fileTarget(kernel, text(input, "path")), "that file is no longer there");
       const item = trashEntry(kernel.workspace, text(input, "path"));
+      kernel.carryOutside(item.path, placeInTrash(item));
       return { deleted: "file", path: item.path, trash: item.id };
     }
     case OUTSIDE.startJob: {

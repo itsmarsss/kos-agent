@@ -721,7 +721,7 @@ export function summarizeAction(
     case "cron.list":
       return "List schedules";
     case "cron.remove":
-      return `Delete the schedule ${named("schedule", a.id, `#${fmtVal(a.id)}`)}`;
+      return `Delete the schedule ${named("schedule", a.id, `#${fmtVal(a.id)}`)}, with its runs and what you let it do without asking`;
     case "skills.run":
       return `Run skill ${fmtVal(a.entry)} for real`;
     // The risky ones most often waiting on an approval. Each says the
@@ -761,11 +761,11 @@ export function summarizeAction(
       return `Commit skill ${fmtVal(a.name ?? skillNameOf(a.entry))}`;
     // Asked by another program through the MCP endpoint: who asks leads, since the owner decides for it.
     case "outside.delete_schedule":
-      return `${fmtVal(a.caller)} asks to delete the schedule ${fmtVal(a.name ?? a.id)}`;
+      return `${fmtVal(a.caller)} asks to delete the schedule ${fmtVal(a.name ?? a.id)}, with its thread and every answer in it, for good`;
     case "outside.forget_memory":
-      return `${fmtVal(a.caller)} asks KOS to forget ${fmtVal(a.key)}`;
+      return `${fmtVal(a.caller)} asks KOS to forget ${fmtVal(a.key)}, and what was said that it was learned from`;
     case "outside.trash_file":
-      return `${fmtVal(a.caller)} asks to move ${fmtVal(a.path)} to the trash`;
+      return `${fmtVal(a.caller)} asks to move ${a.what === "folder" ? `the folder ${fmtVal(a.path)}${typeof a.files === "number" ? ` (${a.files} ${a.files === 1 ? "file" : "files"})` : ""}` : fmtVal(a.path)} to the trash`;
     case "outside.start_job":
       return `${fmtVal(a.caller)} asks to start a job past its daily budget (${fmtVal(a.over)}): ${fmtVal(a.task)}`;
     case "outside.reply_job":

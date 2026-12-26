@@ -46,8 +46,14 @@ export function fileMark(abs: string): string {
   return mark(entryMark(abs, { bytes: HASHED_MAX, entries: ENTRIES_MAX }));
 }
 
-export function scheduleMark(job: CronJob): string {
-  return mark([job.id, job.createdAt, job.name, job.schedule, job.type, job.prompt ?? null, job.query ?? null, job.actions ?? null]);
+/** How many files a folder holds, all the way down. */
+export function filesUnder(abs: string): number {
+  return readdirSync(abs, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory()).length;
+}
+
+/** A schedule by what the owner set or could have seen of it: everything but when it was touched and ran. */
+export function scheduleMark({ updatedAt: _touched, lastRunAt: _ran, ...job }: CronJob): string {
+  return mark(Object.entries(job).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 export function claimMark(claim: Fact): string {
