@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { ChromeRecognizer, KosRecognizer, voiceSource, type ChromeSpeech, type Recorded } from "./recognizers.js";
-import { AGAIN_MS, FIRST_WORD_MS, isStop, LIMIT_NOTE, plain, RETRY_MS, Utterance, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess, type VoiceDrop } from "./voice.js";
+import { AGAIN_MS, FIRST_WORD_MS, isStop, LIMIT_NOTE, NOT_KEPT, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
 
 /** A recognizer played by the test: it says what the test says, when the test says it. */
 class FakeSpeech implements Recognizer {
@@ -64,6 +64,9 @@ function voice(speech = new FakeSpeech()) {
   /** For each send, whether the owner's press or hold was behind it. */
   const byHand: boolean[] = [];
   const dropped: [string, VoiceDrop][] = [];
+  const unsent: Unsent[] = [];
+  /** What the panel says of words handed back: whether its box took them. */
+  const box = { takes: true };
 
   /** Each `speaking` told, and each send, in the order they came. */
   const order: string[] = [];
@@ -74,13 +77,17 @@ function voice(speech = new FakeSpeech()) {
       byHand.push(hand);
       order.push("send");
     },
-    dropped: (words, why) => void dropped.push([words, why]),
+    dropped: (u) => {
+      dropped.push([u.words, u.why]);
+      unsent.push(u);
+      return box.takes;
+    },
     speaking: (on) => void order.push(on ? "speaking" : "done"),
     changed: () => undefined,
     timers,
   });
   const state = (): string => machine.view().state.kind;
-  return { machine, speech, timers, sent, during, byHand, dropped, order, state };
+  return { machine, speech, timers, sent, during, byHand, dropped, unsent, box, order, state };
 }
 
 describe("the microphone button's machine", () => {
@@ -362,6 +369,72 @@ describe("the microphone button's machine", () => {
     expect(pressed.state()).toBe("idle");
     pressed.machine.drop();
     expect(pressed.state()).toBe("idle");
+  });
+
+  it("keeps what a press or a hold was hearing at a Stop, with why, and the word Stop itself never", async () => {
+    for (const begin of ["press", "hold"] as const) {
+      const { machine, speech, sent, unsent, state } = voice();
+      machine.setSession(true);
+      machine[begin]();
+      await settle();
+      speech.say("and forward the invoice");
+      machine.drop();
+      expect(state()).toBe("idle");
+      expect(machine.view().note).toBe(VOICE_WORDS.stopped);
+      expect(unsent).toEqual([{ words: "and forward the invoice", why: "stopped", duringSession: true, byHand: true }]);
+      expect(sent).toEqual([]);
+    }
+    for (const handsFree of [true, false]) {
+      const { machine, speech, dropped } = voice();
+      if (handsFree) machine.setHandsFree(true);
+      else machine.press();
+      await settle();
+      speech.say("KOS, stop.");
+      machine.drop();
+      expect(dropped).toEqual([]);
+      expect(machine.view().note).toBeUndefined();
+    }
+  });
+
+  it("says KOS is not connected, not that anyone stopped, when its line goes under what is being heard", async () => {
+    for (const handsFree of [true, false]) {
+      const { machine, speech, unsent, box } = voice();
+      box.takes = !handsFree;
+      if (handsFree) machine.setHandsFree(true);
+      else machine.press();
+      await settle();
+      speech.say("and forward the invoice");
+      machine.drop("offline");
+      expect(unsent).toMatchObject([{ words: "and forward the invoice", why: "offline", byHand: !handsFree }]);
+      expect(machine.view()).toMatchObject({ handsFree, note: handsFree ? `${OFFLINE_NOTE} ${NOT_KEPT}` : OFFLINE_NOTE });
+    }
+  });
+
+  it("says a recording was dropped, before its words or while they come", async () => {
+    for (const finishing of [false, true]) {
+      const { machine, speech, sent, unsent } = voice(new FakeSpeech(false));
+      machine.press();
+      await settle();
+      if (finishing) machine.press();
+      machine.drop();
+      expect(machine.view()).toMatchObject({ state: { kind: "idle" }, note: RECORDING_DROPPED });
+      speech.say("book the earlier train", true);
+      expect([...sent, ...unsent]).toEqual([]);
+    }
+  });
+
+  it("says so when the box did not take what was heard, and whose hand was behind it", async () => {
+    const { machine, speech, unsent, box } = voice();
+    box.takes = false;
+    machine.setSession(true);
+    machine.setHandsFree(true);
+    await settle();
+    speech.say("and forward the invoice");
+    // Over before the Stop: heard during it all the same.
+    machine.setSession(false);
+    machine.drop();
+    expect(unsent).toEqual([{ words: "and forward the invoice", why: "stopped", duringSession: true, byHand: false }]);
+    expect(machine.view().note).toBe(`${VOICE_WORDS.stopped} ${NOT_KEPT}`);
   });
 
   it("hands-free, is turned off by the owner's own off, and nothing listens after", async () => {
@@ -721,6 +794,7 @@ describe("what the owner said", () => {
     const desk = /static let desk = VoiceWords\(([\s\S]*?)\)\n/.exec(swift)?.[1] ?? "";
     // Said in `desk` itself, or as the default every device's wording takes.
     for (const [key, words] of Object.entries(VOICE_WORDS)) expect(desk.includes(`${key}: "${words}"`) || swift.includes(`${key}: String = "${words}"`), key).toBe(true);
+    expect(swift).toContain(`static let notKept = "${NOT_KEPT}"`);
     const quoted = (list: string | undefined): string[] => [...(list ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
     const stops = quoted(/static let stops: Set<String> = \[([\s\S]*?)\]/.exec(swift)?.[1]);
     const fillers = quoted(/static let fillers: Set<String> = \[([\s\S]*?)\]/.exec(swift)?.[1]);

@@ -2,7 +2,7 @@ import { CloseIcon, IconButton, ListeningBars, MicIcon, RepeatIcon } from "@kos/
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
 import { ChromeRecognizer, KosRecognizer, chromeSpeech, micRecording, type Recorded, type VoiceSource } from "./recognizers.js";
-import { VoiceMachine, type VoiceDrop, type VoiceView } from "./voice.js";
+import { VoiceMachine, type Unsent, type VoiceView } from "./voice.js";
 
 /**
  * The side panel's microphone: the machine (voice.ts) over whichever
@@ -19,8 +19,8 @@ export interface Voice {
 export interface VoiceHooks {
   /** What the owner said, whole, whether any of it was heard while KOS worked this Chrome, and whether their press or hold was behind it. */
   heard: (words: string, duringSession: boolean, byHand: boolean) => void;
-  /** Words heard and not sent on purpose (voice.ts): the composer keeps them for the owner, and the note says why. */
-  dropped: (words: string, why: VoiceDrop) => void;
+  /** Words heard and not sent on purpose (voice.ts): the composer keeps them for the owner, or says false, and the note says why. */
+  dropped: (unsent: Unsent) => boolean;
   /** The owner began to speak to KOS, or their words went; `byHand`, under their press or hold. */
   speaking: (on: boolean, byHand: boolean) => void;
   /** A recording, for the owner's KOS to turn to words. */
@@ -42,7 +42,7 @@ export function useVoice(source: VoiceSource | undefined, hooks: VoiceHooks, ses
     const recognizer = chrome ? new ChromeRecognizer(chrome, navigator.language) : new KosRecognizer(micRecording, (audio) => latest.current.transcribe(audio));
     const made: VoiceMachine = new VoiceMachine(recognizer, {
       send: (words, duringSession, byHand) => latest.current.heard(words, duringSession, byHand),
-      dropped: (words, why) => latest.current.dropped(words, why),
+      dropped: (unsent) => latest.current.dropped(unsent),
       speaking: (on) => latest.current.speaking(on, made.byHand),
       changed: () => setView(made.view()),
     });

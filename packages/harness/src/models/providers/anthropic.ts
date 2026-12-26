@@ -258,8 +258,6 @@ export function anthropicEndpoint(): string {
 export class AnthropicProvider implements Provider {
   readonly name = "anthropic";
   readonly keyName = "anthropic";
-  /** Endpoints that answered a streamed ask whole: a gateway that cannot stream, asked plainly from then on. */
-  private readonly unstreamed = new Set<string>();
 
   endpoint(): string {
     return anthropicEndpoint();
@@ -270,12 +268,20 @@ export class AnthropicProvider implements Provider {
     spec: ModelSpec,
     apiKey: string,
   ): Promise<ModelResponse> {
-    const client = new Anthropic({ apiKey });
+    // What a gateway that cannot stream answered instead: read as it is, not asked for twice.
+    let whole: Response | undefined;
+    const client = new Anthropic({
+      apiKey,
+      fetch: async (url, init) => {
+        const response = await fetch(url, init);
+        whole = response.ok && answeredWhole(response) ? response.clone() : undefined;
+        return response;
+      },
+    });
     const params = buildAnthropicParams(req, spec);
     const options = req.signal ? [{ signal: req.signal }] : [];
     const { onDelta } = req;
-    const whole = async (): Promise<ModelResponse> => fromAnthropicResponse(await client.messages.create(params, ...options));
-    if (!onDelta || this.unstreamed.has(this.endpoint())) return whole();
+    if (!onDelta) return fromAnthropicResponse(await client.messages.create(params, ...options));
     // A watched turn: its words and its thinking as they arrive, then the message they add up to.
     const stream = client.messages.stream(params, ...options);
     try {
@@ -286,9 +292,8 @@ export class AnthropicProvider implements Provider {
       }
       return fromAnthropicResponse(await stream.finalMessage());
     } catch (err) {
-      if (req.signal?.aborted || !stream.response || !answeredWhole(stream.response)) throw err;
-      this.unstreamed.add(this.endpoint());
-      return whole();
+      if (req.signal?.aborted || !whole) throw err;
+      return fromAnthropicResponse((await whole.json()) as Anthropic.Message);
     }
   }
 }
