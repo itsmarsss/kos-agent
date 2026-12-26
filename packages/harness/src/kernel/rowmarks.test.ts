@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { openDatabase } from "../store/db.js";
 import { Workspace } from "../store/workspace.js";
+import { ProjectManifest } from "../systems/manifest.js";
+import { Migrator } from "../systems/migrate.js";
+import { planOf } from "../tools/fence.js";
 import { addMarks, BYTES_MAX, changes, clearMarks, couldWrite, givesItsValues, migrateMarks, ROWS_MAX, rowWritesOver, snapshot, type RowMark } from "./rowmarks.js";
 
 describe("row marks", () => {
@@ -79,6 +83,12 @@ describe("row marks", () => {
 
   const watcher = (marks: { list: RowMark[] }, extra: Partial<Parameters<typeof rowWritesOver>[1]> = {}) =>
     rowWritesOver(() => ws.db, { marks: { get: () => marks.list, set: (m) => void (marks.list = m) }, ...extra });
+  /** What a program writes: on a connection of its own, as a skill's is. */
+  const program = (sql: string): void => {
+    const theirs = openDatabase(ws.db.name);
+    theirs.exec(sql);
+    theirs.close();
+  };
   const write = (rows: ReturnType<typeof watcher>, sql: string, tainted: boolean): string[] => {
     const after = rows.watch("sql", { sql }, tainted);
     ws.db.exec(sql);
@@ -144,7 +154,7 @@ describe("row marks", () => {
     const marks = { list: [{ table: "board_posts", rowid: 1, columns: ["title"] }] as RowMark[] };
     const rows = watcher(marks, { ownerCode: () => true, postTables: () => ["board_posts"], markedValues: () => ["the owner said: meet at 5"] });
     const after = rows.watch("skills.run", { name: "board" }, false);
-    ws.db.exec(`INSERT INTO board_posts VALUES ('copied: the owner said: meet at 5', 'u'), ('Apply Discount Every n Orders', 'https://leetcode.com/problems/apply-discount-every-n-orders/')`);
+    program(`INSERT INTO board_posts VALUES ('copied: the owner said: meet at 5', 'u'), ('Apply Discount Every n Orders', 'https://leetcode.com/problems/apply-discount-every-n-orders/')`);
     expect(after?.()).toEqual(["board_posts"]);
     expect(marks.list).toEqual([
       { table: "board_posts", rowid: 1, columns: ["title"] },
@@ -156,10 +166,72 @@ describe("row marks", () => {
     const kept: RowMark[] = [];
     const marks = { list: [] as RowMark[] };
     const after = watcher(marks, { ownerCode: () => true, keepOutside: (cells) => void kept.push(...cells) }).watch("skills.run", { name: "board" }, false);
-    ws.db.exec(`INSERT INTO board_posts VALUES ('a headline', 'u')`);
+    program(`INSERT INTO board_posts VALUES ('a headline', 'u')`);
     expect(after?.()).toEqual(["board_posts"]);
     expect(kept).toEqual([{ table: "board_posts", rowid: 3, columns: "*" }]);
     expect(marks.list).toEqual([]);
+  });
+
+  it("leaves out what the owner wrote while a skill ran, and keeps what the skill wrote in the same rows", () => {
+    ws.db.exec(`INSERT INTO board_posts VALUES ('c', 'x'), ('d', 'y'), ('e', 'z'), ('f', 'q')`);
+    const kept: RowMark[] = [];
+    const run = (): (() => string[]) => watcher({ list: [] }, { keepOutside: (cells) => void kept.push(...cells) }).watch("skills.run", { name: "board" }, false)!;
+    const after = run();
+    // Watching adds no table to what a statement's plan reaches.
+    expect(planOf(ws.db, "UPDATE board_posts SET url = 'n'")).toMatchObject({ reads: ["board_posts"], writes: ["board_posts"], virtual: false, elsewhere: false });
+    ws.db.exec(`UPDATE board_posts SET title = 'mine' WHERE rowid = 1; INSERT INTO board_posts VALUES ('mine too', 'm'); DELETE FROM board_posts WHERE rowid = 6`);
+    program(`UPDATE board_posts SET url = 'theirs' WHERE rowid = 2; INSERT INTO board_posts VALUES ('from the web', 'w')`);
+    // One row, both: the skill's cell before the owner's, and over the owner's.
+    program(`UPDATE board_posts SET title = 'theirs' WHERE rowid = 3`);
+    ws.db.exec(`UPDATE board_posts SET url = 'mine' WHERE rowid = 3; UPDATE board_posts SET title = 'mine' WHERE rowid = 4`);
+    program(`UPDATE board_posts SET title = 'over yours' WHERE rowid = 4`);
+    expect(after()).toEqual(["board_posts"]);
+    expect(kept).toEqual([
+      { table: "board_posts", rowid: 2, columns: ["url"] },
+      { table: "board_posts", rowid: 3, columns: ["title"] },
+      { table: "board_posts", rowid: 4, columns: ["title"] },
+      { table: "board_posts", rowid: 8, columns: "*" },
+    ]);
+    expect(ws.db.prepare("SELECT count(*) FROM temp.sqlite_master").pluck().get()).toBe(0);
+    // The owner's writes alone.
+    kept.length = 0;
+    const quiet = run();
+    ws.db.exec(`UPDATE board_posts SET title = 'mine again'`);
+    expect(quiet()).toEqual([]);
+    expect(kept).toEqual([]);
+  });
+
+  it("lets a column be dropped while a skill runs", () => {
+    const manifest = new ProjectManifest(ws.db);
+    const { slug } = manifest.createProject({ name: "Board", type: "tracker" });
+    const migrator = new Migrator(ws.db, manifest);
+    migrator.migrate(slug, { op: "create_table", table: "notes", columns: [{ name: "a", type: "TEXT" }, { name: "b", type: "TEXT" }] });
+    const after = watcher({ list: [] }).watch("skills.run", { name: "board" }, false)!;
+    migrator.migrate(slug, { op: "drop_column", table: "notes", column: "b" });
+    expect(after()).toEqual([]);
+  });
+
+  it("counts a table too big to read to its end as changed by a skill in a tainted turn, once anything was written", () => {
+    ws.db.exec(`CREATE TABLE long_rows (v TEXT)`);
+    const add = ws.db.prepare(`INSERT INTO long_rows VALUES (?)`);
+    for (let n = 0; n < 18; n += 1) add.run("x".repeat(1024 * 1024));
+    const run = (tool: string, tainted: boolean, sql?: string): string[] => {
+      const after = watcher({ list: [] }).watch(tool, { name: "board" }, tainted)!;
+      if (sql) program(sql);
+      return after();
+    };
+    const late = `UPDATE long_rows SET v = 'from a page' WHERE rowid = 18`;
+    expect(run("skills.run", true, late)).toEqual(["long_rows"]);
+    expect(run("shell.run", true, late.replace("page", "site"))).toEqual(["long_rows"]);
+    expect(run("skills.run", true)).toEqual([]);
+    expect(run("skills.run", false, late)).toEqual([]);
+  });
+
+  it("reads no table for a program the jail keeps from the database", () => {
+    const marks = { list: [{ table: "board_posts", rowid: 1, columns: ["title"] }] as RowMark[] };
+    const rows = watcher(marks, { keptFrom: (tool) => tool === "shell.run" });
+    expect(rows.watch("shell.run", { command: "x" }, true)).toBeUndefined();
+    expect(rows.watch("skills.run", { name: "board" }, true)).toBeDefined();
   });
 
   it("looks at a task tool's own list alone", () => {

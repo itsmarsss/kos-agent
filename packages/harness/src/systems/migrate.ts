@@ -1,4 +1,5 @@
 import type { Db } from "../store/db.js";
+import { endOwnWatches } from "../store/ownwrites.js";
 import { assertIdentifier, ownerOf, projectTable } from "./identifiers.js";
 import { registeredTables } from "./registered.js";
 import type { ProjectManifest } from "./manifest.js";
@@ -417,6 +418,7 @@ export class Migrator {
       }
     }
 
+    if (spec.op === "drop_column") endOwnWatches(this.db);
     const run = this.db.transaction(() => {
       this.db.exec(sql);
       const version =

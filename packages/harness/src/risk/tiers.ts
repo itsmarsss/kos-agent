@@ -76,6 +76,12 @@ export interface ToolRisk {
    */
   held?: Escalation;
   /**
+   * Arguments a yes to which is as good as full access to the machine: the
+   * ask is opened before it can be approved, and no typed yes covers it. Its
+   * reason says so in words too. Read once the call is risky.
+   */
+  fullAccess?: (input: Record<string, unknown>) => boolean;
+  /**
    * For a tool that asks every time: whether this call runs without asking
    * on a yes the tool keeps itself (a secret's grant on a site, or for the
    * rest of a turn), never a permission rule or Auto. Still audited.
@@ -163,6 +169,8 @@ export interface RiskAssessment {
   neverLearned?: true;
   /** Why no saved rule, session, learned yes or Auto covers this call: the owner decides it now. */
   held?: string;
+  /** A yes to it is as good as full access: it is opened before it can be approved. */
+  fullAccess?: true;
   /** A risky call that starts a session on the owner's device. */
   startsSession?: true;
 }
@@ -200,11 +208,12 @@ export function classifyRisk(
 }
 
 /** What a risky call's rules say about Auto mode, read only once the call is risky: the tool's own word first, then where it reaches. */
-function autoFacts(risk: ToolRisk | undefined, input: Record<string, unknown>, reach: Reach | undefined): Pick<RiskAssessment, "asksAlways" | "beyondAuto" | "startsSession" | "neverLearned" | "held"> {
+function autoFacts(risk: ToolRisk | undefined, input: Record<string, unknown>, reach: Reach | undefined): Pick<RiskAssessment, "asksAlways" | "beyondAuto" | "startsSession" | "neverLearned" | "held" | "fullAccess"> {
   const beyond = risk?.beyondAuto?.(input) || reach?.beyondAuto;
   const held = risk?.held?.(input);
   return {
     ...(held ? { held: typeof held === "string" ? held : "the owner decides this each time", neverLearned: true as const } : {}),
+    ...(risk?.fullAccess?.(input) ? { fullAccess: true as const } : {}),
     ...(risk?.neverLearned?.(input) ? { neverLearned: true as const } : {}),
     ...(risk?.asksAlways ? { asksAlways: true as const } : {}),
     ...(beyond ? { beyondAuto: typeof beyond === "string" ? beyond : "beyond what Auto covers" } : {}),

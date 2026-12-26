@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 
-import { approvalText, parseDecision, renderForText, textAsk, textDecision, TOO_LONG_REPLY, type TextAsk } from "./imessage.js";
+import { approvalText, notTaken, parseDecision, renderForText, textAsk, textDecision, type TextAsk } from "./imessage.js";
 import type {
   ApprovalHandler,
   ApprovalRequest,
@@ -141,8 +141,8 @@ export class SmsAdapter implements ChannelAdapter {
     const ask = decision ? this.pending.get(decision.id) : undefined;
     if (decision && ask) {
       const settled = textDecision(decision, ask);
-      if (settled === "too long") {
-        await this.deliver(TOO_LONG_REPLY);
+      if (typeof settled === "string") {
+        await this.deliver(notTaken(settled, decision.id));
         return;
       }
       this.pending.delete(decision.id);

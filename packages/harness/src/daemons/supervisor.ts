@@ -9,6 +9,9 @@ import { isContained, jailedProgram } from "../sandbox/jail.js";
 import { folderHash } from "../store/folderhash.js";
 import type { Daemon, DaemonStatus } from "./types.js";
 
+/** Node's flag against its debugger opening on a signal: 22.14 and up. */
+const DEBUGGER_SHUT = "--disable-sigusr1";
+
 /**
  * Keeping the agent's programs up.
  *
@@ -159,8 +162,8 @@ export class DaemonSupervisor {
         // being on the network itself.
         HOST: "127.0.0.1",
         ...(daemon.port !== null ? { PORT: String(daemon.port) } : {}),
-        // In the container no jail keeps a tool from signalling it, and SIGUSR1 opens a Node program's debugger.
-        ...(daemon.runtime === "node" && (this.options.contained ?? isContained()) ? { NODE_OPTIONS: "--disable-sigusr1" } : {}),
+        // In the container no jail keeps a tool from signalling it, and SIGUSR1 opens a Node program's debugger. A Node too old for the flag would not start with it.
+        ...(daemon.runtime === "node" && (this.options.contained ?? isContained()) && process.allowedNodeEnvironmentFlags.has(DEBUGGER_SHUT) ? { NODE_OPTIONS: DEBUGGER_SHUT } : {}),
       },
     );
 
