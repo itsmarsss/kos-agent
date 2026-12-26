@@ -70,6 +70,8 @@ export interface Recognizer {
   finish(): void;
   /** Stop, and drop what was heard. */
   cancel(): void;
+  /** A recording being turned to words is let come, whatever is started or cancelled from here on. */
+  letGo?(): void;
 }
 
 /** What the button says when it cannot listen or heard nothing: Voice.swift's `desk`. */
@@ -213,6 +215,8 @@ export interface VoiceOptions {
   send: (words: string, duringSession: boolean, byHand: boolean) => void;
   /** Words the owner watched being heard were not sent on purpose, and why: the panel keeps them for the owner, or says false when its box does not take them. */
   dropped?: (unsent: Unsent) => boolean;
+  /** Stop, said whole and then cut off by an error: true when there was something to stop, and it was. Else it is a word like any other. */
+  stopped?: () => boolean;
   /** True once the owner is speaking to KOS (at the press; hands-free, at their first word), false once those words have gone or were dropped. */
   speaking: (on: boolean) => void;
   /** The machine changed: draw it again. */
@@ -268,7 +272,7 @@ export class VoiceMachine {
 
   constructor(
     private readonly recognizer: Recognizer,
-    private readonly hooks: VoiceOptions,
+    private hooks: VoiceOptions,
   ) {
     this.pauseMs = hooks.pauseMs ?? 1_600;
     this.limitMs = hooks.limitMs ?? 120_000;
@@ -447,16 +451,23 @@ export class VoiceMachine {
 
   /**
    * The chat it listened for was left: what was being heard is kept for that chat, and nothing listens, hands-free too.
-   * Finished already, by their press or pause, with only the last of it settling, it goes to `send`, there being one.
-   * What to say of it where the owner is now: a recording has no words to keep.
+   * Finished already, by their press or pause, with only the last of it settling, it goes to `send`, there being one: at
+   * once, or for a recording as it is turned to words, where `missed` hears that none came.
+   * What to say of it where the owner is now: a recording not finished has no words to keep.
    */
-  leave(send?: (words: string, duringSession: boolean, byHand: boolean) => void): string | undefined {
+  leave(send?: (words: string, duringSession: boolean, byHand: boolean) => void, missed?: (why: string) => void): string | undefined {
+    const goes = send !== undefined && this.finished && !this.onlyStop();
+    if (goes && !this.recognizer.live) {
+      this.note = undefined;
+      this.hooks = { ...this.hooks, send, changed: () => this.note !== undefined && missed?.(this.note) };
+      return void this.recognizer.letGo?.();
+    }
     const said = plain(this.words);
     const recorded = !this.recognizer.live && this.listening;
-    const goes = send && this.settling && !this.onlyStop();
-    this.cancel();
+    // The words before the rest, as everywhere: a session paused for them goes on with them on their way.
     if (goes) send(said, this.during, this.byHand);
-    else if (said) this.keep(said, "stopped");
+    this.cancel();
+    if (said && !goes) this.keep(said, "stopped");
     return recorded ? RECORDING_DROPPED : undefined;
   }
 
@@ -506,9 +517,14 @@ export class VoiceMachine {
     this.hooks.changed();
   }
 
-  /** The owner has finished, and only the last of their words is awaited. */
+  /** The owner has finished: only the last of their words is awaited, or a recording's. */
+  get finished(): boolean {
+    return this.state.kind === "finishing";
+  }
+
+  /** Finished, and heard but for the last of it. */
   get settling(): boolean {
-    return this.state.kind === "finishing" && this.recognizer.live;
+    return this.finished && this.recognizer.live;
   }
 
   /** What was heard goes now, with no more wait for the last of it. */
@@ -628,9 +644,14 @@ export class VoiceMachine {
     this.words = "";
     this.state = { kind: "idle" };
     this.rest();
-    if (said) this.keep(said, "interrupted");
+    this.handBack(said);
     if (this.handsFree) return this.retry(this.round);
     this.hooks.changed();
+  }
+
+  /** What was cut off, for the box: but a Stop stops, since one too many costs little and one lost does not. */
+  private handBack(said: string): void {
+    if (said && !(isStop(said) && this.hooks.stopped?.())) this.keep(said, "interrupted");
   }
 
   private clearTimers(): void {
@@ -716,7 +737,7 @@ export class VoiceMachine {
     this.denied = refused;
     this.state = refused ? { kind: "unavailable", why: why || VOICE_WORDS.denied } : { kind: "idle" };
     if (!refused) this.note = `${VOICE_WORDS.missed} ${why}`.trim();
-    else if (said) this.keep(said, "interrupted");
+    else this.handBack(said);
     this.hooks.changed();
   }
 

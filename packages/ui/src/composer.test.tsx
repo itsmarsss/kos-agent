@@ -172,10 +172,12 @@ describe("a secret in a draft", () => {
 
 describe("a message that did not reach KOS", () => {
   it("is kept in one place only, so Send and Retry cannot both send it", () => {
-    expect(unsentHome({ reached: false, command: false, midTurn: false })).toBe("bubble");
-    expect(unsentHome({ reached: false, command: true, midTurn: false })).toBe("composer");
-    expect(unsentHome({ reached: false, command: false, midTurn: true })).toBe("composer");
+    expect(unsentHome({ reached: false, command: false, midTurn: false, seen: true })).toBe("bubble");
+    // Another chat is in sight: nobody would see a bubble.
+    expect(unsentHome({ reached: false, command: false, midTurn: false, seen: false })).toBe("composer");
+    expect(unsentHome({ reached: false, command: true, midTurn: false, seen: true })).toBe("composer");
+    expect(unsentHome({ reached: false, command: false, midTurn: true, seen: true })).toBe("composer");
     // Queued by the server all the same: it shows as its row, and is nowhere else.
-    expect(unsentHome({ reached: true, command: false, midTurn: false })).toBe("none");
+    expect(unsentHome({ reached: true, command: false, midTurn: false, seen: true })).toBe("none");
   });
 });

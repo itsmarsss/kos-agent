@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
-import { chatDrafts, chatFiles, chatRowWords, chatSecrets, ChatsPage } from "./ChatsPage.js";
+import { chatDrafts, chatFiles, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { clearProgress, seedProgress } from "./progress.js";
 import { resetReach } from "./reach.js";
@@ -50,6 +50,7 @@ afterEach(() => {
   chatDrafts.phrases = [];
   chatFiles.clear();
   chatSecrets.clear();
+  chatUnsent.clear();
   vi.restoreAllMocks();
   // A long test's unanswered side reads add up to "KOS is not answering", which would hold the next test's send.
   resetReach();
@@ -313,6 +314,69 @@ describe("Send, then another chat", () => {
     rerender(pageOf("c2", [chat, other]));
     await type("Kitchen", "order the tiles");
     await waitFor(() => expect(sent.mock.calls.map(([words, to]) => [words, to])).toEqual([["water the plants", "c1"], ["order the tiles", "c2"]]));
+  });
+});
+
+describe("words the owner said or typed", () => {
+  const other: Conversation = { ...chat, id: "c2", title: "Kitchen" };
+  const both = [chat, other];
+  const WORDS = "water the plants";
+  const field = async (title: string): Promise<HTMLTextAreaElement> => screen.findByRole<HTMLTextAreaElement>("textbox", { name: `Message ${title}` });
+  type Way = { name: string; walk: (s: { open: (id: string, list?: Conversation[]) => Promise<void>; fail: (err?: Error) => Promise<void>; pass: () => Promise<void> }) => Promise<void>; to: "KOS" | "Garden" | "Kitchen" };
+  const failed = new Error("Failed to fetch");
+  const WAYS: Way[] = [
+    { name: "sent", walk: async (s) => s.pass(), to: "KOS" },
+    { name: "sent, the chat left", walk: async (s) => (await s.open("c2"), await s.pass()), to: "KOS" },
+    { name: "failed", walk: async (s) => s.fail(failed), to: "Garden" },
+    { name: "failed, then the chat left and come back to", walk: async (s) => (await s.fail(failed), await s.open("c2"), await s.open("c1")), to: "Garden" },
+    { name: "failed, then the chat drawn again", walk: async (s) => (await s.fail(failed), await s.open("c1", [{ ...chat, updatedAt: 9 }, other])), to: "Garden" },
+    { name: "the chat left, then failed", walk: async (s) => (await s.open("c2"), await s.fail(failed)), to: "Garden" },
+    { name: "the chat left and come back to, then failed", walk: async (s) => (await s.open("c2"), await s.open("c1"), await s.fail(failed)), to: "Garden" },
+    { name: "taken back by a Stop, the chat left", walk: async (s) => (await s.open("c2"), await s.fail(new UnreadError("Not sent: Stop was pressed before KOS read this.", WORDS))), to: "Garden" },
+    { name: "the chat gone, another in sight", walk: async (s) => (await s.open("c2", [other]), await s.fail(new Error("not found"))), to: "Kitchen" },
+  ];
+  for (const { name, walk, to } of WAYS) {
+    it(`are in one place: ${name}`, async () => {
+      serve(() => ({ events: [] }));
+      let pass: (r: { reply: string }) => void = () => undefined;
+      let refuse: (err: Error) => void = () => undefined;
+      let failing = false;
+      vi.spyOn(api, "message").mockImplementation(() => new Promise((yes, no) => ((pass = yes), (refuse = no))));
+      let list = both;
+      const { rerender } = render(pageOf("c1", both));
+      const open = async (id: string, next = list): Promise<void> => {
+        list = next;
+        await act(async () => rerender(pageOf(id, next)));
+        await field(next.find((c) => c.id === id)!.title!);
+      };
+      const box = await field("Garden");
+      fireEvent.change(box, { target: { value: WORDS } });
+      await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
+      await walk({ open, pass: async () => act(async () => pass({ reply: "Done." })), fail: async (err = failed) => ((failing = true), act(async () => refuse(err))) });
+      /** Where they stand in a chat: its box, or its thread as not sent. */
+      const inChat = async (id: string): Promise<number> => {
+        const found = list.find((c) => c.id === id);
+        if (!found) return 0;
+        await open(id);
+        return ((await field(found.title!)).value.split(WORDS).length - 1) + screen.queryAllByRole("button", { name: "Retry" }).length;
+      };
+      expect({ KOS: failing ? 0 : 1, Garden: await inChat("c1"), Kitchen: await inChat("c2") }).toEqual({ KOS: 0, Garden: 0, Kitchen: 0, [to]: 1 });
+    });
+  }
+
+  it("say, where the owner is now, which chat they wait in", async () => {
+    serve(() => ({ events: [] }));
+    let refuse: (err: Error) => void = () => undefined;
+    vi.spyOn(api, "message").mockReturnValue(new Promise((_, no) => (refuse = no)));
+    const notice = vi.fn();
+    const at = (id: string) => <ChatsPage {...(pageOf(id, both) as React.ReactElement<React.ComponentProps<typeof ChatsPage>>).props} onNotice={notice} />;
+    const { rerender } = render(at("c1"));
+    const box = await field("Garden");
+    fireEvent.change(box, { target: { value: WORDS } });
+    await act(async () => void fireEvent.keyDown(box, { key: "Enter" }));
+    await act(async () => rerender(at("c2")));
+    await act(async () => refuse(failed));
+    expect(notice).toHaveBeenCalledWith("Not sent: kept in Garden.");
   });
 });
 
@@ -747,6 +811,17 @@ describe("the dashboard's microphone", () => {
     await act(async () => rerender(at("c1")));
     expect([field().value, screen.queryByRole("button", { name: "Remove notes.md" })]).toEqual(["", null]);
     vi.mocked(api.message).mockClear();
+    // A secret dictated after what the box held: all of it, once, back in that box.
+    fireEvent.change(field(), { target: { value: "pay with" } });
+    await act(async () => void fireEvent.keyDown(field(), { key: "d", ctrlKey: true }));
+    Heard.last.stop = () => undefined;
+    await partly("4242 4242 4242 4242");
+    await press("Send what was heard");
+    await act(async () => rerender(at("c2")));
+    expect(await kitchen()).toBe("");
+    await act(async () => rerender(at("c1")));
+    expect([vi.mocked(api.message).mock.calls.length, field().value]).toEqual([0, "pay with 4242 4242 4242 4242"]);
+    fireEvent.change(field(), { target: { value: "" } });
     for (const words of ["water the plants", "4242 4242 4242 4242"]) {
       await press("Talk to KOS");
       // Its last words are late.

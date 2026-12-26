@@ -46,6 +46,26 @@ describe("what listens in the side panel", () => {
     await settle();
     expect(asked).toHaveLength(1);
 
+    // Let go of, it comes to whoever began it, whatever is recorded or cancelled since.
+    await recognizer.start((words, final) => void heard.push([`first: ${words}`, final]), () => undefined);
+    recognizer.finish();
+    await settle();
+    const first = answer;
+    recognizer.letGo();
+    await recognizer.start((words, final) => void heard.push([`second: ${words}`, final]), () => undefined);
+    recognizer.cancel();
+    first("water the plants");
+    await settle();
+    expect(heard.at(-1)).toEqual(["first: water the plants", true]);
+    // Not let go of, a cancel is the end of it.
+    await recognizer.start((words, final) => void heard.push([words, final]), () => undefined);
+    recognizer.finish();
+    await settle();
+    recognizer.cancel();
+    answer("never mind");
+    await settle();
+    expect(heard).toHaveLength(2);
+
     // Nothing recorded is nothing said, and KOS is not asked; a refusal is said in KOS's words.
     const failures: string[] = [];
     const empty = new KosRecognizer(async () => ({ stop: async () => undefined, drop: () => undefined }), async () => "never", async () => "allowed");

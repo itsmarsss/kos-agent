@@ -76,9 +76,10 @@ export interface BoxVoiceState {
 /**
  * The machine for a recognizer and a chat, or none without a recognizer. A listening is the chat's it began in: another
  * chat shown, or the box gone, ends it, and what it had heard so far waits in that chat's box, or goes to that chat
- * where the owner had finished (`left`). `ends` comes before anything but the owner's own Send ends one.
+ * where the owner had finished (`leaving`, what takes them once they come). `ends` comes before anything but the owner's own
+ * Send ends one. `asked`: what is cut off now was to join the box, which it does then.
  */
-function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "recognizer" | "go" | "away"> & { heard: (words: string, how: HeardHow) => void; left?: (words: string, how: HeardHow) => void; ends: () => void }): Voice | undefined {
+function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "recognizer" | "go" | "away"> & { heard: (words: string, how: HeardHow) => void; leaving?: () => (words: string, how: HeardHow) => void; asked: () => boolean; ends: () => void }): Voice | undefined {
   const latest = useRef(use);
   latest.current = use;
   const [view, setView] = useState<VoiceView>();
@@ -95,26 +96,34 @@ function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "
       send: (words, duringSession, byHand) => latest.current.heard(words, { duringSession, byHand }),
       // Not sent on purpose: the machine's note says why, and the words wait in the box, unless a press took over.
       dropped: (unsent) => {
-        const { box, onlyStop } = latest.current;
-        const kept = keptIn(box.now(home.chat), unsent);
+        const { box, onlyStop, asked } = latest.current;
+        const kept = keptIn(box.now(home.chat), unsent.why === "interrupted" && asked() ? { ...unsent, byHand: true } : unsent);
         // Where hands-free takes only Stop, what it heard is not sent by it later either.
         if (kept) box.put(onlyStop && unsent.duringSession ? waiting(kept) : kept, home.chat);
         return kept !== undefined || unsent.why === "tookOver";
+      },
+      stopped: () => {
+        const { stoppable, stopSaid } = latest.current;
+        if (stoppable) stopSaid();
+        return stoppable;
       },
       speaking: (on) => latest.current.speaking?.(on, made.byHand),
       changed: () => setView(made.view()),
     });
     return made;
   }, [recognizer, home]);
+  const now = useRef<VoiceMachine>(undefined);
   // Before anything else runs: nothing said in one chat is left to be sent in the next.
   useLayoutEffect(() => {
+    now.current = machine;
     if (left.current) machine?.tell(left.current);
     left.current = undefined;
     setView(machine?.view());
     return () => {
-      const { left: goes, ends } = home.use;
-      if (!goes || !machine?.settling) ends();
-      left.current = machine?.leave(goes && ((words, duringSession, byHand) => goes(words, { duringSession, byHand })));
+      const { leaving, ends } = home.use;
+      const goes = machine?.finished ? leaving?.() : undefined;
+      if (!goes) ends();
+      left.current = machine?.leave(goes && ((words, duringSession, byHand) => goes(words, { duringSession, byHand })), (why) => now.current?.tell(why));
     };
   }, [machine]);
   const { session, online, onlyStop = false } = use;
@@ -148,22 +157,34 @@ export function useBoxVoice({ recognizer, go, away, ...use }: BoxVoiceUse): BoxV
   const mic = useMachine(recognizer, {
     ...use,
     ends,
+    // Cut off, there is nothing more to join it: the next thing heard is a message of its own.
+    asked: () => {
+      const more = adding.current !== undefined;
+      adding.current = undefined;
+      return more;
+    },
     ...(away
       ? {
-          left: (words, how) => {
+          leaving: () => {
             const { chat } = box;
-            const now = box.now(chat);
             const more = adding.current;
             adding.current = undefined;
-            if (use.stoppable && isStop(words)) return (box.put(waiting(now), chat), use.stopSaid());
-            const joins = more !== undefined || (!added && !how.byHand && now.muted === true);
-            const all = joins && words ? dictated(now, words, how.duringSession, Date.now(), more?.after) : now;
-            const goes = joins ? (!more || more.send) && all.text.trim() !== "" : words !== "";
-            const { mark, byHand: edited } = all;
-            const heard = !joins ? how : { duringSession: mark?.duringSession === true, byHand: how.byHand, ...(mark ? { at: mark.at } : {}), ...(edited ? { edited } : {}) };
-            if (goes && (!joins || mark) && away(joins ? all.text.trim() : words, heard, more !== undefined)) return joins ? box.put(changed(all, ""), chat) : undefined;
-            const kept = joins ? waiting(all) : words ? keptIn(now, { words, ...how }) : undefined;
-            if (kept) box.put(kept, chat);
+            return (words, how) => {
+              const now = box.now(chat);
+              if (use.stoppable && isStop(words)) return (box.put(waiting(now), chat), use.stopSaid());
+              const joins = more !== undefined || (!added && !how.byHand && now.muted === true);
+              const all = joins && words ? dictated(now, words, how.duringSession, Date.now(), more?.after) : now;
+              const goes = joins ? (!more || more.send) && all.text.trim() !== "" : words !== "";
+              const { mark, byHand: edited } = all;
+              const heard = !joins ? how : { duringSession: mark?.duringSession === true, byHand: how.byHand, ...(mark ? { at: mark.at } : {}), ...(edited ? { edited } : {}) };
+              if (goes && (!joins || mark)) {
+                // Out of the box before they go: what takes them may put them back.
+                if (joins) box.put(changed(all, ""), chat);
+                if (away(joins ? all.text.trim() : words, heard, more !== undefined)) return;
+              }
+              const kept = joins ? waiting(all) : words ? keptIn(now, { words, ...how, why: "stopped" }) : undefined;
+              if (kept) box.put(kept, chat);
+            };
           },
         }
       : {}),

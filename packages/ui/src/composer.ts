@@ -7,12 +7,13 @@ import { isCoarse } from "./touch.js";
 /**
  * Where a message that did not reach KOS is kept, in one place only so it
  * cannot be sent twice: under its own bubble, with Retry and Edit; back in
- * the composer when it has no bubble (a command, words sent mid-turn); and
+ * the composer when it has no bubble (a command, words sent mid-turn, a chat
+ * no longer `seen`); and
  * nowhere when the server queued it all the same, where it shows as its row.
  */
-export function unsentHome(sent: { reached: boolean; command: boolean; midTurn: boolean }): "bubble" | "composer" | "none" {
+export function unsentHome(sent: { reached: boolean; command: boolean; midTurn: boolean; seen: boolean }): "bubble" | "composer" | "none" {
   if (sent.reached) return "none";
-  return sent.command || sent.midTurn ? "composer" : "bubble";
+  return sent.command || sent.midTurn || !sent.seen ? "composer" : "bubble";
 }
 
 /**
