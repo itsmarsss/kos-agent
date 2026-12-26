@@ -20,6 +20,8 @@ public struct ComposerMenu: View {
     self.done = done
   }
 
+  private static let everyChat = "The model for every chat"
+
   /// The default is said once, its name of now beside it.
   private func option(_ choice: String) -> MenuOption<String> {
     let label = chat.models?.label(choice) ?? choice, standing = ModelName.standing(label)
@@ -28,7 +30,7 @@ public struct ComposerMenu: View {
 
   public var body: some View {
     let models = chat.models.flatMap { $0.offered ? $0 : nil }
-    MenuList(options: (models?.choices ?? []).map(option), selected: models?.current, scrolls: scrolls) { choice in
+    MenuList(options: (models?.choices ?? []).map(option), selected: models?.current, named: models.map { $0.everyChat ? Self.everyChat : "This chat's model" }, scrolls: scrolls) { choice in
       if let choice { chat.chooseModel(choice) }
       done()
     } head: {
@@ -44,7 +46,7 @@ public struct ComposerMenu: View {
         Hairline().padding(.bottom, 4)
         // Beside a mode that is this chat's alone, a pick that is not.
         if models.everyChat {
-          Text("The model for every chat").font(.kos(.detail)).foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.vertical, 5)
+          Text(Self.everyChat).font(.kos(.detail)).foregroundStyle(Theme.muted).padding(.horizontal, 8).padding(.vertical, 5)
         }
       }
     }

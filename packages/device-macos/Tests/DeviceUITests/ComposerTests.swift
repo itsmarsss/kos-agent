@@ -226,6 +226,15 @@ struct ComposerTests {
     }
   }
 
+  /// Beside a mode of this chat's own, a pick that is for all of them says so.
+  @Test func theMenuSaysWhenAPickIsForEveryChat() {
+    let box = Box(opened: .menu)
+    #expect(box.drawn.element("The model for every chat") == nil && box.drawn.element("This chat's model") != nil)
+    box.chat.models(.init(current: "opus", choices: ["opus", "sonnet"]))
+    box.wait()
+    #expect(box.drawn.element("The model for every chat") != nil)
+  }
+
   /// The keys come back to a box with words in it: the caret is at their end, and the next key writes over none.
   @Test func theCaretComesBackToTheEnd() async throws {
     let box = Box(draft: "Make the chart")

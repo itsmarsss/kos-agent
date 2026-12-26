@@ -196,16 +196,19 @@ struct MenuList<Value: Hashable, Head: View>: View {
   let done: (Value?) -> Void
   private let scrolls: Bool
   private let head: Head
+  /// What the lines choose, to VoiceOver, where the head has choices of its own.
+  private let named: String?
   @State private var walk: MenuWalk
   /// When a key last moved the light: the lines scroll under a still pointer then, which is no pointing.
   @State private var keyed = Date.distantPast
   @FocusState private var focused: Bool
   @AccessibilityFocusState private var spoken: Int?
 
-  init(options: [MenuOption<Value>], selected: Value?, scrolls: Bool = true, done: @escaping (Value?) -> Void, @ViewBuilder head: () -> Head) {
+  init(options: [MenuOption<Value>], selected: Value?, named: String? = nil, scrolls: Bool = true, done: @escaping (Value?) -> Void, @ViewBuilder head: () -> Head) {
     self.options = options
     self.selected = selected
     self.done = done
+    self.named = named
     self.scrolls = scrolls
     self.head = head()
     _walk = State(initialValue: MenuWalk(labels: options.map(\.label), lit: options.firstIndex { $0.value == selected }))
@@ -244,9 +247,15 @@ struct MenuList<Value: Hashable, Head: View>: View {
   private var lines: some View {
     VStack(alignment: .leading, spacing: 1) {
       head
-      ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
+      if let named { choices.accessibilityElement(children: .contain).accessibilityLabel(named) } else { choices }
     }
     .padding(.vertical, Self.inset)
+  }
+
+  private var choices: some View {
+    VStack(alignment: .leading, spacing: 1) {
+      ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
+    }
   }
 
   /// The air round the lines.
