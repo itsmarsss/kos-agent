@@ -1,4 +1,5 @@
 import AppKit
+import DeviceCore
 import SwiftUI
 
 /// One thing the owner can hand KOS: the whole screen, or a window of one app.
@@ -67,9 +68,9 @@ public final class ConsentModel: ObservableObject {
     task: String, requester: String, kos: String? = nil, chat: URL? = nil, offered: [Int], longest: Int? = nil, timeout: Int,
     face: FaceLook = .kos
   ) {
-    self.task = task
+    self.task = AskText.lines(task)
     self.face = face
-    self.requester = requester
+    self.requester = AskText.line(requester)
     self.kos = kos
     self.chat = chat
     self.offered = offered
@@ -104,20 +105,22 @@ public struct ConsentView: View {
         Text("KOS wants to use this Mac").font(.kos(.title, .semibold)).foregroundStyle(Theme.text)
           .multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
-        // A long name goes on under itself, whole: who asks is read before a yes.
+        // A long name goes on under itself, to four lines, all of it in its tooltip: who asks is read before a yes.
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 4) { asker }
           VStack(spacing: 2) { asker }.multilineTextAlignment(.center)
         }
+        .lineLimit(4)
       }
 
       Card(tone: Theme.accent, wash: true, padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)) {
-        // Longer than five lines, it scrolls, the sixth cut to say there is more.
-        NoTaller(than: KOSType.dense.scaled * 1.25 * 5.6) {
-          ViewThatFits(in: .vertical) {
-            task
-            OverlayScroll { task }
-          }
+        MoreBelow(most: KOSType.dense.scaled * 1.25 * 7.5) {
+          Text(verbatim: model.task)
+            .font(.kos(.dense))
+            .foregroundStyle(Theme.text)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
       }
 
@@ -188,41 +191,13 @@ public struct ConsentView: View {
   private var asker: some View {
     Text("Asked from").foregroundStyle(Theme.muted).font(.kos(.control))
     if let chat = model.chat {
-      KOSLink(model.requester, to: chat, size: KOSType.control.scaled)
+      KOSLink(model.requester, to: chat, size: KOSType.control.scaled, help: model.requester)
     } else {
-      Text(model.requester).foregroundStyle(Theme.accent).font(.kos(.control, .medium))
+      Text(model.requester).foregroundStyle(Theme.accent).font(.kos(.control, .medium)).help(model.requester)
     }
     if let kos = model.kos {
       Text("on \(kos)").foregroundStyle(Theme.muted).font(.kos(.control))
     }
-  }
-
-  private var task: some View {
-    Text(model.task)
-      .font(.kos(.dense))
-      .foregroundStyle(Theme.text)
-      .multilineTextAlignment(.leading)
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, alignment: .leading)
-  }
-}
-
-/// Its content's own height, up to a most.
-private struct NoTaller: Layout {
-  let most: CGFloat
-
-  init(than most: CGFloat) {
-    self.most = most
-  }
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    guard let content = subviews.first else { return .zero }
-    let own = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-    return CGSize(width: own.width, height: min(own.height, most))
-  }
-
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
   }
 }
 

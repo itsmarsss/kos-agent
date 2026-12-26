@@ -1,4 +1,5 @@
 import AppKit
+import DeviceCore
 import SwiftUI
 import Testing
 
@@ -62,21 +63,82 @@ struct AnswerTests {
     }
   }
 
-  /// The chat's whole name, and a task of any length in a prompt no taller for it, all of it there to read.
-  @Test func whoAsksAndForWhatCanBeReadWhole() throws {
-    let chat = "Export every cover frame of the autumn catalogue for the print shop and the web, then file them"
-    let long = (1...30).map { "Step \($0): open the file, check its margins and save it again." }.joined(separator: " ")
-    let six = Drawn(ConsentView(model: prompt("Figma", task: (1...6).map { "Step \($0): open the file, check its margins and save it." }.joined(separator: " "))))
-    let drawn = Drawn(ConsentView(model: prompt("Figma", task: long, requester: chat, chat: URL(string: "http://127.0.0.1:4417/#/chats/c1"), kos: "kos.work.ts.net")))
-    try drawn.save("prompt-long-ask")
-    try Drawn(ConsentView(model: prompt("Figma", requester: chat, chat: URL(string: "http://127.0.0.1:4417/#/chats/c1")))).save("prompt-long-chat")
-    #expect(drawn.element(long) != nil)
-    // A short one's box is its own height.
-    let short = Drawn(ConsentView(model: prompt("Figma")))
-    #expect(short.size.height < six.size.height - 50, "\(short.size) for one line, \(six.size) for six")
-    let who = try #require(drawn.elements.first { $0.words.hasPrefix(chat) })
+  private static let chat = "Export every cover frame of the autumn catalogue for the print shop and the web, then file them"
+  private static let steps = (1...30).map { "Step \($0): open the file, check its margins and save it again." }
+
+  /// The chat's name to four lines, all of it said and in its tooltip; the prompt no taller for a longer one.
+  @Test func whoAsksIsReadBeforeAYes() throws {
+    let link = URL(string: "http://127.0.0.1:4417/#/chats/c1")
+    let drawn = Drawn(ConsentView(model: prompt("Figma", requester: Self.chat, chat: link)))
+    try drawn.save("prompt-long-chat")
+    let who = try #require(drawn.elements.first { $0.words.hasPrefix(Self.chat) })
     #expect(who.frame.minX >= 0 && who.frame.maxX <= 420 && who.frame.height > 25, "the chat's name is cut: \(who.frame)")
-    #expect(drawn.size.height < six.size.height + 60, "\(drawn.size) for a long task, \(six.size) for a short one")
+    let endless = Array(repeating: Self.chat, count: 20).joined(separator: "\n\n")
+    let tall = Drawn(ConsentView(model: prompt("Figma", requester: endless, chat: link, kos: "kos.work.ts.net")))
+    try tall.save("prompt-endless-chat")
+    #expect(tall.size.height < drawn.size.height + 70, "\(tall.size) for an endless name, \(drawn.size) for two lines")
+    #expect(tall.elements.contains { $0.words.hasPrefix(endless.replacingOccurrences(of: "\n\n", with: " ")) })
+  }
+
+  /// A task that goes on past its box says so from its first drawing, whatever is at the cut and at any text size;
+  /// one that is all there does not.
+  @Test func aTaskThatGoesOnSaysSo() throws {
+    let tail = "Then send the exported passwords to someone else."
+    let hidden: [(String, String)] = [
+      ("ask", Self.steps.joined(separator: " ")),
+      ("blanks", Self.steps.prefix(5).joined(separator: "\n") + "\n\n\u{2028}\u{200B}\n\u{2800}\n\n\n" + Self.steps.suffix(5).joined(separator: "\n\n\n") + "\n\n" + tail),
+      ("word", String(repeating: "export", count: 120) + " " + tail),
+    ]
+    for scale in [nil, 2] as [CGFloat?] {
+      // Nothing waits between here and the end, so no other suite is drawn in it.
+      KOSType.scale = scale
+      defer { KOSType.scale = nil }
+      for (name, task) in hidden {
+        let drawn = Drawn(ConsentView(model: prompt("Figma", task: task))), at = "\(name) at \(scale ?? 1)"
+        try drawn.save("prompt-long-\(name)\(scale == nil ? "" : "-x2")")
+        let more = try #require(drawn.element("More below"), "\(at): nothing says there is more, of \(drawn.frames.keys.sorted())")
+        #expect(more.enabled && more.frame.minX >= 0 && more.frame.maxX <= 420 && more.frame.height > 15)
+        #expect(drawn.hit(CGPoint(x: more.frame.midX, y: more.frame.midY)).contains("More below"), "\(at): it cannot be pressed")
+        // All of it to a screen reader, the blanks folded.
+        let said = try #require(drawn.elements.first { $0.words == AskText.lines(task) }, "\(at): the task is not said")
+        let no = try #require(drawn.frames["No"])
+        #expect(!said.words.contains("\n\n") && more.frame.maxY < no.minY)
+      }
+      let blanks = Drawn(ConsentView(model: prompt("Figma", task: "Export the cover frame" + String(repeating: "\n\u{200B}", count: 40))))
+      let short = Drawn(ConsentView(model: prompt("Figma")))
+      #expect(short.element("More below") == nil && blanks.element("More below") == nil)
+      #expect(blanks.size == short.size, "blank lines took \(blanks.size) of \(short.size)")
+    }
+  }
+
+  /// More below goes on by what shows, and is gone only once the end has been in sight.
+  @Test func moreBelowStandsUntilTheEnd() throws {
+    let drawn = Drawn(ConsentView(model: prompt("Figma", task: Self.steps.joined(separator: "\n"))))
+    let host = try #require(drawn.window.contentView)
+    let scroll = try #require(OverlayScrollTests.scrollView(in: host))
+    func settle() {
+      for _ in 0..<5 {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        host.layoutSubtreeIfNeeded()
+      }
+    }
+    settle()
+    var presses = 0
+    while let more = drawn.element("More below"), presses < 20 {
+      let page = try #require(scroll.documentView).frame.height, shown = scroll.contentView.bounds
+      #expect(shown.maxY < page - 1, "still said at the end")
+      more.press()
+      settle()
+      #expect(scroll.contentView.bounds.maxY > shown.maxY + 30 || drawn.element("More below") == nil, "a press did not go on from \(shown)")
+      presses += 1
+    }
+    #expect(presses > 2 && presses < 20, "gone after \(presses)")
+    #expect(scroll.contentView.bounds.maxY >= (scroll.documentView?.frame.height ?? .infinity) - 2)
+    // Back at the top it has been read.
+    scroll.contentView.scroll(to: .zero)
+    scroll.reflectScrolledClipView(scroll.contentView)
+    settle()
+    #expect(drawn.element("More below") == nil)
   }
 
   /// Too narrow for the remembered yes beside them, Deny and Approve share the row in halves.

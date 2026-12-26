@@ -826,10 +826,13 @@ public struct KOSLink: View {
   private let title: String
   private let url: URL
   private let size: CGFloat
+  private let help: String
   @Environment(\.openURL) private var open
   @State private var hovering = false
 
-  public init(_ title: String, to url: URL, size: CGFloat = 12) {
+  /// `help`: its tooltip, the address unless the title may be cut.
+  public init(_ title: String, to url: URL, size: CGFloat = 12, help: String? = nil) {
+    self.help = help ?? url.absoluteString
     self.title = title
     self.url = url
     self.size = size
@@ -852,7 +855,7 @@ public struct KOSLink: View {
     .onHover { hovering = $0 }
     .pointingHand()
     .animation(Theme.hover, value: hovering)
-    .help(url.absoluteString)
+    .help(help)
   }
 }
 
