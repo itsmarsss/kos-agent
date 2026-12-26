@@ -2594,6 +2594,29 @@ describe("handleApiRequest", () => {
       expect((await handleApiRequest(kernel, { method: "POST", path: "/api/callers/revoke", body: { id } })).body).toEqual({ id, revoked: true });
     });
 
+    it("gives an app its claims by id at the first start alone: one the owner edits after stays theirs, and KOS starts", async () => {
+      const again = async (): Promise<void> => {
+        const { root } = kernel.workspace;
+        kernel.close();
+        kernel = await Kernel.boot({ rootDir: root, secrets: new SecretsRegistry(), inference: stub, chrome: { port: 1, exists: () => false } });
+      };
+      const { caller } = kernel.callers.create("helper");
+      const keep = (key: string, value: string): void => void kernel.facts.upsert("owner", { key, value, kind: "fact", scope: "caller:helper" }, "caller:helper");
+      keep("city", "an earlier helper's");
+      kernel.workspace.db.prepare(`UPDATE memory_claims SET created_at = ?`).run(caller.createdAt - 1);
+      keep("tea", "this helper's");
+      kernel.settings.delete("memory.claimsByApp");
+      await again();
+      const own = `caller:helper#${caller.id}`;
+      expect(kernel.facts.get("owner", "tea", own)?.value).toBe("this helper's");
+      kernel.facts.upsert("owner", { key: "city", value: "its own", kind: "fact", scope: own }, own);
+      // As the dashboard saves an edit: in the claim's own scope, a new row.
+      kernel.facts.upsert("owner", { key: "city", value: "the owner's edit", kind: "fact", scope: "caller:helper" }, "dashboard");
+      await again();
+      expect(kernel.facts.get("owner", "city", "caller:helper")?.value).toBe("the owner's edit");
+      expect(kernel.facts.get("owner", "city", own)?.value).toBe("its own");
+    });
+
     it("logs a grant made and changed, and what an app keeps by these routes, with no key", async () => {
       const post = (path: string, body: Record<string, unknown>) => handleApiRequest(kernel, { method: "POST", path, body, headers: { "x-kos-token": "dash" } }, { token: "dash" });
       const made = (await post("/api/callers", { name: "logged", grant: { mode: "read" } })).body as { caller: { id: number }; token: string };

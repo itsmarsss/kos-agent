@@ -56,7 +56,10 @@ describe("callers", () => {
     expect(names).toEqual(["one", "one (2)", "one (3)"]);
     // One revoked before its row was kept left only its claims.
     new FactsStore(ws.db).upsert("u", { key: "k", value: "v", kind: "fact", scope: "caller:old" }, "caller:old");
-    expect(store.create("old").caller.name).toBe("old (2)");
+    const old = store.create("old").caller;
+    expect(old.name).toBe("old (2)");
+    store.revoke(old.id);
+    expect(store.create("old").caller.name).toBe("old (3)");
   });
 
   it("gives an app its claims by its id once, and leaves those from before it to the owner", () => {

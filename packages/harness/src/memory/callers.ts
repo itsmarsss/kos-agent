@@ -205,10 +205,11 @@ export class CallerStore {
 
   /** What a new caller of this name goes by: the name, numbered when an earlier one had it. A caller revoked before rows were kept left its claims alone. */
   private told(name: string): string {
-    const had = (this.db.prepare(`SELECT name FROM memory_callers`).pluck().all() as string[]).filter((n) => givenName(n) === name).length;
+    const had = (this.db.prepare(`SELECT name FROM memory_callers`).pluck().all() as string[]).filter((n) => givenName(n) === name).map((n) => Number(/ \((\d+)\)$/.exec(n)?.[1] ?? 1));
     const claims = this.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_claims'`).get() !== undefined;
     const left = claims && this.db.prepare(`SELECT 1 FROM memory_claims WHERE scope = @was OR source = @was LIMIT 1`).get({ was: `caller:${name}` }) !== undefined;
-    const earlier = Math.max(had, left ? 1 : 0);
+    // One past the highest there was, not their count: the first may have left only its claims.
+    const earlier = Math.max(0, ...had, left ? 1 : 0);
     return earlier ? `${name} (${earlier + 1})` : name;
   }
 
