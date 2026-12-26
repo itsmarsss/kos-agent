@@ -591,6 +591,12 @@ could have triggered.
 | Dec 25 | approved calls, audit T4 | M | A call that ran and could not be put on the record left only a line in the log. | Health shows it (`record`), told once the disk takes it where that failed too. |
 | Dec 25 | approved calls, audit T5 | L | At the cap, one unpacked archive cost a round of the whole list for each folder, and each new file could fold a project, or `projects/`, whole. | One pass. Files fold to their own folder or to the one that call wrote in, never above; the log names it. |
 | Dec 25 | approved calls, audit T6 and T7 | L, injection | A trim or a new id washed a row's mark; a deleted project's table left its mark to a new one of that name. | Letters and digits alone are compared, a write to a key counts as a copy, and marks go with their table. |
+| Dec 25 | approved calls, delta DA1 | M | One task a skill added marked every task beside it, and the first start after the upgrade marked whole lists. A list then asked for as long as it had tasks. | A skill's writes are judged by the cells they changed. Older table marks count for `sql` alone; the rows known are kept by row. |
+| Dec 25 | approved calls, delta DA2 | M | A table past 5000 rows was marked whole by any task tool or program a tainted turn ran, touched or not, and a whole mark never cleared, whatever the docs said. | A large table is compared by a digest of what it holds, and a task tool looks at its own list. A whole mark becomes row marks at the next start once the table is small enough. Residual: past 16 MB the digest stops, so a program that rewrites a later row in place, adding none, goes unseen; an `sql` write that names the table counts. |
+| Dec 25 | approved calls, delta DA3 | L, injection | Renaming a table left an older whole mark behind. | The mark goes with it. |
+| Dec 25 | approved calls, delta DA4 | M, injection | A task's title, outside words, stood in the ask between quotes it could close, so it could go on as KOS's own sentence; the `/trust` reply drew it as markdown. | Every quote mark in it is taken out, it is cut before it is quoted, and the reply escapes its markup. |
+| Dec 25 | approved calls, delta DA5 | L, accepted | A changed letter or an added word makes a cell clean, so a turn asked to tidy a list can wash a mark. | Accepted: a turn that reads the row first is tainted, and what it writes is kept again. Left: a clean `sql` write that rewords a row it never read. |
+| Dec 25 | approved calls, delta DA6 | L | Past the cap, files spread over projects could mark `projects/` or `blobs/` whole. | Neither is ever marked whole, as the root is not. |
 
 ## Connected accounts
 
@@ -1265,9 +1271,11 @@ tool's name; `ToolRisk.untrusted` for what only the tool knows):
   letters and digits, so a trim or new punctuation is no rewrite; numbers
   and dates are not kept; a changed id takes the mark along). `tasks.list`
   when a task it shows is such a row, and the ask names the task. Where
-  the cells written are not known (a skill's, or a marking that failed)
-  every row the table then holds is kept so. Only a table past 5000 rows
-  or 8 MB, or without rowids, is kept whole (`taint.tables`).
+  the cells written are not known (a marking that failed) every row the
+  table then holds is kept so. What a skill wrote is outside text whatever
+  its turn read, by the cells it changed: a task it added marks none of the
+  owner's beside it. A table past 5000 rows or 8 MB, or without rowids, is
+  compared as one thing, and kept whole only if it changed.
 - `chats.read`, `chats.search`, `kos.log`, `daemons.logs`, `skills.run` and
   `skills.test` output, a quoted page, and a kept result brought back with
   `context.recall` (as tainted as the read that kept it).
@@ -1278,8 +1286,14 @@ delete it. An open task added from a mail or a page makes each chat or job
 that lists it ask, in Auto too, until then. Trusting the chat again clears
 that chat, not the row. Deleting the project drops its tables' marks. A
 table kept whole clears only once it is small enough, at the next start,
-and its rows are then cleared as above. The same start does it for tables
-marked whole before marks were kept by row.
+and its rows are then cleared as above.
+
+Marks from before they were kept by row (`taint.tables`, added to no more):
+the rows KOS knows of (`taint.rows`) are kept as above from the first start.
+The table's own mark names no row, so `tasks.list` does not count it, and
+the owner's lists stay clean; `sql` reading the table does, until the table
+is dropped, since a row a skill left in it before may be from outside. A
+renamed table keeps its marks.
 
 A turn also notes when it read the owner's own data (memory, their files,
 tables, chats, the secrets list, artifacts): with that and outside text in
@@ -1789,8 +1803,9 @@ outside text. Now:
   A clean run's rows (a skill's, before anything outside was read) are
   trusted as the owner's.
 - Kept cells last until the owner's yes to a post of the row, or the
-  panel, clears them. A table past 5000 rows or 8 MB is kept whole, so a
-  tainted program run holds every post that reads a large table, and a
+  panel, clears them. A table past 5000 rows or 8 MB is kept whole once it
+  changes, so a tainted program run that adds to a large table holds every
+  post that reads it, and a
   clean program run while anything is kept marks what it changes. A
   promoted skill's copy is found only when it holds a kept value whole,
   eight characters or more; a whole-table mark has no value to look for. Which
