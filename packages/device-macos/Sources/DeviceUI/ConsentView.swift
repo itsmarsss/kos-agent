@@ -1,4 +1,5 @@
 import AppKit
+import DeviceCore
 import SwiftUI
 
 /// One thing the owner can hand KOS: the whole screen, or a window of one app.
@@ -67,9 +68,9 @@ public final class ConsentModel: ObservableObject {
     task: String, requester: String, kos: String? = nil, chat: URL? = nil, offered: [Int], longest: Int? = nil, timeout: Int,
     face: FaceLook = .kos
   ) {
-    self.task = task
+    self.task = AskText.lines(task)
     self.face = face
-    self.requester = requester
+    self.requester = AskText.line(requester)
     self.kos = kos
     self.chat = chat
     self.offered = offered
@@ -102,25 +103,25 @@ public struct ConsentView: View {
 
       VStack(spacing: 5) {
         Text("KOS wants to use this Mac").font(.kos(.title, .semibold)).foregroundStyle(Theme.text)
-        HStack(spacing: 4) {
-          Text("Asked from").foregroundStyle(Theme.muted).font(.kos(.control))
-          if let chat = model.chat {
-            KOSLink(model.requester, to: chat, size: KOSType.control.rawValue)
-          } else {
-            Text(model.requester).foregroundStyle(Theme.accent).font(.kos(.control, .medium))
-          }
-          if let kos = model.kos {
-            Text("on \(kos)").foregroundStyle(Theme.muted).font(.kos(.control)).lineLimit(1).truncationMode(.middle)
-          }
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+        // A long name goes on under itself, to four lines, all of it in its tooltip: who asks is read before a yes.
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 4) { asker }
+          VStack(spacing: 2) { asker }.multilineTextAlignment(.center)
         }
+        .lineLimit(4)
       }
 
       Card(tone: Theme.accent, wash: true, padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)) {
-        Text(model.task)
-          .font(.kos(.dense))
-          .foregroundStyle(Theme.text)
-          .multilineTextAlignment(.leading)
-          .lineLimit(5)
+        MoreBelow(most: KOSType.dense.scaled * 1.25 * 7.5) {
+          Text(verbatim: model.task)
+            .font(.kos(.dense))
+            .foregroundStyle(Theme.text)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
       }
 
       VStack(alignment: .leading, spacing: 7) {
@@ -163,25 +164,40 @@ public struct ConsentView: View {
       }
 
       VStack(alignment: .leading, spacing: 12) {
-        HStack(spacing: 8) {
+        AnswerRow {
           Button("No", action: model.deny)
             .buttonStyle(KOSButtonStyle(.secondary))
             .keyboardShortcut(.cancelAction)
-          Spacer()
-          if model.chosen?.keepable ?? true {
-            Button(alwaysLabel) { model.always(model.minutes, model.target) }
-              .buttonStyle(KOSButtonStyle(.secondary))
+          ChipFlow(spacing: 8, trailing: true) {
+            if model.chosen?.keepable ?? true {
+              Button { model.always(model.minutes, model.target) } label: { NamedLabel("Always allow", name: model.chosen?.app ?? "the screen") }
+                .buttonStyle(KOSButtonStyle(.secondary))
+                .environment(\.kosLabelsGiveWay, true)
+            }
+            Button(allowLabel) { model.allow(model.minutes, model.target) }
+              .buttonStyle(KOSButtonStyle(.primary))
+              .keyboardShortcut(.defaultAction)
           }
-          Button(allowLabel) { model.allow(model.minutes, model.target) }
-            .buttonStyle(KOSButtonStyle(.primary))
-            .keyboardShortcut(.defaultAction)
         }
         Countdown(remaining: model.remaining, timeout: model.timeout)
       }
     }
     .padding(Theme.gutter)
-    .frame(width: model.targets.count > 1 ? 420 : 380)
+    .frame(width: 420)
     .background(Theme.bg)
+  }
+
+  @ViewBuilder
+  private var asker: some View {
+    Text("Asked from").foregroundStyle(Theme.muted).font(.kos(.control))
+    if let chat = model.chat {
+      KOSLink(model.requester, to: chat, size: KOSType.control.scaled, help: model.requester)
+    } else {
+      Text(model.requester).foregroundStyle(Theme.accent).font(.kos(.control, .medium)).help(model.requester)
+    }
+    if let kos = model.kos {
+      Text("on \(kos)").foregroundStyle(Theme.muted).font(.kos(.control))
+    }
   }
 }
 
@@ -218,12 +234,6 @@ struct Countdown: View {
 extension ConsentView {
   var allowLabel: String {
     "This time, \(minutesWords(model.minutes))"
-  }
-
-  /// What Always keeps, said on the button: the app by name, or the screen.
-  var alwaysLabel: String {
-    if let app = model.chosen?.app { return "Always allow \(app)" }
-    return "Always allow the screen"
   }
 }
 

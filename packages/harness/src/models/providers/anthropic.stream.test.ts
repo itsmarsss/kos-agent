@@ -86,7 +86,7 @@ describe("a watched turn on the Anthropic API", () => {
     await expect(new AnthropicProvider().generate({ ...req, onDelta: () => undefined }, { model: "claude-x" }, "k")).rejects.toThrow(/overloaded/i);
   });
 
-  it("takes a whole answer from a gateway that cannot stream, and asks it plainly from then on", async () => {
+  it("takes a whole answer from a gateway that cannot stream, asked once", async () => {
     const bodies: Record<string, unknown>[] = [];
     server = createServer((r, res) => {
       let body = "";
@@ -100,6 +100,6 @@ describe("a watched turn on the Anthropic API", () => {
     vi.stubEnv("ANTHROPIC_BASE_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
     const provider = new AnthropicProvider();
     for (let i = 0; i < 2; i++) expect((await provider.generate({ ...req, onDelta: () => undefined }, { model: "claude-x" }, "k")).content).toEqual([{ type: "text", text: "Whole." }]);
-    expect(bodies.map((b) => b["stream"] === true)).toEqual([true, false, false]);
+    expect(bodies.map((b) => b["stream"] === true)).toEqual([true, true]);
   });
 });

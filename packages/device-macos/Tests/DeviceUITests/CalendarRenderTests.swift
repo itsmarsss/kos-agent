@@ -30,7 +30,8 @@ struct CalendarRenderTests {
 
   /// A feed around today on this Mac's clock: KOS's own, Google's (one written to look like a link), runs and tasks,
   /// three that overlap, all-day ones, and Google read a while ago.
-  static func feed(now: Date = Date()) -> JSONValue {
+  /// `connected`: false for one no account is connected to.
+  static func feed(now: Date = Date(), connected: Bool = true) -> JSONValue {
     let clock = CalendarClock(zone: .current)
     let today = clock.startOfDay(now)
     func at(_ days: Int, _ hour: Double) -> String { CalendarInstant.string(clock.day(days, after: today).addingTimeInterval(hour * 3600)) }
@@ -61,11 +62,16 @@ struct CalendarRenderTests {
        "sources":{"local":{"ok":true},"google":{"ok":true,"stale":true,"fetchedAt":"\#(CalendarInstant.string(now.addingTimeInterval(-2 * 3600)))"},"microsoft":{"ok":true},"cron":{"ok":true},"task":{"ok":true}},
        "accounts":{"acc_3f9a0c12de":{"ok":true,"stale":true,"fetchedAt":"\#(CalendarInstant.string(now.addingTimeInterval(-2 * 3600)))","error":"Google \"Personal\"'s server is not running","provider":"google","label":"Personal","color":"blue"},"acc_77b2e04a91":{"ok":true,"stale":false,"fetchedAt":"\#(CalendarInstant.string(now.addingTimeInterval(-2 * 3600)))","provider":"microsoft","label":"School","color":"green"}}}
       """#
+    guard connected else {
+      let alone = items.filter { !$0.contains(#""source":"google""#) && !$0.contains(#""source":"microsoft""#) }
+      let none = #"{"from":"\#(at(-7, 0))","to":"\#(at(42, 0))","timezone":"\#(TimeZone.current.identifier)","items":[\#(alone.joined(separator: ","))],"sources":{"local":{"ok":true},"google":{"ok":false,"error":"Google Calendar is not connected"},"cron":{"ok":true},"task":{"ok":true}}}"#
+      return try! JSONDecoder().decode(JSONValue.self, from: Data(none.utf8))
+    }
     return try! JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
   }
 
   /// A calendar whose KOS answers with `feed` (or, switched off, 409), read, over the Mac's line as the app sets it.
-  private func calendar(_ span: CalendarModel.Span, off: Bool = false) async -> CalendarModel {
+  static func calendar(_ span: CalendarModel.Span, off: Bool = false, connected: Bool = true) async -> CalendarModel {
     let dashboard = Dashboard(sleep: { _ in try? await Task.sleep(for: .seconds(60)) })
     dashboard.asks = CalendarModel.isCalendarPath
     dashboard.relayWords = false
@@ -74,7 +80,7 @@ struct CalendarRenderTests {
       dashboard?.received(
         off
           ? DashboardReply(call: request.call, status: 409, body: .object(["error": .string("the calendar is switched off (Settings > Modules)")]))
-          : DashboardReply(call: request.call, status: 200, body: Self.feed()))
+          : DashboardReply(call: request.call, status: 200, body: Self.feed(connected: connected)))
       return true
     }
     let model = CalendarModel(dashboard: dashboard, span: span)
@@ -85,10 +91,10 @@ struct CalendarRenderTests {
 
   @Test func theCalendarWindow() async throws {
     for span in CalendarModel.Span.allCases {
-      let model = await calendar(span)
+      let model = await Self.calendar(span)
       try render("calendar-\(span.rawValue)", CalendarView(model: model), size: CalendarView.size)
     }
-    let model = await calendar(.week)
+    let model = await Self.calendar(.week)
     model.opened = model.feed?.items.first { $0.title == "Dentist" }
     try render("calendar-item", CalendarView(model: model), size: CalendarView.size)
     model.opened = model.feed?.items.first { $0.title.hasPrefix("**Free**") }
@@ -119,7 +125,7 @@ struct CalendarRenderTests {
   }
 
   @Test func theCalendarSwitchedOff() async throws {
-    let model = await calendar(.week, off: true)
+    let model = await Self.calendar(.week, off: true)
     #expect(model.off)
     try render("calendar-off", CalendarView(model: model), size: CalendarView.size)
     let home = HomeModel()
@@ -135,7 +141,7 @@ struct CalendarRenderTests {
     model.kos = [KOSEntry(id: "d1", host: "127.0.0.1:4417", dashboard: URL(string: "http://127.0.0.1:4417"), deviceName: "Studio MacBook", link: .connected, askFirst: true)]
     model.screenGranted = true
     model.inputGranted = true
-    model.calendar = await calendar(.week)
+    model.calendar = await Self.calendar(.week)
     try render("home-calendar", HomeView(model: model), size: CGSize(width: HomeView.width, height: HomeView.height))
   }
 }

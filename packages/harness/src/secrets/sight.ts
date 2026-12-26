@@ -9,6 +9,8 @@
 export interface Sighting {
   whole: { start: number; end: number }[];
   open: number;
+  /** What stands beside a value says whether it is one: the word a cut would fall in is kept whole. */
+  beside?: boolean;
 }
 
 /**
@@ -21,12 +23,37 @@ export function settled(text: string, looks: ((text: string) => Sighting)[]): nu
   const seen = /[\uD800-\uDBFF]$/.test(text) ? text.slice(0, -1) : text;
   const found = looks.map((look) => look(seen));
   let cut = Math.min(seen.length, ...found.map((s) => s.open));
-  // A whole value the cut falls in waits with what overlaps it, latest first, since one kept may reach into another.
-  for (const m of found.flatMap((s) => s.whole).sort((a, b) => b.end - a.end || b.start - a.start)) if (m.start < cut && cut < m.end) cut = m.start;
+  if (found.some((s) => s.beside)) cut = lastWord(seen.slice(0, cut));
+  const whole = found.flatMap((s) => s.whole).sort((a, b) => b.end - a.end || b.start - a.start);
+  for (let was = -1; cut !== was; ) {
+    was = cut;
+    // A whole value the cut falls in waits with what overlaps it, latest first, since one kept may reach into another.
+    for (const m of whole) if (m.start < cut && cut < m.end) cut = m.start;
+    // Never inside an escape: a number can begin in one, and a code after it would no longer be seen as standing after `%26`.
+    cut -= /%[0-9A-Fa-f]?$/.exec(seen.slice(Math.max(0, cut - 2), cut))?.[0].length ?? 0;
+  }
   return cut;
 }
 
-/** Where the word at the end of `text` begins: what stands beside a number or a code says whether it is one, so the word it may be in is looked at whole. */
-export function lastWord(text: string): number {
-  return /[\p{L}\p{N}_%]{1,64}$/u.exec(text)?.index ?? text.length;
+/** How much of a word is kept before it may be cut. */
+const WORD_KEPT = 64;
+
+/**
+ * Where the word at the end of `text` begins: what stands beside a number or
+ * a code says whether it is one, so the word it may be in is looked at
+ * whole. One with no end in sight (a line of Chinese) is cut past WORD_KEPT,
+ * before a character that begins no number or code and stands for all before
+ * it: never inside `%3D`, which would let a code after it go unseen, so a
+ * long encoded address is kept to its end.
+ */
+function lastWord(text: string): number {
+  let at = text.length;
+  while (at > 0) {
+    const low = /[\uDC00-\uDFFF]/.test(text[at - 1]!) && at > 1;
+    const ch = text.slice(at - (low ? 2 : 1), at);
+    if (!/[\p{L}\p{N}_%-]/u.test(ch)) break;
+    at -= ch.length;
+    if (text.length - at >= WORD_KEPT && !/[A-Za-z0-9%]/.test(ch)) break;
+  }
+  return at;
 }

@@ -336,6 +336,8 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 /* The microphone, with hands-free and the cross while it listens, beside Send. */
 .voice-controls { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
 .voice-controls + .send { margin-left: 0; }
+/* The box alone, so its mark stays on its first line whatever is over it. */
+.composer-box { position: relative; flex: none; display: flex; flex-direction: column; }
 /* What is heard, in the box's place and on its line. */
 .heard { display: flex; align-items: center; gap: 8px; min-height: calc(15px * 1.45 + 10px); font-size: 15px; line-height: 1.45; }
 .heard-words { min-width: 0; overflow-wrap: anywhere; }
@@ -352,6 +354,9 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .composer[data-off] { opacity: 0.6; }
 /* Sized by useAutoGrow: flex: none, or the column takes its height from the one row it was given and never grows. */
 .composer textarea { flex: none; max-height: 40vh; padding: 5px 0; resize: none; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: 15px; line-height: 1.45; }
+/* Heard words are in the box: on its first line, over the round buttons' column. */
+.composer textarea[data-heard] { padding-right: 36px; }
+.composer-heard { position: absolute; top: 0; right: 0; width: 30px; height: calc(15px * 1.45 + 10px); display: grid; place-items: center; color: var(--accent); }
 .composer textarea::placeholder { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .send { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); cursor: pointer; transition: background 140ms ease; }
 .send:hover:not(:disabled) { background: var(--accent-lit); }

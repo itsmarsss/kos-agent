@@ -372,6 +372,13 @@ export const MicIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   </Glyph>
 );
 
+/** A sound wave: words the microphone heard, not typed. */
+export const HeardIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <path d="M3 10v4M7.5 7v10M12 3.5v17M16.5 7v10M21 10v4" />
+  </Glyph>
+);
+
 /** Again and again: two arrows chasing each other, for what goes on until it is turned off (hands-free listening). */
 export const RepeatIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>

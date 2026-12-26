@@ -388,14 +388,24 @@ the scrubber runs on:
   prefix, a check digit, a hint's last four), so the search would be cheap.
 - **Shapes** (`shapes.ts`): a Luhn-valid run of 13 to 19 digits, with up to
   three separators between digits (space, tab, dash, dot, `+`, `_`, `/`,
-  no-break space, `%20`, `%C2%A0`), becomes `[secret card ••4242]`; a key starting `sk-`, `sk_live_`, `sk_test_`,
-  `ghp_`, `gho_`, `github_pat_`, `xox?-`, `AKIA`, `AIza` or `glpat-` becomes
-  `[secret key]`. These can mask a number or a word that is no secret.
+  no-break space, `%20`, `%C2%A0`), becomes `[secret card ••4242]`. In a run
+  of numbers every card written as one is masked wherever it stands (4-4-4-4,
+  4-6-5, 4-6-4 or 14 to 16 digits together, begun as an issuer's); one
+  grouped any other way is found only at the run's start or end. A key
+  starting `sk-`, `sk_live_`, `sk_test_`, `ghp_`, `gho_`, `github_pat_`,
+  `xox?-`, `AKIA`, `AIza` or `glpat-` becomes `[secret key]`. These can mask
+  a number or a word that is no secret, a row of four-digit numbers now and
+  then, so with the vault open only what is stored is masked: a card typed
+  there and not stored is left as it is. Shapes are looked for whether or not
+  the vault is locked in what `clipboard.read` brings in, the log lines
+  `host.status` shows, the calendar's cards and the memory backfill.
 
 Shapes never run on what is written to the database: a timestamp or an id
 there must come back as it was, so only the exact scrubber and the index
 run on that path; a pasted card is masked by shape at the door, before it is
-stored. Elsewhere a shape leaves a bare JSON number, an unseparated run of
+stored, and KOS's own words as the turn settles (`wordsMasked`): its reply,
+which memory, a channel and the next turn then get, and what it says before a
+step. Never a provider's signed thinking, a call's input or an older chat. Elsewhere a shape leaves a bare JSON number, an unseparated run of
 13 or of 17 or more digits, and a run inside a longer number or an id alone.
 
 **A reply as it streams** goes out as it comes, scrubbed, all but an end that
@@ -404,9 +414,13 @@ stored value in any form it is looked for, a card's or a code's digits
 however they are spaced, and the word they may be in; while the vault is
 locked, the last five characters, any run whose first six match the index,
 and digits or a word that may be a card or a key by its shape. That is a few
-characters of ordinary words, whatever is stored. Only one form keeps a fixed
-hold, a run of digits while the vault is locked: at most 343 characters, the
-longest a card can be written. What is held goes out with the turn's next
+characters of ordinary words, whatever is stored. Where what stands beside a
+value says whether it is one (a card, a code, a shape) the word at the cut is
+kept whole, so a long encoded address waits for its end. A hold past 512
+characters is looked at again only once it has grown by an eighth. Only one
+form keeps a fixed hold, a run of digits while the vault is locked: the last
+343 characters, the longest a card can be written, or, once the run holds a
+card, all of it until it ends. What is held goes out with the turn's next
 step or its end, and not for what is told beside the words (a chat named, a
 note, a picture). A device's story is scrubbed whole again before it is cut
 into pieces (`computer/src/story.ts`).

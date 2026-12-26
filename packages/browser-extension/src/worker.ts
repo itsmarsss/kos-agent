@@ -19,6 +19,7 @@ import { CallError, PROTOCOL, fromBase64, toBase64 } from "./protocol.js";
 import { changesPage, checkCommand, checkFrameCommand, forwarded, isInput, isKosPage, isWebPage, isWebUrl, OVERLAY_WORLD as WORLD, withoutFieldText, Worlds } from "./relay.js";
 import { HandFrames } from "./handframes.js";
 import { FILLED_PAGE, TAINTS_KEY, editsField, fillField, focusedOn, heldNow, heldRefusal, hiddenValues, marked, maskedShot, movedWithin, readMasks, readPut, readTaints, typesText, type Reach, type SecretPut, type Send, type Shot, type TabTaint } from "./secret.js";
+import { SentFrom } from "./sentfrom.js";
 import { Session, type EndReason, type PageInput } from "./session.js";
 import { DEFAULTS, SENT_THEME_KEY, asksFirst, afterAllowed, afterEndSaid, asksAfterStop, grantCovers, isHidden, originOf, readChosen, readStops, readSettings, siteOf, storedOf, themeOf, withGrant, withoutGrant, type Chosen, type Stops, type ExtensionSettings } from "./settings.js";
 import { VoiceHold } from "./voice.js";
@@ -235,6 +236,8 @@ const commits = new Set<() => void>();
 const openRequests = new Map<number, Set<string>>();
 const consents = new Map<string, Asked>();
 const panels = new Set<Panel>();
+/** Which panel each message went from: words KOS gives back go in its box. */
+const sentFrom = new SentFrom<Panel>();
 /** Asks to read pages, waiting on the owner in a panel. */
 const reads = new Map<string, { panel: Panel; answer: (granted: boolean) => void }>();
 /** The tab beside the side panel, in the session the panel's chat asked for. */
@@ -1919,6 +1922,13 @@ async function hand(tab: number, give: boolean): Promise<void> {
 
 // The side panel.
 
+/** Which panel takes the words KOS gives back: the last they went from, where it is open on that chat still, or else one that is. */
+function takerOf(params: Record<string, unknown>, origin: string): Panel | undefined {
+  const chat = typeof params["chat"] === "string" ? params["chat"] : undefined;
+  const showing = [...panels].filter((p) => p.kos === origin && (chat === undefined || p.conversation === undefined || p.conversation === chat));
+  return sentFrom.take(origin, chat, str(params["said"]), showing) ?? showing[0];
+}
+
 /**
  * What a KOS says to the side panels talking to it; the chat it shows them
  * is the one they are on. Only `chat.show` says that: a status, an ask or a
@@ -1926,11 +1936,14 @@ async function hand(tab: number, give: boolean): Promise<void> {
  */
 function toPanels(method: string, params: Record<string, unknown>, origin: string): void {
   const shown = method === "chat.show" && typeof params["conversation"] === "string" ? params["conversation"] : undefined;
+  if (shown !== undefined && Array.isArray(params["messages"])) sentFrom.show(origin, shown, params["messages"].map(record).flatMap((m) => (m["role"] === "you" ? [str(m["text"])] : [])));
+  // Words given back are one message's, so they go in one panel's box.
+  const taker = method === "chat.status" && typeof params["unread"] === "string" ? takerOf(params, origin) : undefined;
   for (const panel of panels) {
     if (panel.kos !== origin) continue;
     const moved = shown !== undefined && shown !== panel.conversation;
     if (shown !== undefined) panel.conversation = shown;
-    panel.port.postMessage({ type: method, ...params });
+    panel.port.postMessage({ type: method, ...params, ...(taker && taker !== panel ? { elsewhere: true } : {}) });
     if (moved) tellEnded(panel);
   }
 }
@@ -1963,6 +1976,8 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       panel.window = Number(message["window"]);
       void watchFront(panel);
       choose(panel, str(message["kos"]), str(message["conversation"]));
+      // Found again by a new worker, which remembers nothing: what is on its way from there, to the KOS it names.
+      if (panel.kos && panel.kos === message["kos"] && Array.isArray(message["sent"])) for (const words of message["sent"]) sentFrom.went(panel, panel.kos, panel.conversation, str(words));
       // The talk shortcut opened this panel: it was pressed to talk.
       if (talkAsked?.window === panel.window && Date.now() - talkAsked.at < TALK_WAITS_MS) talkIn(panel.window);
       return;
@@ -1973,6 +1988,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const link = panel.kos ? links.get(panel.kos) : undefined;
       if (!text) return;
       if (!link?.online) throw new Error("KOS is not connected. Connect it from the KOS icon.");
+      if (panel.kos) sentFrom.went(panel, panel.kos, panel.conversation, text);
       // The session is paused for these very words, so they were heard during it, whether or not the panel knew of it yet.
       const during = message["duringSession"] === true || (worksFor(panel) && voiceHold.holding);
       // Said beside a tab while the panel's chat works in this Chrome: that tab is where KOS works now.
@@ -2003,7 +2019,10 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       }
       // Heard by the microphone, not typed: KOS reads no command in it, and it lifts no Stop above.
       // Heard while KOS worked this Chrome says so too: the turn that takes it is tainted, as by a page's text.
-      const spoken = message["voice"] === true ? { voice: true, ...(during ? { duringSession: true } : {}) } : {};
+      // Sent since from the box, it says how long ago each thing was heard, for KOS to look back at its sessions then.
+      const heardAt = Array.isArray(message["heardAt"]) ? message["heardAt"] : undefined;
+      const now = Date.now();
+      const spoken = message["voice"] === true ? { voice: true, ...(during ? { duringSession: true } : {}), ...(heardAt ? { heardAgo: heardAt.map((at) => Math.max(0, now - Number(at))) } : {}) } : {};
       link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });
@@ -2257,6 +2276,7 @@ chrome.runtime.onConnect.addListener((port) => {
   });
   port.onDisconnect.addListener(() => {
     panels.delete(panel);
+    sentFrom.gone(panel);
     // The panel is the page that held the microphone: closed, nothing listens, and the icon stops saying so.
     if (listeningIn.delete(panel)) void badge();
     // Closed mid-sentence: nothing more is coming, so a session paused for the owner's voice goes on.
