@@ -136,6 +136,45 @@ struct PhoneTests {
     #expect(rig.line.events.count == told && chat.draft == "and book the dentist")
   }
 
+  /// Dictated on to the box: they wait there after what was typed, marked, and Send sends all of it with its files.
+  @Test func wordsDictatedOnToTheBoxGoWithItWhenSendIsPressed() async throws {
+    let rig = try await Rig.online()
+    let chat = rig.phone.chat, voice = rig.phone.voice
+    chat.draft = "Book a table"
+    voice.add()
+    try await until("listening") { voice.state == .listening }
+    rig.speech.say("for four", final: true)
+    #expect(chat.draft == "Book a table for four" && chat.draftHeard && rig.line.events.last != "chat.send")
+    voice.add()
+    try await until("listening") { voice.state == .listening }
+    voice.press()
+    rig.speech.say("on Friday", final: true)
+    let sent = try #require(rig.line.last("chat.send"))
+    #expect(sent["text"] as? String == "Book a table for four on Friday" && sent["voice"] as? Bool == true && chat.draft.isEmpty)
+  }
+
+  @Test func theModelIsChosenFromThePhone() async throws {
+    let rig = try await Rig.online()
+    _ = try await rig.line.call("chat.models", #"{"current":"opus","choices":["opus","sonnet"]}"#)
+    #expect(rig.phone.chat.models?.offered == true)
+    rig.phone.chat.chooseModel("sonnet")
+    #expect(rig.line.last("chat.model")?["model"] as? String == "sonnet")
+  }
+
+  /// Hands-free, the open microphone would hear a reply read aloud and send it back as the owner's.
+  @Test func noReplyIsReadAloudIntoAnOpenMicrophone() async throws {
+    let rig = try await Rig.online()
+    rig.phone.reader.on = true
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."}]}"#)
+    rig.phone.voice.setHandsFree(true)
+    try await until("listening") { rig.phone.voice.state == .listening }
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."},{"role":"kos","text":"Sunny."}]}"#)
+    #expect(rig.speaker.said.isEmpty)
+    rig.phone.voice.mute()
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."},{"role":"kos","text":"Sunny."},{"role":"kos","text":"And warm."}]}"#)
+    #expect(rig.speaker.said == ["And warm."])
+  }
+
   @Test func theHalfAReplyStopLeftIsNotReadAloud() async throws {
     let rig = try await Rig.online()
     rig.phone.reader.on = true

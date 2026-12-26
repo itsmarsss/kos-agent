@@ -181,35 +181,36 @@ private enum MenuLine {
   #endif
 }
 
-/// The lines of a menu, a check on the chosen one. It has the keyboard while it is up: `MenuWalk`.
-struct MenuList<Value: Hashable>: View {
+/// The lines of a menu, a check on the chosen one, under a `head` of its own where it has one. It has the keyboard
+/// while it is up: `MenuWalk`. It scrolls itself unless what holds it does.
+struct MenuList<Value: Hashable, Head: View>: View {
   let options: [MenuOption<Value>]
   let selected: Value?
   /// The one chosen, or nil to close with none.
   let done: (Value?) -> Void
+  private let scrolls: Bool
+  private let head: Head
   @State private var walk: MenuWalk
   /// When a key last moved the light: the lines scroll under a still pointer then, which is no pointing.
   @State private var keyed = Date.distantPast
   @FocusState private var focused: Bool
   @AccessibilityFocusState private var spoken: Int?
 
-  init(options: [MenuOption<Value>], selected: Value?, done: @escaping (Value?) -> Void) {
+  init(options: [MenuOption<Value>], selected: Value?, scrolls: Bool = true, done: @escaping (Value?) -> Void, @ViewBuilder head: () -> Head) {
     self.options = options
     self.selected = selected
     self.done = done
+    self.scrolls = scrolls
+    self.head = head()
     _walk = State(initialValue: MenuWalk(labels: options.map(\.label), lit: options.firstIndex { $0.value == selected }))
   }
 
   var body: some View {
     ScrollViewReader { reader in
-      MoreBelow(menu: Self.inset) {
-        VStack(alignment: .leading, spacing: 1) {
-          ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
-        }
-        .padding(.vertical, Self.inset)
-      }
+      Group { if scrolls { MoreBelow(menu: Self.inset) { lines } } else { lines } }
       .padding(.horizontal, Self.inset)
-      .onAppear { if let lit = walk.lit { reader.scrollTo(Self.id(lit), anchor: .center) } }
+      // Under a head, the head is what it opens on.
+      .onAppear { if let lit = walk.lit, Head.self == EmptyView.self { reader.scrollTo(Self.id(lit), anchor: .center) } }
       .onChange(of: walk.lit) { _, lit in
         if let lit { reader.scrollTo(Self.id(lit)) }
       }
@@ -232,6 +233,14 @@ struct MenuList<Value: Hashable>: View {
       }
       return .handled
     }
+  }
+
+  private var lines: some View {
+    VStack(alignment: .leading, spacing: 1) {
+      head
+      ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
+    }
+    .padding(.vertical, Self.inset)
   }
 
   /// The air round the lines.
@@ -258,6 +267,12 @@ struct MenuList<Value: Hashable>: View {
     .accessibilityAddTraits(option.value == selected ? .isSelected : [])
     .accessibilityFocused($spoken, equals: i)
     .id(Self.id(i))
+  }
+}
+
+extension MenuList where Head == EmptyView {
+  init(options: [MenuOption<Value>], selected: Value?, done: @escaping (Value?) -> Void) {
+    self.init(options: options, selected: selected, done: done, head: { EmptyView() })
   }
 }
 

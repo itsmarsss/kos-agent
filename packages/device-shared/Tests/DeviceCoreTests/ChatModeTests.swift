@@ -41,9 +41,7 @@ struct ChatModeTests {
     #expect(timed["sessions"] == nil)
   }
 
-  @Test func cyclesAndRunsOut() {
-    #expect(ChatMode.ask.cycled == ChatMode(.auto))
-    #expect(ChatMode(.auto, until: .task, sessions: true).cycled == .ask)
+  @Test func runsOut() {
     let hour = ChatMode(.auto, until: .at(now.addingTimeInterval(3600)))
     #expect(hour.live(now: now) == hour)
     #expect(hour.live(now: now.addingTimeInterval(3600)) == .ask)
@@ -72,9 +70,10 @@ struct ChatModeTests {
     #expect(ChatMode.leftWords(30) == "under a minute")
     #expect(ChatMode.leftWords(45 * 60) == "45m")
     #expect(ChatMode.leftWords(7 * 3600) == "7h")
-    #expect(ChatMode.ask.tip(now: now) == "Ask: KOS asks you before anything risky in this chat. Press to choose a mode.")
-    #expect(ChatMode.ask.tip(now: now, keys: false).hasSuffix("Tap to choose a mode."))
-    #expect(ChatMode(.auto).tip(now: now).hasSuffix("Press for Ask; more in the menu."))
+    #expect(ChatMode.ask.tip(now: now) == "Ask: KOS asks you before anything risky in this chat.")
+    #expect(ChatMode.ask.sign(now: now) == "Ask" && ChatMode(.auto).sign(now: now) == "Auto" && ChatMode(.auto, until: .task).sign(now: now) == "Auto this task")
+    #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(27_630))).sign(now: now) == "Auto 7h 40m")
+    #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(20))).sign(now: now) == "Auto <1m")
     #expect(ChatMode.neverDoc.fragment == "the-chats-mode")
   }
 }

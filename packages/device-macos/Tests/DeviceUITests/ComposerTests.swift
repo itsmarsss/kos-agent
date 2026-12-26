@@ -1,0 +1,160 @@
+import AppKit
+import DeviceCore
+import SwiftUI
+import Testing
+
+@testable import DeviceKit
+@testable import DeviceUI
+
+/// The chat window's box, pressed and typed in: what a second press lands on, whose Return is whose, and dictating on.
+@MainActor
+@Suite("Composer")
+struct ComposerTests {
+  private final class Box {
+    let chat = ChatModel()
+    let speech = RenderSpeech()
+    let voice: VoiceModel
+    let drawn: Drawn
+    var sent: [String] = [], modes: [ChatMode] = []
+
+    @MainActor init(mode: ChatMode = .ask, draft: String = "", opened: ChatView.Opened? = nil) {
+      voice = VoiceModel(recognizer: speech, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
+      chat.paired = true
+      chat.link = .connected
+      chat.models(.init(current: "opus", choices: ["opus", "sonnet"], labels: ["opus": "Opus 5.5", "sonnet": "Sonnet 5"]))
+      chat.show(conversation: "mac:owner", title: "Q3 review", lines: [.kos("Done.")], mode: mode)
+      chat.draft = draft
+      drawn = Drawn(ChatView(model: chat, voice: voice, opened: opened), size: ChatView.size)
+      drawn.window.orderFront(nil)
+      chat.send = { [unowned self] words, _, _ in sent.append(words) }
+      chat.setMode = { [unowned self] in modes.append($0) }
+      voice.join = { [unowned self] words, duringSession, thenSend in
+        chat.join(words, duringSession: duringSession)
+        if thenSend { chat.sendDraft() }
+      }
+      wait()
+    }
+
+    @MainActor func wait(_ time: TimeInterval = 0.1) {
+      RunLoop.main.run(until: Date().addingTimeInterval(time))
+      drawn.window.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    /// A click at the middle of what `words` names.
+    @MainActor func click(_ point: CGPoint) {
+      let at = NSPoint(x: point.x, y: drawn.size.height - point.y)
+      for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let event = NSEvent.mouseEvent(
+          with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: drawn.window.windowNumber, context: nil,
+          eventNumber: 1, clickCount: 1, pressure: 1)
+        event.map(drawn.window.sendEvent)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+      }
+      wait(0.05)
+    }
+
+    @MainActor func middle(_ words: String) throws -> CGPoint {
+      let frame = try #require(drawn.element(words)?.frame, "no \(words)")
+      return CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    @MainActor func heard(_ words: String) async throws {
+      let deadline = Date().addingTimeInterval(20)
+      while voice.state != .listening {
+        try #require(Date() < deadline, "timed out")
+        try await Task.sleep(for: .milliseconds(5))
+      }
+      speech.heard?(words, false)
+      wait()
+    }
+
+    @MainActor func type(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) {
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: drawn.window.windowNumber, context: nil,
+        characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+      if let event, !drawn.window.performKeyEquivalent(with: event) { drawn.window.sendEvent(event) }
+      wait()
+    }
+  }
+
+  /// The second press of two on the cross, Auto on and nothing running: the plus has come there, and takes it for no
+  /// press of its own. Once it has stood a while it does.
+  @Test func aSecondPressOnTheCrossDoesNothing() async throws {
+    let box = Box(mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(27_630))))
+    box.voice.press()
+    try await box.heard("make the chart")
+    let cross = try box.middle("Stop listening")
+    box.click(cross)
+    #expect(box.voice.mic == .off && box.drawn.element("Add") != nil)
+    box.click(cross)
+    #expect(box.drawn.element("Send clipboard") == nil && box.modes.isEmpty && box.chat.mode.mode == .auto)
+    box.wait(0.6)
+    box.click(cross)
+    #expect(box.drawn.element("Send clipboard") != nil)
+  }
+
+  /// The chip only opens the menu: no press on it changes the mode.
+  @Test func theChipOpensTheMenu() throws {
+    let box = Box(mode: ChatMode(.auto))
+    box.click(try box.middle("Model: Opus 5.5, Mode: Auto"))
+    #expect(box.modes.isEmpty && box.drawn.element("Sonnet 5") != nil && box.drawn.element("Until off") != nil)
+  }
+
+  /// Return with the box's menu open over a "/": the commands are not showing, so none of them is taken.
+  @Test func returnTakesNoLineThatIsNotShowing() throws {
+    let box = Box(draft: "/", opened: .menu)
+    #expect(box.chat.menu != nil && box.drawn.element("new") == nil)
+    let field = try #require(box.drawn.fields.first)
+    box.drawn.window.makeFirstResponder(field)
+    box.type(36, "\r")
+    #expect(box.chat.draft == "/" && box.sent.isEmpty)
+  }
+
+  /// The wave, as holding Send, listens for more: it joins what is in the box, and only Send sends it, all of it.
+  @Test func dictatingOnJoinsTheBox() async throws {
+    let box = Box()
+    box.chat.join("Make the chart a bar chart", duringSession: false)
+    box.wait()
+    #expect(box.drawn.element("Heard, not typed")?.press() == true)
+    try await box.heard("and match its colours")
+    #expect(box.voice.adding && box.drawn.element("Heard: and match its colours") != nil && box.sent.isEmpty)
+    box.speech.heard?("and match its colours", true)
+    box.wait()
+    #expect(box.chat.draft == "Make the chart a bar chart and match its colours" && box.chat.draftHeard && box.sent.isEmpty)
+    #expect(box.drawn.element("Send")?.press() == true)
+    #expect(box.sent == ["Make the chart a bar chart and match its colours"] && box.chat.draft.isEmpty)
+  }
+
+  /// A press held on Send is the longer one: it listens, and letting go sends nothing.
+  @Test func holdingSendListensAndLettingGoSendsNothing() async throws {
+    let box = Box(draft: "Make the chart a bar chart")
+    let at = try box.middle("Send"), window = box.drawn.window
+    func mouse(_ type: NSEvent.EventType) {
+      NSEvent.mouseEvent(
+        with: type, location: NSPoint(x: at.x, y: box.drawn.size.height - at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+      ).map(window.sendEvent)
+    }
+    mouse(.leftMouseDown)
+    // The press is the main actor's to time: it runs while this waits.
+    let deadline = Date().addingTimeInterval(20)
+    while !box.voice.adding, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(box.voice.adding)
+    mouse(.leftMouseUp)
+    try await box.heard("in blue")
+    #expect(box.voice.adding && box.sent.isEmpty && box.chat.draft == "Make the chart a bar chart")
+    // Send then sends both, once the last words are in.
+    #expect(box.drawn.element("Send what I said")?.press() == true)
+    box.speech.heard?("in blue", true)
+    #expect(box.sent == ["Make the chart a bar chart in blue"])
+  }
+
+  @Test func theKeyDictatesOnAndNeverIntoAnEmptyBox() {
+    let box = Box(draft: "Make the chart a bar chart")
+    box.type(2, "d", .command)
+    #expect(box.voice.adding)
+    let empty = Box()
+    empty.type(2, "d", .command)
+    #expect(empty.voice.mic == .off)
+  }
+}

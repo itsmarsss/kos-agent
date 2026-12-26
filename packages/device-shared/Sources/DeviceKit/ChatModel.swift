@@ -332,7 +332,10 @@ public final class ChatModel: ObservableObject {
   @Published public private(set) var chats: [Pick] = []
   @Published public private(set) var models: Models?
   /// The chat's mode as KOS last showed it; `live(now:)` reads an Auto whose time ran out as Ask.
-  @Published public private(set) var mode = ChatMode.ask
+  @Published public private(set) var mode = ChatMode.ask {
+    didSet { if mode != oldValue { watchMode() } }
+  }
+  private var modeEnd: Task<Void, Never>?
   @Published public var error: String?
   /// What the box holds: typed, or words KOS never took, given back.
   @Published public var draft = "" {
@@ -423,11 +426,6 @@ public final class ChatModel: ObservableObject {
     setMode(mode)
   }
 
-  /// A press on the chip: Auto (or one whose time ran out) back round; the chip calls it only in Auto.
-  public func cycleMode(now: Date = Date()) {
-    choose(mode.live(now: now).cycled)
-  }
-
   /// The owner's words. A command (/new) is never in the chat's words, so it waits for nothing but its answer.
   public func say(_ text: String) {
     say(text, files: [])
@@ -438,6 +436,24 @@ public final class ChatModel: ObservableObject {
   /// voice's own (Said).
   public func sayHeard(_ words: String, duringSession: Bool = false, byHand: Bool = false, ownPause: Bool = false) {
     say(words, files: [], said: .heard(duringSession: duringSession, byHand: byHand, ownPause: ownPause))
+  }
+
+  /// Auto whose time runs out is Ask here at that moment, with nothing from KOS: every sign of it goes at once.
+  private func watchMode() {
+    modeEnd?.cancel()
+    guard case .at(let end) = mode.until, end > Date() else { return }
+    modeEnd = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+      guard !Task.isCancelled else { return }
+      self?.mode = .ask
+    }
+  }
+
+  /// Words heard for the box (`VoiceModel.add`): after what is in it, marked as heard, for the owner to send.
+  public func join(_ words: String, duringSession: Bool, at: Date = Date()) {
+    guard !words.isEmpty else { return }
+    draft = HeardBox.append.draft(draft, adding: words)
+    heardInBox.add(words, HeardMark(duringSession: duringSession, at: [at]))
   }
 
   /// Words heard and not sent: why is said, and they wait in the box as it takes them (HeardBox), for the owner to

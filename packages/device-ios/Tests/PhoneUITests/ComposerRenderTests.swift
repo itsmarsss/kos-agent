@@ -65,6 +65,60 @@ extension RenderTests {
     #expect(height(phone) == most)
   }
 
+  /// The box in the approved picture's states and the rest that a phone can be in.
+  @Test func theBoxInEveryState() async throws {
+    typealias Case = (name: String, auto: Bool, set: (Phone, RenderSpeech) async -> Void)
+    func listen(_ phone: Phone, _ speech: RenderSpeech, _ words: String?) async {
+      for _ in 0..<20 { await Task.yield() }
+      if let words { speech.heard?(words, false) }
+    }
+    let typed = "And match the legend", heard = "Make the chart on slide three"
+    let cases: [Case] = [
+      ("01-empty", false, { _, _ in }),
+      ("02-typed", false, { phone, _ in phone.chat.draft = typed }),
+      ("03-working", false, { phone, _ in work(phone) }),
+      ("04-working-typed", false, { phone, _ in work(phone); phone.chat.draft = typed }),
+      ("05-auto", true, { _, _ in }),
+      ("06-dictating", false, { phone, speech in phone.voice.press(); await listen(phone, speech, heard) }),
+      ("07-hands-free", false, { phone, speech in phone.voice.setHandsFree(true); await listen(phone, speech, heard) }),
+      ("08-heard", false, { phone, _ in phone.chat.join(heard, duringSession: false) }),
+      ("10-auto-typed-working", true, { phone, _ in work(phone); phone.chat.draft = typed }),
+      ("11-dictating-working-auto", true, { phone, speech in work(phone); phone.voice.press(); await listen(phone, speech, heard) }),
+      ("12-hands-free-waiting", false, { phone, speech in phone.voice.setHandsFree(true); await listen(phone, speech, nil) }),
+      ("13-hands-free-typed", false, { phone, speech in work(phone); phone.chat.draft = typed; phone.voice.setHandsFree(true); await listen(phone, speech, nil) }),
+      ("14-muted", true, { phone, speech in phone.voice.setHandsFree(true); await listen(phone, speech, nil); phone.voice.mute() }),
+      ("15-adding", false, { phone, speech in phone.chat.join(heard, duringSession: false); phone.voice.add(); await listen(phone, speech, "a bar chart") }),
+      ("16-heard-auto-working", true, { phone, _ in work(phone); phone.chat.join(heard, duringSession: false) }),
+      ("19-auto-working", true, { phone, _ in work(phone) }),
+    ]
+    for one in cases {
+      let speech = RenderSpeech(), phone = chatting(speech)
+      models(phone)
+      if one.auto { phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: phone.chat.lines, mode: Self.timed) }
+      await one.set(phone, speech)
+      for (screen, width) in [("320", 320.0), ("430", 430)] {
+        for theme in ["dark", "light"] {
+          try draw("one-\(one.name)", phone: (screen, CGSize(width: width, height: 260)), theme: theme) {
+            VStack(spacing: 0) {
+              Spacer(minLength: 0)
+              Composer(chat: phone.chat, voice: phone.voice, tray: phone.tray)
+            }
+            .background(Theme.bg)
+          }
+        }
+      }
+    }
+    let phone = chatting()
+    models(phone)
+    try render("one-17-menu-ask") { MenuSheet(chat: phone.chat) }
+    phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: phone.chat.lines, mode: Self.timed)
+    try render("one-09-menu") { MenuSheet(chat: phone.chat) }
+  }
+
+  private func models(_ phone: Phone) {
+    phone.chat.models(.init(current: "", choices: ["", "sonnet", "haiku"], labels: ["": "Opus 5.5", "sonnet": "Sonnet 5.5", "haiku": "Haiku 5.5"]))
+  }
+
   @Test func theBoxAtRestAndWithWords() throws {
     let phone = chatting()
     try render("box-empty") { Tabbed { ChatScreen(phone: phone) } }

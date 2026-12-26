@@ -263,7 +263,7 @@ public final class Phone: ObservableObject {
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
         if chat.sending.isEmpty { heardBack() }
         tray.shown(sending: chat.sending)
-        let landed = reader.shown(conversation: chat.conversation, lines: chat.lines, stopped: stopped)
+        let landed = reader.shown(conversation: chat.conversation, lines: chat.lines, quiet: stopped || voice.active)
         if stopped && landed { hushed = pressed }
         if listenWhenShown && chat.usable { beginListening() }
       case .status:
@@ -394,6 +394,7 @@ public final class Phone: ObservableObject {
     chat.switchTo = { [weak self] id in self?.tell(.switchTo(conversation: id)) }
     chat.askMentions = { [weak self] q in self?.tell(.mentions(q)) }
     chat.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
+    chat.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }
     chat.stop = { [weak self] in
       self?.reader.stop()
       // What is being said is not sent after it, to start KOS again.
@@ -406,6 +407,12 @@ public final class Phone: ObservableObject {
     artifacts.tell = { [weak self] event in self?.tell(event) }
     // Spoken words go alone: a question asked hands-free (Ask KOS) takes no file the owner did not see go with it.
     voice.send = { [weak self] words, _, _ in self?.chat.sayHeard(words) }
+    // Dictated on to the box: they wait there, or go with it when Send ended them.
+    voice.join = { [weak self] words, duringSession, thenSend in
+      guard let self else { return }
+      self.chat.join(words, duringSession: duringSession)
+      if thenSend, self.chat.usable { self.chat.sendDraft(files: self.tray.files.map(\.name)) }
+    }
     // Not sent, as by a Stop in the middle of them: they wait in the box, marked, and why is said once, over it.
     voice.dropped = { [weak self] unsent in
       guard let self else { return }

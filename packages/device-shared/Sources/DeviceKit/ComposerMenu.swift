@@ -1,0 +1,72 @@
+import DeviceCore
+import SwiftUI
+
+/// What the box's one chip opens: the chat's mode with its limits, a hairline, and the models where there are any to
+/// pick, the chosen one checked. The keyboard goes through the models. On a Mac a card, which scrolls (`scrolls`); on
+/// a phone in a sheet that does. `done` is told when a choice is one to close on.
+public struct ComposerMenu: View {
+  @ObservedObject private var chat: ChatModel
+  private let scrolls: Bool
+  private let done: () -> Void
+
+  /// How wide the card is: the mode's four spans on one row, where the window has the width.
+  public static let width: CGFloat = 336
+  /// How much of the card always shows: the modes, and some of the models.
+  public static let least: CGFloat = 260
+
+  public init(chat: ChatModel, scrolls: Bool = true, done: @escaping () -> Void) {
+    self.chat = chat
+    self.scrolls = scrolls
+    self.done = done
+  }
+
+  public var body: some View {
+    let models = chat.models.flatMap { $0.offered ? $0 : nil }
+    MenuList(options: (models?.choices ?? []).map { MenuOption($0, models?.label($0) ?? $0) }, selected: models?.current, scrolls: scrolls) { choice in
+      if let choice { chat.chooseModel(choice) }
+      done()
+    } head: {
+      ModeMenu(mode: chat.mode) { mode in
+        // Going into Auto leaves the menu up, where how long it lasts now shows, and the sessions switch is not a
+        // choice to close on; Ask, or a span picked, is done with.
+        let stays = mode.mode == .auto && mode.until == chat.mode.until
+        chat.choose(mode)
+        if !stays { done() }
+      }
+      .padding(EdgeInsets(top: 9, leading: 9, bottom: models == nil ? 9 : 12, trailing: 9))
+      if models != nil { Hairline().padding(.bottom, 4) }
+    }
+  }
+}
+
+/// The mode's part, as labels and controls alone: Ask or Auto; in Auto, how long it lasts and whether it starts
+/// sessions too; and one link to what Auto never covers. `choose` is told each change.
+struct ModeMenu: View {
+  private let mode: ChatMode
+  private let now: Date
+  private let choose: (ChatMode) -> Void
+
+  init(mode: ChatMode, now: Date = Date(), choose: @escaping (ChatMode) -> Void) {
+    self.mode = mode.live(now: now)
+    self.now = now
+    self.choose = choose
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      KOSChoices(ChatMode.Name.allCases.map { ($0, $0 == .auto ? "Auto" : "Ask") }, selected: mode.mode) { choose(mode.picking($0)) }
+      if mode.mode == .auto {
+        KOSChoices(ChatMode.Span.allCases.map { (Optional($0), $0.short) }, selected: mode.span) { span in
+          if let span { choose(mode.lasting(span, now: now)) }
+        }
+        HStack(spacing: 8) {
+          Text(ChatMode.sessionsLabel).font(.kos(.control)).foregroundStyle(Theme.text)
+          Spacer(minLength: 8)
+          KOSSwitch(isOn: mode.sessions) { on in choose(mode.starting(sessions: on)) }
+            .accessibilityLabel(ChatMode.sessionsLabel)
+        }
+      }
+      KOSLink("What Auto never covers", to: ChatMode.neverDoc)
+    }
+  }
+}

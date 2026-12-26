@@ -1,99 +1,53 @@
-import Foundation
+import DeviceCore
 import SwiftUI
 
-/// A control at the end of a chat's box.
-public enum ComposerControl: Hashable, Sendable {
-  /// Ends the listening, what it heard dropped.
-  case cancel
-  case handsFree
-  case stop
-  /// The microphone: listen, or send what it hears.
-  case talk
-  /// The microphone as its mute, where hands-free sends by itself.
-  case mute
-  case send
-}
+/// How a chat's box stands now: `ComposerBox`'s row for the chat and the microphone as they are, and which of its
+/// controls are off. The Mac's window and the phone's screen are both drawn from it.
+@MainActor
+public struct ComposerControls {
+  private let chat: ChatModel
+  private let voice: VoiceModel
+  private let files: Bool
+  private let width: ComposerBox.Width
 
-/// What the end of a chat's box offers, left to right, on the Mac and the phone alike: the one place that is decided.
-///
-/// Stop is there for as long as there is something to stop, always as far from the end, and no control that sends,
-/// listens, mutes or cancels ever stands there: a second press on it as the turn ends does none of that, and one on
-/// any other control never stops what the first one sent. The chips may come there while it is away, and a press on
-/// them then opens a menu at most (`ComposerChips`). While Stop is there Send is too, off until there is something to
-/// send, so words that come or go move nothing.
-public struct ComposerControls: Equatable, Sendable {
-  public struct Place: Equatable, Identifiable, Sendable {
-    public let control: ComposerControl
-    public let enabled: Bool
-    /// The one thing to do: the phone's empty box, which leads with talking.
-    public let leads: Bool
-
-    public init(_ control: ComposerControl, enabled: Bool = true, leads: Bool = false) {
-      self.control = control
-      self.enabled = enabled
-      self.leads = leads
-    }
-
-    public var id: [AnyHashable] { [control, leads] }
+  /// `files` go with the words, and are something to send by themselves.
+  public init(chat: ChatModel, voice: VoiceModel, files: Bool = false, width: ComposerBox.Width = .wide) {
+    self.chat = chat
+    self.voice = voice
+    self.files = files
+    self.width = width
   }
 
-  /// Something of this chat's can be stopped: a turn, a session, one asked for, or one the owner holds.
-  public var stoppable: Bool
-  /// Stop is pressed, and what was going has not ended.
-  public var stopDown: Bool
-  public var usable: Bool
   /// The box holds something to send.
-  public var draft: Bool
-  /// What is heard stands in the box's place.
-  public var hearing: Bool
-  /// The microphone is open, past being asked for.
-  public var listening: Bool
-  /// Listening, about to, or muted.
-  public var micOn: Bool
-  public var handsFree: Bool
-  public var muted: Bool
+  private var draft: Bool { files || !chat.draft.allSatisfy(\.isWhitespace) }
 
-  public init(
-    stoppable: Bool = false, stopDown: Bool = false, usable: Bool = true, draft: Bool = false, hearing: Bool = false, listening: Bool = false,
-    micOn: Bool = false, handsFree: Bool = false, muted: Bool = false
-  ) {
-    self.stoppable = stoppable
-    self.stopDown = stopDown
-    self.usable = usable
-    self.draft = draft
-    self.hearing = hearing
-    self.listening = listening
-    self.micOn = micOn
-    self.handsFree = handsFree
-    self.muted = muted
+  public var state: ComposerBox.State {
+    let words: ComposerBox.Words =
+      // What joins the box leaves its own words in sight; anything else heard stands in their place.
+      voice.hearing && !voice.adding ? .hearing : !draft ? .none : chat.draftHeard ? .heard : .typed
+    let mic: ComposerBox.Mic = voice.muted ? .muted : voice.handsFree ? .handsfree : voice.active ? .dictating : .off
+    return .init(words: words, working: chat.stoppable, mic: mic, auto: chat.mode.live(now: Date()).mode == .auto, width: width)
   }
 
-  @MainActor
-  public init(chat: ChatModel, voice: VoiceModel, files: Bool = false) {
-    self.init(
-      stoppable: chat.stoppable, stopDown: chat.stopDown, usable: chat.usable,
-      draft: files || !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, hearing: voice.hearing, listening: voice.listening,
-      micOn: voice.mic != .off, handsFree: voice.handsFree, muted: voice.muted)
-  }
+  public var row: ComposerBox.Row { ComposerBox.row(state) }
 
-  /// Send has something to take: the words heard, else the box's.
-  public var sends: Bool { usable && (hearing ? listening : draft) }
+  /// Dictating: Send is for what is being heard, not for the box alone.
+  public var speaks: Bool { voice.adding || state.mic == .dictating }
 
-  private var stop: Place? { stoppable ? Place(.stop, enabled: usable && !stopDown) : nil }
+  /// Send has something to take: what is heard, else the box's words.
+  public var sends: Bool { chat.usable && (speaks ? voice.listening && (voice.adding || !voice.words.isEmpty) : draft) }
 
-  /// The Mac's, Stop fourth from the end: hands-free always beside the microphone, and the cross outside them all,
-  /// nil between them while there is nothing to stop, so neither comes to stand where Stop was.
-  public var desk: [Place?] {
-    (micOn ? [Place(.cancel), stop] : stop.map { [$0] } ?? []) + [
-      Place(.handsFree, enabled: usable), handsFree || muted ? Place(.mute) : Place(.talk, enabled: usable), Place(.send, enabled: sends),
-    ]
-  }
+  /// More may be dictated on to what is in the box.
+  public var adds: Bool { chat.usable && draft && voice.mic == .off }
 
-  /// The phone's, Stop third from the end, which has neither hands-free nor a mute: at rest the microphone alone, its
-  /// one thing to do.
-  public var thumb: [Place] {
-    guard hearing || draft || stoppable else { return [Place(.talk, enabled: usable, leads: true)] }
-    return (stop.map { [$0] } ?? []) + [hearing ? Place(.cancel) : Place(.talk, enabled: usable), Place(.send, enabled: sends)]
+  public func enabled(_ control: ComposerBox.Control) -> Bool {
+    switch control {
+    // The microphone is always the owner's to shut, whatever the line does.
+    case .cross, .mute, .unmute, .bars, .muted: true
+    case .stop: chat.usable && !chat.stopDown
+    case .send: sends
+    case .plus, .chip, .mode, .time, .bolt, .repeat, .mic: chat.usable
+    }
   }
 }
 
@@ -104,5 +58,47 @@ public enum Settle {
 
   public static func counts(since: Date?, now: Date, after time: TimeInterval = time) -> Bool {
     since.map { now.timeIntervalSince($0) >= time } ?? false
+  }
+}
+
+/// Which of a box's controls came into another's place, and when. Told each row as it changes (`stand`).
+public struct Newcomers: Equatable {
+  private var row: ComposerBox.Row?
+  private(set) var since: [ComposerBox.Control: Date] = [:]
+
+  public init() {}
+
+  public mutating func stand(_ now: ComposerBox.Row, at date: Date = Date()) {
+    let came = row.map(now.newcomers) ?? []
+    since = since.filter { (now.left + now.right).contains($0.key) }
+    for control in came { since[control] = date }
+    row = now
+  }
+}
+
+extension View {
+  /// A control that came into another's place at `since` takes no pointer's or thumb's press until it has stood
+  /// there a while (`Settle`): the second press of two was the other's. A key, Return, Escape and VoiceOver's own
+  /// press go by it.
+  func settles(since: Date?) -> some View { modifier(Settling(since: since)) }
+}
+
+private struct Settling: ViewModifier {
+  let since: Date?
+  @State private var settled: Date?
+
+  func body(content: Content) -> some View {
+    content.overlay {
+      if let since, since != settled {
+        Color.clear.contentShape(Rectangle())
+          .onTapGesture {}
+          .accessibilityHidden(true)
+          .transition(.identity)
+          .task(id: since) {
+            try? await Task.sleep(for: .seconds(max(0, Settle.time + since.timeIntervalSinceNow)))
+            if !Task.isCancelled { settled = since }
+          }
+      }
+    }
   }
 }

@@ -759,19 +759,17 @@ struct ChatModelTests {
     #expect(secondsLeft(until: now.addingTimeInterval(-3), now: now) == "0s")
   }
 
-  /// The chip sets the mode at once and tells KOS; KOS's showing of it is what stands, and an Auto run out cycles as Ask.
-  @Test func theModeIsSetHereAndShownBackByKOS() {
+  /// The chip sets the mode at once and tells KOS; KOS's showing of it is what stands, until an Auto's time runs out.
+  @Test func theModeIsSetHereAndShownBackByKOS() async throws {
     let model = ChatModel()
     var told: [ChatMode] = []
     model.setMode = { told.append($0) }
-    model.cycleMode()
-    #expect(model.mode == ChatMode(.auto))
-    model.cycleMode()
-    #expect(model.mode == .ask)
-    let now = Date()
-    model.show(conversation: "mac:owner", title: "Mac", lines: [], mode: ChatMode(.auto, until: .at(now.addingTimeInterval(-60))))
-    model.cycleMode(now: now)
-    #expect(told == [ChatMode(.auto), .ask, ChatMode(.auto)])
+    model.choose(ChatMode(.auto))
+    #expect(model.mode == ChatMode(.auto) && told == [ChatMode(.auto)])
+    model.show(conversation: "mac:owner", title: "Mac", lines: [], mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(0.2))))
+    #expect(model.mode.mode == .auto)
+    for _ in 0..<300 where model.mode != .ask { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.mode == .ask && told.count == 1)
     model.show(conversation: "mac:owner", title: "Mac", lines: [], mode: ChatMode(.auto, until: .task, sessions: true))
     #expect(model.mode == ChatMode(.auto, until: .task, sessions: true))
   }

@@ -3,33 +3,30 @@ import DeviceKit
 import PhoneCore
 import SwiftUI
 
-/// The box: one, the screen's gutters wide, as KOS for Mac's and the dashboard's are. The words at its full width,
-/// growing to a limit and then scrolling, over one row of controls: attach, the chat's mode, whether the words were
-/// heard, and at the end the controls `ComposerControls` gives it: the microphone alone while the box is empty, Send
-/// beside it with something to send, and Stop before both, in a place no other control has, while KOS works.
-///
-/// At rest it is that row alone, the hint standing in it (`ComposerLayout`), and the box opens upward for the words.
-/// What went wrong stands just over the box, on its words' edge.
+/// The box: one, the screen's gutters wide, drawn from `ComposerControls` as KOS for Mac's is. With nothing in it, one
+/// line: the plus, Auto's time while it is on, the hint, and the microphone, Stop before it while KOS works. With
+/// words, or listening, it opens upward: the words at its full width, growing to a limit and then scrolling, over the
+/// row of controls. What went wrong stands just over the box, on its words' edge.
 struct Composer: View {
   @ObservedObject var chat: ChatModel
   @ObservedObject var voice: VoiceModel
   @ObservedObject var tray: AttachmentTray
   @FocusState private var typing: Bool
   @State private var picking: Picking.Source?
-  @State private var modeSheet: Bool
+  @State private var menu: Bool
   /// Counts the times words were put in an empty box, as those given back are. The field counts its lines by the
   /// width it last stood at, which was the row's, and so would keep a line too many: a new one is drawn for them.
   @State private var given = 0
-  /// When the cross was last pressed: the microphone takes its place, and the second tap of two is not for it.
-  @State private var cancelled = Date.distantPast
+  /// Which of the controls came into another's place, and when.
+  @State private var came = Newcomers()
   @Environment(\.accessibilityReduceMotion) private var still
   @Environment(\.verticalSizeClass) private var height
 
-  init(chat: ChatModel, voice: VoiceModel, tray: AttachmentTray, modeSheet: Bool = false) {
+  init(chat: ChatModel, voice: VoiceModel, tray: AttachmentTray, menu: Bool = false) {
     self.chat = chat
     self.voice = voice
     self.tray = tray
-    _modeSheet = State(initialValue: modeSheet)
+    _menu = State(initialValue: menu)
   }
 
   /// The thread's own gutter, so the box ends where the bubbles do.
@@ -38,8 +35,8 @@ struct Composer: View {
   static let inset: CGFloat = 14
   /// The room over the thread's foot where its lines fade out under the box.
   static let fade: CGFloat = 12
-  /// How large a control is drawn, the chips' height; pressed, it is `RoundFace.reach`.
-  static var drawn: CGFloat { ChipSize.thumb.height }
+  /// Round ends on one line, and the same corners open.
+  static let radius: CGFloat = RoundFace.reach / 2 + 2
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -65,7 +62,7 @@ struct Composer: View {
     }
     .animation(still ? nil : Theme.spring, value: notice?.words)
     .modifier(Picking(source: $picking, tray: tray))
-    .sheet(isPresented: $modeSheet) { ModeSheet(chat: chat) }
+    .sheet(isPresented: $menu) { MenuSheet(chat: chat) }
   }
 
   /// What the box has to say for itself: the worst of it alone.
@@ -80,28 +77,20 @@ struct Composer: View {
   // MARK: The box
 
   private var box: some View {
-    let shape = RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
     return VStack(alignment: .leading, spacing: 0) {
       if !tray.files.isEmpty {
         AttachmentStrip(files: tray.files, remove: tray.remove)
           .padding(.horizontal, Self.inset)
+          .padding(.top, 4)
           .transition(.opacity)
       }
       ComposerLayout(open: open, inset: Self.inset, line: KOSType.body.scaled) {
         words
-        HStack(spacing: 0) {
-          attach
-          ComposerChips(
-            mode: chat.mode, modeOpen: modeSheet, mark: hearing ? .listening(on: voice.state == .listening) : chat.draftHeard ? .heard : .typed,
-            size: .thumb, caret: false, stoppable: chat.stoppable, cycle: { chat.cycleMode() }, menu: { modeSheet = true })
-        }
-        HStack(spacing: 0) {
-          ForEach(controls.thumb) { place in
-            control(place).disabled(!place.enabled).transition(Self.swap)
-          }
-        }
+        ComposerLead(controls.row, came: came, chat: chat, voice: voice, size: .thumb, open: menu, menu: { menu = true }) { plus }
+        ComposerEnd(controls.row, came: came, chat: chat, voice: voice, files: !tray.files.isEmpty, size: .thumb, listen: listen, send: sendDraft)
       }
-      .padding(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 2))
+      .padding(2)
     }
     // Shrinking, the box cuts what it no longer holds.
     .clipShape(shape)
@@ -111,26 +100,27 @@ struct Composer: View {
     }
     .overlay(shape.strokeBorder(typing ? Theme.accent.opacity(0.6) : Theme.line).allowsHitTesting(false))
     .disabled(!chat.usable)
-    .animation(still ? nil : Theme.spring, value: open)
+    .animation(still ? nil : Theme.spring, value: controls.row)
+    .onChange(of: controls.row, initial: true) { _, row in came.stand(row) }
     .onChange(of: open) { _, now in if now, !typing { given += 1 } }
-    .animation(still ? nil : Theme.spring, value: voice.state)
-    .animation(still ? nil : Theme.spring, value: chat.stoppable)
     .animation(still ? nil : Theme.spring, value: tray.files)
     // It rides the keyboard as one, while what is in it moves on its own spring.
     .geometryGroup()
   }
 
-  private var controls: ComposerControls { ComposerControls(chat: chat, voice: voice, files: !tray.files.isEmpty) }
+  private var controls: ComposerControls { ComposerControls(chat: chat, voice: voice, files: !tray.files.isEmpty, width: .phone) }
   private var hearing: Bool { voice.hearing }
-  /// The words have a line of their own: while there are any, or the owner is about to type or speak them.
-  private var open: Bool { typing || hearing || !chat.draft.isEmpty || !tray.files.isEmpty }
+  /// The words have a line of their own.
+  private var open: Bool { controls.row.lines == 2 }
+  /// What is in the box, with what is being heard after it.
+  private var said: String { HeardBox.append.draft(voice.adding ? chat.draft : "", adding: voice.words) }
 
   /// What is typed, or, listening, what is heard in its place.
   private var words: some View {
     ZStack(alignment: .topLeading) {
       if hearing {
-        Text(voice.words.isEmpty ? (voice.state == .asking ? "Asking to listen…" : "Listening…") : voice.words)
-          .foregroundStyle(voice.words.isEmpty ? Theme.muted : Theme.text)
+        Text(said.isEmpty ? (voice.state == .asking ? "Asking to listen…" : "Listening…") : said)
+          .foregroundStyle(said.isEmpty ? Theme.muted : Theme.text)
           .lineLimit(limit)
           .truncationMode(.head)
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -148,7 +138,7 @@ struct Composer: View {
             if chat.draft.isEmpty {
               // At rest over a turn there is less of the row: a word of it, or none.
               ViewThatFits(in: .horizontal) {
-                Text("Message KOS")
+                Text(waiting ?? "Message KOS")
                 Text("Message")
                 Color.clear.frame(width: 0, height: 0)
               }
@@ -166,6 +156,21 @@ struct Composer: View {
       }
     }
     .font(.kos(.body))
+    .padding(.trailing, controls.row.mark ? HeardMarkButton.width(.thumb) : 0)
+    .overlay(alignment: .topTrailing) {
+      if controls.row.mark {
+        // Centred on the first line and on the main button's middle, past the line's own height and end.
+        HeardMarkButton(chat: chat, voice: voice, size: .thumb)
+          .frame(height: KOSType.body.scaled * 1.2)
+          .offset(x: Self.inset)
+          .transition(.opacity)
+      }
+    }
+  }
+
+  /// What the empty box says while the microphone is open for hands-free.
+  private var waiting: String? {
+    voice.muted ? "Muted" : voice.waitingOpen ? (voice.reconnecting ? "Reconnecting…" : "Listening, or type") : nil
   }
 
   /// One takes the other's place: what leaves goes at once, never over what comes.
@@ -180,50 +185,29 @@ struct Composer: View {
 
   // MARK: The controls
 
-  private var attach: some View {
+  /// What goes with the words; and on one line, whose row has no chip in Ask, the one menu.
+  private var plus: some View {
     Menu {
-      Button { picking = .photos } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
-      Button { picking = .files } label: { Label("Choose File", systemImage: "folder") }
+      Button { picking = .photos } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }.disabled(tray.full)
+      Button { picking = .files } label: { Label("Choose File", systemImage: "folder") }.disabled(tray.full)
+      if controls.row.left == [.plus] {
+        Divider()
+        Button { menu = true } label: { Label("Mode and Model", systemImage: "slider.horizontal.3") }
+      }
     } label: {
       // A menu's label is not told the menu is off.
-      RoundFace(symbol: "plus", kind: .bare, size: Self.drawn).disabled(tray.full || hearing || !chat.usable)
+      RoundFace(symbol: "plus", kind: .bare, size: ChipSize.thumb.round).disabled(!chat.usable)
     }
     .menuStyle(.button)
     .buttonStyle(RoundButton.Pressed())
     .menuIndicator(.hidden)
     .fixedSize()
-    .disabled(tray.full || hearing)
-    .accessibilityLabel("Attach")
-    .accessibilityHint("A photo or a file to send with your words")
+    .accessibilityLabel("Add")
   }
 
-  @ViewBuilder
-  private func control(_ place: ComposerControls.Place) -> some View {
-    switch place.control {
-    case .cancel:
-      RoundButton(symbol: "xmark", label: "Cancel", kind: .bare, size: Self.drawn) {
-        voice.cancel()
-        cancelled = Date()
-      }
-    case .stop:
-      Button(action: chat.stop) { RoundFace(symbol: "stop.fill", kind: .danger, size: Self.drawn) }
-        .buttonStyle(RoundButton.Pressed())
-        .accessibilityLabel(chat.stopDown ? "Stopping KOS" : "Stop KOS")
-        .accessibilityHint("Ends what KOS is doing for this chat")
-    case .send:
-      RoundButton(symbol: "arrow.up", label: hearing ? "Send what I said" : "Send", kind: .primary, size: Self.drawn) {
-        if hearing { voice.press() } else { sendDraft() }
-      }
-    // The Mac's alone.
-    case .handsFree, .mute: EmptyView()
-    case .talk:
-      RoundButton(symbol: "mic.fill", label: "Talk to KOS", kind: place.leads ? .primary : .bare, size: Self.drawn) {
-        guard Settle.counts(since: cancelled, now: Date()) else { return }
-        typing = false
-        voice.press()
-      }
-      .accessibilityHint("Listens, and sends when you pause")
-    }
+  private func listen() {
+    typing = false
+    voice.press()
   }
 
   private func sendDraft() {
@@ -283,78 +267,8 @@ struct ComposerLayout: Layout {
   }
 }
 
-/// A round button of one symbol, 44 points to the thumb whatever it is drawn at: the accent's for the one thing to do,
-/// a quiet one beside it, bare inside a box of its own, the danger's to stop.
-struct RoundButton: View {
-  enum Kind { case primary, secondary, bare, danger }
-
-  let symbol: String
-  let label: String
-  var kind: Kind = .secondary
-  var size: CGFloat = RoundFace.reach
-  let action: () -> Void
-
-  var body: some View {
-    Button(action: action) {
-      RoundFace(symbol: symbol, kind: kind, size: size)
-    }
-    .buttonStyle(Pressed())
-    .accessibilityLabel(label)
-  }
-
-  /// A touch smaller pressed, as every control is.
-  struct Pressed: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-      configuration.label
-        .scaleEffect(configuration.isPressed ? 0.94 : 1)
-        .animation(Theme.press, value: configuration.isPressed)
-    }
-  }
-}
-
-/// What a round button looks like, for a button and for a menu's label alike, so both share one size and one edge.
-struct RoundFace: View {
-  let symbol: String
-  var kind: RoundButton.Kind = .secondary
-  var size: CGFloat = RoundFace.reach
-  @Environment(\.isEnabled) private var enabled
-
-  /// The least a thumb presses.
-  static let reach: CGFloat = 44
-
-  var body: some View {
-    Image(systemName: symbol)
-      .font(.system(size: size * (kind == .secondary ? 0.4 : 0.47), weight: .semibold))
-      .contentTransition(.symbolEffect(.replace))
-      .foregroundStyle(ink)
-      .frame(width: size, height: size)
-      .background(fill, in: Circle())
-      .overlay(Circle().strokeBorder(kind == .secondary ? Theme.line : .clear))
-      .opacity(enabled || kind == .primary ? 1 : 0.45)
-      .frame(width: max(size, Self.reach), height: max(size, Self.reach))
-      .contentShape(Rectangle())
-  }
-
-  private var ink: Color {
-    switch kind {
-    case .primary: enabled ? Theme.onAccent : Theme.faint
-    case .secondary, .bare: Theme.muted
-    case .danger: Theme.danger
-    }
-  }
-
-  private var fill: Color {
-    switch kind {
-    case .primary: enabled ? Theme.accent : Theme.line
-    case .secondary: Theme.panel
-    case .bare: .clear
-    case .danger: Theme.danger.opacity(Theme.tint)
-    }
-  }
-}
-
-/// The mode chip's sheet: the shared menu under a head, as tall as it needs, as RowSheet stops at its content.
-struct ModeSheet: View {
+/// The one chip's sheet: the shared menu under a head, as tall as it needs, as RowSheet stops at its content.
+struct MenuSheet: View {
   @ObservedObject var chat: ChatModel
   @Environment(\.dismiss) private var dismiss
   @State private var fit: CGFloat = 0
@@ -363,19 +277,16 @@ struct ModeSheet: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         HStack {
-          Text("This chat's mode").font(.kos(.title, .semibold)).foregroundStyle(Theme.text)
+          Text("Mode and model").font(.kos(.title, .semibold)).foregroundStyle(Theme.text)
           Spacer()
           Button("Done") { dismiss() }.buttonStyle(.plain).font(.kos(.body, .semibold)).foregroundStyle(Theme.accent)
         }
         .padding(.top, 20)
         .padding(.bottom, 12)
-        ModeMenu(mode: chat.mode) { mode in
-          // Going into Auto leaves the sheet up, where how long it lasts now shows; Ask, or a span picked, is done with.
-          let stays = mode.mode == .auto && mode.until == chat.mode.until
-          chat.choose(mode)
-          if !stays { dismiss() }
-        }
-        .padding(.bottom, 20)
+        // Its lines' own insets stand on the head's edge.
+        ComposerMenu(chat: chat, scrolls: false) { dismiss() }
+          .padding(.horizontal, -14)
+          .padding(.bottom, 20)
       }
       .padding(.horizontal, Theme.gutter)
       .background(GeometryReader { box in Color.clear.preference(key: FitHeight.self, value: box.size.height) })

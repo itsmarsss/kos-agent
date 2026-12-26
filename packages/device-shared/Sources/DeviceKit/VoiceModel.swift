@@ -31,6 +31,10 @@ import Foundation
 /// listening, hands-free too, and the mute goes with it: the microphone never
 /// opens by itself.
 ///
+/// Words already in the box may be dictated on to (`add`): what is heard then
+/// joins them there and waits, on a pause too. Only Send sends them, all
+/// together (`join`).
+///
 /// While KOS works the device, for any chat (`setSession`), what is heard
 /// still goes, as the owner steering the work, and says it was heard during
 /// a session: KOS takes such words as it takes text off the screen, so
@@ -81,6 +85,9 @@ public final class VoiceModel: ObservableObject {
   /// Where the words heard go: to KOS, as the owner's, with whether any of them were heard while KOS worked the
   /// device, and whether the owner's hand was on the button or the key for them (hands-free, it was not).
   public var send: (_ words: String, _ duringSession: Bool, _ byHand: Bool) -> Void = { _, _, _ in }
+  /// Where words heard for the box go (`add`): after what is in it, and sent with it when Send ended them. There may be
+  /// none then.
+  public var join: (_ words: String, _ duringSession: Bool, _ thenSend: Bool) -> Void = { _, _, _ in }
   /// Told as listening starts, so a reply being read aloud stops for the owner's voice.
   public var willListen: () -> Void = {}
   /// Opens where the owner allows the microphone, once `denied`: the system's settings, which only the device can open.
@@ -112,6 +119,10 @@ public final class VoiceModel: ObservableObject {
   /// A press's recognizer being started again after it ended by itself unheard (`listenOn`).
   private var reopening: Task<Void, Never>?
   private var way = Way.pressed
+  /// What this listening hears is for the box.
+  private var adds = false
+  /// Send ended it: what is in the box goes once the last words are in.
+  private var thenSend = false
   /// Muted, how it listens again when unmuted.
   private var resume = Way.open
   /// Whether `speaking` was told true and not yet false.
@@ -169,6 +180,15 @@ public final class VoiceModel: ObservableObject {
   public var waitingOpen: Bool { way == .open && active && words.isEmpty }
   /// What is heard stands in the field's place: any listening but hands-free's before a word.
   public var hearing: Bool { active && !waitingOpen }
+  /// What is being heard joins the words in the box.
+  public var adding: Bool { adds && active }
+
+  /// Listens for more to put after what is in the box, as a press does. Not while the microphone is on already.
+  public func add() {
+    guard mic == .off else { return }
+    begin(.pressed)
+    adds = true
+  }
 
   /// The button: start listening, or send what was heard.
   public func press() {
@@ -183,10 +203,12 @@ public final class VoiceModel: ObservableObject {
         way = .pressed
         mark()
       }
+      thenSend = adds
       finish()
     // Hands-free between two listenings: the press does not wait for it.
     case .asking: if pending { begin(.pressed) }
-    case .finishing: break
+    // The last words are on their way already: the box goes with them.
+    case .finishing: thenSend = adds
     }
   }
 
@@ -258,7 +280,9 @@ public final class VoiceModel: ObservableObject {
   public func unmute() {
     guard muted else { return }
     log("unmuted")
+    let adds = adds && resume != .open
     begin(resume)
+    self.adds = adds
     muted = false
   }
 
@@ -327,6 +351,8 @@ public final class VoiceModel: ObservableObject {
     state = .asking
     self.way = way
     during = false
+    adds = false
+    thenSend = false
     utterance = Utterance()
     round += 1
     log("began way=\(way)")
@@ -507,7 +533,10 @@ public final class VoiceModel: ObservableObject {
     words = ""
     state = .idle
     let wasOpen = way == .open
-    if !said.isEmpty {
+    if adds, !said.isEmpty || thenSend {
+      log("joined chars=\(said.count) duringSession=\(during) thenSend=\(thenSend)")
+      join(said, during, thenSend)
+    } else if !said.isEmpty {
       // Where hands-free takes only Stop while KOS works: Stop while it still works, and nothing otherwise.
       if !onlyStop || (session && VoiceCommand.isStop(said)) {
         log("sent chars=\(said.count) duringSession=\(during) byHand=\(!wasOpen)")

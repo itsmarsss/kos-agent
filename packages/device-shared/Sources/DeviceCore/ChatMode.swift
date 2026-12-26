@@ -30,18 +30,6 @@ public struct ChatMode: Codable, Equatable, Sendable {
 
   public static let ask = ChatMode(.ask)
 
-  /// The mode after this one, round the cycle.
-  public var next: Name {
-    let all = Name.allCases
-    return all[(all.firstIndex(of: mode)! + 1) % all.count]
-  }
-
-  /// The mode after this one: Ask to Auto with no bounds, Auto back to Ask. The chip goes into Auto only from its menu.
-  /// Only the menu sets Auto's bounds.
-  public var cycled: ChatMode {
-    next == .auto ? ChatMode(.auto) : .ask
-  }
-
   /// A mode picked in the menu: Ask, or Auto keeping sessions if they were on.
   public func picking(_ name: Name) -> ChatMode {
     name == .ask ? .ask : ChatMode(.auto, until: mode == .auto ? until : nil, sessions: sessions)
@@ -64,7 +52,7 @@ public struct ChatMode: Codable, Equatable, Sendable {
     return self
   }
 
-  /// The chip's word: the mode, with how long Auto has left when it ends of itself.
+  /// The mode in words, with how long Auto has left when it ends of itself.
   public func label(now: Date) -> String {
     let live = live(now: now)
     switch (live.mode, live.until) {
@@ -87,12 +75,17 @@ public struct ChatMode: Codable, Equatable, Sendable {
     }
   }
 
-  /// The chip's tooltip: the mode, what it does, and how to change it; `keys` for a pointer's press, else a tap.
-  public func tip(now: Date, keys: Bool = true) -> String {
+  /// The mode in the chip that has the model's name beside it: "Ask", "Auto", "Auto 7h 40m", "Auto this task".
+  public func sign(now: Date) -> String {
     let live = live(now: now)
-    let press = keys ? "Press" : "Tap"
-    let change = live.mode == .auto ? "\(press) for Ask; more in the menu." : "\(press) to choose a mode."
-    return "\(live.label(now: now)): \(Self.does(live.mode)) \(change)"
+    guard live.mode == .auto, let until = live.until else { return live.label(now: now) }
+    return until == .task ? "Auto this task" : "Auto \(live.brief(now: now))"
+  }
+
+  /// The chip's tooltip: the mode, and what it does.
+  public func tip(now: Date) -> String {
+    let live = live(now: now)
+    return "\(live.label(now: now)): \(Self.does(live.mode))"
   }
 
   /// Time left, as a person says it: "45m", "7h", "7h 40m", "under a minute".

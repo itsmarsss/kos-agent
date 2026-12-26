@@ -104,6 +104,7 @@ final class ChatController {
     voice = VoiceModel(recognizer: recognizer)
     unseen = ListeningGuard(voice: voice)
     voice.send = { [weak self] words, duringSession, byHand in self?.heard(words, duringSession: duringSession, byHand: byHand) }
+    voice.join = { [weak self] words, duringSession, thenSend in self?.joined(words, duringSession: duringSession, thenSend: thenSend) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
     voice.dropped = { [weak self] unsent in
       self?.keep(unsent.words, duringSession: unsent.duringSession, why: VoiceWords.desk.reason(unsent.why), box: unsent.box)
@@ -272,6 +273,19 @@ final class ChatController {
     case .stop: stopSaid()
     case .refused(let why): keep(words, duringSession: duringSession, why: why, box: .ifEmpty)
     case .send: model.sayHeard(words, duringSession: duringSession, byHand: byHand, ownPause: hold.holding)
+    }
+  }
+
+  /// What the owner dictated on to the box: Stop said whole still stops, and anything else waits after their words, or
+  /// goes with them when Send ended it, where words heard may go at all.
+  private func joined(_ words: String, duringSession: Bool, thenSend: Bool) {
+    switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere() && !words.isEmpty, connected: model.usable) {
+    case .stop: stopSaid()
+    case .refused(let why):
+      if words.isEmpty { model.error = why } else { keep(words, duringSession: duringSession, why: why, box: .append) }
+    case .send:
+      model.join(words, duringSession: duringSession)
+      if thenSend { model.sendDraft() }
     }
   }
 

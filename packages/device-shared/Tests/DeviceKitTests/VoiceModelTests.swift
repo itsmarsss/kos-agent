@@ -483,6 +483,71 @@ struct VoiceModelTests {
     try await until("listening again") { model.state == .listening && speech.starts == 2 }
   }
 
+  /// Dictated on to the box, a pause joins the words to it and sends nothing; Send sends, once the last words are in.
+  @Test func wordsForTheBoxJoinItAndOnlySendSends() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    var joined: [(String, Bool)] = []
+    model.join = { words, _, thenSend in joined.append((words, thenSend)) }
+    model.add()
+    try await until("listening") { model.state == .listening }
+    #expect(model.adding && model.hearing)
+    speech.say("in blue")
+    try await until("pause") { sleeps.pending == [.seconds(1.6)] }
+    sleeps.fire()
+    try await until("finishing") { model.state == .finishing }
+    speech.say("in blue", final: true)
+    #expect(joined.map(\.0) == ["in blue"] && joined.map(\.1) == [false] && !model.adding && heard.sent.isEmpty)
+    // Send, pressed over it, before a word and after one: the box goes either way.
+    for words in ["", "and green"] {
+      model.add()
+      try await until("listening") { model.state == .listening }
+      if !words.isEmpty { speech.say(words) }
+      model.press()
+      speech.say(words, final: true)
+      #expect(joined.last?.0 == words && joined.last?.1 == true && model.state == .idle && model.note == nil)
+    }
+    // Send while the last words are on their way after a pause.
+    model.add()
+    try await until("listening") { model.state == .listening }
+    speech.say("at last")
+    model.press()
+    model.press()
+    speech.say("at last", final: true)
+    #expect(joined.count == 4 && joined.last?.1 == true && heard.sent.isEmpty)
+  }
+
+  /// The cross drops only what was heard; a Stop keeps it for the box; and nothing said later is taken for the box's.
+  @Test func wordsForTheBoxCutOffAreDroppedOrKept() async throws {
+    let (model, speech, _, heard) = voice()
+    var joined = 0
+    model.join = { _, _, _ in joined += 1 }
+    for cut in [{ $0.cancel() }, { $0.drop() }, { $0.leave("locked") }] as [@MainActor (VoiceModel) -> Void] {
+      model.add()
+      try await until("listening") { model.state == .listening }
+      speech.say("in blue")
+      cut(model)
+      #expect(!model.adding && model.state == .idle)
+    }
+    #expect(joined == 0 && heard.dropped == ["in blue", "in blue"] && heard.unsent.allSatisfy { $0.box == .append })
+    model.press()
+    try await until("listening") { model.state == .listening }
+    // Already on, it is not taken over.
+    model.add()
+    #expect(!model.adding)
+    speech.say("a new message", final: true)
+    #expect(heard.sent == ["a new message"] && joined == 0)
+  }
+
+  /// Muted and unmuted, it is still the box it listens for.
+  @Test func aMuteLeavesItTheBoxs() async throws {
+    let (model, _, _, _) = voice()
+    model.add()
+    try await until("listening") { model.state == .listening }
+    model.mute()
+    model.unmute()
+    #expect(model.adding)
+  }
+
   @Test func aTranscriptThatStartsWithASlashIsSentAsWordsNotACommand() async throws {
     let (model, speech, _, heard) = voice()
     model.press()
