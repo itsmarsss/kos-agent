@@ -105,7 +105,7 @@ export class TasksCalendar implements CalendarSource {
     const when = dueOf(due);
     if (!when) throw new Error("a dragged task needs a due date or time");
     // A list made before tasks had due dates has none on the calendar, so nothing of it is dragged.
-    const row = hasDue(this.deps.db, table) ? (this.deps.db.prepare(`SELECT id, title, done, due, created_at FROM ${table} WHERE id = ?`).get(taskId) as TaskRow | undefined) : undefined;
+    const row = hasDue(this.deps.db, table) ? (this.deps.db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(taskId) as TaskRow | undefined) : undefined;
     if (!row) throw new Error(`no task ${taskId} in ${list}`);
     if (row.done === 1) throw new Error("a done task is not moved; open it in its list");
     writeDue(this.deps.db, table, taskId, when);
@@ -121,7 +121,7 @@ export class TasksCalendar implements CalendarSource {
       const table = projectTable(list.slug, "items");
       if (!hasDue(this.deps.db, table)) continue;
       const trust = this.deps.trust(table);
-      const rows = this.deps.db.prepare(`SELECT id, title, done, due, created_at FROM ${table} WHERE due IS NOT NULL`).all() as TaskRow[];
+      const rows = this.deps.db.prepare(`SELECT * FROM ${table} WHERE due IS NOT NULL`).all() as TaskRow[];
       for (const row of rows) {
         const item = taskItem(row, list.slug, trust, zone, this.makers.of(list.slug, row));
         if (!item) continue;

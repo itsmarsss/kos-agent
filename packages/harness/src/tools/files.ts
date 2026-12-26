@@ -287,7 +287,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       const head = readRange(abs, 0, 8);
       if (isPdf(head) || isOffice(head, abs)) {
         const bytes = readFileSync(abs);
-        if (isPdf(bytes)) return by + pdfRead(bytes, optInt(input, "from"), optInt(input, "to"));
+        if (isPdf(bytes)) return by + (await pdfRead(bytes, optInt(input, "from"), optInt(input, "to")));
         const read = officeText(new Uint8Array(bytes), abs);
         return `${by}[${officeNote(read)}]\n${read.text}`;
       }

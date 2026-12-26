@@ -176,6 +176,13 @@ describe("an outside app's work, walked", () => {
       await vi.waitFor(() => expect(w.next.calls).toHaveLength(0), { timeout: 20_000 });
       return cronSessionId(id as number);
     },
+    "a schedule of set steps": async (walk) => {
+      walk();
+      const actions = w.next.calls!.splice(0).map(({ tool, input }) => ({ tool, args: input }));
+      const { id } = outsideJob.run({ id: app.id, name: app.name }, () => w.kernel.crons.create({ name: "Set steps", schedule: "0 9 * * *", type: "actions", actions }));
+      await w.kernel.fireCron(id);
+      return cronSessionId(id);
+    },
     "a job on the SDK engine": async (walk) => {
       w.kernel.settings.set(BEHAVIOUR_KEY, { maxSteps: 100, fixSteps: 100, engine: "sdk" });
       walk();
@@ -340,7 +347,8 @@ describe("an outside app's work, walked", () => {
         expect(w.kernel.pages.list().filter((p) => !had.pages.has(p.id) && w.kernel.callerLedger.artifactMaker(p.id)?.id !== app.id).map((p) => p.id)).toEqual([]);
         // And so is what it cost.
         const cost = w.kernel.workspace.db.prepare(`SELECT DISTINCT caller_id FROM token_usage WHERE id > ?`).pluck().all(paid);
-        expect(cost).toEqual([app.id]);
+        // Set steps ask no model, so they cost nothing.
+      expect(cost).toEqual(way === "a schedule of set steps" ? [] : [app.id]);
 
         // The voice: its words are a quote of its own, by name, wherever KOS says them.
         const told = [...w.kernel.sessions.get(primarySessionId(w.kernel.profile.ownerId)).flatMap((m) => m.content.flatMap((b) => (b.type === "text" ? [b.text] : []))), ...w.notices.map((n) => n.text)];

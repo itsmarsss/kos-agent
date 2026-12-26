@@ -55,10 +55,15 @@ interface Mark extends Holder {
 }
 
 export class AccountText {
-  /** `asOnDisk` names a file as the disk does, so no other spelling of its path, or link to it, is another file. */
+  /**
+   * `asOnDisk` names a file as the disk does, so no other spelling of its
+   * path, or link to it, is another file. `apps` says whether there is an app
+   * to keep anything from: with none, the old log is not read.
+   */
   constructor(
     private readonly db: Db,
     private readonly asOnDisk: (path: string) => string = (path) => path,
+    private readonly apps: () => boolean = () => true,
   ) {
     const there = (table: string): boolean => this.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(table) !== undefined;
     if (there("account_text")) return;
@@ -83,7 +88,7 @@ export class AccountText {
 
   /** What one holds, the other does now: a copy, a file a chat wrote, a chat that read a file. `lentTo` are the apps the owner let have it just now. */
   carry(from: Holder, to: Holder, lentTo: readonly number[] = []): void {
-    if (from.kind === "chat") this.readLog();
+    if (from.kind === "chat" && this.apps()) this.readLog();
     for (const mark of this.marks(from)) this.mark(to, [mark.account], [...new Set([...this.lent(mark), ...lentTo])]);
   }
 
@@ -130,7 +135,7 @@ export class AccountText {
    * The chats that used an account before anything was marked, marked from
    * the audit log and their taint: once, when an app first asks for a chat
    * (or one is copied) after the upgrade, and never at start. It reads the
-   * whole log, a second or so for some hundred thousand calls.
+   * whole log, which can take some seconds when that is long.
    */
   private readLog(): void {
     const until = this.db.prepare(`SELECT ref FROM account_text WHERE kind = ?`).pluck().get(UNREAD_LOG) as string | undefined;

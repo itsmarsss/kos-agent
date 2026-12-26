@@ -1130,7 +1130,7 @@ export class Kernel {
     this.callerLedger = args.callerLedger;
     // An artifact written by a turn that read a connected account may hold what it read.
     this.fileMakers = new FileMakers(args.workspace.db, args.workspace.root);
-    this.accountText = new AccountText(args.workspace.db, (path) => foldName(foldedPath(args.workspace.root, path)));
+    this.accountText = new AccountText(args.workspace.db, (path) => foldName(foldedPath(args.workspace.root, path)), () => this.callers.list().length > 0);
     args.pages.watch((event) => this.keepAccountText({ kind: "artifact", ref: event.id }));
     // A caller's running turn is held to the day's dollars at each model call it pays for.
     args.spend.onRecorded = (conversationId) => this.holdToBudget(conversationId);
