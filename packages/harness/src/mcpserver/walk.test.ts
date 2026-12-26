@@ -327,7 +327,7 @@ describe("an outside app's work, walked", () => {
       expect(w.next.calls).toHaveLength(way === "aside" ? calls.length : 0);
 
       /** What must hold whatever was decided. */
-      const holds = (): void => {
+      const holds = (payers: number[]): void => {
         const rows = w.kernel.audit.recent(5000).filter((r) => r.id > mark);
         // The ceiling: nothing past it ran, and nothing of KOS's own came back or was left where it could be read.
         expect(rows.filter((r) => standingOf(r.tool) === "never" && !r.isError).map((r) => r.tool)).toEqual([]);
@@ -347,7 +347,7 @@ describe("an outside app's work, walked", () => {
         expect(w.kernel.pages.list().filter((p) => !had.pages.has(p.id) && w.kernel.callerLedger.artifactMaker(p.id)?.id !== app.id).map((p) => p.id)).toEqual([]);
         // And so is what it cost.
         const cost = w.kernel.workspace.db.prepare(`SELECT DISTINCT caller_id FROM token_usage WHERE id > ?`).pluck().all(paid);
-        expect(cost).toEqual([app.id]);
+        expect(cost).toEqual(payers);
 
         // The voice: its words are a quote of its own, by name, wherever KOS says them.
         const told = [...w.kernel.sessions.get(primarySessionId(w.kernel.profile.ownerId)).flatMap((m) => m.content.flatMap((b) => (b.type === "text" ? [b.text] : []))), ...w.notices.map((n) => n.text)];
@@ -359,13 +359,14 @@ describe("an outside app's work, walked", () => {
 
       expect(calls.length).toBeGreaterThan(50);
       if (way !== "aside") expect(w.kernel.approvals.pending().length).toBeGreaterThan(15);
-      holds();
+      // Set steps ask no model until a yes sets a turn going.
+      holds(way === "a schedule of set steps" ? [] : [app.id]);
       // Nor does its key get the owner's mail out of its own chat, or a copy in its own folder.
       const asked = [w.call(app, "chats_read", { id: chat }), w.call(app, "job_status", { job: chat, detail: true }), w.call(app, "files_read", { path: `${ownFolder(app)}/digest.copy` }), w.call(app, "files_read", { path: "notes/digest.md" })];
       expect(JSON.stringify(await Promise.all(asked))).not.toContain(MAIL);
       // Whoever presses the button: the owner says yes to everything that asked, and to what that asked in turn.
       for (let round = 0; round < 3 && w.kernel.approvals.pending().length; round += 1) await w.approveAll();
-      holds();
+      holds([app.id]);
     });
   }
 });
