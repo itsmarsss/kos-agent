@@ -82,6 +82,8 @@ public struct ChatShow: Decodable, Equatable, Sendable {
   public let auto: Bool?
   /// Words and a mode may name the chat they are for (`ChatTarget`); nil from a KOS that runs them in the one open then.
   public let takesChat: Bool?
+  /// The chat this device showed until now, which is not there any more: what waits in its box comes to this one's.
+  public let gone: String?
   /// The newest steps' pictures, base64 JPEG by frame id.
   public let pictures: [String: String]?
 

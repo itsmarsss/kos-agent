@@ -660,8 +660,11 @@ export class DevicePanel implements ChannelAdapter {
     const chat = this.on(device);
     // None is shown (the last is gone): a chat begun before it is not what a device means by one it has no id of.
     if (!chat && typeof this.begun.get(device) === "string") this.begun.delete(device);
-    if (this.screens.has(device)) this.screens.set(device, chat?.id ?? null);
-    await this.tell(device, "chat.show", this.drawn(chat, said, waiting, about));
+    // What waits in the box of a chat that is gone is the device's to bring to this one.
+    const was = this.screens.get(device);
+    const gone = was && !this.chat(was) ? { gone: was } : {};
+    if (was !== undefined) this.screens.set(device, chat?.id ?? null);
+    await this.tell(device, "chat.show", { ...this.drawn(chat, said, waiting, about), ...gone });
   }
 
   /** A chat as it stands, to every device that shows it. */

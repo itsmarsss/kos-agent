@@ -277,6 +277,7 @@ public final class Phone: ObservableObject {
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
         if chat.unsettled.isEmpty { heardBack() }
         tray.turn(from: shown, to: chat.conversation)
+        if let gone = try? call.params(ChatShow.self).gone { tray.bringBack(from: gone) }
         tray.shown(onWay: chat.sending + chat.sentElsewhere)
         let landed = reader.shown(conversation: chat.conversation, lines: chat.lines, quiet: stopped || voice.active)
         if stopped && landed { hushed = pressed }

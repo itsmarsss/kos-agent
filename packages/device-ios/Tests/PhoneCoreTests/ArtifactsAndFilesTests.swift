@@ -241,6 +241,16 @@ struct AttachmentTests {
     }
   }
 
+  /// The chat shown deleted with only a draft in it: the draft and its file come to the one shown in its place.
+  @Test func aDraftComesFromAChatThatIsGone() async throws {
+    let rig = try await Rig.online()
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"T","messages":[]}"#)
+    rig.phone.chat.draft = "and this"
+    rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:2","title":"T","messages":[],"gone":"phone:owner"}"#)
+    #expect(rig.phone.chat.draft == "and this" && rig.phone.tray.files.map(\.name) == ["list.txt"])
+  }
+
   /// Every way out of the box: the words and their file are in one place, together. On their way, in the box of their
   /// chat, or, that chat gone, in the one in sight.
   @Test func wordsAndFilesAreInOnePlace() async throws {

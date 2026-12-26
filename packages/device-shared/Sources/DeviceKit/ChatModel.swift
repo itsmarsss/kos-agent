@@ -878,7 +878,7 @@ public final class ChatModel: ObservableObject {
     let at = left.lastIndex { $0.sent.words == said && (chat == nil || $0.place == place(of: chat)) }
     let sent = at.map { left.remove(at: $0).sent } ?? noLongerSending(said)
     if chat == nil, begun.count == 1 { begun = [] }
-    if let chat, chat != conversation, let box = boxes.removeValue(forKey: place(of: chat)) { takeOut(box) }
+    if let chat { bringBack(from: chat) }
     if let sent, sent.mine {
       backInBox([sent])
     } else if let said, !ChatMenus.isCommand(said) {
@@ -886,6 +886,12 @@ public final class ChatModel: ObservableObject {
     }
     working = !stories.isEmpty || !owed.isEmpty
     error = why
+  }
+
+  /// That chat is not there any more: what waited in its box is in the one in sight.
+  public func bringBack(from chat: String) {
+    guard chat != conversation, let box = boxes.removeValue(forKey: place(of: chat)) else { return }
+    takeOut(box)
   }
 
   /// What KOS says of words sent to a chat since left. Given back, they wait in its box; ones KOS had begun on are in

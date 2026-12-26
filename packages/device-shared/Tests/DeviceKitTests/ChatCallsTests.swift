@@ -302,6 +302,14 @@ struct ChatCallsTests {
       try show(model, "c")
       #expect(model.draft == (taken ? "" : "typed\nhalf a thought"))
     }
+    // Deleted with only a draft in it: the chat shown in its place says so.
+    let left = ChatModel()
+    try show(left, "c")
+    left.draft = "half a thought"
+    try show(left, "d", #","gone":"c""#)
+    #expect(left.draft == "half a thought" && !left.draftHeard)
+    try show(left, "c")
+    #expect(left.draft.isEmpty)
     // One never made: a New chat that failed. A command is not given back, and Stop's words are their chat's.
     let model = ChatModel()
     try show(model, "c")

@@ -274,6 +274,7 @@ for (const surface of PLACES) {
       const since = device.calls.slice(from).filter((c) => c.method === "chat.show" || c.params["gone"] === true);
       expect(since.map((c) => c.method)).toEqual(["chat.show", "chat.status"]);
       expect(since[0]!.params["chat"]).not.toBe(b);
+      expect(since[0]!.params["gone"]).toBe(b);
       device.event("chat.send", { chat: b, text: "/new" });
       await vi.waitFor(() => expect(device.calls.filter((c) => c.method === "chat.show").at(-1)?.params["notice"]).toMatchObject({ said: "/new" }), { timeout: 5_000 });
       expect(refused()).toHaveLength(1);
@@ -297,7 +298,7 @@ for (const surface of PLACES) {
       let done = (): void => {};
       const running = new Promise<void>((r) => (done = r));
       let asked = false;
-      const { device, caughtUp, drawn, kernel, b } = await rig(surface, true, async () => {
+      const { device, caughtUp, drawn, kernel, a, b, current } = await rig(surface, true, async () => {
         asked = true;
         await running;
         return REPLY;
@@ -309,6 +310,15 @@ for (const surface of PLACES) {
       kernel.conversations.remove(b);
       done();
       await vi.waitFor(() => expect(drawn().at(-1)?.[0]).not.toBe(b), { timeout: 5_000 });
+      // Which is gone is said once, for what waits in its box, and of no chat only left.
+      device.event("chat.switch", { conversation: a });
+      const said = () => device.calls.filter((c) => c.method === "chat.show").map((c) => c.params["gone"]).filter(Boolean);
+      expect(said()).toEqual([b]);
+      device.event("chat.send", { chat: a, text: "/new" });
+      await vi.waitFor(() => expect(current()).not.toBe(a), { timeout: 5_000 });
+      kernel.conversations.remove(current()!);
+      device.event("chat.mode", { chat: "c_none", mode: "auto" });
+      await vi.waitFor(() => expect(said()).toHaveLength(2));
     });
 
     it("names no chat but the surface's own for a mode, a blob's thread that a turn from here runs in neither", async () => {
