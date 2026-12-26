@@ -91,7 +91,7 @@ export function readSkills(ws: Workspace): { skills: SkillRecord[]; invalid: Inv
   const invalid: InvalidSkill[] = [];
   let root: string;
   try {
-    root = ws.resolve(SKILLS_DIR);
+    root = ws.own(SKILLS_DIR);
   } catch {
     return { skills, invalid };
   }
@@ -109,7 +109,7 @@ export function readSkills(ws: Workspace): { skills: SkillRecord[]; invalid: Inv
       const manifest = parseManifest(JSON.parse(readFileSync(manifestPath, "utf8")), dirName);
       const file = `${SKILLS_DIR}/${dirName}/${manifest.kind === "script" ? manifest.entry! : manifest.instructions!}`;
       // The file the manifest names has to be inside the jail; resolve checks.
-      if (!existsSync(ws.resolve(file))) {
+      if (!existsSync(ws.own(file))) {
         invalid.push({ name: dirName, reason: `${file} does not exist` });
         continue;
       }
@@ -164,7 +164,7 @@ export const SKILL_MAX_FILES = 2_000;
 function skillFiles(ws: Workspace, dir: string): string[] {
   const out: string[] = [];
   const walk = (rel: string): void => {
-    for (const entry of readdirSync(ws.resolve(rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    for (const entry of readdirSync(ws.own(rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       const child = `${rel}/${entry.name}`;
       if (entry.isDirectory()) walk(child);
       else if (entry.isFile()) out.push(child);
@@ -186,7 +186,7 @@ function skillFiles(ws: Workspace, dir: string): string[] {
 export function skillHash(ws: Workspace, skill: SkillRecord): string {
   const hash = createHash("sha256");
   for (const file of skillFiles(ws, skill.dir)) {
-    const abs = ws.resolve(file);
+    const abs = ws.own(file);
     if (!lstatSync(abs).isFile()) throw new Error(`${file} is not a plain file`);
     hash.update(file).update("\0").update(readFileSync(abs)).update("\0");
   }

@@ -306,7 +306,7 @@ export class RoleStore {
   }
 
   private folderThere(name: string): boolean {
-    return ROLE_NAME.test(name) && existsSync(this.workspace.resolve(this.folderOf(name)));
+    return ROLE_NAME.test(name) && existsSync(this.workspace.own(this.folderOf(name)));
   }
 
   /**
@@ -322,7 +322,7 @@ export class RoleStore {
   }
 
   private dir(): string {
-    return this.workspace.resolve(AGENTS_DIR);
+    return this.workspace.own(AGENTS_DIR);
   }
 
   /** The blob's own folder, workspace-relative. */
@@ -341,7 +341,7 @@ export class RoleStore {
    * frontmatter line, and that is the tell.
    */
   private flatIn(dir: string, name: string): string | undefined {
-    const flat = this.workspace.resolve(`${dir}/${name}.md`);
+    const flat = this.workspace.own(`${dir}/${name}.md`);
     if (!existsSync(flat) || !statSync(flat).isFile()) return undefined;
     return /^---\r?\n/.test(readFileSync(flat, "utf8")) ? flat : undefined;
   }
@@ -362,15 +362,15 @@ export class RoleStore {
    * a role's is left where it is.
    */
   private adopt(name: string): void {
-    const home = this.workspace.resolve(this.folderOf(name));
-    const abs = this.workspace.resolve(this.pathOf(name));
-    const legacyDir = this.workspace.resolve(`${LEGACY_DIR}/${name}`);
+    const home = this.workspace.own(this.folderOf(name));
+    const abs = this.workspace.own(this.pathOf(name));
+    const legacyDir = this.workspace.own(`${LEGACY_DIR}/${name}`);
     if (!existsSync(abs) && existsSync(legacyDir) && statSync(legacyDir).isDirectory() && this.roleFileIn(legacyDir)) {
       if (existsSync(home)) {
         // Both exist: the blob's own folder wins; the old file is retired, the rest left.
         rmSync(this.roleFileIn(legacyDir)!);
       } else {
-        mkdirSync(this.workspace.resolve(AGENTS_DIR), { recursive: true });
+        mkdirSync(this.workspace.own(AGENTS_DIR), { recursive: true });
         renameSync(legacyDir, home);
       }
     }
@@ -389,7 +389,7 @@ export class RoleStore {
 
   /** The role names an earlier layout still holds, so a list finds them before they are moved. */
   private legacyNames(): string[] {
-    const dir = this.workspace.resolve(LEGACY_DIR);
+    const dir = this.workspace.own(LEGACY_DIR);
     if (!existsSync(dir)) return [];
     const names: string[] = [];
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -421,7 +421,7 @@ export class RoleStore {
       this.adopt(name);
       const path = this.pathOf(name);
       try {
-        const abs = this.workspace.resolve(path);
+        const abs = this.workspace.own(path);
         const role = parseRole(readFileSync(abs, "utf8"), name);
         roles.push({ ...role, path, folder: this.folderOf(name), updatedAt: statSync(abs).mtimeMs });
       } catch (err) {
@@ -436,7 +436,7 @@ export class RoleStore {
     if (!ROLE_NAME.test(name)) return undefined;
     this.adopt(name);
     const path = this.pathOf(name);
-    const abs = this.workspace.resolve(path);
+    const abs = this.workspace.own(path);
     if (!existsSync(abs)) return undefined;
     try {
       return { ...parseRole(readFileSync(abs, "utf8"), name), path, folder: this.folderOf(name), updatedAt: statSync(abs).mtimeMs };
@@ -448,7 +448,7 @@ export class RoleStore {
   exists(name: string): boolean {
     if (!ROLE_NAME.test(name)) return false;
     this.adopt(name);
-    return existsSync(this.workspace.resolve(this.pathOf(name)));
+    return existsSync(this.workspace.own(this.pathOf(name)));
   }
 
   /** Write the file, whole, in its folder; the role it describes is what parseRole gives back. */
@@ -459,9 +459,9 @@ export class RoleStore {
     // would refuse never lands on disk as a role nothing can read.
     parseRole(text, role.name);
     this.adopt(role.name);
-    mkdirSync(this.workspace.resolve(this.folderOf(role.name)), { recursive: true });
+    mkdirSync(this.workspace.own(this.folderOf(role.name)), { recursive: true });
     const path = this.pathOf(role.name);
-    const abs = this.workspace.resolve(path);
+    const abs = this.workspace.own(path);
     // A blob made, not edited: whatever id still lives under the name was a
     // blob removed out of band, and what it made is not this one's.
     const made = !existsSync(abs);
@@ -478,9 +478,9 @@ export class RoleStore {
   remove(name: string): boolean {
     if (!this.exists(name)) return false;
     this.adopt(name);
-    rmSync(this.workspace.resolve(this.pathOf(name)));
+    rmSync(this.workspace.own(this.pathOf(name)));
     this.ids.retire(name);
-    const folder = this.workspace.resolve(this.folderOf(name));
+    const folder = this.workspace.own(this.folderOf(name));
     if (existsSync(folder) && readdirSync(folder).length === 0) rmSync(folder, { recursive: true });
     return true;
   }

@@ -502,7 +502,7 @@ export class PageStore {
       const meta = metaOf(row);
       return { record, kind: "html", page: { id: row.id, title: row.title, html: assemble(meta.kind ?? "page", files), ...meta }, files };
     }
-    const abs = this.workspace.resolve(row.path);
+    const abs = this.workspace.own(row.path);
     if (!existsSync(abs)) return undefined;
     return { record, kind: "spec", spec: JSON.parse(readFileSync(abs, "utf8")) as PageSpec };
   }
@@ -520,7 +520,7 @@ export class PageStore {
       let fd: number | undefined;
       try {
         // Opened without following a link, and checked as a plain file on the handle read: nothing can swap it in between. Never waiting: a FIFO planted there would hold the open, and the host, forever.
-        fd = openSync(this.workspace.resolve(rel), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        fd = openSync(this.workspace.own(rel), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
         return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : undefined;
       } catch {
         return undefined;
@@ -1056,7 +1056,7 @@ export class PageStore {
     // One document is a file; an artifact kept as files, a folder of its own holding them and its manifest.
     const folder = typeof body !== "string" && !isSingle(body);
     const rel = folder ? join(folderOf(owner), id, MANIFEST) : join(folderOf(owner), `${id}.${kind === "html" ? "html" : "json"}`);
-    const abs = this.workspace.resolve(rel);
+    const abs = this.workspace.own(rel);
     const target = folder ? dirname(abs) : abs;
     // A folder there that is not this artifact's own (a first split onto a name already taken) is never written over.
     if (folder && existsSync(target) && previous?.path !== rel && !moving) throw new Error(`${dirname(rel)} is already there and is not this artifact's, so KOS does not write over it; give the artifact another id`);
@@ -1070,8 +1070,8 @@ export class PageStore {
       // An artifact moved between owners takes its history and captures with it, before anything else changes.
       if (moving) {
         for (const sub of [".history", ".captures"]) {
-          const from = this.workspace.resolve(join(folderOf(was), sub, id));
-          const to = this.workspace.resolve(join(folderOf(owner), sub, id));
+          const from = this.workspace.own(join(folderOf(was), sub, id));
+          const to = this.workspace.own(join(folderOf(owner), sub, id));
           if (!existsSync(from)) continue;
           if (existsSync(to)) throw new Error(`${join(folderOf(owner), sub, id)} is already there, so the artifact ${id} is not moved over it`);
           mkdirSync(dirname(to), { recursive: true });
@@ -1083,7 +1083,7 @@ export class PageStore {
       const version = (this.versionNumbers(this.historyDir(owner, id)).at(-1) ?? 0) + 1;
       // Files first in a hidden folder, then the version, then the files in place: a crash leaves history at or ahead of what shows, never behind it.
       const staged = folder ? this.stageFolder(owner, id, ts, body as ArtifactFiles, { kind: meta?.kind ?? "page", title, version, files: fileHashes(body as ArtifactFiles) }) : undefined;
-      if (staged) undo.push(() => rmSync(this.workspace.resolve(staged), { recursive: true, force: true }));
+      if (staged) undo.push(() => rmSync(this.workspace.own(staged), { recursive: true, force: true }));
       kept = this.keepVersion(owner, id, { at: ts, title, kind, ...(typeof body === "string" ? { body } : isSingle(body) ? { body: body[INDEX]! } : { files: body }), meta, ...(by ? { by } : {}) });
       undo.push(() => rmSync(join(this.historyDir(owner, id), `${kept.version}.json`), { force: true }));
       if (staged) {
@@ -1143,22 +1143,22 @@ export class PageStore {
   /** Where artifacts.check keeps an artifact's renders, which the gallery shows as its thumbnail. */
   capturesDir(id: string): string {
     const row = this.row(id);
-    return this.workspace.resolve(join(folderOf(row ? ownerOfRow(row) : null), ".captures", id));
+    return this.workspace.own(join(folderOf(row ? ownerOfRow(row) : null), ".captures", id));
   }
 
   private historyDir(owner: PageOwner, id: string): string {
-    return this.workspace.resolve(join(folderOf(owner), ".history", id));
+    return this.workspace.own(join(folderOf(owner), ".history", id));
   }
 
   /** Where a folder is written before it is put in place: hidden beside it, and named so a start after a crash finds it (recoverFolders). */
   private stageFolder(owner: PageOwner, id: string, ts: number, files: ArtifactFiles, manifest: Manifest): string {
-    mkdirSync(this.workspace.resolve(folderOf(owner)), { recursive: true });
+    mkdirSync(this.workspace.own(folderOf(owner)), { recursive: true });
     // Named for the write's own time, which its row carries (recoverFolders reads it); a name taken already, never shared, is tried again with a count.
     let staged = "";
     for (let n = 0; !staged; n++) {
       const name = join(folderOf(owner), `.${id}.${process.pid}.${ts}${n ? `-${n}` : ""}.tmp`);
       try {
-        mkdirSync(this.workspace.resolve(name));
+        mkdirSync(this.workspace.own(name));
         staged = name;
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== "EEXIST" || n >= 100) throw err;
@@ -1166,7 +1166,7 @@ export class PageStore {
     }
     try {
       const put = (path: string, text: string): void => {
-        const at = this.workspace.resolve(join(staged, path));
+        const at = this.workspace.own(join(staged, path));
         mkdirSync(dirname(at), { recursive: true });
         // A new file, never one already there nor through a link.
         const fd = openSync(at, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
@@ -1179,7 +1179,7 @@ export class PageStore {
       for (const [path, text] of Object.entries(files)) put(path, text);
       put(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
     } catch (err) {
-      rmSync(this.workspace.resolve(staged), { recursive: true, force: true });
+      rmSync(this.workspace.own(staged), { recursive: true, force: true });
       throw err;
     }
     return staged;
@@ -1192,8 +1192,8 @@ export class PageStore {
    * write has landed.
    */
   private swapFolder(staged: string, dir: string): { undo: () => void; old?: string } {
-    const from = this.workspace.resolve(staged);
-    const to = this.workspace.resolve(dir);
+    const from = this.workspace.own(staged);
+    const to = this.workspace.own(dir);
     if (!existsSync(to)) {
       renameSync(from, to);
       return { undo: () => renameSync(to, from) };
@@ -1230,7 +1230,7 @@ export class PageStore {
   private recoverFolders(): void {
     const folders = ["artifacts", ...["projects", "blobs"].flatMap((top) => {
       try {
-        const at = this.workspace.resolve(top);
+        const at = this.workspace.own(top);
         return existsSync(at) ? readdirSync(at).map((name) => join(top, name, top === "projects" ? "pages" : "artifacts")) : [];
       } catch {
         return [];
@@ -1249,7 +1249,7 @@ export class PageStore {
     for (const folder of folders) {
       let names: string[];
       try {
-        const abs = this.workspace.resolve(folder);
+        const abs = this.workspace.own(folder);
         names = existsSync(abs) ? readdirSync(abs) : [];
       } catch {
         continue;
@@ -1259,15 +1259,15 @@ export class PageStore {
         if (!left) continue;
         const [, id, pid, at, old] = left as unknown as [string, string, string, string, string | undefined];
         try {
-          const here = this.workspace.resolve(join(folder, name));
+          const here = this.workspace.own(join(folder, name));
           if (!lstatSync(here).isDirectory()) continue;
           if (old) {
             const target = join(folder, id);
             const row = this.row(id);
             if (row?.path !== join(target, MANIFEST)) continue;
-            if (existsSync(this.workspace.resolve(target))) {
+            if (existsSync(this.workspace.own(target))) {
               if (row.updated_at >= Number(at)) rmSync(here, { recursive: true, force: true });
-            } else if (!("error" in this.readStored(join(folder, name, MANIFEST)))) renameSync(here, this.workspace.resolve(target));
+            } else if (!("error" in this.readStored(join(folder, name, MANIFEST)))) renameSync(here, this.workspace.own(target));
           } else if (!writing(Number(pid), here) || this.now() - Number(at) > 60 * 60 * 1000) {
             rmSync(here, { recursive: true, force: true });
           }
@@ -1280,7 +1280,7 @@ export class PageStore {
 
   /** An artifact's stored file, or its folder, taken away. */
   private removeStored(path: string): void {
-    const abs = this.workspace.resolve(path);
+    const abs = this.workspace.own(path);
     if (isFolderPath(path)) rmSync(dirname(abs), { recursive: true, force: true });
     else if (existsSync(abs)) unlinkSync(abs);
   }
@@ -1516,7 +1516,7 @@ export class PageStore {
     const info = this.db
       .prepare(`DELETE FROM pages WHERE project_slug = ?`)
       .run(projectSlug);
-    const abs = this.workspace.resolve(join("projects", projectSlug));
+    const abs = this.workspace.own(join("projects", projectSlug));
     rmSync(abs, { recursive: true, force: true });
     this.removed(going);
     return { removed: info.changes, keptInTrash: trashed.length };
@@ -1531,7 +1531,7 @@ export class PageStore {
    */
   refuseTrashClash(projectSlug: string): void {
     for (const row of this.projectTrash(projectSlug)) {
-      const taken = trashMoves(row).find(([was, to]) => existsSync(this.workspace.resolve(was)) && existsSync(this.workspace.resolve(to)));
+      const taken = trashMoves(row).find(([was, to]) => existsSync(this.workspace.own(was)) && existsSync(this.workspace.own(to)));
       if (taken) throw new Error(`${taken[1]} is already there, so the project ${projectSlug} is not deleted: its trashed artifact ${row.id} would go there. Move that away or delete it, then delete the project again`);
     }
   }
@@ -1545,9 +1545,9 @@ export class PageStore {
     const moves = trashMoves(row);
     const rel = isFolderPath(row.path) ? join(moves[0]![1], MANIFEST) : moves[0]![1];
     for (const [was, to] of moves) {
-      const src = this.workspace.resolve(was);
+      const src = this.workspace.own(was);
       if (!existsSync(src)) continue;
-      const dest = this.workspace.resolve(to);
+      const dest = this.workspace.own(to);
       mkdirSync(dirname(dest), { recursive: true });
       renameSync(src, dest);
     }

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { outsideCaller, turnStop, underAuto } from "../kernel/caller.js";
 import { inMaintenance } from "../kernel/caretaker.js";
-import { AGENT_FILE_WRITES, ENV_FILES, foldName, RESERVED, SHUT_TO_APPS } from "../kernel/files.js";
+import { AGENT_FILE_WRITES, appJail, foldName, RESERVED, SHUT_TO_APPS } from "../kernel/files.js";
 import { BACKUP_GIT_DIR, DB_SNAPSHOT } from "../ops/backup.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
@@ -108,7 +108,7 @@ export const WIDE_WRITES = "workspace";
 
 /** True when the call asks to write anywhere in the workspace. */
 function wide(input: Record<string, unknown>): boolean {
-  return input["writes"] === WIDE_WRITES;
+  return input["writes"] === WIDE_WRITES && outsideCaller() === undefined;
 }
 
 /**
@@ -191,7 +191,7 @@ export async function runShell(
     auto?: boolean;
     /**
      * True for an outside app's work, on the owner's yes: it reads no env
-     * file wherever one is, and plants nothing in the folders it may write
+     * file or folder of KOS's wherever one is (appJail), and plants nothing in the folders it may write
      * that KOS, git or a coding agent there would later run or be told by.
      */
     app?: boolean;
@@ -206,7 +206,7 @@ export async function runShell(
         workspaceRoot: opts.workspaceRoot,
         writes: [tmp],
         hidden: [...UNREAD.map((name) => join(opts.workspaceRoot, name)), ...(opts.hidden ?? [])],
-        unreadable: [GIT_INFO_ATTRIBUTES, ...(opts.app ? [ENV_FILES] : [])],
+        unreadable: [GIT_INFO_ATTRIBUTES],
         network: false,
         sealed: true,
       }
@@ -217,7 +217,7 @@ export async function runShell(
           readOnly: UNWRITTEN.map((name) => ownEntry(opts.workspaceRoot, name)),
           ...(opts.writes ? { writes: opts.writes } : {}),
           ...(opts.hidden ? { hidden: opts.hidden } : {}),
-          ...(opts.app ? { unreadable: [ENV_FILES], unwritable: [...GIT_CONTROL_WRITES, AGENT_FILE_WRITES] } : {}),
+          ...(opts.app ? { unreadable: appJail(opts.workspaceRoot).unreadable, unwritable: [...GIT_CONTROL_WRITES, AGENT_FILE_WRITES] } : {}),
         };
   // A read-only run writes no cache; an approved one keeps its home's own.
   const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : opts.dirs ? cacheEnv(opts.dirs.cache) : {};
@@ -293,11 +293,12 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           for (const dir of writes ?? []) mkdirSync(dir, { recursive: true });
           // The database is unreadable to every command but Maintenance's own, whatever spelling or glob names it.
           const repairs = inMaintenance(ctx.services?.callerProject?.());
-          // An outside app's command opens none of KOS's own files, its settings and state included.
-          const hidden = repairs ? undefined : (outsideCaller() ? SHUT_TO_APPS : DATABASE_FILES).map((name) => join(ws.root, name));
-          // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives.
-          const line = readOnly(command);
-          const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(hidden ? { hidden } : {}), ...(outsideCaller() ? { app: true } : {}), ...(dirs ? { dirs } : {}) });
+          // An outside app's command opens none of KOS's own files and folders, its settings and state included.
+          const app = outsideCaller() !== undefined;
+          const hidden = repairs ? undefined : app ? appJail(ws.root).hidden : DATABASE_FILES.map((name) => join(ws.root, name));
+          // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives. An app's never does.
+          const line = app ? undefined : readOnly(command);
+          const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(hidden ? { hidden } : {}), ...(app ? { app: true } : {}), ...(dirs ? { dirs } : {}) });
           return JSON.stringify(result);
         },
         // Risky by floor, as the spec says; a line that provably only reads

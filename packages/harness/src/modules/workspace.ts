@@ -96,7 +96,7 @@ export function readWorkspaceModules(ws: Workspace): { modules: WorkspaceModule[
   const invalid: InvalidModule[] = [];
   let root: string;
   try {
-    root = ws.resolve(MODULES_DIR);
+    root = ws.own(MODULES_DIR);
   } catch {
     return { modules, invalid };
   }
@@ -142,7 +142,7 @@ export const MODULE_DATA_DIR = "data";
  * data/, which the module's own server writes.
  */
 export function moduleHash(ws: Workspace, module: WorkspaceModule): string {
-  return folderHash(ws.resolve(module.dir), [MODULE_DATA_DIR]);
+  return folderHash(ws.own(module.dir), [MODULE_DATA_DIR]);
 }
 
 /** What the owner switches on: the module's folder as it is now. */

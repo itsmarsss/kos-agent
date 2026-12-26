@@ -3,7 +3,9 @@ import { basename, dirname, extname, join, relative as pathRelative, sep } from 
 
 import { isOffice, officeNote, officeText } from "../files/office.js";
 import { isPdf, pdfText } from "../files/pdftext.js";
+import { ownFolder } from "../mcpserver/ceiling.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
+import type { OutsideCaller } from "./caller.js";
 
 /**
  * Browsing the workspace for the dashboard.
@@ -277,7 +279,7 @@ export function isReserved(root: string, rel: string): boolean {
   return isReservedName(firstSegment(rel)) || isReservedName(firstSegment(foldedPath(root, rel)));
 }
 
-/** What an outside app's work never opens, at the workspace's root: KOS's own files, and an env file's keys. */
+/** What an unasked program, and an outside app's work, never opens at the workspace's root: KOS's own files, and an env file's keys. */
 export const SHUT_TO_APPS: readonly string[] = [...RESERVED, ".env"];
 
 /** An env file by any of its names (.env.local), wherever it is: as a sandbox names it, over absolute paths. */
@@ -288,6 +290,58 @@ const namesOf = (root: string, rel: string): string[][] => [rel, foldedPath(root
 
 export function shutToApps(root: string, rel: string): boolean {
   return isReserved(root, rel) || namesOf(root, rel).some((names) => names.some((name) => name.startsWith(".env")));
+}
+
+/**
+ * Every folder KOS itself makes at the workspace's root, and whether an
+ * outside app's work may open it as files. One is shut unless it is said
+ * here to be open: what KOS writes for itself holds what it concluded from
+ * everything, mail included (memory/), or its own instructions, and what an
+ * app may have of it is given by its own door (memory_recall,
+ * artifacts_read), which knows whose it is. files.test.ts holds the source
+ * to this list.
+ */
+export const KOS_FOLDERS: ReadonlyMap<string, "open" | "shut"> = new Map([
+  // The owner's work, and what they sent KOS.
+  ["projects", "open"],
+  ["uploads", "open"],
+  // A blob's brief and what it keeps, a skill, a module, memory's pages.
+  ["blobs", "shut"],
+  ["agents", "shut"],
+  ["skills", "shut"],
+  ["modules", "shut"],
+  ["library", "shut"],
+  ["memory", "shut"],
+  ["artifacts", "shut"],
+  // What a browser signed in as the owner fetched, and every chat's leavings: an app's own folder in it is its own (ownFolder).
+  ["downloads", "shut"],
+  ["scratch", "shut"],
+]);
+
+/** The same inside a project's folder: its artifacts and their versions, its daemons' logs, its chats' downloads. */
+const SHUT_IN_PROJECTS: readonly string[] = ["pages", "daemons", "downloads"];
+
+/** Whether a path is one an outside app's work opens on no yes: KOS's own, or in a folder KOS keeps for itself. */
+export function closedToApp(root: string, rel: string, app: OutsideCaller): boolean {
+  if (shutToApps(root, rel)) return true;
+  const own = ownFolder(app).split("/").map(foldName);
+  return namesOf(root, rel).some((names) => {
+    if (own.every((name, i) => names[i] === name)) return false;
+    const [top = "", , inside = ""] = names;
+    return top.startsWith(".") || KOS_FOLDERS.get(top) === "shut" || (top === "projects" && SHUT_IN_PROJECTS.includes(inside));
+  });
+}
+
+/** A name in either case, as a regex both sandboxes read. */
+const anyCase = (name: string): string => name.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
+
+/** The same for a program an app's work runs on the owner's yes: what its sandbox covers over, save the folders it may write. */
+export function appJail(root: string): { hidden: string[]; unreadable: string[] } {
+  const shut = [...KOS_FOLDERS].flatMap(([name, how]) => (how === "shut" ? [name] : []));
+  return {
+    hidden: [...SHUT_TO_APPS, ...shut].map((name) => join(root, name)),
+    unreadable: [ENV_FILES, `/${anyCase("projects")}/[^/]+/(${SHUT_IN_PROJECTS.map(anyCase).join("|")})(/|$)`],
+  };
 }
 
 /** Folders at the workspace's root whose files KOS runs, or is told by, as its own: a blob's brief, a skill, a module, its memory's pages. */

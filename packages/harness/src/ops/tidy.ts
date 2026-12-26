@@ -1,10 +1,9 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
-import { LAYOUT_FOLDERS } from "@kos/shared";
 
 import { MAINTENANCE } from "../kernel/caretaker.js";
-import { RESERVED, uniqueName } from "../kernel/files.js";
+import { KOS_FOLDERS, RESERVED, uniqueName } from "../kernel/files.js";
 import type { Workspace } from "../store/workspace.js";
 import { ensureAuditSchema } from "./audit.js";
 
@@ -21,7 +20,7 @@ import { ensureAuditSchema } from "./audit.js";
  */
 
 /** Top-level names that are KOS's own layout, never a project's misplaced work. */
-const KEPT = new Set([...LAYOUT_FOLDERS, ...RESERVED, "uploads", "downloads", "artifacts", "modules", "library"]);
+const KEPT = new Set([...KOS_FOLDERS.keys(), ...RESERVED]);
 
 /** Tools whose path argument is a file the call wrote, by the argument that names it. */
 const WRITES: Record<string, string> = {

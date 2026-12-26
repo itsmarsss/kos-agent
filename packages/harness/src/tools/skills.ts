@@ -226,7 +226,7 @@ export function createSkillsModule(deps: SkillsModuleDeps): KosModule {
             throw new Error(`${skill.manifest.name} is a script skill: run it with skills.run`);
           }
           assertOn(skill);
-          return readFileSync(ws.resolve(skill.file), "utf8");
+          return readFileSync(ws.own(skill.file), "utf8");
         },
         {
           floor: "safe",

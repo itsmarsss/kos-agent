@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { resolvePath } from "../jail/resolvePath.js";
-import { outsideReach } from "../kernel/caller.js";
-import { shutToApps } from "../kernel/files.js";
+import { outsideCaller, outsideReach, type OutsideCaller } from "../kernel/caller.js";
+import { closedToApp, shutToApps } from "../kernel/files.js";
 import { openDatabase, openReadOnlyDatabase, type Db, type Scrub } from "./db.js";
 
 /** The single SQLite file at the workspace root. */
@@ -60,12 +60,27 @@ export class Workspace {
 
   /**
    * Resolve a workspace-relative path through the jail gate. For an outside
-   * app's call it is the ceiling too: KOS's own files are refused by where
-   * the path lands, whatever tool asked, in whatever chat, on whatever yes.
+   * app's call it is the ceiling too: KOS's own files and folders are
+   * refused by where the path lands, whatever tool asked, in whatever chat,
+   * on whatever yes.
    */
   resolve(requestPath: string): string {
-    const abs = resolvePath(this.root, requestPath);
-    if (outsideReach.getStore() && shutToApps(this.root, relative(this.root, abs))) throw new Error("that is one of KOS's own files, which an outside app's work never opens");
+    return this.gate(requestPath, closedToApp);
+  }
+
+  /**
+   * The same for the store that keeps one of KOS's own folders (artifacts,
+   * blobs, skills, modules), which answers an app by its own rules rather
+   * than by the file. Never for a path a call named.
+   */
+  own(path: string): string {
+    return this.gate(path, shutToApps);
+  }
+
+  private gate(path: string, shut: (root: string, rel: string, app: OutsideCaller) => boolean): string {
+    const abs = resolvePath(this.root, path);
+    const app = outsideReach.getStore() ? outsideCaller() : undefined;
+    if (app && shut(this.root, relative(this.root, abs), app)) throw new Error("that is one of KOS's own files, which an outside app's work never opens");
     return abs;
   }
 

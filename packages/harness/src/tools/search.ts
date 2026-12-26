@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-import { turnStop } from "../kernel/caller.js";
-import { firstSegment, foldName, RESERVED } from "../kernel/files.js";
+import { outsideCaller, turnStop, type OutsideCaller } from "../kernel/caller.js";
+import { closedToApp, firstSegment, foldName, RESERVED } from "../kernel/files.js";
 import type { EmbeddingProvider } from "../memory/embeddings.js";
 import type { EventLog } from "../memory/events.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
@@ -36,6 +36,19 @@ export interface SearchModuleOptions {
 /** A path in a folder of what came from outside: what the owner was sent, what a browser downloaded. */
 const INBOUND_PATH = /(^|\/)(uploads|downloads)\//i;
 
+/** The files a hit's line may be from: a path may hold ":3:" itself, and so may the line's text, so every place it could split is one. */
+const pathsOf = (line: string): string[] => [...line.matchAll(/:\d+:/g)].map((m) => line.slice(0, m.index).replace(/^(\.\/)+/, ""));
+
+/** Hits in what an outside app's work may not open, taken out, and not said to be there. */
+function withoutClosed(ws: Workspace, app: OutsideCaller, output: string): string {
+  const closed = new Map<string, boolean>();
+  const shut = (path: string): boolean => {
+    if (!closed.has(path)) closed.set(path, closedToApp(ws.root, path, app));
+    return closed.get(path)!;
+  };
+  return output.split("\n").filter((line) => !pathsOf(line).some(shut)).join("\n") || "(no matches)";
+}
+
 /**
  * Hits in files that came from outside, left out of a search that did not
  * ask for them.
@@ -53,9 +66,7 @@ export function withholdOutside(output: string, outside: readonly string[]): str
   const files = new Set<string>();
   let left = 0;
   for (const line of output.split("\n")) {
-    // A path may hold ":3:" itself, and so may the line's text: every place the line could split is tried, and any that names outside text holds it.
-    const paths = [...line.matchAll(/:\d+:/g)].map((m) => line.slice(0, m.index).replace(/^(\.\/)+/, ""));
-    const path = paths.find((p) => INBOUND_PATH.test(p) || outside.includes(p));
+    const path = pathsOf(line).find((p) => INBOUND_PATH.test(p) || outside.includes(p));
     if (path !== undefined) {
       left++;
       files.add(path);
@@ -105,7 +116,9 @@ async function grep(
   input: Record<string, unknown>,
   opts: SearchModuleOptions,
 ): Promise<string> {
-  const found = await grepAll(ws, ctx, rgPath, input);
+  const app = outsideCaller();
+  const all = await grepAll(ws, ctx, rgPath, input);
+  const found = app ? withoutClosed(ws, app, all) : all;
   const outside = opts.outside?.() ?? [];
   const asked = typeof input.path === "string" ? placeFor(ws, ctx, input.path).rel : "";
   // Asked for outside text by name, or by its folder: given whole.

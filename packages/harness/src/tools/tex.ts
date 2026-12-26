@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs
 import { basename, dirname, extname, join, relative } from "node:path";
 
 import { outsideCaller, turnStop } from "../kernel/caller.js";
-import { appWriteRefusal, ENV_FILES, SHUT_TO_APPS } from "../kernel/files.js";
+import { appJail, appWriteRefusal, SHUT_TO_APPS } from "../kernel/files.js";
+import { ownFolder } from "../mcpserver/ceiling.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { runCaptured, stopOf } from "../sandbox/capture.js";
@@ -107,7 +108,8 @@ export function createTexModule(options: TexModuleOptions = {}): KosModule {
           const { abs: source, rel: lands } = placeFor(ws, ctx, rel);
           if (!existsSync(source)) throw new Error(`no such file: ${rel}`);
           // The PDF is written beside it.
-          const refused = outsideCaller() ? appWriteRefusal(ws.root, lands) : undefined;
+          const app = outsideCaller();
+          const refused = app ? appWriteRefusal(ws.root, lands) : undefined;
           if (refused) throw new Error(refused);
           const seconds =
             typeof input["timeout"] === "number" && input["timeout"] > 0 ? Math.min(input["timeout"], MAX_TIMEOUT_SECONDS) : timeoutSeconds;
@@ -123,9 +125,8 @@ export function createTexModule(options: TexModuleOptions = {}): KosModule {
           try {
             const command = jailedProgram(file, ["-X", "compile", "--untrusted", "--keep-logs", "--outdir", tmp, basename(source)], {
               workspaceRoot: ws.root,
-              writes: [tmp, cache],
-              hidden: SHUT_TO_APPS.map((name) => join(ws.root, name)),
-              ...(outsideCaller() ? { unreadable: [ENV_FILES] } : {}),
+              writes: [tmp, cache, ...(app ? [join(ws.root, ownFolder(app))] : [])],
+              ...(app ? appJail(ws.root) : { hidden: SHUT_TO_APPS.map((name) => join(ws.root, name)) }),
               // It runs unasked, so nothing it starts may act for it outside the sandbox; the network stays, for the bundle.
               sealed: true,
               services: BUNDLE_SERVICES,

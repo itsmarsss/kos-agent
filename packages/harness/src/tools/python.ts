@@ -7,7 +7,8 @@ import { dirname, extname, join, sep } from "node:path";
 import type { ToolImage } from "../models/types.js";
 import { outsideCaller, turnStop } from "../kernel/caller.js";
 import { CONTAINED_BEYOND_AUTO } from "../risk/beyondauto.js";
-import { ENV_FILES, SHUT_TO_APPS } from "../kernel/files.js";
+import { appJail, SHUT_TO_APPS } from "../kernel/files.js";
+import { ownFolder } from "../mcpserver/ceiling.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
@@ -180,7 +181,9 @@ export function createPythonModule(options: PythonModuleOptions = {}): KosModule
           const tmp = join(ws.root, ".kos", "tmp", `python-${id}`);
           // The home's own cache: matplotlib's and anything XDG keeps are loaded by the next run, so never another home's.
           const cache = join(homeDirs(ws, ctx).cache, "python");
-          const outRel = `scratch/python/${id}`;
+          // An outside app's files are left where it may read them back, and nowhere else.
+          const app = outsideCaller();
+          const outRel = app ? `${ownFolder(app)}/python/${id}` : `scratch/python/${id}`;
           const out = ws.resolve(outRel);
           const env = childEnv({ home: ws.root, tmp });
           const program = options.python ?? "python3";
@@ -197,9 +200,8 @@ export function createPythonModule(options: PythonModuleOptions = {}): KosModule
           try {
             const command = jailedProgram(interpreter.file, [script], {
               workspaceRoot: ws.root,
-              writes: [out, tmp, cache],
-              hidden: SHUT_TO_APPS.map((name) => join(ws.root, name)),
-              ...(outsideCaller() ? { unreadable: [ENV_FILES] } : {}),
+              writes: [...(app ? [join(ws.root, ownFolder(app))] : [out]), tmp, cache],
+              ...(app ? appJail(ws.root) : { hidden: SHUT_TO_APPS.map((name) => join(ws.root, name)) }),
               reads: interpreter.libraries,
               network: false,
               // It runs unasked, so nothing it starts may act for it outside the sandbox: no app opened, no Apple Event, no daemon.
