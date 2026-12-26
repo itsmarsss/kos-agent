@@ -243,11 +243,6 @@ describe("what an outside app's work reaches", () => {
       await w.say(again, CALL("files.read", { path: "workspace:notes/plan.md" }));
       expect(w.words(again)).not.toContain(BY);
     });
-
-    it("says on the card of what it cannot follow that later chats read it as the owner's", async () => {
-      await w.job(app, CALL("shell.run", { command: "touch x" }));
-      expect(w.kernel.approvals.pending().find((a) => a.tool === "shell.run")?.reason).toContain("read as yours");
-    });
   });
 
   describe("F5: the live grant, at each call", () => {

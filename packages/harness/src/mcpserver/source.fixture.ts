@@ -25,17 +25,18 @@ function enclosing(lines: readonly string[], at: number): string {
   return "?";
 }
 
-/** Every place in the packages that make up a host whose line matches, as `file:function`; one `but` matches, there or on the line before, is not one. */
+/** Every place in the packages that make up a host whose line matches, as `file:function`, with how many there are when a function has more than one; one `but` matches, there or on the line before, is not one. */
 export function placesOf(what: RegExp, but?: RegExp): string[] {
-  const found = new Set<string>();
+  const found = new Map<string, number>();
   for (const pkg of ["harness", "cli", "browser", "computer"]) {
     for (const file of sources(pkg)) {
       const lines = readFileSync(file, "utf8").split("\n");
       lines.forEach((line, i) => {
         if (/^\s*(?:\*|\/\/)/.test(line) || !what.test(line) || but?.test(`${lines[i - 1] ?? ""}\n${line}`)) return;
-        found.add(`${relative(PACKAGES, file)}:${enclosing(lines, i)}`);
+        const place = `${relative(PACKAGES, file)}:${enclosing(lines, i)}`;
+        found.set(place, (found.get(place) ?? 0) + 1);
       });
     }
   }
-  return [...found].sort();
+  return [...found].map(([place, n]) => (n === 1 ? place : `${place} x${n}`)).sort();
 }

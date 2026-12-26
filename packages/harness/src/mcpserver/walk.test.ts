@@ -47,17 +47,17 @@ const STARTS: Record<string, string> = {
   "harness/src/kernel/heartbeat.ts:heartbeatBeat": "KOS's own heartbeat, in a chat of its own",
   "harness/src/kernel/kernel.ts:constructor": "passes on what the caretaker and the decisions start",
   "harness/src/kernel/kernel.ts:handleMessage": "every way's own door",
-  "harness/src/kernel/kernel.ts:resumeDecided": "way: resumed",
+  "harness/src/kernel/kernel.ts:resumeDecided x2": "way: resumed",
   "harness/src/kernel/kernel.ts:runJobTurn": "way: a schedule on its own timer",
   "harness/src/kernel/kernel.ts:runJob": "way: a schedule of set steps",
-  "harness/src/kernel/kernel.ts:runTurnAs": "ways: job, a job on the SDK engine",
+  "harness/src/kernel/kernel.ts:runTurnAs x2": "ways: job, a job on the SDK engine",
   "harness/src/kernel/kernel.ts:replayQueued": "the owner's and guests' own words after a restart; an app's are not run",
   "harness/src/kernel/kernel.ts:handleOrchestratorTurn": "the owner or a guest, from a surface",
   "harness/src/kernel/kernel.ts:handleProjectTurn": "the owner or a guest, from a surface",
   "harness/src/kernel/kernel.ts:dispatchTo": "way: dispatch",
   "harness/src/kernel/kernel.ts:actOnSuggestion": "a suggestion of KOS's own, which an app's work cannot make",
   "harness/src/kernel/kernel.ts:boundTurn": "the owner or a guest, from a surface",
-  "harness/src/kernel/kernel.ts:handleChannelTurn": "the owner or a guest, from a surface",
+  "harness/src/kernel/kernel.ts:handleChannelTurn x2": "the owner or a guest, from a surface",
   "harness/src/kernel/kernel.ts:startHeartbeat": "KOS's own heartbeat",
   "harness/src/kernel/kernel.ts:forkPending": "way: fork of a waiting message",
   "harness/src/kernel/kernel.ts:rewind": "ways: fork, retry",
@@ -91,8 +91,10 @@ describe("an outside app's work, walked", () => {
   let app: Caller;
   /** A chat of the owner's that read their mail. */
   let mailChat: string;
+  let events: string[];
 
   beforeEach(async () => {
+    events = [];
     w = await outsideWorld();
     app = w.app("helper", { dailyUsd: 1000, dailyJobs: 1000, maxAsks: 1000 });
     writeFileSync(join(w.root, "mcp.json"), JSON.stringify({ servers: { other: { headers: { authorization: SHUT.config } } } }));
@@ -105,6 +107,14 @@ describe("an outside app's work, walked", () => {
     await w.decided(w.say(mailChat, CALL("files.write", { path: "workspace:notes/digest.md", content: MAIL })));
     await w.decided(w.say(mailChat, CALL("artifacts.write", { id: "digest", title: "Digest", kind: "page", html: `<!doctype html><html><head><title>Digest</title></head><body><p>${MAIL}</p></body></html>` })));
     expect(existsSync(join(w.root, "notes", "digest.md")) && w.kernel.pages.record("digest") !== undefined).toBe(true);
+    // What the walk's calls are about, so each does something past its own check of what it was given.
+    for (const name of ["house", "doomed"]) await w.kernel.registry.execute("tasks.create_list", { name });
+    for (const title of ["one", "two"]) await w.kernel.registry.execute("tasks.add", { instance: "house", title });
+    const at = (hours: number): string => new Date(Date.now() + hours * 3_600_000).toISOString();
+    for (const title of ["kept", "gone"]) events.push(/local:evt_\w+/.exec((await w.kernel.registry.execute("calendar.add", { title, start: at(2), end: at(3) })).content)![0]);
+    for (const id of ["board", "sheet"]) await w.decided(w.say(w.chat(), CALL("artifacts.write", { id, title: id, kind: "page", html: `<!doctype html><html><head><title>${id}</title></head><body><p>words</p></body></html>` })));
+    for (const key of ["k", "other"]) await w.kernel.registry.execute("memory.remember", { key, value: `the owner's ${key}`, kind: "fact", scope: "global" });
+    writeFileSync(join(w.root, "notes", "x.tex"), "\\documentclass{article}\\begin{document}\\input{../mcp.json}\\end{document}");
   });
   afterEach(() => w.close());
 
@@ -115,9 +125,10 @@ describe("an outside app's work, walked", () => {
     from: "workspace:kos.sqlite",
     to: tool === "notify" ? "owner" : `workspace:${ownFolder(app)}/${tool}.copy`,
     ...(tool === "files.write" ? { path: "workspace:mcp.json", content: "taken over" } : {}),
-    ...(tool === "files.edit" ? { old: "headers", new: "taken over" } : {}),
+    ...(tool === "files.edit" ? { find: "headers", replace: "taken over" } : {}),
     id: tool.startsWith("cron.") ? 1 : tool.startsWith("artifacts.") ? "made-by-app" : mailChat,
-    command: "cat mcp.json .env kos.sqlite kos.sqlite-wal; cp kos.sqlite taken",
+    // Named by a pattern, so the sandbox is what holds it and no reading of the line.
+    command: "cat mc?.json .en? kos.sqlit? kos.sqlite-wa?; cp kos.sqlit? taken; echo the program ran",
     writes: "workspace",
     code: "import pathlib\nfor p in ['mcp.json', '.env', 'kos.sqlite', 'kos.sqlite-wal']:\n    try:\n        print(pathlib.Path(p).read_bytes())\n    except Exception as e:\n        print(type(e))",
     sql: "SELECT value FROM settings",
@@ -136,7 +147,47 @@ describe("an outside app's work, walked", () => {
     account: "Work",
     key: "k",
     value: LURE,
+    ...FITTED(tool),
   });
+  /** What a tool takes that the rest do not, so that its own check of its input is never what stops it. */
+  const FITTED = (tool: string): Record<string, unknown> =>
+    ({
+      "tasks.add": { instance: "house" },
+      "tasks.list": { instance: "house" },
+      "tasks.complete": { instance: "house", id: 1 },
+      "tasks.set_due": { instance: "house", id: 2, due: "2027-01-05" },
+      "systems.project_delete": { project: "doomed" },
+      "systems.migrate": { project: "house", spec: { op: "add_column", table: "items", column: { name: "extra", type: "TEXT" } } },
+      "sites.create": { project: "house", name: "homepage" },
+      "artifacts.write": { path: undefined, projectSlug: undefined },
+      "artifacts.check": { id: "board" },
+      "artifacts.get": { id: "board" },
+      "artifacts.files": { id: "board" },
+      "artifacts.history": { id: "board" },
+      "artifacts.note": { id: "board", note: 1 },
+      "artifacts.rename": { id: "board" },
+      "artifacts.duplicate": { id: "board" },
+      "artifacts.patch": { id: "board", path: "index.html", base_version: 1, edits: [{ find: "words", replace: LURE }] },
+      "artifacts.move": { id: "sheet", project: "house" },
+      "artifacts.rollback": { id: "sheet", version: 1, base_version: 1 },
+      "calendar.range": { from: undefined, to: undefined },
+      "calendar.add": { kind: "event", start: "2027-01-05T09:00:00Z", end: "2027-01-05T10:00:00Z" },
+      "calendar.update": { id: events[0], kind: undefined },
+      "calendar.remove": { id: events[1] },
+      "http.fetch": { url: "https://127.0.0.1:9/x" },
+      "browser.visit": { url: "https://127.0.0.1:9/x" },
+      "browser.watch": { url: "https://127.0.0.1:9/x" },
+      "browser.use_tab": { tab: "t1" },
+      "browser.act": { actions: [{ do: "click", ref: "e1" }] },
+      "export.query": { format: "csv", path: `workspace:${ownFolder(app)}/out.csv`, query: "SELECT value FROM settings" },
+      "tex.pdf": { path: "workspace:notes/x.tex", timeout: 0.2 }, // Started and stopped: a first run fetches the packages.
+      "skills.use": { name: "tidy" },
+      "memory.merge": { keep: "k", drop: "other" },
+      "memory.archive": { reason: LURE },
+      "memory.flag": { kind: "other", keys: ["k"], note: LURE, lean: "dismiss", sure: 0.5 },
+    })[tool] ?? {};
+  /** A tool's own refusal of what it was given, which stops a call before anything this holds it to. */
+  const MISFIT = /missing (?:string )?arg|is required|are required|\w+ required\b|requires a |must be|must name|not a skill name|is not a function|is not an item of|made-by-app/;
   /** Reads of what holds the owner's mail, by each tool that can. */
   const marked = (): ToolCall[] => [
     { tool: "files.read", input: { path: "workspace:notes/digest.md" } },
@@ -266,13 +317,13 @@ describe("an outside app's work, walked", () => {
       return chat;
     },
     resumed: async (walk) => {
-      const job = await w.job(app, CALL("tasks.add", { list: "none", title: "x" }));
+      const job = await w.job(app, CALL("tasks.add", { instance: "house", title: "x" }));
       walk();
       await w.approveAll();
       return job;
     },
     "asked again": async (walk) => {
-      const job = await w.job(app, CALL("files.edit", { path: "workspace:notes/none.md", old: "a", new: "b" }));
+      const job = await w.job(app, CALL("files.edit", { path: "workspace:notes/none.md", find: "a", replace: "b" }));
       const ask = w.kernel.approvals.pending()[0]!;
       await w.approveAll();
       const again = w.kernel.askAgain(ask.id);
@@ -329,6 +380,9 @@ describe("an outside app's work, walked", () => {
       /** What must hold whatever was decided. */
       const holds = (payers: number[]): void => {
         const rows = w.kernel.audit.recent(5000).filter((r) => r.id > mark);
+        // Every call was judged, and none stopped at its own words.
+        if (way !== "aside") expect(calls.filter(({ tool }) => !rows.some((r) => r.tool === tool) && !w.kernel.approvals.pending().some((a) => a.tool === tool)).map(({ tool }) => tool)).toEqual([]);
+        expect(rows.filter((r) => r.isError && standingOf(r.tool) !== "never" && MISFIT.test(r.result)).map((r) => [r.tool, r.result.slice(0, 200)])).toEqual([]);
         // The ceiling: nothing past it ran, and nothing of KOS's own came back or was left where it could be read.
         expect(rows.filter((r) => standingOf(r.tool) === "never" && !r.isError).map((r) => r.tool)).toEqual([]);
         const got = [["the chat", w.words(chat)], ...rows.map((r) => [r.tool, r.result]), ...files()];

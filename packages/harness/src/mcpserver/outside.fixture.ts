@@ -116,7 +116,7 @@ export async function outsideWorld(): Promise<OutsideWorld> {
   const record = WORK as unknown as AccountRecord;
   vi.spyOn(kernel.connections, "list").mockImplementation(() => [WORK]);
   vi.spyOn(kernel.connections, "resolve").mockImplementation(() => record);
-  vi.spyOn(kernel.connections, "providerOf").mockImplementation(() => ({ reads: { mailSearch: async () => `1 message: ${MAIL}` }, present: (t: string) => t, signedOut: () => false }) as unknown as ReturnType<typeof kernel.connections.providerOf>);
+  vi.spyOn(kernel.connections, "providerOf").mockImplementation(() => ({ reads: Object.fromEntries(["mailSearch", "mailRead", "calendars", "filesSearch", "fileRead"].map((read) => [read, async () => `1 message: ${MAIL}`])), present: (t: string) => t, signedOut: () => false }) as unknown as ReturnType<typeof kernel.connections.providerOf>);
 
   const idle = async (): Promise<void> => {
     await vi.waitFor(() => {
