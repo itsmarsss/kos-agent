@@ -23,8 +23,12 @@ export interface Went {
   taken: boolean;
   /** Its place among all that went, for those given back to stand in the order they were said. */
   n: number;
-  /** How many times its chat already had these words, on their way ones included; none where its lines are not known. */
-  had?: number;
+}
+
+/** One of the owner's messages as a chat shows it, and when it was said; none for a line kept before lines kept their time. */
+export interface Said {
+  text: string;
+  at?: number;
 }
 
 export class Wents {
@@ -33,11 +37,13 @@ export class Wents {
   /** Those given back as KOS never said it took them, which it may say yet. */
   private lapsed: Went[] = [];
   /** The owner's words in each chat shown, as it was last. */
-  private readonly lines = new Map<string, string[]>();
+  private readonly lines = new Map<string, Said[]>();
+  /** The latest any of them was said, by chat, whether it still stands there or not. */
+  private readonly newest = new Map<string, number>();
   private count = 0;
 
   add(chat: string | null, words: Words, now = Date.now()): void {
-    this.all = [...this.all, { chat, words, at: now, taken: false, n: this.place(), ...this.had(chat, words) }].slice(-KEPT);
+    this.all = [...this.all, { chat, words, at: now, taken: false, n: this.place() }].slice(-KEPT);
   }
 
   /** The place of one that went from elsewhere: after all that did from here. */
@@ -47,15 +53,17 @@ export class Wents {
 
   /**
    * KOS has it, in this chat: one said before the chat had a name is that chat's from here on. One given back
-   * already is answered, for the box to give up: KOS may yet fail it, so it is kept like the rest.
+   * already is answered, for the box to give up: KOS may yet fail it, so it is kept like the rest. `since`, when the
+   * turn on these words began: one whose words the chat has already is told again, and is no other message's.
    */
-  taken(chat: unknown, said: unknown): Went | undefined {
+  taken(chat: unknown, said: unknown, since?: unknown): Went | undefined {
+    if (typeof since === "number" && typeof chat === "string" && this.lines.get(chat)?.some((l) => l.text === said && (l.at ?? 0) >= since)) return undefined;
     const mine = this.all.find((w) => !w.taken && is(w, chat, said));
     const late = mine ? undefined : this.lapsed.find((w) => is(w, chat, said));
     const went = mine ?? late;
     if (!went) return undefined;
     went.taken = true;
-    if (typeof chat === "string" && went.chat === null) Object.assign(went, { chat, ...this.had(chat, went.words) });
+    if (typeof chat === "string" && went.chat === null) went.chat = chat;
     if (!late) return undefined;
     this.lapsed = this.lapsed.filter((w) => w !== late);
     this.all = [...this.all, late];
@@ -73,10 +81,23 @@ export class Wents {
   }
 
   /** A chat as KOS shows it: what it has now is kept there. Those given back already that it has after all. */
-  shown(chat: string | null, lines: string[]): Went[] {
-    if (chat !== null) this.lines.set(chat, lines);
+  shown(chat: string | null, lines: Said[]): Went[] {
+    if (chat === null) return [];
+    const before = this.lines.get(chat);
+    const newest = this.newest.get(chat) ?? 0;
+    this.lines.set(chat, lines);
+    this.newest.set(chat, Math.max(newest, ...lines.map((l) => l.at ?? 0)));
     // An older line with the same words is not this one: where it is not known whether there was any, only KOS's word counts.
-    const has = (w: Went): boolean => w.chat === chat && w.had !== undefined && times(lines, w.words.words) > w.had;
+    if (!before) return [];
+    // Known by when it was said: an older one may go as this one lands. Lines with no time are counted. The first sent is the first there.
+    const untimed = (of: Said[], words: string): number => of.filter((l) => l.text === words && !l.at).length;
+    const waiting = [...this.all, ...this.lapsed].filter((w) => w.chat === chat).sort((a, b) => a.n - b.n);
+    const there = new Set<Went>();
+    for (const words of new Set(waiting.map((w) => w.words.words))) {
+      const more = lines.filter((l) => l.text === words && (l.at ?? 0) > newest).length + Math.max(0, untimed(lines, words) - untimed(before, words));
+      for (const w of waiting.filter((x) => x.words.words === words).slice(0, more)) there.add(w);
+    }
+    const has = (w: Went): boolean => there.has(w);
     const late = this.lapsed.filter(has);
     this.all = this.all.filter((w) => !has(w));
     this.lapsed = this.lapsed.filter((w) => !late.includes(w));
@@ -121,15 +142,9 @@ export class Wents {
     this.all = [];
     this.lapsed = [];
     this.lines.clear();
-  }
-
-  private had(chat: string | null, { words }: Words): { had?: number } {
-    const lines = chat === null ? undefined : this.lines.get(chat);
-    return lines ? { had: times(lines, words) + this.all.filter((w) => w.chat === chat && w.words.words === words).length } : {};
+    this.newest.clear();
   }
 }
-
-const times = (lines: string[], words: string): number => lines.filter((l) => l === words).length;
 
 /** Whether what KOS says of a message is about this one. */
 function is(w: Went, chat: unknown, said: unknown): boolean {

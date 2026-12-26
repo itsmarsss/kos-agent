@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { TAKE_MS, Wents } from "./went.js";
 
+const lines = (...said: string[]): { text: string }[] => said.map((text) => ({ text }));
 const words = (w: { words: { words: string } }[]): string[] => w.map((x) => x.words.words);
 
 describe("messages that went from the panel", () => {
@@ -21,41 +22,68 @@ describe("messages that went from the panel", () => {
 
   it("knows a message its chat already had the words of from the one before", () => {
     const went = new Wents();
-    went.shown("a", ["yes"]);
+    went.shown("a", lines("yes"));
     went.add("a", { words: "yes" }, 0);
     went.add("a", { words: "yes" }, 0);
-    went.shown("a", ["yes"]);
-    went.shown("b", ["yes", "yes", "yes"]);
-    went.shown("a", ["yes", "yes"]);
+    went.shown("a", lines("yes"));
+    went.shown("b", lines("yes", "yes", "yes"));
+    went.shown("a", lines("yes", "yes"));
     expect(words(went.late(TAKE_MS))).toEqual(["yes"]);
   });
 
   it("never takes an older line with the same words for one that went to a chat already left", () => {
     const went = new Wents();
-    went.shown("a", ["yes"]);
-    went.shown("b", []);
+    went.shown("a", lines("yes"));
+    went.shown("b", lines());
     went.add("a", { words: "yes" }, 0);
     // Not late yet, and given back: the chat has the older one alone.
-    expect(went.shown("a", ["yes"])).toEqual([]);
+    expect(went.shown("a", lines("yes"))).toEqual([]);
     expect(words(went.late(TAKE_MS))).toEqual(["yes"]);
-    expect(went.shown("a", ["yes"])).toEqual([]);
-    expect(words(went.shown("a", ["yes", "yes"]))).toEqual(["yes"]);
+    expect(went.shown("a", lines("yes"))).toEqual([]);
+    expect(words(went.shown("a", lines("yes", "yes")))).toEqual(["yes"]);
   });
 
   it("goes by KOS's word alone in a chat whose lines are not known", () => {
     const went = new Wents();
     went.add("a", { words: "yes" }, 0);
     went.add(null, { words: "go on" }, 0);
-    went.shown("a", ["yes"]);
+    went.shown("a", lines("yes"));
     expect(words(went.late(TAKE_MS))).toEqual(["yes", "go on"]);
-    expect(went.shown("a", ["yes", "yes"])).toEqual([]);
     expect(went.taken("a", "yes")?.words.words).toBe("yes");
     // One that gets its chat's name goes by that chat's lines, where they are known by then.
-    went.shown("b", ["yes"]);
+    went.shown("b", lines("yes"));
     went.add(null, { words: "yes" }, 0);
     went.taken("b", "yes");
-    went.shown("b", ["yes", "yes"]);
+    went.shown("b", lines("yes", "yes"));
     expect(went.back("b", "yes")).toBeUndefined();
+  });
+
+  it("goes by when a line was said: the chat may drop an older one with the same words as the new one lands", () => {
+    // What KOS keeps of a long chat trimmed by one, and a chat compacted to a summary.
+    for (const now of [[{ text: "and tea", at: 2 }, { text: "yes", at: 9 }], [{ text: "yes", at: 9 }]]) {
+      const went = new Wents();
+      const before = [{ text: "yes", at: 1 }, { text: "and tea", at: 2 }];
+      went.shown("a", before);
+      went.add("a", { words: "yes" }, 0);
+      went.late(TAKE_MS);
+      expect(went.shown("a", before)).toEqual([]);
+      expect(words(went.shown("a", now))).toEqual(["yes"]);
+      // Older ones back in sight, the latest gone, are no arrival.
+      went.add("a", { words: "yes" }, 0);
+      expect(went.shown("a", [{ text: "yes", at: 0.5 }, ...before])).toEqual([]);
+      expect(words(went.late(TAKE_MS))).toEqual(["yes"]);
+    }
+  });
+
+  it("takes the running turn's words, told again as the line is back, for no message but its own", () => {
+    const went = new Wents();
+    went.shown("a", [{ text: "yes", at: 5 }]);
+    went.add("a", { words: "yes" }, 0);
+    expect(went.taken("a", "yes", 4)).toBeUndefined();
+    expect(words(went.late(TAKE_MS))).toEqual(["yes"]);
+    expect(went.taken("a", "yes", 4)).toBeUndefined();
+    // A turn begun after that line is on another, which may be this one.
+    expect(went.taken("a", "yes", 6)?.words.words).toBe("yes");
   });
 
   it("gives one said before its chat had a name that chat's, once KOS says which", () => {
@@ -77,15 +105,15 @@ describe("messages that went from the panel", () => {
 
   it("answers for one given back already when KOS had it after all, once, and holds it for what may come of it", () => {
     const went = new Wents();
-    went.shown("a", []);
+    went.shown("a", lines());
     went.add("a", { words: "one" }, 0);
     went.add("a", { words: "two" }, 0);
     went.late(TAKE_MS);
     expect(went.taken("a", "one")?.words.words).toBe("one");
     expect(went.taken("a", "one")).toBeUndefined();
     expect(went.back("a", "one")?.words.words).toBe("one");
-    expect(words(went.shown("a", ["two"]))).toEqual(["two"]);
-    expect(went.shown("a", ["two"])).toEqual([]);
+    expect(words(went.shown("a", lines("two")))).toEqual(["two"]);
+    expect(went.shown("a", lines("two"))).toEqual([]);
   });
 
   it("waits again from when the line is back", () => {

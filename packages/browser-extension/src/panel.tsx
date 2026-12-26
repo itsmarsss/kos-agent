@@ -274,7 +274,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           if (conversation !== was || NEW.test(String((message["notice"] as { said?: string } | undefined)?.said ?? ""))) setMaking(false);
           const { gone } = message;
           if (typeof gone === "string" && gone !== conversation) turn({ box: sight(), gone: boxOf(chosen.current, gone) });
-          for (const late of went.shown(conversation, yourWords({ lines, sending: [] }))) turn({ box: boxFor(late.chat), had: late.n });
+          for (const late of went.shown(conversation, lines.filter((l) => l.role === "you"))) turn({ box: boxFor(late.chat), had: late.n });
           if (!names.current.taken && !sending.length) went.allTaken();
           return waitOn();
         }
@@ -287,7 +287,7 @@ function useChat(windowId: number | undefined, online: boolean): {
             if (one && strayedBack(one, message)) return waitOn();
             back = one ? [one] : [];
           } else if (typeof said === "string") {
-            const late = went.taken(about, said);
+            const late = went.taken(about, said, message["since"]);
             if (late) turn({ box: boxFor(late.chat), had: late.n });
           }
           // Another chat's, from a turn the owner moved away from: not drawn over this one.

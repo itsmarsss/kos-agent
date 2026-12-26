@@ -1023,7 +1023,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect([await inBox("c4"), await inBox("garden")]).toEqual(["for the new one", "rake the leaves"]);
 
     // Said as its chat was left, which had the same words from before: that older line is not these, which come back.
-    const before = { messages: [{ role: "you", text: "yes" }, { role: "kos", text: "Noted." }] };
+    const before = { messages: [{ role: "you", text: "yes", at: 5 }, { role: "kos", text: "Noted.", at: 6 }] };
     await show("garden", "garden", before);
     const sentBy = count();
     await read(`${MIC}.click()`);
@@ -1040,7 +1040,13 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await show("garden", "garden", before);
     await pause(200);
     await settles(BOX, "yes", "the same words as an older line");
-    expect(await inBox("garden")).toBe("yes");
+    // The turn on that older line, told again as the line is back, is not on these.
+    await status({ chat: "garden", said: "yes", taken: true, command: false, since: 4 });
+    await pause(200);
+    expect(await read(BOX)).toBe("yes");
+    // There after all, the older one trimmed as it landed.
+    await show("garden", "garden", { messages: [{ role: "you", text: "yes", at: 9 }, { role: "kos", text: "Noted.", at: 10 }] });
+    await settles(BOX, "", "known by its time");
 
     // A New chat KOS never made: what is said next is for the chat in sight, once that is known.
     const last = (): unknown[] => [events.filter((e) => e.name === "chat.send").at(-1)?.data["text"], events.filter((e) => e.name === "chat.send").at(-1)?.data["chat"]];
