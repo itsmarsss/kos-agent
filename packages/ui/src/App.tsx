@@ -1108,6 +1108,7 @@ export function App(): React.ReactElement {
   if (route.name === "chats") {
     return shell(
       <ChatsPage
+        overWork={status?.overWork === true}
         conversations={conversations}
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}
@@ -1176,6 +1177,7 @@ export function App(): React.ReactElement {
     }
     return shell(
       <ChatsPage
+        overWork={status?.overWork === true}
         conversations={conversations}
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}
@@ -1273,6 +1275,7 @@ export function App(): React.ReactElement {
     if (blobFound === "gone") return gone(<NotFound what="blob" name={name} back={{ label: "Back to Blobs", href: hrefFor({ name: "blobs" }) }} />, "Blobs", hrefFor({ name: "blobs" }));
     return shell(
       <ChatsPage
+        overWork={status?.overWork === true}
         conversations={conversations}
         projects={projects}
         loading={!read.has("conversations") || !read.has("projects")}

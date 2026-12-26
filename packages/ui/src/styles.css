@@ -2722,6 +2722,8 @@ li:hover .chats-more,
 .chats-composer .hl-mirror { background: transparent; }
 .chats-composer .hl-mirror,
 .chats-composer .hl textarea.hl-area { padding: 0.3rem 0.1rem; border-color: transparent; min-height: 0; }
+/* What stands over the words starts where they do. */
+.chats-composer .composer-over { padding-left: calc(0.1rem + 1px); }
 .chats-composer .hl textarea.hl-area:focus { border-color: transparent; }
 /* What is heard stands where the words typed do, their border's width in. */
 .chats-composer .composer-heard { padding: calc(0.3rem + 1px) calc(0.1rem + 1px); }

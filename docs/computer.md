@@ -1903,7 +1903,7 @@ setting), and otherwise nothing comes in, with no hint.
 
 The chat window's microphone turns what the owner says into their next
 message. It is one machine on every device (`VoiceModel` in device-shared;
-`voice.ts` in KOS for Chrome, held to it by a test): idle, asking leave to
+`voice.ts` in the kit, for the dashboard and KOS for Chrome, held to it by a test): idle, asking leave to
 listen, listening with the words so far in the field, finishing, or
 unavailable, with why. The row under the field says which it is: the
 microphone at its end, and while it is open the cross and sound bars at
@@ -1970,7 +1970,7 @@ leaves the box as it is, mark and all. Neither is kept across a relaunch.
 A message from a marked box hands a held session back, being sent by hand,
 lifts no Stop and is no command, so the / menu stays shut. What is not sent
 from the box (the clipboard, a suggestion, New chat) is not judged by it
-(`ChatModel.sendDraft`, `HeardInBox`; `draft.ts` in KOS for Chrome).
+(`ChatModel.sendDraft`, `HeardInBox`; `heardbox.ts` for the dashboard and KOS for Chrome).
 
 Each device gives back only words sent from it; another device's, shown there
 on their way, are that device's to give back. Words KOS returns by name that

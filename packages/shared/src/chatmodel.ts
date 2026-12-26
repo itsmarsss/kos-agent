@@ -13,6 +13,9 @@ export type ModelEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export const MODEL_EFFORTS: readonly ModelEffort[] = ["low", "medium", "high", "xhigh", "max"];
 
+/** Each as a surface says it. */
+export const EFFORT_WORDS: Record<ModelEffort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max" };
+
 /** A model an engine runs, as the engine names it. */
 export interface EngineModel {
   /** What the engine is given to run it. */

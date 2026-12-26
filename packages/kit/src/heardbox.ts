@@ -1,11 +1,13 @@
 /**
- * The side panel's box: what is typed in it, and whether heard words are in
+ * A message box: what is typed in it, and whether heard words are in
  * it. Voice.swift's HeardInBox and Unsent, the same rules: from the moment
  * heard words enter the box until it is empty, whatever is sent from it goes
  * as heard, however it was corrected or typed over. The words themselves are
  * read for one thing: two or more of them coming back whole in one step, an
  * undo or a paste, after the box was emptied.
  */
+
+import { useMemo, useRef, useState } from "react";
 
 import type { Unsent } from "./voice.js";
 
@@ -82,4 +84,28 @@ export function dictated(d: Draft, words: string, duringSession: boolean, now = 
 export function backIn(d: Draft, back: Words[]): Draft {
   const words = back.map((b) => b.words).join("\n");
   return put(d, d.text.trim() ? `${words}\n${d.text}` : words, back);
+}
+
+/** A box's draft, and the ways its surface changes it. */
+export interface HeardBox {
+  draft: Draft;
+  /** The box as it stands, for what is heard or given back between two renders. */
+  now: () => Draft;
+  put: (next: Draft) => void;
+  /** Words by the owner's hand, or the surface's, in place of what is there. */
+  setText: (next: string | ((was: string) => string)) => void;
+}
+
+export function useHeardBox(): HeardBox {
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const held = useRef(draft);
+  const ways = useMemo(() => {
+    const now = (): Draft => held.current;
+    const put = (next: Draft): void => {
+      held.current = next;
+      setDraft(next);
+    };
+    return { now, put, setText: (next: string | ((was: string) => string)) => put(changed(now(), typeof next === "string" ? next : next(now().text))) };
+  }, []);
+  return { draft, ...ways };
 }

@@ -1072,6 +1072,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   kernel.setPaired(() => computer.paired());
   // A yes on a secret's ask is never taken from where KOS's own hand is.
   kernel.setHandsOn((device, conversation) => computer.handsOn(device, conversation));
+  kernel.setHeardOverWork((ago) => computer.heardOverWork(ago));
 
   // The two upgrades the dashboard server takes: the dashboard's own socket, and a paired device's.
   const live = createDashboardSocket(kernel, { ...owner, ...(writeKey ? { writeKey } : {}), hostNames });

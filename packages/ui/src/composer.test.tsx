@@ -5,17 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { grownHeight } from "@kos/kit";
 
 import { useAttachments } from "./Attachments.js";
-import { backInComposer, composerKeyDown, detectSecret, luhn, unsentHome, withoutSecret } from "./composer.js";
+import { composerKeyDown, detectSecret, luhn, unsentHome, withoutSecret } from "./composer.js";
 import { SecretOffer } from "./SecretOffer.js";
 
 describe("a send that failed", () => {
   const photo = { name: "cart.png", mediaType: "image/png", data: "iVBORw0KGgo=" };
-
-  it("puts the words back in the composer, unless something new was typed since", () => {
-    expect(backInComposer("", "skip the ebooks")).toBe("skip the ebooks");
-    expect(backInComposer("  ", "skip the ebooks")).toBe("skip the ebooks");
-    expect(backInComposer("and the red one", "skip the ebooks")).toBe("skip the ebooks\nand the red one");
-  });
 
   it("puts its files back, unless new ones were attached since", () => {
     const { result } = renderHook(() => useAttachments());

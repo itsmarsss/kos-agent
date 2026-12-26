@@ -5,16 +5,6 @@ import { holdPlace, placeIn, type Place } from "./scrollmemory.js";
 import { isCoarse } from "./touch.js";
 
 /**
- * The composer after words were not run (a send that failed, a Stop that took
- * them first): the words back, ahead of anything the owner has typed since.
- * Never in place of it and never dropped, as on every surface (the devices'
- * backInBox).
- */
-export function backInComposer(now: string, sent: string): string {
-  return now.trim() ? `${sent}\n${now}` : sent;
-}
-
-/**
  * Where a message that did not reach KOS is kept, in one place only so it
  * cannot be sent twice: under its own bubble, with Retry and Edit; back in
  * the composer when it has no bubble (a command, words sent mid-turn); and

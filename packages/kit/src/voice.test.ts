@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { ChromeRecognizer, KosRecognizer, voiceSource, type ChromeSpeech, type Recorded } from "./recognizers.js";
-import { AGAIN_MS, FIRST_WORD_MS, isStop, LIMIT_NOTE, NOT_KEPT, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
+import { BrowserRecognizer, micAccess, type BrowserSpeech } from "./speech.js";
+import { AGAIN_MS, FIRST_WORD_MS, isStop, LIMIT_NOTE, NOT_KEPT, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
 
 /** A recognizer played by the test: it says what the test says, when the test says it. */
 class FakeSpeech implements Recognizer {
@@ -289,7 +289,7 @@ describe("the microphone button's machine", () => {
     const waits = [...RETRY_MS, RETRY_MS.at(-1)!, RETRY_MS.at(-1)!];
     expect([...RETRY_MS]).toEqual([1_000, 2_000, 5_000, 10_000]);
     for (const [round, ms] of waits.entries()) {
-      speech.fail("Chrome's speech recognition is offline");
+      speech.fail("Speech recognition is offline");
       // Said on the indicator, not as a note to read, and the box stays the owner's.
       expect(machine.view()).toMatchObject({ handsFree: true, reconnecting: true, active: true, note: undefined, waitingOpen: true });
       expect(timers.pending?.ms).toBe(ms);
@@ -844,18 +844,6 @@ describe("what the owner said", () => {
     for (const said of ["", "stop scrolling and open the other one", "do not stop", "stop the video", "please", "stop stop stop stop stop stop stop"]) expect(isStop(said), said).toBe(false);
   });
 
-  it("pauses a session at work for their voice, and hands it back unless their hand took it", () => {
-    const hold = new VoiceHold();
-    expect(hold.began(true)).toBe(true);
-    expect(hold.ended()).toBe(true);
-    // Nothing at work, or held already: nothing to pause, nothing to hand back.
-    expect(hold.began(false)).toBe(false);
-    expect(hold.ended()).toBe(false);
-    hold.began(true);
-    hold.ownerTookOver();
-    expect(hold.ended()).toBe(false);
-  });
-
   it("is worded as KOS for Mac words it, and stops on the same phrases", () => {
     const swift = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "device-shared", "Sources", "DeviceCore", "Voice.swift"), "utf8");
     const desk = /static let desk = VoiceWords\(([\s\S]*?)\)\n/.exec(swift)?.[1] ?? "";
@@ -872,26 +860,17 @@ describe("what the owner said", () => {
 });
 
 describe("what listens", () => {
-  it("is Chrome's recognizer only when the owner turned it on, else their KOS's route, else nothing", () => {
-    expect(voiceSource({ chromeSpeech: true, chromeHas: true, kosRoute: true, recorder: true })).toBe("chrome");
-    expect(voiceSource({ chromeSpeech: false, chromeHas: true, kosRoute: true, recorder: true })).toBe("kos");
-    expect(voiceSource({ chromeSpeech: true, chromeHas: false, kosRoute: true, recorder: true })).toBe("kos");
-    // Never Chrome's by default: its audio goes to Google.
-    expect(voiceSource({ chromeSpeech: false, chromeHas: true, kosRoute: false, recorder: true })).toBeUndefined();
-    expect(voiceSource({ chromeSpeech: false, chromeHas: false, kosRoute: true, recorder: false })).toBeUndefined();
-  });
-
   it("hears Chrome's words as they come, begins again after silence, and says why it failed", async () => {
     const made: FakeChrome[] = [];
-    class FakeChrome implements ChromeSpeech {
+    class FakeChrome implements BrowserSpeech {
       lang = "";
       continuous = false;
       interimResults = false;
       stopped = false;
       aborted = false;
-      onresult: ChromeSpeech["onresult"] = null;
-      onerror: ChromeSpeech["onerror"] = null;
-      onend: ChromeSpeech["onend"] = null;
+      onresult: BrowserSpeech["onresult"] = null;
+      onerror: BrowserSpeech["onerror"] = null;
+      onend: BrowserSpeech["onend"] = null;
       constructor() {
         made.push(this);
       }
@@ -906,7 +885,7 @@ describe("what listens", () => {
     let now = 0;
     const heard: [string, boolean][] = [];
     const failures: string[] = [];
-    const recognizer = new ChromeRecognizer(FakeChrome, "en-GB", async () => "allowed", () => now);
+    const recognizer = new BrowserRecognizer(FakeChrome, "en-GB", async () => "allowed", () => now);
     await recognizer.start(
       (words, final) => void heard.push([words, final]),
       (why) => void failures.push(why),
@@ -931,7 +910,7 @@ describe("what listens", () => {
     );
     made[2]!.onerror?.({ error: "network" });
     made[2]!.onend?.();
-    expect(failures).toEqual(["Chrome's speech recognition is offline"]);
+    expect(failures).toEqual(["Speech recognition is offline"]);
     // One that ends at once on nothing is not begun again, over and over.
     await recognizer.start(
       () => undefined,
@@ -951,47 +930,17 @@ describe("what listens", () => {
     expect(heard).toHaveLength(2);
   });
 
-  it("sends a recording to KOS once, when finished, and takes no transcript for one dropped", async () => {
-    const audio: Recorded = { audio: "AAAA", type: "audio/webm" };
-    let answer: (words: string) => void = () => undefined;
-    const asked: Recorded[] = [];
-    let dropped = 0;
-    const recognizer = new KosRecognizer(
-      async () => ({ stop: async () => audio, drop: () => void (dropped += 1) }),
-      (given) => {
-        asked.push(given);
-        return new Promise((done) => (answer = done));
-      },
-      async () => "allowed",
-    );
-    const heard: [string, boolean][] = [];
-    await recognizer.start((words, final) => void heard.push([words, final]), () => undefined);
-    expect(asked).toEqual([]);
-    recognizer.finish();
-    await settle();
-    expect(asked).toEqual([audio]);
-    answer("book the earlier train");
-    await settle();
-    expect(heard).toEqual([["book the earlier train", true]]);
-
-    await recognizer.start((words, final) => void heard.push([words, final]), () => undefined);
-    recognizer.cancel();
-    expect(dropped).toBe(1);
-    recognizer.finish();
-    await settle();
-    expect(asked).toHaveLength(1);
-
-    // Nothing recorded is nothing said, and KOS is not asked; a refusal is said in KOS's words.
-    const failures: string[] = [];
-    const empty = new KosRecognizer(async () => ({ stop: async () => undefined, drop: () => undefined }), async () => "never", async () => "allowed");
-    await empty.start((words, final) => void heard.push([words, final]), () => undefined);
-    empty.finish();
-    await settle();
-    expect(heard.at(-1)).toEqual(["", true]);
-    const refused = new KosRecognizer(async () => ({ stop: async () => audio, drop: () => undefined }), async () => Promise.reject(new Error("KOS has no speech to text set up.")), async () => "allowed");
-    await refused.start(() => undefined, (why) => void failures.push(why));
-    refused.finish();
-    await settle();
-    expect(failures).toEqual(["KOS has no speech to text set up."]);
+  it("may listen where the page is allowed, or can ask, and never where it is refused", async () => {
+    const said = (state?: string) => vi.stubGlobal("navigator", { permissions: { query: async () => (state ? { state } : Promise.reject(new TypeError())) } });
+    const got = async (): Promise<unknown[]> => [await micAccess(), await micAccess(true)];
+    said("granted");
+    expect(await got()).toEqual(["allowed", "allowed"]);
+    said("prompt");
+    expect(await got()).toEqual(["denied", "allowed"]);
+    said("denied");
+    expect(await got()).toEqual(["denied", "denied"]);
+    said();
+    expect(await got()).toEqual([{ unavailable: "No microphone" }, "allowed"]);
+    vi.unstubAllGlobals();
   });
 });

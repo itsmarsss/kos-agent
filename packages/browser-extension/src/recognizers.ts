@@ -1,5 +1,5 @@
 /**
- * What listens for the side panel's microphone button (voice.ts), and which
+ * What listens for the side panel's microphone button (kit's voice.ts), and which
  * of the two the owner gets.
  *
  * Chrome has no speech recognition that stays on the computer: its own
@@ -10,7 +10,7 @@
  * microphone button at all.
  */
 
-import type { Recognizer, SpeechAccess } from "./voice.js";
+import { micAccess, type Recognizer, type SpeechAccess } from "@kos/kit";
 
 export type VoiceSource = "chrome" | "kos";
 
@@ -18,111 +18,6 @@ export type VoiceSource = "chrome" | "kos";
 export function voiceSource(has: { chromeSpeech: boolean; chromeHas: boolean; kosRoute: boolean; recorder: boolean }): VoiceSource | undefined {
   if (has.chromeSpeech && has.chromeHas) return "chrome";
   return has.kosRoute && has.recorder ? "kos" : undefined;
-}
-
-/** Whether this page may use the microphone now. A side panel cannot show Chrome's prompt, so not yet allowed is denied, and mic.html asks. */
-export async function micAccess(): Promise<SpeechAccess> {
-  try {
-    const status = await navigator.permissions.query({ name: "microphone" as PermissionName });
-    return status.state === "granted" ? "allowed" : "denied";
-  } catch {
-    return { unavailable: "No microphone" };
-  }
-}
-
-/** Chrome's recognizer, as much of it as is used. */
-export interface ChromeSpeech {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  start(): void;
-  stop(): void;
-  abort(): void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-}
-
-export function chromeSpeech(): (new () => ChromeSpeech) | undefined {
-  return (globalThis as { webkitSpeechRecognition?: new () => ChromeSpeech }).webkitSpeechRecognition;
-}
-
-/** Why Chrome's recognizer stopped, in a few words; nothing for the ends that are not failures. */
-const CHROME_ERRORS: Record<string, string> = {
-  "not-allowed": "Microphone access is off",
-  "service-not-allowed": "Chrome's speech recognition is off",
-  "audio-capture": "No microphone",
-  network: "Chrome's speech recognition is offline",
-  "language-not-supported": "Chrome does not know this language",
-};
-
-/** A listening shorter than this that ends on nothing is Chrome failing to listen, not silence. */
-const TOO_SHORT_MS = 1_000;
-
-/**
- * Chrome's own recognizer: words as they are said. Chrome ends a listening
- * after some seconds of silence; one that has heard nothing yet is begun
- * again here, so the machine's own patience decides when to give up.
- */
-export class ChromeRecognizer implements Recognizer {
-  readonly live = true;
-  readonly settleMs = 1_500;
-  private engine: ChromeSpeech | undefined;
-  /** Asks the engine listening now for its last words. */
-  private end: () => void = () => undefined;
-
-  constructor(
-    private readonly make: new () => ChromeSpeech,
-    private readonly lang: string,
-    readonly access: () => Promise<SpeechAccess> = micAccess,
-    private readonly now: () => number = Date.now,
-  ) {}
-
-  async start(heard: (words: string, final: boolean) => void, failed: (why: string, refused?: boolean) => void): Promise<void> {
-    let said = "";
-    let finishing = false;
-    const listen = (): void => {
-      const engine = new this.make();
-      const began = this.now();
-      let error: string | undefined;
-      engine.lang = this.lang;
-      engine.continuous = true;
-      engine.interimResults = true;
-      engine.onresult = (event) => {
-        said = Array.from(event.results, (r) => r[0]?.transcript ?? "").join("").replace(/\s+/g, " ").trim();
-        heard(said, false);
-      };
-      engine.onerror = (event) => {
-        error = event.error ?? "";
-      };
-      engine.onend = () => {
-        if (this.engine !== engine) return;
-        const why = error === undefined ? undefined : CHROME_ERRORS[error];
-        // Chrome or the owner will not let it listen: the one failure that is not tried again.
-        if (why !== undefined) return failed(why, error === "not-allowed" || error === "service-not-allowed");
-        if (said || finishing) return heard(said, true);
-        if (this.now() - began < TOO_SHORT_MS) return failed("");
-        listen();
-      };
-      this.engine = engine;
-      this.end = () => {
-        finishing = true;
-        engine.stop();
-      };
-      engine.start();
-    };
-    listen();
-  }
-
-  finish(): void {
-    this.end();
-  }
-
-  cancel(): void {
-    const engine = this.engine;
-    this.engine = undefined;
-    engine?.abort();
-  }
 }
 
 /** What was recorded, ready for the device line. */
@@ -159,7 +54,7 @@ export class KosRecognizer implements Recognizer {
   constructor(
     private readonly record: () => Promise<Recording>,
     private readonly transcribe: (audio: Recorded) => Promise<string>,
-    readonly access: () => Promise<SpeechAccess> = micAccess,
+    readonly access: () => Promise<SpeechAccess> = () => micAccess(),
   ) {}
 
   async start(heard: (words: string, final: boolean) => void, failed: (why: string) => void): Promise<void> {

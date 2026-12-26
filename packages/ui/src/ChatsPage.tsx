@@ -15,14 +15,13 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, HoldMore, Menu, type MenuItem, MessageBox, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, useAutoGrow, useGrowing, useHeldMenu, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, BrowserRecognizer, browserSpeech, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, Menu, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, useHeldMenu, VoiceNote, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
 import { SecretOffer } from "./SecretOffer.js";
-import { useDictation } from "./dictation.js";
 
 import { useChatMemory } from "./chatmemory.js";
 import { byAttention, groupChats, isBusy, placeOf, projectSummary } from "./chattree.js";
@@ -103,7 +102,7 @@ import { useFound } from "./found.js";
 import { goUp } from "./navhistory.js";
 import { hrefFor, parseRoute } from "./routes.js";
 import { useHashParam } from "./hashparams.js";
-import { backInComposer, composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
+import { composerKeyDown, unsentHome, useStickToBottom } from "./composer.js";
 
 /**
  * The chats page: a list that stays usable at fifty conversations, and the
@@ -134,6 +133,8 @@ export interface AgentMode {
 }
 
 export interface ChatsPageProps {
+  /** KOS works a device of the owner's, or did a moment ago: what the microphone hears may be the room's (the status says). */
+  overWork?: boolean;
   conversations: Conversation[];
   /** Manifest projects, so the rail shows a project even before it has an orchestrator conversation. */
   projects: Project[];
@@ -200,14 +201,22 @@ export interface ChatsPageProps {
 
 
 /** A title cut to a length, with an ellipsis: the composer's placeholder names the chat however long it is. */
-/** A message that did not reach KOS, as Retry sends it again. */
-interface Unsent {
-  text: string;
-  files: Attachment[];
-}
 
 function clipped(title: string, max: number): string {
   return title.length > max ? `${title.slice(0, max - 1).trimEnd()}…` : title;
+}
+
+/** What a message is besides what the composer holds: a block's Send, one that did not reach KOS sent again, or words just heard. */
+interface Given {
+  text: string;
+  files?: Attachment[];
+  heard?: HeardMark;
+}
+
+/** What listens on this page: the browser's own recognizer, where it has one. */
+function pageRecognizer(): Recognizer | undefined {
+  const engine = browserSpeech();
+  return engine && new BrowserRecognizer(engine, navigator.language || "en-US", () => micAccess(true));
 }
 
 /** What a running conversation is doing, for the list. */
@@ -286,6 +295,7 @@ export function chatLine(chat: Pick<Conversation, "kind" | "brief" | "projectSlu
 }
 
 export function ChatsPage({
+  overWork = false,
   conversations,
   projects,
   activeId,
@@ -321,11 +331,13 @@ export function ChatsPage({
   const [events, setEvents] = useState<ChatEvent[]>([]);
   /** The chat whose Configure sheet is up, and whether it is: kept by id, so another chat opened under a changed draft does not take the draft with it. */
   const [editing, setEditing] = useState<{ id: string; open: boolean } | null>(null);
-  const [draft, setDraft] = useState("");
+  const box = useHeardBox();
+  const { setText: setDraft } = box;
+  const draft = box.draft.text;
   // KOS not answering this tab: sending waits, and says so, until it is back.
   const reach = useReach();
-  // The files of each message that did not reach KOS, by its bubble, for its Retry and Edit.
-  const unsentFiles = useRef(new Map<ChatEvent, Attachment[]>());
+  // Each message that did not reach KOS, by its bubble, for its Retry and Edit.
+  const unsentOf = useRef(new Map<ChatEvent, Given>());
   /** References put in the composer after what is typed, and the composer focused for the question. */
   const addToDraft = (words: string): void => {
     setDraft((d) => (d.trim() ? `${d.replace(/\s+$/, "")} ${words} ` : `${words} `));
@@ -597,7 +609,9 @@ export function ChatsPage({
       })),
     };
   }, [project?.slug, conversations, activeId, approvals]);
-  const suggestions = useSuggestions(trigger, suggestionOptions);
+  // Words a microphone heard are never a command, so none is offered over them.
+  const offers = box.draft.mark && (trigger?.char === "/" || trigger?.char === "arg") ? null : trigger;
+  const suggestions = useSuggestions(offers, suggestionOptions);
 
   const syncTrigger = (): void => {
     const el = inputRef.current;
@@ -641,7 +655,6 @@ export function ChatsPage({
 
   const active = conversations.find((c) => c.id === activeId);
   const configuring = editing ? conversations.find((c) => c.id === editing.id) : undefined;
-  useAutoGrow(inputRef, draft, COMPOSER_ROWS, active?.id);
   // A chat the address names that is in no list, archived included: said so, not the landing in its place.
   const strayKey = activeId && !active && !loading && !project && !agent ? `chat:${activeId}` : null;
   const stray = useFound(strayKey, () => api.conversations(true).then((all) => all.some((c) => c.id === activeId)));
@@ -1190,22 +1203,22 @@ export function ChatsPage({
   };
 
   /**
-   * Sends what is in the composer, or, given words, those words alone: a
-   * typed block's Send speaks for the owner and leaves the composer as it is.
+   * Sends what the composer holds; or, `given`, that message alone, which
+   * leaves whatever the composer holds now alone. Words a microphone heard
+   * go marked so, for KOS to take as heard: no command, and tainted where
+   * they were heard over its work (`voice` on the send).
    */
-  /**
-   * Send what the composer holds; or words said another way (`spoken`); or,
-   * `again`, a message that did not reach KOS, from its bubble, which leaves
-   * whatever the composer holds now alone.
-   */
-  async function send(spoken?: string, again?: Unsent): Promise<void> {
-    const composed = spoken === undefined && again === undefined;
-    const text = again ? again.text : composed ? draft.trim() : (spoken ?? "");
+  async function send(given?: Given): Promise<void> {
+    const composed = given === undefined;
+    const now = box.now();
+    const text = given ? given.text : now.text.trim();
+    const files = given ? (given.files ?? []) : attachments.files;
+    const heard = given ? given.heard : now.mark;
     const target = activeId;
-    if ((!text && (!composed || attachments.files.length === 0) && !again?.files.length) || !target) return;
+    if ((!text && files.length === 0) || !target) return;
     // Nothing goes while KOS is not answering: the words stay in the box until it is back.
     if (reach.down) return;
-    if (composed && runLocally(text)) {
+    if (composed && !heard && runLocally(text)) {
       setDraft("");
       return;
     }
@@ -1213,10 +1226,9 @@ export function ChatsPage({
     // way: the bubble carries its attachments straight away and the composer
     // is empty. Waiting for the turn meant the files sat in the composer,
     // looking unsent, until the answer came back.
-    const files = again ? again.files : composed ? attachments.files : [];
     // A command is not part of the conversation, so it gets no bubble: one
     // appeared and was taken away again by the reload a moment later.
-    const looksLikeCommand = /^\/\S/.test(text) && files.length === 0;
+    const looksLikeCommand = !heard && /^\/\S/.test(text) && files.length === 0;
     /*
      * Not blocked while a turn runs: the turn hears it at its next step, or
      * it runs next. A bubble in the transcript would draw it above the
@@ -1262,7 +1274,7 @@ export function ChatsPage({
     }
 
     try {
-      const res = await api.message(text, target, files);
+      const res = await api.message(text, target, files, heard);
       if (aside) setAsides((a) => answeredAside(a, aside, res));
       // A command writes nothing to the transcript, so the reload below would
       // drop its reply on the floor. It is kept as a note instead: for /help
@@ -1316,13 +1328,13 @@ export function ChatsPage({
       // Its words and files are kept with it, for Retry or Edit, and not put back in the composer as well:
       // in both places, Send and Retry sent it twice.
       const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null });
-      if (home === "bubble") unsentFiles.current.set(bubble, files);
+      if (home === "bubble") unsentOf.current.set(bubble, { text, files, ...(heard ? { heard } : {}) });
       setEvents((e) => (home === "bubble" ? e.map((x) => (x === bubble ? { ...bubble, unsent: msg } : x)) : e.filter((x) => x !== bubble)));
       // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
       if (looksLikeCommand || aside) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
       if (composed && home === "composer") {
         // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
-        setDraft((d) => backInComposer(d, err instanceof UnreadError ? err.words : text));
+        box.put(backIn(box.now(), [{ words: err instanceof UnreadError ? err.words : text, ...(heard ? { mark: heard } : {}) }]));
         attachments.restore(files);
       }
     } finally {
@@ -1444,12 +1456,26 @@ export function ChatsPage({
       .catch((err: unknown) => failed(`Could not stop: ${err instanceof Error ? err.message : String(err)}`));
   }
 
-  const dictation = useDictation({
-    words: draft,
-    // Joined rather than replacing: dictation is usually one sentence at a time, and typing around it should work.
-    onText: (said) => setDraft((d) => (d ? `${d.replace(/\s+$/, "")} ${said}` : said)),
-    onSend: () => void send(),
+  // It listens for the chat that is open: with none there is no box to say so, and nothing listens.
+  const open = active !== undefined;
+  const recognizer = useMemo(() => (open ? pageRecognizer() : undefined), [open]);
+  const mic = useBoxVoice({
+    recognizer,
+    box,
+    online: !reach.down,
+    session: overWork,
+    stoppable: running,
+    stopSaid: stop,
+    send: (text, { duringSession }) => void send({ text, heard: { duringSession, at: [Date.now()] } }),
+    go: () => void send(),
   });
+  // Words put in the box while what is heard stood in its place are sized as it comes back.
+  useAutoGrow(inputRef, draft, COMPOSER_ROWS, `${active?.id} ${mic.covers}`);
+  /** The box's own Stop: what was being heard waits in the box, and hands-free listens on. */
+  const stopAll = (): void => {
+    mic.drop();
+    stop();
+  };
   const modelNow = useChatModel(active, onChanged);
   /** Words put in the box as if typed, and what they open opened. */
   const typeIn = (words: string): void => {
@@ -1542,7 +1568,7 @@ export function ChatsPage({
   };
 
   // What a typed block in KOS's words may do here: name a tool this KOS has, and say so to KOS in this chat.
-  const ask = useStable((text: string) => void send(text));
+  const ask = useStable((text: string) => void send({ text }));
   const blockActions: BlockActions = useMemo(() => ({ tools: toolNames, ask }), [toolNames, ask]);
   // A new identity when the rooms it links to are known, so a message drawn before the channels loaded gains its link.
   const linkFor = useCallback(roomLink, [discordBase, channels]); // the room link reads nothing else
@@ -1632,18 +1658,18 @@ export function ChatsPage({
           down={reach.down}
           onRetry={() => {
             // Sent again from the bubble, which the send draws anew; the composer is left as it is.
-            const files = unsentFiles.current.get(e) ?? [];
-            unsentFiles.current.delete(e);
+            const was = unsentOf.current.get(e) ?? { text: e.text };
+            unsentOf.current.delete(e);
             setEvents((all) => all.filter((x) => x !== e));
-            void send(undefined, { text: e.text, files });
+            void send(was);
           }}
           onEdit={() => {
             // Back in the composer to change, and gone from the thread, so it is in one place only.
-            const files = unsentFiles.current.get(e) ?? [];
-            unsentFiles.current.delete(e);
+            const was = unsentOf.current.get(e) ?? { text: e.text };
+            unsentOf.current.delete(e);
             setEvents((all) => all.filter((x) => x !== e));
-            setDraft((d) => backInComposer(d, e.text));
-            attachments.restore(files);
+            box.put(backIn(box.now(), [{ words: was.text, ...(was.heard ? { mark: was.heard } : {}) }]));
+            attachments.restore(was.files ?? []);
             inputRef.current?.focus();
           }}
         />
@@ -2871,7 +2897,7 @@ export function ChatsPage({
                 {...drop.handlers}
               >
                 <MessageBox
-                  list={<AutocompleteMenu suggestions={suggestions} cursor={acCursor} onPick={choose} />}
+                  list={<AutocompleteMenu suggestions={mic.covers ? [] : suggestions} cursor={acCursor} onPick={choose} />}
                   over={
                     <>
                       {modelNow?.problem && (
@@ -2880,14 +2906,17 @@ export function ChatsPage({
                         </a>
                       )}
                       <SecretOffer draft={draft} onDraft={setDraft} />
+                      <VoiceNote view={mic.view} />
                     </>
                   }
-                  words={draft.trim() === "" && attachments.files.length === 0 ? "none" : dictation.heard ? "heard" : "typed"}
+                  words={draft.trim() === "" && attachments.files.length === 0 ? "none" : box.draft.mark ? "heard" : "typed"}
                   sendable={!reach.down && (draft.trim() !== "" || attachments.files.length > 0)}
                   oneLine={phoneRows}
+                  usable={!reach.down}
                   working={running}
+                  stopOff={reach.down}
                   stopDown={stopping === "pressed"}
-                  onStop={stop}
+                  onStop={stopAll}
                   onSend={() => void send()}
                   mode={chatMode}
                   onMode={setChatMode}
@@ -2900,7 +2929,7 @@ export function ChatsPage({
                   ]}
                   plusNote={memory.note}
                   plusRef={plusRef}
-                  voice={dictation.voice}
+                  voice={mic.voice}
                 >
                     <HighlightedInput value={draft} textareaRef={inputRef} channels={channelNames}>
                     <textarea
@@ -2909,18 +2938,23 @@ export function ChatsPage({
                       // Where the focus goes after the last ask here is decided from the keyboard.
                       data-after-ask=""
                       aria-label={`Message ${active.title}`}
-                      aria-describedby={dictation.heard ? HEARD_MARK_ID : undefined}
+                      aria-describedby={box.draft.mark ? HEARD_MARK_ID : undefined}
                       rows={1}
                       value={draft}
                       // On a narrow window the hints ran out of the box: who it goes to is the part to keep.
                       placeholder={
                         reach.down
-                          ? "KOS is not answering, retrying"
-                          : narrow
+                          ? phoneRows
+                            ? "Not connected"
+                            : "KOS is not answering, retrying"
+                          : mic.hint
+                            ? mic.hint
+                            : narrow
                             ? `Message ${clipped(active.title, 20)}`
                             : `Message ${clipped(active.title, 32)}, / for commands, @ to name things`
                       }
                       onChange={(e) => {
+                        mic.machine?.clearNote();
                         setDraft(e.target.value);
                         syncTrigger();
                       }}
@@ -2968,7 +3002,7 @@ export function ChatsPage({
                         // message would be a stop.
                         if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                           e.preventDefault();
-                          if (running) stop();
+                          if (running) stopAll();
                           return;
                         }
                         composerKeyDown(e, () => void send());

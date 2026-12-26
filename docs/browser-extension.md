@@ -302,7 +302,7 @@ words come back whole in one step (an undo, a paste). Words KOS did not take
 come back to one panel, the last they were sent from; that one closed or on
 another chat, an open one showing theirs takes them, marked. A failed turn's
 come back only where they were sent from. The rules are KOS for Mac's
-(`draft.ts`, Voice.swift).
+(`heardbox.ts` in the kit, Voice.swift).
 
 Two shortcuts, yours to change at `chrome://extensions/shortcuts` (Settings,
 Voice shows them): **Open the side panel** (suggested Alt+Shift+K) and

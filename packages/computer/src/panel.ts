@@ -98,9 +98,6 @@ export function enginePanelModels(choice: EngineChoice & { pick?: ModelPick }): 
   return { current, choices: ["", ...choice.models.map((m) => m.value), ...(current && !labels[current] ? [current] : [])], labels };
 }
 
-/** How long after a session ends a microphone's words still count as heard over it: a video goes on playing, and a turn runs on. */
-const HEARD_AFTER_MS = 60_000;
-
 export interface PanelDeps {
   /** The chat the panel shows: the Chrome surface's current one, without making one. */
   current(): PanelChat | undefined;
@@ -399,17 +396,6 @@ export class DevicePanel implements ChannelAdapter {
     this.shownAsks.delete(id);
     await this.everyDevice("chat.settled", { approval: id, outcome });
     this.tellState();
-  }
-
-  /**
-   * Whether a device's heard words were heard while KOS worked one of the
-   * owner's, or just after. Words sent from its box say how long ago each
-   * was heard (`heardAgo`, ms) and are judged then; any others, now. An age
-   * that cannot be read counts as heard over the work.
-   */
-  private heardOverWork(ago: unknown): boolean {
-    const ages: unknown[] = ago === undefined ? [0] : Array.isArray(ago) && ago.length ? ago : [undefined];
-    return ages.some((ms) => typeof ms !== "number" || !(ms >= 0) || this.hub?.workedLately(HEARD_AFTER_MS, ms) === true);
   }
 
   /**
@@ -753,7 +739,7 @@ export class DevicePanel implements ChannelAdapter {
           ...(data["voice"] === true ? { spoken: true as const } : {}),
           // Heard while KOS worked a device: they steer, and taint what they steer (a microphone hears the room too).
           // The device says so, and so does the hub, which knows of a session on another device or one just over.
-          ...(data["voice"] === true && (data["duringSession"] === true || this.heardOverWork(data["heardAgo"])) ? { duringSession: true as const } : {}),
+          ...(data["voice"] === true && (data["duringSession"] === true || this.hub?.heardOverWork(data["heardAgo"])) ? { duringSession: true as const } : {}),
         });
         return;
       }

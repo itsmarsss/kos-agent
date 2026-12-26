@@ -24,8 +24,10 @@ describe("chat mode", () => {
     expect(untilOf("8h", NOW)).toBe(NOW + 8 * 3_600_000);
     expect(untilOf("task", NOW)).toBe("task");
     expect(untilOf("off", NOW)).toBeUndefined();
-    expect(spanOf({ mode: "auto", until: NOW })).toBe("timed");
-    expect(spanOf({ mode: "auto" })).toBe("off");
+    expect(spanOf({ mode: "auto", until: untilOf("8h", NOW)! }, NOW)).toBe("8h");
+    // An hour or less left may be the end of either.
+    expect(spanOf({ mode: "auto", until: untilOf("1h", NOW)! }, NOW)).toBe("timed");
+    expect(spanOf({ mode: "auto" }, NOW)).toBe("off");
   });
 
   it("labels the chip with what is left", () => {
