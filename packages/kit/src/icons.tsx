@@ -223,7 +223,7 @@ function Glyph({ children, size }: { children: ReactNode; size: number }): React
 /** Send, on the composer's round button, as in the side panel. */
 export const SendIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>
-    <path d="M5 12h14M13 6l6 6-6 6" />
+    <path d="M12 19V5M6 11l6-6 6 6" />
   </Glyph>
 );
 
@@ -369,6 +369,14 @@ export const MicIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>
     <rect x="9" y="3" width="6" height="11" rx="3" />
     <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+  </Glyph>
+);
+
+/** The microphone with a stroke through it: open to nothing until it is pressed again. */
+export const MicOffIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+  <Glyph size={size}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16" />
   </Glyph>
 );
 

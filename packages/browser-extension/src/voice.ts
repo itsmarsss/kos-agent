@@ -75,13 +75,14 @@ export const VOICE_WORDS = {
   silence: "Heard nothing",
   working: "Not sent: KOS is working. Hold to talk.",
   stopped: "Not sent: stopped.",
+  muted: "Not sent: muted.",
   tookOver: "Earlier words dropped.",
   /** Hands-free words went to a session the owner's hand holds: sent, and it stays theirs (ChatModel.heardHeld). */
   heardHeld: "Heard. Hand back to continue.",
 } as const;
 
 /** Why words the owner watched being heard were not sent, when that was on purpose (Voice.swift's VoiceDrop). */
-export type VoiceDrop = "working" | "stopped" | "tookOver" | "offline";
+export type VoiceDrop = "working" | "stopped" | "muted" | "tookOver" | "offline";
 
 /** KOS's line went while the owner spoke. Chrome's own words, as the next are: Voice.swift's `desk` has neither. */
 export const OFFLINE_NOTE = "Not sent: KOS is not connected.";
@@ -210,6 +211,8 @@ export interface VoiceView {
   reconnecting: boolean;
   /** Hands-free with nothing heard yet: the box is still the owner's to type in. */
   waitingOpen: boolean;
+  /** The owner muted hands-free: nothing is captured until they unmute. */
+  muted: boolean;
 }
 
 export interface Timers {
@@ -251,6 +254,7 @@ export class VoiceMachine {
   private words = "";
   private note: string | undefined;
   private handsFree = false;
+  private muted = false;
   private denied = false;
   /** Bumped at every start and stop, so a late word from a listening that ended is not taken. */
   private round = 0;
@@ -289,9 +293,9 @@ export class VoiceMachine {
   }
 
   view(): VoiceView {
-    const { state, words, note, handsFree, denied } = this;
+    const { state, words, note, handsFree, denied, muted } = this;
     const waitingOpen = this.way === "open" && this.active && !words;
-    return { state, words, note, handsFree, denied, active: this.active, live: this.recognizer.live, stopOnly: this.session && handsFree && this.onlyStopInSession, reconnecting: this.reconnecting, waitingOpen };
+    return { state, words, note, handsFree, denied, active: this.active, live: this.recognizer.live, stopOnly: this.session && handsFree && this.onlyStopInSession, reconnecting: this.reconnecting, waitingOpen, muted };
   }
 
   private get listening(): boolean {
@@ -304,6 +308,7 @@ export class VoiceMachine {
 
   /** The button: start listening, or send what was heard. */
   press(): void {
+    if (this.muted) return;
     if (this.state.kind === "idle" || this.state.kind === "unavailable") return this.begin("pressed");
     // Hands-free between two listenings: the press does not wait for it.
     if (this.state.kind === "asking" && this.pending) return this.begin("pressed");
@@ -320,6 +325,7 @@ export class VoiceMachine {
 
   /** The button is held: listen for as long as it is. Already listening, the hold takes it over. */
   hold(): void {
+    if (this.muted) return;
     switch (this.state.kind) {
       case "idle":
       case "unavailable":
@@ -352,6 +358,7 @@ export class VoiceMachine {
   /** Hands-free on: it listens now and after each thing said. Off: it stops once what is being said has gone. */
   setHandsFree(on: boolean): void {
     if (on === this.handsFree || (on && !this.recognizer.live)) return;
+    if (this.muted) return this.cancel();
     this.handsFree = on;
     if (on) {
       this.failures = 0;
@@ -361,6 +368,34 @@ export class VoiceMachine {
       return this.cancel();
     }
     this.hooks.changed();
+  }
+
+  /**
+   * The owner's mute of hands-free: the microphone closes now, whatever it was in the middle of, and stays closed.
+   * What was heard and not yet sent is not sent.
+   */
+  mute(): void {
+    if (this.muted || !this.handsFree) return;
+    this.muted = true;
+    const said = plain(this.words);
+    this.round += 1;
+    this.clearTimers();
+    this.recognizer.cancel();
+    this.pending = false;
+    this.reconnecting = false;
+    this.failures = 0;
+    this.words = "";
+    this.state = { kind: "idle" };
+    this.rest();
+    if (said) this.keep(said, "muted");
+    this.hooks.changed();
+  }
+
+  /** Hands-free listens again, afresh. */
+  unmute(): void {
+    if (!this.muted) return;
+    this.muted = false;
+    this.begin("open");
   }
 
   /**
@@ -389,6 +424,8 @@ export class VoiceMachine {
    * has no words to keep, which is said. Hands-free stays on and listens afresh.
    */
   drop(why: "stopped" | "offline" = "stopped"): void {
+    // Muted, a Stop ends the listening rather than open the microphone again or leave a mute behind; the line going changes nothing.
+    if (this.muted) return why === "stopped" ? this.cancel() : undefined;
     if (!this.active) return;
     if (!this.handsFree) {
       const said = plain(this.words);
@@ -404,6 +441,7 @@ export class VoiceMachine {
   /** The owner's off: the cross, the hands-free control, the panel closing. Listening stops, hands-free too, and what was heard is dropped. */
   cancel(): void {
     this.handsFree = false;
+    this.muted = false;
     this.reconnecting = false;
     this.pending = false;
     if (this.active) {

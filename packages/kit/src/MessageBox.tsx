@@ -1,0 +1,319 @@
+import { boxChipWords, boxRow, liveMode, modeLabel, modeTip, type BoxControl, type BoxMic, type BoxWords, type ChatMode } from "@kos/shared";
+import { m } from "motion/react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type RefObject } from "react";
+
+import { BoxMenu, type BoxModel } from "./BoxMenu.js";
+import { useSmoothHeight } from "./boxheight.js";
+import { useBoxSettle } from "./boxsettle.js";
+import { BoltIcon, ChevronDown, CloseIcon, HeardIcon, MicIcon, MicOffIcon, PlusIcon, RepeatIcon, SendIcon, StopIcon } from "./icons.js";
+import { IconButton, ListeningBars } from "./kit.js";
+import { Menu, type MenuItem } from "./Menu.js";
+import { ease } from "./motion.js";
+
+/** The microphone a surface has. What a press on it does is the surface's; which control stands where is the box's. */
+export interface BoxVoice {
+  mic: BoxMic;
+  /** It is open and hears: the bars move. */
+  on: boolean;
+  /** What is being heard now, where it stands in the field's place: the words of the box it will join, those heard so far, and what is said before there are any. */
+  hearing?: { before: string; words: string; waiting: string };
+  /** Send has something to take of what is being heard. */
+  sendable: boolean;
+  start: () => void;
+  /** Sends what is being heard. */
+  send: () => void;
+  cancel: () => void;
+  /** Hands-free, where the surface can offer it. */
+  handsFree?: { on: () => void; mute: () => void; unmute: () => void };
+  /** The microphone's button held, and let go: what was said meanwhile goes. */
+  hold?: { began: () => void; ended: () => void };
+  /** More words by voice, into the box after the ones in it: until a pause, or for as long as `held`. */
+  more: (held: boolean) => void;
+  /** Let go of a held one. */
+  moreEnded: () => void;
+}
+
+export interface MessageBoxProps {
+  /** The field itself, which is the surface's own, and what is said or attached over it in the box. */
+  children: ReactNode;
+  over?: ReactNode;
+  /** A list the field's words opened, standing on the box. */
+  list?: ReactNode;
+  /** What the box holds: heard words keep their mark until it is empty. */
+  words: Exclude<BoxWords, "hearing">;
+  /** It holds something Send can take now. */
+  sendable: boolean;
+  /** Off while KOS cannot be reached. */
+  usable?: boolean;
+  /** One line until there is something to send: a phone's. */
+  oneLine?: boolean;
+  /** A turn, or a session, that can be stopped; `stopDown`, Stop was pressed and it has not ended. */
+  working: boolean;
+  stopDown?: boolean;
+  onStop: () => void;
+  onSend: () => void;
+  mode: ChatMode;
+  onMode: (mode: ChatMode) => void;
+  model?: BoxModel | undefined;
+  /** What the plus adds. */
+  plus: MenuItem[];
+  /** Something in the plus is worth a look: said in its name, a dot on it. */
+  plusNote?: { words: string; tone: "muted" | "warn" } | undefined;
+  /** The plus itself, for what one of its rows opens to hang from. */
+  plusRef?: RefObject<HTMLButtonElement | null>;
+  voice?: BoxVoice | undefined;
+}
+
+/** How long the main button is down before it is held rather than pressed. */
+const HOLD_MS = 350;
+const MAC = typeof navigator !== "undefined" && /Mac|iP(hone|ad|od)/.test(navigator.platform);
+
+/** The clock Auto's time is read by, each half minute while there is one. */
+function useNow(ticking: boolean): number {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!ticking) return undefined;
+    const timer = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(timer);
+  }, [ticking]);
+  return Date.now();
+}
+
+/**
+ * The one message box: the field over a row of controls, and which stand
+ * there in every state is packages/shared's table (`boxRow`), the same on
+ * every surface. At the left the plus and one chip, model and mode, which
+ * opens the one menu; with the microphone open the cross and what it hears,
+ * and Auto's bolt. At the right one main button, with Stop straight left of
+ * it for as long as there is something to stop.
+ */
+export function MessageBox({ children, over, list, words, sendable, usable = true, oneLine = false, working, stopDown = false, onStop, onSend, mode, onMode, model, plus, plusNote, plusRef, voice }: MessageBoxProps): ReactElement {
+  const now = useNow(typeof mode.until === "number");
+  const live = liveMode(mode, now);
+  const auto = live.mode === "auto";
+  const forms = boxChipWords(live, now, model?.name ? { name: model.name, brief: model.brief ?? model.name } : undefined);
+  /** The first of the chip's forms the row has room for; past the last, Auto's bolt alone. */
+  const [fit, setFit] = useState(0);
+  const mic = voice?.mic ?? "off";
+  const holds: BoxWords = voice?.hearing ? "hearing" : words;
+  const table = boxRow({ words: holds, working, mic, auto, width: oneLine && holds === "none" && mic === "off" ? "phone" : forms[fit]?.named === false ? "narrow" : "wide" });
+  // What the surface cannot do at all is left out, and nothing else moves.
+  const row = { ...table, right: table.right.filter((c) => c !== "repeat" || voice?.handsFree).map((c) => (c === "mic" && !voice ? ("send" as const) : c)) };
+  const counts = useBoxSettle(row);
+
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLDivElement>(null);
+  const left = useRef<HTMLDivElement>(null);
+  const chips = useRef<HTMLSpanElement>(null);
+  const ownPlus = useRef<HTMLButtonElement>(null);
+  const plusButton = plusRef ?? ownPlus;
+  const chip = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLButtonElement>(null);
+  useSmoothHeight(outer, inner);
+  const [menu, setMenu] = useState<"add" | "model" | "send" | null>(null);
+
+  // A name is shown whole or not at all, so the row is measured: again as it, its words or their size change.
+  const measure = (): void => {
+    const held = left.current;
+    const words = chips.current;
+    if (!held || !words) return;
+    const from = held.getBoundingClientRect().left;
+    const before = plusButton.current ? plusButton.current.getBoundingClientRect().right - from + (parseFloat(getComputedStyle(held).columnGap) || 0) : 0;
+    const room = held.clientWidth - before;
+    const widths = [...words.children].map((el) => (el as HTMLElement).offsetWidth);
+    const first = widths.findIndex((w) => w <= room);
+    setFit(first < 0 ? widths.length : first);
+  };
+  useLayoutEffect(measure);
+  useEffect(() => {
+    if (typeof ResizeObserver !== "function") return undefined;
+    const watch = new ResizeObserver(measure);
+    for (const el of [left.current, chips.current]) if (el) watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+
+  // What is heard stands in the field's place, and the keyboard is the field's again after it.
+  const hearing = voice?.hearing;
+  const typing = useRef<HTMLElement | null>(null);
+  const covered = hearing !== undefined;
+  const wasCovered = useRef(covered);
+  if (covered && !wasCovered.current) typing.current = field.current?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+  useEffect(() => {
+    if (!covered && wasCovered.current && document.activeElement === document.body) typing.current?.focus({ preventScroll: true });
+    wasCovered.current = covered;
+  }, [covered]);
+
+  const canAdd = voice !== undefined && mic === "off" && words !== "none" && usable;
+  const more: MenuItem = { label: "Dictate more", keys: MAC ? "⌘D" : "Ctrl+D", act: () => voice?.more(false) };
+  const keys = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (!canAdd || e.key.toLowerCase() !== "d" || e.shiftKey || e.altKey || !(MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+    e.preventDefault();
+    voice.more(false);
+  };
+
+  const control = row.right.at(-1)!;
+  // Said to be off rather than switched off: the button is one element in every state, and a hold that began on it must still hear its lift.
+  const off = control === "send" && (mic === "dictating" || hearing ? !voice?.sendable : !sendable);
+  const act = (what: BoxControl): void => {
+    if (off || !usable) return;
+    if (what === "mic") voice?.start();
+    else if (what === "mute") voice?.handsFree?.mute();
+    else if (what === "unmute") voice?.handsFree?.unmute();
+    else if (mic === "dictating" || hearing) voice?.send();
+    else onSend();
+  };
+  /** The pointer's press under way on the main button, for the control it went down on: another may stand there by the time it lifts. */
+  const press = useRef<{ on: BoxControl; void: boolean; held: "talk" | "more" | null; timer: ReturnType<typeof setTimeout> | undefined } | null>(null);
+  const down = (e: PointerEvent<HTMLButtonElement>): void => {
+    if (e.button !== 0 || off || !usable) return;
+    const mine = { on: control as BoxControl, void: !counts(control), held: null as "talk" | "more" | null, timer: undefined as ReturnType<typeof setTimeout> | undefined };
+    press.current = mine;
+    if (mine.void) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    // The microphone opens as it is pressed, so nothing said is missed.
+    if (control === "mic") voice?.start();
+    const talk = (control === "mic" || control === "mute") && voice?.hold;
+    if (!talk && !(control === "send" && canAdd)) return;
+    mine.timer = setTimeout(() => {
+      mine.held = talk ? "talk" : "more";
+      if (talk) voice?.hold?.began();
+      else voice?.more(true);
+    }, HOLD_MS);
+  };
+  const lift = (): void => {
+    const mine = press.current;
+    if (!mine) return;
+    clearTimeout(mine.timer);
+    if (mine.held === "talk") voice?.hold?.ended();
+    else if (mine.held === "more") voice?.moreEnded();
+    // Its click comes after it, and nothing else of it does.
+    if (mine.held || mine.on === "mic") mine.void = true;
+  };
+  const clicked = (e: MouseEvent): void => {
+    const mine = press.current;
+    press.current = null;
+    if (e.detail === 0) return act(control);
+    if (mine && !mine.void && mine.on === control) act(control);
+  };
+  useEffect(() => () => clearTimeout(press.current?.timer), []);
+  /** A press on any other control, once it has stood there long enough for the press to be meant for it. */
+  const pressed = (what: BoxControl, then: () => void) => (e: MouseEvent): void => {
+    if (e.detail === 0 || counts(what)) then();
+  };
+
+  const toggleModel = (): void => setMenu((was) => (was === "model" ? null : "model"));
+  const MAIN = { mic: "Talk to KOS", mute: "Mute", unmute: "Unmute", send: mic === "dictating" || hearing ? "Send what was heard" : "Send", repeat: "", stop: "" }[control];
+  const said = [model?.name, modeLabel(live, now)].filter(Boolean).join(", ");
+  const opens = { "aria-haspopup": "menu", "aria-expanded": menu === "model", disabled: !usable, title: modeTip(live, now) } as const;
+  const last = forms.at(-1)!.words;
+  const chipWords = row.left.includes("time") ? last : forms[fit]?.words;
+  const items: MenuItem[] = [
+    ...plus,
+    ...(row.lines === 1 && !auto ? [{ label: "Model and mode", hint: said, act: () => setMenu("model") }] : []),
+    ...(canAdd ? [{ ...more, divided: true }] : []),
+  ];
+
+  return (
+    <div className="composer-box">
+      {list}
+      <div className="composer-shell" ref={outer}>
+        <div className="composer-in" ref={inner} data-lines={row.lines}>
+          {over && <div className="composer-over">{over}</div>}
+          <div className="composer-field" ref={field} data-mark={(row.mark && !hearing) || undefined} onKeyDown={keys}>
+            <div hidden={covered}>{children}</div>
+            {hearing && (
+              <p className="composer-heard" role="status">
+                {hearing.before && <span>{hearing.before} </span>}
+                {hearing.words ? <span>{hearing.words}</span> : <span className="composer-waiting">{hearing.waiting}</span>}
+              </p>
+            )}
+            {row.mark && !hearing && (
+              <button type="button" className="composer-mark" id="composer-mark" aria-label="Heard, not typed" title={canAdd ? "Heard, not typed. Dictate more" : "Heard, not typed"} aria-disabled={!canAdd} onClick={() => canAdd && voice.more(false)}>
+                <HeardIcon size={16} />
+              </button>
+            )}
+          </div>
+          <div className="composer-left" ref={left} role="group" aria-label="Message options">
+            {/* Every form of the chip, unseen, for the row to measure. */}
+            <span className="composer-probe" ref={chips} aria-hidden="true">
+              {forms.map((form) => (
+                <span key={form.words} className="composer-chip">
+                  {auto && <BoltIcon size={12} />}
+                  {form.words}
+                  <ChevronDown size={10} title="" />
+                </span>
+              ))}
+            </span>
+            {row.left.includes("plus") && (
+              <IconButton ref={plusButton} className="composer-plus" label={plusNote ? `Add. ${plusNote.words}` : "Add"} aria-haspopup="menu" aria-expanded={menu === "add"} disabled={!usable} data-note={plusNote?.tone} onClick={pressed("plus", () => setMenu((was) => (was === "add" ? null : "add")))}>
+                <PlusIcon size={17} title="" />
+              </IconButton>
+            )}
+            {row.left.includes("cross") && (
+              <IconButton label="Stop listening" onClick={pressed("cross", () => voice?.cancel())}>
+                <CloseIcon size={15} title="" />
+              </IconButton>
+            )}
+            {row.left.some((c) => c === "chip" || c === "mode" || c === "time") && (
+              <button type="button" ref={chip} className="composer-chip" data-mode={live.mode} data-running={(working && auto) || undefined} aria-label={`Model and mode: ${said}`} {...opens} onClick={pressed(row.left[1]!, toggleModel)}>
+                {auto && <BoltIcon size={12} />}
+                {chipWords && <span>{chipWords}</span>}
+                <ChevronDown size={10} title="" />
+              </button>
+            )}
+            {row.left.includes("bolt") && (
+              <button type="button" ref={chip} className="composer-chip composer-bolt" data-mode="auto" data-running={working || undefined} aria-label={`Model and mode: ${said}`} {...opens} onClick={pressed("bolt", toggleModel)}>
+                <BoltIcon size={12} />
+              </button>
+            )}
+            {row.left.includes("bars") && <ListeningBars on={voice?.on === true} count={20} />}
+            {row.left.includes("muted") && (
+              <span className="composer-muted" role="status">
+                Muted
+              </span>
+            )}
+          </div>
+          <div className="composer-right" role="group" aria-label="Send">
+            {row.right.includes("repeat") && (
+              <m.span key="repeat" layout="position" transition={ease}>
+                <IconButton label="Hands-free" title="Hands-free: keep listening until you turn it off" onClick={pressed("repeat", () => voice?.handsFree?.on())}>
+                  <RepeatIcon size={16} />
+                </IconButton>
+              </m.span>
+            )}
+            {row.right.includes("stop") && (
+              <button key="stop" type="button" className="send send--stop" aria-label={stopDown ? "Stopping" : "Stop"} aria-disabled={stopDown || !usable} title={`Stop (${MAC ? "Cmd" : "Ctrl"}+Enter)`} onClick={pressed("stop", () => !stopDown && usable && onStop())}>
+                <StopIcon size={15} />
+              </button>
+            )}
+            <button
+              key="main"
+              ref={main}
+              type="button"
+              className="send"
+              data-main={control}
+              aria-label={MAIN}
+              title={control === "send" ? `${MAIN} (Enter)` : MAIN}
+              aria-disabled={off || !usable || undefined}
+              onPointerDown={down}
+              onPointerUp={lift}
+              onPointerCancel={lift}
+              onClick={clicked}
+              onContextMenu={(e) => {
+                if (control !== "send") return;
+                e.preventDefault();
+                if (canAdd && !press.current?.held) setMenu("send");
+              }}
+            >
+              <span key={control}>{control === "send" ? <SendIcon size={17} /> : control === "unmute" ? <MicOffIcon size={17} /> : <MicIcon size={17} />}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <Menu open={menu === "add"} onClose={() => setMenu((was) => (was === "add" ? null : was))} label="Add" anchor={plusButton} side="above" align="start" items={items} />
+      <Menu open={menu === "send"} onClose={() => setMenu(null)} label="Send" anchor={main} side="above" align="end" items={[more]} />
+      <BoxMenu open={menu === "model"} onClose={() => setMenu(null)} anchor={row.left.includes("plus") && row.lines === 1 && !auto ? plusButton : chip} mode={live} onMode={onMode} model={model} />
+    </div>
+  );
+}

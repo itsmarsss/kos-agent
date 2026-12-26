@@ -1751,29 +1751,6 @@ body:has(.modal-wrap, .pal-wrap, .preview-wrap) .kos-toasts {
 /* Round holds round: a button inside a capsule or a composer is a capsule. */
 .btn--capsule { border-radius: 999px; }
 
-/* The composer's send: a circle in the accent, as in the side panel; while a
-   turn runs it is the Stop in danger's tint. */
-.send {
-  flex: none;
-  width: 1.875rem;
-  height: 1.875rem;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  cursor: pointer;
-  transition: background var(--hover), transform var(--press);
-}
-.send:hover:not(:disabled) { background: var(--accent-lit); }
-.send:active:not(:disabled) { transform: scale(var(--press-scale)); }
-.send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.send:disabled { background: var(--line); color: var(--faint); cursor: default; }
-.send--stop { background: color-mix(in srgb, var(--danger) 17%, transparent); color: var(--danger); }
-.send--stop:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 25%, transparent); }
-
 .btn kbd {
   font: inherit;
   font-size: var(--text-base);
@@ -2116,24 +2093,9 @@ a.turn-via:hover { text-decoration: underline; color: var(--muted); }
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
-.sheet-composer-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  /* Packed from the left; the spacer before Send takes what is left over. */
-  justify-content: flex-start;
-  gap: 0.4rem;
-  min-width: 0;
-  margin-top: 0.5rem;
-}
-.sheet-composer-bar > * { min-width: 0; }
-.sheet-composer-bar > *:first-child { display: flex; align-items: center; gap: 0.55rem; }
-.sheet-composer-bar > .send { margin-left: auto; }
 
 @media (max-width: 640px) {
   .card-grid { grid-template-columns: 1fr; }
-  /* Auto's time left goes to the chip's tooltip, so the row stays one line. */
-  .sheet-composer-bar .mode-chip-left { display: none; }
 }
 
 /* —— conversation switcher —— */
@@ -2544,7 +2506,6 @@ li:hover .chats-more,
 /* The approval a link pointed at, waiting or decided. */
 
 /* —— autocomplete —— */
-.composer-input { position: relative; }
 .ac {
   position: absolute;
   bottom: calc(100% + 0.4rem);
@@ -2613,9 +2574,6 @@ li:hover .chats-more,
   .ac-label { white-space: normal; overflow-wrap: anywhere; }
   .ac-hint { flex-basis: 100%; max-width: none; white-space: normal; }
 }
-
-/* —— composer row —— */
-.composer-spacer { flex: 1; }
 
 /* Sits in the title, so it is always on screen and always hittable. */
 .chats-toggle {
@@ -2757,105 +2715,20 @@ li:hover .chats-more,
 .chat-jump:active { transform: translateX(-50%) scale(var(--press-scale)); }
 /* A message sent before the ones above it, answered after them: said under its bubble, not left to read as the newest. */
 .turn-late { align-self: flex-end; color: var(--faint); font-size: var(--text-xs); }
-/* The composer: one box, the field borderless in it, its controls under it
-   as capsules and circles, the whole box taking the focus ring
-   (docs/design.md, Chat). */
-.composer-box {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.45rem 0.45rem 0.45rem 0.7rem;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  transition: border-color var(--hover), box-shadow var(--hover);
-}
-.composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
-.composer-box .hl-mirror { background: transparent; }
-.composer-box .hl-mirror,
-.composer-box .hl textarea.hl-area { padding: 0.3rem 0.1rem; border-color: transparent; min-height: 0; }
-/* The box grows by whole lines from its first (useAutoGrow): a floor taller
-   than one line made the first new line grow it by less than a line. */
-.composer-box .hl textarea.hl-area:focus { border-color: transparent; }
-.composer-box .sheet-composer-bar { margin-top: 0; gap: 0.3rem; }
-/* The row stays one line at a desk, Send pinned at its right end. As the
-   composer narrows, it gives way by priority: the meter goes to its bar and
-   figure, then memory to its glyph and total, then the model and thinking to
-   their short names; what each drops is in its hover card. A phone's
-   composer keeps the one row: the meter's figure goes into memory's panel
-   (TurnRecall), the mode in Ask is its chip alone (its press opens the menu
-   the caret would), on a phone the thinking chip's choices join the
-   model's menu (ModelPicker), and the model's chip gives way, cut at its
-   end, down to a finger's width. Only a box too narrow for even that takes two rows:
-   what is done (attach, voice, the mode, Send), then what it runs on. */
-.composer-box { container-type: inline-size; }
-.composer-box .sheet-composer-bar { flex-wrap: nowrap; }
-.sheet-composer-bar > :is(.send, .icon-btn, .voice-input) { flex: none; }
-.sheet-composer-bar :is(.sel-brief, .recall-count) { display: none; }
-.sheet-composer-bar .recall-chip { overflow: hidden; }
-@container (max-width: 62rem) {
-  .sheet-composer-bar :is(.ctx-words, .ctx-detail) { display: none; }
-}
-@container (max-width: 52rem) {
-  .sheet-composer-bar .recall-words { display: none; }
-  .sheet-composer-bar .recall-count { display: inline; }
-}
-@container (max-width: 40rem) {
-  .sheet-composer-bar .sel-full { display: none; }
-  /* The whole word unseen under its cut, in one cell: the cell asks for the whole word's room and may be given less (MiddleCut in Select.tsx). */
-  .sheet-composer-bar .sel-brief { display: inline-grid; grid-template-columns: minmax(0, max-content); vertical-align: top; }
-  .sheet-composer-bar :is(.sel-brief-room, .sel-brief-shown) { grid-area: 1 / 1; white-space: nowrap; }
-  .sheet-composer-bar .sel-brief-room { visibility: hidden; }
-  .sheet-composer-bar .sel-brief-shown { overflow: hidden; }
-}
-@container (max-width: 30rem) {
-  .composer-box .sheet-composer-bar { gap: 0.25rem; }
-  .sheet-composer-bar > .ctx:has(+ .recall) { display: none; }
-  .sheet-composer-bar .recall-meter { display: inline-block; }
-  .sheet-composer-bar > :is(.mode-chip, .recall) { flex: none; }
-  .sheet-composer-bar > .composer-spacer { display: none; }
-  .sheet-composer-bar .mode-chip[data-mode="ask"] .mode-chip-more { display: none; }
-  .sheet-composer-bar .mode-chip[data-mode="ask"] .mode-chip-main { padding-right: 0.6rem; }
-  .sheet-composer-bar > .composer-model { flex: 0 1 auto; min-width: var(--composer-row-h); }
-  .sheet-composer-bar > .composer-model .sel-button { min-width: 0; max-width: 100%; }
-  .sheet-composer-bar > .composer-model .sel-value { min-width: 0; }
-  .sheet-composer-bar > .composer-model .sel-caret { display: none; }
-}
-@container (max-width: 17rem) {
-  .composer-box .sheet-composer-bar { flex-wrap: wrap; row-gap: 0.35rem; }
-  .sheet-composer-bar > .send { order: 1; }
-  /* The break between the rows: a full-width item of no height, after Send. */
-  .sheet-composer-bar::after { content: ""; order: 1; flex-basis: 100%; height: 0; }
-  .sheet-composer-bar > :is(.composer-model, .composer-engine, .ctx, .recall) { order: 2; }
-  .sheet-composer-bar > .composer-spacer { display: none; }
-}
-/* One height for every control on the composer's row, from one token: the
-   model, the mode, memory, attach, voice and send were 36, 24, 24, 26 and
-   30 px. The chips are one capsule, the model's too (components.md's
-   `.composer-engine`), and the buttons are circles of the same height. */
-.sheet-composer-bar { --composer-row-h: var(--control-h-sm); }
-.sheet-composer-bar :is(.icon-btn, .send) { width: var(--composer-row-h); height: var(--composer-row-h); }
-.sheet-composer-bar :is(.composer-model .sel-button, .mode-chip, .recall-chip) {
-  display: inline-flex;
-  align-items: center;
-  box-sizing: border-box;
-  height: var(--composer-row-h);
-  min-height: 0;
-  padding-block: 0;
-  border-radius: 999px;
-  font-size: var(--text-sm);
-  line-height: 1;
-}
-/* The mode chip keeps its own colours (lit in Auto); the model and memory take the same quiet fill. */
-.sheet-composer-bar :is(.composer-model .sel-button, .recall-chip) { border: 0; background: var(--panel-2); color: var(--muted); }
-.sheet-composer-bar .composer-engine { box-sizing: border-box; height: var(--composer-row-h); line-height: var(--composer-row-h); padding-block: 0; }
-/* Each half the chip's whole height: centred in it, the press had a 12 px strip. */
-.sheet-composer-bar .mode-chip button { align-self: stretch; padding-block: 0; }
-.sheet-composer-bar :is(.composer-model .sel-button:hover:not(:disabled), .recall-chip:hover, .recall-chip.is-open) { color: var(--text); background: var(--line); }
-.sheet-composer-bar .recall-chip { gap: 0.3rem; padding-inline: 0.6rem; }
-.sheet-composer-bar .recall--none { display: inline-flex; align-items: center; gap: 0.3rem; height: var(--composer-row-h); }
-
-.composer.is-over .composer-box { border-color: var(--accent); border-style: dashed; }
+/* The kit's message box (docs/components.md) round the dashboard's field: a
+   textarea over its mirror, borderless in it. It grows by whole lines from
+   its first (useAutoGrow): a floor taller than one line made the first new
+   line grow it by less than a line. */
+.chats-composer .hl-mirror { background: transparent; }
+.chats-composer .hl-mirror,
+.chats-composer .hl textarea.hl-area { padding: 0.3rem 0.1rem; border-color: transparent; min-height: 0; }
+.chats-composer .hl textarea.hl-area:focus { border-color: transparent; }
+/* What is heard stands where the words typed do, their border's width in. */
+.chats-composer .composer-heard { padding-inline: calc(0.1rem + 1px); }
+/* What the box cannot answer with, and the way to put it right. */
+.composer-problem { display: block; margin-bottom: 0.4rem; color: var(--warn); font-size: var(--text-sm); text-decoration: none; overflow-wrap: anywhere; }
+.composer-problem:hover { text-decoration: underline; }
+.composer.is-over .composer-shell { border-color: var(--accent); border-style: dashed; }
 
 /* —— a kept thought —— */
 .thinking {
@@ -3047,26 +2920,6 @@ li:hover .chats-more,
 /* The kit's IconButton, small and floating over the thumbnail's corner on its own ring. */
 .strip-x { position: absolute; top: -0.3rem; right: -0.3rem; width: 1.1rem; height: 1.1rem; background: var(--panel); border-color: var(--line); }
 
-/* The model swap sits with the send controls, not behind a modal. */
-/* The class is on the Select's wrapper; the chrome is on the button inside
-   it, so all of this used to style a div and the control kept the default
-   box. Quiet by default, like the other things on the composer row. */
-.composer-model .sel-button {
-  padding: 0.2rem 0.6rem;
-  max-width: 12rem;
-  border-color: transparent;
-  border-radius: 999px;
-  background: var(--panel-2);
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-.composer-model .sel-button:hover:not(:disabled) {
-  color: var(--text);
-  border-color: transparent;
-  background: var(--line);
-}
-.composer-model .sel-caret { font-size: 0.6rem; }
-
 /* —— model settings —— */
 .settings { display: flex; flex-direction: column; gap: 0.9rem; }
 .settings > .hint { margin: 0; }
@@ -3115,16 +2968,10 @@ li:hover .chats-more,
    Messages are half as far apart, and a message's actions show under the
    last message only, and under another while it is tapped (Timed's
    `.is-timed`): a low row close under its words, its room kept while
-   hidden so a tap moves nothing. The composer's
-   field sits close over its row, the thinking chip's choices in the model's
-   menu (ModelPicker). */
+   hidden so a tap moves nothing. */
 @media (max-width: 640px) {
   .chats-thread { --thread-gap: 0.3125rem; margin-inline: calc(-1 * var(--page-gutter)); padding-inline: var(--page-gutter); }
   .chats-composer { padding-inline: 0; }
-  .composer-box { gap: 0; padding: 0.375rem 0.375rem 0.375rem 0.5rem; }
-  .composer-box .hl-mirror,
-  .composer-box .hl textarea.hl-area { padding-block: 0.15rem; }
-  .sheet-composer-bar > .composer-effort { display: none; }
 }
 @media (max-width: 640px) and (hover: none) {
   /* Unseen, not gone: still in the tab order and read out, shown the moment the focus is in it. */
@@ -3618,21 +3465,6 @@ li:hover .chats-more,
 .site-card h3 { margin: 0; font-size: var(--text-lg); font-family: var(--mono); }
 .site-actions { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
 
-/* Context meter: how full this conversation is. */
-.ctx { display: inline-flex; align-items: center; gap: 0.4rem; }
-.ctx-track {
-  width: 3rem;
-  height: 4px;
-  border-radius: var(--r-xs);
-  background: var(--line);
-  overflow: hidden;
-}
-.ctx-fill { display: block; height: 100%; background: var(--accent); }
-.ctx-text { color: var(--faint); font-size: var(--text-sm); }
-/* Full is how a long chat runs, not a fault: what drops out of KOS's memory
-   stays in the thread for the owner, so the meter stays quiet when it fills. */
-.ctx.is-high .ctx-fill { background: var(--muted); }
-
 /* A project's sites, on its card. */
 .project-sites { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
 
@@ -3958,7 +3790,6 @@ li:hover .chats-more,
 }
 .chats-note p:first-child { margin-top: 0; }
 .chats-note p:last-child { margin-bottom: 0; }
-.ctx-detail { color: var(--faint); }
 
 /* A queued message, and what you can still do to it before it runs. It is a
    turn that has not happened yet, so it sits where a turn of yours sits. */
@@ -4694,11 +4525,6 @@ button.panel-row:hover .panel-row-main { color: var(--accent); }
 
 .agent-doing { color: var(--ok); margin-right: 0.5rem; }
 
-/* The context meter now lives in the composer bar. */
-.sheet-composer-bar .ctx { margin-left: 0.25rem; }
-.sheet-composer-bar .ctx-text { white-space: nowrap; }
-.sheet-composer-bar .ctx-track { width: 2.5rem; }
-
 /* Full screen: a build log is long and wide, and the dialog was neither. */
 .term-wrap.is-full { padding: 0; }
 .term-wrap.is-full .term {
@@ -4832,10 +4658,6 @@ a.health {
   color: var(--danger);
 }
 
-/* Memory's mark before the recall chip's counts, at the chip's text size. */
-.recall-glyph { display: inline-flex; flex: none; margin-right: 0.3rem; vertical-align: -0.12em; }
-.recall-glyph svg { width: 12px; height: 12px; }
-
 /* A command's answer is a reply to something you did; it can be put away. */
 .chats-note { position: relative; }
 .note-close {
@@ -4915,16 +4737,6 @@ a.health {
 /* Folders already in the workspace, as one-click choices under the field. */
 .agent-folder-picks { margin-top: 0.35rem; }
 
-/* On the subscription there is nothing to pick, so the engine is stated in a
-   quiet capsule rather than offered, as the side panel shows it. */
-.composer-engine {
-  padding: 0.2rem 0.6rem;
-  border-radius: 999px;
-  background: var(--panel-2);
-  color: var(--muted);
-  font-size: var(--text-sm);
-  cursor: default;
-}
 .hostlist-items {
   list-style: none;
   margin: 0;
@@ -5185,23 +4997,7 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 .panel-approval-memory .panel-row-side { color: var(--accent); }
 .panel-memory-jobs { margin: 0.6rem 0 0; color: var(--faint); font-size: var(--text-sm); }
 
-/* Chat: what the last turn was given from memory, beside the context meter. */
-.recall { position: relative; display: inline-flex; }
-.recall--none { color: var(--faint); font-size: var(--text-sm); }
-.recall-chip {
-  white-space: nowrap;
-  padding: 0.15rem 0.5rem;
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-sm);
-  transition: color var(--hover), border-color var(--hover);
-}
-.recall-chip:hover, .recall-chip.is-open { color: var(--text); border-color: var(--accent); }
-/* The panel the chip opens: a head that stays, then the groups scrolling under it, fading at an edge with more past it. */
+/* What KOS remembered for a turn (the plus's row opens it): a head that stays, then the groups scrolling under it, fading at an edge with more past it. */
 .recall-pop {
   left: var(--recall-x, 8px);
   bottom: var(--recall-y, 8px);
@@ -5225,9 +5021,6 @@ textarea.kos-input.mem-inline-input { box-sizing: border-box; width: 100%; min-h
 .recall-sub .chip-ref { max-width: 100%; }
 .recall-sub .chip-label { overflow-wrap: anywhere; }
 .recall-kept { margin: 0; color: var(--faint); font-size: var(--text-sm); }
-/* The meter's state on the memory chip, shown only where the meter itself has no room (the composer's container query). */
-.recall-meter { display: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
-.recall-meter[data-meter="full"] { background: var(--warn); }
 .recall-open { margin-left: auto; color: var(--accent); font-size: var(--text-sm); text-decoration: none; }
 .recall-open:hover { text-decoration: underline; }
 .recall-find { flex: none; max-width: none; height: 1.9rem; }
@@ -6491,18 +6284,6 @@ input[type="search"]::-webkit-search-decoration { display: none; -webkit-appeara
 .brand .blob { margin-right: 0.4rem; vertical-align: -0.2em; }
 /* The landing's badge was a star in an accent box; a face needs no box. */
 .chats-welcome-glyph:has(.blob) { width: auto; height: auto; background: none; box-shadow: none; }
-
-/*
- * The composer's bar wraps on a narrow column rather than pushing Send past
- * the panel: with a rail and a panel open, the middle column can be a few
- * hundred pixels, and the model name, the meter and the memory chip are
- * each a word or two that must not fold into three lines.
- */
-.composer-engine { display: inline-block; max-width: 11rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The chat engine cannot run anything (signed out): said whole, in the warning colour, and it opens Settings, Models. */
-.composer-engine--error { max-width: 24rem; color: var(--warn); background: var(--warn-dim); cursor: pointer; }
-.composer-model .sel-button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.composer-spacer { flex: 1 1 0.25rem; }
 
 .chats-item-top .blob { align-self: center; }
 
@@ -8397,14 +8178,6 @@ img.ov-shape { object-fit: fill; }
   .chats-list .chats-item-top > :is(.chats-item-when, .chats-queued) { order: 5; }
   .chats-list .chats-item-top > .chats-lead:has(> .status-dot--read) { display: none; }
   .chats-list .chats-item:has(.status-dot--unread) .chats-item-title { font-weight: 600; }
-  /* The composer's tools are attach, mic, model, mode and send, and what KOS recalled as one small chip when it recalled something: its sheet says how full the chat is, so the meter's bar is not drawn beside it. Nothing recalled draws nothing, unless the chat is nearly full. */
-  .composer-box .sheet-composer-bar :is(.ctx, .recall--none:not(:has(.recall-meter))) { display: none; }
-  /* In a box up to 22.5rem what was remembered is its glyph alone (the total is in its name and its sheet), so the model keeps enough of its name to be told by. */
-  @container (max-width: 22.5rem) {
-    .sheet-composer-bar .recall-chip { justify-content: center; min-width: var(--composer-row-h); padding-inline: 0.5rem; }
-    .sheet-composer-bar .recall-chip .recall-count { display: none; }
-    .sheet-composer-bar .recall-chip .recall-glyph { margin-right: 0; }
-  }
 }
 
 /* —— a phone's chat: steps are quiet lines, not a wall of boxes ——

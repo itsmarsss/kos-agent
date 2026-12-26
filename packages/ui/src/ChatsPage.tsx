@@ -15,16 +15,16 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HoldMore, Menu, type MenuItem, ModeChip, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, useAutoGrow, useGrowing, useHeldMenu, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HoldMore, Menu, type MenuItem, MessageBox, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, useAutoGrow, useGrowing, useHeldMenu, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
-import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, SendIcon, spring, stagger, StatusDot, StopIcon, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
+import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
 import { PictureGallery } from "./Lightbox.js";
 import { PendingAsk } from "./PendingAsk.js";
 import { SecretOffer } from "./SecretOffer.js";
-import { VoiceInput } from "./VoiceInput.js";
+import { useDictation } from "./dictation.js";
 
-import { ContextMeter } from "./ContextMeter.js";
+import { useChatMemory } from "./chatmemory.js";
 import { byAttention, groupChats, isBusy, placeOf, projectSummary } from "./chattree.js";
 import { AgentPanel, type BlobControls } from "./AgentPanel.js";
 import { ConfirmButton } from "./kit.js";
@@ -56,10 +56,10 @@ import {
 } from "./api.js";
 import { answeredAside, queuedAnyway, retireAsides, waitingAsides, waitingRows, type Aside } from "./asides.js";
 import { tabName } from "./address.js";
-import { AttachButton, useAttachments, useDropZone } from "./Attachments.js";
+import { useAttachments, useDropZone, useFilePicker } from "./Attachments.js";
 import { AttachmentStrip } from "./AttachmentStrip.js";
 import { OriginLine, surfaceName } from "./OriginLine.js";
-import { ModelPicker } from "./ModelPicker.js";
+import { MODELS_HREF, useChatModel } from "./chatmodel.js";
 import { useChatMode } from "./chatmode.js";
 import { HighlightedInput } from "./HighlightedInput.js";
 import {
@@ -510,6 +510,7 @@ export function ChatsPage({
       .catch(() => setArchived([]));
   }, [showArchived, conversations]);
   const drop = useDropZone((l) => void attachments.add(l));
+  const picker = useFilePicker((l) => void attachments.add(l));
   const live = activeId ? progress[activeId] : undefined;
   /**
    * A message the server was given directly, shown until the transcript
@@ -1442,6 +1443,33 @@ export function ChatsPage({
       })
       .catch((err: unknown) => failed(`Could not stop: ${err instanceof Error ? err.message : String(err)}`));
   }
+
+  const dictation = useDictation({
+    words: draft,
+    // Joined rather than replacing: dictation is usually one sentence at a time, and typing around it should work.
+    onText: (said) => setDraft((d) => (d ? `${d.replace(/\s+$/, "")} ${said}` : said)),
+    onSend: () => void send(),
+  });
+  const modelNow = useChatModel(active, onChanged);
+  /** Words put in the box as if typed, and what they open opened. */
+  const typeIn = (words: string): void => {
+    setDraft((d) => (d.trim() ? `${d.replace(/\s+$/, "")} ${words}` : words));
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      syncTrigger();
+    });
+  };
+  const plusRef = useRef<HTMLButtonElement>(null);
+  const memory = useChatMemory({
+    conversationId: active?.id,
+    // Read again once a turn lands.
+    refreshKey: sendingIn === null ? 1 : 0,
+    anchor: plusRef,
+    compact: draft.trim() === "" ? () => typeIn("/compact ") : undefined,
+  });
 
 
   const rewind = (
@@ -2842,142 +2870,113 @@ export function ChatsPage({
                 className={`chats-composer composer ${drop.over ? "is-over" : ""}`}
                 {...drop.handlers}
               >
-                <div className="composer-box">
-                <AttachmentStrip
-                  items={attachments.files.map((f) => ({
-                    name: f.name,
-                    ...(f.mediaType.startsWith("image/")
-                      ? { src: `data:${f.mediaType};base64,${f.data}` }
-                      : {}),
-                  }))}
-                  onRemove={attachments.remove}
-                />
-                <SecretOffer draft={draft} onDraft={setDraft} />
-                <div className="composer-input">
-                  <AutocompleteMenu
-                    suggestions={suggestions}
-                    cursor={acCursor}
-                    onPick={choose}
-                  />
-                  <HighlightedInput value={draft} textareaRef={inputRef} channels={channelNames}>
-                  <textarea
-                    className="hl-area"
-                    ref={inputRef}
-                    // Where the focus goes after the last ask here is decided from the keyboard.
-                    data-after-ask=""
-                    aria-label={`Message ${active.title}`}
-                    rows={1}
-                    value={draft}
-                    // On a narrow window the hints ran out of the box: who it goes to is the part to keep.
-                    placeholder={
-                      reach.down
-                        ? "KOS is not answering, retrying"
-                        : narrow
-                          ? `Message ${clipped(active.title, 20)}`
-                          : `Message ${clipped(active.title, 32)}, / for commands, @ to name things`
-                    }
-                    onChange={(e) => {
-                      setDraft(e.target.value);
-                      syncTrigger();
-                    }}
-                    onClick={syncTrigger}
-                    onBlur={() => setTrigger(null)}
-                    onKeyUp={(e) => {
-                      // Arrows move the caret, so the trigger is re-read after
-                      // them too, but not while the menu owns them.
-                      if (suggestions.length === 0) syncTrigger();
-                      else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                        syncTrigger();
+                <MessageBox
+                  list={<AutocompleteMenu suggestions={suggestions} cursor={acCursor} onPick={choose} />}
+                  over={
+                    <>
+                      {modelNow?.problem && (
+                        <a className="composer-problem" href={MODELS_HREF}>
+                          {modelNow.problem}
+                        </a>
+                      )}
+                      <SecretOffer draft={draft} onDraft={setDraft} />
+                    </>
+                  }
+                  words={draft.trim() === "" && attachments.files.length === 0 ? "none" : dictation.heard ? "heard" : "typed"}
+                  sendable={!reach.down && (draft.trim() !== "" || attachments.files.length > 0)}
+                  oneLine={phoneRows}
+                  working={running}
+                  stopDown={stopping === "pressed"}
+                  onStop={stop}
+                  onSend={() => void send()}
+                  mode={chatMode}
+                  onMode={setChatMode}
+                  model={modelNow?.model}
+                  plus={[
+                    { label: "Attach files", act: picker.pick },
+                    { label: "Commands", keys: "/", disabled: draft.trim() !== "", act: () => typeIn("/") },
+                    { label: "Mention", keys: "@", act: () => typeIn("@") },
+                    ...memory.items,
+                  ]}
+                  plusNote={memory.note}
+                  plusRef={plusRef}
+                  voice={dictation.voice}
+                >
+                    <HighlightedInput value={draft} textareaRef={inputRef} channels={channelNames}>
+                    <textarea
+                      className="hl-area"
+                      ref={inputRef}
+                      // Where the focus goes after the last ask here is decided from the keyboard.
+                      data-after-ask=""
+                      aria-label={`Message ${active.title}`}
+                      rows={1}
+                      value={draft}
+                      // On a narrow window the hints ran out of the box: who it goes to is the part to keep.
+                      placeholder={
+                        reach.down
+                          ? "KOS is not answering, retrying"
+                          : narrow
+                            ? `Message ${clipped(active.title, 20)}`
+                            : `Message ${clipped(active.title, 32)}, / for commands, @ to name things`
                       }
-                    }}
-                    onKeyDown={(e) => {
-                      // An input method's keys (a candidate picked with Enter, its list walked with the arrows) are its own.
-                      if (suggestions.length > 0 && !e.nativeEvent.isComposing) {
-                        if (e.key === "ArrowDown") {
-                          e.preventDefault();
-                          setAcCursor((c) => (c + 1) % suggestions.length);
-                          return;
+                      onChange={(e) => {
+                        setDraft(e.target.value);
+                        syncTrigger();
+                      }}
+                      onClick={syncTrigger}
+                      onBlur={() => setTrigger(null)}
+                      onKeyUp={(e) => {
+                        // Arrows move the caret, so the trigger is re-read after
+                        // them too, but not while the menu owns them.
+                        if (suggestions.length === 0) syncTrigger();
+                        else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+                          syncTrigger();
                         }
-                        if (e.key === "ArrowUp") {
-                          e.preventDefault();
-                          setAcCursor(
-                            (c) => (c - 1 + suggestions.length) % suggestions.length,
-                          );
-                          return;
-                        }
-                        if (e.key === "Enter" || e.key === "Tab") {
-                          const picked = suggestions[acCursor];
-                          if (picked) {
+                      }}
+                      onKeyDown={(e) => {
+                        // An input method's keys (a candidate picked with Enter, its list walked with the arrows) are its own.
+                        if (suggestions.length > 0 && !e.nativeEvent.isComposing) {
+                          if (e.key === "ArrowDown") {
                             e.preventDefault();
-                            choose(picked);
+                            setAcCursor((c) => (c + 1) % suggestions.length);
+                            return;
+                          }
+                          if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            setAcCursor(
+                              (c) => (c - 1 + suggestions.length) % suggestions.length,
+                            );
+                            return;
+                          }
+                          if (e.key === "Enter" || e.key === "Tab") {
+                            const picked = suggestions[acCursor];
+                            if (picked) {
+                              e.preventDefault();
+                              choose(picked);
+                              return;
+                            }
+                          }
+                          if (e.key === "Escape") {
+                            e.preventDefault();
+                            setTrigger(null);
                             return;
                           }
                         }
-                        if (e.key === "Escape") {
+                        // Cmd or Ctrl with Enter stops the turn. Enter alone
+                        // sends, so the interrupt needs a modifier or every
+                        // message would be a stop.
+                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                           e.preventDefault();
-                          setTrigger(null);
+                          if (running) stop();
                           return;
                         }
-                      }
-                      // Cmd or Ctrl with Enter stops the turn. Enter alone
-                      // sends, so the interrupt needs a modifier or every
-                      // message would be a stop.
-                      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                        e.preventDefault();
-                        if (running) stop();
-                        return;
-                      }
-                      composerKeyDown(e, () => void send());
-                    }}
-                  />
-                  </HighlightedInput>
-                </div>
-                <div className="sheet-composer-bar">
-                  <AttachButton onAdd={(l) => void attachments.add(l)} />
-                  <VoiceInput
-                    onText={(said) =>
-                      // Appended rather than replacing: dictation is usually one
-                      // sentence at a time, and typing around it should work.
-                      setDraft((d) => (d ? `${d.replace(/\s+$/, "")} ${said}` : said))
-                    }
-                  />
-                  <ModelPicker chat={active} onChanged={onChanged} />
-                  <ModeChip mode={chatMode} onChange={setChatMode} running={running} />
-                  {/* The hint took the widest slot in the row to say something
-                      every chat surface already does. The space is the model's. */}
-                  {/* Beside Send rather than under the title: how full the chat
-                      is matters when you are about to add to it, which is here.
-                      Keyed off sendingIn so it re-reads once a turn lands. */}
-                  <ContextMeter
-                    conversationId={active.id}
-                    refreshKey={sendingIn === null ? 1 : 0}
-                  />
-                  <span className="composer-spacer" />
-                  {running ? (
-                    <button
-                      type="button"
-                      className="send send--stop"
-                      aria-label={stopping === "pressed" ? "Stopping" : "Stop"}
-                      title="Stop (Cmd+Enter)"
-                      disabled={stopping === "pressed"}
-                      onClick={stop}
-                    >
-                      <StopIcon />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="send"
-                      aria-label="Send"
-                      title="Send (Enter)"
-                      onClick={() => void send()}
-                      disabled={reach.down || (draft.trim() === "" && attachments.files.length === 0)}
-                    >
-                      <SendIcon />
-                    </button>
-                  )}
-                </div>
-                </div>
+                        composerKeyDown(e, () => void send());
+                      }}
+                    />
+                    </HighlightedInput>
+                </MessageBox>
+                {picker.field}
+                {memory.panel}
               </div>
             </>
           )}

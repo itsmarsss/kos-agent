@@ -1,4 +1,4 @@
-import { CloseIcon, IconButton, ListeningBars, MicIcon, RepeatIcon } from "@kos/kit";
+import type { BoxVoice } from "@kos/kit";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
 import { ChromeRecognizer, KosRecognizer, chromeSpeech, micRecording, type Recorded, type VoiceSource } from "./recognizers.js";
@@ -6,9 +6,8 @@ import { VoiceMachine, type Unsent, type VoiceView } from "./voice.js";
 
 /**
  * The side panel's microphone: the machine (voice.ts) over whichever
- * recognizer the owner has (recognizers.ts), and what the composer draws of
- * it. The button listens on a press and sends on the next, or while it is
- * held; the words so far take the box's place; the cross drops them.
+ * recognizer the owner has (recognizers.ts), and what the message box draws
+ * of it.
  */
 
 export interface Voice {
@@ -62,18 +61,7 @@ export function allowMicrophone(): void {
   void chrome.tabs.create({ url: chrome.runtime.getURL("mic.html") });
 }
 
-/** What the box shows while listening: the words so far, or what it is waiting on. */
-export function Heard({ view }: { view: VoiceView }): ReactElement {
-  const waiting = view.state.kind === "asking" ? "Asking…" : view.state.kind === "finishing" && !view.live ? "Transcribing…" : "Listening…";
-  return (
-    <div className="heard" role="status">
-      <ListeningBars on={view.state.kind === "listening"} />
-      {view.words ? <span className="heard-words">{view.words}</span> : <span className="heard-words heard-words--waiting">{waiting}</span>}
-    </div>
-  );
-}
-
-/** Under the box: nothing was heard, listening failed, or the microphone is not allowed, with the way to allow it. */
+/** Over the field: nothing was heard, listening failed, or the microphone is not allowed, with the way to allow it. */
 export function VoiceNote({ view }: { view: VoiceView }): ReactElement | null {
   const words = view.state.kind === "unavailable" ? view.state.why : view.note;
   if (!words) return null;
@@ -89,71 +77,26 @@ export function VoiceNote({ view }: { view: VoiceView }): ReactElement | null {
   );
 }
 
-/** How long the button is down before it is a hold, which sends on release, rather than a press. */
-const HOLD_MS = 300;
-
-/** The composer's voice controls: hands-free, there before any press where words come live; the cross while it listens; then the microphone. */
-export function VoiceControls({ voice, disabled }: { voice: Voice; disabled: boolean }): ReactElement {
-  const { machine, view } = voice;
-  /** The press under way: whether it found the button listening, and whether it became a hold. */
-  const down = useRef<{ was: boolean; held: boolean; timer: ReturnType<typeof setTimeout> } | undefined>(undefined);
-  const press = (): void => {
-    const was = view.state.kind === "listening";
-    if (!was) machine.press();
-    const now = {
-      was,
-      held: false,
-      timer: setTimeout(() => {
-        now.held = true;
-        machine.hold();
-      }, HOLD_MS),
-    };
-    down.current = now;
+/**
+ * The machine as the message box's microphone (kit MessageBox). `adding`,
+ * the words heard join the box's and wait there; otherwise a press or a pause
+ * sends them. `text` is the box's, `start` its microphone and `finish` its Send while listening.
+ */
+export function boxVoice({ machine, view }: Voice, box: { adding: boolean; text: string; start: () => void; finish: () => void; more: (held: boolean) => void }): BoxVoice {
+  const waiting = view.state.kind === "asking" ? "Asking…" : view.state.kind === "finishing" && !view.live ? "Transcribing…" : "Listening…";
+  return {
+    mic: view.muted ? "muted" : view.handsFree ? "handsfree" : view.active ? "dictating" : "off",
+    on: view.state.kind === "listening",
+    // Hands-free with nothing heard yet leaves the field the owner's to type in.
+    ...(view.active && !view.waitingOpen ? { hearing: { before: box.adding ? box.text.trim() : "", words: view.words, waiting } } : {}),
+    // Words in the box, or a recording, whose words are not known yet.
+    sendable: (view.state.kind === "listening" && (view.words !== "" || !view.live)) || (box.adding && box.text.trim() !== "" && view.state.kind !== "finishing"),
+    start: box.start,
+    send: box.finish,
+    cancel: () => machine.cancel(),
+    ...(view.live ? { handsFree: { on: () => machine.setHandsFree(true), mute: () => machine.mute(), unmute: () => machine.unmute() } } : {}),
+    hold: { began: () => machine.hold(), ended: () => machine.release() },
+    more: box.more,
+    moreEnded: () => machine.release(),
   };
-  const lift = (): void => {
-    const now = down.current;
-    if (!now) return;
-    down.current = undefined;
-    clearTimeout(now.timer);
-    if (now.held) machine.release();
-    else if (now.was) machine.press();
-  };
-  return (
-    <span className="voice-controls">
-      {view.live && (
-        <IconButton
-          label={view.handsFree ? "Hands-free on" : "Hands-free"}
-          // The panel is the page that holds the microphone: closed, it is closed.
-          title={view.handsFree ? "Hands-free is on: listening until you turn it off or close this panel" : "Hands-free: keep listening until you turn it off"}
-          lit={view.handsFree}
-          disabled={disabled}
-          onClick={() => machine.setHandsFree(!view.handsFree)}
-        >
-          <RepeatIcon size={14} />
-        </IconButton>
-      )}
-      {(view.active || view.handsFree) && (
-        <IconButton label="Cancel" onClick={() => machine.cancel()}>
-          <CloseIcon size={13} title="" />
-        </IconButton>
-      )}
-      <IconButton
-        label={view.active ? "Send what was heard" : "Talk to KOS"}
-        title={view.active ? "Send" : "Talk once: listens until you stop talking, then sends. Or hold and release."}
-        lit={view.active}
-        disabled={disabled}
-        onPointerDown={(e) => {
-          if (e.button !== 0) return;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          press();
-        }}
-        onPointerUp={lift}
-        onPointerCancel={lift}
-        // A key on the button (Enter, Space) is a press with no pointer.
-        onClick={(e) => e.detail === 0 && machine.press()}
-      >
-        <MicIcon size={14} />
-      </IconButton>
-    </span>
-  );
 }

@@ -1,6 +1,6 @@
 import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { AskCard, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HeardIcon, IconButton, Markdown, MessageTime, ModeChip, PageIcon, Pill, QuoteLine, SendIcon, spring, StepPicture, StepsIcon, StepTime, StopIcon, stoppingWords, type Stopping, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots, useStopping } from "@kos/kit";
+import { AskCard, type BoxModel, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, spring, StepPicture, StepsIcon, StepTime, stoppingWords, type Stopping, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots, useStopping } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -10,9 +10,9 @@ import { pictureSrc, showable, type Pictured } from "./frames.js";
 import { linkWords } from "./linkwords.js";
 import { lapsed } from "./waiting.js";
 import { canRecord, chromeSpeech, voiceSource, type Recorded, type VoiceSource } from "./recognizers.js";
-import { backIn, changed, EMPTY_DRAFT, keptIn, type Draft, type Words } from "./draft.js";
+import { backIn, changed, dictated, EMPTY_DRAFT, keptIn, type Draft, type Words } from "./draft.js";
 import { isStop, NOT_KEPT, VOICE_WORDS } from "./voice.js";
-import { Heard, useVoice, VoiceControls, VoiceNote } from "./voicepanel.js";
+import { boxVoice, useVoice, VoiceNote } from "./voicepanel.js";
 import { isHidden } from "./settings.js";
 import { ask, minutesLeft, minutesWords } from "./pages.js";
 import type { ConsentRequest, KosState, PopupState } from "./worker.js";
@@ -451,10 +451,9 @@ function Panel(): ReactElement {
   const held = chat.held || session?.paused === true;
   // Something to stop: a turn running, a session at work, or an ask up for one.
   const busy = chat.working || chat.consent !== undefined || session !== undefined;
-  // Stop, said here at once and until what was running ends (useStopping), whichever button said it; the sheet dims the box's by this mark.
+  // Stop, said here at once and until what was running ends (useStopping), whichever button said it.
   // Keyed on the turn, not the chat: the next turn, begun as this one ends, is not the one that was stopped.
   const stopFlag = useStopping(busy, chat.taken ? String(chat.taken.at) : null);
-  useEffect(() => void (stopFlag.stopping ? (document.body.dataset.stopping = stopFlag.stopping) : delete document.body.dataset.stopping), [stopFlag.stopping]);
   useEffect(() => (stopPresses.add(stopFlag.press), () => void stopPresses.delete(stopFlag.press)), [stopFlag.press]);
   // When it was pressed goes with it: a Stop that waited for the worker is not for a turn begun since.
   const stop = (): void => say({ type: "stop", at: Date.now() });
@@ -1134,7 +1133,7 @@ function Composer({
   k: KosState | undefined;
   /** `heard` marks words the microphone heard, which KOS reads no command in, and whether KOS worked this Chrome meanwhile. */
   send: (t: string, selection?: Quote, heard?: HeardHow) => void;
-  /** A turn, a session or an ask is on the go: the button is Stop. */
+  /** A turn, a session or an ask is on the go: there is something to stop. */
   busy: boolean;
   /** KOS is working this Chrome, for this chat or another: what is heard meanwhile says so. */
   working: boolean;
@@ -1217,9 +1216,18 @@ function Composer({
   };
   // What was said goes as the owner's words, with the selection as typed words take it. Stop, said whole, is the
   // button; with nothing going there is nothing to stop, and the word goes to KOS.
+  const adding = useRef<{ send: boolean } | undefined>(undefined);
   const voice = useVoice(source, {
     heard: (words, duringSession, byHand) => {
+      const more = adding.current;
+      adding.current = undefined;
       if ((busy || working) && isStop(words)) return stopSaid();
+      // More dictated for what is in the box joins it there; pressed Send meanwhile, the whole of it goes.
+      if (more) {
+        put(dictated(held.current, words, duringSession));
+        if (more.send) go();
+        return;
+      }
       // Hands-free stays on while KOS's line is down; what it hears then has nowhere to go: said, and kept in the box.
       if (!online) {
         const kept = keptIn(held.current, { words, duringSession, byHand });
@@ -1245,15 +1253,45 @@ function Composer({
   const waiting = voice?.view.waitingOpen === true;
   const waitingWords = voice?.view.reconnecting ? "Reconnecting…" : voice?.view.stopOnly ? "Say Stop, or hold to talk" : "Listening, or type";
   // Open for as long as it may hear: listening, about to, or hands-free between two things said.
-  const open = voice !== undefined && (voice.view.active || voice.view.handsFree);
+  const open = voice !== undefined && (voice.view.active || (voice.view.handsFree && !voice.view.muted));
   useEffect(() => micOpen(open), [open]);
   // Stop sends nothing of what was being heard, with whatever else it stops: it waits in the box. Hands-free, the owner's to turn off, stays on.
   const stopAll = (): void => {
     voice?.machine.drop();
     stop();
   };
-  // Send, while listening, sends what was heard: words in the box, or a recording, whose words are not known yet.
-  const sendable = voice?.view.state.kind === "listening" && (voice.view.words !== "" || !voice.view.live);
+  // Dictating more ended with nothing more heard: what the box holds goes alone, if Send was pressed.
+  const active = voice?.view.active === true;
+  useEffect(() => {
+    if (active || !adding.current) return;
+    const { send: goes } = adding.current;
+    adding.current = undefined;
+    if (goes) go();
+  }, [active]);
+  const mic = voice && boxVoice(voice, {
+    start: () => {
+      adding.current = undefined;
+      voice.machine.press();
+    },
+    adding: adding.current !== undefined,
+    text,
+    finish: () => {
+      if (!adding.current) return voice.machine.press();
+      // Not listening yet, there is nothing more to wait for.
+      if (voice.view.state.kind === "asking") {
+        adding.current = undefined;
+        voice.machine.cancel();
+        return go();
+      }
+      adding.current.send = true;
+      voice.machine.press();
+    },
+    more: (byHold) => {
+      adding.current = { send: false };
+      if (byHold) voice.machine.hold();
+      else voice.machine.press();
+    },
+  });
   // The shortcut is a press of the button: start, or send. With nothing to listen with, it says so.
   // Said in the note under the box, where "Not sent" is said: neutral, and gone when the owner types.
   const told = useRef(heldHeard);
@@ -1282,6 +1320,17 @@ function Composer({
     setText(next);
     setCaret(at);
     requestAnimationFrame(() => box.current?.setSelectionRange(at, at));
+  };
+  /** Words put in the box as if typed, and what they open opened. */
+  const typeIn = (words: string): void => {
+    const next = text.trim() ? `${text.replace(/\s+$/, "")} ${words}` : words;
+    setText(next);
+    setCaret(next.length);
+    setClosedAt(undefined);
+    requestAnimationFrame(() => {
+      box.current?.focus();
+      box.current?.setSelectionRange(next.length, next.length);
+    });
   };
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Cmd or Ctrl with Enter stops, as on the dashboard; Enter alone sends, which a running turn takes in.
@@ -1314,35 +1363,53 @@ function Composer({
   };
   return (
     <div className="composer" data-off={!online || undefined}>
-      <AnimatePresence>
-        {options.length > 0 && (
-          <m.ul className="ac-menu" role="listbox" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={ease}>
-            {options.map((o, i) => (
-              <li key={`${o.insert}-${i}`} role="option" aria-selected={i === picked} onMouseDown={(e) => (e.preventDefault(), take(o))} onMouseEnter={() => setPicked(i)}>
-                <span className="ac-label">{o.label}</span>
-                {o.hint && <span className="ac-hint">{o.hint}</span>}
-              </li>
-            ))}
-          </m.ul>
-        )}
-      </AnimatePresence>
-      <AnimatePresence initial={false}>
-        {quoting && (
-          <m.div className="composer-quote" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={ease}>
-            <QuoteLine text={quoting.text} from={quoting.from} label="Selected text" lines={2} onRemove={() => setSetAside(quoting.text)} />
-          </m.div>
-        )}
-      </AnimatePresence>
-      <div className="composer-box">
+      <MessageBox
+        list={
+          <AnimatePresence>
+            {options.length > 0 && !listening && (
+              <m.ul className="ac-menu" role="listbox" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={ease}>
+                {options.map((o, i) => (
+                  <li key={`${o.insert}-${i}`} role="option" aria-selected={i === picked} onMouseDown={(e) => (e.preventDefault(), take(o))} onMouseEnter={() => setPicked(i)}>
+                    <span className="ac-label">{o.label}</span>
+                    {o.hint && <span className="ac-hint">{o.hint}</span>}
+                  </li>
+                ))}
+              </m.ul>
+            )}
+          </AnimatePresence>
+        }
+        over={
+          <>
+            {quoting && (
+              <div className="composer-quote">
+                <QuoteLine text={quoting.text} from={quoting.from} label="Selected text" lines={2} onRemove={() => setSetAside(quoting.text)} />
+              </div>
+            )}
+            {voice && <VoiceNote view={voice.view} />}
+          </>
+        }
+        words={!text.trim() ? "none" : draft.mark ? "heard" : "typed"}
+        sendable={online && text.trim() !== ""}
+        usable={online}
+        working={busy && online}
+        stopDown={stopping === "pressed"}
+        onStop={stopAll}
+        onSend={go}
+        mode={mode}
+        onMode={setMode}
+        model={boxModel(models, chooseModel)}
+        plus={[
+          { label: "Commands", keys: "/", disabled: text.trim() !== "", act: () => typeIn("/") },
+          { label: "Mention", keys: "@", act: () => typeIn("@") },
+        ]}
+        voice={mic}
+      >
         <textarea
-          data-heard={draft.mark ? "" : undefined}
-          aria-describedby={draft.mark ? "composer-heard" : undefined}
           ref={box}
           rows={1}
           value={text}
           placeholder={online ? (waiting ? waitingWords : quoting ? "Ask about the selection" : "Message KOS, / for commands, @ to name things") : k?.held ? "Disconnected. Connect it from the KOS icon." : k ? `${linkWords(k).word}. See the KOS icon.` : "KOS is not connected"}
           disabled={!online}
-          hidden={listening}
           onChange={(e) => {
             voice?.machine.clearNote();
             setReturned("");
@@ -1354,31 +1421,10 @@ function Composer({
           onKeyDown={keys}
           autoFocus
         />
-        {draft.mark && !listening && (
-          <span id="composer-heard" className="composer-heard" role="img" aria-label="Heard, not typed" title="Heard, not typed">
-            <HeardIcon size={15} />
-          </span>
-        )}
-        {voice && listening && <Heard view={voice.view} />}
-      </div>
+      </MessageBox>
       <span className="sr-only" role="status">
         {returned}
       </span>
-      {voice && <VoiceNote view={voice.view} />}
-      <div className="composer-foot">
-        <ModelChoice models={models} choose={chooseModel} />
-        {online && <ModeChip mode={mode} onChange={setMode} running={busy} />}
-        {voice && <VoiceControls voice={voice} disabled={!online} />}
-        {busy && online ? (
-          <m.button type="button" className="send send--stop" aria-label={stopping === "pressed" ? "Stopping" : "Stop"} aria-disabled={stopping === "pressed"} title="Stop (Cmd+Enter)" onClick={stopAll} whileTap={{ scale: 0.97 }} transition={spring}>
-            <StopIcon />
-          </m.button>
-        ) : (
-          <m.button type="button" className="send" aria-label="Send" title="Send (Enter)" disabled={!online || (listening ? !sendable : !text.trim())} onClick={listening ? () => voice?.machine.press() : go} whileTap={{ scale: 0.97 }} transition={spring}>
-            <SendIcon size={15} />
-          </m.button>
-        )}
-      </div>
     </div>
   );
 }
@@ -1413,41 +1459,20 @@ function mentionOption(mn: Mention): Option {
   return { insert, label: mn.label, hint: mn.hint ?? mn.kind };
 }
 
-/** A side panel this narrow names a model short ("Opus 5", not "Opus 5 with 1M context"), as the dashboard's composer does. */
-const NARROW_PANEL = "(max-width: 360px)";
-
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_PANEL).matches);
-  useEffect(() => {
-    const query = window.matchMedia(NARROW_PANEL);
-    const change = (): void => setNarrow(query.matches);
-    query.addEventListener("change", change);
-    return () => query.removeEventListener("change", change);
-  }, []);
-  return narrow;
-}
-
 /**
- * The model KOS answers with, as the dashboard's picker sets it: for all of
- * KOS, not this chat alone. On an engine that chooses its own, it says which;
- * with nothing to choose between, it is not there.
+ * The model KOS answers with, as the dashboard's box sets it: for all of
+ * KOS, or on the chat engine for this chat alone. With nothing to choose
+ * between, the box says the mode alone.
  */
-function ModelChoice({ models, choose }: { models: Models | undefined; choose: (model: string) => void }): ReactElement | null {
-  const narrow = useNarrow();
-  if (!models?.choices.length || (!models.labels && !models.current)) return null;
-  const { labels } = models;
-  return (
-    <label className="model" title={labels ? "This chat's model on Claude Code; Default follows KOS, Settings, Models" : "The model KOS answers with, everywhere, as the dashboard's picker sets it"}>
-      <select value={models.current} aria-label="Model" onChange={(e) => choose(e.target.value)}>
-        {models.choices.map((c) => (
-          <option key={c} value={c}>
-            {narrow ? briefModel(labels?.[c] ?? c) : (labels?.[c] ?? c)}
-          </option>
-        ))}
-      </select>
-      <ChevronDown size={10} title="" />
-    </label>
-  );
+function boxModel(models: Models | undefined, choose: (model: string) => void): BoxModel | undefined {
+  if (!models?.choices.length || (!models.labels && !models.current)) return undefined;
+  const { labels, current, choices } = models;
+  const name = labels?.[current] ?? current;
+  return {
+    name,
+    brief: briefModel(name),
+    choices: [{ label: labels ? "This chat's model" : "The model for every chat", value: current, options: choices.map((c) => ({ value: c, label: labels?.[c] ?? c })), onChange: choose }],
+  };
 }
 
 createRoot(document.getElementById("root")!).render(

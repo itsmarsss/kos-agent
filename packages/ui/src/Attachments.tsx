@@ -1,7 +1,5 @@
 import React, { useRef, useState, type ReactElement } from "react";
 
-import { IconButton, PaperclipIcon } from "@kos/kit";
-
 import type { Attachment } from "./api.js";
 import { MAX_ATTACHMENTS } from "./AttachmentStrip.js";
 
@@ -55,18 +53,12 @@ export function useAttachments(): {
   };
 }
 
-/** The paperclip that sits inside the composer, beside the send button. */
-export function AttachButton({
-  onAdd,
-}: {
-  onAdd: (list: FileList | null) => void;
-}): ReactElement {
+/** The file chooser the message box's plus opens: `field` is drawn, unseen, beside it. */
+export function useFilePicker(onAdd: (list: FileList | null) => void): { pick: () => void; field: ReactElement } {
   const input = useRef<HTMLInputElement>(null);
-  return (
-    <>
-      <IconButton label="Attach files" onClick={() => input.current?.click()}>
-        <PaperclipIcon />
-      </IconButton>
+  return {
+    pick: () => input.current?.click(),
+    field: (
       <input
         ref={input}
         type="file"
@@ -78,8 +70,8 @@ export function AttachButton({
           e.target.value = "";
         }}
       />
-    </>
-  );
+    ),
+  };
 }
 
 /** Drop anywhere on the composer, which is where a file is aimed. */
