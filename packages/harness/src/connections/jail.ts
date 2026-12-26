@@ -2,7 +2,7 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
 import { serverDirs, type ServerPlaces } from "../google/account.js";
-import { isContained, jailedProgram, kosPorts, kosSecretFiles, shutHomes } from "../sandbox/jail.js";
+import { isContained, jailedProgram, kosPorts, kosSecretFiles, shutFolders } from "../sandbox/jail.js";
 import { realOf } from "../secrets/vault.js";
 
 /**
@@ -96,7 +96,7 @@ export function jailedServer(places: ServerPlaces, options: ServerJailOptions): 
     const cmd = jailedProgram(options.program, options.args, {
       workspaceRoot: realOf(places.root),
       // Every account's folder is a home of its own: unreadable but this one's, those made later too.
-      homes: [...shutHomes(), realOf(options.accounts)],
+      homes: [...shutFolders(), realOf(options.accounts)],
       writes: serverDirs(places).map(realOf),
       // Each folder's own entry is not the server's: it may write inside, never remove the folder or put a link in its place.
       unwritable: serverDirs(places).map((d) => `^${regexOf(realOf(d))}$`),

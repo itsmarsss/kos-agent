@@ -1,13 +1,13 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runCaptured } from "./capture.js";
-import { HANDOFF_PROGRAMS, jailedCommand, jailedProgram, kosPorts, kosSecretFiles, sandboxProfile, shutHomes } from "./jail.js";
+import { HANDOFF_PROGRAMS, jailedCommand, jailedProgram, kosPorts, kosSecretFiles, ownJail, sandboxProfile, shutHomes } from "./jail.js";
 
 /** The longest a jailed child in these tests may run before it is killed: none may hang the suite. */
 const CHILD_MS = 15_000;
@@ -35,6 +35,43 @@ describe("the shell jail", { timeout: 30_000 }, () => {
     // An account with no home, or the root for one, adds nothing: the whole disk is not a home.
     expect(shutHomes(() => "/")).toEqual(["/tmp/a-made-up-home"]);
     expect(shutHomes(() => { throw new Error("no such user"); })).toEqual(["/tmp/a-made-up-home"]);
+  });
+
+  it("shuts everyone else's home, what they share and mounted disks, and carves a workspace there back out", () => {
+    const p = sandboxProfile({ workspaceRoot: "/Volumes/Work/kos" });
+    const allow = p.indexOf('(allow file-read* (subpath "/Volumes/Work/kos")');
+    for (const folder of ["/Users", "/Volumes"]) {
+      const deny = p.indexOf(`(deny file-read* (subpath "${folder}"))`);
+      expect(deny).toBeGreaterThan(-1);
+      expect(allow).toBeGreaterThan(deny);
+    }
+  });
+
+  it("counts the env file KOS_ENV_FILE names, and ~/.kos in every home, among KOS's secrets", () => {
+    const files = kosSecretFiles({ KOS_ENV_FILE: "/srv/kos/env" }, ["/srv/a", "/srv/b"]);
+    expect(files).toEqual(expect.arrayContaining(["/srv/kos/env", "/srv/a/.kos", "/srv/b/.kos"]));
+    expect(kosSecretFiles({ KOS_ENV_FILE: " " }, [])).not.toContain(process.cwd());
+  });
+
+  /** Where a canary goes that only the defaults shut: beside the homes on a Mac, in the account's own on Linux. */
+  const beside = process.platform === "darwin" ? "/Users/Shared" : userInfo().homedir;
+  it.runIf(ownJail() && existsSync(beside))("lets no jailed program read a home, the env file or a home's ~/.kos, whatever HOME says", async () => {
+    const ws = realpathSync(mkdtempSync(join(tmpdir(), "kos-jail-home-")));
+    const outside = mkdtempSync(join(beside, "kos-jail-canary-"));
+    const home = join(ws, "home");
+    try {
+      vi.stubEnv("HOME", home);
+      vi.stubEnv("KOS_ENV_FILE", join(ws, "env"));
+      mkdirSync(join(home, ".kos"), { recursive: true });
+      const shut = [join(outside, "canary"), join(ws, "env"), join(home, ".kos", "canary")];
+      for (const file of [...shut, join(ws, "open")]) writeFileSync(file, "CANARY");
+      const read = async (file: string): Promise<string> => (await runCaptured(jailedCommand(`cat '${file}'; echo done`, { workspaceRoot: ws, network: false }), { cwd: ws, env: { PATH: "/usr/bin:/bin", HOME: ws }, timeoutMs: CHILD_MS, maxOutput: 10_000 })).stdout.trim();
+      expect(await read(join(ws, "open"))).toBe("CANARYdone");
+      for (const file of shut) expect([file, await read(file)]).toEqual([file, "done"]);
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("denies writing what is read-only, both spellings, after the workspace is allowed", () => {
