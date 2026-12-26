@@ -29,12 +29,12 @@ import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import { MessageBox, useAutoGrow } from "@kos/kit";
 import { HighlightedInput } from "./HighlightedInput.js";
 const none = () => undefined;
-function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine, models = 0 }) {
+function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine, models = 0, usable = true }) {
   const ref = useRef(null);
   useAutoGrow(ref, text, 12, hearing);
-  const area = h("textarea", { ref, rows: 1, value: text, onChange: none, className: dash ? "hl-area" : undefined, placeholder: "Message KOS" });
+  const area = h("textarea", { ref, rows: 1, value: text, onChange: none, className: dash ? "hl-area" : undefined, placeholder: usable ? "Message KOS" : "Not connected" });
   return h("div", { className: dash ? "chats-composer composer" : "composer" }, h(MessageBox, {
-    words, working, sendable: text !== "", oneLine, onStop: none, onSend: none, onMode: none, plus: [{ label: "Commands", act: none }],
+    words, working, usable, sendable: text !== "", oneLine, onStop: none, onSend: none, onMode: none, plus: [{ label: "Commands", act: none }],
     mode: auto ? { mode: "auto", until: Date.now() + 27_630_000 } : { mode: "ask" },
     model: { name: model, brief: model.replace(/ with.*/, ""), choices: models ? [{ label: "Model", value: "1", onChange: none, options: Array.from({ length: models }, (_, i) => ({ value: String(i), label: "Model " + i })) }, { label: "Thinking", short: true, value: "", onChange: none, options: [{ value: "", label: "Usual" }] }] : [] },
     voice: { mic, on: mic !== "muted", sendable: Boolean(hearing), start: none, send: none, cancel: none, more: none, moreEnded: none, handsFree: { on: none, mute: none, unmute: none }, ...(hearing === undefined ? {} : { hearing: { before: "", words: hearing, waiting: "Listening…" } }) },
@@ -239,6 +239,21 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
     expect(await lines()).toEqual({ lines: "1", height: 50 });
     await drawn({ dash: true, oneLine: true, ...STATES.typed });
     expect((await lines()).lines).toBe("2");
+  });
+
+  it("says it is not connected in full on the phone's line, Auto on or not, with larger text too", async () => {
+    for (const [width, zoom] of [[320, 100], [380, 100], [380, 150]] as const) {
+      await show("dash", width, true, "dark", zoom);
+      for (const auto of [false, true]) {
+        await drawn({ dash: true, oneLine: true, auto, usable: false });
+        const room = await value<{ words: number; field: number }>(`(() => {
+          const field = document.querySelector(".composer-field textarea"), own = getComputedStyle(field), pen = document.createElement("canvas").getContext("2d");
+          pen.font = own.font;
+          return { words: pen.measureText(field.placeholder).width, field: field.clientWidth - parseFloat(own.paddingLeft) - parseFloat(own.paddingRight) };
+        })()`);
+        expect(room.field, `${width} at ${zoom}%, Auto ${auto}`).toBeGreaterThanOrEqual(room.words);
+      }
+    }
   });
 
   it("is as tall while it listens as it was, on either surface", async () => {
