@@ -6,7 +6,7 @@
  * masking anything at all with the vault shut.
  */
 
-import { lastWord, type Sighting } from "./sight.js";
+import type { Sighting } from "./sight.js";
 
 /**
  * A separator between a card's digits: a space, a tab, a dash, a dot, a
@@ -98,7 +98,7 @@ export function sightShapes(text: string): Sighting {
   let word = text.length;
   while (word > 0 && /[A-Za-z0-9_-]/.test(text[word - 1]!)) word -= 1;
   const key = KEY_BEGUN.test(text.slice(word)) ? word : text.length;
-  return { whole, open: lastWord(text.slice(0, Math.min(run ? from + run.index : text.length, key))) };
+  return { whole, open: Math.min(run ? from + run.index : text.length, key), beside: true };
 }
 
 export function luhn(digits: string): boolean {

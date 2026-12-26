@@ -15,7 +15,7 @@
  */
 
 import { CARD_SEP } from "./shapes.js";
-import { lastWord, type Sighting } from "./sight.js";
+import type { Sighting } from "./sight.js";
 
 /** Values shorter than this are not scanned for: they would match ordinary text. */
 export const MIN_SCANNED = 6;
@@ -283,7 +283,7 @@ export class Scrubber {
       for (const m of text.matchAll(pattern)) whole.push({ start: m.index, end: m.index + m[0].length });
       open = Math.min(open, begun.exec(text)?.index ?? text.length);
     }
-    return { whole, open: written.length ? lastWord(text.slice(0, open)) : open };
+    return { whole, open, beside: written.length > 0 };
   }
 
   /** `text` with every known value, in any form looked for, replaced by `[secret <name>]`. */

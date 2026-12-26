@@ -20,6 +20,9 @@ const SECRETS: Watched[] = [
 ];
 const WORDS = "The stew is on; 48 minutes at 180 degrees, so back by 4. Take the Tr\u00e9mie road (route 42), s'il te pla\u00eet \u{1F389}, and call the clinic at 555-0142 about K7. ";
 
+/** Runs of letters, digits and escapes longer than any word: an address in another's query, base64, a sentence with no spaces. */
+const RUNS = [encodeURIComponent(`https://clinic.example/in?next=${"/book/a_b/42".repeat(8)}&code=`), `data${"Zm9vYmFy0a9".repeat(9)}`, "\u6211\u4eec\u4e0b\u5348\u56db\u70b9\u56de\u6765\u4e00\u8d77\u505a\u996d".repeat(7)];
+
 /** A made-up generator, seeded: the same cuts each run. */
 function dice(seed: number): (n: number) => number {
   let s = seed;
@@ -54,6 +57,17 @@ function cutUp(text: string, roll: (n: number) => number, most: number): string[
   return pieces;
 }
 
+/** Words with values among them: whole, or only begun and gone on from as something else; beside words, or run into them, or at the end of a long run. */
+function madeUp(roll: (n: number) => number): string {
+  let text = "";
+  for (let i = 0; i < 6; i++) {
+    const forms = written(SECRETS[roll(SECRETS.length)]!);
+    const form = forms[roll(forms.length)]!;
+    text += WORDS.slice(roll(60), 60 + roll(80)) + (roll(4) ? "" : RUNS[roll(RUNS.length)]!) + (roll(4) ? form : form.slice(0, 1 + roll(form.length))) + (roll(2) ? " " : roll(2) ? "%26" : "");
+  }
+  return text + (roll(2) ? "." : "");
+}
+
 const written = ([, value, mode]: Watched): string[] => {
   const spaced = mode === "digits" ? [value.replace(/(.{4})(?=.)/g, "$1 "), value.replace(/(.{4})(?=.)/g, "$1%20"), value.replace(/(.{4})(?=.)/g, "$1 - ")] : [];
   const code = mode === "code" ? [value.toLowerCase(), value.replace(/-/g, " "), [...value.replace("-", "")].join(" "), value.replace(/\d/g, (d) => `%3${d}`)] : [];
@@ -68,19 +82,17 @@ describe("a stream with secrets in it", () => {
   it("says at every cut only what the whole text says scrubbed, however it is cut", () => {
     for (let seed = 1; seed <= 400; seed++) {
       const roll = dice(seed);
-      let text = "";
-      for (let i = 0; i < 6; i++) {
-        const forms = written(SECRETS[roll(SECRETS.length)]!);
-        const form = forms[roll(forms.length)]!;
-        // Whole, or only begun and gone on from as something else; beside words, or run into them.
-        text += WORDS.slice(roll(60), 60 + roll(80)) + (roll(4) ? form : form.slice(0, 1 + roll(form.length))) + (roll(2) ? " " : "");
-      }
-      text += roll(2) ? "." : "";
+      const text = madeUp(roll);
       const whole = scrub(text);
       const { out, after } = streamed(cutUp(text, roll, seed % 3 ? 7 : 60), looks, scrub);
       for (const a of after) expect(whole.startsWith(a.out), `seed ${seed}: ${JSON.stringify(a.out.slice(-60))}`).toBe(true);
       expect(out, `seed ${seed}`).toBe(whole);
     }
+  });
+
+  it("keeps a code at the end of a long encoded address, wherever the address is cut", () => {
+    const text = `see ${RUNS[0]!}481926%26lang%3Den now`;
+    for (let n = 1; n <= 90; n++) expect(streamed(cutUp(text, () => n - 1, n), looks, scrub).out, `${String(n)} at a time`).toBe(text.replace("481926", "[secret otp]"));
   });
 
   it("lets nothing of a value go before it is whole, in any form, a character at a time", () => {
@@ -121,6 +133,17 @@ describe("a stream while the vault is locked", () => {
     }
     const words = "Back by four, so the stew can go on now and simmer. ".repeat(10);
     for (const a of streamed(cutUp(words, dice(3), 5), looks, scrub).after) expect(a.held.length).toBeLessThanOrEqual(12);
+  });
+
+  it("says at every cut only what the whole text says scrubbed, however it is cut", () => {
+    for (let seed = 1; seed <= 400; seed++) {
+      const roll = dice(seed);
+      const text = madeUp(roll);
+      const whole = scrub(text);
+      const { out, after } = streamed(cutUp(text, roll, seed % 3 ? 7 : 60), looks, scrub);
+      for (const a of after) expect(whole.startsWith(a.out), `seed ${String(seed)}: ${JSON.stringify(a.out.slice(-60))}`).toBe(true);
+      expect(out, `seed ${String(seed)}`).toBe(whole);
+    }
   });
 
   it("lets nothing of a card or a key known by its shape go before it is whole", () => {
