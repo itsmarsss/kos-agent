@@ -93,7 +93,8 @@ public enum ComposerBox {
   }
 
   private static func main(_ state: State) -> Control {
-    if state.mic == .dictating || state.words == .typed || state.words == .heard { return .send }
+    // Hands-free, what is heard goes by itself: Send is for the owner's own typing alone.
+    if state.mic == .dictating || state.words == .typed || (state.words == .heard && state.mic == .off) { return .send }
     switch state.mic {
     case .off, .dictating: return .mic
     case .handsfree: return .mute

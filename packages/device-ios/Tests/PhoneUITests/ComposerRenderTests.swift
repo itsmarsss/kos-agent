@@ -27,7 +27,7 @@ extension RenderTests {
     NSHostingView(rootView: Composer(chat: phone.chat, voice: phone.voice, tray: phone.tray).frame(width: width)).fittingSize.height
   }
 
-  private static let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60 + 20)))
+  private static let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60)))
 
   private func work(_ phone: Phone) {
     phone.chat.say("Book it for Sunday then")

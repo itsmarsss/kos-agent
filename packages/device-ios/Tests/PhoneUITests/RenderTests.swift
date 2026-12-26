@@ -142,7 +142,7 @@ struct RenderTests {
     try render("phone-ask", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
     phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto))
     try render("phone-auto", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
-    phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60 + 20))))
+    phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines, mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60))))
     phone.chat.say("Book it for Sunday then")
     try render("phone-auto-timed-working", only: ["390"]) { Tabbed { ChatScreen(phone: phone) } }
     phone.chat.show(conversation: "phone:owner", title: "Saturday plans", lines: lines)

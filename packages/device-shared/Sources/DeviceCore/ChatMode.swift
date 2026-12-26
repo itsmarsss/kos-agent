@@ -88,10 +88,11 @@ public struct ChatMode: Codable, Equatable, Sendable {
     return "\(live.label(now: now)): \(Self.does(live.mode))"
   }
 
-  /// Time left, as a person says it: "45m", "7h", "7h 40m", "under a minute".
+  /// Time left, as a person says it: "45m", "7h", "7h 40m", "under a minute". A minute begun is counted, so 8 hours
+  /// just set read "8h".
   public static func leftWords(_ seconds: TimeInterval) -> String {
-    let minutes = Int((seconds / 60).rounded(.down))
-    if minutes < 1 { return "under a minute" }
+    if seconds < 60 { return "under a minute" }
+    let minutes = Int((seconds / 60).rounded(.up))
     let h = minutes / 60
     let m = minutes % 60
     return h == 0 ? "\(m)m" : m == 0 ? "\(h)h" : "\(h)h \(m)m"

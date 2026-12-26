@@ -1939,10 +1939,11 @@ nothing is sent, a press or a held key is over, and hands-free listens on
 (`VoiceModel.takeWords`; on the iPhone a touch on the box does it too).
 Return is Send's while a press is heard, and never opens the microphone.
 
+Escape closes the microphone, hands-free too, and keeps the words.
+
 **A listening is its chat's.** Another chat or KOS opened, or New chat,
 ends it, hands-free and a mute with it. What was being heard waits, unsent,
-for that chat's box, with the words it was dictated on to ("Not sent: kept
-in the other chat."; `ChatModel.hears`). It is not kept across a relaunch.
+in that chat's box ("Not sent: kept in the other chat."; `ChatModel.hears`).
 A Send still waiting for the last words is called off by a Stop, the cross,
 a mute, a key or another chat, and by the line to KOS dropping.
 
@@ -1978,8 +1979,8 @@ dictates more and lifts nothing). Emptying the box lifts it: deleted, cleared or
 coming back whole in one step, as by an undo or a paste, mark it again. Not
 caught, and so typed: the same words typed again, a phrase corrected before
 it was cut or cleared, part of one, and one word alone (a phrase in a
-language written without spaces counts as one). A switch of chat or of KOS
-leaves the box as it is, mark and all. Neither is kept across a relaunch.
+language written without spaces counts as one). Each chat has its own box,
+mark, files and all, and it is there when the chat is shown again. Neither is kept across a relaunch.
 A message from a marked box hands a held session back, being sent by hand,
 lifts no Stop and is no command, so the / menu stays shut. What is not sent
 from the box (the clipboard, a suggestion, New chat) is not judged by it
@@ -2011,8 +2012,8 @@ owner took it back. Nothing else turns it off:
   "During a session, hear only Stop", its end returns it to hearing
   anything);
 - Stop, said, pressed on the bar or in the panel, or by the stop key, ends
-  what it ends and drops whatever was being heard; hands-free listens on
-  (unless it is muted, below);
+  what it ends and drops whatever was being heard; hands-free listens on,
+  or stays muted;
 - the chat window closing, stepping aside for a session, or KOS for Mac
   being hidden changes nothing.
 
@@ -2044,15 +2045,10 @@ with a comma.
   line gone) changes nothing: hands-free stays on and muted, the chat
   window and the menu bar say so, and the button, the row and ⌃⌥⌘M unmute
   it.
-- The owner's Stop while muted, from anywhere, ends the listening,
-  hands-free too, and the mute with it, and so does all that turns
-  hands-free off, above: a sleep or a lock ends a muted listening as it
-  does a live one. The microphone never opens by itself afterwards, and
-  the next listening is not muted.
-- A Stop pressed off this Mac (the dashboard, the phone) ends the session
-  and the turn, and leaves this Mac's microphone as it was, muted or not:
-  for the mute it is a session that ended by itself. So does removing the
-  standing grant the session ran on.
+- The owner's Stop, from anywhere, stops KOS and leaves hands-free as it
+  was, muted too: only an unmute opens the microphone. All that turns
+  hands-free off, above, ends the mute with it: a sleep or a lock ends a
+  muted listening as it does a live one, and the next is not muted.
 
 While hands-free waits for a word the box is still the owner's to type in
 ("Listening, or type"); what is heard takes its place only while there

@@ -391,18 +391,20 @@ public struct Chip: View {
   private let symbol: String?
   private let text: String
   private let lit: Bool
+  private let dim: Bool
   private let pressable: Bool
   private let opens: Bool?
   private let size: ChipSize
   private let cut: Text.TruncationMode
 
   public init(
-    _ text: String, symbol: String? = nil, lit: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk,
+    _ text: String, symbol: String? = nil, lit: Bool = false, dim: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk,
     cut: Text.TruncationMode = .tail
   ) {
     self.text = text
     self.symbol = symbol
     self.lit = lit
+    self.dim = dim
     self.pressable = pressable
     self.opens = opens
     self.size = size
@@ -412,10 +414,14 @@ public struct Chip: View {
   public var body: some View {
     HStack(spacing: 4) {
       if let symbol { Image(systemName: symbol).font(.system(size: size.symbol, weight: .semibold)) }
-      if !text.isEmpty { Text(text).lineLimit(1).truncationMode(cut) }
-      if let opens {
-        Image(systemName: "chevron.down").font(.system(size: size.chevron, weight: .bold)).rotationEffect(.degrees(opens ? 180 : 0))
+      // Dimmed, its symbol is not: Auto is never on without a sign in plain sight.
+      Group {
+        if !text.isEmpty { Text(text).lineLimit(1).truncationMode(cut) }
+        if let opens {
+          Image(systemName: "chevron.down").font(.system(size: size.chevron, weight: .bold)).rotationEffect(.degrees(opens ? 180 : 0))
+        }
       }
+      .opacity(dim ? 0.45 : 1)
     }
     .chip(lit: lit, pressable: pressable, size: size)
   }

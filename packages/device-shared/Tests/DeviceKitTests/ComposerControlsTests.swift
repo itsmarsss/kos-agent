@@ -114,7 +114,7 @@ struct ComposerControlsTests {
   @Test func theChipSaysWhatFitsAndCutsNoName() {
     let now = Date()
     func forms(_ model: String?, _ mode: ChatMode, brief: Bool = false) -> [String] { ComposerChip.forms(model: model, mode: mode, brief: brief, now: now) }
-    let timed = ChatMode(.auto, until: .at(now.addingTimeInterval(27_630)))
+    let timed = ChatMode(.auto, until: .at(now.addingTimeInterval(27_600)))
     #expect(forms("Opus 5.5 with 1M context", .ask) == ["Opus 5.5 with 1M context · Ask", "Opus 5.5 · Ask", "Ask"])
     #expect(forms("Opus 5.5", timed) == ["Auto 7h 40m · Opus 5.5", "Auto 7h 40m", "7h 40m", ""])
     #expect(forms("Opus 5.5", ChatMode(.auto)) == ["Auto · Opus 5.5", "Auto", ""])
@@ -127,7 +127,7 @@ struct ComposerControlsTests {
   /// and at the largest text, in every state, with the longest name.
   @Test func theRowFitsItsBox() async throws {
     chat.models(.init(current: "", choices: ["", "a"], labels: ["": "Default: some-provider/a-very-long-model-name-20260801", "a": "A"]))
-    let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(27_630)))
+    let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(27_600)))
     for mode in [ChatMode.ask, timed] {
       chat.show(conversation: "mac:owner", title: "Tidy", lines: [], mode: mode)
       for words in [ComposerBox.Words.typed, .none] {

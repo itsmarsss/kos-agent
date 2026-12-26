@@ -73,7 +73,7 @@ struct ChatModeTests {
     #expect(ChatMode.leftWords(7 * 3600) == "7h")
     #expect(ChatMode.ask.tip(now: now) == "Ask: KOS asks you before anything risky in this chat.")
     #expect(ChatMode.ask.sign(now: now) == "Ask" && ChatMode(.auto).sign(now: now) == "Auto" && ChatMode(.auto, until: .task).sign(now: now) == "Auto this task")
-    #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(27_630))).sign(now: now) == "Auto 7h 40m")
+    #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(27_600))).sign(now: now) == "Auto 7h 40m")
     #expect(ChatMode(.auto, until: .at(now.addingTimeInterval(20))).sign(now: now) == "Auto <1m")
     #expect(ChatMode.neverDoc.fragment == "the-chats-mode")
   }

@@ -44,6 +44,8 @@ public final class AttachmentTray: ObservableObject {
   static let thumbnailEdge = 168
 
   @Published public private(set) var files: [File] = []
+  /// Those of the chats not shown, by chat.
+  private var others: [String: [File]] = [:]
   /// Said once over the box: why a file was not taken.
   @Published public var note: String?
   /// Sent with words KOS has not taken yet.
@@ -123,8 +125,19 @@ public final class AttachmentTray: ObservableObject {
     files = Array((given.map(\.renewed) + files).prefix(Self.most))
   }
 
+  /// Another chat is shown: the files picked for the one left wait for it, as its words do.
+  public func turn(from left: String?, to shown: String?) {
+    guard left != shown else { return }
+    if let left {
+      others[left] = files
+      files = []
+    }
+    if let shown { files = Array(((others.removeValue(forKey: shown) ?? []) + files).prefix(Self.most)) }
+  }
+
   public func reset() {
     files = []
+    others = [:]
     away = []
     held = []
     note = nil

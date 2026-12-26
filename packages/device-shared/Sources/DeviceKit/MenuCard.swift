@@ -165,10 +165,13 @@ struct MenuCardPlace: Layout {
 public struct MenuOption<Value: Hashable>: Equatable {
   public let value: Value
   public let label: String
+  /// Beside the label, quieter.
+  public let note: String?
 
-  public init(_ value: Value, _ label: String) {
+  public init(_ value: Value, _ label: String, note: String? = nil) {
     self.value = value
     self.label = label
+    self.note = note
   }
 }
 
@@ -252,7 +255,11 @@ struct MenuList<Value: Hashable, Head: View>: View {
   private func line(_ i: Int, _ option: MenuOption<Value>) -> some View {
     MenuRow(lit: .clear, height: MenuLine.height, action: { done(option.value) }) { _ in
       HStack(spacing: 12) {
-        Text(option.label).font(.kos(.control)).lineLimit(1).truncationMode(.middle)
+        HStack(spacing: 6) {
+          Text(option.label).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+          if let note = option.note { Text(note).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle) }
+        }
+        .font(.kos(.control))
         Spacer(minLength: 0)
         Image(systemName: "checkmark").font(.kos(.tiny, .semibold)).foregroundStyle(Theme.accent).opacity(option.value == selected ? 1 : 0)
           .accessibilityHidden(true)
@@ -262,7 +269,7 @@ struct MenuList<Value: Hashable, Head: View>: View {
     .onHover { over in if over, Date().timeIntervalSince(keyed) > 0.25 { walk.lit = i } }
     #if os(macOS)
       // Two long names cut in the middle can look the same.
-      .help(option.label)
+      .help([option.label, option.note].compactMap { $0 }.joined(separator: " "))
     #endif
     .accessibilityAddTraits(option.value == selected ? .isSelected : [])
     .accessibilityFocused($spoken, equals: i)

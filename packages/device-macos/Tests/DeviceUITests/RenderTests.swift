@@ -324,7 +324,7 @@ struct RenderTests {
     _ = try render("mac-ask", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
     model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines, mode: ChatMode(.auto))
     _ = try render("mac-auto", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
-    model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines, mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60 + 20))))
+    model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines, mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60))))
     model.status(taken: false, story: .some("› Open the airline's page"), error: nil, said: "Book the cheapest flight to Lisbon on Friday", conversation: "mac:owner")
     _ = try render("mac-auto-timed-working", ChatView(model: model), height: ChatView.size.height, width: ChatView.size.width)
     model.show(conversation: "mac:owner", title: "Lisbon trip", lines: lines)
@@ -394,7 +394,7 @@ struct RenderTests {
       model.say("Restyle the chart")
       model.status(taken: false, story: .some("› Use Studio MacBook: Keynote"), error: nil, said: "Restyle the chart", conversation: "mac:owner")
     }
-    let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60 + 20)))
+    let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60)))
     for (at, size) in [("", ChatView.size), ("-narrow", ChatView.smallest)] {
       for (name, mode) in [("ask", ChatMode.ask), ("auto", timed)] {
         func draw(_ state: String, _ model: ChatModel, _ voice: VoiceModel? = nil, opened: ChatView.Opened? = nil) throws {
@@ -438,7 +438,7 @@ struct RenderTests {
   /// The box in every state of the shared table's that a chat can be in, by the approved picture's rows, at the
   /// narrowest, the default and a wide window.
   @Test func theBoxInEveryState() async throws {
-    let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60 + 20)))
+    let timed = ChatMode(.auto, until: .at(Date().addingTimeInterval(7 * 3600 + 40 * 60)))
     for (at, size) in [("320", ChatView.smallest), ("380", CGSize(width: 380, height: 380)), ("wide", CGSize(width: 640, height: 380))] {
       for (name, set, opened) in BoxCases.all {
         let (chat, voice) = try await BoxCases.chat(set, auto: timed)

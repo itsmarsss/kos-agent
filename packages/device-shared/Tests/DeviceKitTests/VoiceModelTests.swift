@@ -1064,21 +1064,24 @@ struct VoiceModelTests {
     #expect(speech.starts == 1 && model.mic == .muted && heard.order.isEmpty)
   }
 
-  @Test func stopWhileMutedClosesTheListeningAndLeavesNoMuteBehind() async throws {
+  /// A Stop stops KOS, not hands-free: muted, it stays so, and only an unmute opens the microphone.
+  @Test func stopWhileMutedLeavesHandsFreeMuted() async throws {
     let (model, speech, _, heard) = try await open()
     speech.say("open the rep")
     model.mute()
     model.drop()
     await settle()
-    #expect(model.mic == .off && !model.muted && !model.handsFree && speech.starts == 1 && heard.sent.isEmpty)
-    // An unmute that comes after it opens nothing.
+    #expect(model.mic == .muted && model.handsFree && speech.starts == 1 && heard.sent.isEmpty)
     model.toggleMute()
-    await settle()
-    #expect(model.mic == .off && speech.starts == 1)
-    // And hands-free turned on next is not muted.
-    model.setHandsFree(true)
     try await until("listening") { model.state == .listening }
     #expect(model.mic == .live)
+    // A press that was muted has nothing to stay for.
+    let (pressed, _, _, _) = voice()
+    pressed.press()
+    try await until("listening") { pressed.state == .listening }
+    pressed.mute()
+    pressed.drop()
+    #expect(pressed.mic == .off && !pressed.muted)
   }
 
   /// A session that ends by itself (KOS done, its time up) is not the owner's act: hands-free stays on and muted,
@@ -1105,17 +1108,6 @@ struct VoiceModelTests {
       speech.say("open the report", final: true)
       #expect(heard.sent == ["open the report"] && heard.during == [false])
     }
-  }
-
-  /// Stopped by the owner, it ends the session after: nothing of that opens the microphone or mutes the next listening.
-  @Test func theOwnersStopOfASessionEndsTheMute() async throws {
-    let (model, speech, _, _) = try await open()
-    model.setSession(true)
-    model.mute()
-    model.drop()
-    model.setSession(false)
-    await settle()
-    #expect(model.mic == .off && !model.handsFree && !model.muted && speech.starts == 1)
   }
 
   @Test func theOwnersOffAndTheDevicesShutOffsEndAMuteToo() async throws {

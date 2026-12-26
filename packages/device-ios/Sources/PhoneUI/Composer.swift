@@ -132,6 +132,11 @@ struct Composer: View {
         .focused($typing)
         .submitLabel(.send)
         .onSubmit(sendDraft)
+        .onKeyPress(.escape) {
+          guard voice.mic != .off else { return .ignored }
+          chat.endHearing(by: voice)
+          return .handled
+        }
         .accessibilityLabel("Message KOS")
         .frame(height: hearing ? 0 : nil, alignment: .top)
         .opacity(hearing ? 0 : 1)
@@ -225,14 +230,13 @@ struct Composer: View {
 /// The box's parts, in the order they are read: the words, the controls that lead the row, those that end it, and in
 /// an empty box the hint, where the words begin. Open, the words have the box's width over the row. At rest they stand
 /// in the row, between the controls: the hint in the room there is, the field, empty then, as wide as it will be open,
-/// for it counts its lines by the width it last stood at and would open a line too tall. Where
-/// the text is so large that the hint has no room beside the microphone alone, they keep a line of their own; that is
-/// settled by the microphone, not by what stands there now, so KOS starting to work never changes the box's height.
+/// for it counts its lines by the width it last stood at and would open a line too tall. Nothing
+/// but words opens the box: not KOS starting to work, Auto, nor large text, whose hint gives way first.
 /// The end has its room first and the lead fits what is left.
 struct ComposerLayout: Layout {
   let open: Bool
   let inset: CGFloat
-  /// The words' size: the room the hint needs, and the air under the last line, go by it.
+  /// The words' size: the air under the last line goes by it.
   let line: CGFloat
 
   /// From the lead's last chip to the hint in the row.
@@ -245,33 +249,30 @@ struct ComposerLayout: Layout {
     let end: CGSize
     let words: CGSize
     let hint: ProposedViewSize
-    let inRow: Bool
     var row: CGFloat { max(lead.height, end.height) }
   }
 
   private func parts(_ width: CGFloat, _ views: Subviews) -> Parts {
     let end = views[2].sizeThatFits(.unspecified)
     let lead = views[1].sizeThatFits(ProposedViewSize(width: max(0, width - end.width), height: nil))
-    let whole = views[1].sizeThatFits(.unspecified).width
-    let inRow = !open && width - whole - RoundFace.reach - Self.gap >= line * 4.5
     let left = max(0, width - lead.width - end.width - Self.gap)
     let across = max(0, width - inset * 2)
     let words = views[0].sizeThatFits(ProposedViewSize(width: across, height: nil))
-    return Parts(lead: lead, end: end, words: words, hint: ProposedViewSize(width: inRow ? left : across, height: nil), inRow: inRow)
+    return Parts(lead: lead, end: end, words: words, hint: ProposedViewSize(width: open ? across : left, height: nil))
   }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 0)).width
     let parts = parts(width, subviews)
-    return CGSize(width: width, height: parts.inRow ? max(parts.row, parts.words.height) : Self.top + parts.words.height + between + parts.row)
+    return CGSize(width: width, height: open ? Self.top + parts.words.height + between + parts.row : max(parts.row, parts.words.height))
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     let parts = parts(bounds.width, subviews)
-    let middle = bounds.maxY - parts.row / 2
-    let words = parts.inRow
-      ? CGPoint(x: bounds.minX + parts.lead.width + Self.gap, y: middle - parts.words.height / 2)
-      : CGPoint(x: bounds.minX + inset, y: bounds.minY + Self.top)
+    let middle = open ? bounds.maxY - parts.row / 2 : bounds.midY
+    let words = open
+      ? CGPoint(x: bounds.minX + inset, y: bounds.minY + Self.top)
+      : CGPoint(x: bounds.minX + parts.lead.width + Self.gap, y: middle - parts.words.height / 2)
     subviews[0].place(at: words, proposal: ProposedViewSize(parts.words))
     subviews[1].place(at: CGPoint(x: bounds.minX, y: middle), anchor: .leading, proposal: ProposedViewSize(width: bounds.width - parts.end.width, height: nil))
     subviews[2].place(at: CGPoint(x: bounds.maxX, y: middle), anchor: .trailing, proposal: .unspecified)

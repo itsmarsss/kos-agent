@@ -75,10 +75,28 @@ struct ComposerTests {
       wait()
     }
 
-    func type(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = [], held: Bool = false) {
+    /// The keys put in the field, and what reaches it from them: a window that is not the front one's is told no key.
+    func keys() throws -> NSTextView {
+      if let editor = drawn.window.firstResponder as? NSTextView { return editor }
+      drawn.window.makeFirstResponder(try #require(drawn.fields.first))
+      return try #require(drawn.window.firstResponder as? NSTextView)
+    }
+
+    func write(_ text: String) throws {
+      let keys = try keys()
+      keys.insertText(text, replacementRange: keys.selectedRange())
+      wait()
+    }
+
+    func pressReturn() throws {
+      try keys().doCommand(by: #selector(NSResponder.insertNewline(_:)))
+      wait()
+    }
+
+    func type(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags = []) {
       let event = NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: drawn.window.windowNumber, context: nil,
-        characters: characters, charactersIgnoringModifiers: characters, isARepeat: held, keyCode: code)
+        characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
       if let event, !drawn.window.performKeyEquivalent(with: event) { drawn.window.sendEvent(event) }
       wait()
     }
@@ -87,7 +105,7 @@ struct ComposerTests {
   /// The second press of two on the cross, Auto on and nothing running: the plus has come there, and takes it for no
   /// press of its own. Once it has stood a while it does.
   @Test func aSecondPressOnTheCrossDoesNothing() async throws {
-    let box = Box(mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(27_630))))
+    let box = Box(mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(27_600))))
     box.voice.press()
     try await box.heard("make the chart")
     let cross = try box.middle("Stop listening")
@@ -117,10 +135,12 @@ struct ComposerTests {
   @Test func returnTakesNoLineThatIsNotShowing() throws {
     let box = Box(draft: "/", opened: .menu)
     #expect(box.chat.menu != nil && box.drawn.element("new") == nil)
-    let field = try #require(box.drawn.fields.first)
-    box.drawn.window.makeFirstResponder(field)
-    box.type(36, "\r")
+    try box.pressReturn()
     #expect(box.chat.draft == "/" && box.sent.isEmpty)
+    // Showing, the line picked is taken.
+    let shown = Box(draft: "/")
+    try shown.pressReturn()
+    #expect(shown.chat.draft != "/" && shown.sent.isEmpty)
   }
 
   /// The wave, as holding Send, listens for more: it joins what is in the box, and only Send sends it, all of it.
@@ -164,14 +184,11 @@ struct ComposerTests {
   /// Keys while words are heard: they are in the box, with what is typed after them, and the box is the owner's.
   @Test func typingTakesWhatIsHeard() async throws {
     let box = Box()
-    let field = try #require(box.drawn.fields.first)
-    box.drawn.window.makeFirstResponder(field)
+    _ = try box.keys()
     box.voice.press()
     try await box.heard("make the chart")
     #expect(box.drawn.element("Heard: make the chart") != nil)
-    box.type(1, "s")
-    box.type(49, " ")
-    box.type(34, "i")
+    for key in ["s", " ", "i"] { try box.write(key) }
     #expect(box.chat.draft == "make the charts i" && box.chat.draftHeard && box.voice.mic == .off && box.sent.isEmpty)
     #expect(box.drawn.element("Heard: make the chart") == nil)
   }
@@ -180,14 +197,11 @@ struct ComposerTests {
   /// is Send's.
   @Test func returnHeldSendsOnceAndOpensNoMicrophone() async throws {
     let box = Box(draft: "Tidy the slide")
-    let field = try #require(box.drawn.fields.first)
-    box.drawn.window.makeFirstResponder(field)
-    box.type(36, "\r")
-    for _ in 0..<5 { box.type(36, "\r", held: true) }
+    for _ in 0..<6 { try box.pressReturn() }
     #expect(box.sent == ["Tidy the slide"] && box.voice.mic == .off && box.chat.draft.isEmpty)
     box.voice.press()
     try await box.heard("and the notes")
-    box.type(36, "\r")
+    try box.pressReturn()
     #expect(box.voice.state == .finishing)
   }
 

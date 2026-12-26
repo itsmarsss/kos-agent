@@ -106,7 +106,7 @@ public struct ComposerEnd: View {
   public var body: some View {
     HStack(spacing: size.gap) {
       ForEach(row.right, id: \.self) { control in
-        draw(control).disabled(!controls.enabled(control)).settles(since: came.since[control]).transition(ComposerSwap.fade)
+        draw(control).disabled(!controls.enabled(control)).settles(since: came.since[control]).transition(control == row.right.last ? ComposerSwap.main : ComposerSwap.fade)
       }
     }
     .fixedSize()
@@ -187,6 +187,8 @@ public struct HeardMarkButton: View {
 enum ComposerSwap {
   /// One takes the other's place: what leaves goes at once, never over what comes.
   static let fade = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
+  /// The main button's place is never empty: what comes there grows a little into it, and does not fade in.
+  static let main = AnyTransition.asymmetric(insertion: .scale(scale: 0.85), removal: .identity)
 }
 
 /// The one chip: the model and the chat's mode, opening the one menu; in Auto lit, with its bolt and how long it has
@@ -226,13 +228,13 @@ public struct ComposerChip: View {
       Button(action: press) {
         ViewThatFits(in: .horizontal) {
           ForEach(Self.forms(model: model, mode: mode, brief: brief, now: now).suffix(brief && !enabled ? 1 : .max), id: \.self) { words in
-            Chip(words, symbol: auto ? "bolt.fill" : nil, lit: auto, opens: open, size: size).fixedSize()
+            Chip(words, symbol: auto ? "bolt.fill" : nil, lit: auto, dim: !enabled, opens: open, size: size).fixedSize()
           }
         }
         .frame(minWidth: size == .thumb ? RoundFace.reach : nil, minHeight: size == .thumb ? RoundFace.reach : nil)
         .contentShape(Rectangle())
       }
-      .buttonStyle(.plain)
+      .buttonStyle(RoundButton.Pressed())
       .accessibilityLabel([model.map { "Model: \($0)" }, "Mode: \(mode.label(now: now))"].compactMap { $0 }.joined(separator: ", "))
       .accessibilityHint("Opens the modes and models")
       #if os(macOS)

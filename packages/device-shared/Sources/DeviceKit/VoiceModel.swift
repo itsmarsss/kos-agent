@@ -27,9 +27,8 @@ import Foundation
 /// half heard: what had not been sent when they muted is not sent, and is
 /// handed to the device to keep (`dropped`). Only `unmute` opens it again, as
 /// it was; the button and the key do not. A session ending by itself leaves
-/// it muted, hands-free on. A Stop of the owner's while muted closes the
-/// listening, hands-free too, and the mute goes with it: the microphone never
-/// opens by itself.
+/// it muted, hands-free on, and so does a Stop of the owner's: it stops KOS,
+/// not hands-free. The microphone never opens by itself.
 ///
 /// Typing always wins: a key while words are heard takes them for the box (`takeWords`). A listening is the chat's it
 /// began in, and ends with it (`leaveChat`), hands-free too.
@@ -349,11 +348,11 @@ public final class VoiceModel: ObservableObject {
   }
 
   /// The owner typed over what is being heard: it is theirs, for the box, and nothing of it is sent. A press or a key
-  /// is over; hands-free listens on, afresh.
-  public func takeWords() -> Unsent? {
+  /// is over; hands-free listens on, afresh, unless it is `ending`.
+  public func takeWords(ending: Bool = false) -> Unsent? {
     guard hearing else { return nil }
     let taken = unsent
-    guard handsFree else {
+    guard handsFree, !ending else {
       cancel("typed")
       return taken
     }
@@ -381,10 +380,13 @@ public final class VoiceModel: ObservableObject {
     return said.isEmpty ? nil : Unsent(words: said, why: .away, duringSession: during, byHand: byHand)
   }
 
-  /// A Stop: what was being heard is dropped, and nothing more. Hands-free stays on and listens afresh, but muted,
-  /// where it would open the microphone or leave a mute behind: then the listening ends.
+  /// A Stop: what was being heard is dropped, and nothing more. Hands-free stays as it was, listening afresh, or muted.
   public func drop() {
-    if muted { return cancel("stop") }
+    if muted {
+      // A press or a key that was muted is over.
+      if !handsFree { cancel("stop") }
+      return
+    }
     guard active else { return }
     guard handsFree else { return end("stop", keeping: .stopped) }
     takeOver(.open, dropping: .stopped)

@@ -291,13 +291,8 @@ public final class ChatModel: ObservableObject {
   public var sentFromHere: Bool { onWay.contains(where: \.mine) }
   /// Told as this chat is about to be left for another, by the owner here or by KOS: what is being heard is its own.
   public var leaving: () -> Void = {}
-  /// Heard words of chats left in the middle of them, by the chat, until it is shown again.
-  private var setAside: [String: [SetAside]] = [:]
-  private struct SetAside {
-    let words: String
-    let mark: HeardMark
-    let box: HeardBox
-  }
+  /// The boxes of the chats not shown, by chat.
+  private var boxes: [String: (draft: String, mark: HeardMark?)] = [:]
   /// Whether heard words are in the box, for how what is sent from it is marked.
   @Published private var heardInBox = HeardInBox()
   /// The box holds heard words: sent, they go as heard, and are no command.
@@ -547,7 +542,10 @@ public final class ChatModel: ObservableObject {
   /// before it was: the first chat's first turn can ask while the window still shows none.
   public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, mode: ChatMode = .ask, pictures: [Int: String] = [:]) {
     let fresh = conversation != self.conversation
-    if fresh, self.conversation != nil { leaving() }
+    if fresh, self.conversation != nil {
+      leaving()
+      putAway()
+    }
     // Words sent while no chat was shown are on their way to the chat they went in, what their turn saw with them.
     let theirs = self.conversation == nil && (upcoming.map { $0 == conversation } ?? unshown)
     if fresh && !theirs {
@@ -596,33 +594,36 @@ public final class ChatModel: ObservableObject {
     self.lines = lines
     self.times = lines.indices.map { times.indices.contains($0) ? times[$0] : nil }
     self.mode = mode
-    takeUp()
+    if fresh { takeOut() }
   }
 
-  /// Ties the microphone to the chat: `voice` listens for the one shown, and what it was hearing as that is left waits
-  /// for it (`setAside`). Dictated on to the box, the box's words wait with it: they are one message.
+  /// Ties the microphone to the chat: `voice` listens for the one shown, and what it was hearing as that is left stays
+  /// in its box.
   public func hears(by voice: VoiceModel) {
     leaving = { [weak self, weak voice] in
-      guard let self, let voice else { return }
-      let adding = voice.adding
-      guard let heard = voice.leaveChat(), let chat = place else { return }
-      let mark = HeardMark(duringSession: heard.duringSession)
-      guard adding else { return setAside[chat, default: []].append(SetAside(words: heard.words, mark: mark, box: heard.box)) }
-      setAside[chat, default: []].append(
-        SetAside(words: HeardBox.append.draft(draft, adding: heard.words), mark: mark.joined(heardInBox.mark), box: .append))
-      draft = ""
+      guard let self, let heard = voice?.leaveChat() else { return }
+      if !put(heard) { error = VoiceWords.notKept }
     }
   }
 
   /// The chat shown, on its KOS.
   private var place: String? { conversation.map { "\(source) \($0)" } }
 
-  /// What this chat was left in the middle of, back in its box as far as the box takes it.
-  private func takeUp() {
-    guard let place, let waiting = setAside.removeValue(forKey: place) else { return }
-    let rest = waiting.filter { !put($0.words, $0.mark, as: $0.box) }
-    if !rest.isEmpty { setAside[place] = rest }
+  /// The chat shown is left: its box waits for it.
+  private func putAway() {
+    guard let place else { return }
+    if !draft.isEmpty { boxes[place] = (draft, heardInBox.mark) }
+    draft = ""
   }
+
+  /// The box of the chat now shown, before what was typed while none was.
+  private func takeOut() {
+    guard let place, let box = boxes.removeValue(forKey: place) else { return }
+    draft = draft.isEmpty ? box.draft : "\(box.draft)\n\(draft)"
+    if let mark = box.mark { heardInBox.add(box.draft, mark) }
+  }
+
+  private func put(_ heard: Unsent) -> Bool { put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box) }
 
   /// Heard words into the box, marked, where it takes them.
   private func put(_ words: String, _ mark: HeardMark, as box: HeardBox) -> Bool {
@@ -642,17 +643,26 @@ public final class ChatModel: ObservableObject {
   /// What is being heard, into the box now, for the owner to go on from by hand.
   public func takeHeard(from voice: VoiceModel) { typed(draft, over: voice.takeWords()) }
 
+  /// Escape: the microphone closes, hands-free and a mute with it, and what was being heard is in the box.
+  public func endHearing(by voice: VoiceModel) {
+    typed(draft, over: voice.takeWords(ending: true))
+    voice.cancel()
+  }
+
   /// Never lost: what the box does not take is said.
   func typed(_ text: String, over heard: Unsent?) {
     guard let heard else { return draft = text }
     let after = text.hasPrefix(draft) ? String(text.dropFirst(draft.count)) : nil
     if after == nil { draft = text }
-    if !put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box) { error = VoiceWords.notKept }
+    if !put(heard) { error = VoiceWords.notKept }
     if let after { draft += after }
   }
 
-  /// Nothing waits for any chat: its KOS is forgotten.
-  public func forgetSetAside() { setAside = [:] }
+  /// Every chat's box is emptied: their KOS is forgotten.
+  public func forgetBoxes() {
+    boxes = [:]
+    draft = ""
+  }
 
   /// A turn as it goes, for the owner's words `said` in `conversation`. `story` is `.some(nil)` when KOS said the turn is done.
   /// Another chat's turn is not this one's: nothing of it is drawn. `command` says KOS took the words as a command; a KOS
@@ -881,7 +891,10 @@ public final class ChatModel: ObservableObject {
 
   /// Another KOS: nothing of the last one's chat stays, its pictures included.
   public func reset() {
-    if conversation != nil { leaving() }
+    if conversation != nil {
+      leaving()
+      putAway()
+    }
     Thumbnails.shared.clear()
     silent = false
     conversation = nil

@@ -31,23 +31,26 @@ struct ListeningChatTests {
     chat.draft = "Mine"
     try await hear("half a sentence") { $0.press() }
     show("b")
-    #expect(voice.mic == .off && chat.draft == "Mine" && !chat.draftHeard)
+    #expect(voice.mic == .off && chat.draft.isEmpty && !chat.draftHeard)
     show("a")
     #expect(chat.draft == "Mine half a sentence" && chat.draftHeard)
-    // Once.
-    show("b")
     show("a")
     #expect(chat.draft == "Mine half a sentence")
   }
 
-  @Test func dictatedOnToTheBoxAllOfItWaits() async throws {
-    chat.draft = "Make the chart"
-    try await hear("in blue") { $0.add() }
+  /// Each chat has a box of its own, its mark with it.
+  @Test func eachChatKeepsItsDraft() async throws {
+    try await hear("make the chart") { $0.add() }
     show("b")
-    #expect(chat.draft.isEmpty && !chat.draftHeard)
     chat.draft = "Another"
+    #expect(!chat.draftHeard)
     show("a")
-    #expect(chat.draft == "Another Make the chart in blue" && chat.draftHeard)
+    #expect(chat.draft == "make the chart" && chat.draftHeard)
+    chat.draft = ""
+    show("b")
+    #expect(chat.draft == "Another" && !chat.draftHeard)
+    show("a")
+    #expect(chat.draft.isEmpty)
   }
 
   /// New chat and another KOS leave this one too, before a word of it could go anywhere else.
@@ -57,7 +60,8 @@ struct ListeningChatTests {
     #expect(voice.mic == .off)
     try await hear("and more") { $0.press() }
     chat.reset()
-    #expect(voice.mic == .off)
+    #expect(voice.mic == .off && chat.draft.isEmpty)
+    // The same chat's name on another KOS is another chat.
     chat.source = "other"
     show("a")
     #expect(chat.draft.isEmpty)
@@ -65,12 +69,22 @@ struct ListeningChatTests {
     chat.source = ""
     show("a")
     #expect(chat.draft == "half a sentence and more")
-    chat.draft = ""
-    try await hear("gone") { $0.press() }
     show("b")
-    chat.forgetSetAside()
+    chat.forgetBoxes()
     show("a")
     #expect(chat.draft.isEmpty)
+  }
+
+  /// Escape: the microphone closes, muted or not, and the words stay.
+  @Test func escapeEndsListeningAndKeepsTheWords() async throws {
+    chat.draft = "Mine"
+    try await hear("and this") { $0.setHandsFree(true) }
+    chat.endHearing(by: voice)
+    #expect(voice.mic == .off && chat.draft == "Mine and this" && chat.draftHeard)
+    try await hear("") { $0.setHandsFree(true) }
+    voice.mute()
+    chat.endHearing(by: voice)
+    #expect(voice.mic == .off && chat.draft == "Mine and this")
   }
 
   /// A key while words are heard: they are in the box, what was typed after them, and nothing was sent.

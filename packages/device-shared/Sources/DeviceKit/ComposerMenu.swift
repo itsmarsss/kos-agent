@@ -20,9 +20,15 @@ public struct ComposerMenu: View {
     self.done = done
   }
 
+  /// The default is said once, its name of now beside it.
+  private func option(_ choice: String) -> MenuOption<String> {
+    let label = chat.models?.label(choice) ?? choice, standing = ModelName.standing(label)
+    return MenuOption(choice, standing?.line ?? label, note: standing?.now)
+  }
+
   public var body: some View {
     let models = chat.models.flatMap { $0.offered ? $0 : nil }
-    MenuList(options: (models?.choices ?? []).map { MenuOption($0, models?.label($0) ?? $0) }, selected: models?.current, scrolls: scrolls) { choice in
+    MenuList(options: (models?.choices ?? []).map(option), selected: models?.current, scrolls: scrolls) { choice in
       if let choice { chat.chooseModel(choice) }
       done()
     } head: {

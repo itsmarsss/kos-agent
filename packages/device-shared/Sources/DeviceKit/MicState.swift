@@ -44,7 +44,8 @@ public enum MicState: Equatable, Sendable {
     switch self {
     case .off, .live: return Theme.accent
     case .reconnecting: return Theme.warn
-    case .muted: return Theme.danger
+    // Not the danger's: that is Stop's alone.
+    case .muted: return Theme.muted
     }
   }
 

@@ -222,6 +222,8 @@ public struct ChatView: View {
             .onChange(of: model.menu?.token.raw) { picked = 0 }
             .onChange(of: typing) { if typing { model.readSelection() } }
             .onChange(of: model.draft) { voice.note = nil }
+            // More dictated on to the box, by the wave or by Send: the keys stay in it.
+            .onChange(of: voice.adding) { if voice.adding { typing = true } }
             .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape, .return]) { press in key(press) }
             // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
             .overlay(alignment: .topLeading) {
@@ -251,7 +253,10 @@ public struct ChatView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // Dictating, Return is Send's wherever the keys are. What hands-free hears may be the room's: Return, meant for
         // the box, never sends it.
-        ComposerEnd(controls.row, came: came, chat: model, voice: voice, returns: controls.speaks && opened == nil, listen: voice.press, send: sendDraft)
+        ComposerEnd(controls.row, came: came, chat: model, voice: voice, returns: controls.speaks && opened == nil, listen: voice.press) {
+          sendDraft()
+          typing = true
+        }
       }
       // From the box's words out to the plus's own edge.
       .padding(.leading, -6)
@@ -310,10 +315,14 @@ public struct ChatView: View {
   /// Command-Return is Stop's alone: with nothing to stop it does nothing, so pressed as a turn ends it never sends.
   /// No key changes the mode, so Shift+Tab moves the focus back as anywhere. With the / or @ menu open, the arrows
   /// move through it, Tab takes the line picked and Escape closes it; with neither, or a card open over it, the keys
-  /// are not its.
+  /// are not its, but Escape's while the microphone is on, which closes that.
   private func key(_ press: KeyPress) -> KeyPress.Result {
     if press.key == .return { return press.modifiers.contains(.command) ? .handled : .ignored }
-    guard let options = commands?.options else { return .ignored }
+    guard let options = commands?.options else {
+      guard press.key == .escape, voice.mic != .off else { return .ignored }
+      model.endHearing(by: voice)
+      return .handled
+    }
     switch press.key {
     case .upArrow: picked = (picked + options.count - 1) % options.count
     case .downArrow: picked = (picked + 1) % options.count
