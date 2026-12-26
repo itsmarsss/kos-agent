@@ -223,7 +223,7 @@ public struct ChatView: View {
             .onChange(of: typing) { if typing { model.readSelection() } }
             // More dictated on to the box, by the wave or by Send: the keys stay in it.
             .onChange(of: voice.adding) { if voice.adding { typing = true } }
-            .background(CaretAtEnd(typing: typing))
+            .background(CaretAtEnd())
             .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape, .return]) { press in key(press) }
             // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
             .overlay(alignment: .topLeading) {
@@ -365,20 +365,27 @@ struct FieldLines: Layout {
 /// AppKit selects all a field holds as the keys come to it, so the next one would write over it: the caret goes to the
 /// end. Part of it selected is the owner's own.
 private struct CaretAtEnd: NSViewRepresentable {
-  let typing: Bool
+  func makeNSView(context: Context) -> NSView { Watch() }
+  func updateNSView(_ view: NSView, context: Context) {}
 
-  final class Coordinator { var typing = false }
+  /// Told of the window's keys going to another view: the field behind it takes them by the owner's click, as a menu
+  /// closes and as the window opens alike.
+  private final class Watch: NSView {
+    private var keys: NSKeyValueObservation?
 
-  func makeCoordinator() -> Coordinator { Coordinator() }
-  func makeNSView(context: Context) -> NSView { NSView() }
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      keys = window?.observe(\.firstResponder, options: .initial) { [weak self] _, _ in
+        // The field selects once it has them.
+        DispatchQueue.main.async { self?.settle() }
+      }
+    }
 
-  func updateNSView(_ view: NSView, context: Context) {
-    defer { context.coordinator.typing = typing }
-    guard typing, !context.coordinator.typing else { return }
-    DispatchQueue.main.async {
-      guard let field = view.window?.firstResponder as? NSTextView, field.isFieldEditor else { return }
-      let all = (field.string as NSString).length
-      if field.selectedRange().length == all { field.setSelectedRange(NSRange(location: all, length: 0)) }
+    private func settle() {
+      guard let editor = window?.firstResponder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSView,
+        convert(bounds, to: nil).intersects(field.convert(field.bounds, to: nil)) else { return }
+      let all = (editor.string as NSString).length
+      if editor.selectedRange().length == all { editor.setSelectedRange(NSRange(location: all, length: 0)) }
     }
   }
 }

@@ -939,7 +939,8 @@ enum BoxCases {
     ("10-auto-typed-working", [.auto, .typed, .working], nil), ("11-dictating-working-auto", [.auto, .dictating, .hearing, .working], nil),
     ("12-hands-free-waiting", .handsFree, nil), ("13-hands-free-typed", [.handsFree, .typed, .working], nil), ("14-muted", [.handsFree, .muted, .auto], nil),
     ("15-adding", [.heard, .adding, .hearing], nil), ("16-heard-auto-working", [.heard, .auto, .working], nil), ("17-menu-ask", [], .menu), ("18-plus", [], .plus),
-    ("20-offline", .offline, nil), ("21-offline-typed", [.offline, .typed, .auto], nil),
+    ("20-offline", .offline, nil), ("21-offline-typed", [.offline, .typed, .auto], nil), ("23-heard-muted", [.heard, .handsFree, .muted, .auto, .working], nil),
+    ("24-carried", [.heard, .handsFree, .hearing], nil),
   ]
 
   static func chat(_ set: Set, auto: ChatMode) async throws -> (ChatModel, VoiceModel) {
@@ -956,9 +957,10 @@ enum BoxCases {
     if set.contains(.heard) { chat.join("Make the chart on slide three", duringSession: false) }
     // No pause ever runs out here: a render takes as long as it takes.
     let voice = VoiceModel(recognizer: speech, sleep: { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) })
+    chat.hears(by: voice)
     if set.contains(.handsFree) { voice.startHandsFree() } else if set.contains(.adding) { voice.add() } else if set.contains(.dictating) { voice.press() }
     if voice.active { try await until { voice.state == .listening } }
-    if set.contains(.hearing) { speech.heard?(set.contains(.adding) ? "a bar chart" : "Make the chart on slide three", false) }
+    if set.contains(.hearing) { speech.heard?(set.contains(.heard) ? "a bar chart" : "Make the chart on slide three", false) }
     if set.contains(.muted) { voice.mute() }
     if set.contains(.offline) { chat.link = .offline("KOS is not answering.") }
     return (chat, voice)
