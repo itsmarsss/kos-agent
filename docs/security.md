@@ -18,8 +18,9 @@ separate audit before it merges; each finding lands here.
    only nine read pragmas run, in Maintenance.
 3. **The jail.** Shell, skills, daemons and third-party servers run in
    `sandbox/jail.ts`: no reads of `~/.kos`, the vault or other secrets, no
-   access to KOS's own ports. In the container the container is the jail
-   and nothing narrows it per program (The container on a VM).
+   access to KOS's own ports, no other program's environment. In the
+   container the container is the jail and nothing narrows it per program
+   (The container on a VM).
 4. **The vault.** Keys live encrypted (`secrets/`), placed into a call only
    for the host they belong to, scrubbed from every result, log and transcript.
 5. **Untrusted fencing.** Text from pages, files, mail, apps and MCP servers
@@ -623,6 +624,13 @@ could have triggered.
 | Dec 26 | one message box, audit: forks | M, injection | A fork of a chat dropped the marks on words heard, and a rewind the one that says they were spoken, so what a room had said read as the owner's typing in the copy. | Closed. A fork and a rewind keep `spoken` and `duringSession`. Tested. |
 | Dec 26 | one message box, audit: heard secrets | M | A password said aloud went out without the offer to keep it as a secret that a typed one gets. | Closed. Heard words are held in the box with the same offer. Tested in the page. |
 | Dec 26 | one message box, audit: a double click on Auto | M | The rows Auto adds to the menu came in under the pointer, so the second half of a double click could turn on Start sessions too, a wider grant than the one chosen. | Closed. What Auto adds takes no press of a pointer for half a second, as any control that comes where another stood. Tested. |
+| Dec 26 | jail, process reads | H | On a Mac a jailed program, a sealed one included, could read the arguments and environment of every program of KOS's user, as `ps eww` does (`sysctl kern.procargs2`), the engine's with its model sign-in during a turn among them; an approved one could also ask `launchctl print`, or attach a debugger. | A run sees into its own processes only (`sandbox/processes.ts`): the sysctl, process queries (open files among them) and task ports (control, read and name) of any other are refused, in the jail and in the sandboxes of sips and textutil. Tested, launchd's and the debugger's part on GitHub's Macs only. Bubblewrap's own `/proc` never showed them; tested now. |
+| Dec 26 | jail, #729 audit P1 | H | SIGUSR1 opens a Node program's debugger on 127.0.0.1:9229, and whoever connects runs code in it: KOS, outside any jail. On a Mac an approved run, a module or an account's server could send it. So could a sealed daemon: `(deny signal (target others))` lets through the caller's process group, which a daemon and an MCP server share with KOS. In the container any tool could. | A run signals only its own sandbox's processes; KOS takes SIGUSR1 and does nothing (`cli/src/debugger.ts`, the first thing it loads), in the container too; 9229 is among the refused ports. Tested. In the container the signal still opens it for the part of a second before that loads. |
+| Dec 26 | jail, #729 audit P2 | M | A jailed program could not make a launchd job (launchd itself refuses a sandboxed caller), but could start one of the owner's (`launchctl kickstart`) and stop or unload any (`kill`, `bootout`), KOS's own among them, sealed or not. | launchd asks the signal rule before it stops a job, so P1's fix shuts that; `launchctl` is among the programs refused, which shuts `kickstart` (a copy of it is refused by launchd). `job-creation` is denied besides. `at` and `crontab` are setuid, which the sandbox never runs. Tested on GitHub's Macs only. |
+| Dec 26 | jail, unix sockets | M | A sealed run with the network open (a daemon with `network: open`) could connect to any unix socket of the owner's: a tmux server's or Docker's runs what it is sent, outside the sandbox. | Only the workspace's sockets and the resolver's. Tested. |
+| Dec 26 | jail, unix sockets | M, open | The same holds for runs that are not sealed: an approved command, a module, an account's server. | Refusing it would take `docker` from approved commands, so it is the owner's to decide. |
+| Dec 26 | jail, process reads | L, accepted | An approved run on a Mac can still read other programs' arguments, never their environment, through `pgrep` and `pkill`, which ask a system daemon (`sysmond`). A sealed run cannot. | Refusing the daemon would take `pkill -f` from approved runs. Pass secrets by environment or file, not argument: `KOS_CALLER_TOKEN`, not `kos memory-mcp --token`; `env`, not `args`, in mcp.json. |
+| Dec 26 | jail, signals | L, accepted | An approved command can no longer stop a server an earlier command left running: `kill` says "Operation not permitted". | The owner stops it in a terminal: `lsof -ti :3000 \| xargs kill`. `shell.run` says so to the model. Under bubblewrap it was always so. |
 
 ## Connected accounts
 
@@ -805,7 +813,8 @@ in the review before the move:
   file, the device host key, connected accounts' tokens), `~/.claude` and
   `~/.claude.json` (the owner's Claude sign-in), and `/proc/1/environ`,
   which holds the whole env file (the OpenAI key, the Discord token, the
-  dashboard token). With `KOS_VAULT_ALLOW_SHARED_UID=1` an open vault is
+  dashboard token), and the environment of KOS's other programs, the
+  engine's with its model sign-in during a turn among them. With `KOS_VAULT_ALLOW_SHARED_UID=1` an open vault is
   in the same reach. Mitigations: `shell.run` is never Auto in the
   container and every taint rule still asks before a tainted turn runs
   anything; the env file carries only the keys setup.md lists, never
