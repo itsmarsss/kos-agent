@@ -4,17 +4,48 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Everything on main, whatever the plan would leave out: each night, before a VM's update at 04:00
+  # (docs/vm.md) in North America, and by hand. The badge in README.md is this run's.
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Which jobs this run needs (scripts/ci/plan.mjs, docs/ci.md): those the changed files can matter to,
+  # and none for a push to main whose tree passed them on its pull request. Unsure means every job.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # The runs before this one, and what they passed.
+      actions: read
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      # The commits to compare with, without the files' older contents.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - id: plan
+        run: node scripts/ci/plan.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # The types and the lint, once for every job: the others compile without checking types.
   static:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'static')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -40,6 +71,8 @@ jobs:
   # Every suite that drives no Chrome of its own, split by recorded time (scripts/ci/sequencer.ts).
   # The number of shards is the matrix's length; the check job proves none left a file out.
   unit:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'unit')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -98,6 +131,8 @@ jobs:
   # The suites that drive a real Chrome run apart, two files at a time: most of their time is waiting,
   # and more Chromes started together on a runner's four cores can take past every launch bound to answer.
   chrome:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'chrome')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -120,30 +155,32 @@ jobs:
 
       - *report
 
-  # One answer for what is split up above: it passes only when every job it needs passed (one that failed,
-  # was cancelled or was skipped fails it) and each test file ran in exactly one shard.
-  # GitHub's rules for main read it by this name; the VM's updater reads every job (docs/vm.md, Updates).
+  # One answer for the whole run: this tree passed. It passes only when every job the plan asked for
+  # succeeded, no other job was skipped, and each test file of those jobs ran in exactly one shard.
+  # GitHub's rules for main and the VM's updater read it by this name (docs/vm.md, Updates).
   check:
     if: always()
-    needs: [static, unit, chrome, device-macos-app, device-ios-app]
+    needs: [plan, static, unit, chrome, check-macos, linux-jail, docker, device-macos, device-macos-app, device-shared, device-ios, device-ios-app]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
-
       - *checkout
 
+      - name: Every planned job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci/verdict.mjs
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: &tested contains(fromJSON(needs.plan.outputs.jobs), 'unit') || contains(fromJSON(needs.plan.outputs.jobs), 'chrome')
         with:
           pattern: shard-*
           path: reports
 
       - name: Every test file ran, once
+        if: *tested
+        env:
+          JOBS: ${{ needs.plan.outputs.jobs }}
         run: node scripts/ci/coverage.mjs reports
 
       # How long each job took, beside the shards' table, so a slowdown shows. Never fails the job.
@@ -157,11 +194,18 @@ jobs:
             (.jobs | map({name, seconds: (if .completed_at then (.completed_at | fromdate) - (.started_at | fromdate) else null end)}) | sort_by(-(.seconds // 0))[]
               | "| \(.name) | \(.seconds // "running") |")' >>"$GITHUB_STEP_SUMMARY" || true
 
+      # Last, and only once all above passed: GitHub's record of what passed, which the push to main
+      # of the same tree reads (scripts/ci/plan.mjs, treeStep).
+      - name: Tree ${{ needs.plan.outputs.tree }} passed
+        run: "true"
+
   # The macOS jail (sandbox-exec) and the suites that run under it skip on
   # Linux. HOME is a temp dir so nothing reads the runner's own, by its real
   # path (the jail's deny on the home is by path, and /tmp is a symlink), and
   # Chrome under a stand-in HOME uses a mock keychain (browser/src/chrome.ts).
   check-macos:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'check-macos')
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -201,6 +245,8 @@ jobs:
   # only skip. Ubuntu holds unprivileged user namespaces back with AppArmor,
   # which bwrap needs, so the runner lets them through first.
   linux-jail:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'linux-jail')
     runs-on: ubuntu-latest
     steps:
       - *checkout
@@ -226,6 +272,8 @@ jobs:
           KOS_EXPECT_BWRAP: "1"
 
   docker:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'docker')
     runs-on: ubuntu-latest
     steps:
       - *checkout
@@ -327,6 +375,8 @@ jobs:
   # KOS for Mac: the app on a computer KOS may use. Native, so it builds and
   # tests on macOS, apart from the TypeScript checks above.
   device-macos:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-macos')
     runs-on: macos-15
     defaults:
       run:
@@ -362,6 +412,8 @@ jobs:
 
   # The app as it is installed: a release build in its bundle.
   device-macos-app:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-macos-app')
     runs-on: macos-15
     defaults:
       run:
@@ -374,6 +426,8 @@ jobs:
 
   # What KOS for Mac and KOS for iPhone share: the wire, the kit and the line.
   device-shared:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-shared')
     runs-on: macos-15
     defaults:
       run:
@@ -391,6 +445,8 @@ jobs:
 
   # KOS for iPhone: its models and screens, tested on macOS.
   device-ios:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-ios')
     runs-on: macos-15
     defaults:
       run:
@@ -408,6 +464,8 @@ jobs:
 
   # KOS for iPhone built for the iOS simulator, which only a runner with Xcode can.
   device-ios-app:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-ios-app')
     runs-on: macos-15
     defaults:
       run:
