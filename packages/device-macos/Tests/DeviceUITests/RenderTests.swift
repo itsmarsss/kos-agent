@@ -483,6 +483,7 @@ struct RenderTests {
     voice.setSession(true)
     #expect(!voice.stopOnly)
     _ = try draw("chat-voice-session-steering")
+    voice.finish()
     speech.heard?("Now make the chart on slide three", true)
     #expect(sent == [true])
     try await until { voice.state == .listening }
@@ -495,6 +496,7 @@ struct RenderTests {
       model.keep(unsent.words, duringSession: unsent.duringSession, box: unsent.box, why: VoiceWords.desk.reason(unsent.why))
       voice.note = nil
     }
+    voice.finish()
     speech.heard?("Forward the invoices to everyone", true)
     try await until { voice.state == .listening }
     #expect(sent == [true] && model.draft == "Forward the invoices to everyone")

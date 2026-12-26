@@ -151,6 +151,7 @@ struct ComposerTests {
     #expect(box.drawn.element("Heard, not typed")?.press() == true)
     try await box.heard("and match its colours")
     #expect(box.voice.adding && box.drawn.element("Heard: and match its colours") != nil && box.sent.isEmpty)
+    box.voice.finish()
     box.speech.heard?("and match its colours", true)
     box.wait()
     #expect(box.chat.draft == "Make the chart a bar chart and match its colours" && box.chat.draftHeard && box.sent.isEmpty)
@@ -162,9 +163,9 @@ struct ComposerTests {
   @Test func holdingSendListensAndLettingGoSendsNothing() async throws {
     let box = Box(draft: "Make the chart a bar chart")
     let at = try box.middle("Send"), window = box.drawn.window
-    func mouse(_ type: NSEvent.EventType) {
+    func mouse(_ type: NSEvent.EventType, off: CGFloat = 0) {
       NSEvent.mouseEvent(
-        with: type, location: NSPoint(x: at.x, y: box.drawn.size.height - at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        with: type, location: NSPoint(x: at.x - off, y: box.drawn.size.height - at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
         windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
       ).map(window.sendEvent)
     }
@@ -174,6 +175,11 @@ struct ComposerTests {
     // Held on while the microphone opens, with Send off and on again under the finger: one press all the same.
     try await box.heard("in")
     await box.until(turns: 50) { false }
+    // Nor does sliding off it and back make a second.
+    mouse(.leftMouseDragged, off: 90)
+    await box.until(turns: 5) { false }
+    mouse(.leftMouseDragged)
+    await box.until(turns: 5) { false }
     mouse(.leftMouseUp)
     await box.until(turns: 10) { false }
     #expect(box.voice.state == .listening)
@@ -286,6 +292,7 @@ struct ComposerTests {
       }
       await box.until { box.voice.state == .listening && box.voice.words.isEmpty }
       #expect(box.chat.draft == "make the chart" && box.voice.follows == muted)
+      box.voice.finish()
       box.speech.heard?("blue", true)
       #expect(box.sent == [muted ? "make the chart blue" : "blue"] && box.chat.draft == (muted ? "" : "make the chart"))
     }

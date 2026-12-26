@@ -26,6 +26,12 @@ public struct RoundButton: View {
   /// Pressed now. What it does may go off under the finger, as Send is while the listening its hold began opens: the
   /// press is one from down to up all the same, and the button stays on for it.
   @State private var pressed = false
+  /// A finger is on the glass, slid off the button or not.
+  @GestureState private var touching = false
+  @State private var touched = false
+  /// What this touch has done: pressed the button, and slid off it and back, which presses nothing more.
+  @State private var went = false
+  @State private var spent = false
   @Environment(\.isEnabled) private var enabled
 
   /// How long a press is before it is the longer one.
@@ -47,13 +53,18 @@ public struct RoundButton: View {
 
   public var body: some View {
     Button {
-      if !held, enabled { action() }
+      if !held, !spent, enabled { action() }
       held = false
     } label: {
       RoundFace(symbol: symbol, kind: kind, size: size, reach: reach)
     }
     .buttonStyle(Pressed(down: down))
-    .environment(\.isEnabled, enabled || pressed)
+    .simultaneousGesture(DragGesture(minimumDistance: 0).updating($touching) { _, on, _ in on = true }, including: hold == nil ? .subviews : .all)
+    .onChange(of: touching) { _, on in
+      touched = on
+      if !on { up() }
+    }
+    .environment(\.isEnabled, enabled || pressed || touched)
     .accessibilityLabel(label)
     #if os(macOS)
     .help(help)
@@ -64,18 +75,24 @@ public struct RoundButton: View {
     holding?.cancel()
     pressed = on
     guard on else {
-      // Let go of off the button there is no action to say so: a key or VoiceOver's press next is a press of its own.
-      Task { held = false }
+      if !touched { up() }
       return
     }
-    held = false
-    guard let hold else { return }
+    // Slid back on to: the touch went off the button, and that ended its press.
+    spent = went
+    went = true
+    guard let hold, !spent else { return }
     holding = Task {
       try? await Task.sleep(for: Self.long)
       guard !Task.isCancelled else { return }
       held = true
       hold()
     }
+  }
+
+  /// Let go, on the button or off it, once its action has seen how: a key or VoiceOver's press next is one of its own.
+  private func up() {
+    Task { (held, went, spent) = (false, false, false) }
   }
 
   /// A touch smaller pressed, as every control is.
