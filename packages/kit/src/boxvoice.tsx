@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
-import { dictated, keptIn, wordsIn, type HeardBox } from "./heardbox.js";
+import { dictated, keptIn, waiting, type HeardBox } from "./heardbox.js";
 import type { BoxVoice } from "./MessageBox.js";
 import { isStop, NOT_KEPT, OFFLINE_NOTE, VoiceMachine, type Recognizer, type VoiceView } from "./voice.js";
 
@@ -21,6 +21,8 @@ export interface HeardHow {
   byHand: boolean;
   /** Sent since from the box: when each thing in it was heard, epoch ms. */
   at?: number[];
+  /** Sent since from the box, with the owner's own typing in it too. */
+  edited?: true;
 }
 
 export interface BoxVoiceUse {
@@ -33,6 +35,8 @@ export interface BoxVoiceUse {
   session: boolean;
   /** The owner's choice: hands-free takes only Stop while it does. */
   onlyStop?: boolean;
+  /** The owner has put something beside the box's words that goes with them: a file, a quote, or a secret they are asked about. */
+  added?: boolean;
   /** Something is going that Stop, said whole, stops; else the word is one for KOS. */
   stoppable: boolean;
   stopSaid: () => void;
@@ -84,9 +88,10 @@ function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "
       send: (words, duringSession, byHand) => latest.current.heard(words, { duringSession, byHand }),
       // Not sent on purpose: the machine's note says why, and the words wait in the box, unless a press took over.
       dropped: (unsent) => {
-        const { box } = latest.current;
+        const { box, onlyStop } = latest.current;
         const kept = keptIn(box.now(home.chat), unsent);
-        if (kept) box.put(kept, home.chat);
+        // Where hands-free takes only Stop, what it heard is not sent by it later either.
+        if (kept) box.put(onlyStop && unsent.duringSession ? waiting(kept) : kept, home.chat);
         return kept !== undefined || unsent.why === "tookOver";
       },
       speaking: (on) => latest.current.speaking?.(on, made.byHand),
@@ -117,7 +122,7 @@ function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "
 }
 
 export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceState {
-  const { box, online } = use;
+  const { box, online, added = false } = use;
   /** What is heard now joins the box's words, and whether Send was pressed meanwhile, to send the whole of it; `beside`, the owner types on as it comes, and it goes in `after` what they had there. */
   const adding = useRef<{ send: boolean; beside?: true; after?: string } | undefined>(undefined);
   /** The owner types on while the last words come. */
@@ -128,8 +133,8 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
   };
   const machineNow = useRef<VoiceMachine>(undefined);
   const putAway = useRef(false);
-  /** Hands-free, words it heard that a mute or a Stop left in the box are what the next ones follow, and all of it goes together. */
-  const carries = (): boolean => machineNow.current?.view().handsFree === true && wordsIn(box.now()) === "heard";
+  /** Hands-free, words a mute held are what the next ones follow, and all of it goes together. */
+  const carries = (): boolean => machineNow.current?.view().handsFree === true && !added && box.now().muted === true;
   const mic = useMachine(recognizer, {
     ...use,
     ends,
@@ -152,6 +157,11 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
     },
   });
   machineNow.current = mic?.machine;
+  // Something put beside them, or the hands-free that was muted ended: they wait for Send from then on.
+  const over = added || !mic?.view.handsFree;
+  useEffect(() => {
+    if (over && box.draft.muted) box.put(waiting(box.now()));
+  }, [over, box.draft.muted]);
   // The box was emptied: what was said of the words that were in it goes with them.
   const filled = box.draft.text.trim() !== "";
   const { text } = box.draft;

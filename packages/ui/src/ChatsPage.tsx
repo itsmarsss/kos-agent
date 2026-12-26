@@ -216,6 +216,8 @@ interface Given {
   text: string;
   files?: Attachment[];
   heard?: HeardMark;
+  /** Heard, and typed on. */
+  byHand?: true;
   /** Sent once already, by the owner. */
   again?: true;
 }
@@ -1225,12 +1227,13 @@ export function ChatsPage({
    * go marked so, for KOS to take as heard: no command, and tainted where
    * they were heard over its work (`voice` on the send).
    */
-  async function send(given?: Given, byHand = true): Promise<void> {
+  async function send(given?: Given): Promise<void> {
     const composed = given === undefined;
     const now = box.now();
     const text = given ? given.text : now.text.trim();
     const files = given ? (given.files ?? []) : attachments.files;
     const heard = given ? given.heard : now.mark;
+    const typedOn = (given ?? now).byHand;
     const target = activeId;
     if ((!text && files.length === 0) || !target) return;
     // Nothing goes while KOS is not answering: the words stay in the box until it is back.
@@ -1240,7 +1243,7 @@ export function ChatsPage({
       return;
     }
     // What looks like a secret waits in the box under the offer to keep it, whichever way it came to be sent.
-    if (composed ? secrets.holds(now.text, byHand) : !given.again && secretsIn(text).length > 0) {
+    if (composed ? secrets.holds(now.text) : !given.again && secretsIn(text).length > 0) {
       if (composed) return;
       const next = heard ? dictated(now, text, heard.duringSession, heard.at[0]) : backIn(now, [{ words: text }]);
       box.put(next);
@@ -1366,13 +1369,14 @@ export function ChatsPage({
       // Its words and files are kept with it, for Retry or Edit, and not put back in the composer as well:
       // in both places, Send and Retry sent it twice.
       const home = unsentHome({ reached: !unsent, command: looksLikeCommand, midTurn: aside !== null });
-      if (home === "bubble") unsentOf.current.set(bubble, { text, files, ...(heard ? { heard } : {}) });
+      if (home === "bubble") unsentOf.current.set(bubble, { text, files, ...(heard ? { heard } : {}), ...(typedOn ? { byHand: true } : {}) });
       setEvents((e) => (home === "bubble" ? e.map((x) => (x === bubble ? { ...bubble, unsent: msg } : x)) : e.filter((x) => x !== bubble)));
       // A command or an aside has no bubble to hold why it did not go: a note in the thread, kept until put away.
       if (looksLikeCommand || aside) setNotes((n) => [...n, { id: Date.now(), text: msg }]);
-      if (composed && home === "composer") {
+      if ((composed || heard) && home === "composer") {
         // Taken by a Stop while it waited: back as it stood, an edit made to its row kept.
-        box.put(backIn(box.now(target), [{ words: err instanceof UnreadError ? err.words : text, ...(heard ? { mark: heard } : {}) }]), target);
+        const words = err instanceof UnreadError ? err.words : text;
+        box.put(backIn(box.now(target), [{ words, ...(heard ? { mark: heard } : {}), ...(typedOn || words !== text ? { byHand: true } : {}) }]), target);
         attachments.restore(files, target);
       }
     } finally {
@@ -1505,7 +1509,8 @@ export function ChatsPage({
     stoppable: running,
     stopSaid: stop,
     send: (text, { duringSession }) => void send({ text, heard: { duringSession, at: [Date.now()] } }),
-    go: (byHand) => void send(undefined, byHand),
+    go: () => void send(),
+    added: attachments.files.length > 0 || secrets.asks(box.draft.text),
   });
   // The tab says so for as long as the microphone is open: out of sight too, where hands-free stays the owner's to end.
   useEffect(() => {
@@ -1712,7 +1717,7 @@ export function ChatsPage({
             const was = unsentOf.current.get(e) ?? { text: e.text };
             unsentOf.current.delete(e);
             setEvents((all) => all.filter((x) => x !== e));
-            box.put(backIn(box.now(), [{ words: was.text, ...(was.heard ? { mark: was.heard } : {}) }]));
+            box.put(backIn(box.now(), [{ words: was.text, ...(was.heard ? { mark: was.heard } : {}), ...(was.byHand ? { byHand: true } : {}) }]));
             attachments.restore(was.files ?? []);
             inputRef.current?.focus();
           }}

@@ -63,6 +63,10 @@ describe("the side panel's box", () => {
     const both = backIn(heard("go on", EMPTY_DRAFT, false), [{ words: "wait" }, { words: "use the Visa", mark: { duringSession: true, at: [7] } }]);
     expect(both.text).toBe("wait\nuse the Visa\ngo on");
     expect(both.mark).toEqual({ duringSession: true, at: [7, 100] });
+    // With words of the owner's in them, or beside them, they are not all heard.
+    expect(wordsIn(both)).toBe("edited");
+    expect(wordsIn(backIn(EMPTY_DRAFT, [{ words: "use the Visa", mark }]))).toBe("heard");
+    expect(wordsIn(backIn(EMPTY_DRAFT, [{ words: "use the Visa on file", mark, byHand: true }]))).toBe("edited");
   });
 });
 

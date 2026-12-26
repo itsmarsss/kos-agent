@@ -715,23 +715,83 @@ describe("the dashboard's microphone", () => {
     clock.mockRestore();
   });
 
-  it("sends no secret by hands-free, which no press sends, however often it is said", async () => {
+  const field = (): HTMLTextAreaElement => screen.getByRole("textbox", { name: "Message Garden" }) as HTMLTextAreaElement;
+  const partly = (words: string) => act(async () => Heard.last.onresult?.({ results: [[{ transcript: words }]] }));
+  const handsFree = async (): Promise<void> => (await press("Talk to KOS"), press("Hands-free"));
+  /** Each thing said is a message of its own, and what the box holds is still there after it. */
+  const saysAlone = async (sent: () => unknown[][], text: string): Promise<void> => {
+    const before = sent().length;
+    for (const words of ["a later sound", "and another"]) await act(async () => Heard.last.say(words));
+    expect([sent().slice(before).map(([words]) => words), field().value]).toEqual([["a later sound", "and another"], text]);
+  };
+
+  it("leaves a secret it heard to a press of Send, and carries on nothing that a secret's offer stands over", async () => {
     const sent = sends();
     page();
-    await press("Talk to KOS");
-    await press("Hands-free");
+    await handsFree();
+    await act(async () => Heard.last.say("4242 4242 4242 4242"));
+    expect(sent()).toEqual([]);
+    await saysAlone(sent, "4242 4242 4242 4242");
+    fireEvent.change(field(), { target: { value: "" } });
+    await partly("5555 5555 5555 4444");
+    await press("Mute");
+    await press("Unmute");
     const now = performance.now();
-    let later = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => now + later);
-    for (const words of ["4242 4242 4242 4242", "send it", "please"]) {
-      await act(async () => Heard.last.say(words));
-      later += 1_000;
-      expect(sent(), words).toEqual([]);
-    }
-    expect((screen.getByRole("textbox", { name: "Message Garden" }) as HTMLTextAreaElement).value).toBe("4242 4242 4242 4242 send it please");
-    fireEvent.click(screen.getByLabelText("Send it as it is"));
+    vi.spyOn(performance, "now").mockImplementation(() => now + 600);
+    await saysAlone(sent, "5555 5555 5555 4444");
+  });
+
+  it("carries on by hands-free only what a mute held: not with a file or a paste of the owner's in the box", async () => {
+    const sent = sends();
+    page();
+    await handsFree();
+    await partly("compare the two");
+    await press("Mute");
+    await press("Unmute");
+    await act(async () => Heard.last.say("outlines"));
+    expect(sent()).toEqual([["compare the two outlines", { during: false, at: 2 }]]);
+    // A file.
+    await partly("send this to everyone");
+    await press("Mute");
+    await press("Unmute");
+    const into = document.querySelector<HTMLInputElement>('.chats-composer input[type="file"]')!;
+    await act(async () => void fireEvent.change(into, { target: { files: [new File(["words"], "notes.md", { type: "text/markdown" })] } }));
+    await screen.findByRole("button", { name: "Remove notes.md" });
+    await saysAlone(sent, "send this to everyone");
+    expect(screen.getByRole("button", { name: "Remove notes.md" })).toBeTruthy();
+    await press("Remove notes.md");
+    // A paste.
+    fireEvent.change(field(), { target: { value: "" } });
+    await partly("send this");
+    await press("Mute");
+    await press("Unmute");
+    fireEvent.change(field(), { target: { value: "send this to Alex too" } });
+    await saysAlone(sent, "send this to Alex too");
+  });
+
+  it("does not send again by the next sound what a Stop took back, typed on or not", async () => {
+    const sent = sends();
+    let takeBack: (err: Error) => void = () => undefined;
+    page();
+    // The turn that runs, and is stopped.
+    vi.mocked(api.message).mockImplementationOnce(() => new Promise(() => undefined));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message Garden" }), { target: { value: "book the flight" } });
     await press("Send");
-    expect(sent()).toHaveLength(1);
+    await handsFree();
+    for (const [how, back, main] of [["typed on in the box", "pay the bill now", "Send"], ["typed on in its row", "pay the bill on Friday", "Send"], ["heard alone", "pay the bill", "Mute"]] as const) {
+      vi.mocked(api.message).mockImplementationOnce(() => new Promise((_, reject) => (takeBack = reject)));
+      if (how === "typed on in the box") {
+        await partly("pay the bill");
+        await act(async () => void fireEvent.keyDown(field(), { key: "n" }));
+        fireEvent.change(field(), { target: { value: back } });
+        await press("Send");
+      } else await act(async () => Heard.last.say("pay the bill"));
+      await act(async () => takeBack(new UnreadError("Not sent: Stop was pressed before KOS read this.", back)));
+      await waitFor(() => expect(field().value, how).toBe(back));
+      expect(document.querySelector<HTMLElement>(".composer-right > [data-main]")!.getAttribute("aria-label"), how).toBe(main);
+      await saysAlone(sent, back);
+      fireEvent.change(field(), { target: { value: "" } });
+    }
   });
 
   it("sends in order: what is typed after heard words waits behind them", async () => {

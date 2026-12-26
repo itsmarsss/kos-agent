@@ -24,6 +24,8 @@ export interface HeardMark {
 export interface Words {
   words: string;
   mark?: HeardMark;
+  /** Beside heard words the owner's own hand was in them. */
+  byHand?: true;
 }
 
 export interface Draft {
@@ -32,6 +34,8 @@ export interface Draft {
   mark?: HeardMark;
   /** Beside heard words the owner's own hand is in it. */
   byHand?: true;
+  /** All of it is what a mute held, with nothing added since: what hands-free carries on. Anything else in the box waits for Send. */
+  muted?: true;
   /** Heard phrases of two words or more that were in a box of the surface, the latest last: cut from one chat's and pasted in another's, they are heard still. */
   phrases: { words: string; mark: HeardMark }[];
 }
@@ -41,11 +45,16 @@ const REMEMBERED = 20;
 
 const joinedMarks = (a: HeardMark, b: HeardMark | undefined): HeardMark => (b ? { duringSession: a.duringSession || b.duringSession, at: [...new Set([...a.at, ...b.at])] } : a);
 
+/** The box, all of it left to a press of Send. */
+export function waiting({ muted: _muted, ...d }: Draft): Draft {
+  return d;
+}
+
 /** The box changed, by any hand. Typed a letter at a time, words heard before are the owner's own. */
 export function changed(d: Draft, text: string): Draft {
-  const { mark: _was, byHand: _hand, ...rest } = d;
+  const { mark: _was, byHand: _hand, ...rest } = waiting(d);
   if (!text.trim()) return { ...rest, text };
-  const next = { ...d, text };
+  const next = { ...waiting(d), text };
   if (text.length === d.text.length + 1) return next;
   const back = d.phrases.filter((p) => text.includes(p.words) && !d.text.includes(p.words));
   return back.length ? { ...next, mark: back.reduce((mark, p) => joinedMarks(p.mark, mark), d.mark)! } : next;
@@ -71,25 +80,28 @@ export function joined(text: string, words: string): string {
 
 /** The box with words put in it, marked when they were heard. */
 function put(d: Draft, text: string, added: Words[]): Draft {
-  return added.reduce<Draft>((now, { words, mark }) => {
+  const mine = (d.text.trim() !== "" && !d.mark) || added.some((a) => !a.mark || a.byHand);
+  const next = added.reduce<Draft>((now, { words, mark }) => {
     if (!mark) return now;
     const phrases = words.trim().split(/\s+/).length > 1 ? [...now.phrases, { words, mark }].slice(-REMEMBERED) : now.phrases;
-    return { ...now, mark: joinedMarks(mark, now.mark), ...(d.text.trim() && !d.mark ? { byHand: true as const } : {}), phrases };
+    return { ...now, mark: joinedMarks(mark, now.mark), phrases };
   }, changed(d, text));
+  return next.mark && mine ? { ...next, byHand: true } : next;
 }
 
 /**
  * The box with words heard and not sent, or undefined where it does not take
  * them. Under the owner's press or hold they were speaking on purpose, and
- * the words follow what is there, as they do heard words nobody has typed on.
+ * the words follow what is there, as they do words a mute held.
  * What hands-free heard while KOS worked may be the room's, and like all that
  * could not be sent takes an empty box only.
  */
 export function keptIn(d: Draft, unsent: Pick<Unsent, "words" | "duringSession" | "byHand"> & { why?: Unsent["why"] }, now = Date.now()): Draft | undefined {
   const { words, why, duringSession, byHand } = unsent;
-  const follows = (why === "stopped" || why === "muted") && (byHand || !duringSession || wordsIn(d) === "heard");
+  const follows = (why === "stopped" || why === "muted") && (byHand || !duringSession || d.muted === true);
   if (why === "tookOver" || (d.text.trim() && !follows)) return undefined;
-  return put(d, joined(d.text, words), [{ words, mark: { duringSession, at: [now] } }]);
+  const kept = put(d, joined(d.text, words), [{ words, mark: { duringSession, at: [now] } }]);
+  return why === "muted" && (!d.text.trim() || d.muted) ? { ...kept, muted: true } : kept;
 }
 
 /**
@@ -141,7 +153,10 @@ export function useHeardBox(chat = "", seat = chat, kept?: Drafts): HeardBox {
     const left = drafts.boxes.get(was.chat);
     if (left && (was.chat === "" || was.seat === seat)) {
       drafts.boxes.delete(was.chat);
-      drafts.boxes.set(chat, left.text ? backIn({ ...(drafts.boxes.get(chat) ?? EMPTY_DRAFT), phrases: drafts.phrases }, [{ words: left.text, ...(left.mark ? { mark: left.mark } : {}) }]) : left);
+      const { text, mark, byHand } = left;
+      const has = drafts.boxes.get(chat);
+      // The same box under its name, unless there is one of that name already.
+      drafts.boxes.set(chat, !text || (!has?.text && was.seat === seat) ? left : backIn({ ...(has ?? EMPTY_DRAFT), phrases: drafts.phrases }, [{ words: text, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }]));
     }
   }
   at.current = { chat, seat };

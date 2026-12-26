@@ -70,8 +70,11 @@ describe("the side panel's chat", () => {
     let c = sent(sent({ ...EMPTY, conversation: "c1" }, "go on", mark), "go on");
     expect(givenBack(c).unsent).toEqual([{ words: "go on", mark }, { words: "go on" }]);
     c = statused(c, { chat: "c1", conversation: "c1", said: "go on", error: "Not sent", unread: "go on then" });
-    expect(c.unsent).toEqual([{ words: "go on then", mark }]);
+    // Changed in its row by the owner's hand.
+    expect(c.unsent).toEqual([{ words: "go on then", mark, byHand: true }]);
     expect(c.sending).toEqual(["go on"]);
+    // Typed on in the box before it went, it comes back so.
+    expect(givenBack(sent(EMPTY, "go on now", mark, true)).unsent).toEqual([{ words: "go on now", mark, byHand: true }]);
     // Heard, a slash is not a command.
     expect(sent(EMPTY, "/new", mark).sending).toEqual(["/new"]);
   });

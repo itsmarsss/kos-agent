@@ -329,7 +329,7 @@ function useChat(windowId: number | undefined, online: boolean): {
       const said = text.trim();
       if (!said) return;
       if (about) setQuotes((q) => new Map(q).set(quoteKey(shownChat.current, said), about));
-      setChat((c) => sent(c, said, heard && { duringSession: heard.duringSession, at: heard.at ?? [Date.now()] }));
+      setChat((c) => sent(c, said, heard && { duringSession: heard.duringSession, at: heard.at ?? [Date.now()] }, heard?.edited));
       clearTimeout(taking.current);
       taking.current = setTimeout(() => giveBack("KOS did not take that. It may be an older KOS without the side panel, or not reachable now; your words are back in the box."), TAKE_MS);
       // Typed in the box, or heard by the microphone: said which, since only typed words lift a Stop and KOS reads no command in heard ones.
@@ -1240,12 +1240,12 @@ function Composer({
   }, [unsent]);
   const go = (byHand = true): void => {
     // The box as it stands: words kept in it since it was last drawn go too, with their mark.
-    const { text, mark } = words.now();
+    const { text, mark, byHand: edited } = words.now();
     if (!online || !text.trim()) return;
     // Heard words left in the box go as heard, though the owner sent them: never a command, and lifting no Stop.
     // A command is about the chat, not the page: it goes without the selection.
     const about = quoting && (mark || !isCommand(text)) ? quoting : undefined;
-    send(text, about, mark && { ...mark, byHand });
+    send(text, about, mark && { ...mark, byHand, ...(edited ? { edited } : {}) });
     setReturned("");
     if (about) setSetAside(about.text);
     setText("");
@@ -1257,6 +1257,7 @@ function Composer({
     online,
     session: working,
     onlyStop,
+    added: quoting !== undefined,
     stoppable: busy || working,
     stopSaid,
     // What was said goes with the selection, as typed words take it.

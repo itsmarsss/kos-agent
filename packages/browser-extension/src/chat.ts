@@ -148,11 +148,11 @@ export function isCommand(said: string): boolean {
  * The owner's words, sent. A command (/new, /switch) is never in the chat's
  * words, so it waits for nothing but its answer. The turn already running
  * keeps its story: these words go to it at its next step, or run after it.
- * `mark`: they were heard, and are never a command.
+ * `mark`: they were heard, and are never a command; `byHand`, and typed on.
  */
-export function sent(c: Chat, said: string, mark?: HeardMark): Chat {
+export function sent(c: Chat, said: string, mark?: HeardMark, byHand?: boolean): Chat {
   if (!mark && isCommand(said)) return { ...c, working: true, unsent: undefined };
-  return { ...c, sending: [...c.sending, said], own: [...c.own, { words: said, ...(mark ? { mark } : {}) }], unshown: true, working: true, unsent: undefined };
+  return { ...c, sending: [...c.sending, said], own: [...c.own, { words: said, ...(mark ? { mark } : {}), ...(mark && byHand ? { byHand: true } : {}) }], unshown: true, working: true, unsent: undefined };
 }
 
 /** What a status may say beyond the chat's state: one with none of these says the state alone. */
@@ -306,7 +306,9 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
       // Not sent from here, their panel closed since or this one opened again, how they were said is not known: they
       // are taken for heard.
       const mark = own ? own.mark : { duringSession: true, at: [Date.now()] };
-      return { ...chat, unsent: [...(c.unsent ?? []), { words: message["unread"], ...(mark ? { mark } : {}) }] };
+      const words = message["unread"];
+      const byHand = mark !== undefined && own !== undefined && (own.byHand === true || words !== own.words);
+      return { ...chat, unsent: [...(c.unsent ?? []), { words, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }] };
     }
     // A failed turn: its words go back to the owner. What waits behind it is still KOS's to run.
     if (said !== undefined && c.sending.includes(said)) {
