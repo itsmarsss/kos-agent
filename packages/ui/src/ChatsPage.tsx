@@ -617,9 +617,12 @@ export function ChatsPage({
   const offers = box.draft.mark && (trigger?.char === "/" || trigger?.char === "arg") ? null : trigger;
   const suggestions = useSuggestions(offers, suggestionOptions);
 
+  /** The words the owner shut the list on: it stays shut until they type on. */
+  const shutAt = useRef<string>(undefined);
   const syncTrigger = (): void => {
     const el = inputRef.current;
-    if (!el) return;
+    if (!el || el.value === shutAt.current) return;
+    shutAt.current = undefined;
     setTrigger(readTrigger(el.value, el.selectionStart ?? el.value.length));
     setAcCursor(0);
   };
@@ -3013,6 +3016,7 @@ export function ChatsPage({
                           }
                           if (e.key === "Escape") {
                             e.preventDefault();
+                            shutAt.current = draft;
                             setTrigger(null);
                             return;
                           }
