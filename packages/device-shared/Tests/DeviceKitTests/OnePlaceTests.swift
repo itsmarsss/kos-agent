@@ -353,6 +353,18 @@ struct OnePlaceTests {
     }
   }
 
+  /// The end of the turn on the first "yes" is no word of the second, which came back to the box.
+  @Test func aTurnsEndTakesNoOtherOutOfTheBox() {
+    let model = ChatModel()
+    show(model, [("yes", 5)], answered: false)
+    model.say("yes")
+    model.giveBack("why")
+    model.status(taken: false, story: .some(nil), error: nil, said: "yes", conversation: "a")
+    #expect(model.draft == "yes" && model.sending.isEmpty)
+    show(model, [("yes", 5)])
+    #expect(model.draft == "yes" && !model.working)
+  }
+
   /// Off the wire, as KOS says it.
   private func tell(_ model: ChatModel, since: Int) throws {
     let params = #"{"chat":"a","conversation":"a","said":"yes","taken":true,"command":false,"held":false,"since":\#(since)}"#
