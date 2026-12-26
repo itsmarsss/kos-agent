@@ -653,6 +653,12 @@ could have triggered.
 | Dec 25 | approved calls, audit T4 | M | A call that ran and could not be put on the record left only a line in the log. | Health shows it (`record`), told once the disk takes it where that failed too. |
 | Dec 25 | approved calls, audit T5 | L | At the cap, one unpacked archive cost a round of the whole list for each folder, and each new file could fold a project, or `projects/`, whole. | One pass. Files fold to their own folder or to the one that call wrote in, never above; the log names it. |
 | Dec 25 | approved calls, audit T6 and T7 | L, injection | A trim or a new id washed a row's mark; a deleted project's table left its mark to a new one of that name. | Letters and digits alone are compared, a write to a key counts as a copy, and marks go with their table. |
+| Dec 26 | MCP server, delta D3 | L | One project made by an app tainted every `systems.project_list` for good, and nothing said how to clear it. | Judged by the projects the answer shows; the ask names the project, and writing its description anew clears it. Tested. |
+| Dec 26 | MCP server, delta D4 | L | A folder missing from `KOS_FOLDERS` was open to an app at run time; only a test that reads the source stood in the way. | A folder at the root that is not on the list is shut, one of the owner's too, until the app's grant names it (`folders`); one of KOS's own cannot be named. The folders KOS makes inside a project are held to the source by a test, not at run time: anything else there is the owner's work. Tested. |
+| Dec 26 | MCP server, delta D5 | L | An approved program of an app's opened other top-level dot folders, and on a Mac could write over a project's `pages/`, `daemons/` and `downloads/`, past an artifact's versions. | Every folder shut to the app is covered over in its sandbox, and those three are not written. Tested. |
+| Dec 26 | MCP server, delta D6 | L | A file the owner saved while an app's program ran was recorded as the app's; a program that put a file's time back left no mark. | Only the folders its sandbox lets it write are looked at, and the change time is compared too. Tested. |
+| Dec 26 | MCP server, account marks | M | When following an account's text failed (a full disk), the chat, file or table was left unmarked and open to any read key. | Held in memory as any account's until a mark can be written, then written down; health says so. A restart before that forgets it. Tested. |
+| Dec 26 | MCP server, refusals | L | A search, a listing and a project's withheld description left things out of an app's answer without a word. | Each says how many were left out and why, never which. The owner can let apps read what a project holds (`/trust project`, never from a text message). Tested. |
 
 ## Connected accounts
 
@@ -1288,7 +1294,7 @@ The rules, each one place in the code:
   schedule is matched by id and the moment it was made. Revoking stops
   its turns, drops its waiting messages, pauses its schedules and lapses
   its asks. A narrowed grant holds at once, for a running turn too.
-- **What KOS keeps for itself is shut unless said open.** `KOS_FOLDERS`
+- **A folder is shut unless said open.** `KOS_FOLDERS`
   (`kernel/files.ts`) lists every folder KOS makes; memory's pages, blobs,
   skills, artifacts, downloads and other chats' scratch are shut to an
   app's reads, listings, searches, deletes and sandboxed programs

@@ -36,13 +36,16 @@ does not serve MCP until one is set.
 2. For Read and run jobs, set its daily budget (20 jobs and 5 dollars
    unless changed) and switch on any connected account its jobs may read
    unasked. None is on by default.
-3. Copy the key. It is shown once and stored only as a hash.
+3. For either, name any folders of yours at the workspace's root it may
+   open (`notes, papers`). `projects/` and `uploads/` are open to every
+   grant; any other folder is shut until it is named.
+4. Copy the key. It is shown once and stored only as a hash.
 
 The same over the API, as the owner:
 
 ```
 POST /api/callers
-{ "name": "helper", "grant": { "mode": "act", "dailyJobs": 20, "dailyUsd": 5, "accounts": [] } }
+{ "name": "helper", "grant": { "mode": "act", "dailyJobs": 20, "dailyUsd": 5, "accounts": [], "folders": ["notes"] } }
 POST /api/callers/update   { "id": 3, "grant": { "mode": "read" } }
 POST /api/callers/update   { "id": 3, "grant": null }
 POST /api/callers/revoke   { "id": 3 }
@@ -136,8 +139,9 @@ do that too, and add events, over `/api/caller/*`, which has no rate
 limit and is not in the audit log.
 
 A read grant is broad. It reads chats in full, one at a time, any
-workspace file the file tools may read, every artifact and every run,
-from every project. KOS's own files (its database, `mcp.json`, `.kos`,
+file in `projects/`, `uploads/`, the workspace's root itself and the
+folders the grant names, every artifact and every run, from every
+project. KOS's own files (its database, `mcp.json`, `.kos`,
 `profile.json`) and any env file (`.env`, `.env.local`), in whatever
 folder, are never among them. Neither are the folders KOS keeps for
 itself: `memory/` (what it concluded, mail included), `blobs/`,
@@ -145,8 +149,11 @@ itself: `memory/` (what it concluded, mail included), `blobs/`,
 `scratch/` but the app's own folder in it, any folder whose name begins
 with a dot, and in a project `pages/`, `daemons/` and `downloads/`. They
 are not read, listed, searched, copied, deleted or opened by a program,
-on a yes either. `KOS_FOLDERS` in `kernel/files.ts` is the list, and a
-folder KOS makes is shut unless it says open. What an app may have of
+on a yes either, nor written by a program. `KOS_FOLDERS` in
+`kernel/files.ts` is the list. A folder at the root that is not on it is
+shut too, whoever made it, until the owner names it in the grant
+(`folders`); a folder of KOS's own cannot be named. What is left out of a
+listing or a search is counted, not named, and a refusal says why. What an app may have of
 them comes by their own tools: `memory_recall`, `artifacts_read`.
 
 Text from a connected account (mail, an account's files or calendar) is
@@ -177,6 +184,16 @@ lends that text to that app: it may read the chat the answer came to and
 what that chat goes on to write, and no other app may. The file itself
 stays shut, and the loan ends when more of that account's text reaches
 the chat any other way.
+
+These marks spread: a chat that runs a program in a project holding one
+marked file is marked, and so is each file it then writes, so a key may
+in time lose most of a project. `/trust project`, typed by the owner in
+one of the project's chats (not from a text message), lets every app
+read what the project holds then: its files, tables, artifacts and
+description. Its chats stay kept from apps, and what is written from one
+later is marked anew, so go on in a new chat. If a mark cannot be written (a
+full disk), the thing is held back from every key without all accounts
+until one can, and health says so.
 
 Chats from before this version are marked from the audit log, once, the
 first time an app asks for a chat (or, with an app there, one chat's
@@ -337,9 +354,13 @@ A call the owner approved after its turn went on is followed by the same
 code as any other (`kernel/aftercall.ts`). The tables it changed are
 outside text to whoever reads them after, by sql or as tasks; a file a
 program, an export or TeX wrote is the app's by name; and what a page the
-app made saves into a table marks that table. A table is marked whole and
-names no app: once an app has written to one, a chat of the owner's that
-reads it has read outside text, and Auto asks more there.
+app made saves into a table is marked as well. The mark is on the rows: a
+chat of the owner's that reads one has read outside text, and Auto asks
+more there, until the row is reworded, ticked off or deleted
+(docs/security.md). A project an app made marks a chat that lists it
+until the owner writes its description anew. The ask names the task or
+the project it is about. Only what the program's sandbox could write is
+taken for the app's, so a file saved beside it stays the owner's.
 
 Not marked: a chat of the owner's that an app's work was sent to stays the
 owner's, and only the turn that work started is the app's; and what
