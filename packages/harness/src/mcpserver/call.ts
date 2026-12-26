@@ -7,7 +7,8 @@ import type { ToolSpec } from "./tools.js";
 
 /**
  * One call of a served tool, held to the rules every call meets whatever
- * the tool: the grant (a key that only reads is refused an action), the
+ * the tool: the grant as it is now (a revoked key is refused everything,
+ * and one that only reads an action), the
  * request id (a repeat answers what the first did and does nothing; the
  * same id with other input is refused), the secret scrub over everything
  * that goes back, and the audit log, reads included. It runs as that
@@ -54,7 +55,10 @@ function refusal(kernel: Kernel, err: unknown): string {
   return (err instanceof Error ? err.message : String(err)).split(kernel.workspace.root).join("the workspace");
 }
 
-export async function callTool(kernel: Kernel, caller: Caller, tool: ToolSpec, input: Record<string, unknown>): Promise<CallOutcome> {
+export async function callTool(kernel: Kernel, asked: Caller, tool: ToolSpec, input: Record<string, unknown>): Promise<CallOutcome> {
+  // As its key stands at this call, never as it stood when the request began.
+  const live = kernel.callers.get(asked.id);
+  const caller = live ?? asked;
   const logged = (outcome: CallOutcome, summary: string): CallOutcome => {
     // Arguments pass through the audit's own redaction.
     logCall(kernel, caller, tool, input, summary, outcome.isError);
@@ -62,7 +66,8 @@ export async function callTool(kernel: Kernel, caller: Caller, tool: ToolSpec, i
   };
   const refused = (why: string): CallOutcome => logged({ result: { error: kernel.secrets.scrub(why) }, isError: true }, `refused: ${why}`);
 
-  if (tool.kind === "action" && caller.grant?.mode !== "act") return refused(`this key only reads: ${tool.name} changes something, which needs a grant to act`);
+  if (!live?.grant) return refused("this key no longer holds a grant to use KOS");
+  if (tool.kind === "action" && live.grant.mode !== "act") return refused(`this key only reads: ${tool.name} changes something, which needs a grant to act`);
 
   const requestId = tool.kind === "action" ? String(input.request_id) : undefined;
   if (requestId !== undefined) {

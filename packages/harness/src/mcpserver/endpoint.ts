@@ -98,6 +98,8 @@ export async function serveMcp(kernel: Kernel, req: IncomingMessage, res: Server
   if (req.method !== "POST") return refuse(405, "POST only", { allow: "POST" });
   const sent = await host.read();
   if ("error" in sent) return refuse(sent.status, sent.error);
+  // A body may take its time: the key and its grant are read again now that it is here, and by each call (call.ts).
+  if (!kernel.callers.get(caller.id)?.grant) return refuse(401, "unauthorized", { "www-authenticate": "Bearer" });
   // A batch is as many calls as it holds.
   const calls = callsIn(sent.body);
   if (!kernel.callerLedger.withinRate(caller.id, grant.perMinute, Math.max(1, calls.length))) return refuse(429, `more than ${grant.perMinute} calls a minute: wait and try again`, { "retry-after": "60" });
