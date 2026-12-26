@@ -108,8 +108,8 @@ struct Composer: View {
   }
 
   private var controls: ComposerControls {
-    // A line with no room for words beside Auto's time has its bolt alone.
-    let tight = across > 0 && across < KOSType.body.scaled * 19
+    // A line with no room for words beside Auto's time has its bolt alone: a 320 pt phone's, or a larger text's.
+    let tight = across > 0 && across < KOSType.body.scaled * 20
     return ComposerControls(chat: chat, voice: voice, files: !tray.files.isEmpty, width: tight && chat.draft.isEmpty ? .tight : .phone)
   }
   private var hearing: Bool { voice.hearing }

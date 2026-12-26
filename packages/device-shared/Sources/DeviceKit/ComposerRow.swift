@@ -222,13 +222,19 @@ public struct ComposerChip: View {
     return (forms + (auto ? [mode.brief(now: now), ""] : [])).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
   }
 
+  /// On a phone's one line the row's own width chose the form (`tight`), so there is one.
+  private func shown(now: Date) -> [String] {
+    let forms = Self.forms(model: model, mode: mode, brief: brief, now: now)
+    return brief ? Array(enabled ? forms.prefix(1) : forms.suffix(1)) : forms
+  }
+
   public var body: some View {
     TimelineView(.periodic(from: .now, by: 30)) { context in
       let now = context.date, auto = mode.live(now: now).mode == .auto
       Button(action: press) {
         ViewThatFits(in: .horizontal) {
-          ForEach(Self.forms(model: model, mode: mode, brief: brief, now: now).suffix(brief && !enabled ? 1 : .max), id: \.self) { words in
-            Chip(words, symbol: auto ? "bolt.fill" : nil, lit: auto, dim: !enabled, opens: open, size: size).fixedSize()
+          ForEach(shown(now: now), id: \.self) { words in
+            WholePoints { Chip(words, symbol: auto ? "bolt.fill" : nil, lit: auto, dim: !enabled, opens: open, size: size).fixedSize() }
           }
         }
         .frame(minWidth: size == .thumb ? RoundFace.reach : nil, minHeight: size == .thumb ? RoundFace.reach : nil)
@@ -241,5 +247,18 @@ public struct ComposerChip: View {
       .help([model, mode.tip(now: now)].compactMap { $0 }.joined(separator: "\n"))
       #endif
     }
+  }
+}
+
+/// Its one view in a box of whole points: a width kept to a third of one comes back a hair short where ViewThatFits is
+/// offered it again, which then takes a shorter form in the room of the longer.
+private struct WholePoints: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let size = subviews[0].sizeThatFits(proposal)
+    return CGSize(width: size.width.rounded(.up), height: size.height)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews[0].place(at: bounds.origin, proposal: .unspecified)
   }
 }

@@ -147,6 +147,24 @@ struct AttachmentTests {
     #expect(tray.files[1].name == "Photo 2.jpg")
   }
 
+  /// The files picked for a chat stay its own; those picked before any chat was shown are the first one's.
+  @Test func keepsEachChatsFiles() {
+    let tray = AttachmentTray()
+    tray.addFile(Data("a,b".utf8), name: "costs.csv")
+    tray.turn(from: nil, to: "phone:owner")
+    #expect(tray.files.map(\.name) == ["costs.csv"])
+    tray.turn(from: "phone:owner", to: "phone:2")
+    #expect(tray.files.isEmpty)
+    tray.addFile(Data("x".utf8), name: "notes.md")
+    tray.turn(from: "phone:2", to: "phone:owner")
+    #expect(tray.files.map(\.name) == ["costs.csv"])
+    tray.turn(from: "phone:owner", to: "phone:2")
+    #expect(tray.files.map(\.name) == ["notes.md"])
+    tray.reset()
+    tray.turn(from: "phone:2", to: "phone:owner")
+    #expect(tray.files.isEmpty)
+  }
+
   @Test func takesWhatKOSReadsUpToItsLimits() throws {
     let tray = AttachmentTray()
     tray.addFile(Data("%PDF-1.7".utf8), name: "lease.pdf")

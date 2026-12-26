@@ -187,7 +187,8 @@ struct ComposerTests {
     _ = try box.keys()
     box.voice.press()
     try await box.heard("make the chart")
-    #expect(box.drawn.element("Heard: make the chart") != nil)
+    // The keys are still the field's, under the words heard.
+    #expect(box.drawn.element("Heard: make the chart") != nil && box.drawn.window.firstResponder is NSTextView)
     for key in ["s", " ", "i"] { try box.write(key) }
     #expect(box.chat.draft == "make the charts i" && box.chat.draftHeard && box.voice.mic == .off && box.sent.isEmpty)
     #expect(box.drawn.element("Heard: make the chart") == nil)
