@@ -1,0 +1,60 @@
+# CI
+
+One workflow, `.github/workflows/ci.yml`. Its last job, `check`, means one
+thing: **this tree passed**. GitHub's rules for `main` and the VM's updater
+([vm.md](vm.md), Updates) read it by that name.
+
+## The plan
+
+The first job, `plan` (`scripts/ci/plan.mjs`), decides what runs:
+
+- It compares the tested tree with the last commit of `main` behind it whose
+  run passed, and runs the jobs the changed files can matter to. The list is
+  `scripts/ci/jobs.mjs`; `scripts/ci/jobs.test.mjs` fails when a job reads a
+  file its row leaves it out of. A file no row names runs every job.
+- A push to `main` whose tree passed on its pull request runs nothing again:
+  `check` passes at once and the summary links the run.
+- Every job runs each night (06:17 UTC), by hand (Actions, CI, Run workflow),
+  and whenever `.github/` or `scripts/ci/` changed, no commit of `main` is
+  known to have passed, or GitHub does not answer. The badge in the README
+  is the nightly run's, and GitHub mails whoever last set its schedule when
+  it fails; the VM does not update to a commit it failed on.
+
+`check` takes a skipped job only when the plan left it out. A job skipped
+because one before it failed fails it, as does a cancelled one, a plan that
+failed, or a test file that ran in no shard or in two.
+
+## What an earlier run must prove
+
+A push to `main` takes a run's word only when GitHub's API says all of:
+
+- it is a `pull_request` run of this workflow file in this repository (not a
+  fork's), of the merged head, and it passed;
+- the last step of its `check` is `Tree <hash> passed` with the hash of
+  `main`'s own tree. That is the tree of the merge that was tested, not of
+  the branch: a pull request tested on an older `main` proves nothing;
+- in its latest attempt, every job `main`'s own plan asks for succeeded, each
+  shard by its name;
+- `.github/` and `scripts/ci/` are as on the last commit of `main` that passed.
+
+The last commit of `main` that passed is looked for only behind the tested
+one, and only among this repository's own runs on `main`. What such a run
+left out was unchanged since one before it that passed, back to a full run;
+the nightly run starts that chain afresh.
+
+**How it could still be fooled.** By someone who can push a branch here: a
+pull request stacked on a branch with another workflow can claim any tree,
+and code under test shares its runner with the step after it. Neither gives
+more than they had: a pull request's checks are its own workflow's word
+already, and `main` can be merged to on them. A fork cannot do it. A wrong
+row in the list can skip a job that mattered; the nightly run catches it.
+
+## What a skipped job could miss
+
+| Change | Left out | Could miss | Caught by |
+|---|---|---|---|
+| Words (`docs/*.md`, the root's and the apps' README) | everything | a test that begins to read them | `jobs.test.mjs`, nightly |
+| UI, extension, kit, client, cli, computer | the Mac jobs, both jails | a jail suite that begins to use them through a path built at run time | `jobs.test.mjs` (imports and paths in strings), nightly |
+| Harness, browser, shared | the Swift jobs | nothing in Swift reads them but the vectors and the wire, which run every job | nightly |
+| Swift | types, lint, Chrome suites, jails, image; the Mac's jobs for iPhone code and the other way round | the image copies the sources, and could fail on a file's name or mode | nightly |
+| Anything | | a runner image, a Chrome or an Xcode that changed since the last full run | nightly, which is sooner than the next change to that code |
