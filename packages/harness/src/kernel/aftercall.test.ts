@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { taintLine, type TaintSource } from "@kos/shared";
 
+import { openDatabase } from "../store/db.js";
 import type { ToolExecution } from "../agent/registry.js";
 import type { Inference } from "../agent/loop.js";
 import { Taint } from "../risk/taint.js";
@@ -316,7 +317,11 @@ describe("what a call leaves behind it", () => {
     it("counts one task a skill added, and none of the owner's beside it", async () => {
       kernel.workspace.db.prepare(`DELETE FROM ${list}_items WHERE id = ?`).run(outside);
       vi.spyOn(kernel.registry, "execute").mockImplementationOnce(async () => {
-        kernel.workspace.db.exec(`INSERT INTO ${list}_items (title, done, created_at) VALUES ('read the headline', 0, 0)`);
+        const theirs = openDatabase(kernel.workspace.db.name);
+        theirs.exec(`INSERT INTO ${list}_items (title, done, created_at) VALUES ('read the headline', 0, 0)`);
+        theirs.close();
+        // The owner's own, added while it ran.
+        kernel.workspace.db.exec(`INSERT INTO ${list}_items (title, done, created_at) VALUES ('mine', 0, 0)`);
         return { content: "it stopped half way", isError: true };
       });
       await inTurn("skills.run", { name: "scan" }, new Taint(), chatIn());

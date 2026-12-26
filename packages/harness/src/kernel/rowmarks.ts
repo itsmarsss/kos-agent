@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { isSqlWrite } from "../risk/rules.js";
 import type { Db } from "../store/db.js";
+import { cellText, watchOthersWrites, watchOwnWrites, type Cells, type OwnWrites } from "../store/ownwrites.js";
 import { ROWID_NAMES } from "../systems/identifiers.js";
 import { codeOf, isKernelTable, planOf, tableNames } from "../tools/fence.js";
 
@@ -52,15 +53,8 @@ const ROWID = "__kos_rowid";
 const PRINT_MAX = 16 * 1024 * 1024;
 
 /** A table's rows by rowid, each cell as comparable text; past either cap or without rowids, one print of all it holds, `cut` when not all was read. */
-export type TableRows = Map<number, Map<string, string>> | { print: string; cut: boolean };
+export type TableRows = Map<number, Cells> | { print: string; cut: boolean };
 export type Snapshot = Map<string, TableRows>;
-
-/** A cell as text two reads of it compare equal by. */
-function cell(value: unknown): string {
-  if (value === null || value === undefined) return "null";
-  if (Buffer.isBuffer(value)) return `x:${value.toString("hex")}`;
-  return `${typeof value}:${String(value)}`;
-}
 
 /** The project tables a write could change: every table but KOS's own. */
 export function projectTables(db: Db): string[] {
@@ -73,7 +67,7 @@ function printOf(db: Db, quoted: string, rowids: boolean): { print: string; cut:
   const { n, last } = db.prepare(`SELECT count(*) AS n, ${rowids ? "max(rowid)" : "NULL"} AS last FROM ${quoted}`).get() as { n: number; last: number | null };
   let bytes = 0;
   for (const row of db.prepare(`SELECT * FROM ${quoted}`).raw().iterate() as IterableIterator<unknown[]>) {
-    const text = row.map((value) => { const at = cell(value); return `${at.length}:${at}`; }).join("");
+    const text = row.map((value) => { const at = cellText(value); return `${at.length}:${at}`; }).join("");
     hash.update(text);
     bytes += text.length;
     if (bytes > PRINT_MAX) break;
@@ -98,13 +92,13 @@ function look(db: Db, table: string, rowids: boolean): TableRows {
   const byRow = rowids && !(db.prepare(`SELECT name FROM pragma_table_xinfo(?)`).all(table) as { name: string }[]).some((c) => ROWID_NAMES.has(c.name.toLowerCase()));
   const { n } = db.prepare(`SELECT count(*) AS n FROM ${quoted}`).get() as { n: number };
   if (!byRow || n > ROWS_MAX) return printOf(db, quoted, byRow);
-  const rows = new Map<number, Map<string, string>>();
+  const rows = new Map<number, Cells>();
   let bytes = 0;
   for (const row of db.prepare(`SELECT rowid AS ${ROWID}, * FROM ${quoted}`).iterate() as IterableIterator<Record<string, unknown>>) {
-    const cells = new Map<string, string>();
+    const cells: Cells = new Map();
     for (const [column, value] of Object.entries(row)) {
       if (column === ROWID) continue;
-      const text = cell(value);
+      const text = cellText(value);
       bytes += column.length + text.length;
       cells.set(column.toLowerCase(), text);
     }
@@ -114,14 +108,23 @@ function look(db: Db, table: string, rowids: boolean): TableRows {
   return bytes > BYTES_MAX ? printOf(db, quoted, true) : rows;
 }
 
+/** The columns that differ in a row between two moments, all of them for a new one; undefined where none do, or the row went. */
+function differ(old: Cells | undefined, now: Cells | undefined): string[] | "*" | undefined {
+  if (!now) return undefined;
+  if (!old) return "*";
+  const columns = [...now].filter(([column, value]) => old.get(column) !== value).map(([column]) => column);
+  return columns.length ? columns : undefined;
+}
+
 /**
  * What changed between two reads: each row added or changed, by the columns
  * that differ (all of them for a new row), and each large table that
  * changed, whole. A row removed is not kept: what is left was there before
  * the write. A table `written` names, too big to read to its end, counts as
- * changed.
+ * changed. What `own` says KOS wrote meanwhile is left out: a row is
+ * compared up to each of those writes, and on from it.
  */
-export function changes(before: Snapshot, after: Snapshot, written: readonly string[] = []): RowMark[] {
+export function changes(before: Snapshot, after: Snapshot, written: readonly string[] = [], own?: OwnWrites): RowMark[] {
   const out: RowMark[] = [];
   for (const [table, now] of after) {
     const was = before.get(table);
@@ -131,13 +134,14 @@ export function changes(before: Snapshot, after: Snapshot, written: readonly str
       continue;
     }
     for (const [rowid, cells] of now) {
-      const old = was?.get(rowid);
-      if (!old) {
-        out.push({ table, rowid, columns: "*" });
-        continue;
+      let columns: string[] | "*" | undefined;
+      let held = was?.get(rowid);
+      for (const write of [...(own?.get(table)?.get(rowid) ?? []), { was: cells }]) {
+        const changed = differ(held, write.was);
+        if (changed) columns = union(columns ?? [], changed);
+        held = write.now;
       }
-      const changed = [...cells].filter(([column, value]) => old.get(column) !== value).map(([column]) => column);
-      if (changed.length) out.push({ table, rowid, columns: changed });
+      if (columns) out.push({ table, rowid, columns });
     }
   }
   return out;
@@ -229,9 +233,29 @@ export function couldWrite(db: Db, tool: string, input: Record<string, unknown>)
   return projectTables(db).filter((t) => t.toLowerCase() === `${list}_items`);
 }
 
+/**
+ * Read these tables before a program runs, and compare after: the changes it
+ * made, not KOS's own meanwhile. Undefined where nothing but KOS wrote, so
+ * there is nothing to read again. In a tainted turn a table too big to read
+ * to its end counts as changed, as it cannot be told that it was not.
+ */
+function besideProgram(db: Db, tablesOf: () => string[], tainted: boolean): () => { after: Snapshot; changed: RowMark[] } | undefined {
+  const others = watchOthersWrites(db);
+  const before = snapshot(db, tablesOf());
+  const own = watchOwnWrites(db, [...before].filter(([, rows]) => !("print" in rows)).map(([table]) => table));
+  return () => {
+    const mine = own();
+    if (!others()) return undefined;
+    const after = snapshot(db, tablesOf());
+    return { after, changed: changes(before, after, tainted ? [...after.keys()] : [], mine) };
+  };
+}
+
 /** What a row watcher is told by the kernel. */
 export interface RowWatchDeps {
   marks: { get(): RowMark[]; set(marks: RowMark[]): void };
+  /** Whether the jail keeps the database from the program this call runs: nothing it does reaches a row, so no table is read. */
+  keptFrom?: (tool: string, input: Record<string, unknown>) => boolean;
   /** Tables a turn reading them is tainted by, beside the marked ones: a guest project's, or one a tainted program wrote. */
   taintedTable?: (table: string) => boolean;
   /** A promoted script skill whose files are as approved: in a clean turn, its fixed code is the owner's, not the model's. */
@@ -277,19 +301,18 @@ function valueOf(text: string): string {
  * owner's own code copied from a kept row, which its other writes (a
  * fetched title, a date) do not.
  */
-export function copiedCells(before: Snapshot, after: Snapshot, values: readonly string[]): RowMark[] {
+export function copiedCells(changed: readonly RowMark[], after: Snapshot, values: readonly string[]): RowMark[] {
   const kept = values.filter((v) => v.length >= COPY_MIN);
   if (!kept.length) return [];
   const out: RowMark[] = [];
-  for (const [table, now] of after) {
-    const was = before.get(table);
-    if ("print" in now) continue;
-    for (const [rowid, cells] of now) {
-      const old = was && !("print" in was) ? was.get(rowid) : undefined;
+  for (const mark of changed) {
+    const now = after.get(mark.table);
+    if (!now || "print" in now) continue;
+    for (const [rowid, cells] of mark.rowid === "*" ? now : [[mark.rowid, now.get(mark.rowid) ?? new Map<string, string>()] as const]) {
       const columns = [...cells]
-        .filter(([column, text]) => old?.get(column) !== text && kept.some((v) => valueOf(text).includes(v)))
+        .filter(([column, text]) => (mark.columns === "*" || mark.columns.includes(column)) && kept.some((v) => valueOf(text).includes(v)))
         .map(([column]) => column);
-      if (columns.length) out.push({ table, rowid, columns });
+      if (columns.length) out.push({ table: mark.table, rowid, columns });
     }
   }
   return out;
@@ -324,10 +347,10 @@ export function reachesFurther(db: Db, tables: readonly string[]): boolean {
 export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
   const { marks } = deps;
   /** The kept values the owner's promoted code copied into a table a fixed post reads, marked where they landed. */
-  const markCopies = (before: Snapshot, after: Snapshot): void => {
+  const markCopies = (changed: readonly RowMark[], after: Snapshot): void => {
     const posts = new Set((deps.postTables?.() ?? []).map((t) => t.toLowerCase()));
     if (!posts.size) return;
-    const copied = copiedCells(before, after, deps.markedValues?.() ?? []).filter((m) => posts.has(m.table));
+    const copied = copiedCells(changed, after, deps.markedValues?.() ?? []).filter((m) => posts.has(m.table));
     if (copied.length) marks.set(addMarks(marks.get(), copied));
   };
   /**
@@ -339,12 +362,13 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
   const skillWrites = (db: Db, input: Record<string, unknown>, tainted: boolean, job: number | undefined): (() => string[]) => {
     const kept = marks.get().length > 0;
     const owners = !tainted && deps.ownerCode?.("skills.run", input) === true;
-    const before = snapshot(db, projectTables(db));
+    const compare = besideProgram(db, () => projectTables(db), tainted);
     return () => {
-      const after = snapshot(db, projectTables(db));
-      const changed = changes(before, after).map((m) => writtenBy(m, job));
+      const seen = compare();
+      if (!seen) return [];
+      const changed = seen.changed.map((m) => writtenBy(m, job));
       if (changed.length) deps.keepOutside?.(changed);
-      if (owners && kept) markCopies(before, after);
+      if (owners && kept) markCopies(changed, seen.after);
       else if (changed.length && (tainted || (kept && !owners))) marks.set(addMarks(marks.get(), changed));
       return [...new Set(changed.map((m) => m.table))];
     };
@@ -352,12 +376,21 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
   const tainting = (table: string): boolean => marks.get().some((m) => m.table === table.toLowerCase()) || deps.taintedTable?.(table) === true;
   return {
     watch: (tool, input, tainted, job) => {
+      if (deps.keptFrom?.(tool, input)) return undefined;
       const db = dbOf();
       let tables: string[];
       let written: string[] = [];
       let copies: boolean;
       // A clean program's changes are outside text only where they hold a kept value; a statement's, where it read a table that does.
       let copiesOutside = false;
+      const keep = (found: readonly RowMark[], after: Snapshot): string[] => {
+        // Which job's own run wrote them, so the owner's trust in that job's rows (PostTemplate.trustRows) covers its writes alone.
+        const changed = found.map((m) => writtenBy(m, job));
+        const outside = tainted || copiesOutside ? changed : copiedCells(changed, after, changed.length ? (deps.markedValues?.() ?? []) : []);
+        if (changed.length) marks.set(addMarks(marks.get(), changed));
+        if (outside.length) deps.keepOutside?.(outside);
+        return [...new Set(changed.map((m) => m.table))];
+      };
       if (tool === "sql") {
         const sql = typeof input["sql"] === "string" ? input["sql"] : "";
         if (!sql || !isSqlWrite(sql)) return undefined;
@@ -379,17 +412,19 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
         return undefined;
       }
       if (!tainted && !copies) return undefined;
+      if (PROGRAMS.has(tool)) {
+        const compare = besideProgram(db, () => projectTables(db), tainted);
+        return () => {
+          const seen = compare();
+          return seen ? keep(seen.changed, seen.after) : [];
+        };
+      }
       if (tables.length && reachesFurther(db, tables)) tables = projectTables(db);
       if (!tables.length) return undefined;
       const before = snapshot(db, tables);
       return () => {
         const after = snapshot(db, tables);
-        // Which job's own run wrote them, so the owner's trust in that job's rows (PostTemplate.trustRows) covers its writes alone.
-        const changed = changes(before, after, written).map((m) => writtenBy(m, job));
-        const outside = tainted || copiesOutside ? changed : copiedCells(before, after, changed.length ? (deps.markedValues?.() ?? []) : []);
-        if (changed.length) marks.set(addMarks(marks.get(), changed));
-        if (outside.length) deps.keepOutside?.(outside);
-        return [...new Set(changed.map((m) => m.table))];
+        return keep(changes(before, after, written), after);
       };
     },
   };
