@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 import { resultText } from "../heard.js";
-import type { Effort, ModelSpec, Provider } from "../provider.js";
+import { answeredWhole, type Effort, type ModelSpec, type Provider } from "../provider.js";
 import type {
   ContentBlock,
   GenerateRequest,
@@ -258,6 +258,8 @@ export function anthropicEndpoint(): string {
 export class AnthropicProvider implements Provider {
   readonly name = "anthropic";
   readonly keyName = "anthropic";
+  /** Endpoints that answered a streamed ask whole: a gateway that cannot stream, asked plainly from then on. */
+  private readonly unstreamed = new Set<string>();
 
   endpoint(): string {
     return anthropicEndpoint();
@@ -269,10 +271,24 @@ export class AnthropicProvider implements Provider {
     apiKey: string,
   ): Promise<ModelResponse> {
     const client = new Anthropic({ apiKey });
-    const message = await client.messages.create(
-      buildAnthropicParams(req, spec),
-      ...(req.signal ? [{ signal: req.signal }] : []),
-    );
-    return fromAnthropicResponse(message);
+    const params = buildAnthropicParams(req, spec);
+    const options = req.signal ? [{ signal: req.signal }] : [];
+    const { onDelta } = req;
+    const whole = async (): Promise<ModelResponse> => fromAnthropicResponse(await client.messages.create(params, ...options));
+    if (!onDelta || this.unstreamed.has(this.endpoint())) return whole();
+    // A watched turn: its words and its thinking as they arrive, then the message they add up to.
+    const stream = client.messages.stream(params, ...options);
+    try {
+      for await (const event of stream) {
+        if (event.type !== "content_block_delta") continue;
+        if (event.delta.type === "text_delta") onDelta({ kind: "text", text: event.delta.text });
+        else if (event.delta.type === "thinking_delta") onDelta({ kind: "reasoning", text: event.delta.thinking });
+      }
+      return fromAnthropicResponse(await stream.finalMessage());
+    } catch (err) {
+      if (req.signal?.aborted || !stream.response || !answeredWhole(stream.response)) throw err;
+      this.unstreamed.add(this.endpoint());
+      return whole();
+    }
   }
 }

@@ -251,6 +251,8 @@ public final class Phone: ObservableObject {
         return try? Outbound.reply(id: call.id, error: .badRequest("KOS for iPhone only chats: it has no \(call.method)."))
       }
       let asks = chat.asks.count
+      // Read before the call is drawn, which ends the turn and the press with it.
+      let stopped = chat.stopPressed != nil
       switch try ChatCalls.draw(call, as: method, into: chat) {
       case .shown:
         showing?.cancel()
@@ -258,7 +260,7 @@ public final class Phone: ObservableObject {
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
         if chat.sending.isEmpty { heardBack() }
         tray.shown(sending: chat.sending)
-        reader.shown(conversation: chat.conversation, lines: chat.lines)
+        reader.shown(conversation: chat.conversation, lines: chat.lines, stopped: stopped)
         if listenWhenShown && chat.usable { beginListening() }
       case .status:
         heardBack()

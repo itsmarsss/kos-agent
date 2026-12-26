@@ -852,10 +852,10 @@ describe("a Chrome's side panel", () => {
     ]);
     panel.watch({ kind: "turn-end", conversationId: "chrome:owner" });
     await flush();
-    // Done, then the chat as the turn left it.
+    // The chat as the turn left it, then the story's end: the finished reply is there as the live one goes.
     expect(chrome.calls.slice(-2)).toEqual([
-      { method: "chat.status", params: { ...state, said: "compare these mugs", story: null } },
       { method: "chat.show", params: { chat: "chrome:owner", conversation: "chrome:owner", title: "Mug check", messages: [{ role: "you", text: "compare these mugs" }, { role: "kos", text: "The 12 oz." }], mode: ASK, auto: false } },
+      { method: "chat.status", params: { ...state, said: "compare these mugs", story: null } },
     ]);
   });
 
@@ -903,7 +903,7 @@ describe("a Chrome's side panel", () => {
     panel.watch({ kind: "tool-start", conversationId: "chrome:owner", tool: "chrome.page", summary: "Read the page" });
     panel.watch({ kind: "turn-end", conversationId: "chrome:owner" });
     await flush();
-    expect(other.calls.map((c) => c.method)).toEqual(["chat.status", "chat.status", "chat.status", "chat.show"]);
+    expect(other.calls.map((c) => c.method)).toEqual(["chat.status", "chat.status", "chat.show", "chat.status"]);
     // The one spoken from hears the turn from its own presence, and the chat when it ends.
     expect(speaking.calls.map((c) => c.method)).toEqual(["chat.show"]);
   });

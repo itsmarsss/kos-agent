@@ -102,6 +102,8 @@ struct MessagesTests {
     #expect(display["main"] as? Bool == true)
     let app = try #require(body["app"] as? [String: String])
     #expect(app == ["version": "0.1.0", "platform": "macos", "os": "26.4.1"])
+    // Its chat takes a running story in pieces.
+    #expect(body["story"] as? Int == 1)
     // A device that indexes no screen says nothing of it, and KOS asks it for pictures alone.
     #expect(body["index"] == nil)
     var indexing = state
