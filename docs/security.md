@@ -585,6 +585,8 @@ could have triggered.
 | Dec 25 | supervised run, K1 | M | On a Mac the jail shut the home HOME named. A host started with another HOME left the account's real one (keys, `~/.kos`, the workspace) open to every program KOS runs, a read-only shell line that asks nobody included. | Both are shut: HOME's, and the account's as the system lists it (`shutHomes`), with `~/.kos` in each. Tested by a jailed read of a made-up file, on a Mac and on Linux. |
 | Dec 25 | supervised run, K2 | M | An env file kept outside the home (`KOS_ENV_FILE`) could be read by any jailed program, a read-only shell line included: it holds KOS's keys. | It is among the files no jailed program reads, wherever it is (`kosSecretFiles`). The `secrets` folder beside it is not: a connected account's server reads its own credentials there. |
 | Dec 25 | account home, audit J1 | L | On a Mac other people's homes, `/Users/Shared` and mounted disks were left to file permissions; a host started as root shut only root's home. | `/Users` and `/Volumes` are shut whole, the workspace and the folders a run is given carved back out (`shutFolders`). |
+| Dec 26 | account home, audit DB1 | L | With HOME `/` on a Mac (a service), `/.kos` was off the list of KOS's secret files: its env file and keys could be read. | HOME's own `.kos` is always on it. Tested. |
+| Dec 26 | account home, audit DB2 | L | With `KOS_ENV_FILE` unset, an older install's `.env` in a checkout outside the homes (`/opt`, `/srv`) could be read by a jailed program on a Mac. | The jail asks the same function the CLI loads the file by (`envFilePath`, `secrets/envpath.ts`). Tested. |
 
 ## Connected accounts
 
