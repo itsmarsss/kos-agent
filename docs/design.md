@@ -729,12 +729,13 @@ the window draws it natively, and shows LaTeX as written.
   the plus and one 28 high chip, at the right one round button, 6 between
   each. Send is the accent, `line` with a `faint` arrow when there is
   nothing to send; the microphone is bare, `accent-dim` while it hears
-  hands-free and danger's tint while muted; Stop is danger's tint. The
+  hands-free and its sign filled, `muted` on its own tint while muted; Stop is danger's tint. The
   whole box takes the focus ring. On a phone with nothing to send it is one
   line, a capsule 48 high: the plus, the field, the microphone. What comes
   fades in where it stands, the box's height moves, and nothing else does
   ([components.md](components.md), `MessageBox`). Its hint, in `faint`, is
-  "Message <who>", on a wide one with "/ for commands, @ to name things".
+  "Message KOS"; its plus teaches `/` and `@`. The sizes it is drawn to on
+  every surface are `look` in `packages/shared/fixtures/composer.json`.
 - **Chips:** 12, `muted` on a `panel-2` capsule with no edge, padded 3 by
   10, 24 high; the accent's tint when on. A long one is cut at its end,
   never in its middle, and in KOS for Mac the app in front keeps its room

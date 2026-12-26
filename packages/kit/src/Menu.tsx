@@ -36,7 +36,7 @@ export interface MenuProps {
   label: string;
   /** The button that opened it: the menu hangs from it, and the focus goes back to it on Escape. */
   anchor?: RefObject<HTMLElement | null>;
-  /** What it stands clear of, over or under the whole of it, where the anchor is one control of a larger thing. */
+  /** What it stands clear of, over or under the whole of it and at its edge, where the anchor is one control of a larger thing. */
   clear?: RefObject<HTMLElement | null>;
   /** Or a point (a right click, a selected row): the menu's corner goes there. */
   at?: { x: number; y: number };
@@ -182,7 +182,7 @@ function MenuBox({ onClose, label, anchor, clear, at, side, align, items, childr
     if (!el) return;
     const by = anchor?.current?.getBoundingClientRect() ?? null;
     const off = clear?.current?.getBoundingClientRect();
-    setSpot(menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, by && off ? new DOMRect(by.x, off.y, by.width, off.height) : by, at, side, align));
+    setSpot(menuPlace({ width: el.offsetWidth, height: el.offsetHeight }, by && (off ?? by), at, side, align));
   }, [at?.x, at?.y]);
   // Once placed (hidden until then, and a hidden row takes no focus), the focus goes to its first row.
   const placed = spot !== null;

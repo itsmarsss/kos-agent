@@ -709,12 +709,14 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
   padding: 3px;
   border: 0;
   border-radius: 999px;
-  background: var(--line-strong);
+  background: var(--track);
   cursor: pointer;
   transition: background var(--hover);
 }
 /* The knob sits at one end or the other; motion carries it between. */
 .switch span { width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: background var(--hover); }
+/* White on paper, on or off. */
+:root[data-theme="light"] .switch span { background: var(--on-accent); }
 .switch[aria-checked="true"] { justify-content: flex-end; background-color: var(--accent); }
 .switch[aria-checked="true"] span { background: var(--on-accent); }
 .switch:hover:not(:disabled) { background-color: var(--faint); }
@@ -971,7 +973,7 @@ p.list-loading { padding: 4px 0; }
    is drawn --box-h round and takes 44 under a finger, its box reaching half
    the gap to each side and below, never up into the words. */
 /* The controls grow with the text, to a finger's size and no further: the row is the words'. */
-.composer-box { --box-h: min(2rem, 44px); --box-gap: 6px; position: relative; container-type: inline-size; }
+.composer-box { --box-h: min(2rem, 44px); --box-gap: 6px; --box-line: calc(var(--box-h) * 0.058); position: relative; container-type: inline-size; }
 .composer-shell { display: flex; flex-direction: column; justify-content: flex-end; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); transition: border-color var(--hover), box-shadow var(--hover); }
 .composer-shell:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 .composer-in { flex: none; display: grid; grid-template: "over over" "field field" "left right" / minmax(0, 1fr) auto; align-items: center; column-gap: var(--box-gap); padding: 8px 9px 8px 12px; }
@@ -992,6 +994,7 @@ p.list-loading { padding: 4px 0; }
 .composer-over > :is(p, a):first-child { padding-top: calc(0.3rem + 3px); }
 /* The wave at the end of the first line, over the main button's column. */
 .composer-mark { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: var(--box-h); height: calc(var(--text-lg) * 1.5 + 0.6rem); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); cursor: pointer; animation: box-arrive 160ms ease-out; }
+.composer-mark svg { stroke-width: 2.2; }
 .composer-mark[aria-disabled="true"] { cursor: default; }
 .composer-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .composer-left { grid-area: left; position: relative; z-index: 2; display: flex; align-items: center; gap: var(--box-gap); min-width: 0; height: var(--box-h); }
@@ -999,6 +1002,12 @@ p.list-loading { padding: 4px 0; }
 .composer-right > span { display: flex; }
 /* The left end's glyph stands over the words' first letter, its box round it. */
 .composer-box :is(.composer-left, .composer-right) :is(.icon-btn, .send) { position: relative; flex: none; width: var(--box-h); height: var(--box-h); }
+/* Their signs, in one weight and to the shared table's sizes (composer.json, look): shares of the circle. */
+.composer-box :is(.icon-btn, .send) svg { width: calc(var(--box-h) * 0.6); height: calc(var(--box-h) * 0.6); }
+.composer-box :is(.icon-btn, .send) svg :not(mask, mask *) { vector-effect: non-scaling-stroke; stroke-width: var(--box-line); }
+.composer-box .composer-cross svg { width: calc(var(--box-h) * 0.7); height: calc(var(--box-h) * 0.7); }
+.composer-box .send svg { width: calc(var(--box-h) * 0.62); height: calc(var(--box-h) * 0.62); }
+.composer-box .send--stop svg { width: calc(var(--box-h) * 0.873); height: calc(var(--box-h) * 0.873); }
 .composer-left > .icon-btn:first-of-type { margin-left: -5px; }
 .composer-box :is(.composer-left > button, .composer-right button)::after { content: ""; position: absolute; top: -3px; bottom: -9px; left: calc(var(--box-gap) / -2); right: calc(var(--box-gap) / -2); width: auto; height: auto; transform: none; }
 .composer-box .composer-left > .composer-chip::after { top: -6px; bottom: -10px; }
@@ -1020,7 +1029,7 @@ p.list-loading { padding: 4px 0; }
 .send[data-main="mic"][aria-disabled="true"] { opacity: 0.4; }
 .send[data-main="mic"]:hover:not([aria-disabled="true"]) { background: var(--panel-2); color: var(--text); }
 .send[data-main="mute"], .send[data-main="mute"]:hover:not([aria-disabled="true"]) { background: var(--accent-dim); color: var(--accent); }
-.send[data-main="unmute"], .send[data-main="unmute"]:hover:not([aria-disabled="true"]) { background: var(--panel-2); color: var(--text); }
+.send[data-main="unmute"], .send[data-main="unmute"]:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--muted) 17%, transparent); color: var(--muted); }
 /* A dot on the plus: something in it is worth a look. */
 .composer-plus[data-note]::before { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .composer-plus[data-note="warn"]::before { background: var(--warn); }
@@ -1031,6 +1040,7 @@ p.list-loading { padding: 4px 0; }
 .composer-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .composer-chip:disabled { cursor: default; opacity: 0.7; }
 .composer-chip > svg { flex: none; }
+.composer-chip > .composer-open { width: 13px; height: 13px; stroke-width: 2.8; margin-inline: -1.5px; }
 .composer-chip[data-mode="auto"], .composer-chip[data-mode="auto"]:hover:not(:disabled) { color: var(--accent); background: var(--accent-dim); }
 .composer-chip[data-mode="auto"] > svg:first-child { fill: currentColor; }
 .composer-chip[data-running] > svg:first-child { animation: box-beat 1.2s ease-in-out infinite; }
@@ -1042,13 +1052,15 @@ p.list-loading { padding: 4px 0; }
 
 /* A phone: larger circles, 8 apart, so each one's 44 meets the next one's; one line is a capsule. */
 @media (max-width: 640px) and (pointer: coarse), (pointer: coarse) and (max-height: 500px) {
-  .composer-box { --box-h: min(2.25rem, 44px); --box-gap: 8px; }
+  .composer-box { --box-h: min(2.25rem, 44px); --box-gap: 8px; --box-r: 24px; }
+  .composer-shell { border-radius: var(--box-r); }
+  .composer-chip > .composer-open { width: 17px; height: 17px; stroke-width: 2.4; margin-inline: -3.5px; }
   .composer-in { padding: 6px 8px; }
   .composer-in > .composer-over { margin-inline: 6px; }
   .composer-over > :is(p, a):first-child { margin-top: 2px; }
   .composer-in[data-lines="2"] > .composer-field { margin: 2px 6px 6px; }
   .composer-mark { right: -6px; }
-  /* With something said over the line it is no capsule: two rows' corners, clear of the words. */
+  /* With something said over the line it is no capsule: the taller box's corners, clear of the words. */
   .composer-shell:has(> [data-lines="1"]):not(:has(> * > .composer-over:not(:empty))) { border-radius: 999px; }
   /* The chip comes once the field has left its place. */
   .composer-in[data-lines="2"] > .composer-left > .composer-chip { animation-delay: 90ms; animation-fill-mode: backwards; }

@@ -12,6 +12,8 @@
   --panel-2: #181c26;
   --line: #262b36;
   --line-strong: #3a4150;
+  /* A switch that is off. */
+  --track: #3a4150;
   --text: #e7ebf3;
   --muted: #8b93a7;
   --faint: #758095;
@@ -60,6 +62,7 @@
   --panel-2: #eceef3;
   --line: #dde1e8;
   --line-strong: #bfc6d3;
+  --track: #868ea2;
   --text: #161a22;
   --muted: #58607a;
   --faint: #666f88;

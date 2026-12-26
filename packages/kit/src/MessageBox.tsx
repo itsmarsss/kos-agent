@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { BoxMenu, type BoxModel } from "./BoxMenu.js";
 import { useSmoothHeight } from "./boxheight.js";
 import { useBoxSettle } from "./boxsettle.js";
-import { BoltIcon, ChevronDown, CloseIcon, HeardIcon, MicIcon, MicOffIcon, PlusIcon, RepeatIcon, SendIcon, StopIcon } from "./icons.js";
+import { BoltIcon, ChipChevron, CloseIcon, HeardIcon, MicIcon, MicOffIcon, PlusIcon, RepeatIcon, SendIcon, StopIcon } from "./icons.js";
 import { IconButton, ListeningBars } from "./kit.js";
 import { Menu, type MenuItem } from "./Menu.js";
 import { ease } from "./motion.js";
@@ -331,7 +331,7 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
   const chipWords = row.left.includes("time") ? (usable ? last : undefined) : (row.left.includes("mode") ? forms.slice(fit).find((f) => !f.named) : forms[fit])?.words;
   const items: MenuItem[] = [
     ...plus,
-    ...(row.lines === 1 && !auto ? [{ label: "Model and mode", hint: said, act: () => setMenu("model") }] : []),
+    ...(row.lines === 1 && !auto ? [{ label: "Mode and model", hint: said, act: () => setMenu("model") }] : []),
     ...(canAdd ? [{ ...more, divided: true }] : []),
   ];
 
@@ -343,7 +343,7 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
           <span key={form.words} className="composer-chip">
             {auto && <BoltIcon size={12} />}
             {form.words}
-            <ChevronDown size={10} title="" />
+            <ChipChevron />
           </span>
         ))}
       </span>
@@ -353,19 +353,19 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
         </IconButton>
       )}
       {row.left.includes("cross") && (
-        <IconButton label="Stop listening" onClick={pressed("cross", () => voice?.cancel())}>
+        <IconButton className="composer-cross" label="Stop listening" onClick={pressed("cross", () => voice?.cancel())}>
           <CloseIcon size={15} title="" />
         </IconButton>
       )}
       {row.left.some((c) => c === "chip" || c === "mode" || c === "time") && (
-        <button type="button" ref={chip} className="composer-chip" data-mode={live.mode} data-running={(working && auto) || undefined} aria-label={`Model and mode: ${said}`} {...opens} onClick={pressed(row.left[1]!, toggleModel)}>
+        <button type="button" ref={chip} className="composer-chip" data-mode={live.mode} data-running={(working && auto) || undefined} aria-label={`Mode and model: ${said}`} {...opens} onClick={pressed(row.left[1]!, toggleModel)}>
           {auto && <BoltIcon size={12} />}
           {chipWords && <span>{chipWords}</span>}
-          <ChevronDown size={10} title="" />
+          <ChipChevron />
         </button>
       )}
       {row.left.includes("bolt") && (
-        <button type="button" ref={chip} className="composer-chip composer-bolt" data-mode="auto" data-running={working || undefined} aria-label={`Model and mode: ${said}`} {...opens} onClick={pressed("bolt", toggleModel)}>
+        <button type="button" ref={chip} className="composer-chip composer-bolt" data-mode="auto" data-running={working || undefined} aria-label={`Mode and model: ${said}`} {...opens} onClick={pressed("bolt", toggleModel)}>
           <BoltIcon size={12} />
         </button>
       )}
@@ -472,7 +472,7 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
                 if (canAdd && !press.current?.held) setMenu("send");
               }}
             >
-              <span key={control}>{control === "send" ? <SendIcon size={17} /> : control === "unmute" ? <MicOffIcon size={17} /> : <MicIcon size={17} />}</span>
+              <span key={control}>{control === "send" ? <SendIcon size={17} /> : control === "unmute" ? <MicOffIcon size={17} /> : <MicIcon size={17} filled={control === "mute"} />}</span>
             </button>
           </div>
         </div>
