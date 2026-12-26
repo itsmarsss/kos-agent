@@ -572,7 +572,7 @@ struct VoiceModelTests {
     try await until("listening again") { model.waitingOpen && model.state == .listening }
     #expect(model.handsFree && speech.starts == 2 && heard.sent.isEmpty && heard.dropped.isEmpty)
     speech.say("half a sentence")
-    #expect(model.leaveChat()?.words == "half a sentence" && model.mic == .off && model.note == VoiceWords.moved)
+    #expect(model.leaveChat("Herbs")?.words == "half a sentence" && model.mic == .off && model.note == "Not sent: kept in Herbs.")
     model.startHandsFree()
     model.mute()
     #expect(model.leaveChat() == nil && model.mic == .off)
@@ -755,7 +755,7 @@ struct VoiceModelTests {
       try await until("listening") { model.state == .listening }
       speech.say("email Sam that I will")
       speech.failed?("Interrupted")
-      #expect(heard.dropped == ["email Sam that I will"] && heard.reasons == [.interrupted] && heard.unsent.first?.box == .append)
+      #expect(heard.dropped == ["email Sam that I will"] && heard.reasons == [.interrupted] && heard.unsent.first?.box == (byHand ? .append : .afterHeard))
       #expect(model.note == "Interrupted" && heard.unsent.first?.byHand == byHand && heard.order == ["speaking", "done"])
       // Let go, and a last word from the listening that ended: nothing.
       model.release()

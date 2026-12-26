@@ -281,7 +281,7 @@ struct ChatCallsTests {
     model.draft = "Mine"
     #expect(model.unsettled == ["typed", "heard"] && model.sending.isEmpty)
     try draw(model, "chat.status", #"{"chat":"c","said":"heard","error":"That file did not arrive whole."}"#)
-    #expect(model.error == VoiceWords.moved && model.draft == "Mine" && !model.draftHeard)
+    #expect(model.error == "Not sent: kept in T." && model.draft == "Mine" && !model.draftHeard)
     #expect(model.unsettled == ["typed"])
     try show(model, "c")
     #expect(model.draft == "heard" && model.draftHeard && !model.draftTyped)

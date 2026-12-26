@@ -1,4 +1,5 @@
 import DeviceCore
+import DeviceKit
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -48,16 +49,13 @@ public final class AttachmentTray: ObservableObject {
   }
   /// Told as a file is put beside the box's words.
   public var added: () -> Void = {}
-  /// Those of the chats not shown, by chat.
+  /// Those beside the boxes not in sight, by place.
   private var others: [String: [File]] = [:]
-  /// The chat shown.
-  private var shown: String?
   /// Said once over the box: why a file was not taken.
   @Published public var note: String?
-  /// What went with one message: its words, the chat it went to (nil, one with no id yet) and the files.
+  /// What went with one message: its words and the files.
   struct Sent {
     let words: String
-    let chat: String?
     let files: [File]
   }
   /// Sent, oldest first, until the chat shows the words: they may still come back, and these with them.
@@ -93,9 +91,9 @@ public final class AttachmentTray: ObservableObject {
   }
 
   /// What goes with `words` now: taken out of the box, and held aside until the chat has them.
-  public func take(with words: String, for chat: String? = nil) -> [File] {
+  public func take(with words: String) -> [File] {
     let taken = files
-    if !taken.isEmpty { sent = (sent + [Sent(words: words, chat: chat, files: taken)]).suffix(Self.sentMost) }
+    if !taken.isEmpty { sent = (sent + [Sent(words: words, files: taken)]).suffix(Self.sentMost) }
     files = []
     note = nil
     return taken
@@ -106,45 +104,29 @@ public final class AttachmentTray: ObservableObject {
     sent.removeAll { !onWay.contains($0.words) }
   }
 
-  /// `words` are back in a box, and so is what went with them, ahead of anything picked since, each under a new id, so
-  /// sending them again is a new file to KOS rather than the end of one it half has. `inSight`: in the box shown, else
-  /// in that of the chat they went to.
-  public func giveBack(_ words: String, inSight: Bool) {
-    guard let at = sent.lastIndex(where: { $0.words == words }) else { return }
-    let back = sent.remove(at: at)
-    self.back(back.files, to: inSight ? nil : back.chat)
-  }
-
-  /// That chat is gone: what waited there is in the box shown.
-  public func bringBack(from chat: String) {
-    guard chat != shown, let waiting = others.removeValue(forKey: chat) else { return }
-    back(waiting, to: nil)
-  }
-
-  private func back(_ given: [File], to chat: String?) {
-    let given = given.map(\.renewed)
-    if let chat, chat != shown {
-      others[chat] = Array((given + (others[chat] ?? [])).prefix(Self.most))
-      return
-    }
-    files = Array((given + files).prefix(Self.most))
-  }
-
-  /// Another chat is shown: the files picked for the one left wait for it, as its words do.
-  public func turn(from left: String?, to shown: String?) {
-    self.shown = shown
-    guard left != shown else { return }
-    if let left {
-      others[left] = files
+  /// The files go where the words of their box do. Back with words that did not go, they are ahead of anything picked
+  /// since, each under a new id, so sending them again is a new file to KOS rather than the end of one it half has.
+  public func follow(_ move: ChatModel.BoxMove) {
+    switch move {
+    case .putAway(let place):
+      if !files.isEmpty { others[place] = join(others[place], files) }
       files = []
+    case .takenOut(let place):
+      if let waiting = others.removeValue(forKey: place) { files = join(waiting, files) }
+    case .moved(let from, let to):
+      if let waiting = others.removeValue(forKey: from) { others[to] = join(others[to], waiting) }
+    case .wentBack(let words, let place):
+      guard let at = sent.lastIndex(where: { $0.words == words }) else { return }
+      let back = sent.remove(at: at).files.map(\.renewed)
+      if let place { others[place] = join(back, others[place]) } else { files = join(back, files) }
     }
-    if let shown { files = Array(((others.removeValue(forKey: shown) ?? []) + files).prefix(Self.most)) }
   }
+
+  private func join(_ first: [File]?, _ next: [File]?) -> [File] { Array(((first ?? []) + (next ?? [])).prefix(Self.most)) }
 
   public func reset() {
     files = []
     others = [:]
-    shown = nil
     sent = []
     note = nil
   }

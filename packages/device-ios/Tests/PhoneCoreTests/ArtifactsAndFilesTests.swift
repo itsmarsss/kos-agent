@@ -147,21 +147,23 @@ struct AttachmentTests {
     #expect(tray.files[1].name == "Photo 2.jpg")
   }
 
-  /// The files picked for a chat stay its own; those picked before any chat was shown are the first one's.
+  /// The files picked for a chat stay its own.
   @Test func keepsEachChatsFiles() {
     let tray = AttachmentTray()
     tray.addFile(Data("a,b".utf8), name: "costs.csv")
-    tray.turn(from: nil, to: "phone:owner")
-    #expect(tray.files.map(\.name) == ["costs.csv"])
-    tray.turn(from: "phone:owner", to: "phone:2")
+    let turn = { (from: String, to: String) in
+      tray.follow(.putAway(from))
+      tray.follow(.takenOut(to))
+    }
+    turn("phone:owner", "phone:2")
     #expect(tray.files.isEmpty)
     tray.addFile(Data("x".utf8), name: "notes.md")
-    tray.turn(from: "phone:2", to: "phone:owner")
+    turn("phone:2", "phone:owner")
     #expect(tray.files.map(\.name) == ["costs.csv"])
-    tray.turn(from: "phone:owner", to: "phone:2")
+    turn("phone:owner", "phone:2")
     #expect(tray.files.map(\.name) == ["notes.md"])
     tray.reset()
-    tray.turn(from: "phone:2", to: "phone:owner")
+    turn("phone:2", "phone:owner")
     #expect(tray.files.isEmpty)
   }
 
@@ -203,7 +205,7 @@ struct AttachmentTests {
   @Test func filesMayGoAloneAndACommandLeavesThemWaiting() async throws {
     let rig = try await Rig.online()
     rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")
-    rig.phone.chat.say("/new", files: ["list.txt"])
+    rig.phone.chat.say("/clear", files: ["list.txt"])
     #expect(rig.line.last("chat.send")?["files"] == nil)
     #expect(rig.phone.tray.files.count == 1)
     rig.phone.chat.say("", files: ["list.txt"])
@@ -251,11 +253,26 @@ struct AttachmentTests {
     #expect(rig.phone.chat.draft == "and this" && rig.phone.tray.files.map(\.name) == ["list.txt"])
   }
 
+  /// From the press on New chat a file picked is that chat's, as the words are; the one left keeps its own.
+  @Test func aNewChatsFilesAreItsOwnAtOnce() async throws {
+    let rig = try await Rig.online()
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"T","messages":[]}"#)
+    rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")
+    rig.phone.chat.say("/new")
+    #expect(rig.phone.tray.files.isEmpty)
+    rig.phone.tray.addFile(Data("eggs".utf8), name: "new.txt")
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:2","title":"T","messages":[],"notice":{"text":"Started","said":"/new"}}"#)
+    #expect(rig.phone.tray.files.map(\.name) == ["new.txt"])
+    _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"T","messages":[]}"#)
+    #expect(rig.phone.tray.files.map(\.name) == ["list.txt"])
+  }
+
   /// Every way out of the box: the words and their file are in one place, together. On their way, in the box of their
   /// chat, or, that chat gone, in the one in sight.
   @Test func wordsAndFilesAreInOnePlace() async throws {
     let mine = #""chat":"phone:owner","said":"and this""#
     let left = "show phone:2"
+    let made = #"{"chat":"phone:2","title":"T","messages":[],"takesChat":true,"notice":{"text":"Started","said":"/new"}}"#
     let ways: [(name: String, steps: [String], at: String)] = [
       ("sent", [], "way"),
       ("taken", [#"{\#(mine),"taken":true}"#], "way"),
@@ -269,6 +286,8 @@ struct AttachmentTests {
       ("chat left, refused", [left, #"{\#(mine),"error":"why"}"#], "phone:owner"),
       ("chat left, line dropped", [left, "drop"], "phone:owner"),
       ("chat left, stopped unread", [#"{\#(mine),"taken":true}"#, left, #"{\#(mine),"error":"why","unread":"and this"}"#], "phone:owner"),
+      ("New chat", ["new", made], "way"),
+      ("New chat, refused in the one left", ["new", #"{\#(mine),"error":"why"}"#, made], "phone:owner"),
       ("chat gone", [left, #"{\#(mine),"error":"why","gone":true}"#], "phone:2"),
       ("chat gone once taken", [#"{\#(mine),"taken":true}"#, left, #"{\#(mine),"error":"why","gone":true}"#], "phone:2"),
     ]
@@ -284,7 +303,11 @@ struct AttachmentTests {
       chat.draft = "Mine"
       tray.addFile(Data("eggs".utf8), name: "mine.txt")
       for step in way.steps {
-        if step == "drop" {
+        if step == "new" {
+          chat.say("/new")
+        } else if step.contains("messages") {
+          _ = try await rig.line.call("chat.show", step)
+        } else if step == "drop" {
           rig.line.onStatus?(.offline("KOS is not answering."))
         } else if step.hasPrefix("show ") {
           try await show(String(step.dropFirst(5)))

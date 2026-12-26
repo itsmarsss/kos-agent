@@ -48,6 +48,8 @@ struct ListeningChatTests {
     voice.press()
     chat.say("/new")
     #expect(sent == ["make the chart", "/new"] && voice.mic == .off && chat.draft.isEmpty)
+    show("n")
+    show("a")
     try await hear("in blue") { $0.press() }
     voice.press()
     show("b")
@@ -65,7 +67,11 @@ struct ListeningChatTests {
     try await hear("make the chart") { $0.press() }
     voice.press()
     chat.say("/new")
-    #expect(sent == ["/new"] && voice.mic == .off && chat.draft == "make the chart" && chat.draftHeard)
+    #expect(sent == ["/new"] && voice.mic == .off && chat.draft.isEmpty && voice.note == "Not sent: kept in a.")
+    show("b", takesChat: false)
+    #expect(chat.draft.isEmpty)
+    show("a", takesChat: false)
+    #expect(chat.draft == "make the chart" && chat.draftHeard)
   }
 
   /// Why, then that the box did not take them: two sentences.
@@ -107,11 +113,55 @@ struct ListeningChatTests {
     chat.reset()
     chat.source = ""
     show("a")
-    #expect(chat.draft == "half a sentence and more")
+    #expect(chat.draft == "half a sentence\nand more")
     show("b")
     chat.forgetBoxes()
     show("a")
     #expect(chat.draft.isEmpty)
+  }
+
+  /// From the press on New chat the box is that chat's: what is typed there, what is heard and what comes back of it.
+  @Test func aNewChatHasItsBoxAtOnce() async throws {
+    chat.say("late")
+    chat.draft = "Mine"
+    chat.say("/new")
+    #expect(chat.draft.isEmpty)
+    chat.draft = "plan the trip"
+    // Refused meanwhile, what was said before it is the chat's it was said in.
+    chat.status(taken: false, story: nil, error: "why", said: "late", conversation: "a")
+    #expect(chat.draft == "plan the trip" && chat.error == "Not sent: kept in a.")
+    try await hear("and the hotel") { $0.press() }
+    chat.show(conversation: "b", title: "b", lines: [], notice: ("Started", nil, false), answering: "/new", takesChat: true)
+    #expect(chat.draft == "plan the trip" && voice.state == .listening && !chat.draftHeard)
+    show("a")
+    #expect(chat.draft == "late\nMine" && voice.mic == .off)
+    show("b")
+    #expect(chat.draft == "plan the trip and the hotel")
+    // None made: both are the chat's in sight.
+    chat.say("/new")
+    chat.draft = "or not"
+    chat.status(taken: false, story: nil, error: "KOS is paused.", said: "/new", conversation: "b")
+    #expect(chat.draft == "plan the trip and the hotel\nor not" && chat.target == .chat("b"))
+  }
+
+  /// Cut off, and by no act of the owner's: hands-free's words never join a draft they typed in, and that is said.
+  @Test func whatIsCutOffJoinsNoTypedDraft() async throws {
+    voice.dropped = { [chat] in chat.keep($0.words, duringSession: $0.duringSession, box: $0.box, why: VoiceWords.desk.reason($0.why)) }
+    let ways: [(draft: String, heard: Bool, begin: (VoiceModel) -> Void, left: String)] = [
+      ("Mine", false, { $0.startHandsFree() }, "Mine"),
+      ("", false, { $0.startHandsFree() }, "and this"),
+      ("Before", true, { $0.startHandsFree() }, "Before and this"),
+      ("Mine", false, { $0.press() }, "Mine and this"),
+      ("Mine", false, { $0.add() }, "Mine and this"),
+    ]
+    for way in ways {
+      chat.draft = ""
+      if way.heard { chat.join(way.draft, duringSession: false) } else { chat.draft = way.draft }
+      try await hear("and this", by: way.begin)
+      speech.failed?("lost")
+      #expect(chat.draft == way.left && chat.error == (way.left == "Mine" ? "Interrupted. Not kept: the box has text." : "Interrupted"), "\(way.left)")
+      voice.cancel()
+    }
   }
 
   /// Escape: the microphone closes, muted or not, and the words stay.
@@ -269,7 +319,7 @@ struct ListeningChatTests {
     chat.draft = "Mine"
     try await hear("half a sentence") { $0.press() }
     show("b")
-    #expect(voice.note == VoiceWords.moved)
+    #expect(voice.note == "Not sent: kept in a.")
     chat.box(with: voice).wrappedValue = "x"
     #expect(voice.note == nil)
     speech.access = .denied

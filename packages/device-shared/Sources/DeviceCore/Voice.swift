@@ -115,7 +115,9 @@ public struct Unsent: Equatable, Sendable {
   /// what is in the box. Hands-free, what is heard while KOS works may be the room's or the computer's own sound.
   public var box: HeardBox {
     switch why {
-    case .stopped, .muted, .away, .interrupted: return byHand || !duringSession ? .append : .afterHeard
+    case .stopped, .muted, .away: return byHand || !duringSession ? .append : .afterHeard
+    // No act of the owner's: what was not asked for never joins a draft they typed in.
+    case .interrupted: return byHand ? .append : .afterHeard
     case .working: return .ifEmpty
     case .tookOver: return .leave
     }
@@ -178,8 +180,8 @@ public struct HeardInBox: Equatable, Sendable {
 extension VoiceWords {
   /// After why words were not sent, where the box had words of the owner's own and did not take them.
   public static let notKept = "Not kept: the box has text."
-  /// Under the button, once another chat was opened in the middle of them.
-  public static let moved = "Not sent: kept in the other chat."
+  /// Words kept in the box of a chat not in sight, by its title.
+  public static func moved(_ title: String?) -> String { "Not sent: kept in \(title.flatMap { $0.isEmpty ? nil : $0 } ?? "its chat")." }
 
   public func reason(_ drop: VoiceDrop) -> String {
     switch drop {

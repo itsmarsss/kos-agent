@@ -397,11 +397,11 @@ public final class VoiceModel: ObservableObject {
   }
 
   /// Another chat is opened: the listening was the one left's, and ends, hands-free and a mute with it. What was being
-  /// heard is that chat's.
-  public func leaveChat() -> Unsent? {
+  /// heard is that chat's, `title` its name.
+  public func leaveChat(_ title: String? = nil) -> Unsent? {
     let left = active ? unsent : nil
     cancel("another chat")
-    if left != nil { note = VoiceWords.moved }
+    if left != nil { note = VoiceWords.moved(title) }
     return left
   }
 

@@ -266,7 +266,7 @@ public final class Phone: ObservableObject {
       guard let method = ChatMethod(rawValue: call.method) else {
         return try? Outbound.reply(id: call.id, error: .badRequest("KOS for iPhone only chats: it has no \(call.method)."))
       }
-      let asks = chat.asks.count, shown = chat.conversation
+      let asks = chat.asks.count
       // Read before the call is drawn, which ends the turn and the press with it.
       let pressed = chat.stopPressed
       let stopped = pressed != nil && pressed != hushed
@@ -276,15 +276,12 @@ public final class Phone: ObservableObject {
         showing = nil
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
         if chat.unsettled.isEmpty { heardBack() }
-        tray.turn(from: shown, to: chat.conversation)
-        if let gone = try? call.params(ChatShow.self).gone { tray.bringBack(from: gone) }
         tray.shown(onWay: chat.sending + chat.sentElsewhere)
         let landed = reader.shown(conversation: chat.conversation, lines: chat.lines, quiet: stopped || voice.active)
         if stopped && landed { hushed = pressed }
         if listenWhenShown && chat.usable { beginListening() }
       case .status:
         heardBack()
-        if let status = try? call.params(ChatStatus.self), status.gone == true, let gone = status.turnChat { tray.bringBack(from: gone) }
       case .other:
         if chat.asks.count > asks { haptics.attention() }
         // Decided elsewhere: the glance's row and the Inbox's go as the chat's card does.
@@ -401,7 +398,7 @@ public final class Phone: ObservableObject {
     chat.list = { [weak self] in self?.tell(.list) }
     chat.hears(by: voice)
     chat.withFiles = { [weak self] in self?.tray.files.isEmpty == false }
-    chat.wentBack = { [weak self] words, inSight in self?.tray.giveBack(words, inSight: inSight) }
+    chat.boxMoved = { [weak self] move in self?.tray.follow(move) }
     tray.added = { [weak self] in self?.chat.letGo() }
     chat.switchTo = { [weak self] id in
       if id != self?.chat.conversation { self?.chat.leaveForAnother() }
@@ -538,7 +535,7 @@ public final class Phone: ObservableObject {
   /// The owner's words, with the files the box showed going with them sent ahead in parts. Words that named none
   /// (spoken ones, a command) go alone, and the files wait in the box.
   private func say(_ text: String, said: Said) {
-    let files = (chat.sendingFiles[text] ?? []).isEmpty ? [] : tray.take(with: text, for: chat.target == .new ? nil : chat.conversation)
+    let files = (chat.sendingFiles[text] ?? []).isEmpty ? [] : tray.take(with: text)
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: file.name, mediaType: file.mediaType, bytes: file.bytes) { tell(.attach(part)) }
     }

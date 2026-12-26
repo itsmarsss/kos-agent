@@ -38,6 +38,12 @@ struct OnePlaceTests {
       model.draft = "Mine"
     }
 
+    /// Asked for, and something typed for it before it is shown.
+    func newChat() {
+      model.say("/new")
+      model.draft = "Mine"
+    }
+
     func hear() async throws {
       model.draft = "Mine"
       voice.press()
@@ -89,7 +95,38 @@ struct OnePlaceTests {
       ("chat gone", { $0.send(); $0.show("b"); $0.refuse("a", gone: true) }, "b", "b"),
       ("chat gone once taken", { $0.send(); $0.taken(); $0.show("b"); $0.refuse("a", gone: true) }, "b", "b"),
       ("chat gone, none shown", { $0.send(); $0.show(nil); $0.refuse("a", gone: true) }, "none", "none"),
-      ("New chat", { $0.model.say("/new"); $0.send(); $0.show("c", answering: "/new") }, "way", "a"),
+      ("New chat", { $0.model.say("/new"); $0.send(); $0.show("c", answering: "/new") }, "way", "c"),
+      ("New chat, typed there and in the one left", { bench in
+        bench.model.draft = Self.words
+        bench.newChat()
+        bench.show("c", answering: "/new")
+      }, "a", "c"),
+      ("New chat, refused in the one left", { bench in
+        bench.model.say(Self.words)
+        bench.newChat()
+        bench.refuse("a")
+        bench.show("c", answering: "/new")
+      }, "a", "c"),
+      ("New chat, line dropped", { bench in
+        bench.model.draft = Self.words
+        bench.newChat()
+        bench.model.giveBack("why")
+      }, "a", "a"),
+      ("New chat, another KOS", { bench in
+        bench.model.draft = Self.words
+        bench.newChat()
+        bench.turnTo("two")
+        bench.turnTo("one")
+        bench.show("a")
+      }, "a", "a"),
+      ("the first of two New chats", { bench in
+        bench.model.say("/new One")
+        bench.model.draft = Self.words
+        bench.newChat()
+        bench.show("b", answering: "/new One")
+        #expect(bench.model.draft == "Mine")
+        bench.show("c", answering: "/new")
+      }, "b", "c"),
       ("New chat that was not made", { $0.model.say("/new"); $0.send(); $0.refuse(nil, gone: true) }, "a", "a"),
       ("the second of two New chats", { bench in
         bench.model.say("/new One")
@@ -100,7 +137,7 @@ struct OnePlaceTests {
         bench.show("c", answering: "/new Two")
         #expect(bench.model.target == .chat("c"))
         bench.refuse("c")
-      }, "c", "a"),
+      }, "c", "c"),
       ("interrupted", { try await $0.hear(); $0.speech.failed?("lost") }, "a", "a"),
       ("heard as the chat is left", { try await $0.hear(); $0.show("b") }, "a", "a"),
       ("another KOS", { bench in
