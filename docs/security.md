@@ -18,8 +18,9 @@ separate audit before it merges; each finding lands here.
    only nine read pragmas run, in Maintenance.
 3. **The jail.** Shell, skills, daemons and third-party servers run in
    `sandbox/jail.ts`: no reads of `~/.kos`, the vault or other secrets, no
-   access to KOS's own ports, no other program's environment. In the container the container is the jail
-   and nothing narrows it per program (The container on a VM).
+   access to KOS's own ports, no other program's environment. In the
+   container the container is the jail and nothing narrows it per program
+   (The container on a VM).
 4. **The vault.** Keys live encrypted (`secrets/`), placed into a call only
    for the host they belong to, scrubbed from every result, log and transcript.
 5. **Untrusted fencing.** Text from pages, files, mail, apps and MCP servers

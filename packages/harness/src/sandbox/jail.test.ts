@@ -369,7 +369,8 @@ s.listen(0, "127.0.0.1", async () => { console.log(await (await fetch("http://12
       const node = await approved(dir, `"${process.execPath}" server.mjs`);
       expect(node).toEqual({ code: 0, out: "up" });
       writeFileSync(join(dir, "hi.c"), '#include <stdio.h>\nint main(void) { puts("built"); return 0; }\n');
-      expect(await approved(dir, "xcrun --find clang >/dev/null && clang -o hi hi.c && ./hi")).toEqual({ code: 0, out: "built" });
+      // Xcode may grumble that its cache in the user's temp folder is not the run's to write.
+      expect(await approved(dir, "xcrun --find clang >/dev/null 2>&1 && clang -o hi hi.c 2>/dev/null && ./hi")).toEqual({ code: 0, out: "built" });
       expect(await approved(dir, `python3 -c 'import subprocess; print(subprocess.check_output(["echo", "up"], text=True).strip())'`)).toEqual({ code: 0, out: "up" });
       expect(await approved(dir, "killall -0 no-such-program 2>/dev/null; echo $?")).toEqual({ code: 0, out: "1" });
     } finally {
