@@ -171,6 +171,7 @@ class FlakyProvider extends MockProvider {
       if (this.speakFirst) req.onDelta?.({ kind: this.speakFirst, text: "Half" });
       throw new Error(failure);
     }
+    if (this.speakFirst) for (const kind of [this.speakFirst, "text"] as const) req.onDelta?.({ kind, text: "Again" });
     return super.generate(req, spec, apiKey);
   }
 }
@@ -224,10 +225,12 @@ describe("asking a model again", () => {
     expect(flaky.calls).toHaveLength(1);
   });
 
-  it("asks again when the call was lost while the model only thought", async () => {
+  it("asks again when the call was lost while the model only thought, and tells its thinking once", async () => {
     for (const lost of ['{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', "terminated", "stream ended without producing a Message with role=assistant"]) {
       const thought = new FlakyProvider([lost], "reasoning");
-      const res = await routerFor(thought).router.generate("reasoning", { ...req, onDelta: () => undefined });
+      const told: string[] = [];
+      const res = await routerFor(thought).router.generate("reasoning", { ...req, onDelta: (d) => told.push(`${d.kind}: ${d.text}`) });
+      expect(told, lost).toEqual(["reasoning: Half", "text: Again"]);
       expect(res.model, lost).toBe("gpt-x");
       expect(thought.calls).toHaveLength(2);
     }

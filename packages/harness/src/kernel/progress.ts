@@ -153,6 +153,9 @@ export interface ProgressScrubber {
 /** What ends the words being said: the turn goes on to something else. Anything told beside them (a chat named, a note, a picture) leaves the held ones held. */
 const ENDS_WORDS: ReadonlySet<ProgressEvent["kind"]> = new Set(["turn-start", "turn-end", "tool-start", "fresh", "heard"]);
 
+/** Held words this long are looked at again only once there is an eighth more of them, so a long run on its way costs no more to read than its length. They wait that much longer at most, and nothing goes sooner. */
+const LONG_HOLD = 512;
+
 /**
  * How much of a turn's streamed words are kept so a reader arriving late can
  * catch up. Reasoning arrives as many small deltas; each run of them is kept
@@ -211,8 +214,8 @@ export class ProgressBus {
   private readonly inFlight = new Map<string, ProgressEvent[]>();
   private readonly textSize = new Map<string, number>();
 
-  /** Streamed words not yet passed on, as they came, per conversation: a secret's start, perhaps, its rest still to come. */
-  private readonly held = new Map<string, { of: "reasoning" | "text"; text: string }>();
+  /** Streamed words not yet passed on, as they came, per conversation: a secret's start, perhaps, its rest still to come. And how long they are to be before they are looked at again. */
+  private readonly held = new Map<string, { of: "reasoning" | "text"; text: string; lookAt: number }>();
 
   /** `scrubber` takes secret values out of an event's words before anyone sees or keeps them. */
   constructor(private readonly scrubber: ProgressScrubber = { scrub: (text) => text, settled: (text) => text.length }) {}
@@ -309,9 +312,12 @@ export class ProgressBus {
   private stream(event: Extract<ProgressEvent, { kind: "delta" }>): void {
     const id = event.conversationId;
     if (this.held.get(id)?.of !== event.of) this.release(id);
-    const text = (this.held.get(id)?.text ?? "") + event.text;
+    const { text: held, lookAt } = this.held.get(id) ?? { text: "", lookAt: 0 };
+    const text = held + event.text;
+    if (text.length < lookAt) return void this.held.set(id, { of: event.of, text, lookAt });
     const cut = this.scrubber.settled(text);
-    if (cut < text.length) this.held.set(id, { of: event.of, text: text.slice(cut) });
+    const rest = text.slice(cut);
+    if (rest) this.held.set(id, { of: event.of, text: rest, lookAt: rest.length > LONG_HOLD ? rest.length * 1.125 : 0 });
     else this.held.delete(id);
     if (cut > 0) this.deliver({ ...event, text: this.scrubber.scrub(text.slice(0, cut)) });
   }
