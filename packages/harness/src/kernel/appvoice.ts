@@ -29,5 +29,19 @@ export const appsNamed = (app: Pick<OutsideCaller, "name">, name: string): strin
 
 const TEXT_MAX = 500;
 
-/** A longer text an app wrote (a project's description, a claim), in a list KOS gives a model: whose it is, before it. */
-export const appsText = (app: Pick<OutsideCaller, "name">, text: string): string => `from ${outsideName(app.name)}: ${appsQuoted(text, TEXT_MAX)}`;
+/**
+ * A longer text an app wrote (a project's description, a claim), in a list
+ * KOS gives a model: whose it is, before it. A model reads it and no page
+ * draws it, so what a web address is made of stays, and none is cut in two:
+ * only what could end the quote, start a line or open a tag is taken out.
+ */
+export function appsText(app: Pick<OutsideCaller, "name">, text: string): string {
+  const flat = text.replace(/[\s\u0000-\u001f\u007f-\u009f`"\u201c\u201d<>\\]+/g, " ").trim();
+  return `from ${outsideName(app.name)}: “${flat.length > TEXT_MAX ? `${wholeWords(flat, TEXT_MAX - 1)}…` : flat}”`;
+}
+
+/** The start of a line, ended between two words when there is a place to in its second half. */
+function wholeWords(line: string, max: number): string {
+  const at = line.lastIndexOf(" ", max);
+  return line.slice(0, at > max / 2 ? at : max);
+}
