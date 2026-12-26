@@ -132,7 +132,7 @@ export class TurnNarrator {
 
   /** The story, with what is being said now at its end; the tail when it runs long. */
   render(max = 1800): string {
-    return tail([...this.drawn(), ...(this.saying.trim() ? [this.saying.trim()] : [])].join("\n"), max);
+    return storyTail([...this.drawn(), ...(this.saying.trim() ? [this.saying.trim()] : [])].join("\n"), max);
   }
 
   /**
@@ -141,7 +141,7 @@ export class TurnNarrator {
    * own; left in, it would be read twice.
    */
   renderSteps(max = 1800): string {
-    return tail(this.drawn().join("\n"), max);
+    return storyTail(this.drawn().join("\n"), max);
   }
 
   private drawn(): string[] {
@@ -190,7 +190,8 @@ export class TurnNarrator {
   }
 }
 
-function tail(text: string, max: number): string {
+/** The end of a story too long for its surface, after a "…", from a whole line where one is near. */
+export function storyTail(text: string, max: number): string {
   if (text.length <= max) return text;
   const cut = text.slice(-max);
   const atLine = cut.indexOf("\n");

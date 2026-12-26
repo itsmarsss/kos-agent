@@ -28,10 +28,11 @@ public final class ReplyReader: ObservableObject {
     on = preferences.value(Bool.self, Self.key) ?? false
   }
 
-  /// The chat as KOS just showed it: KOS's words that are new since it was last shown are read, when on.
-  public func shown(conversation: String?, lines: [ChatModel.Line]) {
+  /// The chat as KOS just showed it: KOS's words that are new since it was last shown are read, when on. `stopped`:
+  /// the owner pressed Stop on the turn it ends, so what KOS had said by then stays unsaid.
+  public func shown(conversation: String?, lines: [ChatModel.Line], stopped: Bool = false) {
     defer { shown = (conversation, lines) }
-    guard on, let last = shown, last.conversation == conversation, conversation != nil else { return }
+    guard on, !stopped, let last = shown, last.conversation == conversation, conversation != nil else { return }
     for line in Self.added(from: last.lines, to: lines) {
       if case .kos(let text) = line {
         let words = SpokenWords.plain(text)

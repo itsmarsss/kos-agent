@@ -56,6 +56,8 @@ export class FakeDevice {
   refused: string[] = ["Terminal", "KOS for Mac"];
   /** The version of `screen.watch` this device says it streams by; 0 for one that is only looked at, as KOS for Mac is today. */
   watchVersion = 0;
+  /** The version of a story in pieces this device says it takes; 0 for one told the whole each time. */
+  storyVersion = 0;
   /** The app in front is on the owner's hidden list: nothing of it is indexed or pictured. */
   hiddenApp = false;
   /** Its stream of the screen, while KOS watches: `tick` is the device looking at its own screen. */
@@ -226,6 +228,7 @@ export class FakeDevice {
       ...(this.page ? { index: this.indexVersion } : {}),
       ...(this.grants ? { grants: this.grants } : {}),
       ...(this.watchVersion ? { watch: this.watchVersion } : {}),
+      ...(this.storyVersion ? { story: this.storyVersion } : {}),
       ...this.state,
       ...over,
     });
