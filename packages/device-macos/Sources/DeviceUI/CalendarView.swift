@@ -11,6 +11,7 @@ import SwiftUI
 /// the month opens that day.
 public struct CalendarView: View {
   @ObservedObject private var model: CalendarModel
+  private let controls: WindowControls
   @State private var editing: Editing?
   /// The words of what just happened, shown for a moment at the foot.
   @State private var said: CalendarModel.Said?
@@ -31,16 +32,16 @@ public struct CalendarView: View {
   /// The narrowest window whose week can be read with the panel beside it.
   static let beside: CGFloat = 900
 
-  public init(model: CalendarModel) {
+  public init(model: CalendarModel, controls: WindowControls = WindowControls()) {
     self.model = model
+    self.controls = controls
   }
 
   private var clock: CalendarClock { model.clock }
 
   public var body: some View {
     GeometryReader { window in page(width: window.size.width) }
-      .frame(minWidth: Self.smallest.width, minHeight: Self.smallest.height)
-      // Up to the window's top edge: its title bar is clear, and the bar sits beside the lights.
+      // Up to the window's top edge: its title bar is clear, and its controls are the bar's own.
       .ignoresSafeArea(.container, edges: .top)
   }
 
@@ -83,7 +84,7 @@ public struct CalendarView: View {
 
   private func bar(narrow: Bool) -> some View {
     CalendarBar(
-      clock: clock, span: model.span, anchor: model.anchor, narrow: narrow, loading: model.loading, off: model.off,
+      clock: clock, span: model.span, anchor: model.anchor, narrow: narrow, loading: model.loading, off: model.off, controls: controls,
       step: { model.step($0, narrow: narrow) }, today: { model.goToday() }, choose: { model.span = $0 },
       make: {
         model.opened = nil
@@ -192,7 +193,7 @@ public struct CalendarView: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack {
         Spacer()
-        IconButton(symbol: "xmark", label: "Close") {
+        IconButton(symbol: "xmark", label: "Close the event") {
           editing = nil
           model.opened = nil
         }

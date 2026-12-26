@@ -49,7 +49,7 @@ struct WindowFitTests {
           for month in 1...12 {
             let day = try #require(clock.date(String(format: "2027-%02d-24", month)))
             let bar = CalendarBar(
-              clock: clock, span: span, anchor: day, narrow: width < CalendarView.narrow, loading: true, off: false, step: { _ in }, today: {}, choose: { _ in }, make: {})
+              clock: clock, span: span, anchor: day, narrow: width < CalendarView.narrow, loading: true, off: false, controls: WindowControls(), step: { _ in }, today: {}, choose: { _ in }, make: {})
             heights.insert(NSHostingController(rootView: bar).sizeThatFits(in: CGSize(width: width, height: 1000)).height)
             if month == 9, let dir = ProcessInfo.processInfo.environment["KOS_SNAPSHOT_DIR"] {
               let host = NSHostingView(rootView: bar.background(Theme.bg))

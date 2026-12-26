@@ -25,6 +25,11 @@ extension NSWindow {
     contentMinSize = smallest
   }
 
+  /// Leaves macOS's lights out: a window here draws its own controls in its head, on the row's middle.
+  public func hideLights() {
+    for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { standardWindowButton(button)?.isHidden = true }
+  }
+
   /// Fits a window about to open to its screen; one already up is the owner's to place.
   public func fitScreen(smallest: CGSize) {
     guard !isVisible, !isMiniaturized, let visible = (screen ?? NSScreen.main)?.visibleFrame else { return }
