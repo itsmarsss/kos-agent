@@ -56,7 +56,8 @@ struct ChatMenusTests {
     // An @ asks KOS once typing pauses, and its answer opens the menu for that start alone.
     model.draft = "send it to @a"
     model.draft = "send it to @al"
-    try await Task.sleep(for: .milliseconds(300))
+    // However late the main actor, which the other suites share, comes to it.
+    for _ in 0..<250 where asked.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
     #expect(asked == ["al"])
     model.mentions([.init(kind: "contact", id: "alice", label: "Alice")], for: "al")
     #expect(model.menu?.options.map(\.insert) == ["@contact:alice "])

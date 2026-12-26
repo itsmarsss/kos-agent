@@ -24,8 +24,14 @@ export function settled(text: string, looks: ((text: string) => Sighting)[]): nu
   const found = looks.map((look) => look(seen));
   let cut = Math.min(seen.length, ...found.map((s) => s.open));
   if (found.some((s) => s.beside)) cut = lastWord(seen.slice(0, cut));
-  // A whole value the cut falls in waits with what overlaps it, latest first, since one kept may reach into another.
-  for (const m of found.flatMap((s) => s.whole).sort((a, b) => b.end - a.end || b.start - a.start)) if (m.start < cut && cut < m.end) cut = m.start;
+  const whole = found.flatMap((s) => s.whole).sort((a, b) => b.end - a.end || b.start - a.start);
+  for (let was = -1; cut !== was; ) {
+    was = cut;
+    // A whole value the cut falls in waits with what overlaps it, latest first, since one kept may reach into another.
+    for (const m of whole) if (m.start < cut && cut < m.end) cut = m.start;
+    // Never inside an escape: a number can begin in one, and a code after it would no longer be seen as standing after `%26`.
+    cut -= /%[0-9A-Fa-f]?$/.exec(seen.slice(Math.max(0, cut - 2), cut))?.[0].length ?? 0;
+  }
   return cut;
 }
 
