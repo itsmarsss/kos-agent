@@ -66,10 +66,11 @@ not ask again. Stop while the device is asking withdraws the ask: KOS sends
 `session.end` for it, the device takes the prompt down, and a yes given after
 it, or after the turn ended, is given back at once.
 
-**Stop.** The Stop in either device's chat (the send button while a turn, a
-session or an ask is on the go, or Cmd+Enter), and the Stop on the bar, stop
-the chat's turn as the dashboard's does, end its session on any device and
-withdraw any ask for one; the rest of that turn asks for no session again.
+**Stop.** The Stop in either device's chat (there while a turn, a session or
+an ask is on the go: beside Send in KOS for Mac, in its place in KOS for
+Chrome; or Cmd+Enter), and the Stop on the bar, stop the chat's turn as the
+dashboard's does, end its session on any device and withdraw any ask for
+one; the rest of that turn asks for no session again.
 The owner ending a session on the device while a turn runs is the same Stop.
 Stop on the chat anywhere else (the dashboard, a channel's `/stop`) is that
 Stop too: the chat's session ends on its device in the press, whoever
@@ -1950,8 +1951,8 @@ the moment heard words enter the box, kept there or given back by KOS, until
 it is empty, whatever is sent from it goes as heard: `"voice": true`,
 `"duringSession": true` where any of it was, and `heardAgo` (below). What the
 owner adds, corrects or types over does not lift the mark, and a small
-waveform in the box shows it (`HeardIcon`, "Heard, not typed"). Emptying the
-box lifts it: deleted, cleared or sent. After that, two or more heard words
+chip among the box's controls shows it (`HeardChip`; `HeardIcon` in KOS for
+Chrome; "Heard, not typed"). Emptying the box lifts it: deleted, cleared or sent. After that, two or more heard words
 coming back whole in one step, as by an undo or a paste, mark it again. Not
 caught, and so typed: the same words typed again, a phrase corrected before
 it was cut or cleared, part of one, and one word alone (a phrase in a

@@ -67,6 +67,7 @@ public struct CalendarView: View {
         .clipped()
     }
     .overlay(alignment: .bottomTrailing) { note }
+    .menuCardHost()
     .background(Theme.bg)
     .animation(Theme.spring, value: panelOpen)
     .sheet(item: Binding(get: { model.pendingMove }, set: { if $0 == nil { model.cancelMove() } })) { move in
@@ -201,7 +202,7 @@ public struct CalendarView: View {
           editing = nil
           model.opened = nil
         }
-        .keyboardShortcut(.cancelAction)
+        .pressedByEscape()
       }
       .padding(.horizontal, 10)
       .frame(height: 40)
