@@ -39,13 +39,13 @@ const ownRefresh = (): boolean => typeof matchMedia === "function" && matchMedia
  * the sidebar's foot; each has its keys, the palette and this menu, and the
  * browser comes back as a row of its own while KOS is browsing.
  */
-const MORE_ITEMS: { action: MoreAction; label: string; hint: string; keys?: string; divided?: boolean }[] = [
-  { action: "ask", label: "Quick ask", hint: "A quick question about the open chat, without adding to it", keys: "⌘⇧K" },
-  { action: "browser", label: "KOS's browser", hint: "Watch KOS browse, and take over", keys: "⌘⇧B" },
-  { action: "refresh", label: "Refresh", hint: "Read everything on this page again", divided: true },
-  { action: "snapshot", label: "Back up now", hint: "Save a copy of the workspace now. The dashboard cannot restore one yet." },
-  { action: "open", label: "Open workspace folder", hint: "Show KOS's folder in Finder" },
-  { action: "copy", label: "Copy workspace path", hint: "Copy where KOS's folder is" },
+const MORE_ITEMS: { action: MoreAction; label: string; hint?: string; keys?: string; divided?: boolean }[] = [
+  { action: "ask", label: "Quick ask", keys: "⌘⇧K" },
+  { action: "browser", label: "KOS's browser", keys: "⌘⇧B" },
+  { action: "refresh", label: "Refresh", divided: true },
+  { action: "snapshot", label: "Back up now", hint: "No restore here yet" },
+  { action: "open", label: "Open workspace folder" },
+  { action: "copy", label: "Copy workspace path" },
 ];
 
 export function Sidebar({
@@ -341,10 +341,10 @@ export function Sidebar({
             side={railed ? "right" : "above"}
             align={railed ? "end" : "start"}
             items={[
-              ...MORE_ITEMS.filter((item) => !(item.action === "refresh" && ownRefresh())).map((item) => ({ label: item.label, hint: item.hint, act: actions[item.action], ...(item.keys ? { keys: item.keys } : {}), ...(item.divided ? { divided: true } : {}) })),
+              ...MORE_ITEMS.filter((item) => !(item.action === "refresh" && ownRefresh())).map((item) => ({ label: item.label, ...(item.hint ? { hint: item.hint } : {}), act: actions[item.action], ...(item.keys ? { keys: item.keys } : {}), ...(item.divided ? { divided: true } : {}) })),
               {
                 label: status?.halted ? "Resume KOS" : "Halt KOS",
-                hint: status?.halted ? "Let schedules and chats run again" : "Stop every schedule and chat at once, until you resume",
+                ...(status?.halted ? {} : { hint: "Stops every schedule and chat until you resume" }),
                 act: onToggleKill,
                 danger: true,
                 divided: true,

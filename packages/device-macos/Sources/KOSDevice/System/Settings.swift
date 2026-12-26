@@ -9,16 +9,6 @@ import Foundation
 /// change the device's settings" rests on.
 @MainActor
 final class Settings {
-  static let defaultHiddenApps = [
-    "com.1password.1password",
-    "com.agilebits.onepassword7",
-    "com.bitwarden.desktop",
-    "com.apple.keychainaccess",
-    "com.apple.Passwords",
-    "com.dashlane.Dashlane",
-    "com.lastpass.LastPass",
-  ]
-
   /// What the default hidden apps are called, for when one is not on this Mac to ask.
   static let knownNames = [
     "com.1password.1password": "1Password",
@@ -33,7 +23,8 @@ final class Settings {
   private enum Key {
     static let askFirst = "askBeforeEachSession"
     static let askFirstByKOS = "askBeforeEachSessionByKOS"
-    static let hiddenApps = "hiddenApps"
+    /// Where the hidden list was kept before the Keychain: read once to move it, then removed.
+    static let oldHiddenApps = "hiddenApps"
     static let longest = "longestSessionMinutes"
     static let promptWait = "promptWaitSeconds"
     static let idle = "idleMinutes"
@@ -59,14 +50,14 @@ final class Settings {
   var onChange: (() -> Void)?
 
   init(
-    defaults: UserDefaults = .standard, loadRules: @escaping () -> OwnerRules = OwnerRulesStore.load,
+    defaults: UserDefaults = .standard, loadRules: @escaping () -> RulesKeeper.Loaded = OwnerRulesStore.load,
     saveRules: @escaping (OwnerRules) -> Bool = OwnerRulesStore.save
   ) {
     self.defaults = defaults
     self.loadRules = loadRules
     self.saveRules = saveRules
     defaults.register(defaults: [
-      Key.askFirst: true, Key.hiddenApps: Self.defaultHiddenApps, Key.longest: Durations.defaultLongest,
+      Key.askFirst: true, Key.longest: Durations.defaultLongest,
       Key.promptWait: 60, Key.idle: 3, Key.connect: true,
       Key.pace: Pace.shown.rawValue, Key.sounds: true, Key.timeInMenuBar: true,
       Key.theme: ThemeChoice.dashboard.rawValue,
@@ -142,31 +133,41 @@ final class Settings {
     defaults.dictionary(forKey: Key.askFirstByKOS) as? [String: Bool] ?? [:]
   }
 
-  /// The owner's grants, pause and stop key (DeviceCore, OwnerRules): read once from this app's Keychain item and
-  /// written back there, never to preferences. A write the Keychain refuses changes nothing.
-  private lazy var rules = loadRules()
-  private let loadRules: () -> OwnerRules
+  /// The owner's grants, pause, stop key and hidden apps (DeviceCore, OwnerRules): read once from this app's Keychain
+  /// item and written back there, never to preferences. A write the Keychain refuses changes nothing.
+  private lazy var keeper = RulesKeeper(
+    load: loadRules, save: saveRules,
+    oldHidden: { [defaults] in defaults.stringArray(forKey: Key.oldHiddenApps) ?? [] },
+    moved: { [defaults] in defaults.removeObject(forKey: Key.oldHiddenApps) })
+  private var rules: OwnerRules { keeper.rules }
+  private let loadRules: () -> RulesKeeper.Loaded
   private let saveRules: (OwnerRules) -> Bool
 
   private func change(_ edit: (inout OwnerRules) -> Void) {
-    var next = rules
-    edit(&next)
-    guard next != rules, saveRules(next) else { return }
-    rules = next
-    onChange?()
+    if keeper.change(edit) { onChange?() }
   }
 
   /// The rules written to the Keychain as they stand: done when a KOS is first paired, so that from then on a
   /// missing item is one that was taken away (OwnerRules.read).
   func keepRules() {
-    _ = saveRules(rules)
+    keeper.keep()
   }
 
   /// The owner's standing grants. Written only by their own choices on this Mac: Always allow on the ask, Remove
   /// in Settings, and unpairing a KOS, which takes its grants with it.
   var grants: GrantTable {
-    get { rules.grants }
-    set { change { $0.grants = newValue } }
+    rules.grants
+  }
+
+  /// The owner chose Always for `target`: whether it is kept.
+  func allow(_ target: GrantTarget, for kos: String, name: String) -> Bool {
+    change { $0.allow(target, for: kos, name: name, now: Date()) }
+    return grants.grants.contains { $0.kos == kos && $0.target == target }
+  }
+
+  /// The owner took grants back: one, or all of them.
+  func editGrants(_ edit: (inout GrantTable) -> Void) {
+    change { edit(&$0.grants) }
   }
 
   /// "Pause KOS on this Mac": every session ends and none starts until the owner turns it off.
@@ -274,16 +275,18 @@ final class Settings {
 
   /// Bundle ids KOS never sees and never acts on.
   var hiddenApps: [String] {
-    get { defaults.stringArray(forKey: Key.hiddenApps) ?? [] }
-    set {
-      var seen = Set<String>()
-      defaults.set(newValue.filter { seen.insert($0.lowercased()).inserted }, forKey: Key.hiddenApps)
-      onChange?()
-    }
+    keeper.hiddenApps
   }
 
+  func hide(_ bundle: String) { change { $0.hide(bundle) } }
+  func unhide(_ bundle: String) { change { $0.unhide(bundle) } }
+
+  /// Why what the owner changes here is not kept, when it is not.
+  var rulesProblem: String? { keeper.problem }
+  var rulesRefused: Bool { keeper.refused }
+  func readProblem() { keeper.read() }
+
   func isHidden(_ bundleId: String?) -> Bool {
-    guard let bundleId else { return false }
-    return hiddenApps.contains { $0.caseInsensitiveCompare(bundleId) == .orderedSame }
+    HiddenApps.contains(bundleId, in: hiddenApps)
   }
 }

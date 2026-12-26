@@ -163,7 +163,7 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "./styles.css", "./touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-phone="" data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -238,8 +238,11 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     await key("Escape");
     await until(`!!document.querySelector(".modal")`, "the question");
     expect(await value<string>(`document.querySelector(".modal .sheet-title").textContent`)).toBe("Discard changes?");
+    const asked = await value<number>(`history.state.kosLayer`);
     await key("Escape");
     await until(`!document.querySelector(".modal")`, "the question going");
+    // Its entry in the tab's history goes a task after it: a Back before then only takes that entry off.
+    await until(`history.state.kosLayer !== ${asked}`, "the question's entry going");
     expect(await value<string>(`document.getElementById("state").textContent`)).toBe("open");
     // Back does the same, a layer at a time.
     await value(`(history.back(), true)`);

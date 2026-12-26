@@ -522,7 +522,7 @@ describe("words for holds and changes", () => {
 
 describe("the Notes sub-page's empty line", () => {
   it("never promises a tidy that is off", () => {
-    expect(notesEmptyWords({ enabled: false, schedule: "0 4 * * *" })).toBe("Memory: Tidy writes them, and it is off: turn it on or press Run now in Settings, Memory.");
-    expect(notesEmptyWords({ enabled: true, schedule: "0 4 * * *" })).toMatch(/^Memory: Tidy writes them \(Every day at 4:00/);
+    expect(notesEmptyWords({ enabled: false, schedule: "0 4 * * *" })).toBe("Memory: Tidy is off");
+    expect(notesEmptyWords({ enabled: true, schedule: "0 4 * * *" })).toMatch(/^Memory: Tidy, every day at 4:00/i);
   });
 });

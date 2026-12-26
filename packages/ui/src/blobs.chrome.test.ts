@@ -13,7 +13,7 @@ import { stopChrome } from "./chrometest.js";
  * one height, the actions take the time's place without moving anything,
  * j and k walk the rows with the focus, Enter opens the 380 px pane down to
  * the window's foot and Escape shuts it; between 640 and 1100 the pane is a
- * sheet over the list; at 390 the rows are 60 px and the pane is the page,
+ * sheet over the list; at 390 the rows are 64 px and the pane is the page,
  * its primary pair in a bar inside the window, back returning to the list.
  * Skipped without Chrome.
  */
@@ -89,7 +89,7 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     const css = ["../../kit/src/kit.css", "../../kit/src/scrollbars.css", "./styles.css", "./touch.css"].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
     host = createServer((req, res) => {
       if ((req.url ?? "").startsWith("/app.js")) return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
-      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html data-phone="" data-theme="light"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><main class="ops"><div class="ops-page ops-page--list" id="root"></div></main><script type="module" src="/app.js"></script></body></html>`);
     });
     await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
@@ -211,16 +211,16 @@ describe.skipIf(!CHROME)("the Blobs page, in a real Chrome", () => {
     expect(await value<number>(`document.querySelectorAll(".list-row").length`)).toBe(4);
   });
 
-  it("on a phone, keeps 60 px rows inside the window and opens the pane as the page with its primary pair at the thumb", async () => {
+  it("on a phone, keeps 64 px rows inside the window and opens the pane as the page with its primary pair at the thumb", async () => {
     await open(390, 844);
     expect(await value<number>("innerWidth")).toBe(390);
     const rows = await value<{ h: number; right: number }[]>(`[...document.querySelectorAll(".list-row")].map((r) => ({ h: Math.round(r.getBoundingClientRect().height), right: r.getBoundingClientRect().right }))`);
     for (const r of rows) {
-      expect(r.h).toBe(60);
+      expect(r.h).toBe(64);
       expect(r.right).toBeLessThanOrEqual(390);
     }
     expect(await value<number>("document.documentElement.scrollWidth")).toBeLessThanOrEqual(390);
-    // A row with a state still says when, and its title keeps room to read.
+    // A row with a state still says when, under the state at its end, whole. Its title keeps room to read.
     const recap = await value<{ time: number; title: number; chip: string }>(`(() => { const r = document.querySelector('[data-row-id="recap"]'); return { time: r.querySelector(".list-row-time").getBoundingClientRect().width, title: r.querySelector(".list-row-title").getBoundingClientRect().width, chip: r.querySelector(".status-chip").textContent }; })()`);
     expect(recap.chip).toBe("Working");
     expect(recap.time).toBeGreaterThan(0);

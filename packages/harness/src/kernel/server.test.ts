@@ -1019,11 +1019,13 @@ describe("handleApiRequest", () => {
     const job = kernel.crons.create({ name: "blob.hourly", schedule: "0 * * * *", type: "self_prompt", prompt: "p", agent: "hourly" });
     kernel.settings.set(RATES_KEY, { "openai:gpt-5.6-terra": { inputPerMillion: 1, outputPerMillion: 0 } });
     const thread = kernel.jobPlace(job);
-    const start = Date.now() - 89 * 24 * 60 * 60 * 1000;
+    // A day inside the 90, whose first is an hour late when the clocks have gone forward since.
+    const hours = 88 * 24;
+    const start = Date.now() - hours * 60 * 60 * 1000;
     const db = kernel.workspace.db;
     const run = db.prepare("INSERT INTO runs_log (kind, ref, status, error, started_at, finished_at, duration_ms, parent_id) VALUES ('cron', ?, 'ok', NULL, ?, ?, 10, NULL)");
     db.transaction(() => {
-      for (let h = 0; h < 2136; h++) {
+      for (let h = 0; h < hours; h++) {
         const at = start + h * 60 * 60 * 1000;
         run.run(String(job.id), at, at + 10);
         kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "gpt-5.6-terra", inputTokens: 1_000, outputTokens: 0, at: at + 5 });
@@ -1033,7 +1035,7 @@ describe("handleApiRequest", () => {
     kernel.spend.record({ conversationId: thread, task: "reasoning", provider: "openai", model: "gpt-5.6-terra", inputTokens: 1_000, outputTokens: 0, at: start + 30 * 60 * 1000 });
     const began = performance.now();
     const body = (await handleApiRequest(kernel, { method: "GET", path: "/api/spend", url: "/api/spend?days=90" })).body as { byJob: { id: number; runs: number; calls: number }[] };
-    expect(body.byJob.find((j) => j.id === job.id)).toMatchObject({ runs: 2136, calls: 2136 });
+    expect(body.byJob.find((j) => j.id === job.id)).toMatchObject({ runs: hours, calls: hours });
     // Loose: a machine under load is slow, a query a run was seconds.
     expect(performance.now() - began).toBeLessThan(10_000);
     // The runs drive it, each finding its rows by the conversation's index: no scan of every row for every run.

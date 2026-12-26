@@ -21,7 +21,7 @@ export function DashboardTokenField({ onHeld, remembered = false }: { onHeld?: (
   );
 }
 
-const SIGN_IN_HINT = "Only when a dashboard token is set: type it here. Remembered, this browser stays signed in until 90 days after its last use or until you revoke it; otherwise this tab forgets the token when it closes.";
+const SIGN_IN_HINT = "Remembered for 90 days after its last use; otherwise until this tab closes.";
 
 function HeldPills({ held, remembered }: { held: boolean; remembered: boolean }): ReactElement | null {
   if (!held && !remembered) return null;
@@ -103,7 +103,7 @@ export function DashboardAccess({ onRead }: { onRead?: (listed: BrowserSessions 
   return (
     <>
       <SettingRow label="Sign this browser in" pills={<HeldPills held={held} remembered={remembered} />} description={SIGN_IN_HINT} below={<TokenForm remembered={remembered} onHeld={load} onHold={setHeld} />} />
-      {listed?.on && listed.sessions.length === 0 && <SettingRow label="Remembered browsers" description="No browser is remembered. A new dashboard token signs every remembered one out." />}
+      {listed?.on && listed.sessions.length === 0 && <SettingRow label="Remembered browsers" description="None." />}
       {listed?.on && listed.sessions.map((s) => <RememberedRow key={s.id} session={s} current={s.id === listed.current} onChanged={load} />)}
     </>
   );

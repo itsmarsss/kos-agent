@@ -1,8 +1,31 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { act, stepsOf } from "./hands.js";
 import * as inpage from "./inpage.js";
 import { BrowserClock, Page, Stopped, type Session } from "./page.js";
+
+/*
+ * These pages are played here, not drawn, so nothing outside the test is ever
+ * waited for: the clock is the test's own, and goes on to the next timer
+ * whenever everything already due has run. A wait takes its whole time by
+ * that clock, which the times asserted are read from, and none of the test's.
+ */
+const turn = setImmediate;
+let ticking = false;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
+  ticking = true;
+  const tick = async (): Promise<void> => {
+    if (!ticking) return;
+    await vi.advanceTimersToNextTimerAsync();
+    if (ticking) turn(() => void tick());
+  };
+  turn(() => void tick());
+});
+afterEach(() => {
+  ticking = false;
+  vi.useRealTimers();
+});
 
 type Handler = (params: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>;
 
@@ -12,6 +35,8 @@ function tab(handlers: Record<string, Handler>): { session: Session; calls: { me
   const session: Session = {
     send: async (method, params = {}) => {
       calls.push({ method, params });
+      // A command takes a moment, as a browser's does: answered in no time at all, a page watched in a loop would never let the clock go on.
+      await new Promise((r) => setTimeout(r, 1));
       const handler = handlers[method];
       return handler ? handler(params) : {};
     },

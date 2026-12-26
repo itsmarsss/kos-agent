@@ -42,7 +42,7 @@ describe("the schedule picker", () => {
     expect(onChange).toHaveBeenLastCalledWith("0 9 1-7 * 1");
     // No chip is the line's shape now, and it is still a schedule, said as one.
     for (const chip of screen.getAllByRole("button").filter((b) => b.hasAttribute("aria-pressed"))) expect(chip.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByText(/On a schedule of its own/)).toBeTruthy();
+    expect(screen.getByText("Custom")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

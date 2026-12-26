@@ -91,6 +91,28 @@ describe("an account's state", () => {
     expect(screen.getByText(/^Read only\. KOS reads each account's mail, calendars and files, and never sends/)).toBeTruthy();
   });
 
+  it("on a phone, is one press that opens its verbs, and steps aside while the account is renamed", async () => {
+    const was = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: /max-width: 640px/.test(q), media: q, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    try {
+      vi.spyOn(api, "connections").mockResolvedValue(view([PERSONAL]));
+      render(<ConnectionsPanel />);
+      const personal = await waitFor(() => card(/^Personal/));
+      const face = personal.querySelector<HTMLButtonElement>(".setting-face")!;
+      expect(face).not.toBeNull();
+      fireEvent.click(face);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+      // The field is in the row's words, which a face would cover: no face while it is typed in.
+      const field = await waitFor(() => within(card(/^Personal/)).getByRole("textbox"));
+      expect(card(/^Personal/).querySelector(".setting-face")).toBeNull();
+      fireEvent.click(field);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(within(card(/^Personal/)).getByRole("textbox")).toBe(field);
+    } finally {
+      window.matchMedia = was;
+    }
+  });
+
   it("says why an account needs reconnecting, and makes Reconnect the press", async () => {
     vi.spyOn(api, "connections").mockResolvedValue(view([{ ...PERSONAL, status: "needs_reconnect", error: "Google signed it out after 7 days in Testing" }]));
     const signIn = vi.spyOn(api, "accountSignIn").mockResolvedValue(view([{ ...PERSONAL, status: "signing_in" }]));
@@ -111,7 +133,7 @@ describe("an account's state", () => {
     render(<ConnectionsPanel />);
     const school = await waitFor(() => card(/^School/));
     expect(within(school).getByText("Needs admin approval")).toBeTruthy();
-    expect(within(school).getByText(/Send this address to your school's or employer's IT admin/)).toBeTruthy();
+    expect(within(school).getByText(/Send your organization's admin this address: it asks for KOS's four read-only permissions/)).toBeTruthy();
     // One line to see, cut to fit; the whole address folded under it; Open goes to Microsoft's own page.
     expect(school.querySelector(".conn-address-text")?.getAttribute("title")).toBe(ADMIN_URL);
     expect(school.querySelector(".conn-address-whole code")?.textContent).toBe(ADMIN_URL);
@@ -185,7 +207,6 @@ describe("adding an account", () => {
     render(<ConnectionsPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Add account" }));
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
-    expect(screen.getByText(/Personal or school is read from the address/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Sign in with Google" }));
     await waitFor(() => expect(add).toHaveBeenCalledWith({ provider: "google" }));
     expect(await screen.findByText(/Starting Google's server/)).toBeTruthy();
@@ -208,8 +229,8 @@ describe("adding an account", () => {
     const returned = vi.spyOn(api, "returnAccountSignIn").mockResolvedValue(view([waiting]));
     render(<ConnectionsPanel />);
     // On this machine Google's return reaches KOS by itself: the paste is folded away, there for when it does not.
-    expect(await screen.findByText("The page after signing in did not load?")).toBeTruthy();
-    expect(screen.getByText("If the page after signing in fails to load, copy its address from your browser and paste it here.")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "The page after signing in did not load?" }));
+    expect(screen.getByText("If the page after sign-in fails to load, paste its address here.")).toBeTruthy();
     const field = screen.getByRole("textbox", { name: "The address the page failed to load" }) as HTMLInputElement;
     const finish = screen.getByRole("button", { name: "Finish sign-in" }) as HTMLButtonElement;
     expect(finish.disabled).toBe(true);
@@ -255,7 +276,7 @@ describe("adding an account", () => {
     fireEvent.click(screen.getByRole("button", { name: "Microsoft" }));
     const signIn = screen.getByRole("button", { name: "Sign in with Microsoft" });
     expect((signIn as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Work or school" }));
+    fireEvent.click(screen.getByRole("button", { name: "Work or school (Microsoft 365)" }));
     fireEvent.change(screen.getByPlaceholderText("School"), { target: { value: "School" } });
     fireEvent.click(signIn);
     await waitFor(() => expect(add).toHaveBeenCalledWith({ provider: "microsoft", kind: "work", label: "School" }));
@@ -322,13 +343,14 @@ describe("adding an account", () => {
     render(<ConnectionsPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Add account" }));
     fireEvent.click(screen.getByRole("button", { name: "Microsoft" }));
-    fireEvent.click(screen.getByRole("button", { name: "Personal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Personal (Outlook.com)" }));
     expect((screen.getByRole("button", { name: "Sign in with Microsoft" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Set up the Microsoft app first: the Microsoft app registration is not added yet/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open Microsoft app setup" }));
     const setup = document.querySelectorAll<HTMLDetailsElement>("details.conn-app")[1]!;
     expect(setup.open).toBe(true);
     expect(within(setup).getByText("https://login.microsoftonline.com/common/oauth2/nativeclient")).toBeTruthy();
+    fireEvent.click(within(setup).getByRole("button", { name: "How to register the Microsoft app" }));
     expect(within(setup).getByText(/Allow public client flows, Yes/)).toBeTruthy();
   });
 });

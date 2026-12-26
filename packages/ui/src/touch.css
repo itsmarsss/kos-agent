@@ -128,10 +128,10 @@
    * in a message, a paragraph, a list, a table): a 44 box round it lay over
    * the lines and the links next to it.
    */
-  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref)) {
+  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .tile-open, .chats-gutter, .finder-divider, .artifact-outline-cell, .howto-head, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref)) {
     position: relative;
   }
-  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .chats-gutter, .finder-divider, .artifact-outline-cell, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref))::after {
+  :where(:is(button, a[href], [role="button"], summary, label:has(> input[type="checkbox"])):not(.list-row-main, .project-card-link, .tile-open, .chats-gutter, .finder-divider, .artifact-outline-cell, .howto-head, :is(.settings-fold, .setting-fold) > summary, :is(p, li, td, th, dd, blockquote) > a:not([class]), :is(p, li, td, th, dd, blockquote) > :is(strong, em, b, i, code, span) > a:not([class]), .md a, :is(.md, p, li, td, th, dd, blockquote) .chip-ref))::after {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -190,6 +190,10 @@
     border: var(--switch-pad) solid transparent;
     background-clip: padding-box;
   }
+  /* Beside a button (Run now), the two boxes meet at the row's gap, not over it. */
+  .setting-ctl > .btn + .switch {
+    margin-inline-start: -0.45rem;
+  }
   /* An attachment's ×: a 24 px circle on its tile's corner, centred on it,
      inside a clear 44 px box, so the box takes a corner of the picture and
      not the half of it a 44 px circle on top did. */
@@ -207,17 +211,14 @@
     outline: 1px solid var(--line);
     outline-offset: calc(-1 * var(--x-ring));
   }
-  :is(button.link, a.link, a.setting-value, .setting-more) {
+  :is(button.link, a.link, a.setting-value) {
     --link-pad: calc((var(--tap) - 1lh) / 2);
     margin-block: calc(-1 * var(--link-pad));
     padding-block: var(--link-pad);
   }
   /* A panel's foot ends in a short word (Runs): a finger wide, its word where the line left off. */
   .panel-foot > .link:last-child { display: inline-block; min-width: var(--tap); text-align: start; }
-  /* A setting's More is a word: a finger wide. */
-  .setting-more {
-    min-width: var(--tap);
-  }
+
   /* A link in a line is as tall as its font, not its line. */
   :is(a.link, a.setting-value) {
     --link-pad: calc((var(--tap) - 1em) / 2 + 2px);
@@ -608,6 +609,13 @@
   }
 }
 
+/* A chat in a short, narrow window, whose root is held: a long draft takes a quarter of the window, not two fifths, and the thread
+   gives up half its padding, so the bar, a finger's height of thread and the composer all end inside the window. At two fifths
+   six lines at 860 by 260 ended 2.6 px under its foot, where a held root cannot be scrolled to. */
+@media (max-width: 860px) and (max-height: 500px) {
+  .chats-composer textarea { max-height: 25vh; }
+  .chats-thread { padding-block: 0.5rem; }
+}
 /* A list's sheet in a short window scrolls as one, its actions and its Delete with it: pinned, they left its facts a strip of 50 px. */
 @media (max-height: 500px) {
   .list-pane--sheet { overflow-y: auto; overscroll-behavior: contain; }
@@ -703,6 +711,31 @@ body::before {
 @media (max-width: 860px) {
   /* A phone's page never pans or rubber-bands sideways: nothing of it is wider than the window, and what moves across it (the menu, a pushed page) is moved by its own gesture and stops at its ends. clip, not hidden: no scroller is made, so what sticks still sticks to the window. Only here: at a desk a trackpad's swipe across is the browser's Back and Forward, which the root's overscroll would take away. */
   html, body { overflow-x: clip; overscroll-behavior-x: none; }
+  /* Nor is a swipe across it the browser's Back. Chrome on a touch screen heeds the root's overscroll-behavior-x for that, and a scroller
+     that contains its own keeps the swipe from the root: across the chats' list or a thread, and from the edge as the menu came out, it
+     went Back. So here every scroller contains its ends up and down alone, and leaves across to the root's rule (phonelayout.test.ts
+     holds this list to every one that contains). */
+  html:root :is(
+    .drawer-body, .modal-body, .recall-body, .pal-list, .side-nav, .preview-body, .artifact-notes-panel, .artifact-notes, .presenter-notes-body,
+    .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .list-over, .details-card,
+    .set-rail, .set-pane-scroll, .finder-main, .finder-peek-contents, .ov-sheet-scroll, .cal-grid-scroll, .ask-details-scroll, .mode-menu, .chips, .chips--scroll
+  ) {
+    overscroll-behavior-x: auto;
+  }
+  /* And a finger pans the page and what scrolls only up and down in it up and down alone, so a swipe on a slant is not half a scroll and
+     half a Back; what scrolls sideways itself (chips, code) still does, a scroller having its own pans. Zoomed in (watchZoom), it pans
+     every way again, to reach what is past the window's side. */
+  html:not([data-zoomed]),
+  html:not([data-zoomed]) :is(.drawer-body, .modal-body, .recall-body, .pal-list, .artifact-notes-panel, .chats-thread, .chats-scroll, .chats-inline, .chats-list--project, .chats-list ul, .list-pane-body, .list-pane--sheet, .finder-main, .details-card, .cal-grid-scroll) {
+    touch-action: pan-y pinch-zoom;
+  }
+  /* One scroller to a screen. A page the window's height scrolls inside itself (a chat's thread, the chats' list), so the document
+     under it does not scroll as well: iOS measures an installed app's window short of the screen it draws on, the page stood that
+     much past it, and the document's own indicator (which no rule takes off an iPhone) showed at the edge beside the list's. Files
+     on a phone is a list page, which the window scrolls. */
+  html:has(.ops-page--full):not(:has(.ops-page--files .finder--phone)) { overflow: hidden; overscroll-behavior: none; }
+  /* The same under what covers the page with a list of its own and holds no sheet's lock: the menu, a build's log. */
+  html:has(.side.is-open, .term-wrap) { overflow: hidden; }
   .phonebar { top: var(--safe-top); }
   .ops { min-height: calc(var(--window-h) - var(--phonebar-h) - var(--safe-top)); }
   .ops-page { padding-bottom: calc(var(--page-end) + var(--safe-bottom)); }

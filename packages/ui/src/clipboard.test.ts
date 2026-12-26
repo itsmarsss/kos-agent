@@ -18,7 +18,7 @@ const COPIES: Record<string, string> = {
   "ui/pagelib/docedit.ts": "the owner's selection in a document",
   "ui/src/App.tsx": "the workspace's folder",
   "ui/src/ChatsPage.tsx": "the owner's own queued message",
-  "ui/src/DevicesPanel.tsx": "a one-use pairing code or link, minutes long",
+  "ui/src/DevicesPanel.tsx": "a one-use pairing code or link, minutes long; the command that updates a device",
   "ui/src/finder/ops.ts": "a file's path",
   "ui/src/kit.tsx": "a command to run in Terminal",
   "ui/src/Lightbox.tsx": "a step's picture",

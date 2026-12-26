@@ -141,7 +141,7 @@ tool time of each task (the model's time moves too much to compare in one
 run): browser-form 6.2 s to 2.6 s, chrome-form 6.0 s to 2.4 s, chrome-big
 2.5 s to 0.9 s; browser-example and chrome-example were already under a
 second. The KOS for Chrome rows play KOS to a real extension in a headless
-Chrome at twice the pixels, as `extension.chrome.test.ts` does.
+Chrome at twice the pixels, as `extensionpanel.chrome.test.ts` does.
 
 What changed (`packages/browser`, the extension's worker):
 

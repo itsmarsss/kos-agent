@@ -13,8 +13,8 @@ import Foundation
 /// after each thing said. The cross drops what was heard.
 ///
 /// Hands-free is the owner's switch: on, it stays on until they turn it off
-/// (`cancel`, which the device also calls when it locks or sleeps, or KOS is
-/// paused on it) or the microphone is refused. Nothing else turns it off.
+/// (`cancel`, which the device also calls when KOS is paused on it), the device
+/// locks or sleeps (`leave`) or the microphone is refused. Nothing else turns it off.
 /// Silence is waited through for as long as it lasts. A recognizer that
 /// ends by itself, on silence or its own time limit, is started again
 /// quietly. One that fails is tried again, sooner then later (`retries`),
@@ -93,6 +93,9 @@ public final class VoiceModel: ObservableObject {
   /// Told when words the owner watched being heard were not sent on purpose, with why: the device
   /// keeps them where the owner can send them by hand. The reason is under the button as well (`note`).
   public var dropped: (Unsent) -> Void = { _ in }
+  /// Whether the device is out of the owner's eyes now (locked, asleep): asked as the microphone is about to open, by
+  /// whatever opens it, so it never does there.
+  public var unseen: () -> Bool = { false }
   /// One line at each change of state, for the device's log: what happened and counts, never a word that was heard.
   public var log: (String) -> Void = { _ in }
 
@@ -117,6 +120,8 @@ public final class VoiceModel: ObservableObject {
   private var utterance = Utterance()
   /// Failures in a row since hands-free last heard anything: how long the next try waits.
   private var failures = 0
+  /// Hands-free found the device out of sight as it was to listen: once may be a display switched over.
+  private var unseenOnce = false
   /// Whether hands-free has listened since it was turned on: before it has, what stops it starting is said and
   /// ends it, as a press's would; after, it is something to try again.
   private var listened = false
@@ -273,14 +278,27 @@ public final class VoiceModel: ObservableObject {
     if !live, wasOnlyStop, active { takeOver(.open, dropping: .working) }
   }
 
-  /// The owner's off: the cross, the hands-free control, and what the device does for them when it locks, sleeps or
-  /// is paused, with why for the log. Listening stops, hands-free too, and what was heard is dropped.
+  /// The device left the owner's eyes: listening ends as by their own off, hands-free and a mute with it, and what was
+  /// heard and not sent is kept for them. They did not choose to drop it.
+  public func leave(_ why: String) {
+    end(why, keeping: .away)
+  }
+
+  private func end(_ why: String, keeping: VoiceDrop) {
+    let said = active ? VoiceCommand.plain(words) : ""
+    cancel(why)
+    if !said.isEmpty { keep(said, keeping) }
+  }
+
+  /// The owner's off: the cross, the hands-free control, and what the device does for them when it is paused, with why
+  /// for the log. Listening stops, hands-free too, and what was heard is dropped.
   public func cancel(_ why: String = "owner") {
     if handsFree { log("handsFree off reason=\(why)") }
     handsFree = false
     reconnecting = false
     muted = false
     pending = false
+    unseenOnce = false
     guard active else { return }
     log("ended route=cancel reason=\(why) chars=\(words.count)")
     round += 1
@@ -296,12 +314,7 @@ public final class VoiceModel: ObservableObject {
   public func drop() {
     if muted { return cancel("stop") }
     guard active else { return }
-    guard handsFree else {
-      let said = VoiceCommand.plain(words)
-      cancel("stop")
-      if !said.isEmpty { keep(said, .stopped) }
-      return
-    }
+    guard handsFree else { return end("stop", keeping: .stopped) }
     takeOver(.open, dropping: .stopped)
   }
 
@@ -342,6 +355,13 @@ public final class VoiceModel: ObservableObject {
       state = .unavailable(why)
       return
     }
+    if unseen() {
+      log("ended route=unseen")
+      guard triesAgain, !unseenOnce else { return leave("out of the owner's eyes") }
+      unseenOnce = true
+      return retry(round: mine)
+    }
+    unseenOnce = false
     willListen()
     words = ""
     do {
@@ -383,6 +403,7 @@ public final class VoiceModel: ObservableObject {
     reopening = Task { [weak self] in
       await sleep(Self.again)
       guard !Task.isCancelled, let self, mine == self.round, self.state == .listening, self.words.isEmpty || self.way == .held else { return }
+      if self.unseen() { return self.leave("out of the owner's eyes") }
       do {
         try self.open(round: mine)
       } catch {

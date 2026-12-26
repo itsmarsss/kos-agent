@@ -89,7 +89,7 @@ describe("what the last turn was given from memory", () => {
     const heads = within(dialog)
       .getAllByRole("heading", { level: 3 })
       .map((h) => h.textContent);
-    expect(heads).toEqual(["Pinned 1in every turn", "This project 2", "Everywhere 1", "Log 1what was said, close to the last message"]);
+    expect(heads).toEqual(["Pinned 1in every turn", "This project 2", "Everywhere 1", "Log 1near the last message"]);
   });
 
   it("names a pinned claim's scope and every claim's source as tags", () => {
