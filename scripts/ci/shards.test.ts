@@ -49,13 +49,13 @@ describe("the check that every test file ran", () => {
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-  const check = (shards: Record<string, string[]>, failed: string[] = []): { status: number | null; said: string } => {
+  const check = (shards: Record<string, string[]>, failed: string[] = [], jobs = ["unit", "chrome"]): { status: number | null; said: string } => {
     for (const [name, files] of Object.entries(shards)) {
       mkdirSync(join(repo, "reports", name), { recursive: true });
       const testResults = files.map((file) => ({ name: `/home/runner/work/kos/kos/${file}`, startTime: 0, endTime: 1000, status: failed.includes(file) ? "failed" : "passed", assertionResults: [] }));
       writeFileSync(join(repo, "reports", name, "report.json"), JSON.stringify({ testResults }));
     }
-    const env = { ...process.env, GITHUB_STEP_SUMMARY: "" };
+    const env = { ...process.env, GITHUB_STEP_SUMMARY: "", JOBS: JSON.stringify(jobs) };
     const ran = spawnSync(process.execPath, [fileURLToPath(new URL("./coverage.mjs", import.meta.url)), "reports"], { cwd: repo, encoding: "utf8", env });
     return { status: ran.status, said: ran.stderr };
   };
@@ -68,12 +68,21 @@ describe("the check that every test file ran", () => {
     ["a file in no shard", { one: ["a.test.ts"], two: ["b.chrome.test.tsx"] }, "c.test.mjs ran in no shard"],
     ["a shard that ran nothing", { one: ["a.test.ts", "b.chrome.test.tsx", "c.test.mjs"], two: [] }, "two ran no test file"],
     ["a file in two shards", { one: ["a.test.ts", "c.test.mjs"], two: ["b.chrome.test.tsx", "a.test.ts"] }, "a.test.ts ran in one and two"],
-    ["a file git does not track", { one: ["a.test.ts", "c.test.mjs"], two: ["b.chrome.test.tsx", "d.test.ts"] }, "d.test.ts ran in two but is not a tracked test file"],
+    ["a file git does not track", { one: ["a.test.ts", "c.test.mjs"], two: ["b.chrome.test.tsx", "d.test.ts"] }, "d.test.ts ran in two but is not a test file it was planned for"],
   ])("fails on %s", (_, shards, said) => {
     expect(check(shards)).toEqual({ status: 1, said: `${said}\n` });
   });
 
   it("fails on a file that failed", () => {
     expect(check({ one: ["a.test.ts", "c.test.mjs"], two: ["b.chrome.test.tsx"] }, ["a.test.ts"])).toEqual({ status: 1, said: "a.test.ts failed in one\n" });
+  });
+
+  it("looks only for the files of the jobs that were planned", () => {
+    expect(check({ one: ["a.test.ts", "c.test.mjs"] }, [], ["unit"])).toEqual({ status: 0, said: "" });
+    expect(check({ one: ["a.test.ts"] }, [], ["unit"])).toEqual({ status: 1, said: "c.test.mjs ran in no shard\n" });
+  });
+
+  it("fails on a Chrome file that ran when none was planned", () => {
+    expect(check({ one: ["a.test.ts", "c.test.mjs", "b.chrome.test.tsx"] }, [], ["unit"])).toEqual({ status: 1, said: "b.chrome.test.tsx ran in one but is not a test file it was planned for\n" });
   });
 });

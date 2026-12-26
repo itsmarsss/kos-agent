@@ -4,28 +4,59 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Everything on main, whatever the plan would leave out: each night, before a VM's update at 04:00
+  # (docs/vm.md) in North America, and by hand. The badge in README.md is this run's.
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Which jobs this run needs (scripts/ci/plan.mjs, docs/ci.md): those the changed files can matter to,
+  # and none for a push to main whose tree passed them on its pull request. Unsure means every job.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # The runs before this one, and what they passed.
+      actions: read
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      # The commits to compare with, without the files' older contents.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - id: plan
+        run: node scripts/ci/plan.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # The types and the lint, once for every job: the others compile without checking types.
   static:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'static')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - &checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - &pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - &node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -40,12 +71,14 @@ jobs:
   # Every suite that drives no Chrome of its own, split by recorded time (scripts/ci/sequencer.ts).
   # The number of shards is the matrix's length; the check job proves none left a file out.
   unit:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'unit')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
     steps:
       - *checkout
       - *pnpm
@@ -95,9 +128,11 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  # The suites that drive a real Chrome run apart, one file at a time: Chromes started
-  # together on a runner's few cores can take past every launch bound to answer.
+  # The suites that drive a real Chrome run apart, one file at a time: with two, about one
+  # whole pass in six had a test go red on a frame or an answer that came late.
   chrome:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'chrome')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -120,30 +155,32 @@ jobs:
 
       - *report
 
-  # One answer for what is split up above: it passes only when every job it needs passed (one that failed,
-  # was cancelled or was skipped fails it) and each test file ran in exactly one shard.
-  # GitHub's rules for main read it by this name; the VM's updater reads every job (docs/vm.md, Updates).
+  # One answer for the whole run: this tree passed. It passes only when every job the plan asked for
+  # succeeded, no other job was skipped, and each test file of those jobs ran in exactly one shard.
+  # GitHub's rules for main and the VM's updater read it by this name (docs/vm.md, Updates).
   check:
     if: always()
-    needs: [static, unit, chrome, device-macos-app, device-ios-app]
+    needs: [plan, static, unit, chrome, check-macos, linux-jail, docker, device-macos, device-macos-app, device-shared, device-ios, device-ios-app]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
-
       - *checkout
 
+      - name: Every planned job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci/verdict.mjs
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: &tested contains(fromJSON(needs.plan.outputs.jobs), 'unit') || contains(fromJSON(needs.plan.outputs.jobs), 'chrome')
         with:
           pattern: shard-*
           path: reports
 
       - name: Every test file ran, once
+        if: *tested
+        env:
+          JOBS: ${{ needs.plan.outputs.jobs }}
         run: node scripts/ci/coverage.mjs reports
 
       # How long each job took, beside the shards' table, so a slowdown shows. Never fails the job.
@@ -157,11 +194,18 @@ jobs:
             (.jobs | map({name, seconds: (if .completed_at then (.completed_at | fromdate) - (.started_at | fromdate) else null end)}) | sort_by(-(.seconds // 0))[]
               | "| \(.name) | \(.seconds // "running") |")' >>"$GITHUB_STEP_SUMMARY" || true
 
+      # Last, and only once all above passed: GitHub's record of what passed, which the push to main
+      # of the same tree reads (scripts/ci/plan.mjs, treeStep).
+      - name: Tree ${{ needs.plan.outputs.tree }} passed
+        run: "true"
+
   # The macOS jail (sandbox-exec) and the suites that run under it skip on
   # Linux. HOME is a temp dir so nothing reads the runner's own, by its real
   # path (the jail's deny on the home is by path, and /tmp is a symlink), and
   # Chrome under a stand-in HOME uses a mock keychain (browser/src/chrome.ts).
   check-macos:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'check-macos')
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -170,7 +214,7 @@ jobs:
       - *node
 
       # The runner's Homebrew Python refuses pip --user (PEP 668); the home suite installs a wheel that way.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
@@ -201,7 +245,10 @@ jobs:
   # only skip. Ubuntu holds unprivileged user namespaces back with AppArmor,
   # which bwrap needs, so the runner lets them through first.
   linux-jail:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'linux-jail')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - *checkout
       - *pnpm
@@ -226,7 +273,10 @@ jobs:
           KOS_EXPECT_BWRAP: "1"
 
   docker:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'docker')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - *checkout
 
@@ -327,7 +377,10 @@ jobs:
   # KOS for Mac: the app on a computer KOS may use. Native, so it builds and
   # tests on macOS, apart from the TypeScript checks above.
   device-macos:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-macos')
     runs-on: macos-15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: packages/device-macos
@@ -336,17 +389,23 @@ jobs:
 
       - run: swift --version
 
-      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
-      # own listing of every file in every device package (mode, content and path), the runner's image and
-      # the toolchain, with no fallback to a near match. The tests themselves always run.
-      - name: Name the build
+      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's own listing of
+      # every file in every device package (mode, content and path), the runner's image and the toolchain, with
+      # no fallback to a near match. An empty listing names nothing and fails. The tests themselves always run.
+      - &swiftkey
+        name: Name the build
         id: build
-        run: echo "key=device-macos-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-'; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+        run: |
+          files=$(git -c core.quotePath=false -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-')
+          swift=$(swift --version 2>/dev/null)
+          test -n "$files" && test -n "$swift"
+          echo "key=$GITHUB_JOB-$ImageOS-$ImageVersion-$(printf '%s\n' "$swift" "$files" | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
 
-      - id: built
+      - &swiftbuilt
+        id: built
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: packages/device-macos/.build
+          path: packages/${{ github.job }}/.build
           key: ${{ steps.build.outputs.key }}
 
       - if: steps.built.outputs.cache-hit != 'true'
@@ -356,7 +415,10 @@ jobs:
 
   # The app as it is installed: a release build in its bundle.
   device-macos-app:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-macos-app')
     runs-on: macos-15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: packages/device-macos
@@ -368,25 +430,18 @@ jobs:
 
   # What KOS for Mac and KOS for iPhone share: the wire, the kit and the line.
   device-shared:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-shared')
     runs-on: macos-15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: packages/device-shared
     steps:
       - *checkout
 
-      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
-      # own listing of every file in every device package (mode, content and path), the runner's image and
-      # the toolchain, with no fallback to a near match. The tests themselves always run.
-      - name: Name the build
-        id: build
-        run: echo "key=device-shared-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-'; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
-
-      - id: built
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: packages/device-shared/.build
-          key: ${{ steps.build.outputs.key }}
+      - *swiftkey
+      - *swiftbuilt
 
       - if: steps.built.outputs.cache-hit != 'true'
         run: swift build --build-tests
@@ -395,25 +450,18 @@ jobs:
 
   # KOS for iPhone: its models and screens, tested on macOS.
   device-ios:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-ios')
     runs-on: macos-15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: packages/device-ios
     steps:
       - *checkout
 
-      # The built tests, kept for a run whose Swift is the same to the byte: the key is git's
-      # own listing of every file in every device package (mode, content and path), the runner's image and
-      # the toolchain, with no fallback to a near match. The tests themselves always run.
-      - name: Name the build
-        id: build
-        run: echo "key=device-ios-$ImageOS-$ImageVersion-$({ swift --version 2>/dev/null; git -C "$GITHUB_WORKSPACE" ls-tree -r HEAD packages | grep $'\tpackages/device-'; } | shasum -a 256 | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
-
-      - id: built
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: packages/device-ios/.build
-          key: ${{ steps.build.outputs.key }}
+      - *swiftkey
+      - *swiftbuilt
 
       - if: steps.built.outputs.cache-hit != 'true'
         run: swift build --build-tests
@@ -422,7 +470,10 @@ jobs:
 
   # KOS for iPhone built for the iOS simulator, which only a runner with Xcode can.
   device-ios-app:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'device-ios-app')
     runs-on: macos-15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: packages/device-ios

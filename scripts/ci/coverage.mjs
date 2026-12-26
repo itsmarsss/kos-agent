@@ -1,14 +1,16 @@
 // Fails unless every tracked test file ran in exactly one shard, and no shard ran nothing.
-//   node scripts/ci/coverage.mjs <reports folder>
+//   JOBS='["unit","chrome"]' node scripts/ci/coverage.mjs <reports folder>
+// JOBS is the plan's list: the files of a job it left out are not looked for, and must not have run.
 // The files are git's, not vitest's: one that a config or a shard leaves out is found missing here.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { readReports } from "./reports.mjs";
 
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const planned = JSON.parse(process.env.JOBS);
 const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8", maxBuffer: 64 << 20 })
   .split("\0")
-  .filter((path) => TEST_FILE.test(path));
+  .filter((path) => TEST_FILE.test(path) && planned.includes(path.includes(".chrome.test.") ? "chrome" : "unit"));
 const shards = readReports(process.argv[2]);
 
 const ranIn = new Map(tracked.map((path) => [path, []]));
@@ -19,7 +21,7 @@ for (const { name, files } of shards) {
   for (const file of files) {
     if (!file.passed) problems.push(`${file.path} failed in ${name}`);
     if (ranIn.has(file.path)) ranIn.get(file.path).push(name);
-    else problems.push(`${file.path} ran in ${name} but is not a tracked test file`);
+    else problems.push(`${file.path} ran in ${name} but is not a test file it was planned for`);
   }
 }
 for (const [path, names] of ranIn) {

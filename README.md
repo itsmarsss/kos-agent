@@ -1,5 +1,7 @@
 # KOS
 
+[![Nightly tests](https://github.com/itsmarsss/kos-agent/actions/workflows/ci.yml/badge.svg?branch=main&event=schedule)](https://github.com/itsmarsss/kos-agent/actions/workflows/ci.yml?query=event%3Aschedule)
+
 **A personal agent with its own workspace, its own toolkit, its own memory,
 and its own schedule. Runs on your machine, in one directory it cannot
 leave.**
