@@ -120,6 +120,8 @@ function useChat(windowId: number | undefined, online: boolean): {
   send: (text: string, selection?: Quote, heard?: HeardHow, left?: string) => void;
   /** The chat shown, for KOS to hold what is asked to it. */
   forChat: () => { chat?: string | null };
+  /** Whether a new chat was asked for and is not shown yet, and how many were asked for. */
+  newChat: { on: boolean; times: number };
   chatLeft: (box: string) => string | undefined;
   /** Words given back by chats no longer shown, and that their boxes have them. */
   strays: Stray[];
@@ -154,6 +156,12 @@ function useChat(windowId: number | undefined, online: boolean): {
   const [quotes, setQuotes] = useState<Map<string, Quote>>(() => new Map());
   /** The owner's own /new went, and the chat it makes is not shown yet: what they say next is for that one, which has no name here. */
   const making = useRef(false);
+  /** As drawn, and how many were asked for: each has a box of its own from the press on. */
+  const [newChat, drawNewChat] = useState({ on: false, times: 0 });
+  const setMaking = useCallback((on: boolean): void => {
+    making.current = on;
+    drawNewChat((was) => (was.on === on ? was : { on, times: was.times + (on ? 1 : 0) }));
+  }, []);
   /** Set once this KOS shows a chat: whether it runs words in the chat they name. An older one runs them in the chat it has open. */
   const names = useRef<{ taken: boolean } | undefined>(undefined);
   const [went] = useState(() => new Wents());
@@ -181,7 +189,7 @@ function useChat(windowId: number | undefined, online: boolean): {
   const line = useRef(online);
   useEffect(() => {
     // A New chat the line took with it was not made, or is the chat shown when the line is back.
-    if (!online) making.current = false;
+    if (!online) setMaking(false);
     else if (!line.current) went.waitAgain();
     line.current = online;
     waitOn();
@@ -223,7 +231,7 @@ function useChat(windowId: number | undefined, online: boolean): {
           if (id === chosen.current && id !== null) return;
           chosen.current = id;
           names.current = undefined;
-          making.current = false;
+          setMaking(false);
           went.clear();
           setKos(id);
           setChat(() => EMPTY);
@@ -258,11 +266,12 @@ function useChat(windowId: number | undefined, online: boolean): {
           setSilent(false);
           names.current = { taken: message["takesChat"] === true };
           const was = now.current.conversation;
-          setChat((c) => shown(c, message));
+          // The chat being made, shown, is the one the panel has been in since it was asked for.
+          setChat((c) => (making.current ? { ...shown(c, message), seat: c.seat } : shown(c, message)));
           const { conversation, title, lines, sending } = now.current;
           if (conversation !== null) titles.current.set(conversation, title);
           // The chat asked for, or the answer to a /new that showed no other: none is being made.
-          if (conversation !== was || NEW.test(String((message["notice"] as { said?: string } | undefined)?.said ?? ""))) making.current = false;
+          if (conversation !== was || NEW.test(String((message["notice"] as { said?: string } | undefined)?.said ?? ""))) setMaking(false);
           went.shown(conversation, yourWords({ lines, sending: [] }));
           if (!names.current.taken && !sending.length) went.allTaken();
           return waitOn();
@@ -270,7 +279,7 @@ function useChat(windowId: number | undefined, online: boolean): {
         case "chat.status": {
           const { chat: about, said, error } = message;
           if (typeof error === "string") {
-            if (NEW.test(String(said ?? "")) || (message["gone"] === true && about === null)) making.current = false;
+            if (NEW.test(String(said ?? "")) || (message["gone"] === true && about === null)) setMaking(false);
             if (strayedBack(message)) return waitOn();
           } else if (typeof said === "string") went.taken(about, said);
           // Another chat's, from a turn the owner moved away from: not drawn over this one.
@@ -402,7 +411,7 @@ function useChat(windowId: number | undefined, online: boolean): {
       // Heard while KOS worked this Chrome says that too: KOS taints the turn that takes it, as with a page's text.
       const how = heard ? { voice: true, ...(heard.duringSession ? { duringSession: true } : {}), ...(heard.byHand ? { hand: true } : {}), ...(heard.at ? { heardAt: heard.at } : {}) } : { typed: true };
       say({ type: "send", ...how, ...named, text: said, ...(about ? { quote: { text: about.text } } : {}) });
-      if (!heard && NEW.test(said)) making.current = true;
+      if (!heard && NEW.test(said)) setMaking(true);
     },
     [say],
   );
@@ -435,7 +444,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     },
     [say],
   );
-  return { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn: setError, say, send, forChat, chatLeft, strays, strayed, answer, answerRead, boxed };
+  return { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn: setError, say, send, forChat, newChat, chatLeft, strays, strayed, answer, answerRead, boxed };
 
   /**
    * Words given back that the chat shown was not waiting for: to the box they were said in, or, that chat gone, to the
@@ -463,7 +472,7 @@ function useChat(windowId: number | undefined, online: boolean): {
     outbox.current = outbox.current.filter((_, i) => i !== at);
     const { conversation } = now.current;
     if (chat === null || chat === conversation) setChat((c) => notSent(c, said));
-    if (!mark && NEW.test(said)) making.current = false;
+    if (!mark && NEW.test(said)) setMaking(false);
     if (!mark && said === "/new") return setError(why);
     keepIn(chat ?? conversation, words, why);
   }
@@ -541,7 +550,7 @@ function Panel(): ReactElement {
   const reading = useReading();
   const [kosId, setKosId] = useState<string | null>(null);
   const [online, setOnline] = useState(false);
-  const { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn, say, send, forChat, chatLeft, strays, strayed, answer, answerRead, boxed } = useChat(windowId, online);
+  const { chat, kos, error, shownOnce, silent, chats, models, reads, selection, mentions, quotes, worker, ended, hears, talks, heldHeard, transcribe, warn, say, send, forChat, newChat, chatLeft, strays, strayed, answer, answerRead, boxed } = useChat(windowId, online);
   const state = useWorkerState(worker);
   const k = state?.kos.find((x) => x.id === kosId);
   useEffect(() => setOnline(!!k && k.link === "online" && !k.held), [k]);
@@ -702,9 +711,9 @@ function Panel(): ReactElement {
             speaking={(on, byHand) => say({ type: "speaking", on, ...(byHand ? { hand: true } : {}) })}
             micOpen={micOpen}
             warn={warn}
-            // Before any chat was shown, what is typed is for the first that is.
-            chat={shownOnce ? boxOf(kos, chat.conversation) : ""}
-            seat={`${kos ?? ""}/${chat.seat}/${moves}`}
+            // Before any chat was shown, or the new one asked for is, what is typed is for the one that comes.
+            chat={shownOnce && !newChat.on ? boxOf(kos, chat.conversation) : ""}
+            seat={`${kos ?? ""}/${chat.seat}/${moves}/${newChat.times}`}
           />
         </>
       )}

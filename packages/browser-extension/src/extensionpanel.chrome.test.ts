@@ -937,6 +937,16 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(last()).toEqual(["feed the cat", "garden"]);
     await status({ chat: "garden", said: "feed the cat", taken: true });
 
+    // Typed while a New chat is on its way: it is the new one's, and what the old one's box held stays there.
+    await show("garden");
+    await typed("water the plants");
+    await read(`document.querySelector('.chat-head button[aria-label="New chat"]').click()`);
+    await settles(BOX, "", "the new chat's own box");
+    await typed("and the lawn");
+    await show("c3");
+    await settles(BOX, "and the lawn", "typed for the new chat");
+    expect([await inBox("c3"), await inBox("garden")]).toEqual(["and the lawn", "water the plants"]);
+
     // Send pressed on a recording, and the chat left while KOS turns it to words: to the chat they were said in.
     await read(
       `(() => {

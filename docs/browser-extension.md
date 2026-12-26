@@ -281,7 +281,7 @@ cross, or Escape, which keeps the words), show another chat, Chrome
 refuses the microphone, or you close the side panel, which is the page
 that holds the microphone. Each chat keeps its own draft, and what was
 being heard stays in the chat it was said in; finished with a press or a
-pause, it goes to that chat first where you ask for another here. The lit microphone mutes it: the
+pause, it goes to that chat, a recording once KOS has turned it to words. The lit microphone mutes it: the
 microphone closes, what it was hearing waits in the box ("Not sent:
 muted."), and a press opens it again. A Stop leaves it muted. Silence never turns it off, nor Chrome's recognizer
 ending by itself, nor a session ending, nor Stop, which only drops what
@@ -314,7 +314,10 @@ you typed on or selected something beside) waits for Send, and what is heard
 next is a message of its own. Words KOS did not take
 come back to one panel, the last they were sent from; that one closed or on
 another chat, an open one showing theirs takes them, marked. A failed turn's
-come back only where they were sent from. The rules are KOS for Mac's
+come back only where they were sent from. Words KOS never says it took come
+back after 12 s, the line up. They go to the box of the chat they were said in,
+and the panel says "Not sent: kept in" and its title where another is shown; that chat gone, to
+the box in sight, with what you had typed there since. The rules are KOS for Mac's
 (`heardbox.ts` in the kit, Voice.swift).
 
 Two shortcuts, yours to change at `chrome://extensions/shortcuts` (Settings,
