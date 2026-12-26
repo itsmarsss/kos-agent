@@ -54,7 +54,7 @@ export { useDismiss, type DismissOptions } from "./useDismiss.js";
 export { Tile, type TileProps } from "./Tile.js";
 export { HoldMore, heldItems, useHeldMenu, type HeldMenu, type HeldMenuOf } from "./HeldMenu.js";
 export { Menu, menuPlace, type MenuItem, type MenuProps, type MenuSide } from "./Menu.js";
-export { MessageBox, type BoxVoice, type MessageBoxProps } from "./MessageBox.js";
+export { HEARD_MARK_ID, MessageBox, type BoxVoice, type MessageBoxProps } from "./MessageBox.js";
 export { type BoxChoices, type BoxModel } from "./BoxMenu.js";
 export { ChatFlags, type ChatFlagsProps } from "./ChatFlags.js";
 export { announce, ANNOUNCE_GAP_MS, Announcer, type Politeness } from "./Announcer.js";

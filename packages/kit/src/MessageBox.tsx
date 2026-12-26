@@ -64,6 +64,9 @@ export interface MessageBoxProps {
   voice?: BoxVoice | undefined;
 }
 
+/** The heard mark, for the field to be described by while the box holds heard words. */
+export const HEARD_MARK_ID = "composer-mark";
+
 /** How long the main button is down before it is held rather than pressed. */
 const HOLD_MS = 350;
 const MAC = typeof navigator !== "undefined" && /Mac|iP(hone|ad|od)/.test(navigator.platform);
@@ -94,9 +97,11 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
   const forms = boxChipWords(live, now, model?.name ? { name: model.name, brief: model.brief ?? model.name } : undefined);
   /** The first of the chip's forms the row has room for; past the last, Auto's bolt alone. */
   const [fit, setFit] = useState(0);
+  /** The one line has no room for words between its controls (large text, Auto and Stop on a small phone): two rows then. */
+  const [tight, setTight] = useState(false);
   const mic = voice?.mic ?? "off";
   const holds: BoxWords = voice?.hearing ? "hearing" : words;
-  const table = boxRow({ words: holds, working, mic, auto, width: oneLine && holds === "none" && mic === "off" ? "phone" : forms[fit]?.named === false ? "narrow" : "wide" });
+  const table = boxRow({ words: holds, working, mic, auto, width: oneLine && !tight && holds === "none" && mic === "off" ? "phone" : forms[fit]?.named === false ? "narrow" : "wide" });
   // What the surface cannot do at all is left out, and nothing else moves.
   const row = { ...table, right: table.right.filter((c) => c !== "repeat" || voice?.handsFree).map((c) => (c === "mic" && !voice ? ("send" as const) : c)) };
   const counts = useBoxSettle(row);
@@ -124,6 +129,12 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
     const widths = [...words.children].map((el) => (el as HTMLElement).offsetWidth);
     const first = widths.findIndex((w) => w <= room);
     setFit(first < 0 ? widths.length : first);
+    const button = main.current?.offsetWidth ?? 0;
+    const line = inner.current && getComputedStyle(inner.current);
+    if (!oneLine || !button || !line) return;
+    const gap = parseFloat(line.columnGap) || 0;
+    const controls = 2 * (button + gap) + (auto ? widths.at(-1)! + gap : 0) + (working ? button + gap : 0);
+    setTight(inner.current!.clientWidth - parseFloat(line.paddingLeft) - parseFloat(line.paddingRight) - controls < 2 * button);
   };
   useLayoutEffect(measure);
   useEffect(() => {
@@ -181,10 +192,13 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
       else voice?.more(true);
     }, HOLD_MS);
   };
-  const lift = (): void => {
+  const lift = (e: PointerEvent<HTMLButtonElement>): void => {
     const mine = press.current;
     if (!mine) return;
     clearTimeout(mine.timer);
+    // The pointer is captured, so its click comes wherever it lifts: moved off the button, the press is let go of.
+    const at = e.currentTarget.getBoundingClientRect();
+    if (e.clientX < at.left || e.clientX > at.right || e.clientY < at.top || e.clientY > at.bottom) mine.void = true;
     if (mine.held === "talk") voice?.hold?.ended();
     else if (mine.held === "more") voice?.moreEnded();
     // Its click comes after it, and nothing else of it does.
@@ -194,7 +208,8 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
     const mine = press.current;
     press.current = null;
     if (e.detail === 0) return act(control);
-    if (mine && !mine.void && mine.on === control) act(control);
+    // A click with no press of a pointer before it is assistive tech's.
+    if (mine ? !mine.void && mine.on === control : counts(control)) act(control);
   };
   useEffect(() => () => clearTimeout(press.current?.timer), []);
   /** A press on any other control, once it has stood there long enough for the press to be meant for it. */
@@ -229,7 +244,7 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
               </p>
             )}
             {row.mark && !hearing && (
-              <button type="button" className="composer-mark" id="composer-mark" aria-label="Heard, not typed" title={canAdd ? "Heard, not typed. Dictate more" : "Heard, not typed"} aria-disabled={!canAdd} onClick={() => canAdd && voice.more(false)}>
+              <button type="button" className="composer-mark" id={HEARD_MARK_ID} aria-label="Heard, not typed" title={canAdd ? "Heard, not typed. Dictate more" : "Heard, not typed"} aria-disabled={!canAdd} onClick={() => canAdd && voice.more(false)}>
                 <HeardIcon size={16} />
               </button>
             )}

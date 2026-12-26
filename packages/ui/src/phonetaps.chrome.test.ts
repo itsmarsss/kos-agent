@@ -98,7 +98,8 @@ const ROUTES: Array<[string, string, string?]> = [
   ["a secret's page", "/secrets", `document.querySelector('[data-row-id="rogers-mill-9xq1"] [data-row-main]')?.click()`],
   ["the vault's card", "/secrets", `document.querySelector(".page-bar .status-chip--opens")?.click()`],
   ["an ask's pane", "/inbox", `document.querySelector(".list-row [data-row-main]")?.click()`],
-  ["the mode menu", "/chats/primary%3Aowner", `document.querySelector(".mode-chip-main")?.click()`],
+  ["the message box's plus", "/chats/primary%3Aowner", `document.querySelector(".composer-plus")?.click()`],
+  ["the message box's menu", "/chats/primary%3Aowner", `(async () => { document.querySelector(".composer-plus")?.click(); await new Promise((r) => setTimeout(r, 300)); [...document.querySelectorAll(".kos-menu-row")].find((e) => e.textContent.includes("Model and mode"))?.click(); })()`],
   ["a chat's Configure sheet", "/chats/primary%3Aowner", `(${CONFIGURE})(() => [...document.querySelectorAll(".chatcfg .chips button")].find((e) => e.textContent === "Auto")?.click(), 1)`],
   ["the sheet's tools", "/chats/primary%3Aowner", `(${CONFIGURE})(() => [...document.querySelectorAll(".chatcfg .list-pane-section")].find((e) => e.getAttribute("aria-label") === "Tools")?.scrollIntoView({ block: "start" }), -1)`],
   ["a panel's All over its first row", "/home", `document.querySelector('[aria-label="All of Chats"]')?.scrollIntoView({ block: "center" })`],
@@ -526,6 +527,8 @@ describe.skipIf(!CHROME)("the dashboard under a finger at 390 px, in a real Chro
         for (const end = Date.now() + BOUND_MS; !(await value<boolean>(`!!document.querySelector(".chats-composer textarea") && !!document.querySelector(".chats-thread .kos-ask button")`)) && Date.now() < end; await pause(100));
         await value(`(() => { const t = document.querySelector(".chats-composer textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "one\\ntwo\\nthree\\nfour\\nfive\\nsix"); t.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
         await pause(500);
+        // The box is at its height, rather than on its way to it.
+        await value(`Promise.allSettled(document.querySelector(".chats-composer").getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().iterations !== Infinity).map((a) => a.finished)).then(() => true)`);
         const m = await value<{ window: number; root: string; doc: number; bar: number; thread: [number, number]; composer: [number, number]; send: number; lines: number; asks: Array<{ name: string; top: number; bottom: number }> }>(`(() => {
           const box = (s) => document.querySelector(s).getBoundingClientRect();
           const thread = document.querySelector(".chats-thread");

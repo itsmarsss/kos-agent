@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HoldMore, Menu, type MenuItem, MessageBox, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, useAutoGrow, useGrowing, useHeldMenu, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, HoldMore, Menu, type MenuItem, MessageBox, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, useAutoGrow, useGrowing, useHeldMenu, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
 
@@ -2909,6 +2909,7 @@ export function ChatsPage({
                       // Where the focus goes after the last ask here is decided from the keyboard.
                       data-after-ask=""
                       aria-label={`Message ${active.title}`}
+                      aria-describedby={dictation.heard ? HEARD_MARK_ID : undefined}
                       rows={1}
                       value={draft}
                       // On a narrow window the hints ran out of the box: who it goes to is the part to keep.

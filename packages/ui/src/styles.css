@@ -2724,7 +2724,7 @@ li:hover .chats-more,
 .chats-composer .hl textarea.hl-area { padding: 0.3rem 0.1rem; border-color: transparent; min-height: 0; }
 .chats-composer .hl textarea.hl-area:focus { border-color: transparent; }
 /* What is heard stands where the words typed do, their border's width in. */
-.chats-composer .composer-heard { padding-inline: calc(0.1rem + 1px); }
+.chats-composer .composer-heard { padding: calc(0.3rem + 1px) calc(0.1rem + 1px); }
 /* What the box cannot answer with, and the way to put it right. */
 .composer-problem { display: block; margin-bottom: 0.4rem; color: var(--warn); font-size: var(--text-sm); text-decoration: none; overflow-wrap: anywhere; }
 .composer-problem:hover { text-decoration: underline; }

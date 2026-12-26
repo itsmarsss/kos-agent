@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { useRef, useState, type ReactElement } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { TurnRecall as Recall } from "./api.js";
-import { claimTitle, groupRecall, TurnRecall } from "./TurnRecall.js";
+import { claimTitle, groupRecall, recallCounts, RecallPanel } from "./TurnRecall.js";
 
 afterEach(cleanup);
 // jsdom has no ResizeObserver; the panel's body watches its height with one, for its fades and its scrollbar.
@@ -27,9 +28,23 @@ const school: Recall = {
   events: [{ id: 9, role: "owner", text: "we moved the tea", ts: Date.now() - 3 * 3600_000 }],
 };
 
+/** What opens the panel, as the message box's plus does. */
+function Opener({ recalled, kept }: { recalled: Recall; kept?: string }): ReactElement {
+  const [shown, setShown] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button type="button" ref={anchor} onClick={() => setShown(true)}>
+        Add
+      </button>
+      {shown && <RecallPanel recalled={recalled} counts={recallCounts(recalled)} kept={kept} anchor={anchor} onLeave={() => setShown(false)} onClose={() => (setShown(false), anchor.current?.focus())} />}
+    </>
+  );
+}
+
 const open = (recalled: Recall): HTMLElement => {
-  render(<TurnRecall recalled={recalled} />);
-  fireEvent.click(screen.getByRole("button", { name: /^Memory:/ }));
+  render(<Opener recalled={recalled} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
   return screen.getByRole("dialog");
 };
 
@@ -54,28 +69,14 @@ describe("a claim's title", () => {
 });
 
 describe("what the last turn was given from memory", () => {
-  it("counts in the chip and opens on a press", () => {
-    render(<TurnRecall recalled={school} />);
-    const chip = screen.getByRole("button", { name: /^Memory:/ });
-    expect(chip.querySelector(".recall-words")?.textContent).toBe("4 things it knows · 1 past note");
-    // What a narrow composer shows instead: the glyph and the total.
-    expect(chip.querySelector(".recall-count")?.textContent).toBe("5");
-    expect(chip.getAttribute("aria-label")).toBe("Memory: 4 things it knows · 1 past note");
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(chip);
+  it("says how much came along, the chat's memory, and where to find it", () => {
+    render(<Opener recalled={school} kept="Chat memory full · 40 of 40 messages" />);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
     const dialog = screen.getByRole("dialog", { name: "What KOS remembered for this turn" });
     expect(within(dialog).getByText("4 things it knows · 1 past note")).toBeTruthy();
+    expect(within(dialog).getByText("Chat memory full · 40 of 40 messages")).toBeTruthy();
     expect(within(dialog).getByRole("link", { name: /school/ }).getAttribute("href")).toBe("#/project/school");
     expect(within(dialog).getByRole("link", { name: "Open in Memory" }).getAttribute("href")).toBe("#/memory?tab=claims&ids=1,2,3,4");
-  });
-
-  it("carries a full chat memory on its chip, where a narrow composer has no room for the meter", () => {
-    render(<TurnRecall recalled={school} kept="Chat memory full · 40 of 40 messages" meter="full" />);
-    const chip = screen.getByRole("button", { name: /^Memory:/ });
-    expect(chip.getAttribute("aria-label")).toBe("Memory: 4 things it knows · 1 past note, chat memory full");
-    expect(chip.querySelector('.recall-meter[data-meter="full"]')).not.toBeNull();
-    fireEvent.click(chip);
-    expect(within(screen.getByRole("dialog")).getByText("Chat memory full · 40 of 40 messages")).toBeTruthy();
   });
 
   it("groups pinned first, then the project, everywhere and the moments", () => {
@@ -160,7 +161,7 @@ describe("what the last turn was given from memory", () => {
     expect(document.activeElement).toBe(find);
     fireEvent.keyDown(find, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Memory:/ }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add" }));
   });
 
   it("sends only moments to the Memory page's log", () => {
@@ -178,10 +179,10 @@ describe("what the last turn was given from memory", () => {
     try {
       render(
         <div className="composer-box">
-          <TurnRecall recalled={school} />
+          <Opener recalled={school} />
         </div>,
       );
-      fireEvent.click(screen.getByRole("button", { name: /^Memory:/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
       const { style } = screen.getByRole("dialog");
       expect(style.getPropertyValue("--recall-y")).toBe(`${window.innerHeight - 300 + 8}px`);
       expect(style.getPropertyValue("--recall-h")).toBe("284px");
@@ -194,14 +195,14 @@ describe("what the last turn was given from memory", () => {
   it("closes when the focus leaves it on a desktop", () => {
     render(
       <>
-        <TurnRecall recalled={school} />
+        <Opener recalled={school} />
         <button type="button">elsewhere</button>
       </>,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Memory:/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog.getAttribute("aria-modal")).toBeNull();
-    fireEvent.blur(within(dialog).getAllByRole("button", { name: /Owner|Name/ })[0]!, { relatedTarget: screen.getByRole("button", { name: /^Memory:/ }) });
+    fireEvent.blur(within(dialog).getAllByRole("button", { name: /Owner|Name/ })[0]!, { relatedTarget: screen.getByRole("button", { name: "Add" }) });
     expect(screen.queryByRole("dialog")).not.toBeNull();
     fireEvent.blur(dialog, { relatedTarget: screen.getByRole("button", { name: "elsewhere" }) });
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -222,22 +223,9 @@ describe("what the last turn was given from memory", () => {
     }
   });
 
-  it("shuts when the next turn's memory comes, and says nothing of a lost time", () => {
-    const { rerender } = render(<TurnRecall recalled={school} />);
-    fireEvent.click(screen.getByRole("button", { name: /^Memory:/ }));
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    rerender(<TurnRecall recalled={{ at: 2, projectSlug: null, facts: [], events: [] }} />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    rerender(<TurnRecall recalled={{ at: 3, projectSlug: null, facts: [], events: [{ id: 1, role: "owner", text: "hi", ts: Number.NaN }] }} />);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^Memory:/ }));
-    expect(screen.getByRole("dialog").querySelector("time")).toBeNull();
-    expect(screen.getByText("You said")).toBeTruthy();
-  });
-
-  it("says so when nothing matched", () => {
-    render(<TurnRecall recalled={{ at: 1, projectSlug: null, facts: [], events: [] }} />);
-    expect(screen.getByText("nothing matched")).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+  it("says nothing of a lost time", () => {
+    const dialog = open({ at: 3, projectSlug: null, facts: [], events: [{ id: 1, role: "owner", text: "hi", ts: Number.NaN }] });
+    expect(dialog.querySelector("time")).toBeNull();
+    expect(within(dialog).getByText("You said")).toBeTruthy();
   });
 });

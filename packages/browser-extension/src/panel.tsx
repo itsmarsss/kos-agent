@@ -1,6 +1,6 @@
 import { askRisk, briefModel, KOS_SEED, timeMarks, writeRef, type AskView, type ChatMode } from "@kos/shared";
 import type { BlobMood } from "@kos/shared/blobmotion";
-import { AskCard, type BoxModel, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, spring, StepPicture, StepsIcon, StepTime, stoppingWords, type Stopping, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots, useStopping } from "@kos/kit";
+import { AskCard, type BoxModel, ChevronDown, Chips, Collapse, ComposeIcon, COMPOSER_ROWS, Countdown, ease, Elapsed, Face, GlobeIcon, HandIcon, HEARD_MARK_ID, IconButton, Markdown, MessageBox, MessageTime, PageIcon, Pill, QuoteLine, spring, StepPicture, StepsIcon, StepTime, stoppingWords, type Stopping, TimeLine, type Tone, useDismiss, useOverlayScroll, useAutoGrow, useTimeReveal, WorkingDots, useStopping } from "@kos/kit";
 import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -1410,6 +1410,7 @@ function Composer({
           value={text}
           placeholder={online ? (waiting ? waitingWords : quoting ? "Ask about the selection" : "Message KOS, / for commands, @ to name things") : k?.held ? "Disconnected. Connect it from the KOS icon." : k ? `${linkWords(k).word}. See the KOS icon.` : "KOS is not connected"}
           disabled={!online}
+          aria-describedby={draft.mark ? HEARD_MARK_ID : undefined}
           onChange={(e) => {
             voice?.machine.clearNote();
             setReturned("");

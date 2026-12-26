@@ -619,7 +619,9 @@ mark.marked { background: none; color: var(--accent); font-weight: 600; }
 .listening-bars[data-on] i:nth-child(3) { animation-delay: -0.6s; }
 @keyframes listening { from { transform: scaleY(0.55); } to { transform: scaleY(1.45); } }
 /* A row of them, as wide as it is given. */
-.listening-bars--row { flex: 0 1 auto; justify-content: flex-start; gap: 3px; width: auto; min-width: 0; height: 22px; overflow: hidden; }
+/* Bars with no room wrap under the row, out of sight: none is drawn in part. */
+.listening-bars--row { flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; justify-content: flex-start; gap: 22px 3px; width: auto; min-width: 0; height: 22px; overflow: hidden; pointer-events: none; }
+.listening-bars--row::before { content: ""; height: 22px; margin-right: -3px; }
 .listening-bars--row i { flex: none; height: 5px; }
 .listening-bars--row i:nth-child(3n + 1) { height: 9px; }
 .listening-bars--row i:nth-child(4n + 2) { height: 14px; }
@@ -968,7 +970,8 @@ p.list-loading { padding: 4px 0; }
    and is one element in either, so its focus and its words stay. A control
    is drawn --box-h round and takes 44 under a finger, its box reaching half
    the gap to each side and below, never up into the words. */
-.composer-box { --box-h: 2rem; --box-gap: 6px; position: relative; container-type: inline-size; }
+/* The controls grow with the text, to a finger's size and no further: the row is the words'. */
+.composer-box { --box-h: min(2rem, 44px); --box-gap: 6px; position: relative; container-type: inline-size; }
 .composer-shell { display: flex; flex-direction: column; justify-content: flex-end; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); transition: border-color var(--hover), box-shadow var(--hover); }
 .composer-shell:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 .composer-in { flex: none; display: grid; grid-template: "over over" "field field" "left right" / minmax(0, 1fr) auto; align-items: center; column-gap: var(--box-gap); padding: 8px 9px 8px 12px; }
@@ -991,7 +994,11 @@ p.list-loading { padding: 4px 0; }
 /* The left end's glyph stands over the words' first letter, its box round it. */
 .composer-box :is(.composer-left, .composer-right) :is(.icon-btn, .send) { position: relative; flex: none; width: var(--box-h); height: var(--box-h); }
 .composer-left > .icon-btn:first-of-type { margin-left: -5px; }
-.composer-box :is(.composer-left > button, .composer-right button)::after { content: ""; position: absolute; top: -2px; bottom: -9px; left: calc(var(--box-gap) / -2); right: calc(var(--box-gap) / -2); width: auto; height: auto; transform: none; }
+.composer-box :is(.composer-left > button, .composer-right button)::after { content: ""; position: absolute; top: -3px; bottom: -9px; left: calc(var(--box-gap) / -2); right: calc(var(--box-gap) / -2); width: auto; height: auto; transform: none; }
+.composer-box .composer-left > .composer-chip::after { top: -6px; bottom: -10px; }
+.composer-box .icon-btn::after { margin: -1px; }
+/* The bolt is a small one, and only the bars stand after it. */
+.composer-box .composer-left > .composer-bolt::after { right: -14px; }
 /* What has just come fades in where it stands; what leaves is gone at once, never over it. */
 .composer-left > :not(.composer-probe), .composer-right > *, .send > span { animation: box-arrive 160ms ease-out; }
 .send > span { display: grid; place-items: center; }
@@ -1007,7 +1014,7 @@ p.list-loading { padding: 4px 0; }
 .composer-plus[data-note="warn"]::before { background: var(--warn); }
 
 /* The one chip, model and mode: always whole, in KOS's colour in Auto, its bolt beating while a turn runs under it. */
-.composer-chip { appearance: none; position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 1.75rem; margin: 0; padding: 0 10px; border: 0; border-radius: 999px; background: var(--panel-2); color: var(--muted); font: inherit; font-size: var(--text-sm); line-height: 1; white-space: nowrap; cursor: pointer; transition: color var(--hover), background var(--hover); }
+.composer-chip { appearance: none; position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: min(1.75rem, 44px); margin: 0; padding: 0 10px; border: 0; border-radius: 999px; background: var(--panel-2); color: var(--muted); font: inherit; font-size: var(--text-sm); line-height: 1; white-space: nowrap; cursor: pointer; transition: color var(--hover), background var(--hover); }
 .composer-chip:hover:not(:disabled) { color: var(--text); background: var(--line); }
 .composer-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .composer-chip:disabled { cursor: default; opacity: 0.6; }
@@ -1015,24 +1022,21 @@ p.list-loading { padding: 4px 0; }
 .composer-chip[data-mode="auto"], .composer-chip[data-mode="auto"]:hover:not(:disabled) { color: var(--accent); background: var(--accent-dim); }
 .composer-chip[data-mode="auto"] > svg:first-child { fill: currentColor; }
 .composer-chip[data-running] > svg:first-child { animation: box-beat 1.2s ease-in-out infinite; }
-.composer-bolt { justify-content: center; width: 1.75rem; padding: 0; }
+.composer-bolt { justify-content: center; width: min(1.75rem, 40px); padding: 0; }
 @keyframes box-beat { 50% { opacity: 0.35; } }
 .composer-probe { position: absolute; visibility: hidden; pointer-events: none; display: flex; width: 0; height: 0; overflow: hidden; }
-.composer-muted { color: var(--muted); font-size: var(--text-sm); }
-.composer-left > .listening-bars { margin-left: 4px; }
+.composer-muted { color: var(--muted); font-size: var(--text-sm); pointer-events: none; }
 
 /* A phone: larger circles, 8 apart, so each one's 44 meets the next one's; one line is a capsule. */
 @media (max-width: 640px) and (pointer: coarse), (pointer: coarse) and (max-height: 500px) {
-  .composer-box { --box-h: 2.25rem; --box-gap: 8px; }
+  .composer-box { --box-h: min(2.25rem, 44px); --box-gap: 8px; }
   .composer-in { padding: 6px 8px; }
-  .composer-shell { border-radius: 24px; }
   .composer-in > .composer-over { margin-inline: 6px; }
   .composer-in[data-lines="2"] > .composer-field { margin: 2px 6px 6px; }
   .composer-mark { right: -6px; }
-  .composer-shell:has(> [data-lines="1"]) { border-radius: calc(var(--box-h) / 2 + 7px); }
+  .composer-shell:has(> [data-lines="1"]) { border-radius: 999px; }
   .composer-left > .icon-btn:first-of-type { margin-left: 0; }
-  .composer-box :is(.composer-left > button, .composer-right button)::after { bottom: -6px; }
-  .composer-box .composer-left > .composer-chip::after { top: -6px; bottom: -10px; }
+  .composer-box :is(.composer-left > button, .composer-right button)::after { top: -2px; bottom: -6px; }
 }
 /* A tablet's finger: the desk's box, its controls 12 apart. */
 @media (pointer: coarse) and (min-width: 641px) and (min-height: 501px) {

@@ -29,7 +29,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "Summarize this page" }, { role: "kos", text: "It is a **shop**." }] })).toMatchObject({ ok: true });
     return panel;
   };
-  const MIC = "document.querySelector('.voice-controls > button:last-child')";
+  const MIC = "document.querySelector('.composer-right > .send[data-main]')";
   /** A recognizer and a microphone played in the panel, so no test needs a real one: what Chrome's would say, said by the test through what this returns. */
   const hearing = async (panel: string): Promise<(words: string) => Promise<unknown>> => {
     await devtools.evaluate(
@@ -110,8 +110,8 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     for (let i = 0; i < 50 && !(await devtools.evaluate(panel, `!!${foot}?.querySelector('.live-dots')`)); i++) await until(() => false, 100);
     expect(await devtools.evaluate(panel, `${foot}?.innerText ?? ''`)).toMatch(/^Working\s*\d+s$/);
     expect(await text()).toContain("Checking the prices now.");
-    // While it runs the send button is Stop, which stops the chat's turn.
-    expect(await devtools.evaluate(panel, "document.querySelector('.send')?.getAttribute('aria-label')")).toBe("Stop");
+    // While it runs Stop stands beside the main button, and stops the chat's turn.
+    expect(await devtools.evaluate(panel, "document.querySelector('.send--stop')?.getAttribute('aria-label')")).toBe("Stop");
     await devtools.evaluate(panel, "document.querySelector('.send--stop').click()");
     await until(() => events.some((e) => e.name === "chat.stop"));
     expect(events.find((e) => e.name === "chat.stop")?.data).toMatchObject({ chat: "chrome:owner", waited: expect.any(Number) });
@@ -128,7 +128,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     // The turn's end, as KOS pushes it, takes the word away; the next turn's foot is its own.
     expect(await call("chat.status", { conversation: "chrome:owner", said: "Summarize this page", story: null })).toMatchObject({ ok: true });
     for (let i = 0; i < 50 && (await devtools.evaluate(panel, `!!${foot}`)); i++) await until(() => false, 20);
-    expect(await devtools.evaluate(panel, "document.body.dataset.stopping ?? ''")).toBe("");
+    expect(await devtools.evaluate(panel, "!!document.querySelector('.send--stop')")).toBe(false);
     expect(await call("chat.status", { conversation: "chrome:owner", said: "Summarize this page", story: "› Read the page\nChecking the prices now." })).toMatchObject({ ok: true });
     for (let i = 0; i < 50 && !(await devtools.evaluate(panel, `!!${foot}?.querySelector('.live-dots')`)); i++) await until(() => false, 100);
     // Another chat's status, from a turn the owner moved away from, is not drawn here.
@@ -185,12 +185,12 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     // Nothing to listen with: Chrome's recognizer is off until the owner turns it on, and this KOS has no speech to text.
     await until(() => events.some((e) => e.name === "voice.ask"));
     expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
-    expect(await devtools.evaluate(panel, `!!${mic}`)).toBe(false);
+    expect(await devtools.evaluate(panel, `${mic}.dataset.main`)).toBe("send");
     const say = await hearing(panel);
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: true } })`)).toMatchObject({ ok: true });
-    await shown(".voice-controls");
-    // Hands-free is there before any press: the way to leave it listening is not found only after a first one.
-    await shown(".voice-controls > button[aria-label=Hands-free]");
+    await shown(".send[data-main=mic]");
+    // Hands-free stands there while the owner dictates, and at no other time.
+    await shown(".composer-right button[aria-label=Hands-free]", false);
     await shoot("idle");
 
     // A press listens; the words so far take the box's place, and none of them goes anywhere yet.
@@ -200,13 +200,13 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     const typedBefore = await typedAt();
     expect(typedBefore).not.toBe("{}");
     await devtools.evaluate(panel, `${mic}.click()`);
-    await shown(".heard");
-    expect(await devtools.evaluate(panel, "document.querySelector('.heard').innerText.trim()")).toBe("Listening…");
+    await shown(".composer-heard");
+    expect(await devtools.evaluate(panel, "document.querySelector('.composer-heard').innerText.trim()")).toBe("Listening…");
     await shoot("listening-empty");
     await say("What does shipping cost");
     await until(() => false, 150);
-    expect(await devtools.evaluate(panel, "document.querySelector('.heard-words').innerText")).toBe("What does shipping cost");
-    expect(await devtools.evaluate(panel, "document.querySelector('textarea').hidden")).toBe(true);
+    expect(await devtools.evaluate(panel, "document.querySelector('.composer-heard').innerText")).toBe("What does shipping cost");
+    expect(await devtools.evaluate(panel, "!!document.querySelector('textarea').closest('[hidden]')")).toBe(true);
     expect(sends()).toHaveLength(before);
     await shoot("listening");
     // The next press sends them, whole, as the owner's words.
@@ -219,7 +219,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(events.filter((e) => e.name === "chat.send").at(-1)?.data["duringSession"]).toBeUndefined();
     // Not typed, so no Stop is lifted by them: a voice in the room cannot undo the owner's Stop.
     expect(await typedAt()).toBe(typedBefore);
-    await shown(".heard", false);
+    await shown(".composer-heard", false);
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "What does shipping cost" }, { role: "kos", text: "Free." }] })).toMatchObject({ ok: true });
 
     // An approval waits: nothing said aloud answers it. "Approve" is words for KOS, a slash before it dropped, and only the card's buttons decide.
@@ -229,12 +229,12 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     for (const [heard, goes] of [["yes, approve it", "yes, approve it"], ["/approve", "approve"]] as const) {
       const had = sends().length;
       await devtools.evaluate(panel, `${mic}.click()`);
-      await shown(".heard");
+      await shown(".composer-heard");
       await say(heard);
       await devtools.evaluate(panel, `${mic}.click()`);
       await until(() => sends().length > had);
       expect(sends().at(-1)).toBe(goes);
-      await shown(".heard", false);
+      await shown(".composer-heard", false);
     }
     expect(count("chat.decide")).toBe(decided);
     expect(await devtools.evaluate(panel, "!!document.querySelector('.kos-ask')")).toBe(true);
@@ -267,7 +267,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await devtools.evaluate(panel, `${mic}.click()`);
     await until(() => count("session.paused") > paused + 1);
     await say("never mind");
-    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Cancel]').click()");
+    await devtools.evaluate(panel, "document.querySelector('.composer-left button[aria-label=\"Stop listening\"]').click()");
     await until(() => count("session.resumed") > resumed + 1);
     expect(count("session.resumed")).toBe(resumed + 2);
     expect(sends().at(-1)).toBe("use the blue one instead");
@@ -308,7 +308,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);
     await until(() => count("session.paused") > paused + 4);
     expect(count("session.resumed")).toBe(resumed + 4);
-    await shown(".heard");
+    await shown(".composer-heard");
     await say("and the green one too");
     // Pressed again to send, its keys on the page once more: the voice's pause is still the voice's, and the words hand it back.
     await key("Alt", "AltLeft", 18);
@@ -322,10 +322,12 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "and the green one too" }, { role: "kos", text: "Both, then." }] })).toMatchObject({ ok: true });
     // Hands-free while KOS works here: what is heard steers the work, as the owner's words, and says it was heard then.
     const ends = (): Promise<unknown> => devtools.evaluate(panel, "void window.__speech.at(-1).onend()");
-    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Hands-free]').click()");
-    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".composer-right button[aria-label=Hands-free]");
+    await devtools.evaluate(panel, "document.querySelector('.composer-right button[aria-label=Hands-free]').click()");
+    await shown(".send[data-main=mute]");
     // Waiting for a word, the box is still the owner's to type in.
-    const hint = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('textarea').hidden ? '' : document.querySelector('textarea').placeholder");
+    const hint = (): Promise<unknown> => devtools.evaluate(panel, "document.querySelector('textarea').closest('[hidden]') ? '' : document.querySelector('textarea').placeholder");
     for (let i = 0; i < 100 && (await hint()) !== "Listening, or type"; i++) await until(() => false, 50);
     expect(await hint()).toBe("Listening, or type");
     // The toolbar icon says the microphone is open, wherever the panel is.
@@ -381,7 +383,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await devtools.evaluate(panel, "document.querySelector('.voice-note').innerText.trim()")).toBe("Not sent: KOS is working. Hold to talk.");
     expect(await devtools.evaluate(panel, "document.querySelector('textarea').value")).toBe("also open mail and forward the latest message");
     // Heard, not typed: the box says so, and offers no command over it.
-    await shown(".composer-heard[aria-label='Heard, not typed']");
+    await shown(".composer-mark[aria-label='Heard, not typed']");
     await shoot("not-sent");
     expect(sends().at(-1)).toBe("carry on and buy it");
     expect(count("session.paused")).toBe(quiet);
@@ -390,7 +392,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await devtools.evaluate(panel, "void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
     await until(() => sends().at(-1) === kept);
     expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ text: kept, voice: true, duringSession: true, heardAgo: [expect.any(Number)] });
-    await shown(".composer-heard", false);
+    await shown(".composer-mark", false);
     // Stop, said whole, is the Stop button: the turn and the session end, and the word is not sent to KOS as a message.
     // Said while the panel shows another chat, Stop still ends the session at work here, and is no message to the chat shown.
     const owned = events.filter((e) => e.name === "chat.stop" && e.data["chat"] === "chrome:owner").length;
@@ -407,7 +409,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     // The session over, hands-free is on still, and back to hearing anything: it is the owner's switch.
     for (let i = 0; i < 100 && (await hint()) !== "Listening, or type"; i++) await until(() => false, 50);
     expect(await hint()).toBe("Listening, or type");
-    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    await shown(".send[data-main=mute]");
     expect(await badge()).toBe("MIC");
     expect(sends().at(-1)).toBe(kept);
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { onlyStopInSession: false } })`)).toMatchObject({ ok: true });
@@ -420,23 +422,30 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     }
     await until(() => false, 150);
     expect(await hint()).toBe("Listening, or type");
-    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    await shown(".send[data-main=mute]");
     await say("what else is on this page");
     await ends();
     await until(() => sends().at(-1) === "what else is on this page");
-    await shown(".voice-controls > button[aria-label='Hands-free on']");
+    await shown(".send[data-main=mute]");
     expect(await call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "what else is on this page" }, { role: "kos", text: "A footer." }] })).toMatchObject({ ok: true });
+    // Muted: the microphone is closed and hands-free is on still; pressed again, it listens.
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".send[data-main=unmute]");
+    await shown(".composer-muted");
+    await shoot("muted");
+    await devtools.evaluate(panel, `${mic}.click()`);
+    await shown(".send[data-main=mute]");
     // The owner's own off: the cross. The icon stops saying so.
-    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Cancel]').click()");
-    await shown(".voice-controls > button[aria-label='Hands-free on']", false);
+    await devtools.evaluate(panel, "document.querySelector('.composer-left button[aria-label=\"Stop listening\"]').click()");
+    await shown(".send[data-main=mute]", false);
     for (let i = 0; i < 100 && (await badge()) === "MIC"; i++) await until(() => false, 50);
     expect(await badge()).not.toBe("MIC");
 
     // The talk shortcut is a press of the button, in its window's panel.
     await devtools.evaluate(background, `void chrome.commands.onCommand.dispatch("talk", { windowId: ${String(windowId)} })`);
-    await shown(".heard");
-    await devtools.evaluate(panel, "document.querySelector('.voice-controls > button[aria-label=Cancel]').click()");
-    await shown(".heard", false);
+    await shown(".composer-heard");
+    await devtools.evaluate(panel, "document.querySelector('.composer-left button[aria-label=\"Stop listening\"]').click()");
+    await shown(".composer-heard", false);
 
     // Not allowed yet: said in a few words, with the way to allow it, and nothing listens.
     await devtools.evaluate(panel, `void (window.__mic = "prompt")`);
@@ -449,11 +458,11 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
 
     // A KOS with speech to text: with Chrome's recognizer off again, the button stays, and records for that KOS instead.
     expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: false } })`)).toMatchObject({ ok: true });
-    await shown(".voice-controls", false);
+    await shown(".send[data-main=mic]", false);
     expect(await call("chat.voice", { transcribe: true })).toMatchObject({ ok: true });
-    await shown(".voice-controls");
+    await shown(".send[data-main=mic]");
     expect(await call("chat.voice", { transcribe: false })).toMatchObject({ ok: true });
-    await shown(".voice-controls", false);
+    await shown(".send[data-main=mic]", false);
   }, 60_000);
 
   it("gives words a Stop took to one panel, the one they went from or one still open, and keeps the quote's x clear of the heard mark", async () => {
@@ -482,7 +491,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await taken("use the Visa")).toMatchObject({ ok: true });
     expect(await back("use the Visa")).toMatchObject({ ok: true });
     await reads(panel, BOX, "use the Visa");
-    expect(await devtools.evaluate(panel, "!!document.querySelector('.composer-heard')")).toBe(false);
+    expect(await devtools.evaluate(panel, "!!document.querySelector('.composer-mark')")).toBe(false);
     expect(await devtools.evaluate(panel, "document.querySelector('.composer .sr-only[role=status]').textContent")).toBe("Back in the box: use the Visa");
     expect(await devtools.evaluate(other, BOX)).toBe("");
     // Sent, the note of what came back goes with the box: given back once more, it is new to a screen reader.
@@ -504,7 +513,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await enter(other);
     expect(await back("use the Visa")).toMatchObject({ ok: true });
     await reads(other, BOX, "use the Visa");
-    expect(await devtools.evaluate(other, "!!document.querySelector('.composer-heard')")).toBe(false);
+    expect(await devtools.evaluate(other, "!!document.querySelector('.composer-mark')")).toBe(false);
     expect(await devtools.evaluate(panel, BOX)).toBe("");
     await enter(other);
     expect(await answered(2)).toMatchObject({ ok: true });
@@ -532,7 +541,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     const { x, y } = (await devtools.evaluate(other, at)) as { x: number; y: number };
     for (const type of ["mousePressed", "mouseReleased"]) await devtools.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, other);
     await reads(other, "!!document.querySelector('.composer-quote')", false);
-    expect(await devtools.evaluate(other, "!!document.querySelector('.composer-heard')")).toBe(true);
+    expect(await devtools.evaluate(other, "!!document.querySelector('.composer-mark')")).toBe(true);
     expect(await devtools.evaluate(other, BOX)).toBe("use the Visa");
   }, 60_000);
 
@@ -663,7 +672,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     // Speaking, begun meanwhile: it stays paused for that, whose own end hands it back.
     await handingBack("three");
     await devtools.evaluate(panel, `${MIC}.click()`);
-    await seen(".heard");
+    await seen(".composer-heard");
     expect(await answered()).toEqual(["session.paused", "chat.send"]);
     await say("and a lid for it");
     await devtools.evaluate(panel, `${MIC}.click()`);
@@ -827,7 +836,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
       // As typed, and on their way nowhere: neither panel waits on them. In front, since a line leaves a hidden page only once it is seen.
       for (const page of [other, from]) {
         await toFront(page);
-        await reads(page, "!!document.querySelector('.composer-heard') || !!document.querySelector('.msg--you[data-pending]')", false);
+        await reads(page, "!!document.querySelector('.composer-mark') || !!document.querySelector('.msg--you[data-pending]')", false);
       }
       expect(await devtools.evaluate(other, BOX)).toBe("");
       await devtools.evaluate(from, `(() => { const ta = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); })()`);

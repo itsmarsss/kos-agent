@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-import { BOX_MICS, BOX_SETTLE_MS, BOX_WIDTHS, BOX_WORDS, boxNewcomers, boxRow, possibleBox, type BoxRow, type BoxState } from "./composerbox.js";
+import { BOX_MICS, BOX_SETTLE_MS, BOX_WIDTHS, BOX_WORDS, boxChipWords, boxNewcomers, boxRow, possibleBox, type BoxRow, type BoxState } from "./composerbox.js";
 
 const contract = JSON.parse(readFileSync(new URL("../fixtures/composer.json", import.meta.url), "utf8")) as {
   settleMs: number;
@@ -50,5 +50,14 @@ describe("the message box's controls", () => {
     expect(boxNewcomers(at({ mic: "handsfree" }), at({ mic: "muted" }))).toEqual(["unmute"]);
     expect(boxNewcomers(at({ working: true }), at({}))).toEqual([]);
     expect(boxNewcomers(at({ auto: true }), at({ auto: true }))).toEqual([]);
+  });
+
+  it("say the fullest words first, a model's name whole or not at all, and Auto's sign to the last", () => {
+    const model = { name: "Sonnet 5 with 1M context", brief: "Sonnet 5" };
+    const words = (mode: Parameters<typeof boxChipWords>[0], m?: typeof model): string[] => boxChipWords(mode, 0, m).map((f) => f.words);
+    expect(words({ mode: "ask" }, model)).toEqual(["Sonnet 5 with 1M context · Ask", "Sonnet 5 · Ask", "Ask"]);
+    expect(words({ mode: "auto", until: 460 * 60_000 }, model)).toEqual(["Auto 7h 40m · Sonnet 5 with 1M context", "Auto 7h 40m · Sonnet 5", "Auto 7h 40m", "7h 40m"]);
+    expect(words({ mode: "auto", until: "task" })).toEqual(["Auto this task", "this task"]);
+    expect(words({ mode: "auto" }, { name: "Opus", brief: "Opus" })).toEqual(["Auto · Opus", "Auto"]);
   });
 });
