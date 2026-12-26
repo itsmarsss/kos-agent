@@ -164,9 +164,15 @@ export function cacheEnv(cache: string): Record<string, string> {
   };
 }
 
-/** In the container, where uvx's tools and pnpm's store go too: a project's command could write ~/.local there before Landlock held it. */
-function dataEnv(cache: string): Record<string, string> {
-  return { XDG_DATA_HOME: join(cache, "share"), XDG_STATE_HOME: join(cache, "state") };
+/**
+ * What a command Landlock holds is given besides, for what worked before it
+ * did: pnpm keeps its locks in /tmp unless told a runtime folder, and uvx's
+ * tools and pnpm's store go to ~/.local, which a project's may not write.
+ */
+function landlockEnv(tmp: string, cache: string | undefined): Record<string, string> {
+  const wall = containerWall()?.holds;
+  if (wall === undefined || wall === "none") return {};
+  return { XDG_RUNTIME_DIR: tmp, ...(cache ? { XDG_DATA_HOME: join(cache, "share"), XDG_STATE_HOME: join(cache, "state") } : {}) };
 }
 
 /**
@@ -255,7 +261,7 @@ export async function runShell(
           ...(opts.hidden ? { hidden: opts.hidden } : {}),
         };
   // A read-only run writes no cache; an approved one keeps its home's own.
-  const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : opts.dirs ? { ...cacheEnv(opts.dirs.cache), ...(isContained() ? dataEnv(opts.dirs.cache) : {}) } : {};
+  const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : { ...(opts.dirs ? cacheEnv(opts.dirs.cache) : {}), ...landlockEnv(tmp, opts.dirs?.cache) };
   try {
     return await runCaptured(jailedCommand(command, { ...jail, landlock: true }), {
       cwd: opts.cwd,

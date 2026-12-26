@@ -100,8 +100,8 @@ function encoded(p: Insn[]): Buffer {
 
 /**
  * The filter of a run meant to be offline under Landlock, whose own refusal
- * covers plain TCP alone: no socket but a unix one, so no MPTCP, no fast
- * open and no UDP either. Undefined for an architecture without one.
+ * covers plain TCP alone: no socket but a unix one, so no MPTCP and
+ * no UDP either. Undefined for an architecture without one.
  */
 export function offlineFilter(arch: NodeJS.Architecture = process.arch): Buffer | undefined {
   const a = ARCHES[arch];
