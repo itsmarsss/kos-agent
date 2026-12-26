@@ -1,3 +1,4 @@
+import DeviceCore
 import SwiftUI
 
 #if os(macOS)
@@ -306,6 +307,7 @@ public struct IconButton: View {
   private let lit: Bool
   private let help: String
   private let action: () -> Void
+  @Environment(\.isEnabled) private var enabled
   @State private var hovering = false
 
   public init(
@@ -321,7 +323,7 @@ public struct IconButton: View {
   }
 
   public var body: some View {
-    let on = hovering || lit
+    let hovering = hovering && enabled, on = hovering || lit
     Button(action: action) {
       Image(systemName: symbol)
         .font(bare ? .system(size: 8.5, weight: .bold) : .kos(.control, .semibold))
@@ -331,8 +333,8 @@ public struct IconButton: View {
         .overlay(Circle().strokeBorder(hovering && !bare ? (tint?.opacity(Theme.edge) ?? Theme.line) : .clear))
     }
     .buttonStyle(.plain)
-    .onHover { hovering = $0 }
-    .pointingHand()
+    .onHover { self.hovering = $0 }
+    .pointingHand(enabled)
     .animation(Theme.hover, value: hovering)
     .accessibilityLabel(label)
     .help(help)
@@ -747,6 +749,7 @@ public struct KOSButtonStyle: ButtonStyle {
     let round: CGFloat?
     let configuration: ButtonStyleConfiguration
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.kosLabelsGiveWay) private var givesWay
     @State private var hovering = false
 
     /// A capsule's ends are circular: continuous corners past half the height overshoot, and the fill and its inset
@@ -771,7 +774,7 @@ public struct KOSButtonStyle: ButtonStyle {
           .animation(Theme.hover, value: lit)
           .animation(Theme.press, value: configuration.isPressed)
       } else {
-        whole
+        LabelFit(givesWay: givesWay || large) { configuration.label }
           .font(.kos(small ? .detail : large ? .body : .control, .semibold))
           .foregroundStyle(foreground(lit))
           .padding(.horizontal, small ? 8 : large ? 16 : 12)
@@ -787,13 +790,6 @@ public struct KOSButtonStyle: ButtonStyle {
           .animation(Theme.hover, value: lit)
           .animation(Theme.press, value: configuration.isPressed)
       }
-    }
-
-    /// Its words on one line at their own width, whatever the row is given: a row with no room for it moves it, never
-    /// squeezes it. A `large` one is as wide as it is given.
-    @ViewBuilder
-    private var whole: some View {
-      if large { configuration.label } else { configuration.label.lineLimit(1).fixedSize() }
     }
 
     private func foreground(_ lit: Bool) -> Color {
@@ -844,7 +840,7 @@ public struct KOSLink: View {
       open(url)
     } label: {
       HStack(spacing: 3) {
-        Text(title).underline(hovering).lineLimit(1)
+        Text(title).underline(hovering)
         Image(systemName: "arrow.up.right")
           .font(.system(size: size * 0.72, weight: .bold))
           .offset(x: hovering ? 1.5 : 0, y: hovering ? -1.5 : 0)
@@ -919,8 +915,108 @@ public struct KOSChoices<Value: Hashable>: View {
   }
 }
 
+private struct LabelsGiveWayKey: EnvironmentKey {
+  #if os(iOS)
+  static let defaultValue = true
+  #else
+  static let defaultValue = false
+  #endif
+}
+
+extension EnvironmentValues {
+  /// A button's or a chip's words may be given less than their own width: on a phone, where the owner's text size can
+  /// outgrow the screen, and for a label that says itself what is cut (`NamedLabel`). Elsewhere never.
+  public var kosLabelsGiveWay: Bool {
+    get { self[LabelsGiveWayKey.self] }
+    set { self[LabelsGiveWayKey.self] = newValue }
+  }
+}
+
+/// A button's label on one line, never narrower than its words, wider when it asks (`maxWidth: .infinity`): a row
+/// with no room for it moves it, never squeezes it. One that `givesWay` is as its row makes it.
+private struct LabelFit<Label: View>: View {
+  let givesWay: Bool
+  @ViewBuilder let label: Label
+
+  var body: some View {
+    if givesWay { label } else { AtLeastItsOwn { label.lineLimit(1) } }
+  }
+
+  private struct AtLeastItsOwn: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+      guard let label = subviews.first else { return .zero }
+      return label.sizeThatFits(offer(proposal.width, label))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+      subviews.first?.place(at: bounds.origin, proposal: offer(bounds.width, subviews[0]))
+    }
+
+    private func offer(_ width: CGFloat?, _ label: LayoutSubview) -> ProposedViewSize {
+      ProposedViewSize(width: width.map { max($0, label.sizeThatFits(.unspecified).width) }, height: nil)
+    }
+  }
+}
+
+/// A button's words with a name of any length after them: the words always whole, the name cut in its middle when the
+/// row is short of room, all of it in the tooltip and for a screen reader.
+public struct NamedLabel: View {
+  private let words: String
+  private let name: String
+
+  public init(_ words: String, name: String) {
+    self.words = words
+    self.name = CalendarText.line(name)
+  }
+
+  public var body: some View {
+    HStack(spacing: 0) {
+      Text(verbatim: words + " ").fixedSize()
+      Text(verbatim: name).truncationMode(.middle)
+    }
+    .lineLimit(1)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Text(verbatim: "\(words) \(name)"))
+    .help(Text(verbatim: "\(words) \(name)"))
+  }
+}
+
+/// A question's foot: No at the left, the ways to say yes at the right, and under one another where they do not fit,
+/// so nothing is ever over No.
+public struct AnswerRow: Layout {
+  private let spacing: CGFloat
+
+  public init(spacing: CGFloat = 8) {
+    self.spacing = spacing
+  }
+
+  public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let (no, yes, beside) = measure(proposal.width, subviews)
+    let least = beside ? no.width + spacing + yes.width : max(no.width, yes.width)
+    let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? least
+    return CGSize(width: max(width, least), height: beside ? max(no.height, yes.height) : yes.height + spacing + no.height)
+  }
+
+  public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let (_, yes, _) = measure(bounds.width, subviews)
+    subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading, proposal: .unspecified)
+    subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.minY), anchor: .topTrailing, proposal: ProposedViewSize(yes))
+  }
+
+  private func measure(_ width: CGFloat?, _ subviews: Subviews) -> (no: CGSize, yes: CGSize, beside: Bool) {
+    precondition(subviews.count == 2, "a No and its yeses")
+    let no = subviews[0].sizeThatFits(.unspecified)
+    guard let width, width.isFinite else { return (no, subviews[1].sizeThatFits(.unspecified), true) }
+    let room = max(0, width - no.width - spacing)
+    let yes = subviews[1].sizeThatFits(ProposedViewSize(width: room, height: nil))
+    if yes.width <= room { return (no, yes, true) }
+    return (no, subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)), false)
+  }
+}
+
 /// Chips left to right, on to the next line when the next one does not fit, as flex-wrap lays them.
-/// `trailing` for a dialog's buttons, each line at the right.
+/// `trailing` for a dialog's buttons, each line at the right. One wider than a whole line is offered the line, and
+/// the row says how wide it came out, so what is beside it is pushed and never covered.
 public struct ChipFlow: Layout {
   let spacing: CGFloat
   let trailing: Bool
@@ -933,7 +1029,8 @@ public struct ChipFlow: Layout {
   public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let rows = self.rows(subviews, width: proposal.width ?? .infinity)
     // As wide as offered, as a block of flex-wrap is; its widest row when offered any width.
-    let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? rows.map(\.width).max() ?? 0
+    let widest = rows.map(\.width).max() ?? 0
+    let width = max(widest, proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 0)
     let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
     return CGSize(width: width, height: height)
   }
@@ -943,7 +1040,7 @@ public struct ChipFlow: Layout {
     for row in rows(subviews, width: bounds.width) {
       var x = trailing ? bounds.maxX - row.width : bounds.minX
       for i in row.items {
-        let size = subviews[i].sizeThatFits(.unspecified)
+        let size = size(subviews[i], in: bounds.width)
         subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
         x += size.width + spacing
       }
@@ -957,11 +1054,16 @@ public struct ChipFlow: Layout {
     var height: CGFloat = 0
   }
 
+  private func size(_ view: LayoutSubview, in width: CGFloat) -> CGSize {
+    let own = view.sizeThatFits(.unspecified)
+    return own.width <= width ? own : view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+  }
+
   private func rows(_ subviews: Subviews, width: CGFloat) -> [Row] {
     var rows: [Row] = []
     var row = Row()
     for (i, view) in subviews.enumerated() {
-      let size = view.sizeThatFits(.unspecified)
+      let size = size(view, in: width)
       let next = row.items.isEmpty ? size.width : row.width + spacing + size.width
       if !row.items.isEmpty && next > width {
         rows.append(row)
@@ -991,12 +1093,11 @@ public struct ChipStyle: ButtonStyle {
   private struct Chip: View {
     let selected: Bool
     let configuration: ButtonStyleConfiguration
+    @Environment(\.kosLabelsGiveWay) private var givesWay
     @State private var hovering = false
 
     var body: some View {
-      configuration.label
-        .lineLimit(1)
-        .fixedSize()
+      LabelFit(givesWay: givesWay) { configuration.label }
         .font(.kos(.detail, selected ? .semibold : .medium))
         .foregroundStyle(selected ? Theme.accent : hovering ? Theme.text : Theme.muted)
         // The kit's .chips button: 0.3rem by 0.65rem around a line of 1.4, 28 high.

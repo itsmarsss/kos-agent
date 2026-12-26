@@ -102,25 +102,23 @@ public struct ConsentView: View {
 
       VStack(spacing: 5) {
         Text("KOS wants to use this Mac").font(.kos(.title, .semibold)).foregroundStyle(Theme.text)
-        HStack(spacing: 4) {
-          Text("Asked from").foregroundStyle(Theme.muted).font(.kos(.control))
-          if let chat = model.chat {
-            KOSLink(model.requester, to: chat, size: KOSType.control.rawValue)
-          } else {
-            Text(model.requester).foregroundStyle(Theme.accent).font(.kos(.control, .medium))
-          }
-          if let kos = model.kos {
-            Text("on \(kos)").foregroundStyle(Theme.muted).font(.kos(.control)).lineLimit(1).truncationMode(.middle)
-          }
+          .multilineTextAlignment(.center)
+          .fixedSize(horizontal: false, vertical: true)
+        // A long name goes on under itself, whole: who asks is read before a yes.
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 4) { asker }
+          VStack(spacing: 2) { asker }.multilineTextAlignment(.center)
         }
       }
 
       Card(tone: Theme.accent, wash: true, padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)) {
-        Text(model.task)
-          .font(.kos(.dense))
-          .foregroundStyle(Theme.text)
-          .multilineTextAlignment(.leading)
-          .lineLimit(5)
+        // Longer than five lines, it scrolls, the sixth cut to say there is more.
+        NoTaller(than: KOSType.dense.scaled * 1.25 * 5.6) {
+          ViewThatFits(in: .vertical) {
+            task
+            OverlayScroll { task }
+          }
+        }
       }
 
       VStack(alignment: .leading, spacing: 7) {
@@ -163,15 +161,15 @@ public struct ConsentView: View {
       }
 
       VStack(alignment: .leading, spacing: 12) {
-        HStack(alignment: .bottom, spacing: 8) {
+        AnswerRow {
           Button("No", action: model.deny)
             .buttonStyle(KOSButtonStyle(.secondary))
             .keyboardShortcut(.cancelAction)
-          // An app with a long name puts Always on a line of its own.
           ChipFlow(spacing: 8, trailing: true) {
             if model.chosen?.keepable ?? true {
-              Button(alwaysLabel) { model.always(model.minutes, model.target) }
+              Button { model.always(model.minutes, model.target) } label: { NamedLabel("Always allow", name: model.chosen?.app ?? "the screen") }
                 .buttonStyle(KOSButtonStyle(.secondary))
+                .environment(\.kosLabelsGiveWay, true)
             }
             Button(allowLabel) { model.allow(model.minutes, model.target) }
               .buttonStyle(KOSButtonStyle(.primary))
@@ -184,6 +182,47 @@ public struct ConsentView: View {
     .padding(Theme.gutter)
     .frame(width: 420)
     .background(Theme.bg)
+  }
+
+  @ViewBuilder
+  private var asker: some View {
+    Text("Asked from").foregroundStyle(Theme.muted).font(.kos(.control))
+    if let chat = model.chat {
+      KOSLink(model.requester, to: chat, size: KOSType.control.scaled)
+    } else {
+      Text(model.requester).foregroundStyle(Theme.accent).font(.kos(.control, .medium))
+    }
+    if let kos = model.kos {
+      Text("on \(kos)").foregroundStyle(Theme.muted).font(.kos(.control))
+    }
+  }
+
+  private var task: some View {
+    Text(model.task)
+      .font(.kos(.dense))
+      .foregroundStyle(Theme.text)
+      .multilineTextAlignment(.leading)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+/// Its content's own height, up to a most.
+private struct NoTaller: Layout {
+  let most: CGFloat
+
+  init(than most: CGFloat) {
+    self.most = most
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let content = subviews.first else { return .zero }
+    let own = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+    return CGSize(width: own.width, height: min(own.height, most))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
   }
 }
 
@@ -220,12 +259,6 @@ struct Countdown: View {
 extension ConsentView {
   var allowLabel: String {
     "This time, \(minutesWords(model.minutes))"
-  }
-
-  /// What Always keeps, said on the button: the app by name, or the screen.
-  var alwaysLabel: String {
-    if let app = model.chosen?.app { return "Always allow \(app)" }
-    return "Always allow the screen"
   }
 }
 

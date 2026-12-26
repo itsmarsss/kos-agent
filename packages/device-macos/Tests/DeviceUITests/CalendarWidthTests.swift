@@ -31,34 +31,7 @@ struct CalendarWidthTests {
     return window
   }
 
-  /// SwiftUI makes its accessibility tree only for an app something reads, as a screen reader says it does.
-  init() {
-    NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
-  }
-
-  /// What is drawn, by the words a screen reader says for it, the view's top left at zero.
-  private func found(_ window: NSWindow) throws -> [String: CGRect] {
-    let host = try #require(window.contentView)
-    let all = window.convertToScreen(host.frame)
-    var found: [String: CGRect] = [:]
-    // SwiftUI's nodes answer the accessibility getters without declaring the protocol.
-    func read(_ element: NSObject, _ key: String) -> Any? {
-      element.responds(to: Selector((key))) ? element.value(forKey: key) : nil
-    }
-    func walk(_ element: Any) {
-      guard let element = element as? NSObject else { return }
-      if let frame = (read(element, "accessibilityFrame") as? NSValue)?.rectValue {
-        for key in ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"] {
-          if let words = read(element, key) as? String, !words.isEmpty, found[words] == nil {
-            found[words] = CGRect(x: frame.minX - all.minX, y: all.maxY - frame.maxY, width: frame.width, height: frame.height)
-          }
-        }
-      }
-      (read(element, "accessibilityChildren") as? [Any])?.forEach(walk)
-    }
-    host.accessibilityChildren()?.forEach(walk)
-    return found
-  }
+  private func found(_ window: NSWindow) -> [String: CGRect] { Drawn(window).frames }
 
   private func draw<V: View>(_ name: String, _ view: V, size: CGSize) throws {
     guard let dir = ProcessInfo.processInfo.environment["KOS_SNAPSHOT_DIR"] else { return }
@@ -73,8 +46,8 @@ struct CalendarWidthTests {
 
   /// The bar's controls at a width: each at least as large as it is with room to spare, in the window, over no other.
   private func check(_ view: CalendarView, width: CGFloat, title: [String], _ name: String) throws {
-    let roomy = try found(window(view, size: CGSize(width: 2400, height: Self.height)))
-    let shown = try found(window(view, size: CGSize(width: width, height: Self.height)))
+    let roomy = found(window(view, size: CGSize(width: 2400, height: Self.height)))
+    let shown = found(window(view, size: CGSize(width: width, height: Self.height)))
     var bar: [(String, CGRect)] = []
     for words in ["Close", "Minimise", "Full screen", "Before", "Today", "After", "Day", "Week", "Month", "Agenda", "New"] {
       let own = try #require(roomy[words], "\(name): no \(words) at any width, of \(roomy.keys.sorted())")
@@ -130,11 +103,11 @@ struct CalendarWidthTests {
   @Test func anItemOpenAtEachWidth() async throws {
     let model = await CalendarRenderTests.calendar(.week)
     model.opened = model.feed?.items.first { $0.title == "Dentist" }
-    let roomy = try found(window(CalendarView(model: model), size: CGSize(width: 2400, height: Self.height)))
+    let roomy = found(window(CalendarView(model: model), size: CGSize(width: 2400, height: Self.height)))
     for width in Self.widths {
       let view = CalendarView(model: model)
       try draw("item-\(Int(width))", view, size: CGSize(width: width, height: Self.height))
-      let shown = try found(window(view, size: CGSize(width: width, height: Self.height)))
+      let shown = found(window(view, size: CGSize(width: width, height: Self.height)))
       for words in ["Edit", "Remove", "Close the event"] {
         let frame = try #require(shown[words], "no \(words) at \(width)")
         #expect(frame.minX >= 0 && frame.maxX <= width && frame.size == roomy[words]?.size, "\(words) at \(width): \(frame)")
@@ -149,7 +122,7 @@ struct CalendarWidthTests {
     for width in Self.widths {
       let window = window(CalendarView(model: model), size: CGSize(width: width, height: Self.height))
       let content = try #require(window.contentView), whole = try #require(content.superview)
-      let shown = try found(window)
+      let shown = found(window)
       let close = try #require(shown["Close"]), title = try #require(titles(model).lazy.compactMap { shown[$0] }.first)
       let row = try ["Close", "Minimise", "Full screen", "New"].map { try #require(shown[$0]) }
       for frame in row + [title] { #expect(abs(frame.midY - close.midY) <= 1, "at \(width): \(frame) is off Close's \(close.midY)") }
@@ -208,7 +181,7 @@ struct CalendarWidthTests {
       let model = await CalendarRenderTests.calendar(span)
       let view = CalendarView(model: model), size = CGSize(width: CalendarView.smallest.width, height: CalendarView.smallest.height)
       try draw("smallest-\(span.rawValue)", view, size: size)
-      let today = try #require(try found(window(view, size: size))["Today"])
+      let today = try #require(found(window(view, size: size))["Today"])
       #expect(today.minY >= 0 && today.maxY < 110, "\(span.rawValue): Today is at \(today)")
     }
   }
