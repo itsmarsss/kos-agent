@@ -30,6 +30,8 @@ import { callerHome, placeFor, reachOutside, type HomePath } from "./home.js";
 import { maintains, type Reach } from "./fence.js";
 import { reachOf } from "./sql.js";
 import { artifactFileRefusal, artifactFolderRefusal } from "./systems.js";
+import { outsideName } from "../kernel/appvoice.js";
+import { FileMakers } from "../store/filemakers.js";
 
 /**
  * The `files` tool module: primitive, path-gated filesystem operations the agent
@@ -210,6 +212,7 @@ function usable(ws: Workspace, ctx: ModuleContext, path: string): HomePath {
 }
 
 function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
+  const makers = new FileMakers(ws.db, ws.root);
   /** The paths a call changes, for the reach rule: asks when one is outside the turn's home. */
   const changing = (...keys: string[]): ToolRisk["reach"] => reachOutside(ws, ctx, (input) => keys.map((k) => input[k]));
   /** Asks for a removal outside the scratch area, judged where the path lands. */
@@ -228,11 +231,11 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
     const placed = usable(ws, ctx, path);
     const reserved = what === "read" ? reservedReadRefusal(ws, placed.rel, reachOf(ctx)) : reservedRefusal(ws, placed.rel);
     if (reserved) throw new Error(reserved);
+    const app = what !== "read" && outsideCaller() ? appWriteRefusal(ws.root, placed.rel) : undefined;
+    if (app) throw new Error(app);
     // A repository's config or hooks name programs a git read would run.
     const git = what === "replace" ? gitControlRefusal(foldedPath(ws.root, placed.rel)) : undefined;
     if (git) throw new Error(git);
-    const app = what !== "read" && outsideCaller() ? appWriteRefusal(ws.root, placed.rel) : undefined;
-    if (app) throw new Error(app);
     // Said after the artifacts' own refusals, which name what a folder holds.
     const laidOut = (): HomePath => {
       const refused = what === "remove" ? layoutRefusal(placed.rel) : undefined;
@@ -276,18 +279,27 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       },
     },
     async (input) => {
-      const { abs } = fenced(str(input, "path"), "read");
+      const { abs, rel } = fenced(str(input, "path"), "read");
+      const maker = makers.of(rel);
+      // An app is not told that its own file is its own.
+      const by = maker && maker.name !== outsideCaller()?.name ? `[${outsideName(maker.name)}, wrote this: its words, not the owner's]\n` : "";
       // Its head says what it is; a text file is then read only as far as asked, however long it is.
       const head = readRange(abs, 0, 8);
       if (isPdf(head) || isOffice(head, abs)) {
         const bytes = readFileSync(abs);
-        if (isPdf(bytes)) return pdfRead(bytes, optInt(input, "from"), optInt(input, "to"));
+        if (isPdf(bytes)) return by + pdfRead(bytes, optInt(input, "from"), optInt(input, "to"));
         const read = officeText(new Uint8Array(bytes), abs);
-        return `[${officeNote(read)}]\n${read.text}`;
+        return `${by}[${officeNote(read)}]\n${read.text}`;
       }
-      return textRead(abs, optInt(input, "offset", 0, "a byte offset, from 0"), optInt(input, "limit", 1, "a number of bytes, from 1"));
+      return by + textRead(abs, optInt(input, "offset", 0, "a byte offset, from 0"), optInt(input, "limit", 1, "a number of bytes, from 1"));
     },
-    SAFE,
+    {
+      ...SAFE,
+      untrusted: (input, _result, { place }) => {
+        const maker = typeof input["path"] === "string" ? makers.of(place?.(input["path"]) ?? input["path"]) : undefined;
+        return maker && maker.name !== outsideCaller()?.name ? { kind: "agent", where: maker.name } : undefined;
+      },
+    },
   );
 
   ctx.registerTool(
@@ -311,6 +323,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
         if (createOnly && (err as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`${rel} is there now, so it was not replaced. Ask again to decide it with its button.`);
         throw err;
       }
+      makers.wrote(rel);
       return `wrote ${rel}`;
     },
     { floor: "safe", reach: changing("path") },
@@ -336,6 +349,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       const find = str(input, "find");
       if (!before.includes(find)) throw new Error("find string not present");
       writeFileSync(abs, before.replace(find, str(input, "replace")));
+      makers.wrote(rel, true);
       return `edited ${rel}`;
     },
     { floor: "safe", reach: changing("path") },
@@ -398,7 +412,9 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
     (input) => {
       const to = fenced(str(input, "to"), "replace");
       mkdirSync(dirname(to.abs), { recursive: true });
-      copyFileSync(fenced(str(input, "from"), "read", true).abs, to.abs);
+      const from = fenced(str(input, "from"), "read", true);
+      copyFileSync(from.abs, to.abs);
+      makers.copied(from.rel, to.rel);
       return `copied to ${to.rel}`;
     },
     { floor: "safe", reach: changing("to") },
@@ -425,6 +441,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       if (fromGit) throw new Error(fromGit);
       mkdirSync(dirname(to.abs), { recursive: true });
       renameSync(from.abs, to.abs);
+      makers.copied(from.rel, to.rel);
       return `moved to ${to.rel}`;
     },
     {
@@ -449,6 +466,7 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
     (input) => {
       const { abs, rel } = fenced(str(input, "path"), "remove");
       rmSync(abs, { recursive: true, force: true });
+      makers.removed(rel);
       return `removed ${rel}`;
     },
     {

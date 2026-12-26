@@ -14,6 +14,7 @@ import { reachOf } from "../tools/sql.js";
 import { ACCOUNTS_GATE_TOOL } from "../connections/module.js";
 import { type Authorship, type CalendarItem, fromAccount, type Reach, SOURCE_IDS, type SourceId } from "./types.js";
 import { addDays, dateAt, formatDate, parseDate, parseInstant, startOfDate, wallAt } from "./zone.js";
+import { outsideName } from "../kernel/appvoice.js";
 
 /**
  * The calendar as tools: read the owner's schedule over a range, and add,
@@ -114,6 +115,7 @@ function facts(item: CalendarItem): string {
   if (item.reminders?.length) parts.push(`reminds ${item.reminders.map((m) => (m === 0 ? "at start" : `${m} min before`)).join(", ")}`);
   if (item.jobId !== undefined) parts.push(`@schedule:${item.jobId}`);
   if (item.list) parts.push(`list ${item.list}, task ${item.taskId}`);
+  if (item.by !== undefined) parts.push(`made by ${outsideName(item.by)}`);
   return parts.join(", ");
 }
 

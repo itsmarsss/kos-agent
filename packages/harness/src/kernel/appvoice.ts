@@ -18,8 +18,16 @@ export function inAppsWords(app: Pick<OutsideCaller, "name">, text: string): str
   return [`${outsideName(app.name)}, says:`, ...lines.map((line) => `> ${line}`)].join("\n");
 }
 
-/** A name an app chose (a schedule's), inside a sentence of KOS's: one plain line in quotes, and whose it is. */
-export function appsNamed(app: Pick<OutsideCaller, "name">, name: string): string {
-  const flat = name.replace(/[\s\u0000-\u001f\u007f-\u009f`"\u201c\u201d*_~<>[\]()@|\\]+/g, " ").trim();
-  return `“${flat.length > NAME_MAX ? `${flat.slice(0, NAME_MAX - 1)}…` : flat}”, made by ${outsideName(app.name)}`;
+/** Words an app chose, inside a line of KOS's: one plain line in quotes, so nothing in them starts another. */
+export function appsQuoted(words: string, max = NAME_MAX): string {
+  const flat = words.replace(/[\s\u0000-\u001f\u007f-\u009f`"\u201c\u201d*_~<>[\]()@|\\]+/g, " ").trim();
+  return `“${flat.length > max ? `${flat.slice(0, max - 1)}…` : flat}”`;
 }
+
+/** A name an app chose (a schedule's), inside a sentence of KOS's, and whose it is. */
+export const appsNamed = (app: Pick<OutsideCaller, "name">, name: string): string => `${appsQuoted(name)}, made by ${outsideName(app.name)}`;
+
+const TEXT_MAX = 500;
+
+/** A longer text an app wrote (a project's description, a claim), in a list KOS gives a model: whose it is, before it. */
+export const appsText = (app: Pick<OutsideCaller, "name">, text: string): string => `from ${outsideName(app.name)}: ${appsQuoted(text, TEXT_MAX)}`;

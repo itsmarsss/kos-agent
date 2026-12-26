@@ -87,6 +87,7 @@ function whenWords(item: CalendarItem, now: number, zone: string): string {
 /** Where an outside text's item came from, said by KOS. */
 function provenance(item: CalendarItem): string {
   if (fromAccount(item)) return item.source === "google" ? " (Google Calendar)" : " (Outlook calendar)";
+  if (item.by !== undefined) return ` (made by ${outsideName(item.by)})`;
   return item.trust === "external" ? " (written after reading outside text)" : "";
 }
 
@@ -115,7 +116,7 @@ export function reminderPost(due: readonly DueReminder[], now: number, zone: str
 /** A reminder line with no outside text: where the item is from, and when. */
 function withheldLine(item: CalendarItem, now: number, zone: string): string {
   const what = item.kind === "deadline" ? "Deadline" : "Reminder";
-  const from = fromAccount(item) ? (item.source === "google" ? "an event on Google Calendar" : "an event on an Outlook calendar") : "an event written after reading outside text";
+  const from = fromAccount(item) ? (item.source === "google" ? "an event on Google Calendar" : "an event on an Outlook calendar") : item.by === undefined ? "an event written after reading outside text" : `an event made by ${outsideName(item.by)}`;
   return `${what}: ${from} ${whenWords(item, now, zone)} (its title is shown in the calendar)`;
 }
 

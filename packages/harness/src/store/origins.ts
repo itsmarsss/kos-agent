@@ -5,7 +5,8 @@ import type { Db } from "./db.js";
  * Whose work made a thing, when it was an outside app's.
  *
  * One table for everything an app's work can leave behind: a chat, a
- * schedule, an ask, an artifact. The store that inserts the thing writes
+ * schedule, an ask, an artifact, and the words a later chat of the owner's
+ * reads: a project, a claim, a task, an event, a file. The store that inserts the thing writes
  * its origin here in the same transaction, from the work it runs in
  * (`outsideCaller`), so no instance of a store and no path to one can make
  * a thing without it, and a copy takes its original's. Nothing here means
@@ -15,7 +16,7 @@ import type { Db } from "./db.js";
  * (memory/callers.ts), and the name stays true after its key is revoked.
  */
 
-export type MadeKind = "chat" | "schedule" | "ask" | "artifact";
+export type MadeKind = "chat" | "schedule" | "ask" | "artifact" | "project" | "claim" | "task" | "event" | "file";
 
 export interface Origin extends OutsideCaller {
   /** The chat is a job the app started itself, whose id it was given; false for all its work opened besides. */
@@ -63,6 +64,12 @@ export class Origins {
     if (by) this.write(kind, ref, by, stamp);
   }
 
+  /** Said again from the start: whoever's work wrote it now is its maker, and nobody's work leaves no mark. */
+  remake(kind: MadeKind, ref: Ref): void {
+    this.drop(kind, ref);
+    this.mark(kind, ref);
+  }
+
   /** A copy is its original's maker's, whoever made the copy; a copy of nobody's is marked as anything made is. */
   copy(kind: MadeKind, from: Ref, to: Ref): void {
     const was = this.of(kind, from);
@@ -89,6 +96,11 @@ export class Origins {
   /** What an app's work made of one kind, by id, newest first. */
   madeBy(callerId: number, kind: MadeKind): string[] {
     return this.db.prepare(`SELECT ref FROM caller_origins WHERE caller_id = ? AND kind = ? ORDER BY at DESC, rowid DESC`).pluck().all(callerId, kind) as string[];
+  }
+
+  /** What is marked of a kind under a name's prefix: a folder's files. */
+  under(kind: MadeKind, prefix: string): string[] {
+    return this.db.prepare(`SELECT ref FROM caller_origins WHERE kind = ? AND substr(ref, 1, ?) = ?`).pluck().all(kind, prefix.length, prefix) as string[];
   }
 
   /** The highest number a thing of this kind was marked under, still there or not: the next one made is past it. */

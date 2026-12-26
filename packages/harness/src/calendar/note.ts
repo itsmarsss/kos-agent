@@ -2,6 +2,7 @@ import type { Calendar } from "./feed.js";
 import type { AccountSourceStatus } from "./accounts.js";
 import { type CalendarItem, fromAccount, type Reach, type SourceStatus } from "./types.js";
 import { addDays, dateAt, startOfDate, wallAt } from "./zone.js";
+import { outsideName } from "../kernel/appvoice.js";
 
 /**
  * The owner's day, told to each of their turns on both engines, beside the
@@ -43,8 +44,9 @@ function day(at: number, zone: string): string {
 function label(item: CalendarItem): string {
   const what = item.kind === "deadline" ? "Deadline: " : item.kind === "reminder" ? "Reminder: " : item.kind === "task" ? "Due: " : "";
   if (item.trust === "external") {
-    const from = fromAccount(item) ? `an event on ${item.source === "google" ? "Google" : "Microsoft"} "${item.accountLabel ?? item.account}"` : item.source === "task" ? `a task in ${item.list}` : "an event written after reading outside text";
-    return `${what}${from} (title not shown)`;
+    const from = fromAccount(item) ? `an event on ${item.source === "google" ? "Google" : "Microsoft"} "${item.accountLabel ?? item.account}"` : item.source === "task" ? `a task in ${item.list}` : item.by === undefined ? "an event written after reading outside text" : "an event";
+    const by = item.by === undefined ? "" : ` made by ${outsideName(item.by)}`;
+    return `${what}${from}${by} (title not shown)`;
   }
   const title = Array.from(item.title).length > TITLE_MAX ? `${Array.from(item.title).slice(0, TITLE_MAX - 1).join("")}…` : item.title;
   return `${what}${title}`;

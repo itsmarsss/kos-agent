@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import type { CronJob } from "../cron/types.js";
 import type { Db } from "../store/db.js";
+import { Origins } from "../store/origins.js";
 import { expandDates, formatRule, parseRule } from "./recurrence.js";
 import { jobWork } from "./runs.js";
 import type { Authorship, CalendarItem, Range, Scope, SourceResult, Trust, WritableSource } from "./types.js";
@@ -273,12 +274,14 @@ export function parseLocalId(id: string): { eventId: string; occurrence?: string
 export class LocalCalendar implements WritableSource<LocalInput, LocalPatch> {
   readonly id = "local" as const;
   private readonly now: () => number;
+  private readonly origins: Origins;
 
   constructor(
     private readonly db: Db,
     private readonly deps: LocalDeps,
   ) {
     this.now = deps.now ?? Date.now;
+    this.origins = new Origins(db, this.now);
   }
 
   get(id: string): LocalEvent | undefined {
@@ -300,6 +303,8 @@ export class LocalCalendar implements WritableSource<LocalInput, LocalPatch> {
 
   private insert(s: Shape, by: Authorship, seriesOf: string | null = null): string {
     const id = `evt_${randomBytes(6).toString("hex")}`;
+    if (seriesOf === null) this.origins.mark("event", id);
+    else this.origins.copy("event", seriesOf, id);
     const at = this.now();
     this.db
       .prepare(
@@ -354,6 +359,7 @@ export class LocalCalendar implements WritableSource<LocalInput, LocalPatch> {
         `UPDATE calendar_events SET kind = ?, title = ?, notes = ?, location = ?, all_day = ?, start_local = ?, end_local = ?, tz = ?, rrule = ?, reminders = ?, trust = ?, made_by = ?, updated_at = ? WHERE id = ?`,
       )
       .run(s.kind, s.title, s.notes, s.location, s.allDay ? 1 : 0, s.start, s.end, s.tz, s.rrule, JSON.stringify(s.reminders), joinTrust(row.trust, by.trust), by.by, this.now(), id);
+    this.origins.mark("event", id);
     return this.first(id);
   }
 
@@ -436,12 +442,13 @@ export class LocalCalendar implements WritableSource<LocalInput, LocalPatch> {
   /** One occurrence of a row on a date (its own start date for a single event). */
   private itemAt(row: Row, date: CivilDate, repeat: boolean): CalendarItem {
     const occurrence = repeat ? formatDate(date) : undefined;
+    const made = this.origins.of("event", row.id);
     const common = {
       id: localItemId(row.id, occurrence),
       source: "local" as const,
       kind: row.kind,
       title: row.title,
-      trust: row.trust,
+      trust: made ? "external" : row.trust,
       editable: true,
       eventId: row.id,
       ...(occurrence ? { occurrence } : {}),
@@ -450,6 +457,7 @@ export class LocalCalendar implements WritableSource<LocalInput, LocalPatch> {
       reminders: JSON.parse(row.reminders) as number[],
       ...(row.rrule ? { recurrence: row.rrule } : {}),
       ...workOf(row.made_by, this.deps.job),
+      ...(made ? { by: made.name } : {}),
     };
     if (row.all_day === 1) {
       const days = daysBetween(dateIn(row.start_local, "start"), dateIn(row.end_local!, "end"));

@@ -4,7 +4,8 @@ import { projectTable, slugify } from "../systems/identifiers.js";
 import { reachesAll } from "../kernel/caretaker.js";
 import { maintains, reachable } from "./fence.js";
 import { reachOf } from "./sql.js";
-import { dueOf, writeDue } from "../calendar/tasks.js";
+import { dueOf, type TaskMade, TaskMakers, writeDue } from "../calendar/tasks.js";
+import { outsideName } from "../kernel/appvoice.js";
 
 /**
  * First-party multi-instance tasks module. Blueprint = this module; each
@@ -184,11 +185,13 @@ function defineTasksTools(ctx: ModuleContext): void {
       const title = str(input, "title");
       const due = input.due === undefined ? null : dueOf(input.due);
       const table = itemsTable(slug);
+      const at = Date.now();
       const info = db
         .prepare(
           `INSERT INTO ${table} (title, done, created_at, due) VALUES (?, 0, ?, ?)`,
         )
-        .run(title, Date.now(), due);
+        .run(title, at, due);
+      new TaskMakers(db).added(slug, Number(info.lastInsertRowid), at);
       manifest.touchProject(slug);
       return JSON.stringify({ id: Number(info.lastInsertRowid), title, ...(due ? { due } : {}) });
     },
@@ -221,7 +224,13 @@ function defineTasksTools(ctx: ModuleContext): void {
               `SELECT * FROM ${table} WHERE done = 0 ORDER BY id DESC`,
             )
             .all();
-      return JSON.stringify(rows);
+      const makers = new TaskMakers(db);
+      return JSON.stringify(
+        (rows as TaskMade[]).map((row) => {
+          const by = makers.of(slug, row);
+          return by === undefined ? row : { ...row, made_by: outsideName(by) };
+        }),
+      );
     },
     { floor: "safe" },
     { tags: ["tasks"] },

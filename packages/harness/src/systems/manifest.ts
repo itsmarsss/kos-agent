@@ -1,6 +1,7 @@
 import { assertName } from "@kos/shared";
 
 import type { Db } from "../store/db.js";
+import { Origins } from "../store/origins.js";
 import { assertIdentifier, projectTable, slugify } from "./identifiers.js";
 
 export type ProjectStatus = "born" | "active" | "dormant" | "done" | "archived";
@@ -25,6 +26,8 @@ export interface Project {
   module: string | null;
   createdAt: number;
   lastTouchedAt: number;
+  /** The outside app whose work made it: its name and description are that app's words. */
+  by?: string;
 }
 
 export interface CreateProjectInput {
@@ -65,7 +68,11 @@ interface Row {
   module: string | null;
   created_at: number;
   last_touched_at: number;
+  by: string | null;
 }
+
+/** A project's row, with the outside app that made it. */
+const SELECT = `SELECT manifest.*, made.caller AS by FROM manifest LEFT JOIN caller_origins made ON made.kind = 'project' AND made.ref = manifest.slug`;
 
 function toProject(row: Row): Project {
   return {
@@ -79,6 +86,7 @@ function toProject(row: Row): Project {
     module: row.module,
     createdAt: row.created_at,
     lastTouchedAt: row.last_touched_at,
+    ...(row.by === null ? {} : { by: row.by }),
   };
 }
 
@@ -88,10 +96,13 @@ function toProject(row: Row): Project {
  * are namespaced by the project slug (e.g. budget_tx) via projectTable.
  */
 export class ProjectManifest {
+  private readonly origins: Origins;
+
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
   ) {
+    this.origins = new Origins(db, now);
     this.db.exec(SCHEMA);
     // A column from after the table: added in place on an older workspace.
     const columns = (this.db.prepare(`PRAGMA table_info(manifest)`).all() as { name: string }[]).map((c) => c.name);
@@ -114,7 +125,7 @@ export class ProjectManifest {
     assertIdentifier(slug, "project slug");
     const ts = this.now();
     const status: ProjectStatus = input.status ?? "active";
-    const info = this.db
+    this.db
       .prepare(
         `INSERT INTO manifest (name, slug, type, status, description, module, made_in, created_at, last_touched_at)
          VALUES (@name, @slug, @type, @status, @description, @module, @madeIn, @ts, @ts)`,
@@ -129,7 +140,8 @@ export class ProjectManifest {
         madeIn: input.madeIn ?? null,
         ts,
       });
-    return this.get(slug) ?? this.byId(Number(info.lastInsertRowid));
+    this.origins.remake("project", slug);
+    return this.get(slug)!;
   }
 
   /** Every project's name, for the name check. */
@@ -141,7 +153,7 @@ export class ProjectManifest {
   listByModule(module: string): Project[] {
     const rows = this.db
       .prepare(
-        `SELECT * FROM manifest WHERE module = ? ORDER BY last_touched_at DESC`,
+        `${SELECT} WHERE module = ? ORDER BY last_touched_at DESC`,
       )
       .all(module) as Row[];
     return rows.map(toProject);
@@ -149,7 +161,7 @@ export class ProjectManifest {
 
   get(slug: string): Project | undefined {
     const row = this.db
-      .prepare(`SELECT * FROM manifest WHERE slug = ?`)
+      .prepare(`${SELECT} WHERE slug = ?`)
       .get(slug) as Row | undefined;
     return row ? toProject(row) : undefined;
   }
@@ -159,11 +171,11 @@ export class ProjectManifest {
       status
         ? this.db
             .prepare(
-              `SELECT * FROM manifest WHERE status = ? ORDER BY last_touched_at DESC`,
+              `${SELECT} WHERE status = ? ORDER BY last_touched_at DESC`,
             )
             .all(status)
         : this.db
-            .prepare(`SELECT * FROM manifest ORDER BY last_touched_at DESC`)
+            .prepare(`${SELECT} ORDER BY last_touched_at DESC`)
             .all()
     ) as Row[];
     return rows.map(toProject);
@@ -191,6 +203,8 @@ export class ProjectManifest {
     this.db
       .prepare(`UPDATE manifest SET name = ?, type = ?, description = ?, last_touched_at = ? WHERE slug = ?`)
       .run(name, type, description, this.now(), slug);
+    // A description written anew is its writer's.
+    if (patch.description !== undefined) this.origins.remake("project", slug);
     return this.get(slug)!;
   }
 
@@ -211,19 +225,13 @@ export class ProjectManifest {
    * caller's to drop first; this only forgets the registration.
    */
   remove(slug: string): boolean {
+    this.origins.drop("project", slug);
     return this.db.prepare(`DELETE FROM manifest WHERE slug = ?`).run(slug).changes > 0;
   }
 
   /** Namespaced physical table name for one of this project's tables. */
   tableName(slug: string, table: string): string {
     return projectTable(slug, table);
-  }
-
-  private byId(id: number): Project {
-    const row = this.db
-      .prepare(`SELECT * FROM manifest WHERE id = ?`)
-      .get(id) as Row;
-    return toProject(row);
   }
 
   /**

@@ -100,6 +100,8 @@ export interface CalendarItem {
   blob?: string;
   project?: string;
   chat?: string;
+  /** The outside app whose work made or last changed it, by name. */
+  by?: string;
 }
 
 /** A schedule as an item's detail says it (GET /api/calendar/items/<id>): KOS's own words and the owner's, masked. */

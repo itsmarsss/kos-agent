@@ -1,4 +1,5 @@
 import type { Db } from "../store/db.js";
+import { Origins } from "../store/origins.js";
 import { projectTable } from "../systems/identifiers.js";
 import type { CalendarItem, CalendarSource, ItemDetail, Range, ReadOptions, SourceResult, Trust } from "./types.js";
 import { addDays, formatDate, formatWall, instantOf, isoInstant, parseDate, parseWall, startOfDate } from "./zone.js";
@@ -21,7 +22,7 @@ export interface TasksDeps {
   touch?: (slug: string) => void;
 }
 
-interface TaskRow {
+interface TaskRow extends TaskMade {
   id: number;
   title: string;
   done: number;
@@ -48,10 +49,39 @@ export function writeDue(db: Db, table: string, id: number, due: string | null):
   return db.prepare(`UPDATE ${table} SET due = ? WHERE id = ?`).run(due, id).changes > 0;
 }
 
+/** A task as its maker is found by: its id is given again once it is deleted, so with when it was added. */
+export interface TaskMade {
+  id: number;
+  created_at?: number | null;
+}
+
+/** Which tasks an outside app's work added. */
+export class TaskMakers {
+  private readonly origins: Origins;
+
+  constructor(db: Db) {
+    this.origins = new Origins(db);
+  }
+
+  added(list: string, id: number, at: number): void {
+    this.origins.drop("task", `${list}/${id}`);
+    this.origins.mark("task", `${list}/${id}`, at);
+  }
+
+  of(list: string, task: TaskMade): string | undefined {
+    const made = this.origins.of("task", `${list}/${task.id}`);
+    return made && made.stamp === task.created_at ? made.name : undefined;
+  }
+}
+
 export class TasksCalendar implements CalendarSource {
   readonly id = "task" as const;
 
-  constructor(private readonly deps: TasksDeps) {}
+  private readonly makers: TaskMakers;
+
+  constructor(private readonly deps: TasksDeps) {
+    this.makers = new TaskMakers(deps.db);
+  }
 
   /** The tasks list a slug names and its table, or why it is not one. */
   private table(list: string): { name: string; table: string } {
@@ -75,12 +105,12 @@ export class TasksCalendar implements CalendarSource {
     const when = dueOf(due);
     if (!when) throw new Error("a dragged task needs a due date or time");
     // A list made before tasks had due dates has none on the calendar, so nothing of it is dragged.
-    const row = hasDue(this.deps.db, table) ? (this.deps.db.prepare(`SELECT id, title, done, due FROM ${table} WHERE id = ?`).get(taskId) as TaskRow | undefined) : undefined;
+    const row = hasDue(this.deps.db, table) ? (this.deps.db.prepare(`SELECT id, title, done, due, created_at FROM ${table} WHERE id = ?`).get(taskId) as TaskRow | undefined) : undefined;
     if (!row) throw new Error(`no task ${taskId} in ${list}`);
     if (row.done === 1) throw new Error("a done task is not moved; open it in its list");
     writeDue(this.deps.db, table, taskId, when);
     this.deps.touch?.(list);
-    return taskItem({ ...row, due: when }, list, this.deps.trust(table), this.deps.timezone())!;
+    return taskItem({ ...row, due: when }, list, this.deps.trust(table), this.deps.timezone(), this.makers.of(list, row))!;
   }
 
   read(range: Range, options: ReadOptions = {}): SourceResult {
@@ -91,9 +121,9 @@ export class TasksCalendar implements CalendarSource {
       const table = projectTable(list.slug, "items");
       if (!hasDue(this.deps.db, table)) continue;
       const trust = this.deps.trust(table);
-      const rows = this.deps.db.prepare(`SELECT id, title, done, due FROM ${table} WHERE due IS NOT NULL`).all() as TaskRow[];
+      const rows = this.deps.db.prepare(`SELECT id, title, done, due, created_at FROM ${table} WHERE due IS NOT NULL`).all() as TaskRow[];
       for (const row of rows) {
-        const item = taskItem(row, list.slug, trust, zone);
+        const item = taskItem(row, list.slug, trust, zone, this.makers.of(list.slug, row));
         if (!item) continue;
         const start = Date.parse(item.start);
         const end = item.end ? Date.parse(item.end) : start;
@@ -104,13 +134,15 @@ export class TasksCalendar implements CalendarSource {
   }
 }
 
-function taskItem(row: TaskRow, list: string, trust: Trust, zone: string): CalendarItem | undefined {
+function taskItem(row: TaskRow, list: string, trust: Trust, zone: string, by?: string): CalendarItem | undefined {
   const common = {
     id: `task:${list}/${row.id}`,
     source: "task" as const,
     kind: "task" as const,
     title: String(row.title).slice(0, 300),
-    trust,
+    // An app's words are outside text, whoever else writes in the list.
+    trust: by === undefined ? trust : ("external" as const),
+    ...(by === undefined ? {} : { by }),
     editable: false,
     list,
     taskId: row.id,

@@ -18,6 +18,7 @@ import { requireServices } from "../modules/loader.js";
 import { isUpkeepRun, turnTaint } from "../kernel/caller.js";
 import { maintains } from "./fence.js";
 import { reachOf } from "./sql.js";
+import { outsideName } from "../kernel/appvoice.js";
 
 /** A scope already qualified by its kind: a project's, a caller's, an agent's own. */
 const QUALIFIED = /^(project|caller|agent):./;
@@ -339,6 +340,7 @@ function defineMemoryTools(deps: MemoryToolDeps, ctx: ModuleContext): void {
         tags: f.tags,
         pinned: f.pinned,
         source: f.source,
+        ...(f.by === undefined ? {} : { made_by: outsideName(f.by) }),
         ...(f.trust === "external" ? { trust: "external" } : {}),
       }));
       if (input.history === true && deps.events && query) {

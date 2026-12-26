@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { Db } from "../store/db.js";
+import { Origins } from "../store/origins.js";
 import { lengthNorm, onePerKey, rarity, standingWeight } from "./rank.js";
 import type { CandidateFact, FactKind } from "./salience.js";
 
@@ -34,6 +35,8 @@ export interface Fact {
   supersedes: number | null;
   lastUsedAt: number | null;
   useCount: number;
+  /** The outside app whose work wrote it. */
+  by?: string;
 }
 
 /**
@@ -359,10 +362,13 @@ function tokenHit(fact: Fact, token: string): number {
 
 /** Structured claims: the cheap, exact tier of memory, consulted every turn. */
 export class FactsStore {
+  private readonly origins: Origins;
+
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
   ) {
+    this.origins = new Origins(db, now);
     this.db.exec(SCHEMA);
     this.ensureHold();
     this.migrateFacts();
@@ -461,22 +467,29 @@ export class FactsStore {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(userId, fact.key, fact.value, fact.kind, scope, source, tags, pinned ? 1 : 0, fact.trust ?? "owner", fact.confidence ?? 1, ts, ts, current?.id ?? null, fact.at === undefined ? null : this.now());
       const id = Number(info.lastInsertRowid);
+      this.origins.remake("claim", id);
       this.link(id, fact.evidence);
       this.revise(id, current ? "supersede" : "add", source, current ? `was: ${current.value}` : null, ts);
       return this.byId(id)!;
     })();
   }
 
+  private fact(row: Row): Fact {
+    // One an app kept before makers were, or through the caller routes, names it as its source.
+    const by = this.origins.of("claim", row.id)?.name ?? (row.source?.startsWith("caller:") ? row.source.slice("caller:".length) : undefined);
+    return { ...toFact(row), ...(by === undefined ? {} : { by }) };
+  }
+
   private byId(id: number): Fact | undefined {
     const row = this.db.prepare(`SELECT * FROM memory_claims WHERE id = ?`).get(id) as Row | undefined;
-    return row ? toFact(row) : undefined;
+    return row ? this.fact(row) : undefined;
   }
 
   private current(userId: string, key: string, scope: ClaimScope): Fact | undefined {
     const row = this.db.prepare(
       `SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND scope = ? AND superseded_at IS NULL AND forgotten_at IS NULL`,
     ).get(userId, key, scope) as Row | undefined;
-    return row ? toFact(row) : undefined;
+    return row ? this.fact(row) : undefined;
   }
 
   /** The current claim for a key: in the scope given, else global first, then any. */
@@ -486,7 +499,7 @@ export class FactsStore {
       `SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND superseded_at IS NULL AND forgotten_at IS NULL
        ORDER BY CASE WHEN scope = 'global' THEN 0 ELSE 1 END, updated_at DESC LIMIT 1`,
     ).get(userId, key) as Row | undefined;
-    return row ? toFact(row) : undefined;
+    return row ? this.fact(row) : undefined;
   }
 
   /**
@@ -503,7 +516,7 @@ export class FactsStore {
            ORDER BY updated_at DESC LIMIT ?`,
         ).all(userId, ...scopes, limit) as Row[])
       : (this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND superseded_at IS NULL AND forgotten_at IS NULL ORDER BY updated_at DESC LIMIT ?`).all(userId, limit) as Row[]);
-    return rows.map(toFact);
+    return rows.map((row) => this.fact(row));
   }
 
   /** Entries that go into every prompt without needing to be matched. */
@@ -587,7 +600,7 @@ export class FactsStore {
 
   /** Every claim ever made under a key, any scope, oldest first. */
   history(userId: string, key: string): Fact[] {
-    return (this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND forgotten_at IS NULL ORDER BY created_at, id`).all(userId, key) as Row[]).map(toFact);
+    return (this.db.prepare(`SELECT * FROM memory_claims WHERE user_id = ? AND key = ? AND forgotten_at IS NULL ORDER BY created_at, id`).all(userId, key) as Row[]).map((row) => this.fact(row));
   }
 
   /** Where a claim came from and what it replaced. */

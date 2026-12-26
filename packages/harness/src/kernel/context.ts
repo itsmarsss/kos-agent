@@ -10,6 +10,7 @@ import type { Profile } from "./profile.js";
 import { clockLine } from "./when.js";
 import { ACTING, REPLY, VOICE } from "./voice.js";
 import { WHERE_TO_ACT } from "./where.js";
+import { appsText } from "./appvoice.js";
 
 /**
  * Context assembly: each prompt gets profile + manifest summary + salient
@@ -96,7 +97,7 @@ export function assembleSystemPrompt(parts: ContextParts): AssembledPrompt {
   } else {
     for (const p of active.slice(0, 20)) {
       projectLines.push(
-        `- ${p.slug} [${p.type}/${p.status}]${p.module ? ` module=${p.module}` : ""}${p.description ? `: ${p.description}` : ""}`,
+        `- ${p.slug} [${p.type}/${p.status}]${p.module ? ` module=${p.module}` : ""}${!p.description ? "" : p.by === undefined ? `: ${p.description}` : `, ${appsText({ name: p.by }, p.description)}`}`,
       );
     }
     if (others.length > 0) {
@@ -135,7 +136,7 @@ export function assembleSystemPrompt(parts: ContextParts): AssembledPrompt {
     const mem: string[] = ["## Salient memory"];
     for (const f of facts.slice(0, STANDING_LIMIT + MATCHED_LIMIT)) {
       const marks = [f.kind, ...(f.pinned ? ["pinned"] : []), ...(f.trust === "external" ? ["from outside"] : []), ...f.tags];
-      mem.push(`- (${marks.join(", ")}) ${f.key}: ${f.value}`);
+      mem.push(`- (${marks.join(", ")}) ${f.key}: ${f.by === undefined ? f.value : appsText({ name: f.by }, f.value)}`);
     }
     for (const e of events.slice(0, 5)) {
       const when = new Date(e.ts).toISOString().slice(0, 10);
