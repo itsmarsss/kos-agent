@@ -2,12 +2,12 @@ import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runCaptured } from "./capture.js";
-import { HANDOFF_PROGRAMS, jailedCommand, jailedProgram, kosPorts, kosSecretFiles, sandboxProfile } from "./jail.js";
+import { HANDOFF_PROGRAMS, jailedCommand, jailedProgram, kosPorts, kosSecretFiles, sandboxProfile, shutHomes } from "./jail.js";
 
 /** The longest a jailed child in these tests may run before it is killed: none may hang the suite. */
 const CHILD_MS = 15_000;
@@ -22,6 +22,19 @@ describe("the shell jail", { timeout: 30_000 }, () => {
     expect(allow).toBeGreaterThan(deny);
     expect(p).toContain("(deny file-write*)");
     expect(p).toContain('(allow file-write* (subpath "/Users/me/kos-workspace")');
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("shuts the account's own home whatever HOME says", () => {
+    vi.stubEnv("HOME", "/tmp/a-made-up-home");
+    const p = sandboxProfile({ workspaceRoot: "/tmp/ws" });
+    expect(p).toContain('(deny file-read* (subpath "/tmp/a-made-up-home"))');
+    expect(p).toContain(`(deny file-read* (subpath "${userInfo().homedir}"))`);
+    expect(shutHomes(() => "/Users/me")).toEqual(["/tmp/a-made-up-home", "/Users/me"]);
+    // An account with no home, or the root for one, adds nothing: the whole disk is not a home.
+    expect(shutHomes(() => "/")).toEqual(["/tmp/a-made-up-home"]);
+    expect(shutHomes(() => { throw new Error("no such user"); })).toEqual(["/tmp/a-made-up-home"]);
   });
 
   it("denies writing what is read-only, both spellings, after the workspace is allowed", () => {

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { resolve } from "node:path";
 
 import { realOf, vaultDir } from "../secrets/vault.js";
@@ -22,9 +22,24 @@ import { googleDir, googlePort } from "../google/account.js";
  * else there is no jail, and the shell is refused rather than run unconfined.
  */
 
+/**
+ * The homes shut to a jailed program: the one HOME names, and the account's
+ * own whatever HOME says. A host started with another HOME (a scratch host,
+ * a service's unit) would otherwise leave the owner's real one open to read.
+ */
+export function shutHomes(account: () => string = () => userInfo().homedir): string[] {
+  const homes = [homedir()];
+  try {
+    homes.push(account());
+  } catch {
+    // An account the system does not list has no home of its own.
+  }
+  return [...new Set(homes)].filter((home) => home !== "" && resolve(home) !== "/");
+}
+
 export interface JailOptions {
   workspaceRoot: string;
-  /** Home directories whose contents the command must not see. The owner's by default. */
+  /** Home directories whose contents the command must not see. HOME's and the account's own by default. */
   homes?: string[];
   platform?: NodeJS.Platform;
   /** True when the host itself runs in the container, which is the jail. */
@@ -207,7 +222,7 @@ function networkRules(network: JailOptions["network"], ports: readonly number[])
 }
 
 export function sandboxProfile(options: JailOptions): string {
-  const homes = options.homes ?? [homedir()];
+  const homes = options.homes ?? shutHomes();
   const ws = subpaths([options.workspaceRoot]);
   const writes = options.writes ? subpaths(options.writes) : ws;
   const lines = [
