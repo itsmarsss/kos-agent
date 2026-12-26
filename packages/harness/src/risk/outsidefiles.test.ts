@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { folderListed, listed, namedIn, withListed } from "./outsidefiles.js";
 
@@ -23,12 +23,27 @@ describe("the list of files from outside", () => {
     expect(withListed(files, ["b/build/new.js"], 5)).toEqual(files);
   });
 
-  it("goes up a folder where each holds one, and keeps what is at the root past the cap", () => {
-    const lone = Array.from({ length: 8 }, (_, i) => `p/d${i}/f.md`);
-    const files = withListed([], lone, 3);
-    expect(files.length).toBeLessThanOrEqual(3);
-    for (const path of lone) expect(listed(files, path)).toBe(true);
+  it("marks the folder a call wrote in where its files are spread thin, and nothing above it", () => {
+    const lone = Array.from({ length: 8 }, (_, i) => `p/out/d${i}/f.md`);
+    const files = withListed(["p/mail.md", "q/x.md"], lone, 5);
+    expect(files).toEqual(["p/mail.md", "q/x.md", "p/out/"]);
     expect(withListed([], ["a.md", "b.md", "c.md"], 2)).toEqual(["a.md", "b.md", "c.md"]);
+    // One file at a time past the cap: listed, never folded into the project or what is above it.
+    let one = files;
+    for (let i = 0; i < 6; i++) one = withListed(one, [`p/s${i}/f.md`], 5);
+    expect(one).toEqual([...files, ...Array.from({ length: 6 }, (_, i) => `p/s${i}/f.md`)]);
+  });
+
+  it("folds twenty thousand files in four thousand folders in one pass", () => {
+    const many = Array.from({ length: 20_000 }, (_, i) => `p/out/d${i % 4000}/f${i}.js`);
+    const looks = vi.spyOn(String.prototype, "lastIndexOf");
+    const files = withListed(["p/mail.md"], many, 5000);
+    // A few looks at each entry, not one round of them for each folder.
+    expect(looks.mock.calls.length).toBeLessThan(20_000 * 20);
+    looks.mockRestore();
+    expect(files.length).toBeLessThanOrEqual(5000);
+    expect(many.every((path) => listed(files, path))).toBe(true);
+    expect(listed(files, "p/own.md")).toBe(false);
   });
 
   it("names an entry as the workspace does, or as a run in its folder", () => {
