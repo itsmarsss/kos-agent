@@ -59,6 +59,15 @@ struct ComposerTests {
       return CGPoint(x: frame.midX, y: frame.midY)
     }
 
+    /// Lets the window draw and the main actor's tasks run by turns, until `done` or a machine's worst.
+    func until(_ done: () -> Bool) async {
+      let deadline = Date().addingTimeInterval(20)
+      while !done(), Date() < deadline {
+        wait(0.02)
+        try? await Task.sleep(for: .milliseconds(20))
+      }
+    }
+
     func heard(_ words: String) async throws {
       let deadline = Date().addingTimeInterval(20)
       while voice.state != .listening {
@@ -85,13 +94,19 @@ struct ComposerTests {
     box.voice.press()
     try await box.heard("make the chart")
     let cross = try box.middle("Stop listening")
-    box.click(cross)
+    // It came into the plus's place itself, and is pressed once it has stood there.
+    await box.until {
+      box.click(cross)
+      return box.voice.mic == .off
+    }
     #expect(box.voice.mic == .off && box.drawn.element("Add") != nil)
     box.click(cross)
     #expect(box.drawn.element("Send clipboard") == nil && box.modes.isEmpty && box.chat.mode.mode == .auto)
-    box.wait(0.6)
-    box.click(cross)
-    #expect(box.drawn.element("Send clipboard") != nil)
+    await box.until {
+      box.click(cross)
+      return box.drawn.element("Send clipboard") != nil
+    }
+    #expect(box.drawn.element("Send clipboard") != nil && box.chat.mode.mode == .auto)
   }
 
   /// The chip only opens the menu: no press on it changes the mode.
@@ -137,9 +152,7 @@ struct ComposerTests {
       ).map(window.sendEvent)
     }
     mouse(.leftMouseDown)
-    // The press is the main actor's to time: it runs while this waits.
-    let deadline = Date().addingTimeInterval(20)
-    while !box.voice.adding, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    await box.until { box.voice.adding }
     #expect(box.voice.adding)
     mouse(.leftMouseUp)
     try await box.heard("in blue")
