@@ -409,7 +409,7 @@ fingertip does not scale with the density setting.
   never the `background` shorthand, which reset the clip a switch's or an
   ×'s clear ring is drawn with and drew it as a 58 by 44 blob. On a phone
   (under 640 px) a 44 target is not drawn 44: a button is drawn 36 and a
-  chip, the composer's model, mode and memory and its Send 32, each in its
+  chip 32, the message box's circles 36 and its chip 28, each in its
   44 box; an icon button
   draws no pill, so it stays its own 44 box and neighbours' boxes meet
   rather than overlap (the composer's are 8 apart), and two rows of
@@ -481,15 +481,12 @@ fingertip does not scale with the density setting.
   `watchKeyboard` in `touch.ts`), and the field typed into is scrolled into
   sight as it comes up. A dialog whose point is a list (Move) does not open
   the keyboard over it. Typing into a chat, the bar at the top goes, its
-  head keeps only its title, and the composer folds to one row: the field,
-  then attach and Send (and the mode, where there is room); the model, the
-  dictation and the memory meter are back when the keyboard goes. Return in
+  head keeps only its title. Return in
   the composer starts a new line, as in a phone's messages; the Send button
   sends. A field whose name is suggested opens with it selected, and Return
   in a one-field dialog does what its primary button does.
 - **A short window.** Under 500 tall (a phone on its side, or upright with
-  Android's keyboard up), one rule set in `touch.css`: the composer is one
-  row with the keyboard down too; on its side the chat's head is one line
+  Android's keyboard up), one rule set in `touch.css`: on its side the chat's head is one line
   (the list toggle and crumbs, the title, its actions) and goes while
   typing; a settings card's Save is at the card's foot rather than pinned
   across a form with 300 px to show itself in. The messages kept 32 to
@@ -727,21 +724,17 @@ the window draws it natively, and shows LaTeX as written.
   panel and KOS for Mac fold them to one "N steps" chip, drawn as the
   composer's chips are, being narrow; the dashboard shows each as a row
   that opens to its arguments and result.
-- **Composer:** one box, `panel`, radius 14, padded 7 (11 at its start),
-  the field borderless inside it, the chips under it (model, mode, context,
-  the app in front), and a 30 px round send button in the accent, `line`
-  with a `faint` arrow when there is nothing to send. The whole box takes
-  the focus ring. On a phone, padded 6 (8 at its start), the field close
-  over its controls, they are
-  one row: attach, voice, the model by its name for people where the
-  engine's or the provider's list gives one, else its id (`briefModel`: a
-  name's notes and an id's date stamp go, nothing else), cut in its middle
-  so its version stays ("claude…s-4-8")
-  before anything else gives way, the mode (in Ask the chip alone, its
-  press opening the menu), memory and Send; the meter's figure is said in
-  memory's panel instead, and the thinking chip's choices join the model
-  chip's menu. Its hint, in `faint`, is "Message <who>, / for commands,
-  @ to name things", on one line, cut short when the box is narrow.
+- **Message box:** one box, `panel`, radius 14, padded 8 (12 at its
+  start), the field borderless inside it over one row 32 high: at the left
+  the plus and one 28 high chip, at the right one round button, 6 between
+  each. Send is the accent, `line` with a `faint` arrow when there is
+  nothing to send; the microphone is bare, `accent-dim` while it hears
+  hands-free and danger's tint while muted; Stop is danger's tint. The
+  whole box takes the focus ring. On a phone with nothing to send it is one
+  line, a capsule 48 high: the plus, the field, the microphone. What comes
+  fades in where it stands, the box's height moves, and nothing else does
+  ([components.md](components.md), `MessageBox`). Its hint, in `faint`, is
+  "Message <who>", on a wide one with "/ for commands, @ to name things".
 - **Chips:** 12, `muted` on a `panel-2` capsule with no edge, padded 3 by
   10, 24 high; the accent's tint when on. A long one is cut at its end,
   never in its middle, and in KOS for Mac the app in front keeps its room

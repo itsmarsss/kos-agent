@@ -4,6 +4,8 @@
  * the contract. The box itself is each app's to draw.
  */
 
+import { autoLeft, liveMode, type ChatMode } from "./chatmode.js";
+
 /** What there is to send: nothing; words in the box by the owner's hand (a file counts); words being heard now; or heard words left in the box. */
 export type BoxWords = "none" | "typed" | "hearing" | "heard";
 /** The microphone: closed, open for one thing said, open until ended, or open and muted. */
@@ -63,6 +65,19 @@ export function boxRow(state: BoxState): BoxRow {
     right: [...(mic === "dictating" ? (["repeat"] as const) : []), ...(working ? (["stop"] as const) : []), mainOf(state)],
     mark: words === "heard",
   };
+}
+
+/** What the chip says, the fullest first: a row shows the first that fits, whole, so a model's name is never cut and goes before Auto's sign does. `named` says whether the model is in it. */
+export function boxChipWords(mode: ChatMode, now: number, model?: { name: string; brief: string }): { words: string; named: boolean }[] {
+  const auto = liveMode(mode, now).mode === "auto";
+  const left = autoLeft(mode, now);
+  const sign = auto ? ["Auto", left].filter(Boolean).join(" ") : "Ask";
+  const names = model ? [...new Set([model.name, model.brief])] : [];
+  return [
+    ...names.map((name) => ({ words: auto ? `${sign} · ${name}` : `${name} · ${sign}`, named: true })),
+    { words: sign, named: false },
+    ...(left ? [{ words: left, named: false }] : []),
+  ];
 }
 
 /** How long a control that took another's place, or a new meaning, ignores a press. */

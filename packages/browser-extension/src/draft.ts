@@ -46,6 +46,11 @@ export function changed(d: Draft, text: string): Draft {
   return back.length ? { ...next, mark: back.reduce((mark, p) => joinedMarks(p.mark, mark), d.mark)! } : next;
 }
 
+/** Words after what is in the box, a space between. */
+export function joined(text: string, words: string): string {
+  return !text.trim() ? words : /\s$/.test(text) ? text + words : `${text} ${words}`;
+}
+
 /** The box with words put in it, marked when they were heard. */
 function put(d: Draft, text: string, added: Words[]): Draft {
   return added.reduce<Draft>((now, { words, mark }) => {
@@ -63,10 +68,14 @@ function put(d: Draft, text: string, added: Words[]): Draft {
  */
 export function keptIn(d: Draft, unsent: Pick<Unsent, "words" | "duringSession" | "byHand"> & { why?: Unsent["why"] }, now = Date.now()): Draft | undefined {
   const { words, why, duringSession, byHand } = unsent;
-  const follows = why === "stopped" && (byHand || !duringSession);
+  const follows = (why === "stopped" || why === "muted") && (byHand || !duringSession);
   if (why === "tookOver" || (d.text.trim() && !follows)) return undefined;
-  const text = !d.text.trim() ? words : /\s$/.test(d.text) ? d.text + words : `${d.text} ${words}`;
-  return put(d, text, [{ words, mark: { duringSession, at: [now] } }]);
+  return put(d, joined(d.text, words), [{ words, mark: { duringSession, at: [now] } }]);
+}
+
+/** The box with more dictated into it: after what is there, and heard from then on, as anything sent from it goes. */
+export function dictated(d: Draft, words: string, duringSession: boolean, now = Date.now()): Draft {
+  return put(d, joined(d.text, words), [{ words, mark: { duringSession, at: [now] } }]);
 }
 
 /** The box with words given back: ahead of what the owner has typed since, never in place of it and never dropped. */

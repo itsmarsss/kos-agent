@@ -4,7 +4,7 @@
  * Ask, the default, asks the owner before each one, as the approval queue
  * always has. Auto goes ahead without asking, for the owner's own turns in
  * that chat, within what Auto never covers. Every surface sets it from its
- * composer's chip, Auto only as a choice in its menu, never by a key; the
+ * message box's one menu, Auto only as a choice in it, never by a key; the
  * harness alone decides what it lets through.
  */
 
@@ -99,6 +99,13 @@ export function modeLabel(mode: ChatMode, now: number): string {
   return typeof live.until === "number" ? `Auto · ${leftWords(live.until - now)}` : "Auto";
 }
 
+/** What is left of Auto, for a chip's few words: "7h 40m", "this task", or nothing where it lasts until turned off. */
+export function autoLeft(mode: ChatMode, now: number): string {
+  const live = liveMode(mode, now);
+  if (live.until === "task") return "this task";
+  return typeof live.until === "number" ? leftWords(live.until - now) : "";
+}
+
 /** What each mode does, for the chip's tooltip and the menu. */
 export const MODE_WORDS: Record<ChatModeName, { label: string; does: string; short: string }> = {
   ask: {
@@ -113,11 +120,10 @@ export const MODE_WORDS: Record<ChatModeName, { label: string; does: string; sho
   },
 };
 
-/** The tooltip on the chip: the mode, what it does, and how to change it. */
+/** The tooltip on the chip: the mode and what it does. */
 export function modeTip(mode: ChatMode, now: number): string {
   const live = liveMode(mode, now);
-  const change = live.mode === "auto" ? "Press for Ask; more in the menu." : "Press to choose a mode.";
-  return `${modeLabel(live, now)}: ${MODE_WORDS[live.mode].does} ${change}`;
+  return `${modeLabel(live, now)}: ${MODE_WORDS[live.mode].does}`;
 }
 
 /** Where what Auto never covers is written out (docs/browser-extension.md, The chat's mode): the menu links there and says none of it. Enforced in the harness. */
