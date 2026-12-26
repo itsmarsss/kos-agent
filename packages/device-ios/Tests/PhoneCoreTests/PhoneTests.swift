@@ -117,6 +117,25 @@ struct PhoneTests {
     #expect(rig.speaker.stops >= 1)
   }
 
+  @Test func stopEndsADictationAndKeepsItsWordsMarked() async throws {
+    let rig = try await Rig.online()
+    let chat = rig.phone.chat, voice = rig.phone.voice
+    chat.say("plan my week")
+    _ = try await rig.line.call("chat.status", #"{"chat":"phone:owner","said":"plan my week","taken":true}"#)
+    voice.press()
+    try await until("listening") { voice.state == .listening }
+    rig.speech.say("and book the dentist")
+    chat.stop()
+    #expect(voice.state == .idle && rig.line.events.last == "chat.stop")
+    #expect(chat.draft == "and book the dentist" && chat.draftHeard)
+    #expect(chat.error == VoiceWords.phone.reason(.stopped) && voice.note == nil)
+    // The pause that would have sent them passes, and nothing starts KOS again.
+    let told = rig.line.events.count
+    rig.sleeps.fire()
+    await settle()
+    #expect(rig.line.events.count == told && chat.draft == "and book the dentist")
+  }
+
   @Test func theHalfAReplyStopLeftIsNotReadAloud() async throws {
     let rig = try await Rig.online()
     rig.phone.reader.on = true

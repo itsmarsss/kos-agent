@@ -392,6 +392,8 @@ public final class Phone: ObservableObject {
     chat.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
     chat.stop = { [weak self] in
       self?.reader.stop()
+      // What is being said is not sent after it, to start KOS again.
+      self?.voice.drop()
       // Said in the thread's foot now, before KOS answers.
       self?.chat.stopTold()
       self?.tell(.stop)
@@ -400,6 +402,12 @@ public final class Phone: ObservableObject {
     artifacts.tell = { [weak self] event in self?.tell(event) }
     // Spoken words go alone: a question asked hands-free (Ask KOS) takes no file the owner did not see go with it.
     voice.send = { [weak self] words, _, _ in self?.chat.sayHeard(words) }
+    // Not sent, as by a Stop in the middle of them: they wait in the box, marked, and why is said once, over it.
+    voice.dropped = { [weak self] unsent in
+      guard let self else { return }
+      self.chat.keep(unsent.words, duringSession: unsent.duringSession, box: unsent.box, why: VoiceWords.phone.reason(unsent.why))
+      self.voice.note = nil
+    }
     // The owner's voice wins: a reply being read stops for it.
     voice.willListen = { [weak self] in self?.reader.stop() }
     // A turn ending changes what is running: the glance is asked again.
