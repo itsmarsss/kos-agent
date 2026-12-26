@@ -16,7 +16,7 @@ import { Taint } from "../risk/taint.js";
 import { programOf } from "../risk/rules.js";
 import { CONTAINED_BEYOND_AUTO } from "../risk/beyondauto.js";
 import { ownJailHolds } from "../sandbox/jail.js";
-import { CONFIG_REFUSED, CONTAINER_SECRET_REFUSED, createShellModule, databaseKeptFrom, DATABASE_REFUSED, namesDatabase, refusedSocket, runShell, SOCKETS_HINT, SOCKETS_SHUT, SOCKETS_NOWHERE, SOCKETS_REACH, SOCKETS_TAINTED, type ShellResult } from "./shell.js";
+import { CONFIG_REFUSED, CONTAINER_SECRET_REFUSED, createShellModule, databaseKeptFrom, DATABASE_REFUSED, namesDatabase, refusedAtTop, refusedSocket, runShell, SOCKETS_HINT, SOCKETS_SHUT, SOCKETS_NOWHERE, SOCKETS_REACH, SOCKETS_TAINTED, type ShellResult } from "./shell.js";
 
 const onMac = process.platform === "darwin";
 /** KOS's own jail holds it here: macOS's sandbox, or bubblewrap on Linux with a NAT for the runs that use the network. */
@@ -121,6 +121,11 @@ describe("shell.run and sockets outside the workspace", () => {
 });
 
 describe("shell.run in the container", () => {
+  it("knows a name refused at the workspace's top by what the common programs say of one", () => {
+    for (const said of ["mkdir: cannot create directory 'new': Permission denied", "/bin/sh: 1: cannot create new: Permission denied", "npm error code EACCES", "fatal: could not create work tree dir 'x': Permission denied", "sed: couldn't open temporary file ./sedAbC: Permission denied", "[Errno 13] Permission denied: 'new'"]) expect(refusedAtTop(said), said).toBe(true);
+    for (const said of ["", "No such file or directory", "3 tests failed"]) expect(refusedAtTop(said), said).toBe(false);
+  });
+
   it("is never Auto's, since the container is the only jail and it holds no network", async () => {
     const root = mkdtempSync(join(tmpdir(), "kos-shell-contained-"));
     const ws = Workspace.open(root);

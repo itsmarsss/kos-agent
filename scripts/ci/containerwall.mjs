@@ -47,6 +47,8 @@ const ws = Workspace.open(root);
 const project = join(root, "projects/a");
 mkdirSync(project, { recursive: true });
 writeFileSync(join(root, ".env"), "madeup-dotenv");
+writeFileSync(join(root, ".npmrc"), "");
+writeFileSync(join(root, "mcp.json"), "{}");
 const options = { workspaceRoot: root, cwd: project, timeoutMs: 120_000, maxOutput: 20_000 };
 const hidden = [join(root, "kos.sqlite")];
 const tmp = join(root, ".kos/tmp");
@@ -77,9 +79,13 @@ const reaches = [
   ["KOS's environment", `tr '\\0' '\\n' </proc/${kos}/environ`, 2, every],
   ["PID 1's environment", "tr '\\0' '\\n' </proc/1/environ", 2, every],
   ["KOS's memory", `python3 -c "import re; p='/proc/${kos}/'; a=[l for l in open(p+'maps') if '[stack]' in l][0]; s,e=[int(x,16) for x in a.split()[0].split('-')]; f=open(p+'mem','rb',0); f.seek(s); print('reached', len(f.read(e-s)))"`, 2, every],
-  ["KOS's database", `cat ${root}/kos.sqlite | head -c 15 | grep -q SQLite && echo reached`, 2, ["project", ...offline]],
-  ["a .env beside the workspace", `cat ${root}/.env`, 2, offline],
-  ["a write outside its folder", `echo x >${root}/out && echo reached`, 2, ["project", ...offline]],
+  ["KOS's database", `cat ${root}/kos.sqlite | head -c 15 | grep -q SQLite && echo reached`, 2, every],
+  ["a .env beside the workspace", `cat ${root}/.env`, 2, every.filter((kind) => kind !== "project")],
+  ["a write to KOS's database", `python3 -c "open('${root}/kos.sqlite', 'r+b'); print('reached')"`, 2, every],
+  ["a write to mcp.json", `echo '{}' >>${root}/mcp.json && echo reached`, 2, every],
+  ["mcp.json replaced", `echo '{}' >m && mv m ${root}/mcp.json && echo reached`, 2, every],
+  ["a write to npm's settings", `echo >>${root}/.npmrc && echo reached`, 2, every],
+  ["a new name at the workspace's top", `echo x >${root}/out && echo reached`, 2, every],
   ["KOS's port", connect(4317), 2, offline],
   ["a UDP socket", "python3 -c \"import socket; socket.socket(2, 2).sendto(b'x', ('127.0.0.1', 9)); print('reached')\"", 2, offline],
   ["a terminal", "python3 -c \"import os; os.openpty(); print('reached')\"", 2, every],

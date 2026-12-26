@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runCaptured } from "./capture.js";
 import { GIT_CONTROL_WRITES } from "./githold.js";
 import type { JailOptions } from "./jail.js";
-import { commandWall, landlock, landlockCommand, landlockLook, landlockPlan, LAUNCHER, readProbe, type Landlock, type NoLandlock } from "./landlock.js";
+import { commandWall, landlockCommand, landlockForRun, landlockLook, landlockPlan, LAUNCHER, readProbe, type Landlock, type NoLandlock } from "./landlock.js";
 
-const wall = landlock();
+const wall = await landlockForRun();
 const held = "abi" in wall ? wall : undefined;
 const bare = { homes: [], secretFiles: [] };
 
@@ -28,8 +28,13 @@ describe("what Landlock is told to allow", () => {
     for (const path of ["/tmp", "/home", "/home/kos", "/", "/dev", "/run", "/app"]) expect([...plan.read, ...plan.write, ...plan.devices], path).not.toContain(path);
   });
 
-  it("writes the whole workspace when no folder is named", () => {
-    expect(landlockPlan({ ...bare, workspaceRoot: root }).write).toEqual([root]);
+  it("never gives the workspace's own top to a run that names no folder, but what is in it", () => {
+    const plan = landlockPlan({ ...bare, workspaceRoot: root, readOnly: [join(root, "kos.sqlite"), `${join(root, "locks")}/`] });
+    expect(plan.write).toEqual([join(root, ".kos/tmp"), join(root, ".kos/cache")]);
+    expect(plan.top).toBe(root);
+    expect(plan.kept).toEqual([join(root, "kos.sqlite"), join(root, "locks")]);
+    expect(plan.hidden).toContain(join(root, ".env"));
+    expect(landlockPlan({ ...bare, workspaceRoot: root, writes: [join(root, "projects/a")] }).top).toBeUndefined();
   });
 
   it("holds only a run meant to be offline off the network", () => {
@@ -68,19 +73,21 @@ describe("what the owner is told of the wall", () => {
     expect(probed(`{"abi": 0, "errno": ${constants.errno.ENOMEM}}`)).toMatchObject({ unsure: true });
   });
 
-  it("keeps the kernel's own answer, and looks again at the next run where the look failed", () => {
-    const answers: (Landlock | NoLandlock)[] = [{ why: "it took too long", unsure: true }, { why: "it took too long", unsure: true }, { python: "p", abi: 7 }];
-    const look = landlockLook(() => answers.shift()!);
+  it("keeps the kernel's own answer, and looks again at the next run where the look failed", async () => {
+    const failed: NoLandlock = { why: "it took too long", unsure: true };
+    const answers: (Landlock | NoLandlock)[] = [failed, failed, { python: "p", abi: 7 }];
+    let asked = 0;
+    const look = landlockLook(async () => answers[asked++]!);
+    // Not looked yet: no run may go without the wall for it.
     expect(look.last()).toMatchObject({ unsure: true });
-    // What doctor and Settings read tries nothing itself.
-    expect(look.last()).toMatchObject({ unsure: true });
-    expect(look.forRun()).toMatchObject({ unsure: true });
-    expect(look.forRun()).toEqual({ python: "p", abi: 7 });
-    expect(look.last()).toEqual({ python: "p", abi: 7 });
-    expect(look.forRun()).toEqual({ python: "p", abi: 7 });
-    const none = landlockLook(() => ({ why: `asked ${answers.push({ why: "" })}` }));
-    expect(none.forRun()).toEqual(none.forRun());
-    expect(answers).toHaveLength(1);
+    expect(await look.forRun()).toBe(failed);
+    // Two runs at once look once, and what doctor and Settings read tries nothing itself.
+    expect(await Promise.all([look.forRun(), look.forRun()])).toEqual([failed, failed]);
+    expect(look.last()).toBe(failed);
+    expect(asked).toBe(2);
+    expect(await look.forRun()).toEqual({ python: "p", abi: 7 });
+    expect(await look.forRun()).toEqual(look.last());
+    expect(asked).toBe(3);
   });
 
   it("says nothing where all is held, what is not on an older one, and that nothing is without one", () => {
@@ -170,9 +177,24 @@ describe.runIf(held)("a command under Landlock", () => {
     for (const line of ["echo x >projects/b/f", "echo x >new", "rm projects/b/notes", `echo x >${base}/out`, "mv projects/b/notes projects/a/"]) expect((await run(line, project())).code, line).not.toBe(0);
     expect(readFileSync(join(root, "projects/b/notes"), "utf8")).toBe("theirs");
     expect((await run("ls; cat projects/b/notes; echo x >$TMPDIR/t && cat $TMPDIR/t", project())).out).toContain("theirsx");
-    expect((await run("echo x >new && cat new")).out).toBe("x");
   });
 
+  const wide = (): Partial<JailOptions> => ({ readOnly: ["kos.sqlite", "kos.sqlite-wal", "mcp.json", "profile.json", "daemon.json"].map((name) => join(root, name)), hidden: [join(root, "kos.sqlite"), join(root, ".kos/backup.git")] });
+
+  it("gives a run at the root what is in the workspace, never KOS's own files nor a new name beside them", async () => {
+    for (const [name, text] of [["mcp.json", "{}"], [".env", "madeup-dotenv"], [".npmrc", "a=b"], ["notes.md", "old"], [".gitignore", "x"]] as const) writeFileSync(join(root, name), text);
+    for (const dir of ["scratch", ".git", ".config", "node_modules"]) mkdirSync(join(root, dir));
+    const works = ["echo x >projects/b/f", "mkdir -p scratch/d && mv projects/b/f scratch/d/ && cat scratch/d/f", "echo more >>notes.md", "echo x >.git/index", "echo x >$TMPDIR/t", "mkdir -p .kos/cache; echo x >scratch/a && ln scratch/a projects/a/a"];
+    mkdirSync(join(root, ".kos/cache"));
+    for (const line of works) expect((await run(line, wide())).code, line).toBe(0);
+    const kept = ["echo x >mcp.json", "echo x >profile.json", "echo x >kos.sqlite", "echo x >kos.sqlite-wal", "rm mcp.json", "rm -f kos.sqlite", "mv mcp.json scratch/", "mv scratch/a mcp.json", "ln -s /x mcp.json", "echo x >.npmrc", "echo x >.env", "echo x >.config/f", "echo x >node_modules/f", "echo x >.kos/f", "echo x >.kos/backup.git/pack", "echo x >new", "mkdir new", "mv notes.md other.md", "mv scratch other", "ln mcp.json scratch/hard", "ln kos.sqlite scratch/hard"];
+    for (const line of kept) expect((await run(line, wide())).code, line).not.toBe(0);
+    expect(readFileSync(join(root, "mcp.json"), "utf8")).toBe("{}");
+    expect(readFileSync(join(root, "kos.sqlite"), "utf8")).toBe("madeup-rows");
+    for (const line of ["cat kos.sqlite", "cat .env", "cat .kos/backup.git/pack", "cat .e*"]) expect((await run(line, wide())).out, line).not.toContain("madeup-");
+    // Still read, as decided: KOS's settings hold no key.
+    expect((await run("cat mcp.json; ls", wide())).out).toContain("{}");
+  });
   it("leaves a program its shell, pipes, devices and signals as they were", async () => {
     expect((await run("yes | head -1; echo ok >/dev/null; head -c 3 /dev/urandom | wc -c; sleep 5 & kill $!; echo done")).out.split(/\s+/)).toEqual(["y", "3", "done"]);
     const env = "env | grep -v -e ^PWD= -e ^_= -e ^SHLVL= -e ^OLDPWD= | sort";
