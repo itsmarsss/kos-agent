@@ -235,7 +235,7 @@ final class DeviceController {
     guard Limits.maxEdgeRange.contains(edge) else {
       throw DeviceError.badRequest("maxEdge must be between \(Int(Limits.maxEdgeRange.lowerBound)) and \(Int(Limits.maxEdgeRange.upperBound)).")
     }
-    let task = params.task.trimmingCharacters(in: .whitespacesAndNewlines)
+    let task = AskText.lines(params.task)
     guard !task.isEmpty else { throw DeviceError.badRequest("Say what the session is for in task.") }
     Log.session.notice("asked by \(params.requester, privacy: .public) for \(params.minutes, privacy: .public) min: \(task, privacy: .private)")
     // Paused on this Mac by the owner: nothing starts, whoever asks and whatever was allowed before.
