@@ -25,9 +25,9 @@ const PLACES = [
 ];
 const GONE = "That chat is not here any more. Your words were not sent.";
 
-const open: (() => void)[] = [];
-afterEach(() => {
-  for (const close of open.splice(0)) close();
+const open: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of open.splice(0)) await close();
 });
 
 const REPLY: Awaited<ReturnType<Inference["generate"]>> = { content: [{ type: "text", text: "Done." }], stopReason: "end_turn", usage: { inputTokens: 0, outputTokens: 0 }, model: "stub" };
@@ -74,8 +74,11 @@ async function rig({ on, place, platform }: (typeof PLACES)[number], chats = tru
     fake.hello(platform === "chrome" ? { app: { version: "0.1.0", platform, os: "macOS" }, permissions: { tabs: true }, displays: [] } : undefined);
     return fake;
   };
-  open.push(() => {
+  open.push(async () => {
     panel.attach(undefined);
+    // What waits on a device is let go, and has run out before the store closes under it.
+    hub.closeAll();
+    await new Promise((done) => setTimeout(done, 20));
     kernel.close();
     rmSync(root, { recursive: true, force: true });
   });
