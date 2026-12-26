@@ -2570,7 +2570,7 @@ export async function handleApiRequest(
   // Office views, thumbnails, a file's facts, search, recents and the trash (filesroutes.ts).
   if (path.startsWith("/api/file")) {
     const range = req.headers?.range;
-    const files = await handleFilesRoute(kernel.workspace, { method, path, query: queryParams(req.url), body, ...(typeof range === "string" ? { range } : {}) }, defaultFilesDeps((slug) => kernel.manifest.get(slug)?.name, (p) => fileTainted(p, { taintedFiles: kernel.outsideFiles() })));
+    const files = await handleFilesRoute(kernel.workspace, { method, path, query: queryParams(req.url), body, ...(typeof range === "string" ? { range } : {}) }, defaultFilesDeps({ projectName: (slug) => kernel.manifest.get(slug)?.name, outside: (p) => fileTainted(p, { taintedFiles: kernel.outsideFiles() }), moved: (from, to) => kernel.carryOutside(from, to) }));
     if (files) return files;
   }
 

@@ -7,7 +7,7 @@ import { basename } from "node:path";
 
 import { BadRange, fileInfo, readMedia, recentFiles, searchContents, searchNames } from "./fileinfo.js";
 import { dispositionOf } from "./files.js";
-import { emptyTrash, listTrash, restoreEntry, trashEntry } from "./filetrash.js";
+import { emptyTrash, listTrash, placeInTrash, restoreEntry, trashEntry } from "./filetrash.js";
 import { THUMB_EDGES, thumbnail } from "./filethumbs.js";
 
 /**
@@ -43,13 +43,15 @@ export interface FilesDeps {
   projectName: (slug: string) => string | undefined;
   /** Whether a file came from outside or was written after reading outside text (taint.files), for the Info panel to say. */
   outside?: (path: string) => boolean;
+  /** A thing went into the trash or came back: what is known of it goes with it (Kernel.carryOutside). */
+  moved?: (from: string, to: string) => void;
 }
 
 let shared: OfficeViewer | undefined;
 
-export function defaultFilesDeps(projectName: FilesDeps["projectName"], outside?: FilesDeps["outside"]): FilesDeps {
+export function defaultFilesDeps(deps: Omit<FilesDeps, "viewer">): FilesDeps {
   shared ??= new OfficeViewer();
-  return { viewer: shared, projectName, ...(outside ? { outside } : {}) };
+  return { viewer: shared, ...deps };
 }
 
 const bad = (err: unknown): FilesResponse => ({ status: 400, body: { error: err instanceof Error ? err.message : String(err) } });
@@ -105,8 +107,16 @@ export async function handleFilesRoute(ws: Workspace, req: FilesRequest, deps: F
     }
     if (method === "GET" && path === "/api/files/recents") return { status: 200, body: { entries: recentFiles(ws) } };
     if (method === "GET" && path === "/api/files/trash") return { status: 200, body: { items: listTrash(ws) } };
-    if (method === "POST" && path === "/api/files/trash") return { status: 200, body: trashEntry(ws, body.path) };
-    if (method === "POST" && path === "/api/files/restore") return { status: 200, body: restoreEntry(ws, body.id) };
+    if (method === "POST" && path === "/api/files/trash") {
+      const item = trashEntry(ws, body.path);
+      deps.moved?.(item.path, placeInTrash(item));
+      return { status: 200, body: item };
+    }
+    if (method === "POST" && path === "/api/files/restore") {
+      const { path: to, from } = restoreEntry(ws, body.id);
+      deps.moved?.(from, to);
+      return { status: 200, body: { path: to } };
+    }
     if (method === "POST" && path === "/api/files/empty-trash") {
       // Asked for by name, so a stray post with no body never empties everything.
       if (body.confirm !== true) return bad("emptying the trash needs confirm: true");

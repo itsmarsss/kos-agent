@@ -19,6 +19,9 @@ const TRASH = ".kos/trash/files";
 /** Ids are made here and checked on the way back in: no path is ever read from one. */
 const ID = /^\d{13}-[0-9a-f]{8}$/;
 
+/** Where a thing in the trash is, from the workspace's root: what is known of a file goes there and back with it (Kernel.carryOutside). */
+export const placeInTrash = (item: Pick<TrashItem, "id" | "name">): string => `${TRASH}/${item.id}/${item.name}`;
+
 export interface TrashItem {
   id: string;
   /** Where it was, workspace-relative. */
@@ -95,7 +98,7 @@ function freeName(ws: Workspace, rel: string): string {
 }
 
 /** Put it back where it was, beside anything that took its name since; the folders it was in are made again if they went. */
-export function restoreEntry(ws: Workspace, id: unknown): { path: string } {
+export function restoreEntry(ws: Workspace, id: unknown): { path: string; from: string } {
   const item = itemOf(ws, id);
   const { rel } = managedPath(ws, item.path);
   const target = managedPath(ws, freeName(ws, rel));
@@ -104,7 +107,7 @@ export function restoreEntry(ws: Workspace, id: unknown): { path: string } {
   renameSync(join(holder, item.name), target.abs);
   rmSync(holder, { recursive: true, force: true });
   rmSync(join(trashDir(ws), `${item.id}.json`), { force: true });
-  return { path: target.rel };
+  return { path: target.rel, from: placeInTrash(item) };
 }
 
 /** Gone for good: the items named, or everything. The only hard delete the file manager has. */

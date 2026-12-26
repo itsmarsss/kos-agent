@@ -22,10 +22,11 @@ import { PDF_TEXT_MAX, isPdf, pdfText } from "../files/pdftext.js";
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { outsideCaller } from "../kernel/caller.js";
-import { appWriteRefusal, firstSegment, foldName, isReserved, shutToApps } from "../kernel/files.js";
+import { appWriteRefusal, closedToApp, firstSegment, foldName, isReserved } from "../kernel/files.js";
 import { SAFE, type Escalation, type ToolRisk } from "../risk/tiers.js";
 import { gitControlRefusal } from "../sandbox/githold.js";
 import { foldedPath, type Workspace } from "../store/workspace.js";
+import type { PageStore } from "../systems/pages.js";
 import { callerHome, placeFor, reachOutside, type HomePath } from "./home.js";
 import { maintains, type Reach } from "./fence.js";
 import { reachOf } from "./sql.js";
@@ -195,6 +196,29 @@ export function layoutRefusal(rel: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Why a file or folder may not be taken away, from the workspace's root:
+ * one list for files.rm and files.mv and for a delete an outside app asks
+ * the owner for (mcpserver/actions.ts), so neither takes what the other
+ * would not. `app` when it is an outside app's work.
+ */
+export function removalRefusal(ws: Workspace, pages: PageStore | undefined, rel: string, reach: Reach, app: boolean): string | undefined {
+  const own = reservedRefusal(ws, rel) ?? (app ? appWriteRefusal(ws.root, rel) : undefined);
+  if (own) return own;
+  if (pages) {
+    // A folder taken whole takes every artifact under it, so each one's owner must be this chat's to reach.
+    const why = artifactFileRefusal(pages, rel, reach, "change") ?? artifactFolderRefusal(pages, rel, reach, "change");
+    if (why) return why;
+    const record = pages.recordAt(rel);
+    const held = record ?? pages.recordsUnder(rel)[0];
+    if (held) {
+      return `${rel} ${record ? "is part of" : "holds"} the artifact ${held.id}, which files.* does not take away: KOS never deletes an artifact; the owner puts one in the trash from the Artifacts page. To give it another owner, use artifacts.move`;
+    }
+  }
+  // Said after the artifacts' own refusals, which name what a folder holds.
+  return layoutRefusal(rel);
+}
+
 /** The paths relative paths start from and what reaching outside them means, said once for every tool. */
 const HOME_PATHS =
   "A relative path is inside your own folder (your project's folder in a project's chats); workspace:<path> is from the workspace root, as is a path starting with projects/, blobs/, skills/ or scratch/. Changing anything outside your own folder asks the owner.";
@@ -229,6 +253,11 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
    */
   const fenced = (path: string, what: "read" | "replace" | "remove", folder = false): HomePath => {
     const placed = usable(ws, ctx, path);
+    if (what === "remove") {
+      const why = removalRefusal(ws, ctx.services?.pages, placed.rel, reachOf(ctx), outsideCaller() !== undefined);
+      if (why) throw new Error(why);
+      return placed;
+    }
     const reserved = what === "read" ? reservedReadRefusal(ws, placed.rel, reachOf(ctx)) : reservedRefusal(ws, placed.rel);
     if (reserved) throw new Error(reserved);
     const app = what !== "read" && outsideCaller() ? appWriteRefusal(ws.root, placed.rel) : undefined;
@@ -236,31 +265,20 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
     // A repository's config or hooks name programs a git read would run.
     const git = what === "replace" ? gitControlRefusal(foldedPath(ws.root, placed.rel)) : undefined;
     if (git) throw new Error(git);
-    // Said after the artifacts' own refusals, which name what a folder holds.
-    const laidOut = (): HomePath => {
-      const refused = what === "remove" ? layoutRefusal(placed.rel) : undefined;
-      if (refused) throw new Error(refused);
-      return placed;
-    };
     const pages = ctx.services?.pages;
-    if (!pages) return laidOut();
+    if (!pages) return placed;
     const { rel } = placed;
     const reach = reachOf(ctx);
     const as = what === "read" ? "read" : "change";
-    // A folder taken whole (rm, mv, cp) takes every artifact under it, so each one's owner must be this chat's to reach.
-    const whole = what === "remove" || folder;
-    const why = artifactFileRefusal(pages, rel, reach, as) ?? (whole ? artifactFolderRefusal(pages, rel, reach, as) : undefined);
+    // A folder copied whole takes every artifact under it, so each one's owner must be this chat's to reach.
+    const why = artifactFileRefusal(pages, rel, reach, as) ?? (folder ? artifactFolderRefusal(pages, rel, reach, as) : undefined);
     if (why) throw new Error(why);
     if (what === "read") return placed;
     const record = pages.recordAt(rel);
     if (record && what === "replace") {
       throw new Error(`${rel} is part of the artifact ${record.id}, which files.* does not change: change part of it with artifacts.patch, or all of it with artifacts.write, so it is checked and kept as a version`);
     }
-    const held = record ?? (what === "remove" ? pages.recordsUnder(rel)[0] : undefined);
-    if (held) {
-      throw new Error(`${rel} ${record ? "is part of" : "holds"} the artifact ${held.id}, which files.* does not take away: KOS never deletes an artifact; the owner puts one in the trash from the Artifacts page. To give it another owner, use artifacts.move`);
-    }
-    return laidOut();
+    return placed;
   };
   ctx.registerTool(
     {
@@ -368,10 +386,10 @@ function defineFileTools(ws: Workspace, ctx: ModuleContext): void {
       const { abs, rel } = usable(ws, ctx, optStr(input, "path") ?? ".");
       const reserved = reservedReadRefusal(ws, rel, reachOf(ctx));
       if (reserved) throw new Error(reserved);
-      const app = outsideCaller() !== undefined;
+      const app = outsideCaller();
       return readdirSync(abs)
         // What an outside app's work may not open is not named to it either.
-        .filter((name) => !app || !shutToApps(ws.root, rel ? `${rel}/${name}` : name))
+        .filter((name) => !app || !closedToApp(ws.root, rel ? `${rel}/${name}` : name, app))
         .map((name) => {
           const s = statSync(ws.resolve(rel ? `${rel}/${name}` : name));
           return s.isDirectory() ? `${name}/` : name;

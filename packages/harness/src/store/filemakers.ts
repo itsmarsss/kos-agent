@@ -13,9 +13,8 @@ import { foldedPath } from "./workspace.js";
 /**
  * Which files an outside app's work wrote, so a chat of the owner's that
  * reads one is told whose words they are. Kept as KOS's own file tools
- * write, copy, move and remove; what a program writes has no maker known,
- * which its card says (mcpserver/ceiling.ts), save in an app's own folder,
- * where everything is that app's.
+ * write, copy, move and remove, and as a program of an app's changes them
+ * (kernel/aftercall.ts); in an app's own folder everything is that app's.
  */
 export class FileMakers {
   private readonly origins: Origins;
