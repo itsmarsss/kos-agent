@@ -8,9 +8,9 @@ port and no new process.
 Code: `packages/harness/src/mcpserver/` (`endpoint.ts` the gate,
 `tools.ts` the tools, `call.ts` the rules every call meets, `reads.ts`,
 `writes.ts`, `actions.ts`, `ceiling.ts` what an app's work may do,
-`ledger.ts`, `budget.ts`, `fingerprint.ts`), `store/origins.ts` (whose
-each thing is) and `kernel/accounttext.ts` (where a connected account's
-text has gone).
+`ledger.ts`, `budget.ts`, `folder.ts`, `fingerprint.ts`),
+`store/origins.ts` and `store/filemakers.ts` (whose each thing is) and
+`kernel/accounttext.ts` (where a connected account's text has gone).
 
 ## Before anything: a dashboard token
 
@@ -70,6 +70,13 @@ Its chats and schedules stay where they are, and stay marked as its own:
 a turn in one later, the owner's included, is still held to the rules
 below, with nothing granted.
 
+**Before going back to an older KOS, revoke every key.** Code from before
+this knows nothing of whose a schedule is: it would run an app's
+schedules, and answer its old asks, as the owner's own. A backup keeps
+the keys it was made with, so one restored from before a revoke brings
+that key back to life: revoke it again before the host is reached, or
+make the backup after.
+
 An app's id is never given to another app. Revoking `helper` and making
 `helper` again gives a new app that has none of the old one's jobs, asks
 or schedules. (Its memory scope is by name, so it does keep the old
@@ -125,10 +132,11 @@ limit and is not in the audit log.
 A read grant is broad. It reads chats in full, one at a time, any
 workspace file the file tools may read, every artifact and every run,
 from every project. KOS's own files (its database, `mcp.json`, `.kos`,
-`profile.json`, a `.env`) are never among them.
+`profile.json`) and any env file (`.env`, `.env.local`), in whatever
+folder, are never among them.
 
 Text from a connected account (mail, an account's files or calendar) is
-held back unless the grant names every connected account:
+held back unless the grant covers it:
 
 - a chat in which KOS used an account is given by title only, and by no
   title at all where KOS wrote that title from its words; its runs by the
@@ -138,12 +146,32 @@ held back unless the grant names every connected account:
 - a file or an artifact KOS wrote, edited or copied with its own tools
   with such text in front of the turn is given by name only.
 
+A mark says which account the text is from, where KOS knows; where it
+does not (words that reached a chat some other way), only a grant of
+every account covers it. The grant is the one the key has now, so one
+narrowed since shuts what it opened, the app's own chats and its own
+folder included.
+
+The same rule holds the app's jobs, so a job reads no more than its key:
+a job's read or copy of a marked file or artifact asks the owner. A yes
+lends that text to that app: it may read the chat the answer came to and
+what that chat goes on to write, and no other app may. The file itself
+stays shut, and the loan ends when more of that account's text reaches
+the chat any other way.
+
+Chats from before this version are marked from the audit log, once, the
+first time an app asks for a chat (or, with an app there, one chat's
+words are passed to another). It is one pass over
+the log, which can hold the host for some seconds when the log has
+hundreds of thousands of calls. No part of the start waits for it, and a
+KOS with no app never does it.
+
 What this does not catch, so what a read key may still see of an account:
 a file a shell or Python program wrote or copied in a chat that was not
 itself marked, words the owner typed or pasted, what KOS put in memory
 under a tag the key may read, a table's rows shown in an artifact, a
 calendar title KOS mentions from the day's note in its prompt, and
-anything written before this version, which left no mark. Give a read
+a file or an artifact written before this version, which left no mark. Give a read
 grant only to a program that may see those.
 
 An act grant is broader still: a job can ask the owner for more.
@@ -225,14 +253,22 @@ the tools where a file is opened (`Workspace.resolve`), a table is read
 
 **Asks**: everything else that is not in the table below. The owner's yes
 lets that one call by, and no saved yes covers it. An approved shell or
-Python run writes only the app's own folder and its job's project.
+Python run writes only the app's own folder and its job's project, and
+reads no env file in either.
+
+Whatever the tool and whoever says yes, a write is refused where it would
+land in what KOS runs or takes its instructions from: `blobs/`, `agents/`,
+`skills/`, `modules/` and `memory/`, and, in any folder, `CLAUDE.md`,
+`CLAUDE.local.md`, `AGENTS.md`, `.claude/` and `.mcp.json`, which a build
+would read. The path is judged as the disk resolves it, and the same names
+are shut in the sandbox of an approved shell run.
 
 **Unasked**:
 
 | Unasked | Limit |
 | --- | --- |
-| `files.read`, `files.ls`, `cron.list`, `artifacts.list`, `artifacts.get`, `artifacts.files`, `artifacts.guide`, `systems.project_list` | What a read grant reads anyway, through the tools' own fences. |
-| `files.write`, `files.edit`, `files.mkdir`, `files.cp`, `files.mv`, `files.rm` | Only inside the app's own folder, `scratch/apps/<name>-<id>`. |
+| `files.read`, `files.ls`, `cron.list`, `artifacts.list`, `artifacts.get`, `artifacts.files`, `artifacts.guide`, `systems.project_list` | What a read grant reads anyway, through the tools' own fences. One that holds an account's text the grant does not cover asks. |
+| `files.write`, `files.edit`, `files.mkdir`, `files.cp`, `files.mv`, `files.rm` | Only inside the app's own folder, `scratch/apps/<name>-<id>`, up to 100 MB and 1000 files; past that a write asks, and a file already there may still be changed. Copying in what holds an account's text asks as reading it does. |
 | `cron.remove`, `cron.run` | Only a schedule the app made. |
 | `connections.mail_search`, `mail_read`, `files_search`, `file_read` | Only an account the grant names. |
 | `connections.accounts` | Only if the grant names every account. |
@@ -246,8 +282,8 @@ did not make. KOS's own rules still apply on top of the list.
 ### Origin sticks
 
 Whose a thing is, is written with it, in one table (`caller_origins`) and
-by the stores that make it: a chat, a schedule, an ask, an artifact. A
-message waiting in a queue and a message in a chat carry it too, and each
+by the stores that make it: a chat, a schedule, an ask, an artifact, a
+project, a claim, a task, an event, a file. A message waiting in a queue and a message in a chat carry it too, and each
 model call paid for is recorded with it. Everything a turn of an app's
 makes is that app's, by whatever tool, and so is a copy: a fork, a
 waiting message taken into a chat of its own, a message sent again
@@ -262,10 +298,24 @@ another chat. A schedule's thread stays the app's once the schedule is
 deleted. Nothing lifts this: to take the work on as your own, start a
 chat of your own.
 
+What outlives the work that made it is nobody's. A timer or a socket
+opened while an app's call runs (saving a schedule sets every schedule's
+timer again) is made outside that call, so the owner's own schedules,
+reminders and polls never run as an app's. A run of a schedule is its
+maker's, its failure and its repair included.
+
+What an app left with the owner's yes keeps the app's name where it is
+read again: a project's description and a claim in the prompt
+(`from helper, an outside app: "..."`), a task (`made_by`), an event and
+its reminder, and a file, whose reader is told whose words it holds and
+is marked as having read outside text. A file the owner's own work writes
+over whole is the owner's again.
+
 Two things are not marked. A chat of the owner's that an app's work was
 sent to stays the owner's; only the turn that work started is the app's.
-And a file outside the app's folder, a claim, a task or a table row that
-the owner approved is the owner's from then on.
+And what a program, an sql statement, an export or another MCP server
+wrote on the owner's yes names no maker, so later chats read it as the
+owner's. The card of such a call says so.
 
 A schedule the app made that fails is reported, and KOS does not start a
 repair of its own for it. A repair the owner starts runs as the app's, in
@@ -325,7 +375,10 @@ there; `job_status` then says `budget_spent`. On the SDK engine, which
 says what a turn cost only once it ends, the turn's share is handed to
 the engine as its own limit (`maxBudgetUsd`), which it checks after each
 step. A turn the owner had go on past the cap (approved an ask, or typed
-in the chat) may spend up to one more day's dollars. A no adds nothing.
+in the chat) may spend up to one more day's dollars. Every ask of an
+app's says so on its card. It is for that one chat, so yeses in several
+add up. A no adds nothing, and an app given 0 dollars a day runs no turn,
+on a yes either.
 
 What can still overshoot: the one model call under way when a limit is
 reached, on either engine, for each turn running; a turn the owner had go

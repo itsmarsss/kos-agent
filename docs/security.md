@@ -584,13 +584,25 @@ could have triggered.
 | Dec 25 | MCP server, second audit | M, injection | N5. Forking a job's chat, or deleting its schedule, dropped the outside rules. Reproduced. | Origin is copied with history (fork, retry, a waiting message taken out) and a schedule's thread keeps it after the schedule is gone. |
 | Dec 25 | MCP server, second audit | M | N6. Dollars were not a bound: 20 starts at once on $1, spend after midnight uncounted, a denial added a day's allowance. Reproduced. | Spend is recorded with its app and summed by when it was paid. A turn holds a share before it starts. The SDK engine is given that share as `maxBudgetUsd`. Only a yes extends. It can still pass by the model call under way (Residual 6). |
 | Dec 25 | MCP server, second audit | M | N7. Queued replies ran after Revoke; a job's ask ran with no grant; an ask asked again lost its app. Reproduced. | The live grant is read when a turn starts, at each call, at each approval and at each run of a schedule. Revoke drops waiting messages and stops turns its work set going elsewhere. A copied ask keeps its app. |
-| Dec 25 | MCP server, second audit | L | N8. What an app wrote with the owner's yes, outside its own folder (a file, a claim, a task, a table row), is not marked as the app's when read later. | Open. The docs no longer say otherwise; Residual 11. |
+| Dec 25 | MCP server, second audit | L | N8. What an app wrote with the owner's yes, outside its own folder (a file, a claim, a task, a table row), is not marked as the app's when read later. | Raised to M as F4 of the third audit and closed there, but for table rows: Residual 11. |
 | Dec 25 | MCP server, second audit | L | N9. An approved dispatch into the owner's cleared chat made it the app's for good. | A chat is an app's only if its work made it. |
 | Dec 25 | MCP server, second audit | L | N10. Memory is keyed by an app's name, so a new app under a revoked one's name reads and may replace the old one's claims. | Open; Residual 7. |
 | Dec 25 | MCP server, second audit | L | N11. `/api/caller/*` has no rate limit and is not in the audit log, and a `read` key may still keep claims and add events there. | Open; said in the docs. |
 | Dec 25 | MCP server, second audit | L | N12. `files.list`, a tool that does not exist, was on the unasked list, and `cron.schedule` was listed as unasked but asks. | The lists are held to the tools there are, by a test. |
 | Dec 25 | MCP server, second audit | L | N13. A clock set back locked a key out until it caught up. | Times ahead of the clock are not counted. |
 | Dec 25 | MCP server, second audit | M | Found while fixing, by reading: an app's approved `shell.run` could read `.env` in the workspace, and an app's work could make things that run on as KOS's own (a skill, a module, a daemon, a suggestion). | `.env` is shut with KOS's own files; those tools are past the ceiling. |
+| Dec 25 | MCP server, third audit | H | F1. A job read a file and an artifact marked as an account's text unasked, and its own app read the words back with `job_status`. Reproduced. Not shipped. | One predicate, `Kernel.keptFrom`, read by the served tools and by the ceiling: a marked read or copy asks, and an app's own chat and folder are not exempt. Marks name the account and the live grant is what covers it. The owner's yes lends the text to that app alone (`accounttext.ts`). Tested from a root job and a project's. |
+| Dec 25 | MCP server, third audit | H | F2. A schedule made or changed by an app registered every cron timer in that app's context, so the owner's failures were told as the app's and their repair chats were its own. Reproduced with a real timer. | What outlives a call is made as nobody (`caller.ts`, `asNobody`): timers, polls, retries, sockets. A run, its failure and its repair are wholly its maker's (`cronservice.ts`). `longlived.test.ts` fails on a new one made any other way. Tested with a real timer. |
+| Dec 25 | MCP server, third audit | M, injection | F3. A `files.write` with a yes made a blob or a skill, which no yes may allow. Reproduced. | An app's write is refused by where it lands (`appWriteRefusal`), whatever the tool: blobs, agents, skills, modules, memory's pages, and a coding agent's own files in any folder. The shell's sandbox shuts the same. Tested. |
+| Dec 25 | MCP server, third audit | M, injection | F4 (was N8, L). An approved project, task, event, claim or file is read later with no app's name. Reproduced for a project and a claim, the rest by the tests written for it. | The maker is recorded with each (`origins.ts`, `filemakers.ts`) and said where its words are read by a model or sent to the owner; reading such a file taints. What a program, sql, an export or another server wrote cannot be followed: its card says so (Residual 11). |
+| Dec 25 | MCP server, third audit | M | F5. A call whose body arrived after Revoke was answered under the old grant. Reproduced. | The live grant is read once the body is in, and again at each call. Tested for a key revoked, narrowed and with its grant taken. |
+| Dec 25 | MCP server, third audit | M | F6. Older code runs an app's schedules as the owner's, and a backup from before a revoke brings the key back. By reading. | Accepted, in the docs: revoke every key before going back, and again after restoring (mcp-server.md, Revoking). |
+| Dec 25 | MCP server, third audit | L | F7. An app's own folder had no limit: ten 20 MB copies inside it ran unasked. A copy from a project's job, said by reading to run unasked, does ask. | 100 MB and 1000 files, then each write asks (`folder.ts`). Tested. |
+| Dec 25 | MCP server, third audit | L | F8. A yes to any ask past the day's dollars let the chat spend up to another day's, and the card did not say so. | Every ask of an app's says it, with the figure (`yesPast`). Tested. |
+| Dec 25 | MCP server, third audit | L | F9. `.env` was shut only at the workspace's root. | Any name that begins `.env` is shut to an app's reads, listings and programs in every folder. Tested. |
+| Dec 25 | MCP server, third audit | L | F10. A cap of 0 dollars became 5 on a yes. | 0 is none: no turn runs, on a yes either. Tested. |
+| Dec 25 | MCP server, third audit | L | An index on the audit log, for finding the chats that used an account, was built at first boot while the host waited: 5.4 s on 300,000 rows. | The index is gone. Older chats are marked in one pass the first time an app asks for a chat, never at start. Tested. |
+| Dec 25 | MCP server, fixing | M | Found while fixing: a connected account's read and a file written after it were followed only by the chat's taint, since the hook that names the account was handed no chat. The marks said "some account" where they should have named it, and a file could be written unmarked. | The hook is given its chat. Tested through a narrowed grant. |
 | Dec 25 | phone redesign, audit H3 | H | A phone's stylesheet hid lines of words by the slot they sat in (a setting's description, a card's sub, a sheet's subtitle, a field's hint). Those slots carry consent and state as often as explanation, so at 640 px and under the dashboard did not say "Post without asking to you and channels only you can see. Anywhere others read always asks", "Sending anything to a site always asks", that a server's tools ask until marked safe, what 0 means, or what to type to wipe the vault. The owner switched a thing on without being told what it lets KOS do unasked. | No rule hides a line of words at any width, and `Explain` is gone: how a thing works is not drawn inline but waits behind an info mark (`about`) or a `HowTo`, at every width. Guarded: `phonelayout.test.ts` fails on any `display: none` over those slots; the `SAID` and `SAID_AFTER` lists in `phonetaps.chrome.test.ts` look for each consent, limit and typed-word line at 390 px in a real Chrome; a warn or danger fact of a tab's status strip is kept on a phone with its consequence ("Anyone on this computer can open KOS"). |
 | Dec 25 | phone redesign, re-audit R9, closed | L, latent | The phone's rule hid a line whose only child element was an `Explain`, and `:only-child` does not count bare text, so "0 is off." written beside one would have been hidden too. No line was written so. | Gone with its cause: the terse copy change removed `Explain` and the rule that hid it. `phonelayout.test.ts` fails if `.kos-explain`, or any rule hiding those slots, comes back to a stylesheet. |
 | Dec 25 | phone redesign, re-audit R10, residual accepted, restated | L | What goes behind an info mark (`about`) or a `HowTo` is a convention, now at every width: a consent, a cost or a warning put there, or cut, is not seen before the owner decides. A strip fact marked `listed` with no card under it that says the same would not show on a phone. | design.md, Copy: a mark is never the only place a warning or consent is said. `copy.test.ts` holds each file's words behind marks to a ceiling raised only by hand, but it counts words and cannot tell consent from explanation; `SAID` checks only the lines it lists. `listed` is used once, over General's Needs you card. Each cut or moved consent line is read by an auditor. |
@@ -1210,20 +1222,22 @@ The rules, each one place in the code:
   request with an `Origin` is refused, and the dashboard's Host check
   runs first.
 - **Origin sticks.** Whose a chat, a schedule, an ask, an artifact, a
-  waiting message or a paid model call is, is written by the store with
-  the row (`store/origins.ts`) and copied with a copy. The whole of an
+  project, a claim, a task, an event, a file, a waiting message or a paid
+  model call is, is written by the store with the row (`store/origins.ts`) and copied with a copy. The whole of an
   app's turn runs as that app (`Kernel.runTurn`), so what it makes is
-  the app's whoever speaks and whoever presses.
+  the app's whoever speaks and whoever presses. A timer or a socket made
+  in it is nobody's (`asNobody`), and a test holds every such place.
 - **A ceiling.** Every tool is `never`, `asks` or unasked by a rule in
   `ceiling.ts`; one nobody listed is refused. `never`, KOS's own files
   and tables, and Maintenance's reach are shut below the tools too, and
-  no yes opens them. A yes lets one held call by; no saved yes or Auto
-  covers an app's work.
+  no yes opens them. A write that would land in KOS's own instructions or
+  code is refused by where it lands. A yes lets one held call by; no
+  saved yes or Auto covers an app's work.
 - **In its own voice.** An app's words reach the owner quoted, under its
   name, on every surface.
 - **An account's text stays marked** through notices, answers, chats,
-  files and artifacts KOS writes, and a key without every account sees
-  those by name only.
+  files and artifacts KOS writes. A key whose live grant does not cover it
+  sees those by name only, and a job of its asks before it reads one.
 - **Ids are never reused.** A caller's id is its own for good; a
   schedule is matched by id and the moment it was made. Revoking stops
   its turns, drops its waiting messages, pauses its schedules and lapses
@@ -1249,9 +1263,11 @@ Residual, accepted:
    tools put it. Not caught: a file a program wrote or copied in a chat
    that was not itself marked, words the owner typed, a claim in memory
    under a tag the key reads, a table's rows in an artifact, a calendar
-   title from the day's note, and what was written before the marks.
+   title from the day's note, and files and artifacts written before the
+   marks.
 3. **What a job does unasked** is the list in `ceiling.ts`: it reads
-   what its key reads and writes in its own folder. It also sees the
+   what its key reads, held to the same marks, and writes in its own
+   folder, up to 100 MB. It also sees the
    owner's name and time zone, the projects and KOS's own calendar and
    tasks for the day, which its key reads too.
 4. **Other MCP servers.** A job's call of another server's tool asks,
@@ -1278,16 +1294,19 @@ Residual, accepted:
     172,800 rows a day: revoke it. A schedule past its app's budget leaves
     one skipped run per firing, at most 7,200 a day at five schedules a
     minute apart.
-11. **What the owner approved becomes the owner's.** A file outside the
-    app's folder, a claim, a task or a row an app wrote with a yes is not
-    marked as the app's when a later chat reads it.
+11. **What a program wrote names no maker.** A file or a row an app's
+    approved shell or Python run, sql statement, export or other server
+    wrote is read later as the owner's. The card says so.
 12. **The caller routes** (`/api/caller/*`) have no rate limit and no
-    audit row, and a `read` key may keep claims and add events there.
+    audit row, and a `read` key may keep claims and add events there,
+    which the screen that makes the key says.
+13. **Going back** to a KOS from before this, or to a backup from before a
+    revoke, brings an app's schedules back as the owner's, or its key back
+    to life. Revoke first (mcp-server.md).
 
-Defenses not taken, best first: (1) the maker recorded with a file, a
-claim and a task too; (2) a per-project read scope on the grant; (3) an
-expiry on keys; (4) an owner action that adopts a job's chat as their
-own.
+Defenses not taken, best first: (1) a per-project read scope on the
+grant; (2) an expiry on keys; (3) the maker of a table's rows; (4) an
+owner action that adopts a job's chat as their own.
 
 ## Prompt injection
 
