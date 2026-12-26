@@ -1450,7 +1450,7 @@ function boxModel(models: Models | undefined, choose: (model: string) => void): 
   return {
     name,
     brief: briefModel(name),
-    choices: [{ label: labels ? "This chat's model" : "The model for every chat", value: current, options: choices.map((c) => (c === "" && fallback ? { value: c, label: "Default", note: fallback } : { value: c, label: called(c) })), onChange: choose }],
+    choices: [{ ...(labels ? { label: "This chat's model" } : { label: "The model for every chat", every: true }), value: current, options: choices.map((c) => (c === "" && fallback ? { value: c, label: "Default", note: fallback } : { value: c, label: called(c) })), onChange: choose }],
   };
 }
 

@@ -1080,6 +1080,7 @@ p.list-loading { padding: 4px 0; }
 .box-menu-rows button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 30px; padding: 5px 8px; border: 0; border-radius: var(--r-sm); font-size: inherit; overflow-wrap: anywhere; }
 .box-menu-rows button:hover { background: var(--panel-2); }
 .box-menu-rows button[aria-checked="true"] { background: var(--panel-2); }
+.box-menu-rows > span { padding: 5px 8px; color: var(--muted); font-size: var(--text-sm); }
 /* The name a default has now, beside it. */
 .box-menu small { font-size: inherit; color: var(--faint); }
 /* Four in a row or two and two, never one left over. */

@@ -729,10 +729,16 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await reads(chip, "Large 5 · Ask");
     await devtools.evaluate(panel, "document.querySelector('.composer-left > .composer-chip').click()");
     await reads("document.querySelector('.box-menu-rows button')?.innerText", "Default Large 5");
+    expect(await devtools.evaluate(panel, "document.querySelector('.box-menu-body').innerText.includes('chat')")).toBe(false);
     await devtools.evaluate(panel, "document.querySelector('.composer-left > .composer-chip').click()");
     await reads("!!document.querySelector('.box-menu')", false);
     expect(await call("chat.models", { current: "vendor/large-5", choices: ["vendor/large-5"], names: { "vendor/large-5": "Large 5" } })).toMatchObject({ ok: true });
     await reads(chip, "Large 5 · Ask");
+    // One model for all of KOS, beside a mode that is this chat's alone: it says so.
+    await devtools.evaluate(panel, "document.querySelector('.composer-left > .composer-chip').click()");
+    await reads("document.querySelector('.box-menu-rows > span')?.innerText", "The model for every chat");
+    await devtools.evaluate(panel, "document.querySelector('.composer-left > .composer-chip').click()");
+    await reads("!!document.querySelector('.box-menu')", false);
     expect(await devtools.evaluate(panel, "document.querySelector('textarea').placeholder")).toBe("Message KOS");
 
     // The evals' own way into Auto, through the box as it is.
