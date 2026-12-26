@@ -1859,7 +1859,10 @@ box of the chat they were sent to, or, that chat gone, in the one in sight.
 Words and the mode name their chat (`chat`). Each device keeps the chat it
 shows, whatever another device of its surface opens: it is drawn that
 chat's answers, asks, story and mode, and decides only that chat's asks. A
-chat's session ends as the device it runs for moves to another chat. Hiding the window leaves a
+chat's session ends as the last device showing it moves to another, its turn
+over, and as the chat is deleted, whoever shows it. What came of an ask is
+shown where its chat is, or, with none showing it, on the device that
+decided it, under that chat's name. Hiding the window leaves a
 session its chat holds running, so KOS can work the screen. Its chats are the `mac`
 surface's, as the panel's are `chrome`'s, and a Chrome's words never reach
 it nor the other way round.
@@ -1954,7 +1957,10 @@ and a second press do.
 
 **A listening is its chat's.** Another chat or KOS opened, or New chat,
 ends it, hands-free and a mute with it. What was being heard waits, unsent,
-in that chat's box ("Not sent: kept in the other chat."; `ChatModel.hears`).
+in that chat's box ("Not sent: kept in Herbs.", or "in its chat" where it has
+no title; `ChatModel.hears`). From the press on New chat the box is the new
+chat's: what is typed, heard or attached before KOS shows it goes there, and
+the chat left keeps its own draft. Not made, it joins that draft.
 Words typed while no chat is shown are kept for the KOS they were typed to.
 On the iPhone another tab, or an artifact opened, is another place: it ends the listening too, and
 what was heard waits in the chat's box; what the owner had finished saying,
@@ -1987,7 +1993,8 @@ sent.") and the words wait in the box, unsent, for the owner to send by
 hand. What a mute or a Stop cut off under a press or a held key, or
 hands-free with no session on, follows what is in the box. What hands-free
 heard while KOS worked may be the room's, so it never joins the
-owner's own words: like all that could not be sent, it takes an empty box,
+owner's own words; nor does what hands-free heard before an error or an
+interruption, which nobody asked for: like all that could not be sent, it takes an empty box,
 or follows words heard before it that nobody typed on, and where the box has
 text the chat adds "Not kept: the box has text." Hands-free goes on from
 what a mute cut off in this chat, with nothing added since: what is heard
