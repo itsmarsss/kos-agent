@@ -710,7 +710,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, 40)
         .map((c) => ({ id: c.id, title: kernel.titleOf(c.id), updatedAt: c.updatedAt, place: placeOf(c) })),
-    owns: (id) => kernel.conversations.get(id)?.channel === channel,
+    chat: (id) => (kernel.conversations.get(id)?.channel === channel ? { id, title: kernel.titleOf(id) } : undefined),
     switchTo: (id) => {
       if (kernel.conversations.get(id)?.channel !== channel) return false;
       kernel.conversations.setActive(channel, kernel.profile.ownerId, id);
@@ -724,21 +724,21 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         return [];
       }
     },
-    models: () => panelModels(current()?.id),
+    models: (id) => panelModels(id ?? current()?.id),
     mode: (id) => kernel.chatMode(id),
     setMode: (id, mode) => kernel.setChatMode(id, mode),
     // On the chat engine, the chat's own pick ("" its default); else the dashboard's picker, merged rather than replacing: the route's effort and the cheap route stay as they were.
-    setModel: async (model) => {
+    setModel: async (model, id = current()?.id) => {
       if (kernel.behaviour().engine === "sdk") {
         const refused = kernel.modelPickRefusal({ model });
         if (refused) throw new Error(refused);
-        const chat = current()?.id ?? kernel.conversationFor(channel, kernel.profile.ownerId).id;
+        const chat = id ?? kernel.conversationFor(channel, kernel.profile.ownerId).id;
         kernel.setChatModel(chat, { ...kernel.modelPicks.of(chat), model });
         return panelModels(chat);
       }
-      if (!model) return panelModels(current()?.id);
+      if (!model) return panelModels(id);
       kernel.setThinkingModel(model);
-      return panelModels(current()?.id);
+      return panelModels(id);
     },
   });
   /** The dashboard's options, made after boot; a phone's ask of the dashboard waits for them as for the kernel. */

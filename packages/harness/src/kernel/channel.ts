@@ -181,7 +181,7 @@ export function connectChannel(
           else if (!res.ok) text = res.message;
           // The answer a decision resumes is the asking chat's: without previews while that chat is tainted.
           const quiet = chat && kernel.chatTaint(chat).length ? { noPreviews: true } : {};
-          if (text) await adapter.send(options.ownerRecipientId, { text, ...quiet });
+          if (text) await adapter.send(options.ownerRecipientId, { text, ...quiet, ...(chat ? { conversationId: chat } : {}) });
         })
         .catch((err: unknown) => console.error(`[channels] approval #${id} failed after it was recorded: ${err instanceof Error ? err.message : String(err)}`));
       // Nothing was decided: no outcome to label, only what went wrong to say.
