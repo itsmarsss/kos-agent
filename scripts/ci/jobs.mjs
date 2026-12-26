@@ -5,7 +5,7 @@
 export const JOBS = ["static", "unit", "chrome", "check-macos", "linux-jail", "docker", "device-macos", "device-macos-app", "device-shared", "device-ios", "device-ios-app"];
 
 /** The jobs split over runners, and over how many: the workflow's matrix, which a test holds to this. */
-export const SHARDS = { unit: 2, chrome: 3 };
+export const SHARDS = { unit: 2, chrome: 4 };
 
 const PACKAGES = ["static", "unit", "chrome", "docker"];
 const JAILS = ["check-macos", "linux-jail"];
