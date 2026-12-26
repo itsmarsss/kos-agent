@@ -309,9 +309,10 @@ public struct ChatView: View {
       Button(action: send) {
         Image(systemName: "arrow.right").font(.kos(.dense, .bold))
       }
-      .buttonStyle(KOSButtonStyle(.primary, round: 30))
-      // Listening, the field is off and Return is the button's own.
-      .keyboardShortcut(voice.hearing && opened == nil ? KeyboardShortcut(.return, modifiers: []) : nil)
+      .buttonStyle(KOSButtonStyle(.primary, round: Self.round))
+      // Listening under the owner's own press or key, the field is off and Return is the button's. What hands-free
+      // hears may be the room's: Return, meant for the box, never sends it as theirs.
+      .keyboardShortcut(voice.hearing && voice.byHand && opened == nil ? KeyboardShortcut(.return, modifiers: []) : nil)
       .accessibilityLabel(voice.hearing ? "Send what I said" : "Send")
       .help("Send (Return)")
     }
