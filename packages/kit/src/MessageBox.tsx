@@ -87,6 +87,8 @@ const underFinger = (): boolean => typeof window.matchMedia === "function" && wi
 
 /** How long the main button is down before it is held rather than pressed. */
 const HOLD_MS = 350;
+/** What the one line leaves the field at the least, in px, a finger's width: Auto's time gives way to it. */
+const FIELD_LEAST = 44;
 const MAC = typeof navigator !== "undefined" && /Mac|iP(hone|ad|od)/.test(navigator.platform);
 
 /** The clock Auto's time is read by, each half minute while there is one. */
@@ -182,11 +184,11 @@ export function MessageBox({ children, hints, over, list, words, sendable, usabl
       const whole = [...fullHints.current.children].findIndex((el) => (el as HTMLElement).offsetWidth <= wide + 1);
       setHintFit(whole < 0 ? hints.length : whole);
     }
-    if (!oneLine || !inner.current) return;
+    if (!oneLine || !inner.current?.clientWidth) return;
     const line = getComputedStyle(inner.current);
-    // The plus, the time and what stands at the right, what is between them, and as much of the field as one of them.
+    // The plus, the time and what stands at the right, what is between them, and the least of the field.
     const [circle, gap] = [main.current?.offsetWidth ?? 0, parseFloat(line.columnGap) || 0];
-    setTight(inner.current.clientWidth - parseFloat(line.paddingLeft) - parseFloat(line.paddingRight) < (row.right.length + 2) * circle + (row.right.length + 1) * gap + (widths.at(-1) ?? 0));
+    setTight(inner.current.clientWidth - parseFloat(line.paddingLeft) - parseFloat(line.paddingRight) < (row.right.length + 1) * circle + (row.right.length + 2) * gap + (widths.at(-1) ?? 0) + FIELD_LEAST);
   };
   useLayoutEffect(() => {
     measure();

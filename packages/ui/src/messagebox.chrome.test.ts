@@ -289,18 +289,20 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     for (const [width, auto, zoom] of [[320, undefined, 100], [320, "task", 100], [320, "8", 100], [320, "", 100], [380, "task", 100], [380, "8", 100], [380, undefined, 100], [380, "8", 150], [320, "8", 200], [320, undefined, 200]] as const) {
       const what = `${width}, Auto ${auto}, ${zoom}%`;
       await open(width, { ...(auto !== undefined ? { auto } : {}), text: zoom });
-      const box = await value<{ lines: string; hint: string; wide: number; room: number; chip: string | null }>(`(() => {
+      const box = await value<{ lines: string; hint: string; wide: number; least: number; room: number; chip: string | null }>(`(() => {
         const own = ${FIELD}, look = getComputedStyle(own), pen = document.createElement("canvas").getContext("2d");
         pen.font = look.font;
-        return { lines: document.querySelector(".composer-in").dataset.lines, hint: own.placeholder, wide: pen.measureText(own.placeholder).width, room: own.clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight), chip: document.querySelector('${CHIP}')?.innerText ?? null };
+        return { lines: document.querySelector(".composer-in").dataset.lines, hint: own.placeholder, wide: pen.measureText(own.placeholder).width, least: pen.measureText("Message").width, room: own.clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight), chip: document.querySelector('${CHIP}')?.innerText ?? null };
       })()`);
       expect(box.lines, what).toBe("1");
       expect(["Message KOS", "Message", ""], what).toContain(box.hint);
       expect(box.wide, what).toBeLessThanOrEqual(box.room + 1);
       if (auto === undefined) expect(box.chip, what).toBeNull();
-      // The time just set, as it was set, wherever there is room for it at rest; the bolt alone past that. What the field says gives way first.
-      else expect(box.chip, what).toBe(auto === "8" ? "8h" : auto === "task" ? "this task" : "Auto");
-      if (auto === undefined || width === 380) expect(box.hint, what).not.toBe("");
+      // The time just set, as it was set, wherever the field keeps a finger's width beside it; the bolt alone past that. What the field says gives way first.
+      else expect(box.chip, what).toBe(zoom === 200 ? "" : auto === "8" ? "8h" : auto === "task" ? "this task" : "Auto");
+      if (box.least < box.room) expect(box.hint, what).not.toBe("");
+      // Nothing beside it but its ends, or a wider phone: room for the word, in any font at the usual size.
+      if (zoom === 100 && (auto === undefined || width === 380)) expect(box.hint, what).not.toBe("");
     }
   }, 90_000);
 
