@@ -353,7 +353,8 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
       for (const opens of [".composer-plus", ".composer-left > .composer-chip"]) {
         await value(`document.querySelector(${JSON.stringify(opens)}).click()`);
         await pause(300);
-        const edge = await value<number[]>(`[document.querySelector("[role=menu]").getBoundingClientRect().left, document.querySelector(".composer-shell").getBoundingClientRect().left]`);
+        // The window's own edge kept clear, where the box stands against it.
+        const edge = await value<number[]>(`[document.querySelector("[role=menu]").getBoundingClientRect().left, Math.max(8, document.querySelector(".composer-shell").getBoundingClientRect().left)]`);
         expect(Math.abs(edge[0]! - edge[1]!), `${what}: ${opens}'s menu from ${edge.join(" and ")}`).toBeLessThanOrEqual(1);
         if (finger && opens !== ".composer-plus") expect(await value(`document.querySelector(".box-menu-chips button").getBoundingClientRect().height`)).toBe(LOOK.menuChip);
         await value(`document.querySelector(${JSON.stringify(opens)}).click()`);

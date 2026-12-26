@@ -387,7 +387,7 @@ export const MicOffIcon = ({ size = 15 }: IconProps = {}): ReactElement => {
     <Glyph size={size}>
       <mask id={clear} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
         <path d="M0 0h24v24H0z" fill="#fff" stroke="none" />
-        <path d="m4 4 16 16" stroke="#000" strokeWidth="7" />
+        <path d="m4 4 16 16" stroke="#000" strokeWidth="4.6" />
       </mask>
       <g mask={`url(#${clear})`}>
         <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
