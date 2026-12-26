@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, UnreadError, type AgentInfo, type ChatEvent, type Conversation } from "./api.js";
-import { chatDrafts, chatRowWords, ChatsPage } from "./ChatsPage.js";
+import { chatDrafts, chatFiles, chatRowWords, chatSecrets, ChatsPage } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { clearProgress, seedProgress } from "./progress.js";
 import { resetReach } from "./reach.js";
@@ -46,7 +46,10 @@ beforeEach(() => {
 afterEach(() => {
   clearToasts();
   cleanup();
-  chatDrafts.clear();
+  chatDrafts.boxes.clear();
+  chatDrafts.phrases = [];
+  chatFiles.clear();
+  chatSecrets.clear();
   vi.restoreAllMocks();
   // A long test's unanswered side reads add up to "KOS is not answering", which would hold the next test's send.
   resetReach();
@@ -684,8 +687,46 @@ describe("the dashboard's microphone", () => {
     await press("Talk to KOS");
     await act(async () => Heard.last.say("pay with 4242 4242 4242 4242"));
     expect(sent()).toEqual([]);
-    expect(screen.getByText("Not sent: looks like a secret.")).toBeTruthy();
+    expect(screen.getByText("Not sent. This looks like a card number.")).toBeTruthy();
     expect((screen.getByRole("textbox", { name: "Message Garden" }) as HTMLTextAreaElement).value).toBe("pay with 4242 4242 4242 4242");
+  });
+
+  it("holds a secret once whichever way it is sent: dictated into a box with words, or typed and sent at once", async () => {
+    const sent = sends();
+    page();
+    const field = (): HTMLTextAreaElement => screen.getByRole("textbox", { name: "Message Garden" }) as HTMLTextAreaElement;
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message Garden" }), { target: { value: "pay with" } });
+    await act(async () => void fireEvent.keyDown(field(), { key: "d", ctrlKey: true }));
+    await act(async () => Heard.last.onresult?.({ results: [[{ transcript: "4242 4242 4242 4242" }]] }));
+    await press("Send what was heard");
+    await act(async () => Heard.last.say("4242 4242 4242 4242"));
+    expect([sent(), field().value]).toEqual([[], "pay with 4242 4242 4242 4242"]);
+    expect(screen.getByText("Not sent. This looks like a card number.")).toBeTruthy();
+    // The other half of a double press sends it no more than the first; another, once it has been read, does.
+    await press("Send");
+    expect(sent()).toEqual([]);
+    const now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now + 600);
+    await press("Send");
+    expect(sent().map(([text]) => text)).toEqual(["pay with 4242 4242 4242 4242"]);
+    fireEvent.change(field(), { target: { value: "card 5555 5555 5555 4444" } });
+    await act(async () => void fireEvent.keyDown(field(), { key: "Enter" }));
+    expect([sent().length, field().value]).toEqual([1, "card 5555 5555 5555 4444"]);
+    clock.mockRestore();
+  });
+
+  it("sends in order: what is typed after heard words waits behind them", async () => {
+    const sent = sends();
+    let answer: (s: never) => void = () => undefined;
+    vi.spyOn(api, "status").mockReturnValue(new Promise((r) => (answer = r)));
+    page();
+    await press("Talk to KOS");
+    await act(async () => Heard.last.say("open the report"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Garden" }), { target: { value: "then close it" } });
+    await press("Send");
+    expect(sent()).toEqual([]);
+    await act(async () => answer({ overWork: false } as never));
+    expect(sent().map(([text]) => text)).toEqual(["open the report", "then close it"]);
   });
 });
 
@@ -717,6 +758,17 @@ describe("what stands over the words in the dashboard's box", () => {
     unmount();
     page();
     expect(((await screen.findByRole("textbox", { name: "Message Garden" })) as HTMLTextAreaElement).value).toBe("half a thought");
+  });
+
+  it("keeps the files beside those words too", async () => {
+    serve(() => ({ events: [] }));
+    const { unmount, container } = page();
+    await screen.findByRole("textbox", { name: "Message Garden" });
+    await act(async () => void fireEvent.drop(container.querySelector(".chats-composer")!, { dataTransfer: { types: ["Files"], files: [new File(["x"], "outline.pdf")] } }));
+    await screen.findByRole("button", { name: "Remove outline.pdf" });
+    unmount();
+    page();
+    expect(await screen.findByRole("button", { name: "Remove outline.pdf" })).toBeTruthy();
   });
 
   it("offers to keep a secret typed there", async () => {

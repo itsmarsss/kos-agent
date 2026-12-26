@@ -272,30 +272,25 @@ const KEY_PATTERNS: readonly { re: RegExp; what: string }[] = [
 ];
 
 /**
- * The first thing in a draft that looks like a secret: a card number (13
+ * What in a draft looks like a secret, as it stands in it: a card number (13
  * to 19 digits, spaced or dashed, Luhn-valid), a key by its prefix, or a
  * "password: ..." line. The composer offers to keep it as a secret instead
  * of sending it; the host masks values it stores either way.
  */
-export function detectSecret(text: string): FoundSecret | null {
+export function secretsIn(text: string): FoundSecret[] {
   const found: FoundSecret[] = [];
   for (const m of text.matchAll(/(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])/g)) {
     const digits = m[0].replace(/[ -]/g, "");
     if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) {
       found.push({ kind: "card", field: "number", what: "a card number", value: digits, start: m.index, end: m.index + m[0].length });
-      break;
     }
   }
   for (const { re, what } of KEY_PATTERNS) {
-    const m = re.exec(text);
-    re.lastIndex = 0;
-    if (m) found.push({ kind: "apikey", field: "token", what, value: m[0], start: m.index, end: m.index + m[0].length });
+    for (const m of text.matchAll(re)) found.push({ kind: "apikey", field: "token", what, value: m[0], start: m.index, end: m.index + m[0].length });
   }
   // A sentence's own punctuation after it ("password: hunter2.") is not the password's.
-  const pw = /\bpass(?:word|wd)\s*[:=]\s*(\S+?)[.,;:!?)\]"']*(?=\s|$)/i.exec(text);
-  if (pw) found.push({ kind: "login", field: "password", what: "a password", value: pw[1]!, start: pw.index, end: pw.index + pw[0].lastIndexOf(pw[1]!) + pw[1]!.length });
-  found.sort((a, b) => a.start - b.start);
-  return found[0] ?? null;
+  for (const pw of text.matchAll(/\bpass(?:word|wd)\s*[:=]\s*(\S+?)[.,;:!?)\]"']*(?=\s|$)/gi)) found.push({ kind: "login", field: "password", what: "a password", value: pw[1]!, start: pw.index, end: pw.index + pw[0].lastIndexOf(pw[1]!) + pw[1]!.length });
+  return found.sort((a, b) => a.start - b.start);
 }
 
 /** The draft with what was found taken out, the gap it leaves closed. */

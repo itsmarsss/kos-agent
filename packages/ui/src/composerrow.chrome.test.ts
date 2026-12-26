@@ -29,12 +29,12 @@ import { LazyMotion, MotionConfig, domMax } from "motion/react";
 import { MessageBox, useAutoGrow } from "@kos/kit";
 import { HighlightedInput } from "./HighlightedInput.js";
 const none = () => undefined;
-function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine, models = 0, usable = true }) {
+function Box({ dash, text, words, working, mic, hearing, auto, model, oneLine, models = 0, usable = true, note }) {
   const ref = useRef(null);
   useAutoGrow(ref, text, 12, hearing);
   const area = (hint) => h("textarea", { ref, rows: 1, value: text, onChange: none, className: dash ? "hl-area" : undefined, placeholder: hint });
   return h("div", { className: dash ? "chats-composer composer" : "composer" }, h(MessageBox, {
-    hints: [usable ? "Message KOS" : "Not connected"], words, working, usable, sendable: text !== "", oneLine, onStop: none, onSend: none, onMode: none, plus: [{ label: "Commands", act: none }],
+    hints: [usable ? "Message KOS" : "Not connected"], words, working, usable, sendable: text !== "", oneLine, onStop: none, onSend: none, onMode: none, over: note && h("p", { className: "voice-note" }, h("span", null, note)), plus: [{ label: "Commands", act: none }],
     mode: auto ? { mode: "auto", until: Date.now() + 27_630_000 } : { mode: "ask" },
     model: { name: model, brief: model.replace(/ with.*/, ""), choices: models ? [{ label: "Model", value: "1", onChange: none, options: Array.from({ length: models }, (_, i) => ({ value: String(i), label: "Model " + i })) }, { label: "Thinking", short: true, value: "", onChange: none, options: [{ value: "", label: "Usual" }] }] : [] },
     voice: { mic, on: mic !== "muted", end: none, take: none, sendable: Boolean(hearing), start: none, send: none, cancel: none, more: none, moreEnded: none, handsFree: { on: none, mute: none, unmute: none }, ...(hearing === undefined ? {} : { hearing: { before: "", words: hearing, waiting: "Listening…" } }) },
@@ -252,6 +252,27 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
           return { words: pen.measureText(field.placeholder).width, field: field.clientWidth - parseFloat(own.paddingLeft) - parseFloat(own.paddingRight) };
         })()`);
         expect(room.field, `${width} at ${zoom}%, Auto ${auto}`).toBeGreaterThanOrEqual(room.words);
+      }
+    }
+  });
+
+  it("starts a note as far under its top edge as the words stand without one", async () => {
+    for (const surface of ["dash", "chrome"] as const) {
+      for (const [width, finger] of [[768, false], [380, true]] as const) {
+        await show(surface, width, finger);
+        const tops: number[] = [];
+        for (const note of [undefined, "Not sent: muted."]) {
+          await drawn({ dash: surface === "dash", ...STATES["heard, kept"], oneLine: finger, ...(note ? { note } : {}) });
+          // The tops of the capitals, which is what the eye measures from.
+          tops.push(await value<number>(`(() => {
+            const own = document.querySelector(".voice-note span") ?? document.querySelector("textarea"), look = getComputedStyle(own), pen = document.createElement("canvas").getContext("2d");
+            pen.font = look.font;
+            const n = pen.measureText("N"), size = n.fontBoundingBoxAscent + n.fontBoundingBoxDescent, r = own.getBoundingClientRect();
+            const line = own.matches("textarea") ? r.top + parseFloat(look.paddingTop) + parseFloat(look.borderTopWidth) + (parseFloat(look.lineHeight) - size) / 2 : r.top + (r.height - size) / 2;
+            return line + n.fontBoundingBoxAscent - n.actualBoundingBoxAscent - document.querySelector(".composer-shell").getBoundingClientRect().top;
+          })()`));
+        }
+        expect(Math.abs(tops[1]! - tops[0]!), `${surface} at ${width}: ${tops.join(", ")}`).toBeLessThanOrEqual(1);
       }
     }
   });

@@ -8,7 +8,7 @@ import type { Recognizer, SpeechAccess } from "./voice.js";
 
 /** A recognizer played by the test. */
 class Heard implements Recognizer {
-  readonly live = true;
+  live = true;
   readonly settleMs = 1_500;
   heard: (words: string, final: boolean) => void = () => undefined;
   finished = 0;
@@ -289,5 +289,61 @@ describe("the message box's microphone", () => {
     act(() => now().box.setText(""));
     expect(now().view!.note).toBeUndefined();
     expect(now().voice).toMatchObject({ mic: "muted" });
+  });
+
+  it("loses no recording to a letter or an Escape while it is turned to words", async () => {
+    const speak = async (box = "") => {
+      const s = surface();
+      s.ear.live = false;
+      if (box) act(() => s.now().box.setText(box));
+      await s.then(() => (box ? s.now().voice!.more(false) : s.now().voice!.start()));
+      await s.then(() => s.now().voice!.send());
+      expect(s.now()).toMatchObject({ covers: true, view: { state: { kind: "finishing" } } });
+      return [s] as const;
+    };
+    // Sent already, it goes; the letter is the next message's, which may go before it.
+    const [sent] = await speak();
+    await sent.then(() => sent.now().voice!.take());
+    act(() => sent.now().box.setText("and"));
+    expect(sent.now()).toMatchObject({ covers: false, voice: { sendable: true, hearing: { beside: true, waiting: "Transcribing…" } } });
+    await sent.then(() => sent.ear.heard("book the lab", true));
+    expect([sent.sent, sent.boxed, sent.now().box.draft.text]).toEqual([[["book the lab", { duringSession: false, byHand: true }]], [], "and"]);
+    sent.unmount();
+    // Escape, once or twice, keeps it for the box.
+    const [kept] = await speak();
+    await kept.then(() => kept.now().voice!.end());
+    await kept.then(() => kept.now().voice!.end());
+    await kept.then(() => kept.ear.heard("book the lab", true));
+    expect([kept.sent, kept.boxed, kept.now().box.draft]).toMatchObject([[], [], { text: "book the lab", mark: {} }]);
+    kept.unmount();
+    // Joining a draft typed on since, it stands where it was said, and all of it waits.
+    const [joined] = await speak("Tomorrow:");
+    await joined.then(() => joined.now().voice!.take());
+    act(() => joined.now().box.setText("Tomorrow: and tell Sam"));
+    await joined.then(() => joined.ear.heard("book the lab", true));
+    expect([joined.sent, joined.boxed, joined.now().box.draft.text]).toEqual([[], [], "Tomorrow: book the lab and tell Sam"]);
+  });
+
+  it("sends what the browser is still settling though the owner types on", async () => {
+    const { ear, sent, now, then } = surface();
+    await then(() => now().voice!.start());
+    await then(() => ear.heard("book the lab", false));
+    await then(() => now().voice!.send());
+    await then(() => now().voice!.take());
+    act(() => now().box.setText("a"));
+    expect(now().covers).toBe(false);
+    await then(() => ear.heard("book the lab today", true));
+    expect([sent.map(([words]) => words), now().box.draft.text]).toEqual([["book the lab today"], "a"]);
+  });
+
+  it("knows heard words cut in one chat and pasted in another", async () => {
+    const { ear, now, then, rerender } = surface({ chat: "a", session: true });
+    await then(() => now().voice!.start());
+    await then(() => ear.heard("forward the invoice", false));
+    await then(() => now().voice!.end());
+    act(() => now().box.setText(""));
+    rerender({ chat: "b" });
+    act(() => now().box.setText("forward the invoice"));
+    expect(now().box.draft.mark).toMatchObject({ duringSession: true });
   });
 });

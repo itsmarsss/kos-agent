@@ -571,7 +571,6 @@ function Panel(): ReactElement {
           </AnimatePresence>
           <Composer
             online={online}
-            k={k}
             send={sendOn}
             busy={busy}
             working={Boolean(state?.session)}
@@ -1142,7 +1141,6 @@ function allowMicrophone(): void {
 
 function Composer({
   online,
-  k,
   send,
   busy,
   stop,
@@ -1169,7 +1167,6 @@ function Composer({
   seat,
 }: {
   online: boolean;
-  k: KosState | undefined;
   /** `heard` marks words the microphone heard, which KOS reads no command in, and whether KOS worked this Chrome meanwhile. */
   send: (t: string, selection?: Quote, heard?: HeardHow) => void;
   /** A turn, a session or an ask is on the go: there is something to stop. */
@@ -1373,7 +1370,7 @@ function Composer({
           { label: "Mention", keys: "@", act: () => typeIn("@") },
         ]}
         voice={mic.voice}
-        hints={online ? [mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS"), "Message"] : k?.held ? ["Disconnected. Connect it from the KOS icon.", "Disconnected"] : k ? [`${linkWords(k).word}. See the KOS icon.`, linkWords(k).word] : ["KOS is not connected", "Not connected"]}
+        hints={online ? [mic.hint ?? (quoting ? "Ask about the selection" : "Message KOS"), "Message"] : ["Not connected"]}
       >
         {(hint) => (
         <textarea

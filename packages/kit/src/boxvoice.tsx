@@ -118,8 +118,10 @@ function useMachine(recognizer: Recognizer | undefined, use: Omit<BoxVoiceUse, "
 
 export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceState {
   const { box, online } = use;
-  /** What is heard now joins the box's words, and whether Send was pressed meanwhile, to send the whole of it; `beside`, the owner types on as it comes. */
-  const adding = useRef<{ send: boolean; beside?: true } | undefined>(undefined);
+  /** What is heard now joins the box's words, and whether Send was pressed meanwhile, to send the whole of it; `beside`, the owner types on as it comes, and it goes in `after` what they had there. */
+  const adding = useRef<{ send: boolean; beside?: true; after?: string } | undefined>(undefined);
+  /** The owner types on while the last words come. */
+  const [typing, setTyping] = useState(false);
   /** Ended by anything but its own Send, the box stays where it is: a Stop, the cross, a mute, KOS or the chat gone. */
   const ends = (): void => {
     if (adding.current) adding.current = { ...adding.current, send: false };
@@ -133,7 +135,7 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
       adding.current = undefined;
       if (use.stoppable && isStop(words)) return use.stopSaid();
       if (more) {
-        box.put(dictated(box.now(), words, how.duringSession));
+        box.put(dictated(box.now(), words, how.duringSession, Date.now(), more.after));
         if (more.send) go();
         return;
       }
@@ -161,19 +163,23 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
     adding.current = undefined;
     if (send) go();
   }, [active]);
+  const finishing = mic?.view.state.kind === "finishing";
+  useEffect(() => void (finishing || setTyping(false)), [finishing]);
   if (!mic) return { covers: false, open: false, press: () => undefined, drop: () => undefined };
   const { machine, view } = mic;
   // Hands-free with words of the owner's in the box, the field is theirs: what is heard is said over it.
-  const beside = adding.current ? adding.current.beside === true : view.handsFree && box.draft.text.trim() !== "";
-  /** A recording has no words yet: it is turned to them, and they join what the box holds by then. */
+  const beside = (finishing && typing) || (adding.current ? adding.current.beside === true : view.handsFree && box.draft.text.trim() !== "");
+  /** A recording has no words yet: it is turned to them, and they join what the box holds, sent by nothing but another Send. */
   const transcribe = (): boolean => {
-    if (view.live || view.state.kind !== "listening") return false;
-    adding.current = { send: false, beside: true };
+    if (view.live || !(finishing || view.state.kind === "listening")) return false;
+    adding.current = { send: false, beside: true, after: adding.current?.after ?? box.now().text };
+    setTyping(true);
     machine.press();
     return true;
   };
   const finish = (): void => {
-    if (!adding.current) return machine.press();
+    // The last thing said is on its way: this Send is for what was typed since.
+    if (!adding.current) return finishing && typing ? go() : machine.press();
     // Not listening yet, there is nothing more to wait for.
     if (view.state.kind === "asking") {
       adding.current = undefined;
@@ -203,6 +209,8 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
         if (kept) box.put(dictated(box.now(), kept.words, kept.duringSession));
       },
       take: () => {
+        // Sent already, what was said goes: the letter is the next message's.
+        if (finishing && !adding.current) return setTyping(true);
         if (transcribe()) return;
         adding.current = undefined;
         const taken = machine.yield();
@@ -269,7 +277,7 @@ function boxVoice({ machine, view }: Voice, box: { adding: boolean; beside: bool
     // Hands-free with nothing heard yet leaves the field the owner's to type in.
     ...(view.active && !view.waitingOpen ? { hearing: { before: box.adding ? box.text.trim() : "", words: view.words, waiting, ...(box.beside ? { beside: true } : {}) } } : {}),
     // Words in the box, or a recording, whose words are not known yet.
-    sendable: (view.state.kind === "listening" && (view.words !== "" || !view.live)) || (box.adding && box.text.trim() !== "" && view.state.kind !== "finishing"),
+    sendable: (view.state.kind === "listening" && (view.words !== "" || !view.live)) || ((box.adding || box.beside) && box.text.trim() !== "" && (box.beside || view.state.kind !== "finishing")),
     start: box.start,
     send: box.finish,
     cancel: () => {

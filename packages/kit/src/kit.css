@@ -988,6 +988,8 @@ p.list-loading { padding: 4px 0; }
 .composer-waiting { color: var(--faint); }
 /* What became of what was heard, over the field until the owner types. */
 .voice-note { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; color: var(--muted); font-size: var(--text-sm); }
+/* Words first in the box, whoever's, start as far under its edge. */
+.composer-over > :is(p, a):first-child { padding-top: calc(0.3rem + 3px); }
 /* The wave at the end of the first line, over the main button's column. */
 .composer-mark { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: var(--box-h); height: calc(var(--text-lg) * 1.5 + 0.6rem); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); cursor: pointer; animation: box-arrive 160ms ease-out; }
 .composer-mark[aria-disabled="true"] { cursor: default; }
@@ -1041,6 +1043,7 @@ p.list-loading { padding: 4px 0; }
   .composer-box { --box-h: min(2.25rem, 44px); --box-gap: 8px; }
   .composer-in { padding: 6px 8px; }
   .composer-in > .composer-over { margin-inline: 6px; }
+  .composer-over > :is(p, a):first-child { margin-top: 2px; }
   .composer-in[data-lines="2"] > .composer-field { margin: 2px 6px 6px; }
   .composer-mark { right: -6px; }
   .composer-shell:has(> [data-lines="1"]) { border-radius: 999px; }
