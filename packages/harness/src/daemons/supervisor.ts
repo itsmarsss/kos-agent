@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { resolvePath } from "../jail/resolvePath.js";
 import { RESERVED } from "../kernel/files.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
-import { jailedProgram } from "../sandbox/jail.js";
+import { isContained, jailedProgram } from "../sandbox/jail.js";
 import { folderHash } from "../store/folderhash.js";
 import type { Daemon, DaemonStatus } from "./types.js";
 
@@ -159,6 +159,8 @@ export class DaemonSupervisor {
         // being on the network itself.
         HOST: "127.0.0.1",
         ...(daemon.port !== null ? { PORT: String(daemon.port) } : {}),
+        // In the container no jail keeps a tool from signalling it, and SIGUSR1 opens a Node program's debugger.
+        ...(daemon.runtime === "node" && (this.options.contained ?? isContained()) ? { NODE_OPTIONS: "--disable-sigusr1" } : {}),
       },
     );
 

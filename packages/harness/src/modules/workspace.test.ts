@@ -166,6 +166,7 @@ describe("modules in a workspace", () => {
     expect(profile).toMatch(/\(deny file-write\* [^\n]*\(subpath "\/w\/kos\.sqlite-wal"\)/);
     expect(profile).toMatch(/\(deny file-write\* [^\n]*\(subpath "\/w\/modules\/m"\)/);
     expect(profile).toMatch(/\(allow file-write\* [^\n]*\(subpath "\/w\/modules\/m\/data"\)/);
+    expect(profile).toContain("(deny network-outbound (remote unix-socket))");
   });
 
   it("scaffolds a module that reads back valid, and refuses to clobber one", () => {

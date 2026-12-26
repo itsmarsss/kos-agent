@@ -942,6 +942,7 @@ export class GuardedTools implements ToolBox {
         const waiting = approvals.pending().find((a) => a.conversationId === conversationId && a.tool === name && a.args === same && (a.runId ?? null) === audit.callingRun());
         if (waiting) return { content: `Already queued for approval (#${waiting.id}). Nothing was done. It runs if the owner approves it.`, isError: false };
       }
+      const taintedBefore = taint.tainted;
       const action = approvals.enqueue({
         assessed,
         tool: name,
@@ -1025,6 +1026,9 @@ export class GuardedTools implements ToolBox {
         started.asked = repeatKey(name, called);
         return { content: undoneResult(decision === "denied" ? "denied" : "expired", summarizeAction(name, input)), isError: false };
       }
+      // Another call of this turn read outside text while the ask waited: judged again, as an ask no turn waits on is (decisions.ts).
+      const refusedNow = taint.tainted && !taintedBefore ? await within(async () => registry.refusal(name, input)) : undefined;
+      if (refusedNow) return refuse(refusedNow, input);
 
       // A key's yes creates only: the write refuses a file that has appeared since, and it holds no burst.
       const createOnly = approvals.takeCreateOnly(action.id);

@@ -149,6 +149,29 @@ export function parsePrint(out: string): { pid?: number } {
   return m ? { pid: Number(m[1]) } : {};
 }
 
+/** Whether `launchctl print-disabled` lists the agent as turned off: launchd then starts it neither at login nor when asked. */
+export function parseDisabled(out: string, label: string): boolean {
+  return out.split("\n").some((line) => /^"(.*)" => (?:disabled|true)$/.exec(line.trim())?.[1] === label);
+}
+
+/** The command that turns the agent back on. */
+export function enableCommand(label: string): string {
+  return `launchctl enable ${domain()}/${label}`;
+}
+
+/**
+ * The command to run when the agent that serves this workspace is turned
+ * off in launchd, by whoever did it: the host runs on, and does not come
+ * back at the next login. Nothing where it is on, or serves another.
+ */
+export async function serviceTurnedOff(workspace: string, label = SERVICE_LABEL): Promise<string | undefined> {
+  if (process.platform !== "darwin") return undefined;
+  const file = plistPath(label);
+  if (!existsSync(file) || workspaceOfPlist(readFileSync(file, "utf8")) !== workspace) return undefined;
+  const { ok, out } = await launchctl("print-disabled", domain());
+  return ok && parseDisabled(out, label) ? enableCommand(label) : undefined;
+}
+
 export async function serviceState(label: string): Promise<ServiceState> {
   const file = plistPath(label);
   const installed = existsSync(file);

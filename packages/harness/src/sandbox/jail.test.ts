@@ -1,8 +1,8 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -380,7 +380,7 @@ run.on("close", () => setTimeout(() => process.exit(0), 300));`);
     }
   });
 
-  it.runIf(process.platform === "darwin")("keeps a sealed run with the network to the workspace's unix sockets", async () => {
+  it.runIf(process.platform === "darwin")("keeps every run to the workspace's unix sockets, but one let past by name", async () => {
     // Short, as a socket's path must be.
     const dir = realpathSync(mkdtempSync("/tmp/kos-s-"));
     const servers = ["ws", "out"].map((name) => {
@@ -391,11 +391,78 @@ run.on("close", () => setTimeout(() => process.exit(0), 300));`);
 for (const path of process.argv.slice(2)) await new Promise((done) => connect(path).on("connect", function () { console.log("reached"); this.destroy(); done(); }).on("error", (e) => { console.log(e.code); done(); }));`);
     try {
       await Promise.all(servers.map((s) => s.listening || once(s, "listening")));
-      const jailed = jailedProgram(process.execPath, [join(dir, "ws", "ask.mjs"), join(dir, "ws", "s"), join(dir, "out", "s")], { workspaceRoot: join(dir, "ws"), homes: [], kosPorts: [], secretFiles: [], sealed: true });
-      const ran = await runCaptured(jailed, { cwd: join(dir, "ws"), env: { PATH: "/usr/bin:/bin" }, timeoutMs: CHILD_MS, maxOutput: 10_000 });
-      expect(`${ran.stdout}${ran.stderr}`.trim().split("\n")).toEqual(["reached", "EPERM"]);
+      const asked = async (options: { sealed?: true; outsideSockets?: true }): Promise<string[]> => {
+        const jailed = jailedProgram(process.execPath, [join(dir, "ws", "ask.mjs"), join(dir, "ws", "s"), join(dir, "out", "s")], { workspaceRoot: join(dir, "ws"), homes: [], kosPorts: [], secretFiles: [], ...options });
+        const ran = await runCaptured(jailed, { cwd: join(dir, "ws"), env: { PATH: "/usr/bin:/bin" }, timeoutMs: CHILD_MS, maxOutput: 10_000 });
+        return `${ran.stdout}${ran.stderr}`.trim().split("\n");
+      };
+      expect(await asked({})).toEqual(["reached", "EPERM"]);
+      expect(await asked({ sealed: true })).toEqual(["reached", "EPERM"]);
+      expect(await asked({ outsideSockets: true })).toEqual(["reached", "reached"]);
     } finally {
       for (const s of servers) s.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === "darwin")("lets no link, rename or other spelling bring in an outside socket or a file it may not read or write", async () => {
+    const dir = realpathSync(mkdtempSync("/tmp/kos-l-"));
+    const ws = join(dir, "ws");
+    for (const name of ["ws", "ws/a", "ws/b", "out", "home"]) mkdirSync(join(dir, name));
+    writeFileSync(join(dir, "home/secret"), "made-up-secret");
+    writeFileSync(join(ws, "kos.sqlite"), "made-up-secret");
+    for (const path of ["out/f", "ws/b/f"]) writeFileSync(join(dir, path), "as it was");
+    writeFileSync(join(ws, "a/ask.mjs"), `import { connect } from "node:net";\nconnect(process.argv[2]).on("connect", () => { console.log("reached"); process.exit(); }).on("error", (e) => { console.log(e.code); process.exit(); });`);
+    const server = createServer((_q, r) => r.end("up")).listen(join(dir, "out/s"));
+    const wide = { workspaceRoot: ws, homes: [join(dir, "home")], hidden: [join(ws, "kos.sqlite")], readOnly: [join(ws, "kos.sqlite")], kosPorts: [], secretFiles: [] };
+    try {
+      if (!server.listening) await once(server, "listening");
+      for (const jail of [wide, { ...wide, writes: [join(ws, "a")] }]) {
+        const said = async (command: string): Promise<string> => {
+          const ran = await runCaptured(jailedCommand(command, jail), { cwd: join(ws, "a"), env: { PATH: "/usr/bin:/bin", HOME: ws }, timeoutMs: CHILD_MS, maxOutput: 10_000 });
+          return `${ran.stdout}${ran.stderr}`;
+        };
+        const ask = (path: string): string => `"${process.execPath}" ask.mjs ${path}`;
+        for (const command of [
+          `ln ${dir}/out/s hard; ${ask("hard")}`,
+          `ln -s ${dir}/out/s soft; ${ask("soft")}`,
+          `ln -s ${dir}/out folder; ${ask("folder/s")}`,
+          `mv ${dir}/out/s moved; ${ask("moved")}`,
+          ask(`/System/Volumes/Data${dir}/out/s`),
+        ]) {
+          expect(await said(command), command).not.toContain("reached");
+        }
+        for (const path of [`${dir}/home/secret`, `${ws}/kos.sqlite`]) {
+          expect(await said(`ln ${path} l; cat l; ln -s ${path} y; cat y; cp -c ${path} c; cat c; mv ${path} m; cat m; cat /System/Volumes/Data${path}; rm -f l y c`)).not.toContain("made-up-secret");
+        }
+        await said(`ln ${dir}/out/f w; echo changed > w; rm -f w`);
+        expect(readFileSync(join(dir, "out/f"), "utf8")).toBe("as it was");
+        // Its own files link as ever, which git clone and pnpm do.
+        expect(await said("echo mine > own; ln own own2 && cat own2; rm -f own own2 hard soft folder")).toContain("mine");
+      }
+      await runCaptured(jailedCommand(`ln ${ws}/b/f w; echo changed > w`, { ...wide, writes: [join(ws, "a")] }), { cwd: join(ws, "a"), env: { PATH: "/usr/bin:/bin" }, timeoutMs: CHILD_MS, maxOutput: 1000 });
+      expect(readFileSync(join(ws, "b/f"), "utf8")).toBe("as it was");
+      // The same question outside a jail is answered: the checks above can fail.
+      expect(spawnSync(process.execPath, [join(ws, "a/ask.mjs"), join(dir, "out/s")], { encoding: "utf8", timeout: CHILD_MS }).stdout).toContain("reached");
+    } finally {
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === "darwin")("leaves a server that asks after its parent an answer it can tell from a dead one", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "kos-jail-parent-")));
+    writeFileSync(join(dir, "ask.mjs"), "let said = 'alive'; try { process.kill(process.ppid, 0); } catch (e) { said = e.code; } console.log(said, process.ppid === 1 ? 'orphan' : 'child');");
+    const asks = async (file: string, args: string[]): Promise<string> => {
+      const jailed = jailedProgram(file, args, { workspaceRoot: dir, homes: [], kosPorts: [], secretFiles: [] });
+      return (await runCaptured(jailed, { cwd: dir, env: { PATH: "/usr/bin:/bin" }, timeoutMs: CHILD_MS, maxOutput: 1000 })).stdout.trim();
+    };
+    try {
+      // Microsoft's server: node, KOS its parent, outside the sandbox. EPERM is a parent that is there; ESRCH would be one gone.
+      expect(await asks(process.execPath, ["ask.mjs"])).toBe("EPERM child");
+      // Google's: uvx starts it, so its parent is in its own sandbox.
+      expect(await asks("/bin/sh", ["-c", `"${process.execPath}" ask.mjs; true`])).toBe("alive child");
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -441,6 +508,13 @@ int main(int c, char **v) {
         expect(await jailed(`./ctl print ${domain}/${label}`)).not.toContain(value);
         await jailed(`./ctl kill SIGTERM ${domain}/${label}; ./ctl bootout ${domain}/${label}`);
         expect(await outside(`launchctl print ${domain}/${label}`)).toContain("state = running");
+        const pid = async (): Promise<string | undefined> => /\tpid = (\d+)/.exec(await outside(`launchctl print ${domain}/${label}`))?.[1];
+        const before = await pid();
+        // Not `disable`: launchd does that for anyone, a sealed run included, and no rule open to KOS stops it (docs/security.md).
+        await jailed(`./ctl kickstart -k ${domain}/${label}; ./ctl setenv KOS_MADE_UP ${value}`);
+        expect(before).toBeDefined();
+        expect(await pid()).toBe(before);
+        expect(await outside("launchctl getenv KOS_MADE_UP")).toBe("");
         const made = `${label}.${i}`;
         writeFileSync(join(dir, "made.plist"), plist(made));
         await jailed(`./ctl bootstrap ${domain} made.plist; ./ctl load made.plist; ./ctl submit -l ${made}.s -- /usr/bin/touch ${dir}/${made}.ran`);
@@ -449,12 +523,14 @@ int main(int c, char **v) {
         await outside(`launchctl remove ${made}; launchctl remove ${made}.s`);
         expect(await jailed(`./task ${target.pid}`)).toBe("000");
       }
-      // The same launchctl, unjailed, starts one: the check above can fail.
+      // The same launchctl, unjailed, does it: the check above can fail.
+      await outside(`./ctl setenv KOS_MADE_UP ${value}`);
+      expect(await outside("launchctl getenv KOS_MADE_UP")).toBe(value);
       await outside(`./ctl submit -l ${label}.s -- /usr/bin/touch ${dir}/control.ran`);
       await expect.poll(() => existsSync(join(dir, "control.ran")), { timeout: 5000 }).toBe(true);
     } finally {
       target.kill("SIGKILL");
-      await outside(`launchctl remove ${label}.s; launchctl bootout ${domain}/${label}`);
+      await outside(`launchctl unsetenv KOS_MADE_UP; launchctl remove ${label}.s; launchctl bootout ${domain}/${label}`);
       rmSync(dir, { recursive: true, force: true });
     }
   });

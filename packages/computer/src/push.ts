@@ -117,7 +117,8 @@ const clip = (text: string, max: number): string => {
  * title, as the dashboard's card is titled), scrubbed of every secret value
  * and cut short. No arguments, no steps, no page content: the phone opens
  * the ask for those. An ask that runs for no waiting turn says so under its
- * line and is not approved from the notification. It lapses from APNs with
+ * line and is not approved from the notification, nor is one as good as full
+ * access. It lapses from APNs with
  * the ask, and one of the same ask replaces it on the phone.
  */
 export function askPush(req: ApprovalRequest, scrub: (text: string) => string): Omit<ApnsPush, "token" | "env"> {
@@ -134,7 +135,7 @@ export function askPush(req: ApprovalRequest, scrub: (text: string) => string): 
       aps: {
         alert: { title: clip(scrub(`${asker} asks`), TITLE_MAX), body },
         sound: "default",
-        category: card.tooLong === true || warning ? ASK_OPEN_CATEGORY : ASK_CATEGORY,
+        category: card.tooLong === true || card.openFirst === true || warning ? ASK_OPEN_CATEGORY : ASK_CATEGORY,
         "thread-id": "kos.asks",
       },
       kos: { ask: req.id },

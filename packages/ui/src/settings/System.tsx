@@ -15,6 +15,7 @@ export function SystemTab(): ReactElement {
   const { payload, host } = s;
   // A kept copy does not know whether KOS runs now: the readout waits for the answer.
   const unconfirmed = useUnconfirmed();
+  const turnedOff = s.status?.serviceTurnedOff;
   const [restart, setRestart] = useState<RestartState | null>(s.status?.restart ?? null);
   // While the tab is open the restart's wait is read again, so "waiting on" stays true.
   useEffect(() => {
@@ -45,6 +46,7 @@ export function SystemTab(): ReactElement {
             ? { label: "KOS", value: "Checking" }
             : { label: "KOS", value: payload.halted ? "Halted" : "Running", ...(payload.halted ? { detail: "Nothing runs until you resume it" } : {}), tone: payload.halted ? "warn" : "ok" },
           { label: "Runs on", value: where },
+          ...(turnedOff ? [{ label: "Start at login", value: "Turned off", detail: turnedOff, tone: "warn" as const }] : []),
           { label: "Restart", value: restart?.pending ? "Waiting" : "None asked for", ...(restart?.pending ? { detail: restart.busy.length ? `On ${restart.busy.join(", ")}` : "Restarting now" } : {}) },
         ]}
       />

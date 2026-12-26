@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { isContained, Kernel, SecretsRegistry, Vault } from "@kos/harness";
 
 import { credentialsDir, envFilePath } from "./env.js";
+import { serviceTurnedOff } from "./service.js";
 import { credentialModes, leftoverTranscripts, syncedFolder } from "./hygiene.js";
 
 const exec = promisify(execFile);
@@ -138,6 +139,8 @@ export async function runDoctor(options: DoctorOptions): Promise<string> {
   );
 
   const ws = options.workspace || join(homedir(), "kos-workspace");
+  const enable = await serviceTurnedOff(ws);
+  if (enable) warn("launchd", `KOS is turned off there and will not start at login; turn it on with: ${enable}`);
   const transcripts = leftoverTranscripts(ws);
   if (transcripts.length) {
     warn("Claude Code transcripts", `${transcripts.length} kept from before KOS turned them off, holding unscrubbed tool results; delete them once read: ${[...new Set(transcripts.map((p) => dirname(p)))].join(", ")}`);

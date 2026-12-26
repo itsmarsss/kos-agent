@@ -59,6 +59,9 @@ ENV HOME=/home/kos
 ENV KOS_CLAUDE_BIN=/opt/claude-code/claude
 ENV DISABLE_AUTOUPDATER=1
 ENV DISABLE_UPDATES=1
+# A tool runs as KOS's own user here, and could open a Node program's debugger
+# with SIGUSR1: KOS's and its helpers' never open. Tools are not given this.
+ENV NODE_OPTIONS=--disable-sigusr1
 # Keys come from the host's env file, through the container's environment.
 # What Settings, Providers writes goes to a file on /tmp that the next start
 # forgets, never to ~/.kos/env, which would outlast the host's file and its
