@@ -119,8 +119,9 @@ struct ThemeFollowsTests {
     return (host, window)
   }
 
-  /// The longest a window is given to finish drawing.
+  /// The longest a window is given to finish drawing, and the fewest looks it is given however slow the machine is.
   private static let patience: TimeInterval = 8
+  private static let fewest = 10
 
   /// The window's picture once it has finished drawing, as the app's run loop draws it, not by a redraw forced on
   /// it: turns of the run loop and display passes until two pictures a turn apart are the same. With `since`, a
@@ -128,10 +129,16 @@ struct ThemeFollowsTests {
   /// late it starts and in however many passes it lands. A fixed wait was not that: this suite shares the main
   /// thread with every other suite's drawing, and on a slow machine a window was pictured part way through.
   private func settled(_ host: NSView, _ window: NSWindow, since before: [UInt8]? = nil) -> [UInt8] {
+    looked(host, window, since: before).picture
+  }
+
+  /// The same, with how many looks it took, and whether the last of them agreed or it gave up.
+  private func looked(_ host: NSView, _ window: NSWindow, since before: [UInt8]? = nil) -> (picture: [UInt8], looks: Int, agreed: Bool) {
     let deadline = Date().addingTimeInterval(Self.patience)
     var last: [UInt8] = []
-    var same = 0
-    while Date() < deadline {
+    var same = 0, looks = 0
+    while Date() < deadline || looks < Self.fewest {
+      looks += 1
       RunLoop.main.run(until: Date().addingTimeInterval(0.05))
       window.displayIfNeeded()
       let now = pixels(host)
@@ -140,9 +147,9 @@ struct ThemeFollowsTests {
       same = moved && apart(now, last) < 0.002 ? same + 1 : 0
       last = now
       // Three in a row: nothing has changed for a tenth of a second of run loop.
-      if same >= 3 { break }
+      if same >= 3 { return (last, looks, true) }
     }
-    return last
+    return (last, looks, false)
   }
 
   private func follows<V: View>(_ make: () -> V, _ size: CGSize) {
@@ -205,12 +212,10 @@ struct ThemeFollowsTests {
     let black = stride(from: 0, to: after.count, by: 4).filter { after[$0] < 8 }.count
     #expect(black == after.count / 4, "pictured with \(black * 4 * 100 / max(after.count, 1))% redrawn")
     // With nothing on its way, the picture is the one there is, and soon.
-    let began = Date()
-    let again = settled(view, window)
-    let took = Date().timeIntervalSince(began)
-    let unchanged = again == after
+    let again = looked(view, window)
+    let unchanged = again.picture == after
     #expect(unchanged)
-    #expect(took < 2)
+    #expect(again.agreed && again.looks == 4, "\(again.looks) looks: one to have a picture, three the same as it")
   }
 
   @Test func anOpenHomeWindowFollows() {
