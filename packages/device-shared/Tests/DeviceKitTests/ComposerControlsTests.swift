@@ -116,8 +116,8 @@ struct ComposerControlsTests {
       for mark in marks {
         for state in states {
           // The main actor is every test's: the measuring lets the others in.
-          await Task.yield()
           for window in [320.0, 380.0] {
+            await Task.yield()
             // The box's gutters and padding, then each control and its gap.
             let room = window - 24 - 18 - state.desk.reduce(0.0) { $0 + ([nil, .stop, .send].contains($1?.control) ? 30 : 26) + 6 }
             for name in ["Default: Opus 5.5 with 1M context", "some-provider/a-very-long-model-name-20260801"] {
@@ -128,6 +128,8 @@ struct ComposerControlsTests {
           }
           for screen in [320.0, 390] {
             defer { KOSType.scale = nil }
+            await Task.yield()
+            // Nothing waits between here and the end of the scales, so no other suite is drawn in one.
             for scale in [1.0, 2.35] {
               KOSType.scale = scale
               let room = screen - 32 - 2 - 44 - 44 * Double(state.thumb.count)
