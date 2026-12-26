@@ -351,7 +351,7 @@ public final class ChatModel: ObservableObject {
     didSet {
       guard draft != oldValue else { return }
       heardInBox.changed(from: oldValue, to: draft)
-      draftTyped = !draft.allSatisfy(\.isWhitespace) && (draftTyped || !putting)
+      draftTyped = !draft.allSatisfy(\.isWhitespace) && (draftTyped || (!putting && draft != oldValue))
       typed()
     }
   }
@@ -462,7 +462,9 @@ public final class ChatModel: ObservableObject {
   /// Words heard for the box (`VoiceModel.add`): after what is in it, marked as heard, for the owner to send.
   public func join(_ words: String, duringSession: Bool, at: Date = Date()) {
     guard !words.isEmpty else { return }
+    putting = true
     draft = HeardBox.append.draft(draft, adding: words)
+    putting = false
     heardInBox.add(words, HeardMark(duringSession: duringSession, at: [at]))
   }
 
