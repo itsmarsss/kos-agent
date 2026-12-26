@@ -1,5 +1,5 @@
 import DeviceCore
-import DeviceKit
+@testable import DeviceKit
 import DeviceLink
 import Foundation
 import Testing
@@ -143,6 +143,7 @@ struct PhoneTests {
     chat.draft = "Book a table"
     voice.add()
     try await until("listening") { voice.state == .listening }
+    voice.finish()
     rig.speech.say("for four", final: true)
     #expect(chat.draft == "Book a table for four" && chat.draftHeard && rig.line.events.last != "chat.send")
     voice.add()
@@ -368,6 +369,7 @@ struct PhoneTests {
     let rig = try await Rig.online()
     rig.phone.voice.press()
     try await until("listening") { rig.phone.voice.state == .listening }
+    rig.phone.voice.press()
     rig.speech.say("remind me to call mum", final: true)
     #expect(rig.line.last("chat.send")?["text"] as? String == "remind me to call mum")
   }

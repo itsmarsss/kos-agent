@@ -247,6 +247,7 @@ struct AttachmentTests {
     rig.phone.tray.addFile(Data("milk".utf8), name: "list.txt")
     rig.phone.voice.press()
     try await until("listening") { rig.phone.voice.state == .listening }
+    rig.phone.voice.press()
     rig.speech.say("what is on this list", final: true)
     #expect(rig.line.last("chat.send")?["text"] as? String == "what is on this list")
     #expect(rig.line.last("chat.send")?["files"] == nil)

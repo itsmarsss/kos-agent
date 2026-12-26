@@ -1,4 +1,5 @@
 import DeviceCore
+@testable import DeviceKit
 import Foundation
 import Testing
 
@@ -92,6 +93,45 @@ struct HandsFreeTests {
     #expect(rig.phone.chat.draft == "move the service" && rig.phone.chat.draftHeard && !rig.line.events.contains("chat.send"))
   }
 
+  /// Send pressed, then another tab or an artifact before the last words are in: it goes at once. With no line it is
+  /// kept, and says it was not sent.
+  @Test func whatWasSentGoesAsTheTabChanges() async throws {
+    for (typed, online) in [("", true), ("", false), ("Tomorrow,", true), ("Tomorrow,", false)] {
+      let rig = try await Rig.online()
+      let voice = rig.phone.voice, chat = rig.phone.chat
+      chat.draft = typed
+      if typed.isEmpty { voice.press() } else { voice.add() }
+      try await until("listening") { voice.state == .listening }
+      rig.speech.say("move the service")
+      voice.press()
+      if !online { rig.line.onStatus?(.offline("KOS is not answering.")) }
+      rig.phone.leaveChat()
+      let all = typed.isEmpty ? "move the service" : "Tomorrow, move the service"
+      #expect(voice.mic == .off)
+      if online {
+        #expect(rig.line.last("chat.send")?["text"] as? String == all && chat.draft.isEmpty && chat.error == nil)
+      } else {
+        #expect(!rig.line.events.contains("chat.send") && chat.draft == all && chat.draftHeard && chat.error == VoiceCommand.offlineWords)
+      }
+      rig.speech.say("move the service", final: true)
+      #expect(rig.line.events.filter { $0 == "chat.send" }.count == (online ? 1 : 0))
+    }
+  }
+
+  /// A call in the middle of a sentence: half of it is not sent.
+  @Test func aCallKeepsTheWords() async throws {
+    for handsFree in [true, false] {
+      let rig = try await Rig.online()
+      let voice = rig.phone.voice, chat = rig.phone.chat
+      if handsFree { voice.startHandsFree() } else { voice.press() }
+      try await until("listening") { voice.state == .listening }
+      rig.speech.say("email Sam that I will")
+      rig.speech.failed?("Interrupted")
+      #expect(chat.draft == "email Sam that I will" && chat.draftHeard && chat.error == "Interrupted" && !chat.carries)
+      #expect(!rig.line.events.contains("chat.send") && voice.mic == (handsFree ? .reconnecting : .off))
+    }
+  }
+
   /// What a mute cut off goes on after it; what a Stop kept, or what has a file beside it, waits for a press of Send.
   @Test func onlyAMutesWordsGoOn() async throws {
     for way in ["mute", "stop", "file", "file gone"] {
@@ -109,6 +149,7 @@ struct HandsFreeTests {
       if way.hasPrefix("file") { rig.phone.tray.addFile(Data("hi".utf8), name: "note.txt") }
       if way == "file gone" { rig.phone.tray.files.map(\.id).forEach(rig.phone.tray.remove) }
       try await until("listening again") { voice.state == .listening && voice.words.isEmpty }
+      voice.finish()
       rig.speech.say("to nine", final: true)
       let sent = try #require(rig.line.last("chat.send")?["text"] as? String)
       #expect(sent == (way == "mute" ? "move the service to nine" : "to nine"), "\(way)")

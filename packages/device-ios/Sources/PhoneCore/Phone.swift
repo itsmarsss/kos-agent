@@ -161,9 +161,11 @@ public final class Phone: ObservableObject {
     voice.leave("background")
   }
 
-  /// Another tab is shown: that is leaving the chat. Listening ends, and what was being heard is its draft.
+  /// Another tab is shown: that is leaving the chat. Listening ends, and what was being heard is its draft; what the
+  /// owner had finished saying goes.
   public func leaveChat() {
     listenWhenShown = false
+    voice.settleNow()
     _ = chat.endHearing(by: voice)
   }
 
@@ -222,7 +224,7 @@ public final class Phone: ObservableObject {
     }
     if !online {
       settledByKOS = []
-      voice.lostKOS()
+      if voice.lostKOS() { chat.error = VoiceCommand.offlineWords }
     }
     if online && !wasOnline { opened() }
     // Words on their way when the line dropped were never taken: they go back to the owner.

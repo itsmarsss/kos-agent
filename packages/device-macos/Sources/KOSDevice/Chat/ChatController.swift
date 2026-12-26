@@ -178,7 +178,7 @@ final class ChatController {
     model.link = now?.link
     if let id = now?.id { model.face = faceOf(id) }
     let cameOn = model.online && (!wasOnline || other)
-    if !model.online { voice.lostKOS() }
+    if !model.online, voice.lostKOS() { model.error = VoiceCommand.offlineWords }
     wasOnline = model.online
     if isOpen, model.online, asking || cameOn {
       tell(.open)
