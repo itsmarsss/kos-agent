@@ -200,6 +200,7 @@ public struct ChatView: View {
 
   /// How far the ring of the box with the keys goes past it.
   static let glow: CGFloat = 3
+  static let glowShare = 0.2
 
   private var composer: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -273,7 +274,7 @@ public struct ChatView: View {
     .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg, style: .continuous).strokeBorder(typing ? Theme.accent : Theme.line))
     .background {
       // The web's focus: a soft ring outside the border.
-      RoundedRectangle(cornerRadius: Theme.radiusLg + Self.glow, style: .continuous).fill(Theme.accent.opacity(typing ? 0.2 : 0)).padding(-Self.glow)
+      RoundedRectangle(cornerRadius: Theme.radiusLg + Self.glow, style: .continuous).fill(Theme.accent.opacity(typing ? Self.glowShare : 0)).padding(-Self.glow)
     }
     .animation(Theme.hover, value: typing)
     .animation(still ? nil : Theme.spring, value: controls.row)

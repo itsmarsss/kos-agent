@@ -435,6 +435,43 @@ struct RenderTests {
     }
   }
 
+  /// The box is as tall as the web's, and has its ring with the keys (packages/shared/fixtures/composer.json, look).
+  @Test func theBoxIsDrawnToTheSharedSizes() throws {
+    struct Shared: Decodable {
+      struct Look: Decodable {
+        struct Desk: Decodable { let height: CGFloat }
+        struct Focus: Decodable { let ring: CGFloat, share: Double }
+        let desk: Desk, focus: Focus
+      }
+      let look: Look
+    }
+    let table = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/composer.json").standardized
+    let look = try JSONDecoder().decode(Shared.self, from: Data(contentsOf: table)).look
+    #expect(ChatView.glow == look.focus.ring && ChatView.glowShare == look.focus.share)
+
+    let chat = ChatModel()
+    chat.paired = true
+    chat.link = .connected
+    let host = NSHostingView(rootView: ChatView(model: chat, voice: VoiceModel(recognizer: RenderSpeech())))
+    host.frame = CGRect(origin: .zero, size: ChatView.size)
+    let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = host
+    for _ in 0..<8 {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      host.layoutSubtreeIfNeeded()
+    }
+    let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: rep)
+    // Down the middle, clear of the row's controls: the border is the only accent there.
+    let edges = (0..<rep.pixelsHigh).filter { y in
+      guard let at = rep.colorAt(x: rep.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { return false }
+      return at.blueComponent > 0.8 && at.redComponent < 0.7
+    }
+    let first = try #require(edges.first), last = try #require(edges.last)
+    #expect(CGFloat(last - first + 1) * host.bounds.height / CGFloat(rep.pixelsHigh) == look.desk.height)
+  }
+
   /// The box in every state of the shared table's that a chat can be in, by the approved picture's rows, at the
   /// narrowest, the default and a wide window.
   @Test func theBoxInEveryState() async throws {

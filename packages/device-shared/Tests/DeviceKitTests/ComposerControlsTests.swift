@@ -112,6 +112,32 @@ struct ComposerControlsTests {
     #expect(try JSONDecoder().decode(Shared.self, from: Data(contentsOf: table)).settleMs == Settle.time * 1000)
   }
 
+  /// The sizes the web's box is drawn to as well.
+  @Test func itIsDrawnToTheSharedSizes() throws {
+    struct Shared: Decodable {
+      struct Look: Decodable {
+        struct Desk: Decodable { let round, chip, gap: CGFloat }
+        let stop, menuChip: CGFloat
+        let desk: Desk
+      }
+      let look: Look
+    }
+    let table = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/composer.json").standardized
+    let look = try JSONDecoder().decode(Shared.self, from: Data(contentsOf: table)).look
+    #expect(ChipSize.box.round == look.desk.round && ChipSize.box.height == look.desk.chip && ChipSize.box.gap == look.desk.gap)
+    #expect(ChipSize.thumb.height == look.menuChip && RoundFace.square == look.stop)
+  }
+
+  /// Under a thumb the menu's chips, switch and link answer to 44, drawn compact.
+  @Test func theMenuAnswersToAThumb() {
+    func height<V: View>(_ view: V) -> CGFloat { NSHostingView(rootView: view).fittingSize.height }
+    let pick = [("a", "Ask")]
+    #expect(height(KOSChoices(pick, selected: "a", size: .thumb) { _ in }) == RoundFace.reach)
+    #expect(height(KOSChoices(pick, selected: "a", size: .box) { _ in }) == ChipSize.box.height)
+    #expect(height(KOSSwitch(isOn: false, reach: RoundFace.reach) { _ in }) == RoundFace.reach)
+    #expect(height(KOSLink("Never", to: ChatMode.neverDoc, quiet: true, reach: RoundFace.reach)) == RoundFace.reach)
+  }
+
   @Test func newcomersAreKnownByWhenTheyCame() {
     var came = Newcomers()
     let first = Date(timeIntervalSince1970: 1), second = Date(timeIntervalSince1970: 2)

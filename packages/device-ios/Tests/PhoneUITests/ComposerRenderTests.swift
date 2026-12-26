@@ -52,13 +52,22 @@ extension RenderTests {
     }
   }
 
-  @Test func theBoxIsOneRowAtRestAndStopsGrowing() {
+  @Test func theBoxIsOneRowAtRestAndStopsGrowing() throws {
+    struct Shared: Decodable {
+      struct Look: Decodable {
+        struct Phone: Decodable { let height, radius: CGFloat }
+        let phone: Phone
+      }
+      let look: Look
+    }
+    let table = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../shared/fixtures/composer.json").standardized
+    let look = try JSONDecoder().decode(Shared.self, from: Data(contentsOf: table)).look.phone
     let phone = chatting()
     #expect(height(phone) == 56)
     phone.chat.draft = Self.one
     let line = height(phone)
     // The foot's room is 8 of it.
-    #expect(line == 94 + 8)
+    #expect(line == look.height + 8 && Composer.radius == look.radius)
     phone.chat.draft = Self.many
     let most = height(phone)
     #expect(most > line)

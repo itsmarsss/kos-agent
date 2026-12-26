@@ -729,7 +729,7 @@ the window draws it natively, and shows LaTeX as written.
   the plus and one 28 high chip, at the right one round button, 6 between
   each. Send is the accent, `line` with a `faint` arrow when there is
   nothing to send; the microphone is bare, `accent-dim` while it hears
-  hands-free and its sign filled, `muted` on its own tint while muted; Stop is danger's tint. The
+  hands-free and its sign filled, `text` on `panel-2` while muted; Stop is danger's tint. The
   whole box takes the focus ring. On a phone with nothing to send it is one
   line, a capsule 48 high: the plus, the field, the microphone. What comes
   fades in where it stands, the box's height moves, and nothing else does

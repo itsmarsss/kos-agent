@@ -351,7 +351,13 @@ public enum ChipSize: Sendable {
 
   var words: Font { self == .thumb ? .system(size: KOSType.dense.rawValue * Self.growth) : .kos(.detail) }
   var symbol: CGFloat { self == .thumb ? 13 * Self.growth : 10 }
-  var chevron: CGFloat { self == .thumb ? 10 * Self.growth : 8 }
+  var chevron: CGFloat {
+    switch self {
+    case .desk: 8
+    case .box: 9
+    case .thumb: 11 * Self.growth
+    }
+  }
   var ends: CGFloat { self == .thumb ? 12 : 10 }
   public var height: CGFloat {
     switch self {
