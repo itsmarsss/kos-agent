@@ -113,6 +113,12 @@ export interface OutsideTurn {
   folder: string;
   /** Where a call's path lands, from the workspace root, through the jail; undefined when the jail refuses it. */
   place: (tool: string, path: string) => string | undefined;
+  /** Whether its folder has room for this many bytes at a path in it (folder.ts). */
+  room: (path: string, bytes: number) => boolean;
+  /** A file's bytes; 0 when there is none. */
+  size: (path: string) => number;
+  /** Whether a file or an artifact may hold text of a connected account its grant does not cover (Kernel.keptFrom, as its key's own reads ask). */
+  kept: (kind: "file" | "artifact", ref: string) => boolean;
   /** Whether a schedule is one this caller made. */
   ownsSchedule: (id: number) => boolean;
   /** Why it may make no more schedules, when it has its fill. */
@@ -140,6 +146,36 @@ const inOwnFolder = (...keys: string[]): Rule => (input, turn, tool) => {
   return lands.every((path) => path !== undefined && inFolder(path, turn.folder)) ? undefined : `it changes a file outside ${turn.folder}, its own folder`;
 };
 
+/** There is room for what the call writes there. */
+const withRoom = (key: string, bytes: (input: Record<string, unknown>, size: (key: string) => number) => number): Rule => (input, turn, tool) => {
+  const at = (named: string): string | undefined => (typeof input[named] === "string" ? turn.place(tool, input[named] as string) : undefined);
+  const path = at(key);
+  const size = (named: string): number => turn.size(at(named) ?? "");
+  return path === undefined || turn.room(path, bytes(input, size)) ? undefined : `${turn.folder}, its own folder, holds all it may without asking`;
+};
+
+const bytesOf = (text: unknown): number => (typeof text === "string" ? Buffer.byteLength(text) : 0);
+
+const KEPT = "it reads what holds text of a connected account you have not granted it";
+
+/** The file the call reads holds nothing its key would not be given. */
+const readableFile = (key: string): Rule => (input, turn, tool) => {
+  const path = typeof input[key] === "string" ? turn.place(tool, input[key] as string) : undefined;
+  // One the jail refuses is not read: the tool says so itself.
+  return path !== undefined && turn.kept("file", path) ? KEPT : undefined;
+};
+
+const readableArtifact: Rule = (input, turn) => (typeof input.id === "string" && turn.kept("artifact", input.id) ? KEPT : undefined);
+
+/** Each rule in turn: the first that holds the call says why. */
+const all = (...rules: Rule[]): Rule => (input, turn, tool) => {
+  for (const rule of rules) {
+    const why = rule(input, turn, tool);
+    if (why !== undefined) return why;
+  }
+  return undefined;
+};
+
 const ownSchedule: Rule = (input, turn) => (typeof input.id === "number" && turn.ownsSchedule(input.id) ? undefined : "it is not a schedule that app made");
 
 const grantedAccount: Rule = (input, turn) => {
@@ -154,20 +190,20 @@ const grantedAccount: Rule = (input, turn) => {
  * cron.schedule does, asks here too.
  */
 const UNASKED: Readonly<Record<string, Rule>> = {
-  // What its key reads anyway (reads.ts), through the tools' own fences.
-  "files.read": open,
+  // What its key reads anyway (reads.ts), and no more of it, through the tools' own fences.
+  "files.read": readableFile("path"),
   "files.ls": open,
   "cron.list": open,
   "artifacts.list": open,
-  "artifacts.get": open,
-  "artifacts.files": open,
+  "artifacts.get": readableArtifact,
+  "artifacts.files": readableArtifact,
   "artifacts.guide": open,
   "systems.project_list": open,
   // Its own folder.
-  "files.write": inOwnFolder("path"),
-  "files.edit": inOwnFolder("path"),
-  "files.mkdir": inOwnFolder("path"),
-  "files.cp": inOwnFolder("to"),
+  "files.write": all(inOwnFolder("path"), withRoom("path", (input) => bytesOf(input.content))),
+  "files.edit": all(inOwnFolder("path"), withRoom("path", (input, size) => size("path") + bytesOf(input.replace))),
+  "files.mkdir": all(inOwnFolder("path"), withRoom("path", () => 0)),
+  "files.cp": all(inOwnFolder("to"), readableFile("from"), withRoom("to", (_input, size) => size("from"))),
   "files.mv": inOwnFolder("from", "to"),
   "files.rm": inOwnFolder("path"),
   // Its own schedules, as many as its grant allows.
@@ -181,6 +217,14 @@ const UNASKED: Readonly<Record<string, Rule>> = {
   "connections.files_search": grantedAccount,
   "connections.file_read": grantedAccount,
 };
+
+/** Calls whose effects KOS cannot follow: what a program, a statement or another server writes names no maker. */
+const UNFOLLOWED_TOOLS: readonly string[] = [...JAILED, "sql", "export.query", "mcp"];
+
+export const unfollowed = (tool: string): boolean => allowsTool(UNFOLLOWED_TOOLS, tool);
+
+/** What the card of one says. */
+export const UNFOLLOWED = "What it writes is later read as yours, not as an outside app's";
 
 /** Why a call of a caller's turn is the owner's to decide, in the words its card says; undefined when it runs unasked. */
 export function outsideHold(turn: OutsideTurn, tool: string, input: Record<string, unknown>): string | undefined {

@@ -9,7 +9,8 @@ import { GLOBAL_SCOPE } from "../memory/facts.js";
 import { textOf, type ModelMessage } from "../models/types.js";
 import { parseRates, RATES_KEY, sumSpend } from "../ops/spend.js";
 import type { CronJob } from "../cron/types.js";
-import { askOrigin, askOwner, budgetOf, claimTarget, fileTarget, openProject, OUTSIDE, ownJob, Refused, replyJob, scheduleTarget, schedulesFull, startJob } from "./actions.js";
+import { askOrigin, askOwner, askWords, budgetOf, claimTarget, fileTarget, openProject, OUTSIDE, ownJob, Refused, replyJob, schedulesFull, scheduleTarget, startJob } from "./actions.js";
+import { type BudgetUse, yesPast } from "./budget.js";
 
 /**
  * What a caller with an act grant changes through the MCP endpoint, and
@@ -120,7 +121,7 @@ export function requestDelete(kernel: Kernel, caller: Caller, input: { kind: "sc
 export function approvalStatus(kernel: Kernel, caller: Caller, input: { id: number }): Record<string, unknown> {
   const action = kernel.approvals.get(input.id);
   if (!action || askOrigin(kernel, action)?.id !== caller.id) throw new Refused(`no ask ${input.id} of yours`);
-  const base = { id: action.id, status: action.status, asked: summarizeAction(action.tool, action.args) };
+  const base = { id: action.id, status: action.status, asked: askWords(kernel, caller, action) };
   if (action.status !== "approved") return base;
   // Left by the caller itself (`outside.*`), rather than raised by a turn of its work: what came of it is kept for it.
   if (action.tool.startsWith(OUTSIDE_ACTION_PREFIX)) {
@@ -131,10 +132,13 @@ export function approvalStatus(kernel: Kernel, caller: Caller, input: { id: numb
   return { ...base, ...(action.conversationId ? { job: action.conversationId } : {}), ...(ran ? { ran } : {}) };
 }
 
+/** Why a job past the day's budget asks, and what a yes opens. */
+const pastBudget = (caller: Caller, budget: BudgetUse): string => [`${caller.name}, an outside app, is past its daily budget: ${budget.over}`, yesPast(budget.dailyUsd)].filter(Boolean).join(". ");
+
 /** Hand KOS a job. Inside today's budget it starts now; past it, starting it waits for the owner. */
 export function jobStart(kernel: Kernel, caller: Caller, input: { task: string; project?: string }): Record<string, unknown> {
   const budget = budgetOf(kernel, caller);
-  if (budget.over) return { ...waiting(kernel, caller, OUTSIDE.startJob, { task: input.task, ...(input.project !== undefined ? { project: input.project } : {}), over: budget.over }, `${caller.name}, an outside app, is past its daily budget: ${budget.over}`) };
+  if (budget.over) return { ...waiting(kernel, caller, OUTSIDE.startJob, { task: input.task, ...(input.project !== undefined ? { project: input.project } : {}), over: budget.over }, pastBudget(caller, budget)) };
   return { status: "started", ...startJob(kernel, caller, input) };
 }
 
@@ -142,7 +146,7 @@ export function jobStart(kernel: Kernel, caller: Caller, input: { task: string; 
 export function jobReply(kernel: Kernel, caller: Caller, input: { job: string; text: string }): Record<string, unknown> {
   ownJob(kernel, caller, input.job);
   const budget = budgetOf(kernel, caller);
-  if (budget.over) return { ...waiting(kernel, caller, OUTSIDE.replyJob, { job: input.job, text: input.text, over: budget.over }, `${caller.name}, an outside app, is past its daily budget: ${budget.over}`) };
+  if (budget.over) return { ...waiting(kernel, caller, OUTSIDE.replyJob, { job: input.job, text: input.text, over: budget.over }, pastBudget(caller, budget)) };
   return { status: "sent", ...replyJob(kernel, caller, input) };
 }
 
@@ -166,7 +170,9 @@ export function jobStatus(kernel: Kernel, caller: Caller, input: { job: string; 
   const failed = kernel.failedConversations().get(id);
   const working = kernel.busyConversations().includes(id) || kernel.queue.depthOf(id) > 0;
   const state = working ? "working" : asks.length > 0 ? "waiting_for_owner" : failed !== undefined ? "failed" : "done";
-  const reply = lastReply(kernel.sessions.get(id));
+  // What it said may quote what it read, so its words are given as any chat's are.
+  const kept = kernel.keptFrom(caller.id, { kind: "chat", ref: id });
+  const reply = kept ? null : lastReply(kernel.sessions.get(id));
   const over = budgetOf(kernel, caller).over;
   const spend = sumSpend(kernel.spend.slices(0, NO_END, { in: id }), parseRates(kernel.settings.get(RATES_KEY)));
   return {
@@ -174,8 +180,9 @@ export function jobStatus(kernel: Kernel, caller: Caller, input: { job: string; 
     state,
     reply: reply !== null && !input.detail && reply.length > REPLY_SHORT ? `${reply.slice(0, REPLY_SHORT - 1)}…` : reply,
     ...(reply !== null && !input.detail && reply.length > REPLY_SHORT ? { cut: true } : {}),
-    ...(failed !== undefined ? { error: failed } : {}),
-    asks: asks.map((a) => ({ id: a.id, summary: summarizeAction(a.tool, a.args) })),
+    ...(kept ? { withheld: "it holds text of a connected account this key is not granted" } : {}),
+    ...(failed !== undefined && !kept ? { error: failed } : {}),
+    asks: asks.map((a) => ({ id: a.id, summary: askWords(kernel, caller, a) })),
     cost_usd: spend.cost === undefined ? null : Math.round(spend.cost * 10000) / 10000,
     model_calls: spend.calls,
     ...(over ? { budget_spent: over } : {}),

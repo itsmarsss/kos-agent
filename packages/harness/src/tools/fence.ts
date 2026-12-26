@@ -38,6 +38,7 @@ export const KERNEL_TABLES = new Set([
   "artifact_note_replies",
   "artifact_notes",
   "account_text",
+  "account_text_lent",
   "audit_log",
   "blob_ids",
   "browse_grants",
@@ -96,7 +97,7 @@ export const KERNEL_TABLE_PREFIXES = ["memory_", "sqlite_"];
  * what each outside app may do, and the `caller_*` ledger which chats are
  * an app's jobs, what it asked and what it has spent.
  */
-export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses", "memory_callers", "account_text", "caller_answers", "caller_origins", "caller_requests", "caller_turns"]);
+export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses", "memory_callers", "account_text", "account_text_lent", "caller_answers", "caller_origins", "caller_requests", "caller_turns"]);
 
 /** The one project that reaches everything, by its slug, for the tools that judge reach. */
 export const MAINTENANCE_SLUG = MAINTENANCE.slug;

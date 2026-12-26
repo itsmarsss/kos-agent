@@ -10,6 +10,7 @@ import { deletesData } from "../risk/learned.js";
 import { readFrom } from "../risk/untrusted.js";
 import { Taint } from "../risk/taint.js";
 import type { RowWrites } from "./rowmarks.js";
+import type { ToolExecution } from "../agent/registry.js";
 import { approvedAs, askOrder, attendance, callKey, caller, guested, outsideJob, ownership, scheduled, tainting, type OutsideCaller } from "./caller.js";
 import { primarySessionId } from "./session.js";
 
@@ -199,6 +200,8 @@ export interface DecisionsDeps {
   inConversation: <T>(conversationId: string | null, work: () => Promise<T>) => Promise<T>;
   /** Something a tool did that the kernel must notice, e.g. a schedule changed. */
   onToolRan: (tool: string) => void;
+  /** A call run here on a yes, as it ends and still as the asker's: no tool box saw it, so what it read and wrote is followed from here. */
+  onRan?: (action: PendingAction, input: Record<string, unknown>, result: ToolExecution) => void;
   /** Carry a held turn on; `unattended` when nobody started the turn that asked (a schedule's run), so it is resumed as that run. */
   /** Table prefixes of projects a guest may write in, for what an approved call read. */
   guestTables?: () => readonly string[];
@@ -442,7 +445,11 @@ export class Decisions {
             const journaled = d.undo?.(action, stored);
             try {
               const ran = createOnly ? { ...placed.input, createOnly: true } : placed.input;
-              const done = await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedOrder: askOrder(id, action.againOf ?? undefined) }, () => d.registry.execute(action.tool, ran));
+              const done = await approvedAs.run({ id, by, call: callKey(action.tool, ran), askedOrder: askOrder(id, action.againOf ?? undefined) }, async () => {
+                const out = await d.registry.execute(action.tool, ran);
+                if (!out.isError) d.onRan?.(action, ran, out);
+                return out;
+              });
               if (!done.isError) rows?.();
               return done;
             } finally {

@@ -125,7 +125,7 @@ export interface GuardedToolsDeps {
   /** Files that came from outside or a tainted turn wrote, from the workspace's root, and the hook that keeps more. */
   taintedFiles?: { list(): readonly string[]; add(paths: readonly string[]): void };
   /** Told of each call that ran, with what outside text it read and where its paths land: how a connected account's text is followed (accounttext.ts). */
-  accountText?: (call: { tool: string; input: Record<string, unknown>; read: TaintSource | undefined; place: (path: string) => string }) => void;
+  accountText?: (call: { chat: string | undefined; tool: string; input: Record<string, unknown>; read: TaintSource | undefined; place: (path: string) => string }) => void;
   /**
    * The turn's stop. Once it aborts, a call that is running answers at once
    * (what it started is told through `turnStop`, and its own end is still
@@ -462,11 +462,12 @@ export class GuardedTools implements ToolBox {
       ...(home ? { folder: home.folder } : {}),
     };
     const source = readFrom(name, input, result.content, context) ?? this.deps.registry.untrusted(name, input, result, context);
+    // First: whose account it was is known here alone, and the chat's taint does not say.
+    if (!result.isError) this.deps.accountText?.({ chat: this.deps.conversationId, tool: name, input, read: source, place });
     if (source) {
       this.taint.mark(source);
       this.taint.saw(result.content);
     }
-    if (!result.isError) this.deps.accountText?.({ tool: name, input, read: source, place });
     if (readsPrivate(name, input)) {
       this.taint.markPrivate();
       this.notePrivate(result.content);

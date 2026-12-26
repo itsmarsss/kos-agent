@@ -585,7 +585,7 @@ export class PageStore {
   private removed(ids: string[]): void {
     for (const id of ids) {
       this.origins.drop("artifact", id);
-      this.accountText.clear("artifact", id);
+      this.accountText.clear({ kind: "artifact", ref: id });
       for (const listener of this.removers) listener(id);
     }
   }
@@ -1450,7 +1450,7 @@ export class PageStore {
     const copy = this.rewrite(source, owner, { id: this.copyId(id), title: `${got.record.title} copy` }, "all");
     // Whoever's words are in the one are in the other.
     this.origins.copy("artifact", id, copy.id);
-    this.accountText.carry("artifact", id, copy.id);
+    this.accountText.carry({ kind: "artifact", ref: id }, { kind: "artifact", ref: copy.id });
     return copy;
   }
 

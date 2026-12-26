@@ -1,5 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 
+import { summarizeAction, toolWords } from "@kos/shared";
+
 import { titleFromText } from "../kernel/conversations.js";
 import { outsideJob, type OutsideCaller } from "../kernel/caller.js";
 import { MAINTENANCE } from "../kernel/caretaker.js";
@@ -62,6 +64,12 @@ export function outsideAsker(kernel: Kernel, action: Pick<PendingAction, "id" | 
 /** A caller's asks that wait on the owner. */
 export function asksOf(kernel: Kernel, caller: OutsideCaller): PendingAction[] {
   return kernel.approvals.pending().filter((a) => askOrigin(kernel, a)?.id === caller.id);
+}
+
+/** What an ask of a caller's would do, as that caller is told it: by its tool alone when the chat that wrote it is kept from it. */
+export function askWords(kernel: Kernel, caller: OutsideCaller, action: Pick<PendingAction, "tool" | "args" | "conversationId">): string {
+  const kept = action.conversationId !== null && kernel.keptFrom(caller.id, { kind: "chat", ref: action.conversationId });
+  return kept ? toolWords(action.tool) : summarizeAction(action.tool, action.args);
 }
 
 /** Why nothing more is asked of the owner for a caller: it may not act any more, or has as many asks waiting as its grant allows. */

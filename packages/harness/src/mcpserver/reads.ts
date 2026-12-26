@@ -1,8 +1,7 @@
 import { relative, sep } from "node:path";
 
-import { inFolder, summarizeAction, taintLine } from "@kos/shared";
+import { taintLine } from "@kos/shared";
 
-import { accountSources } from "../kernel/accounttext.js";
 import type { Conversation } from "../kernel/conversations.js";
 import { listDirectory, readForText, shutToApps } from "../kernel/files.js";
 import type { Kernel } from "../kernel/kernel.js";
@@ -12,8 +11,7 @@ import { textOf, type ModelMessage } from "../models/types.js";
 import { parseRates, RATES_KEY } from "../ops/spend.js";
 import { spendWindow } from "../ops/spendwindow.js";
 import { runSteps } from "../ops/timeline.js";
-import { asksOf, budgetOf, Refused } from "./actions.js";
-import { ownFolder } from "./ceiling.js";
+import { asksOf, askWords, budgetOf, Refused } from "./actions.js";
 
 /**
  * What a caller reads of KOS through the MCP endpoint. Each read is built on
@@ -94,29 +92,8 @@ export function health(kernel: Kernel): Record<string, unknown> {
   };
 }
 
-/** Whether a connections.* tool ran in a chat, a send or a draft included: what it was given is in that chat. */
-function usedAccount(kernel: Kernel, chat: string): boolean {
-  return kernel.workspace.db.prepare(`SELECT 1 FROM audit_log WHERE conversation_id = ? AND tool >= 'connections.' AND tool < 'connections/' AND is_error = 0 LIMIT 1`).get(chat) !== undefined;
-}
-
-/** Whether a grant leaves out any connected account there is (one since disconnected is not granted). */
-function shutOut(kernel: Kernel, caller: Caller): boolean {
-  const granted = caller.grant?.accounts ?? [];
-  const accounts = kernel.connections.list();
-  return accounts.length === 0 || !accounts.every((account) => granted.includes(account.id));
-}
-
-/**
- * Whether a chat's words are kept from this caller: a turn there used a
- * connected account, or a notice or an answer from one that did was left
- * there, so what KOS said may quote it, and the grant does not name every
- * account. Its own chats are its own to read: what was read there, the
- * owner let that app's turn read.
- */
-function keptFrom(kernel: Kernel, caller: Caller, chat: string): boolean {
-  if (!accountSources(kernel.chatTaint(chat)).length && !kernel.accountText.holds("chat", chat) && !usedAccount(kernel, chat)) return false;
-  return kernel.originOf(chat)?.id !== caller.id && shutOut(kernel, caller);
-}
+/** Whether a chat's words are kept from this caller, its own chats too: what was read there the grant covers, or the owner let it have. */
+const keptFrom = (kernel: Kernel, caller: Caller, chat: string): boolean => kernel.keptFrom(caller.id, { kind: "chat", ref: chat });
 
 /** The chat a run ran in: a schedule's thread or its blob's, else the chat the run names. */
 function runChat(kernel: Kernel, kind: string, ref: string): string {
@@ -124,11 +101,6 @@ function runChat(kernel: Kernel, kind: string, ref: string): string {
   const job = kernel.crons.get(Number(ref));
   return job ? kernel.jobPlace(job) : `cron:${ref}`;
 }
-
-/** Whether a file or an artifact is kept from this caller, as a chat is: it was written with an account's text in front of the turn. */
-const keptFile = (kernel: Kernel, caller: Caller, path: string): boolean => kernel.accountText.inFile(path) && !inFolder(path, ownFolder(caller)) && shutOut(kernel, caller);
-const keptArtifact = (kernel: Kernel, caller: Caller, id: string): boolean =>
-  kernel.accountText.holds("artifact", id) && kernel.callerLedger.artifactMaker(id)?.id !== caller.id && shutOut(kernel, caller);
 
 /** A chat's title as this caller is given it: one KOS wrote from the words of a chat kept from it says those words, so it is not given. */
 const titleFor = (chat: Conversation, kept: boolean): string => (kept && chat.titledBy === "kos" ? "(a title KOS wrote after reading a connected account)" : chat.title);
@@ -175,7 +147,7 @@ export function inbox(kernel: Kernel, caller: Caller): Record<string, unknown> {
     waiting_on_owner: kernel.approvals.pending().length,
     approvals: asksOf(kernel, caller).map((a) => ({
       id: a.id,
-      summary: line(summarizeAction(a.tool, a.args)),
+      summary: line(askWords(kernel, caller, a)),
       ...(a.conversationId ? { job: a.conversationId } : {}),
       asked_at: a.requestedAt,
     })),
@@ -229,13 +201,13 @@ export function artifacts(kernel: Kernel, caller: Caller, input: { id?: string; 
     const shown = page(listed, input.more);
     return {
       ...shown,
-      items: shown.items.map((p) => ({ id: p.id, title: p.title, kind: p.artifactKind, ...(p.projectSlug ? { project: p.projectSlug } : {}), ...(p.blob ? { blob: p.blob } : {}), ...(keptArtifact(kernel, caller, p.id) ? { read_account: true } : p.description ? { description: line(p.description) } : {}), updated_at: p.updatedAt })),
+      items: shown.items.map((p) => ({ id: p.id, title: p.title, kind: p.artifactKind, ...(p.projectSlug ? { project: p.projectSlug } : {}), ...(p.blob ? { blob: p.blob } : {}), ...(kernel.keptFrom(caller.id, { kind: "artifact", ref: p.id }) ? { read_account: true } : p.description ? { description: line(p.description) } : {}), updated_at: p.updatedAt })),
     };
   }
   const record = kernel.pages.list().find((p) => p.id === input.id);
   const view = record ? kernel.pages.view(record.id) : undefined;
   if (!record || !view) throw new Refused(`no artifact ${input.id}`);
-  if (keptArtifact(kernel, caller, record.id)) throw new Refused("that artifact was written after reading a connected account this key was not granted, so its words are not given here: its title only");
+  if (kernel.keptFrom(caller.id, { kind: "artifact", ref: record.id })) throw new Refused("that artifact was written after reading a connected account this key was not granted, so its words are not given here: its title only");
   const source = Object.entries(view.files)
     .filter(([name]) => name.endsWith(".html"))
     .map(([, content]) => content)
@@ -260,7 +232,7 @@ export async function files(kernel: Kernel, caller: Caller, input: { path?: stri
   } catch (err) {
     // Not a folder: read as a file, whose own error is the one worth telling.
     if (path === ".") throw err;
-    if (keptFile(kernel, caller, path)) throw new Refused("that file was written after reading a connected account this key was not granted, so its words are not given here: its name only");
+    if (kernel.keptFrom(caller.id, { kind: "file", ref: path })) throw new Refused("that file was written after reading a connected account this key was not granted, so its words are not given here: its name only");
     const file = await readForText(kernel.workspace, path);
     return { path: file.path, ...(file.extracted ? { read_as: file.extracted } : {}), ...part(file.text, input.more) };
   }
