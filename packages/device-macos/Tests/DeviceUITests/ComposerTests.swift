@@ -59,21 +59,18 @@ struct ComposerTests {
       return CGPoint(x: frame.midX, y: frame.midY)
     }
 
-    /// Lets the window draw and the main actor's tasks run by turns, until `done` or a machine's worst.
-    func until(within: TimeInterval = 20, _ done: () -> Bool) async {
-      let deadline = Date().addingTimeInterval(within)
-      while !done(), Date() < deadline {
+    /// Lets the window draw and the main actor's tasks run by turns, until `done`. Turns, not seconds: every other
+    /// test of the package is at the same main actor.
+    func until(turns: Int = 500, _ done: () -> Bool) async {
+      for _ in 0..<turns where !done() {
         wait(0.02)
         try? await Task.sleep(for: .milliseconds(20))
       }
     }
 
     func heard(_ words: String) async throws {
-      let deadline = Date().addingTimeInterval(20)
-      while voice.state != .listening {
-        try #require(Date() < deadline, "timed out")
-        try await Task.sleep(for: .milliseconds(5))
-      }
+      await until { voice.state == .listening }
+      try #require(voice.state == .listening)
       speech.heard?(words, false)
       wait()
     }
@@ -104,7 +101,7 @@ struct ComposerTests {
     #expect(box.drawn.element("Send clipboard") == nil && box.modes.isEmpty && box.chat.mode.mode == .auto)
     for _ in 0..<10 where box.drawn.element("Send clipboard") == nil {
       box.click(cross)
-      await box.until(within: 2) { box.drawn.element("Send clipboard") != nil }
+      await box.until(turns: 50) { box.drawn.element("Send clipboard") != nil }
     }
     #expect(box.drawn.element("Send clipboard") != nil && box.chat.mode.mode == .auto)
   }
@@ -155,6 +152,7 @@ struct ComposerTests {
     await box.until { box.voice.adding }
     #expect(box.voice.adding)
     mouse(.leftMouseUp)
+    await box.until(turns: 10) { false }
     try await box.heard("in blue")
     #expect(box.voice.adding && box.sent.isEmpty && box.chat.draft == "Make the chart a bar chart")
     // Send then sends both, once the last words are in.

@@ -57,7 +57,11 @@ public struct RoundButton: View {
 
   private func down(_ on: Bool) {
     holding?.cancel()
-    guard on else { return }
+    guard on else {
+      // Let go of off the button there is no action to say so: a key or VoiceOver's press next is a press of its own.
+      Task { held = false }
+      return
+    }
     held = false
     guard let hold else { return }
     holding = Task {

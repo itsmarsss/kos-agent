@@ -56,8 +56,8 @@ struct Thread: View {
       .scrollDismissesKeyboard(.interactively)
       .defaultScrollAnchor(.bottom)
       // The box growing under it, or the keyboard, takes nothing off its end.
-      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { was, now in
-        if now < was, ending.following { end(reader) }
+      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+        if ending.following { end(reader) }
       }
       // Once what came in has settled, not on each piece of it: a turn telling its steps a few at a time scrolls once.
       .task(id: [AnyHashable(chat.items.count), AnyHashable(chat.stories.map(\.text)), AnyHashable(chat.asks.count)]) {
