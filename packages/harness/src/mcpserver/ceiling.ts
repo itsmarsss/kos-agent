@@ -42,6 +42,10 @@ const NEVER: Readonly<Record<string, string>> = {
   // Every chat's work at once, and KOS's own records.
   "kos.log": "KOS's log is the owner's to read",
   "kos.status": "what the owner's other chats are doing is not an outside app's to read",
+  "search.semantic": "every chat's words at once are the owner's to search",
+  "memory.page": "memory's pages are KOS's own conclusions",
+  "memory.import_page": "memory's pages are KOS's own conclusions",
+  "memory.pages": "memory's pages are KOS's own conclusions",
   "memory.trace": "memory's record of other chats is KOS's own",
   "memory.observe": "the memory job is KOS's own",
   "memory.review": "the memory job is KOS's own",
@@ -119,6 +123,8 @@ export interface OutsideTurn {
   size: (path: string) => number;
   /** Whether a file or an artifact may hold text of a connected account its grant does not cover (Kernel.keptFrom, as its key's own reads ask). */
   kept: (kind: "file" | "artifact", ref: string) => boolean;
+  /** Whether a program, a query or a search may read, beside what it names, a thing so kept (holdersRead). */
+  mayRead: (tool: string, input: Record<string, unknown>) => boolean;
   /** Whether a schedule is one this caller made. */
   ownsSchedule: (id: number) => boolean;
   /** Why it may make no more schedules, when it has its fill. */
@@ -218,17 +224,9 @@ const UNASKED: Readonly<Record<string, Rule>> = {
   "connections.file_read": grantedAccount,
 };
 
-/** Calls whose effects KOS cannot follow: what a program, a statement or another server writes names no maker. */
-const UNFOLLOWED_TOOLS: readonly string[] = [...JAILED, "sql", "export.query", "mcp"];
-
-export const unfollowed = (tool: string): boolean => allowsTool(UNFOLLOWED_TOOLS, tool);
-
-/** What the card of one says. */
-export const UNFOLLOWED = "What it writes is later read as yours, not as an outside app's";
-
 /** Why a call of a caller's turn is the owner's to decide, in the words its card says; undefined when it runs unasked. */
 export function outsideHold(turn: OutsideTurn, tool: string, input: Record<string, unknown>): string | undefined {
   const rule = Object.hasOwn(UNASKED, tool) ? UNASKED[tool] : undefined;
-  const why = !turn.acting() ? "it may no longer act" : rule ? rule(input, turn, tool) : PAST;
+  const why = !turn.acting() ? "it may no longer act" : rule ? rule(input, turn, tool) : turn.mayRead(tool, input) ? `${PAST}, and may read what holds text of a connected account you have not granted it` : PAST;
   return why === undefined ? undefined : `${turn.caller.name}, an outside app, asked for this, and ${why}`;
 }

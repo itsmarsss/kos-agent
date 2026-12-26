@@ -3,7 +3,7 @@ import { relative, sep } from "node:path";
 import { taintLine } from "@kos/shared";
 
 import type { Conversation } from "../kernel/conversations.js";
-import { listDirectory, readForText, shutToApps } from "../kernel/files.js";
+import { closedToApp, listDirectory, readForText } from "../kernel/files.js";
 import type { Kernel } from "../kernel/kernel.js";
 import { callerRecall } from "../memory/callermemory.js";
 import type { Caller } from "../memory/callers.js";
@@ -218,13 +218,14 @@ export function artifacts(kernel: Kernel, caller: Caller, input: { id?: string; 
 /**
  * A workspace folder's entries, or a file's words, through the jail every
  * file read goes through. The workspace's own files (its database, its
- * state, mcp.json with other servers' keys) are neither listed nor read,
- * as KOS's own file tools refuse them to a chat.
+ * state, mcp.json with other servers' keys) and the folders it keeps for
+ * itself (memory's pages, a blob's, a skill's) are neither listed nor read:
+ * what a caller may have of those comes by their own tools here.
  */
 export async function files(kernel: Kernel, caller: Caller, input: { path?: string; more?: string }): Promise<Record<string, unknown>> {
   // Named as the jail resolves it, so "a/../mcp.json" is tested as what it is.
   const path = relative(kernel.workspace.root, kernel.workspace.resolve(input.path?.trim() || ".")).split(sep).join("/") || ".";
-  const own = (p: string): boolean => shutToApps(kernel.workspace.root, p);
+  const own = (p: string): boolean => closedToApp(kernel.workspace.root, p, caller);
   if (path !== "." && own(path)) throw new Refused("that is KOS's own file, not read from outside");
   let entries;
   try {
@@ -246,6 +247,9 @@ export function memory(kernel: Kernel, caller: Caller, input: { query?: string; 
   const shown = page(claims, input.more);
   return { ...shown, items: shown.items.map((f) => ({ key: f.key, value: f.value, kind: f.kind, scope: f.scope === "global" ? "global" : "yours", tags: f.tags, updated_at: f.updatedAt })) };
 }
+
+/** In place of an event's or a task's title written after KOS read outside text, the owner's mail perhaps. */
+const OUTSIDE_TITLE = "(written after reading outside text)";
 
 /** Schedules with when each runs next, and, when days are asked for, KOS's own calendar over them. */
 export async function schedules(kernel: Kernel, caller: Caller, input: { calendar_days?: number; more?: string }): Promise<Record<string, unknown>> {
@@ -269,7 +273,7 @@ export async function schedules(kernel: Kernel, caller: Caller, input: { calenda
   const now = Date.now();
   // The owner's connected accounts are never read here: KOS's own events, schedules' runs and due tasks.
   const feed = await kernel.calendar.read({ range: { from: now, to: now + input.calendar_days * DAY_MS }, accounts: false, cachedOnly: true });
-  return { ...listed, calendar: feed.items.slice(0, 100).map((i) => ({ title: i.title, start: i.start, end: i.end, all_day: i.allDay, source: i.source })) };
+  return { ...listed, calendar: feed.items.slice(0, 100).map((i) => ({ title: i.trust === "external" && i.by !== caller.name ? OUTSIDE_TITLE : i.title, start: i.start, end: i.end, all_day: i.allDay, source: i.source })) };
 }
 
 /** Recent runs, newest first, or one run with its steps in words. */

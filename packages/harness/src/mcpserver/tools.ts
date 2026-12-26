@@ -22,6 +22,8 @@ export interface ToolSpec {
   kind: "read" | "action";
   description: string;
   input: z.ZodRawShape;
+  /** Its answer carries no words but KOS's own, numbers and what the caller itself sent. Every other tool's says it may hold outside text (call.ts). */
+  ownWords?: true;
   /** What the audit keeps of an answer, in a few words. */
   summary: (result: Record<string, unknown>) => string;
   run: (kernel: Kernel, caller: Caller, input: never) => Record<string, unknown> | Promise<Record<string, unknown>>;
@@ -44,6 +46,7 @@ export const TOOLS: readonly ToolSpec[] = [
     kind: "read",
     description: "Whether KOS is running or halted, how many chats are working, how many asks wait on the owner and how many jobs are failing.",
     input: {},
+    ownWords: true,
     summary: (r) => (r.halted ? "halted" : r.ok ? "ok" : "running, with failures"),
     run: (kernel) => reads.health(kernel),
   }),
@@ -52,6 +55,7 @@ export const TOOLS: readonly ToolSpec[] = [
     kind: "read",
     description: "What this key may do: read only or act, the connected accounts granted to it, today's budget and how much is used, and each tool with whether it is open to you. Read this first.",
     input: {},
+    ownWords: true,
     summary: (r) => `${String(r.mode)} grant`,
     run: (kernel, caller) => capabilities(kernel, caller),
   }),
@@ -124,6 +128,7 @@ export const TOOLS: readonly ToolSpec[] = [
     kind: "read",
     description: "What KOS spent over the last days (7 unless said), by model and by day, and where this key's own budget stands today.",
     input: { days: z.number().int().min(1).max(90).optional() },
+    ownWords: true,
     summary: (r) => `${String(r.days)} days, $${String(r.spent_usd)}`,
     run: (kernel, caller, input) => reads.usage(kernel, caller, input),
   }),
@@ -132,6 +137,7 @@ export const TOOLS: readonly ToolSpec[] = [
     kind: "action",
     description: "Make a schedule that runs your prompt on a timer, up to as many as your grant allows. Each run is a turn of yours: one of your daily budget, under the same rules as job_start, left out once the budget is spent. Its name may not start with kos.",
     input: { request_id: requestId, name: words(80), schedule: words(120).describe("A cron line: minute hour day-of-month month day-of-week."), prompt: words(8000).describe("What KOS should do each time."), project: z.string().max(200).optional(), enabled: z.boolean().optional() },
+    ownWords: true,
     summary: (r) => `schedule ${String(r.id)} made`,
     run: (kernel, caller, input) => writes.createSchedule(kernel, caller, input),
   }),
@@ -140,6 +146,7 @@ export const TOOLS: readonly ToolSpec[] = [
     kind: "action",
     description: "Rename, retime, reword, pause or resume a schedule you made. Any other schedule is changed only by a job, where the owner is asked.",
     input: { request_id: requestId, id: z.number().int().positive(), name: words(80).optional(), schedule: words(120).optional(), prompt: words(8000).optional(), enabled: z.boolean().optional() },
+    ownWords: true,
     summary: (r) => `schedule ${String(r.id)} ${r.enabled ? "on" : "paused"}`,
     run: (kernel, caller, input) => writes.changeSchedule(kernel, caller, input),
   }),
@@ -148,6 +155,7 @@ export const TOOLS: readonly ToolSpec[] = [
     kind: "action",
     description: "Keep a claim under a stable snake_case key, in your own scope; scope global only if this key may add to what KOS knows, and never over a claim you did not write. Kept as outside text, never as the owner's own words.",
     input: { request_id: requestId, key: words(200), value: words(4000), kind: z.enum(["fact", "preference"]).optional(), tags: z.array(z.string().max(64)).max(20).optional(), scope: z.enum(["global"]).optional() },
+    ownWords: true,
     summary: (r) => `kept ${String(r.key)}`,
     run: (kernel, caller, input) => writes.remember(kernel, caller, input),
   }),
@@ -172,6 +180,7 @@ export const TOOLS: readonly ToolSpec[] = [
     kind: "action",
     description: "Hand KOS a whole job in words. It runs in a chat of its own, as your request and not the owner's. Unasked it reads the workspace, writes in your own folder, manages schedules you made and reads connected accounts granted to you; anything else waits for the owner in KOS. Returns a job id at once; poll job_status. Past your daily budget, starting waits for the owner.",
     input: { request_id: requestId, task: words(16000), project: z.string().max(200).optional().describe("Run it in this project.") },
+    ownWords: true,
     summary: (r) => (r.job !== undefined ? `job ${String(r.job)} started` : stood(r)),
     run: (kernel, caller, input) => writes.jobStart(kernel, caller, input),
   }),
@@ -188,6 +197,7 @@ export const TOOLS: readonly ToolSpec[] = [
     kind: "action",
     description: "Say more in a job of yours: the answer to a question it asked, or a follow-up. Same rules as job_start, and one more turn of your daily budget.",
     input: { request_id: requestId, job: z.string().min(1).max(200), text: words(16000) },
+    ownWords: true,
     summary: (r) => (r.status === "sent" ? `said in job ${String(r.job)}` : stood(r)),
     run: (kernel, caller, input) => writes.jobReply(kernel, caller, input),
   }),
@@ -196,6 +206,7 @@ export const TOOLS: readonly ToolSpec[] = [
     kind: "action",
     description: "Stop a job of yours now. What it was waiting to ask the owner lapses.",
     input: { request_id: requestId, job: z.string().min(1).max(200) },
+    ownWords: true,
     summary: (r) => (r.stopped ? `job ${String(r.job)} stopped` : `job ${String(r.job)} was not running`),
     run: (kernel, caller, input) => writes.jobStop(kernel, caller, input),
   }),

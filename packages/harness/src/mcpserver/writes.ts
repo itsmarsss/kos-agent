@@ -114,7 +114,7 @@ export function requestDelete(kernel: Kernel, caller: Caller, input: { kind: "sc
   if (input.path === undefined) throw new Refused("path names the file to put in the trash");
   const file = fileTarget(kernel, input.path);
   if (file?.kind !== "file") throw new Refused("no such file");
-  return waiting(kernel, caller, OUTSIDE.trashFile, { path: file.path, what: file.what, mark: file.mark }, why);
+  return waiting(kernel, caller, OUTSIDE.trashFile, { path: file.path, what: file.what, ...(file.files === undefined ? {} : { files: file.files }), mark: file.mark }, why);
 }
 
 /** Where one of this caller's asks stands: one it left itself, or one a job of its raised. Any other id is unknown to it. */
