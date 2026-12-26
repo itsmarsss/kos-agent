@@ -491,15 +491,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   /** The owner's own turn, with them at it: never a guest, a schedule or another program's job. */
   const ownTurn = (): boolean => isOwnerTurn() && isAttended();
 
-  /**
-   * The owner's work passed on to another chat, whoever typed it. No part of
-   * Whole screen: its start says nothing of whose turn it is, so the Mac
-   * asks as it always did.
-   */
-  const dispatched = (): boolean => ownTurn() && turnOrigin()?.surface === "dispatch";
-
-  /** The turns Whole screen is for. */
-  const wholeTurn = (): boolean => ownTurn() && !dispatched();
+  /** The turns Whole screen is for: the owner's own, but not their work passed on to another chat, whoever typed it. */
+  const wholeTurn = (): boolean => ownTurn() && turnOrigin()?.surface !== "dispatch";
 
   /** How long a session started now lasts: past its turn when the owner's own turn started it, or `keep` asked. */
   const lasts = (chat: string, session: Session, keep: boolean | undefined): boolean => {
@@ -774,10 +767,18 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     return judge.gate(chat, input, str(input.intent));
   };
 
-  /** The same for the calling chat's session; nothing is held in Whole screen. */
+  /**
+   * The same in Whole screen: nothing, but where the owner set payments to
+   * ask still, a step that pays by what it lands on. A turn that is not the
+   * owner's is refused as the call runs, with no card either.
+   */
+  const heldInWhole = (session: Session, input: Record<string, unknown>): string | false => session.paymentsAsk === true && wholeTurn() && judge.pays(session.conversation, input);
+
+  /** The same for the calling chat's session, in the mode or out of it. */
   const heldHere = (input: Record<string, unknown>): string | false => {
     const chat = deps.caller();
-    return chat && hub.sessionOf(chat)?.whole ? false : heldBy(chat, input);
+    const session = chat ? hub.sessionOf(chat) : undefined;
+    return session?.whole ? heldInWhole(session, input) : heldBy(chat, input);
   };
 
   const actRisk: ToolRisk = {
@@ -788,12 +789,12 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     refuse: (input) => runRefusal("computer.act", input) ?? false,
     escalate: (input) => {
       const chat = deps.caller();
-      if (!chat || !hub.sessionOf(chat)) return false;
-      // Whole screen: none of its steps asks. A turn that is not the owner's is refused as the call runs, with no card either.
-      if (hub.sessionOf(chat)?.whole) return false;
+      const session = chat ? hub.sessionOf(chat) : undefined;
+      if (!chat || !session) return false;
+      if (session.whole) return heldInWhole(session, input);
       // The owner allowed this session on the computer itself (its ask, or a standing grant there): its ordinary steps
       // are not asked one by one, whoever's turn it is. What is held by what it acts on still asks, in Ask and in Auto.
-      if (hub.sessionOf(chat)?.auto) return heldBy(chat, input);
+      if (session.auto) return heldBy(chat, input);
       const ask = deps.asksEachStep?.(chat) === true;
       // In Auto a step is risky too, so the approval Auto gives it is kept in the Inbox like any other.
       if (!ask && deps.inAuto?.(chat) !== true) return false;
@@ -858,7 +859,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       // A new session's first look is always sent whole, and its computer says again whether it settles.
       gone(chat);
       settling.delete(chat);
-      session = await ask({ conversation: chat, device, task: input.task, requester: deps.titleOf(chat), minutes: input.minutes ?? settings.askMinutes, maxEdge: SCREEN_EDGE, turn: dispatched() ? "dispatch" : ownTurn() ? "owner" : "other", ...(input.app ? { app: input.app } : {}), ...(signal ? { signal } : {}) });
+      session = await ask({ conversation: chat, device, task: input.task, requester: deps.titleOf(chat), minutes: input.minutes ?? settings.askMinutes, maxEdge: SCREEN_EDGE, turn: wholeTurn() ? "owner" : "other", ...(input.app ? { app: input.app } : {}), ...(signal ? { signal } : {}) });
     } catch (err) {
       remember(chat, err);
       // Offline: what is paired and on, so the next step can be the right one without asking.
@@ -964,7 +965,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
   };
 
   /** A computer's actions as the shared runner does them, over the device protocol. */
-  const deviceActions = (chat: string, session: Session, judged: StepRun, reads: Reads): RunAdapter<DeviceAction> => ({
+  const deviceActions = (chat: string, session: Session, judged: StepRun, reads: Reads, tellSkipped: () => void): RunAdapter<DeviceAction> => ({
     parse: (raw, i) => {
       const input = (typeof raw === "object" && raw !== null && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
       const action = input.action as Action;
@@ -989,6 +990,7 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       // Whatever the step does, the screen is no longer known to be as the last look left it.
       judge.acted(chat);
       const done = await perform({ chat, session, action: a.action, input: a.input, waits: ctx.waits, expect: judged.expectOf(a.input), approved: judged.wasApproved(a.input), looked, started: () => judged.skip(a.index, STARTS_APP), ...(ctx.signal ? { signal: ctx.signal } : {}) });
+      tellSkipped();
       a.landed = typeof done !== "string";
       // A click or a key that went through moves focus on from the password field the computer reported.
       if (a.action !== "type" && a.action !== "fill" && a.action !== "wait" && a.action !== "mouse_move") secureFocus.delete(chat);
@@ -1030,13 +1032,20 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     const regime = session.whole && wholeTurn() ? "whole" : deps.inAuto?.(chat) === true || session.auto !== undefined ? "judged" : deps.asksEachStep?.(chat) === true ? "asked" : "unheld";
     // The yes recorded for this very call, by what it was recorded for: never one a call around it runs on.
     const yes = approvalOf("computer.act", input);
-    const stepRun = judge.begin(chat, input, actions, intent, { regime, ...(yes ? { approval: yes.id, ...(yes.askedOrder !== undefined ? { askedOrder: yes.askedOrder } : {}) } : {}) });
+    const stepRun = judge.begin(chat, input, actions, intent, { regime, ...(session.paymentsAsk ? { paymentsAsk: true } : {}), ...(yes ? { approval: yes.id, ...(yes.askedOrder !== undefined ? { askedOrder: yes.askedOrder } : {}) } : {}) });
     const judged = indexed(chat) ? stepRun : undefined;
     // The log says what let the call go, and why each step of it would have asked, by its own columns.
     if (regime === "whole") {
-      if (!judged) actions.forEach((_, i) => stepRun.skip(i, NOT_JUDGED));
+      if (!judged) actions.forEach((_, i) => stepRun.unjudged(i, NOT_JUDGED));
       permitCall({ approvedBy: WHOLE_SCREEN, decidedVia: "whole-screen", skipped: stepRun.skipped });
     }
+    // The computer counts them for the owner, each as its step goes: a Stop part way ends the session, and its count, there.
+    let told = 0;
+    const tellSkipped = (): void => {
+      const skipped = stepRun.wouldHaveAsked - told;
+      told += skipped;
+      if (skipped > 0) hub.tellStatus(chat, { skipped });
+    };
     const listed: string[] = [];
     let kept = 0;
     const reads: Reads = {
@@ -1057,14 +1066,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     };
     const before = async (i: number): Promise<string | undefined> => {
       const held = await judged?.before(i);
+      tellSkipped();
       return held ? `${held}${reads.said()}${await listedNow(chat).catch(() => "")}` : undefined;
     };
-    const run = async () => (actions.length ? await runActions(deviceActions(chat, session, stepRun, reads), actions, { sleep, waits, ...(judged ? { before } : {}), ...(signal ? { signal } : {}) }) : []);
-    const done = await run().finally(() => {
-      // The computer counts them for the owner, however far the run went.
-      const skipped = new Set(stepRun.skipped.filter((s) => s.hold !== NOT_JUDGED).map((s) => s.step)).size;
-      if (skipped) hub.tellStatus(chat, { skipped });
-    });
+    const done = actions.length ? await runActions(deviceActions(chat, session, stepRun, reads, tellSkipped), actions, { sleep, waits, ...(judged ? { before } : {}), ...(signal ? { signal } : {}) }) : [];
     const said = `${doneText(done)}${reads.said()}`;
     // A run that ends on a read has had its look.
     const read = isRead(actions.at(-1)) && then !== "picture" && !looks;
@@ -1217,7 +1222,12 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
           // The step under way, on the device's bar and in its menu, as the owner reads it in the chat.
           hub.tellStatus(chat, { step: summarizeAction("computer.act", input), waiting: deps.waitingOn?.(chat) ?? false });
           // The owner has control: wait for them to hand it back, then show what they left rather than act on a screen nobody has seen.
-          if (hub.sessionOf(chat)?.paused && (await hub.untilHandedBack(chat, turnStop.getStore()))) return await look(chat, "The owner had control; look again before acting. Nothing else was done.", { always: true });
+          if (hub.sessionOf(chat)?.paused && (await hub.untilHandedBack(chat, turnStop.getStore()))) {
+            // In Whole screen their hand on the Mac is a takeover even on its way to say yes, so a yes given there comes with
+            // one: what they approved goes on, held to its card on the screen as they left it.
+            if (!hub.sessionOf(chat)?.whole || !approvalOf("computer.act", input)) return await look(chat, "The owner had control; look again before acting. Nothing else was done.", { always: true });
+            judge.acted(chat);
+          }
           // The owner scrolled since the last picture: its coordinates no longer hold, so the screen as it is now instead.
           if (hub.sessionOf(chat)?.scrolled) return await look(chat, "The owner scrolled; look again before acting. Nothing else was done.", { always: true });
           const session = hub.sessionOf(chat);
@@ -1631,9 +1641,13 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     hub.end(chat, true);
   };
 
-  /** Whole screen coming on over a chat's session, or ending with it, and why, in the audit log. */
-  const recordWhole = (session: Session, on: boolean, why: string): void =>
-    deps.audit?.({ tool: "computer.whole", args: { on, device: session.device, session: session.id }, result: `${on ? "on" : "off"}: ${why}`, isError: false, riskTier: "safe", conversationId: session.conversation });
+  /**
+   * A chat's session in Whole screen, in the audit log: how it came to be in
+   * it, and how it ended. The mode itself is the computer's, and may be on
+   * with no session or go on past one, so no row says that it came or went.
+   */
+  const recordWhole = (session: Session, what: string): void =>
+    deps.audit?.({ tool: "computer.whole", args: { device: session.device, session: session.id }, result: what, isError: false, riskTier: "safe", conversationId: session.conversation });
 
   /** The owner's Stop on a device: everything the chat holds or asks for there ends, and the turn with it. */
   const stopped = (chat: string): void => {
@@ -1702,10 +1716,10 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
         hub.onEnded((session, why) => {
           judge.forget(session.conversation);
           looked.delete(session.conversation);
-          if (session.whole) recordWhole(session, false, endingText(why));
+          if (session.whole) recordWhole(session, `a session in Whole screen ended: ${endingText(why)}`);
           if (why === "owner") stopped(session.conversation);
         }),
-        hub.onWhole((session) => recordWhole(session, true, "the owner turned it on, on the computer")),
+        hub.onWhole((session, how) => recordWhole(session, how === "start" ? "a session began in Whole screen" : "Whole screen came on over a session, by the owner on the computer")),
       ];
     },
     deactivate() {

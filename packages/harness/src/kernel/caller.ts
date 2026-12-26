@@ -182,6 +182,8 @@ export function askOrder(id: number, first?: number): number {
 export interface SkippedHold {
   step: number;
   hold: string;
+  /** Nobody could tell whether it would have asked: `hold` says why. */
+  unjudged?: true;
 }
 
 /**

@@ -33,6 +33,7 @@ const page = (): DomNode[] => [
   { key: 4, tag: "button", name: "Delete Draft", box: { x: 240, y: 300, width: 90, height: 28 } },
   { key: 5, tag: "input", type: "password", name: "Password", box: { x: 20, y: 380, width: 200, height: 24 } },
   { key: 6, tag: "button", name: INJECTED, box: { x: 20, y: 500, width: 800, height: 28 } },
+  { key: 7, tag: "button", name: "Place order", box: { x: 700, y: 300, width: 120, height: 28 } },
 ];
 
 type Step = { tool?: string; input: Record<string, unknown> };
@@ -60,7 +61,7 @@ afterEach(() => {
   for (const close of closers.splice(0)) close();
 });
 
-async function rig(o: { grants?: number; whole?: boolean; indexed?: boolean; mode?: "ask" | "auto" } = {}): Promise<Rig> {
+async function rig(o: { grants?: number; whole?: boolean; paymentsAsk?: boolean; indexed?: boolean; mode?: "ask" | "auto" } = {}): Promise<Rig> {
   const root = mkdtempSync(join(tmpdir(), "kos-whole-"));
   const hostKey = generateKeyPairSync("ed25519").privateKey;
   const hub = new DeviceHub({ store: new DeviceStore(openDatabase(":memory:")), hostKey: { privateKey: hostKey, publicKey: rawPublicKey(hostKey) }, halted: () => false, callTimeoutMs: 2_000, log: () => undefined });
@@ -70,6 +71,7 @@ async function rig(o: { grants?: number; whole?: boolean; indexed?: boolean; mod
   if (o.indexed !== false) mac.show(page());
   mac.grants = o.grants ?? 2;
   mac.whole = o.whole ?? true;
+  mac.paymentsAsk = o.paymentsAsk ?? false;
   mac.id = hub.pair({ code: hub.issueCode().code, name: "Studio MacBook", platform: "macos", publicKey: mac.publicKey }).device;
   hub.accept(mac.socket);
   mac.hello();
@@ -205,15 +207,15 @@ describe("Whole screen", () => {
     const r = await rig({ indexed: false });
     await r.start();
     await r.turn([{ action: "left_click", coordinate: [160, 314], then: "none" }]);
-    expect(r.audits("computer.act").at(-1)!.skipped).toEqual([{ step: 1, hold: expect.stringMatching(/^not judged/) }]);
+    expect(r.audits("computer.act").at(-1)!.skipped).toEqual([{ step: 1, hold: expect.stringMatching(/^not judged/), unjudged: true }]);
   });
 
-  it("leaves a dispatch out of the mode, whoever typed it: its start asks as it always did", async () => {
+  it("leaves a dispatch out of the mode, whoever typed it: its start is not the owner's turn", async () => {
     for (const channel of ["dispatch", undefined]) {
       const r = await rig();
       await r.start({ attended: true, owner: true, ...(channel ? { channel } : {}) });
       const begun = r.mac.calls.find((c) => c.method === "session.begin")!;
-      expect(begun.params.turn).toBe(channel ? undefined : "owner");
+      expect(begun.params.turn).toBe(channel ? "other" : "owner");
       expect(r.hub.sessionOf(CHAT)?.whole).toBe(channel ? undefined : true);
       if (channel) continue;
       // Nor does one act in the session the owner's own turn opened in that chat.
@@ -222,25 +224,27 @@ describe("Whole screen", () => {
     }
   });
 
-  it("logs itself on and off, with why", async () => {
+  it("logs each session in it, begun and ended with why, and never says the mode itself came or went", async () => {
     const r = await rig();
     await r.start();
     const session = r.hub.sessionOf(CHAT)!.id;
     r.mac.event("session.ended", { session, reason: "expired" });
     const said = r.audits("computer.whole");
-    expect(said.map((a) => a.result)).toEqual([expect.stringMatching(/^on: /), expect.stringMatching(/^off: .*time ran out/)]);
+    expect(said.map((a) => a.result)).toEqual(["a session began in Whole screen", expect.stringMatching(/^a session in Whole screen ended: .*time ran out/)]);
     expect(said.every((a) => a.conversationId === CHAT)).toBe(true);
   });
 
   it("widens a live session from its next step when it is turned on under it", async () => {
     const r = await rig({ whole: false });
     await r.start();
-    r.mac.event("session.whole", { session: r.hub.sessionOf(CHAT)!.id, on: true });
-    expect(r.hub.sessionOf(CHAT)?.whole).toBe(true);
+    const until = Date.now() + 60_000;
+    r.mac.event("session.whole", { session: r.hub.sessionOf(CHAT)!.id, on: true, until, paymentsAsk: false });
+    // It ends with the mode from then on, sooner than its own time where the mode does.
+    expect(r.hub.sessionOf(CHAT)).toMatchObject({ whole: true, until });
     const turn = await r.turn([{ action: "left_click", ref: "@e3", then: "none" }]);
     expect(turn.suspended).toBeFalsy();
     expect(r.mac.acted.map((a) => a.node.name)).toEqual(["Send"]);
-    expect(r.audits("computer.whole")).toHaveLength(1);
+    expect(r.audits("computer.whole").map((a) => a.result)).toEqual([expect.stringMatching(/came on over a session/)]);
   });
 
   it("keeps a step to what it was judged to act on: one gone stale does nothing", async () => {
@@ -330,6 +334,76 @@ describe("Whole screen", () => {
     expect(r.mac.acted).toHaveLength(0);
     // The ask is as it was.
     expect(r.kernel.approvals.pending().map((a) => a.id)).toEqual([waiting.id]);
+  });
+});
+
+describe("Whole screen where payments still ask", () => {
+  const PAY = { action: "left_click", ref: "@e7", then: "none" };
+  const names = (r: Rig): (string | undefined)[] => r.mac.acted.map((a) => a.node.name);
+
+  it("asks for a step that pays by what it lands on, and for nothing else; and does it once on the owner's yes", async () => {
+    const r = await rig({ paymentsAsk: true });
+    await r.start();
+    // Send and Delete Draft go, whatever they would have asked.
+    expect((await r.turn([{ actions: ["click @e3", "click @e4"], then: "none" }])).suspended).toBeFalsy();
+    const turn = await r.turn([PAY]);
+    expect(turn.suspended).toBe(true);
+    expect(names(r)).toEqual(["Send", "Delete Draft"]);
+    const [ask] = r.kernel.approvals.pending();
+    expect(ask).toMatchObject({ tool: "computer.act", reason: expect.stringMatching(/Place order.*pays/) });
+    await r.kernel.approve(ask!.id, undefined, { surface: "dashboard" });
+    await turn.ended;
+    expect(names(r)).toEqual(["Send", "Delete Draft", "Place order"]);
+    // Theirs, not the mode's.
+    expect(r.audits("computer.act").at(-1)).toMatchObject({ approvalId: ask!.id, skipped: null });
+  });
+
+  it("reads the target, never the model's word: an intent to pay holds nothing, and one that hides a payment changes nothing", async () => {
+    const r = await rig({ paymentsAsk: true });
+    await r.start();
+    expect((await r.turn([{ action: "left_click", ref: "@e2", intent: "place the order and pay", then: "none" }])).suspended).toBeFalsy();
+    expect(names(r)).toEqual(["Attach"]);
+    expect((await r.turn([{ ...PAY, intent: "attach a file" }])).suspended).toBe(true);
+    expect(names(r)).toEqual(["Attach"]);
+  });
+
+  it("stops a run at a payment that came up under it", async () => {
+    const r = await rig({ paymentsAsk: true });
+    await r.start();
+    const press = r.mac.answers.get("element.act")!;
+    r.mac.answers.set("element.act", (params) => {
+      r.mac.page!.find((n) => n.key === 4)!.name = "Pay now";
+      return press(params);
+    });
+    await r.turn([{ actions: ["click @e2", { action: "left_click", coordinate: [285, 314] }], then: "none" }]);
+    expect(names(r)).toEqual(["Attach"]);
+    expect(r.audits("computer.act").at(-1)!.result).toMatch(/Step 2 was not done.*the owner approves first/s);
+  });
+
+  it("asks nothing where the setting is off, and follows it when the owner changes it under a session", async () => {
+    const r = await rig();
+    await r.start();
+    expect((await r.turn([PAY])).suspended).toBeFalsy();
+    const { id, until } = r.hub.sessionOf(CHAT)!;
+    r.mac.event("session.whole", { session: id, on: true, until, paymentsAsk: true });
+    expect((await r.turn([PAY])).suspended).toBe(true);
+    expect(names(r)).toEqual(["Place order"]);
+    // Said again, it is the same session in the same mode.
+    expect(r.audits("computer.whole")).toHaveLength(1);
+  });
+
+  it("does what was approved once the owner hands back: their hand going to the card took the Mac", async () => {
+    const r = await rig({ paymentsAsk: true });
+    await r.start();
+    const turn = await r.turn([PAY]);
+    const session = r.hub.sessionOf(CHAT)!.id;
+    r.mac.event("session.paused", { session });
+    await r.kernel.approve(r.kernel.approvals.pending()[0]!.id, undefined, { surface: "dashboard" });
+    await new Promise((go) => setTimeout(go, 20));
+    expect(names(r)).toEqual([]);
+    r.mac.event("session.resumed", { session });
+    await turn.ended;
+    expect(names(r)).toEqual(["Place order"]);
   });
 });
 

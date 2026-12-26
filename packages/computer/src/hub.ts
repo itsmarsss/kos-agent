@@ -40,6 +40,8 @@ export interface Session {
    * device says so, and it checks its own state at each step whatever is believed here.
    */
   whole?: boolean;
+  /** With `whole`: the owner set a step that pays, by what it acts on, to ask still. */
+  paymentsAsk?: boolean;
   /** The site the owner let this session act on without asking each step, when they did. */
   site?: string;
   /** What the owner allowed on the computer, this time or always: the session's ordinary steps are not asked one by one. */
@@ -139,6 +141,9 @@ const MAX_REFUSALS_LOGGED = 100;
 /** What a device claimed, safe for a log line: one line, printable, short. */
 export const loggable = (text: string, max = 64): string => text.replace(/[^\x20-\x7e]/g, "?").slice(0, max);
 
+/** How a session came to be in Whole screen: it began in it, or the mode came on over it. */
+export type WholeBegan = "start" | "under";
+
 /** The version of standing grants from which a computer has Whole screen. */
 const WHOLE_GRANTS = 2;
 
@@ -161,7 +166,7 @@ export class DeviceHub {
   private readonly connectedListeners = new Set<(device: string) => void>();
   private readonly deviceListeners = new Set<DeviceListener>();
   private readonly endListeners = new Set<(session: Session, why: EndReason | "offline" | "removed") => void>();
-  private readonly wholeListeners = new Set<(session: Session) => void>();
+  private readonly wholeListeners = new Set<(session: Session, how: WholeBegan) => void>();
   /** Sessions being asked for on a device, by conversation: withdrawn by Stop. */
   private readonly asks = new Map<string, { device: string; session: string; withdraw: () => void }>();
   /** When each refused device id was last logged, for each check it failed. */
@@ -203,15 +208,17 @@ export class DeviceHub {
   }
 
   /** Told of each session Whole screen comes on over, as it begins or later. */
-  onWhole(listener: (session: Session) => void): () => void {
+  onWhole(listener: (session: Session, how: WholeBegan) => void): () => void {
     this.wholeListeners.add(listener);
     return () => this.wholeListeners.delete(listener);
   }
 
-  private wholeOn(session: Session): void {
+  private wholeOn(session: Session, how: WholeBegan, paymentsAsk: boolean): void {
+    session.paymentsAsk = paymentsAsk;
+    if (session.whole) return;
     session.whole = true;
     this.log(`devices: session ${session.id} on ${this.named(session.device)} is in Whole screen`);
-    for (const l of [...this.wholeListeners]) l(session);
+    for (const l of [...this.wholeListeners]) l(session, how);
   }
 
   /** Told of each event a device sends that is not about a session's life. */
@@ -474,8 +481,12 @@ export class DeviceHub {
     else if (event.name === "session.scrolled") session.scrolled = true;
     // The owner gave it more time on the device; never on the cloud browser, where nobody is to give it.
     else if (event.name === "session.extended" && typeof event.data.until === "number" && event.data.until > session.until && !this.isCloud(link.device!)) session.until = event.data.until;
-    // Turned on by the owner under a session already live. Read only from a computer that says it has the mode.
-    else if (event.name === "session.whole" && event.data.on === true && !session.whole && link.grants >= WHOLE_GRANTS && kindOf(link.device!) === "computer") this.wholeOn(session);
+    // Turned on by the owner under a session already live, which ends when it does from then on; said again when they
+    // change whether payments ask. Read only from a computer that says it has the mode.
+    else if (event.name === "session.whole" && event.data.on === true && link.grants >= WHOLE_GRANTS && kindOf(link.device!) === "computer") {
+      if (typeof event.data.until === "number") session.until = event.data.until;
+      this.wholeOn(session, "under", event.data.paymentsAsk === true);
+    }
     else if (event.name === "session.ended") {
       const why = readEndReason(event.data.reason);
       this.drop(session, why, why === "owner" ? "the owner, on the device" : "the device");
@@ -619,10 +630,9 @@ export class DeviceHub {
    * to take the prompt down, and a yes given after that is given back on
    * the device straight away: nobody is left to use it. `turn` is whose
    * turn asks, "other" when not said: a computer with Whole screen on starts
-   * the owner's unasked and refuses the rest. A dispatch is said to be
-   * neither, so that computer asks for it as it always did.
+   * the owner's unasked and refuses the rest.
    */
-  async begin(input: { conversation: string; device: Device; task: string; requester: string; minutes: number; app?: string; maxEdge?: number; turn?: TurnKind | "dispatch"; signal?: AbortSignal }): Promise<Session> {
+  async begin(input: { conversation: string; device: Device; task: string; requester: string; minutes: number; app?: string; maxEdge?: number; turn?: TurnKind; signal?: AbortSignal }): Promise<Session> {
     if (input.signal?.aborted) throw new DeviceError("stopped", "the owner pressed Stop before the session was asked for");
     if (this.deps.halted()) throw new DeviceError("halted", "KOS is halted by the kill switch");
     const held = this.sessionOf(input.conversation);
@@ -652,7 +662,7 @@ export class DeviceHub {
         session: id, task: input.task, requester: input.requester, conversation: input.conversation, minutes,
         ...(input.app ? { target: { app: input.app } } : {}),
         ...(input.maxEdge ? { maxEdge: input.maxEdge } : {}),
-        ...(!browser && turn !== "dispatch" ? { turn } : {}),
+        ...(browser ? {} : { turn }),
         ...(!browser && this.deps.ownHosts ? { kosHosts: [...this.deps.ownHosts()] } : {}),
       },
       this.deps.beginTimeoutMs ?? BEGIN_TIMEOUT_MS,
@@ -692,7 +702,7 @@ export class DeviceHub {
       throw new DeviceError("denied", "the owner did not allow it on the device");
     }
     const grants = this.links.get(input.device.id)?.grants ?? 0;
-    const whole = !browser && grants >= WHOLE_GRANTS && grant.auto !== undefined && "whole" in grant.auto;
+    const whole = !browser && grants >= WHOLE_GRANTS && grant.auto !== undefined && "whole" in grant.auto ? grant.auto : undefined;
     // The device refuses this itself; held here too, so no word of its puts anyone else's work in the mode.
     if (whole && turn !== "owner") {
       giveBack();
@@ -716,7 +726,7 @@ export class DeviceHub {
     };
     this.sessions.set(id, session);
     this.log(`devices: session ${id} on ${this.named(input.device.id)} for chat ${input.conversation} began, ${Math.round((session.until - this.now()) / 60_000)} min${session.site ? ", its site's steps unasked" : ""}`);
-    if (whole) this.wholeOn(session);
+    if (whole) this.wholeOn(session, "start", whole.paymentsAsk === true);
     this.endings.delete(input.conversation);
     this.changed();
     return session;

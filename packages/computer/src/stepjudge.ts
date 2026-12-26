@@ -1,6 +1,8 @@
+import type { SkippedHold } from "@kos/harness";
+
 import type { Point, ScreenIndex } from "./protocol.js";
 import { elementAt, elementOf, refOf } from "./screenindex.js";
-import { byRef, factsOf, needsScreen, pointsOf, readTarget, stepGate, type ScreenFacts, type StepTarget } from "./targetrisk.js";
+import { byRef, factsOf, needsScreen, payGate, pointsOf, readTarget, stepGate, type ScreenFacts, type StepTarget } from "./targetrisk.js";
 
 /**
  * How computer.act's steps are judged under Auto, from what each acts on.
@@ -80,7 +82,8 @@ const spotKey = (p: Point): string => `${p.x},${p.y}`;
  * consent covers the session's steps and none is asked or judged. `whole`:
  * the owner has Whole screen on: each step is judged as under `judged`, so
  * it lands only on what is there now, and one that would be held goes,
- * with why it would have asked kept (`StepRun.skipped`).
+ * with why it would have asked kept (`StepRun.skipped`); but one that pays,
+ * by what it lands on, where the owner set payments to ask still.
  */
 export type StepRegime = "judged" | "asked" | "unheld" | "whole";
 
@@ -90,6 +93,8 @@ export interface RunUnder {
   approval?: number;
   /** Where in the host's order that approval was asked for: the reading it was asked on is the last one made before it. Absent, it is before every reading. */
   askedOrder?: number;
+  /** In Whole screen: a step that pays, by what it lands on, is the owner's to approve all the same. */
+  paymentsAsk?: boolean;
 }
 
 /** The screen a call was judged on at the gate, kept for its run: its index then, and which reading of the chat's screen that was. */
@@ -316,6 +321,17 @@ export class StepJudge {
     return false;
   }
 
+  /** Why a stamped call pays, by what its steps land on and never what it says of itself; false for one that does not. */
+  pays(chat: string, input: Record<string, unknown>): string | false {
+    const at = this.frozenFor(chat, input);
+    const facts = factsOf(at ? at.index : this.indexes.get(chat));
+    for (const step of stepsOf(input)) {
+      const held = isStep(step) && payGate(step, facts);
+      if (held) return held;
+    }
+    return false;
+  }
+
   /** Why one step is held: by what it acts on, or because it would start an app the computer said is not running. */
   private held(chat: string | undefined, step: Record<string, unknown>, facts: ScreenFacts | undefined, intent: string | undefined): string | false {
     if (step.action === "open" && chat && this.closed.get(chat)?.has(appKey(step.text))) return STARTS_APP;
@@ -360,7 +376,7 @@ export class StepJudge {
     const card = yes ? { facts, unmoved: at.rev === this.rev(chat) && this.current.has(chat) } : undefined;
     // Where nothing is asked, the call was judged on the chat's last look: its facts, kept for the run while nothing was done since.
     const look = under.regime === "unheld" && this.current.has(chat) ? { facts: factsOf(this.indexes.get(chat)) } : undefined;
-    return new StepRun(this, chat, actions, intent, approved, card, look, lost, under.regime === "whole");
+    return new StepRun(this, chat, actions, intent, approved, card, look, lost, under.regime === "whole" ? { paymentsAsk: under.paymentsAsk === true } : undefined);
   }
 
   /** Whether nothing was done on the chat's screen since its last look was read. */
@@ -420,17 +436,18 @@ export class StepRun {
     private readonly look: { facts: ScreenFacts | undefined } | undefined,
     /** Run on the owner's yes with the screen it was given on no longer kept. */
     private readonly lost = false,
-    /** In Whole screen: nothing is held, and what would have been is kept. */
-    private readonly whole = false,
+    /** In Whole screen: nothing is held but, where the owner set it so, what pays; and what would have been is kept. */
+    private readonly whole?: { paymentsAsk: boolean },
   ) {}
 
   /** Why each step that went in Whole screen would have asked, in the order they went. */
-  readonly skipped: { step: number; hold: string }[] = [];
+  readonly skipped: SkippedHold[] = [];
 
-  /** What a step the gate holds is told; in Whole screen nothing, the hold kept as one skipped. */
-  private holds(index: number, gate: string | false): string | undefined {
+  /** What a step the gate holds is told; in Whole screen nothing, the hold kept as one skipped, unless it pays and payments still ask. */
+  private holds(index: number, step: Record<string, unknown>, facts: ScreenFacts | undefined): string | undefined {
+    const gate = stepGate(step, facts, this.intent);
     if (!gate) return undefined;
-    if (!this.whole) return this.heldText(index);
+    if (!this.whole || (this.whole.paymentsAsk && payGate(step, facts) !== false)) return this.heldText(index);
     this.skip(index, gate);
     return undefined;
   }
@@ -438,6 +455,16 @@ export class StepRun {
   /** One more hold skipped, by a step only its doing could tell of (an app it started). */
   skip(index: number, hold: string): void {
     this.skipped.push({ step: index + 1, hold });
+  }
+
+  /** A step on a screen nobody could judge it by. */
+  unjudged(index: number, why: string): void {
+    this.skipped.push({ step: index + 1, hold: why, unjudged: true });
+  }
+
+  /** How many steps so far would have asked. */
+  get wouldHaveAsked(): number {
+    return new Set(this.skipped.filter((s) => !s.unjudged).map((s) => s.step)).size;
   }
 
   /** What a step that is the owner's to approve, and is not covered here, is told. */
@@ -481,10 +508,10 @@ export class StepRun {
     }
     const onScreen = needsScreen(step);
     // A step held by what it names (a press of "Send" by ref, a purchase in its intent) needs no screen to be judged: no yes, no press.
-    if (!points.length && !onScreen) return this.holds(index, stepGate(step, undefined, this.intent));
+    if (!points.length && !onScreen) return this.holds(index, step, undefined);
     // What the device cannot check itself (what is beside a point, the default button under a field named by ref) is read again.
     const facts = onScreen ? await this.judge.factsNow(this.chat, points.length > 0 || byRef(raw)) : undefined;
-    const held = this.holds(index, stepGate(step, facts, this.intent));
+    const held = this.holds(index, step, facts);
     if (held) return held;
     // Keys go where the keyboard is: what had it, and what Return would press, are checked again as they are pressed.
     if (facts && !points.length && !byRef(raw)) expect.keys = keysOf(facts);

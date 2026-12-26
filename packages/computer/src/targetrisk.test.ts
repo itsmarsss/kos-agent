@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ScreenIndex } from "./protocol.js";
-import { TARGET_GATES, factsOf, menuItemOf, needsScreen, pointsOf, readTarget, spoken, stepGate, type ScreenFacts } from "./targetrisk.js";
+import { TARGET_GATES, factsOf, menuItemOf, needsScreen, payGate, pointsOf, readTarget, spoken, stepGate, type ScreenFacts, type StepTarget } from "./targetrisk.js";
 
 const frame = { x: 0, y: 0, width: 10, height: 10 };
 const press = (name: string, role = "button", intent?: string, facts?: ScreenFacts): string | false => stepGate({ action: "left_click", ref: "@e1", target: { role, name } }, facts, intent);
@@ -350,6 +350,40 @@ describe("the gates as data", () => {
       expect(gate.words.flags).toBe("iu");
       expect(gate.leads.length).toBeGreaterThan(0);
       expect(gate.why).toMatch(/^(pays|sends|deletes)/);
+    }
+  });
+});
+
+describe("payGate", () => {
+  const button = (name: string): StepTarget => ({ role: "button", name });
+  const click = (target?: StepTarget): Record<string, unknown> => ({ action: "left_click", coordinate: [10, 10], ...(target ? { target } : {}) });
+  const screen = (over: Partial<ScreenFacts> = {}): ScreenFacts => ({ payment: false, ...over });
+  const card = screen({ payment: true });
+
+  /** Steps that pay, on their screens. */
+  const PAYING: [string, Record<string, unknown>, ScreenFacts | undefined][] = [
+    ["a button that pays", click(button("Pay now")), undefined],
+    ["a submit on a form with payment fields", click(button("Continue")), card],
+    ["Return on that form", { action: "key", text: "Return" }, card],
+    ["Command-Return on it", { action: "key", text: "cmd+Return" }, card],
+    ["a line break typed on it", { action: "type", text: "123\n" }, card],
+    ["Return where the default button pays", { action: "key", text: "Return" }, screen({ default: button("Place order") })],
+    ["Space where the button with the keyboard pays", { action: "key", text: "space" }, screen({ focused: button("Buy") })],
+    ["a menu item that pays", { action: "pick", text: "Cart > Check out" }, undefined],
+    ["a focus that may press it", { action: "focus", ref: "@e1", target: button("Subscribe") }, undefined],
+    ["a drag that begins on it", { action: "left_click_drag", start_coordinate: [1, 1], coordinate: [2, 2], origin: button("Donate"), target: button("Cart") }, undefined],
+    ["something with no name beside it", click(), screen({ gated: [{ target: button("Pay"), frame: { x: 12, y: 0, width: 40, height: 20 }, grouped: false }] })],
+  ];
+
+  it.each(PAYING)("holds %s, as the rule it is part of does with nothing said", (_, step, facts) => {
+    expect(payGate(step, facts)).toMatch(/pay|order/i);
+    expect(stepGate(step, facts, undefined)).not.toBe(false);
+  });
+
+  it("lets go what only sends or deletes, and what no target says pays", () => {
+    const facts = screen({ focused: button("Send"), default: button("Send"), gated: [{ target: button("Delete"), frame: { x: 12, y: 0, width: 40, height: 20 }, grouped: true }] });
+    for (const step of [click(button("Send")), click(button("Delete")), click(), click(button("Order history")), { action: "key", text: "Return" }, { action: "key", text: "space" }, { action: "key", text: "cmd+backspace" }, { action: "type", text: "pay now" }, { action: "scroll" }]) {
+      expect(payGate(step, facts), JSON.stringify(step)).toBe(false);
     }
   });
 });

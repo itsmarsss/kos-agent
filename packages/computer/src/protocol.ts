@@ -289,11 +289,11 @@ export interface Grant {
  * by a standing grant kept there: the whole screen, or one app by bundle
  * id. Only the device says it; KOS sends nothing that makes or widens one.
  */
-export type SessionAuto = { screen: true; whole?: true } | { app: string };
+export type SessionAuto = { screen: true; whole?: true; paymentsAsk?: true } | { app: string };
 
 /**
  * The version of standing grants this KOS reads in a hello and in `session.begin`'s `auto`.
- * 2: the session may be in Whole screen (`auto.whole`, `session.whole`), read only from a device that says 2.
+ * 2: the session may be in Whole screen (`auto.whole` and `auto.paymentsAsk`, `session.whole`), read only from a device that says 2.
  */
 export const GRANTS_VERSION = 2;
 
@@ -303,7 +303,7 @@ export type TurnKind = "owner" | "other";
 /** `auto` as a computer sent it: the screen, or one app; anything else is none. */
 export function readSessionAuto(v: unknown): SessionAuto | undefined {
   if (!isObject(v)) return undefined;
-  if (v.screen === true) return { screen: true, ...(v.whole === true ? { whole: true as const } : {}) };
+  if (v.screen === true) return { screen: true, ...(v.whole === true ? { whole: true as const, ...(v.paymentsAsk === true ? { paymentsAsk: true as const } : {}) } : {}) };
   return isString(v.app) && v.app.length > 0 && v.app.length <= 200 && !/\s/.test(v.app) ? { app: v.app } : undefined;
 }
 

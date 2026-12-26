@@ -50,6 +50,8 @@ export class FakeDevice {
   grants = 0;
   /** The owner has Whole screen on here: what a session of theirs is given, as KOS for Mac answers it, and its apps refused. */
   whole = false;
+  /** With `whole`: they set payments to ask still. */
+  paymentsAsk = false;
   /** Apps refused in Whole screen, by name. */
   refused: string[] = ["Terminal", "KOS for Mac"];
   /** The version of `screen.watch` this device says it streams by; 0 for one that is only looked at, as KOS for Mac is today. */
@@ -83,8 +85,8 @@ export class FakeDevice {
     // A session asked for an app is that app's window, open or not (it is brought up); a name nothing answers to
     // shares nothing. Asked for no app, it is the screen. As KOS for Mac scopes one (DeviceCore, AskedScope).
     this.answers.set("session.begin", (params) => {
-      if (this.whole && params.turn === "other") return { ok: false, code: "refused", message: "Whole screen is on for the owner's own turns." };
-      const granted = { granted: true, until: Date.now() + 15 * 60_000, space: { width: 1232, height: 800 }, ...(this.whole && params.turn === "owner" ? { auto: { screen: true, whole: true } } : {}) };
+      if (this.whole && params.turn !== "owner") return { ok: false, code: "refused", message: "Whole screen is on for the owner's own turns." };
+      const granted = { granted: true, until: Date.now() + 15 * 60_000, space: { width: 1232, height: 800 }, ...(this.whole ? { auto: { screen: true, whole: true, paymentsAsk: this.paymentsAsk } } : {}) };
       const asked = (params.target as { app?: unknown } | undefined)?.app;
       if (typeof asked !== "string" || !asked.trim()) return { ok: true, result: granted };
       const app = this.apps.find((a) => a.toLowerCase() === asked.trim().toLowerCase());

@@ -36,27 +36,29 @@ const LEAD_INS = String.raw`(?:(?:yes|ok|okay|sure|permanently|really|confirm(?:
 
 const gate = (why: string, leads: readonly string[]): TargetGate => ({ why, leads, words: new RegExp(`^${LEAD_INS}(?:${leads.join("|")})(?![\\p{L}\\p{N}])`, "iu") });
 
+const PAYS = gate("pays or places an order", [
+  "buy",
+  "purchase",
+  "pay",
+  "place (?:your |the |my )?(?:order|bid)",
+  "order(?! (?:history|details|status|summary|tracking|number|id|by)(?![\\p{L}\\p{N}]))",
+  "book",
+  "check ?out",
+  "subscribe",
+  "donate",
+  "(?:complete |finish )?(?:your |the )?(?:purchase|payment)",
+  "complete (?:your |the )?order",
+  "send money",
+  "transfer",
+]);
+
 /**
  * The gates, first match wins. Leading words only: they are the words that
  * also begin what a control merely names ("Send feedback about..." is still a
  * send, "Don't Send" is not).
  */
 export const TARGET_GATES: readonly TargetGate[] = [
-  gate("pays or places an order", [
-    "buy",
-    "purchase",
-    "pay",
-    "place (?:your |the |my )?(?:order|bid)",
-    "order(?! (?:history|details|status|summary|tracking|number|id|by)(?![\\p{L}\\p{N}]))",
-    "book",
-    "check ?out",
-    "subscribe",
-    "donate",
-    "(?:complete |finish )?(?:your |the )?(?:purchase|payment)",
-    "complete (?:your |the )?order",
-    "send money",
-    "transfer",
-  ]),
+  PAYS,
   gate("sends or posts something others see", ["send", "post", "publish", "tweet", "reply", "comment", "share", "merge"]),
   gate("deletes something", [
     "delete",
@@ -190,15 +192,15 @@ function quoted(name: string): string {
 }
 
 /** The gate a pressable control's name falls under, if any. */
-function nameGate(target: StepTarget): TargetGate | undefined {
+function nameGate(target: StepTarget, gates: readonly TargetGate[] = TARGET_GATES): TargetGate | undefined {
   if (!PRESSABLE.has(target.role)) return undefined;
   const name = spoken(target.name);
-  return TARGET_GATES.find((g) => g.words.test(name));
+  return gates.find((g) => g.words.test(name));
 }
 
 /** Why a press of this control is held, or false: its name against the gates, and a submit where a payment is being entered. */
-function pressGate(target: StepTarget, facts: ScreenFacts | undefined): string | false {
-  const held = nameGate(target);
+function pressGate(target: StepTarget, facts: ScreenFacts | undefined, gates?: readonly TargetGate[]): string | false {
+  const held = nameGate(target, gates);
   if (held) return `presses ${quoted(target.name ?? "")}, which ${held.why}`;
   if (PRESSABLE.has(target.role) && facts?.payment && SUBMITS.test(spoken(target.name))) return `presses ${quoted(target.name ?? "")} on a form with payment fields`;
   return false;
@@ -237,10 +239,16 @@ function clickGate(target: StepTarget | undefined, at: Spot | undefined, facts: 
   return !PRESSABLE.has(target.role) || !/[a-z]/i.test(spoken(target.name)) ? intentGate(intent) : false;
 }
 
+const RETURN_PAYS = "presses Return on a form with payment fields";
+
 /** The last name of a menu path: "File > Move to Trash" presses "Move to Trash". */
 export function menuItemOf(path: unknown): string {
   return typeof path === "string" ? (path.split(">").at(-1) ?? "").trim() : "";
 }
+
+/** The control Return presses. Typed by ref, the line break lands in that field, where Return presses the default button whatever had the keyboard before. */
+const pressedByReturn = (step: Record<string, unknown>, facts: ScreenFacts | undefined): StepTarget | undefined =>
+  !byRef(step) && facts?.focused && PRESSABLE.has(facts.focused.role) ? facts.focused : facts?.default;
 
 /** What a key step presses, as the gate reads it. */
 interface Keys {
@@ -373,9 +381,8 @@ export function stepGate(step: Record<string, unknown>, facts: ScreenFacts | und
   if (keys.control) return "types a tab or a control character, which moves the keyboard or presses what has it";
   if (keys.returns) {
     if (keys.command) return "presses Command-Return, which sends or submits in most apps";
-    if (facts?.payment) return "presses Return on a form with payment fields";
-    // Typed by ref, the line break lands in that field, where Return presses the default button whatever had the keyboard before.
-    const pressed = !byRef(step) && facts?.focused && PRESSABLE.has(facts.focused.role) ? facts.focused : facts?.default;
+    if (facts?.payment) return RETURN_PAYS;
+    const pressed = pressedByReturn(step, facts);
     return (pressed ? pressGate(pressed, facts) : false) || intentGate(intent);
   }
   // Space presses the button with the keyboard, as Return does; anywhere else it types or scrolls.
@@ -387,4 +394,29 @@ export function stepGate(step: Record<string, unknown>, facts: ScreenFacts | und
     return facts.focused && TEXT_ROLES.has(facts.focused.role) ? false : "presses Command-Delete outside a text field, which deletes what is selected";
   }
   return false;
+}
+
+/**
+ * Why a step pays, by what it lands on alone: the gates of `stepGate` for
+ * paying, and nothing else of them. What still asks in Whole screen where
+ * the owner set payments to (docs/computer.md). There is no `intent` here to
+ * read, so no words of the model's hold a step or let one through.
+ */
+export function payGate(step: Record<string, unknown>, facts: ScreenFacts | undefined): string | false {
+  const beside: ScreenFacts | undefined = facts && { ...facts, gated: (facts.gated ?? []).filter((g) => nameGate(g.target, [PAYS])) };
+  const press = (field: "target" | "origin"): string | false => {
+    const target = readTarget(step[field]);
+    if (target && (!mute(target) || TEXT_ROLES.has(target.role))) return pressGate(target, facts, [PAYS]);
+    return nearGate(target, byRef(step) ? undefined : spotIn(step, field === "origin" ? "start_coordinate" : "coordinate"), beside);
+  };
+  const action = String(step["action"] ?? "");
+  if (action.endsWith("_click")) return press("target");
+  if (action === "pick") return (byRef(step) && press("target")) || pressGate({ role: "menuitem", name: menuItemOf(step["text"]) }, facts, [PAYS]);
+  if (action === "focus" && byRef(step)) return press("target");
+  if (action === DRAG) return press("origin") || press("target");
+  const keys = keysIn(step);
+  if (!keys.returns && !keys.space) return false;
+  if (keys.returns && facts?.payment) return RETURN_PAYS;
+  const pressed = keys.returns ? pressedByReturn(step, facts) : facts?.focused;
+  return pressed ? pressGate(pressed, facts, [PAYS]) : false;
 }
