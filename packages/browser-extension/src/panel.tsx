@@ -419,8 +419,7 @@ function useChat(windowId: number | undefined, online: boolean): {
       const named = left === undefined ? forChat() : { chat: left };
       const mark = heard && { duringSession: heard.duringSession, at: heard.at ?? [Date.now()] };
       if (about) setQuotes((q) => new Map(q).set(quoteKey(left ?? now.current.conversation, said), about));
-      const { lines, conversation } = now.current;
-      went.add(named.chat ?? null, { words: said, ...(mark ? { mark } : {}), ...(heard?.edited ? { byHand: true as const } : {}) }, named.chat === conversation ? yourWords({ lines, sending: [] }) : []);
+      went.add(named.chat ?? null, { words: said, ...(mark ? { mark } : {}), ...(heard?.edited ? { byHand: true as const } : {}) });
       // To a chat no longer shown, nothing is drawn on its way here.
       if (left === undefined) setChat((c) => sent(c, said, mark, heard?.edited));
       waitOn();

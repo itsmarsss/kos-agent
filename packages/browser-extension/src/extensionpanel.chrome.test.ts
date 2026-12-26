@@ -852,7 +852,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
 
   it("keeps the owner's words in one place, whichever way they go", async () => {
     const panel = await chatting();
-    await slowed(panel);
+    const { say } = await slowed(panel);
     await toFront(panel);
     const read = (expression: string): Promise<unknown> => devtools.evaluate(panel, expression);
     const settles = async (expression: string, wanted: unknown, what: string): Promise<void> => {
@@ -1021,6 +1021,26 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await settles(BOX, "for the new one", "a refusal while a new chat is made");
     await show("c4");
     expect([await inBox("c4"), await inBox("garden")]).toEqual(["for the new one", "rake the leaves"]);
+
+    // Said as its chat was left, which had the same words from before: that older line is not these, which come back.
+    const before = { messages: [{ role: "you", text: "yes" }, { role: "kos", text: "Noted." }] };
+    await show("garden", "garden", before);
+    const sentBy = count();
+    await read(`${MIC}.click()`);
+    await settles("!!document.querySelector('.composer-heard')", true, "listening");
+    await say("yes");
+    await settles("document.querySelector('.composer-heard')?.innerText", "yes", "heard");
+    await read("void (window.__speech.at(-1).stop = () => undefined)");
+    await read(`${MIC}.click()`);
+    await show("kitchen");
+    await until(() => count() > sentBy);
+    expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ text: "yes", chat: "garden" });
+    await settles("document.body.innerText.includes('Not sent: kept in garden.')", false, "the note before, gone");
+    await settles("document.body.innerText.includes('Not sent: kept in garden.')", true, "never taken, though the chat has an older one");
+    await show("garden", "garden", before);
+    await pause(200);
+    await settles(BOX, "yes", "the same words as an older line");
+    expect(await inBox("garden")).toBe("yes");
 
     // A New chat KOS never made: what is said next is for the chat in sight, once that is known.
     const last = (): unknown[] => [events.filter((e) => e.name === "chat.send").at(-1)?.data["text"], events.filter((e) => e.name === "chat.send").at(-1)?.data["chat"]];

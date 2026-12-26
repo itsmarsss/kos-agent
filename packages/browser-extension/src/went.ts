@@ -23,8 +23,8 @@ export interface Went {
   taken: boolean;
   /** Its place among all that went, for those given back to stand in the order they were said. */
   n: number;
-  /** How many times its chat already had these words, on their way ones included. */
-  had: number;
+  /** How many times its chat already had these words, on their way ones included; none where its lines are not known. */
+  had?: number;
 }
 
 export class Wents {
@@ -32,12 +32,12 @@ export class Wents {
   private all: Went[] = [];
   /** Those given back as KOS never said it took them, which it may say yet. */
   private lapsed: Went[] = [];
+  /** The owner's words in each chat shown, as it was last. */
+  private readonly lines = new Map<string, string[]>();
   private count = 0;
 
-  /** `lines`: the owner's words in the chat it is for, where that is the one shown. */
-  add(chat: string | null, words: Words, lines: string[], now = Date.now()): void {
-    const had = times(lines, words.words) + this.all.filter((w) => w.chat === chat && w.words.words === words.words).length;
-    this.all = [...this.all, { chat, words, at: now, taken: false, n: this.place(), had }].slice(-KEPT);
+  add(chat: string | null, words: Words, now = Date.now()): void {
+    this.all = [...this.all, { chat, words, at: now, taken: false, n: this.place(), ...this.had(chat, words) }].slice(-KEPT);
   }
 
   /** The place of one that went from elsewhere: after all that did from here. */
@@ -55,7 +55,7 @@ export class Wents {
     const went = mine ?? late;
     if (!went) return undefined;
     went.taken = true;
-    if (typeof chat === "string") went.chat = chat;
+    if (typeof chat === "string" && went.chat === null) Object.assign(went, { chat, ...this.had(chat, went.words) });
     if (!late) return undefined;
     this.lapsed = this.lapsed.filter((w) => w !== late);
     this.all = [...this.all, late];
@@ -74,7 +74,9 @@ export class Wents {
 
   /** A chat as KOS shows it: what it has now is kept there. Those given back already that it has after all. */
   shown(chat: string | null, lines: string[]): Went[] {
-    const has = (w: Went): boolean => w.chat === chat && times(lines, w.words.words) > w.had;
+    if (chat !== null) this.lines.set(chat, lines);
+    // An older line with the same words is not this one: where it is not known whether there was any, only KOS's word counts.
+    const has = (w: Went): boolean => w.chat === chat && w.had !== undefined && times(lines, w.words.words) > w.had;
     const late = this.lapsed.filter(has);
     this.all = this.all.filter((w) => !has(w));
     this.lapsed = this.lapsed.filter((w) => !late.includes(w));
@@ -118,6 +120,12 @@ export class Wents {
   clear(): void {
     this.all = [];
     this.lapsed = [];
+    this.lines.clear();
+  }
+
+  private had(chat: string | null, { words }: Words): { had?: number } {
+    const lines = chat === null ? undefined : this.lines.get(chat);
+    return lines ? { had: times(lines, words) + this.all.filter((w) => w.chat === chat && w.words.words === words).length } : {};
   }
 }
 
