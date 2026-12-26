@@ -1988,11 +1988,14 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const link = panel.kos ? links.get(panel.kos) : undefined;
       if (!text) return;
       if (!link?.online) throw new Error("KOS is not connected. Connect it from the KOS icon.");
-      if (panel.kos) sentFrom.went(panel, panel.kos, panel.conversation, text);
+      // The chat the panel showed when Send was pressed, null for none: another may be shown by now, here or at KOS.
+      const named = message["chat"] === null || typeof message["chat"] === "string" ? { chat: message["chat"] } : {};
+      const chat = "chat" in named ? (named.chat ?? undefined) : panel.conversation;
+      if (panel.kos) sentFrom.went(panel, panel.kos, chat, text);
       // The session is paused for these very words, so they were heard during it, whether or not the panel knew of it yet.
       const during = message["duringSession"] === true || (worksFor(panel) && voiceHold.holding);
       // Said beside a tab while the panel's chat works in this Chrome: that tab is where KOS works now.
-      if (session && owner === panel.kos && session.info.conversation === panel.conversation) {
+      if (session && owner === panel.kos && session.info.conversation === chat) {
         const there = await besideTab(panel);
         if (there?.id !== undefined && there.id !== beside) {
           beside = there.id;
@@ -2023,7 +2026,7 @@ async function fromPanel(panel: Panel, message: Record<string, unknown>): Promis
       const heardAt = Array.isArray(message["heardAt"]) ? message["heardAt"] : undefined;
       const now = Date.now();
       const spoken = message["voice"] === true ? { voice: true, ...(during ? { duringSession: true } : {}), ...(heardAt ? { heardAgo: heardAt.map((at) => Math.max(0, now - Number(at))) } : {}) } : {};
-      link.event("chat.send", { text, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
+      link.event("chat.send", { text, ...named, ...(where ? { beside: where } : {}), ...(quoted ? { quote: { text: quoted, from: url } } : {}), ...spoken });
       // Heard hands-free while the owner's hand holds the session: the words went, and the pause stays theirs to end.
       if (message["voice"] === true && message["hand"] !== true && worksFor(panel) && session!.paused && !voiceHold.holding) panel.port.postMessage({ type: "chat.held" });
       return;

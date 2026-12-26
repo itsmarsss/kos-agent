@@ -298,6 +298,24 @@ describe("the chat's box", () => {
   });
 });
 
+describe("Send, then another chat", () => {
+  it("sends to the chat it was pressed in, whichever is shown since", async () => {
+    serve(() => ({ events: [] }));
+    const sent = vi.spyOn(api, "message").mockReturnValue(new Promise(() => undefined));
+    const other: Conversation = { ...chat, id: "c2", title: "Kitchen" };
+    const { rerender } = render(pageOf("c1", [chat, other]));
+    const type = async (title: string, words: string): Promise<void> => {
+      const box = await screen.findByRole("textbox", { name: `Message ${title}` });
+      fireEvent.change(box, { target: { value: words } });
+      fireEvent.keyDown(box, { key: "Enter" });
+    };
+    await type("Garden", "water the plants");
+    rerender(pageOf("c2", [chat, other]));
+    await type("Kitchen", "order the tiles");
+    await waitFor(() => expect(sent.mock.calls.map(([words, to]) => [words, to])).toEqual([["water the plants", "c1"], ["order the tiles", "c2"]]));
+  });
+});
+
 describe("words a Stop took before KOS read them", () => {
   it("come back to the box as they stood, ahead of what was typed since, never dropped", async () => {
     serve(() => ({ events: [] }));

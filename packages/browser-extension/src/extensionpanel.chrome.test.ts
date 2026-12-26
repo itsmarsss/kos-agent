@@ -765,6 +765,91 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await on).toBe(true);
   }, 60_000);
 
+  it("sends each message to the chat it was said in, whichever is shown by the time KOS has it", async () => {
+    const panel = await chatting();
+    // Said before any chat was shown: for the one KOS has open.
+    expect(events.find((e) => e.name === "chat.send")?.data).not.toHaveProperty("chat");
+    const { say } = await slowed(panel);
+    const BOX = "document.querySelector('textarea').value";
+    const reads = async (expression: string, wanted: unknown): Promise<void> => {
+      for (let i = 0; i < 100 && (await devtools.evaluate(panel, expression)) !== wanted; i++) await until(() => false, 50);
+      expect(await devtools.evaluate(panel, expression), expression).toBe(wanted);
+    };
+    const show = async (conversation: string, takesChat = true): Promise<void> => {
+      expect(await call("chat.show", { conversation, title: conversation, messages: [], ...(takesChat ? { takesChat } : {}) })).toMatchObject({ ok: true });
+      await reads("document.querySelector('.chat-head').innerText.includes(" + JSON.stringify(conversation) + ")", true);
+    };
+    const enter = "document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))";
+    const type = async (text: string, then = ""): Promise<void> => {
+      await devtools.evaluate(panel, "document.querySelector('textarea').focus()");
+      await devtools.send("Input.insertText", { text }, panel);
+      await reads(BOX, text);
+      await devtools.evaluate(panel, `void (${enter}${then})`);
+    };
+    /** What reached KOS since, once this many have: the words, and the chat they name. */
+    const went = async (from: number, n: number): Promise<unknown[]> => {
+      const since = (): typeof events => events.filter((e) => e.name === "chat.send").slice(from);
+      await until(() => since().length >= n);
+      return since().map((e) => [e.data["text"], e.data["chat"]]);
+    };
+    const count = (): number => events.filter((e) => e.name === "chat.send").length;
+    await toFront(panel);
+    await show("chrome:owner");
+
+    // Send, then New chat in the same breath: each names the chat shown when it was pressed, and what follows /new is the new one's, which has no name yet.
+    let from = count();
+    await type("water the plants", ", document.querySelector('.chat-head button[aria-label=\"New chat\"]').click()");
+    await type("and the lawn");
+    expect(await went(from, 3)).toEqual([["water the plants", "chrome:owner"], ["/new", "chrome:owner"], ["and the lawn", null]]);
+    await show("c2");
+    from = count();
+    await type("feed the cat");
+    expect(await went(from, 1)).toEqual([["feed the cat", "c2"]]);
+
+    // The chat they were for is gone: back in the box in sight, with why. Nothing else is waited on less for it.
+    const clear = async (): Promise<void> => {
+      await devtools.evaluate(panel, "document.querySelector('textarea').select()");
+      await devtools.evaluate(panel, "document.execCommand('delete')");
+      await reads(BOX, "");
+    };
+    expect(await call("chat.status", { chat: null, conversation: null, said: "and the lawn", error: "Not sent: that chat is gone.", gone: true })).toMatchObject({ ok: true });
+    await reads("document.body.innerText.includes('Not sent: that chat is gone.')", true);
+    await reads(BOX, "and the lawn");
+    await clear();
+    // Given back by a chat that is there still, while another is shown: back in its own box, not in this one's.
+    expect(await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", said: "water the plants", error: "Not sent: Stop was pressed before KOS read this.", unread: "water the plants" })).toMatchObject({ ok: true });
+    await reads("document.body.innerText.includes('Not sent: kept in the other chat.')", true);
+    await reads(BOX, "");
+    await show("chrome:owner");
+    await reads(BOX, "water the plants");
+    await clear();
+
+    // KOS itself moves the chat with Send pressed and the last words late: they go to the chat they were said in.
+    const late = async (words: string, to: string, takesChat: boolean): Promise<void> => {
+      await devtools.evaluate(panel, `${MIC}.click()`);
+      await reads("!!document.querySelector('.composer-heard')", true);
+      await say(words);
+      await reads("document.querySelector('.composer-heard')?.innerText", words);
+      await devtools.evaluate(panel, "void (window.__speech.at(-1).stop = () => undefined)");
+      await devtools.evaluate(panel, `${MIC}.click()`);
+      await show(to, takesChat);
+    };
+    from = count();
+    await late("prune the roses", "c2", true);
+    expect(await went(from, 1)).toEqual([["prune the roses", "chrome:owner"]]);
+    await reads(BOX, "");
+
+    // A KOS that reads no name would run them in the chat it has open: they wait in the box of theirs.
+    await show("c2", false);
+    from = count();
+    await late("mow the lawn", "chrome:owner", false);
+    await until(() => false, 300);
+    expect(count()).toBe(from);
+    await reads(BOX, "");
+    await show("c2", false);
+    await reads(BOX, "mow the lawn");
+  }, 60_000);
+
   it("goes on only once KOS has the owner's words, however slow Chrome is to say which tab they were said beside", async () => {
     const panel = await chatting();
     await openPage(`${site}/beside`);
