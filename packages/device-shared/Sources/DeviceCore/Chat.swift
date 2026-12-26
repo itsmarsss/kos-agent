@@ -113,6 +113,8 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   /// The story in pieces: how many of its characters (Unicode code points) this device keeps, and what follows them.
   public let keep: Int?
   public let more: String?
+  /// Whose words the story is, when it is not KOS's own: a blob asked by name.
+  public let from: String?
   /// A step's picture, sent on its own as the step lands.
   public let frame: ChatFrame?
   /// The turn is held on the owner's answer.
@@ -120,7 +122,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   /// The owner took the Mac over, and the turn waits for it back.
   public let held: Bool?
 
-  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, command, error, unread, story, keep, more, frame, waiting, held }
+  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, command, error, unread, story, keep, more, from, frame, waiting, held }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -134,6 +136,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
     story = c.contains(.story) ? .some(try c.decodeIfPresent(String.self, forKey: .story)) : nil
     keep = try c.decodeIfPresent(Int.self, forKey: .keep)
     more = try c.decodeIfPresent(String.self, forKey: .more)
+    from = try c.decodeIfPresent(String.self, forKey: .from)
     frame = try c.decodeIfPresent(ChatFrame.self, forKey: .frame)
     // A wait this window does not know of is still a wait.
     waiting = try c.decodeIfPresent(String.self, forKey: .waiting).map { ChatWaiting(rawValue: $0) ?? .approval }

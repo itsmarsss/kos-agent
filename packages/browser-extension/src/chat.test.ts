@@ -272,4 +272,29 @@ describe("a running reply in the side panel", () => {
     expect(storyParts("…f a line\nNext.").words).toBe("Next.");
     expect(storyParts("…one long paragraph").words).toBe("…one long paragraph");
   });
+
+  it("carries the name of a blob asked by name, and goes once with its named answer", () => {
+    const said = "@scout what is new";
+    let c = statused(sent({ ...EMPTY, conversation: "c1", lines: [you("hi"), kos("Hello.")] }, said), taken(said, "c1"));
+    c = statused(c, { ...about, said, from: "Scout", story: "Two things" });
+    c = statused(c, { ...about, said, from: "Scout", keep: 10, more: " are." });
+    expect(c.stories).toEqual([expect.objectContaining({ said, from: "Scout", text: "Two things are." })]);
+    const after = { conversation: "c1", title: "T", messages: [you("hi"), kos("Hello.")] };
+    // Held on the owner: the story stands.
+    expect(shown(c, { ...after, notice: { text: "Waiting on you", from: "Scout", said, waiting: true } }).stories).toHaveLength(1);
+    c = shown(c, { ...after, notice: { text: "Two things are new.", from: "Scout", said } });
+    expect(c).toMatchObject({ stories: [], working: false });
+    expect(c.extras).toEqual([expect.objectContaining({ text: "Two things are new.", from: "Scout" })]);
+    // Nothing of it is owed any more, though its words never come to the chat; the same words again are another turn.
+    expect(shown(c, after).working).toBe(false);
+    expect(shown(sent(c, said), after).working).toBe(true);
+  });
+
+  it("keeps the foot for words still waiting when a turn ahead of them ends", () => {
+    let c = statused(running(), { ...about, story: "Once" });
+    c = statused(sent(c, "and another"), taken("and another", "c1"));
+    c = shown(c, { conversation: "c1", title: "T", messages: [you("a story"), kos("Once.")] });
+    c = statused(c, { ...about, story: null });
+    expect(c.working).toBe(true);
+  });
 });

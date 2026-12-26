@@ -31,22 +31,28 @@ interface Told {
 }
 
 export class StoryTeller {
-  private readonly told = new Map<string, Map<string, Told>>();
-
-  /** `takesPieces`: whether a device said it takes a story in pieces. */
-  constructor(private readonly takesPieces: (device: string) => boolean) {}
+  /** By device, then by turn: the same words said in two chats are two turns. */
+  private readonly told = new Map<string, Map<object, Told>>();
 
   /**
-   * The story of the turn on the owner's words `said`, as it stands when it
-   * is sent: at once for the first words and when `now` (a step), else at
-   * most every so often.
+   * `takesPieces`: whether a device said it takes a story in pieces.
+   * `scrub`: secret values out of a text, as the line does with all it sends.
    */
-  tell(device: string, said: string | undefined, story: () => string, send: Told["send"], now: boolean): void {
-    const mine = this.told.get(device) ?? new Map<string, Told>();
+  constructor(
+    private readonly takesPieces: (device: string) => boolean,
+    private readonly scrub: (text: string) => string,
+  ) {}
+
+  /**
+   * The story of `turn` (what the caller knows it by, one thing for the
+   * whole of it), as it stands when it is sent: at once for the first words
+   * and when `now` (a step), else at most every so often.
+   */
+  tell(device: string, turn: object, story: () => string, send: Told["send"], now: boolean): void {
+    const mine = this.told.get(device) ?? new Map<object, Told>();
     this.told.set(device, mine);
-    const key = said ?? "";
-    const t: Told = Object.assign(mine.get(key) ?? { shownAt: 0 }, { story, send });
-    mine.set(key, t);
+    const t: Told = Object.assign(mine.get(turn) ?? { shownAt: 0 }, { story, send });
+    mine.set(turn, t);
     const due = (this.takesPieces(device) ? PIECE_EVERY_MS : WHOLE_EVERY_MS) - (Date.now() - t.shownAt);
     if (now || due <= 0) this.say(device, t);
     else t.timer ??= setTimeout(() => this.say(device, t), due);
@@ -58,10 +64,10 @@ export class StoryTeller {
   }
 
   /** The turn is over on a device: nothing more of its story is sent. */
-  end(device: string, said: string | undefined): void {
+  end(device: string, turn: object): void {
     const mine = this.told.get(device);
-    clearTimeout(mine?.get(said ?? "")?.timer);
-    mine?.delete(said ?? "");
+    clearTimeout(mine?.get(turn)?.timer);
+    mine?.delete(turn);
     if (!mine?.size) this.told.delete(device);
   }
 
@@ -75,14 +81,28 @@ export class StoryTeller {
     clearTimeout(t.timer);
     delete t.timer;
     const pieces = this.takesPieces(device);
-    const story = pieces ? t.story() : storyTail(t.story(), WHOLE_MAX);
+    // Scrubbed whole before it is cut: a secret in two halves is found in neither.
+    const told = this.scrubbed(t.story());
+    const story = pieces ? told : storyTail(told, WHOLE_MAX);
     if (story === t.has) return;
-    const params = pieces && t.has !== undefined ? pieceOf(t.has, story) : { story };
+    const params = pieces && t.has !== undefined ? this.piece(t.has, story) : { story };
     t.shownAt = Date.now();
     t.has = story;
     void t.send(params).then((heard) => {
       if (!heard) delete t.has;
     });
+  }
+
+  /** What follows what the device has; the whole where the line's own scrubbing would change the piece alone, which starts where the story does not. */
+  private piece(has: string, story: string): StoryParams {
+    const piece = pieceOf(has, story);
+    return this.scrub(piece.more) === piece.more ? piece : { story };
+  }
+
+  /** The story as it leaves on the line, which scrubs it again: a value beside one taken out is found then. */
+  private scrubbed(story: string): string {
+    const once = this.scrub(story);
+    return once === story ? story : this.scrub(once);
   }
 }
 

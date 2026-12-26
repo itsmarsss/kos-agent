@@ -329,6 +329,11 @@ export class DeviceHub {
     return link?.ready === true && link.story >= 1;
   }
 
+  /** `text` with every secret value taken out, as every line does with what it sends. */
+  scrubbed(text: string): string {
+    return this.deps.scrub?.(text) ?? text;
+  }
+
   /** Tell one device something that needs no answer; nothing when it is offline. */
   tellDevice(deviceId: string, frame: { t: string } & Record<string, unknown>): void {
     this.links.get(deviceId)?.tell(frame);

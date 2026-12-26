@@ -181,6 +181,34 @@ struct ChatCallsTests {
   }
 
   /// Answered with more words waiting behind: the live reply still goes as the finished one comes, and what waits stays.
+  @Test func aBlobAskedByNameIsDrawnUnderItAndOnlyOnce() throws {
+    let model = ChatModel()
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[{"role":"you","text":"hi"},{"role":"kos","text":"Hello."}]}"#)
+    model.say("@scout what is new")
+    try draw(model, "chat.status", #"{"chat":"c","said":"@scout what is new","taken":true,"command":false}"#)
+    try draw(model, "chat.status", #"{"chat":"c","said":"@scout what is new","from":"Scout","story":"Two things"}"#)
+    try draw(model, "chat.status", #"{"chat":"c","said":"@scout what is new","from":"Scout","keep":10,"more":" are."}"#)
+    #expect(model.stories.map(\.from) == ["Scout"])
+    #expect(model.stories.map(\.text) == ["Two things are."])
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[{"role":"you","text":"hi"},{"role":"kos","text":"Hello."}],"notice":{"text":"Two things are new.","from":"Scout","said":"@scout what is new"}}"#)
+    #expect(model.stories.isEmpty)
+    #expect(model.notices.map(\.from) == ["Scout"])
+    // Its words never come to this chat, and nothing is owed on them.
+    #expect(!model.working)
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[{"role":"you","text":"hi"},{"role":"kos","text":"Hello."}]}"#)
+    #expect(!model.working)
+  }
+
+  @Test func wordsStillWaitingKeepTheFootWhenTheTurnAheadEnds() throws {
+    let model = ChatModel()
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[]}"#)
+    try draw(model, "chat.status", #"{"chat":"c","said":"one","taken":true}"#)
+    try draw(model, "chat.status", #"{"chat":"c","said":"two","taken":true}"#)
+    try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[{"role":"you","text":"one"},{"role":"kos","text":"Done."}]}"#)
+    try draw(model, "chat.status", #"{"chat":"c","said":"one","story":null}"#)
+    #expect(model.working)
+  }
+
   @Test func aFinishedReplyIsDrawnOnceWithWordsWaitingBehindIt() throws {
     let model = ChatModel()
     try draw(model, "chat.show", #"{"chat":"c","title":"T","messages":[]}"#)

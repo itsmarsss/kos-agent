@@ -156,6 +156,8 @@ export interface ChannelRuntimeOptions {
   tickEveryMs?: number;
   /** Whether the chat a turn runs in is set to Auto, for its story to say so. */
   isAuto?: (ctx: TurnWatch) => boolean;
+  /** The name of the blob a message is addressed to, whose words the story is; none for the chat's own voice. */
+  answeredBy?: (ctx: TurnWatch) => string | undefined;
   /** A step's picture by frame id, base64 JPEG, for the story to show the newest. */
   pictureOf?: (frameId: number) => string | undefined;
   /** Whether a turn is already running or queued where this message is going, so the surface can say "queued". */
@@ -210,6 +212,7 @@ export class ChannelRuntime {
   private readonly isBusy: ChannelRuntimeOptions["isBusy"];
   private readonly tickEveryMs: number;
   private readonly isAuto: ChannelRuntimeOptions["isAuto"];
+  private readonly answeredBy: ChannelRuntimeOptions["answeredBy"];
   private readonly pictureOf: ChannelRuntimeOptions["pictureOf"];
   private readonly scrub: (text: string) => string;
   private unwatch: (() => void) | undefined;
@@ -229,6 +232,7 @@ export class ChannelRuntime {
     this.isBusy = options.isBusy;
     this.tickEveryMs = options.tickEveryMs ?? TICK_EVERY_MS;
     this.isAuto = options.isAuto;
+    this.answeredBy = options.answeredBy;
     this.pictureOf = options.pictureOf;
     this.scrub = options.scrub ?? ((text) => text);
   }
@@ -309,7 +313,8 @@ export class ChannelRuntime {
       const frame = narrator.picture();
       if (frame !== undefined && picture?.id !== frame) picture = { id: frame, image: this.pictureOf?.(frame) };
       const image = frame !== undefined ? picture?.image : undefined;
-      return { ...(this.isAuto?.(ctx) ? { auto: true } : {}), ...(frame !== undefined && image ? { picture: { id: frame, image } } : {}) };
+      const from = this.answeredBy?.(ctx);
+      return { ...(this.isAuto?.(ctx) ? { auto: true } : {}), ...(from ? { from } : {}), ...(frame !== undefined && image ? { picture: { id: frame, image } } : {}) };
     };
     const show = (text: string, now = false): void => {
       shownAt = Date.now();

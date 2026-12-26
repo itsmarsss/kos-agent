@@ -495,6 +495,8 @@ export interface StoryExtra {
   picture?: { id: number; image: string };
   /** A step began or changed: to a live surface, sent before anything that follows it (an approval's card), not when next due. */
   now?: true;
+  /** Who is speaking, by name, when it is not the chat's own voice: a blob addressed by name, answering from its own thread. */
+  from?: string;
 }
 
 export interface TurnPresence {

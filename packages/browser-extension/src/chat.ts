@@ -214,7 +214,8 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     ...(notice ? [{ after: yours(lines), text: notice.text, ...(notice.said ? { said: notice.said } : {}), ...(notice.from ? { from: notice.from } : {}), ...(notice.waiting ? { waiting: true as const } : {}) }] : []),
   ];
   // Answered by KOS's words after the owner's, or by an answer outside them; a wait on the owner or words the turn heard leave it running.
-  const answered = !sending.length && ((notice !== undefined && !notice.waiting) || lines.at(-1)?.role === "kos");
+  const owed = pending(sending, extras);
+  const answered = !owed.length && ((notice !== undefined && !notice.waiting) || lines.at(-1)?.role === "kos");
   return {
     ...c,
     // Shown none again, the words still wait for the first chat.
@@ -226,9 +227,10 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     lines,
     sending,
     extras,
-    working: sending.length > 0 || (c.working && !answered && !elsewhere),
+    working: owed.length > 0 || (c.working && !answered && !elsewhere),
     // A turn of the chat left is not this one's; one this chat shows answered has its words there, never twice.
-    stories: c.stories.filter((x) => !elsewhere && !(x.said !== undefined && answerIn(lines, x.said))),
+    // One a notice answers (a blob's, whose words this chat never holds) is said there, under its name.
+    stories: c.stories.filter((x) => !elsewhere && !(x.said !== undefined && ((notice !== undefined && !notice.waiting && notice.said === x.said) || answerIn(lines, x.said)))),
     pictures: keep(fresh ? new Map() : c.pictures, picturesOf(message)),
     ...(answered || elsewhere ? { stories: [], live: [] } : {}),
     ...(fresh ? { asks: c.asks.filter((a) => a.chat !== undefined && a.chat === conversation) } : {}),
@@ -291,13 +293,18 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
     if (said !== undefined && c.sending.includes(said)) return { ...without(c, said), working: false, stories: [], live: [], unsent: joined(c.unsent, said) };
     return givenBack(c);
   }
-  if (story === null) return { ...c, working: false, stories: said !== undefined ? c.stories.filter((x) => x.said !== said) : [] };
+  // That turn is done; one still going, or words still waiting, keep the foot.
+  if (story === null) {
+    const stories = said !== undefined ? c.stories.filter((x) => x.said !== said) : [];
+    return { ...c, working: stories.length > 0 || pending(c.sending, c.extras).some((t) => t !== said), stories };
+  }
   if (typeof story !== "string") return { ...c, working: false };
   const after = anchorOf(c, said);
   // The steps a finished turn already shows, told once more as it closed: nothing new. A turn on no words of the owner's
   // (one KOS started, told to a panel that opened meanwhile) is never one that closed: its story is of a turn running now.
   if (said !== undefined && !c.sending.length && answeredWith(c.lines, after) >= stepsIn(story)) return c;
-  const next: Extra = { after, text: story, ...(said !== undefined ? { said } : {}) };
+  const from = typeof message["from"] === "string" ? message["from"] : undefined;
+  const next: Extra = { after, text: story, ...(said !== undefined ? { said } : {}), ...(from !== undefined ? { from } : {}) };
   const others = c.stories.filter((x) => (said !== undefined ? x.said !== said : x.after !== after));
   return { ...c, working: true, stories: [...others, next] };
 }
@@ -329,6 +336,16 @@ const joined = (held: string | undefined, back: string): string => (held ? `${he
 /** The box with words given back: ahead of what the owner has typed since, never in place of it and never dropped. */
 export function backInBox(now: string, back: string): string {
   return now.trim() ? `${back}\n${now}` : back;
+}
+
+/** The words on their way that nothing has answered: a blob's answer is a notice, and the words it answers never come to the chat. */
+function pending(sending: string[], extras: Extra[]): string[] {
+  const owed = [...sending];
+  for (const x of extras) {
+    const at = x.said !== undefined && !x.waiting ? owed.indexOf(x.said) : -1;
+    if (at >= 0) owed.splice(at, 1);
+  }
+  return owed;
 }
 
 /** The box has the words given back: they are not given again. */

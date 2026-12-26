@@ -100,6 +100,7 @@ private struct ItemView: View, Equatable {
     case .story(_, let story):
       // A turn on the go: its steps so far, live, and what KOS is saying after them, streamed.
       let told = ChatModel.read(story.text)
+      if let from = story.from { Text(from).font(.kos(.tiny, .semibold)).foregroundStyle(Theme.violet) }
       if !told.steps.isEmpty { Steps(steps: told.steps, live: true, pictures: pictures) }
       if !told.words.isEmpty { ChatMarkdown(told.words) }
     }

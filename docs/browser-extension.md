@@ -562,8 +562,8 @@ beside it when the chat asks.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `chat.show` | `chat` and `conversation` (the chat shown, or null), `title`, `messages [{ role, text?, files?, quote? { text, from }, at?, steps? [{ summary, failed?, frame? }] }]`, `mode { mode, until?, sessions? }` (the chat's mode; `auto`, true in Auto, for a device from before modes), `notice? { text, from? }`, `pictures? { <frame id>: <base64 JPEG> }` (the newest four steps' pictures), `sites? { <frame id>: <host> }` (the page each shows) | `{}` |
-| `chat.status` | `chat` and `conversation` (the chat the turn runs in, learned when it starts, never the one the panel moved to), `since?` (with `taken`: when the turn began, epoch ms, so a panel opened mid-turn keeps its clock), `waiting?` (`consent`: a device asks the owner for this chat's session; `approval`: an approval waits), `held` (the owner has control of its session), `said?` (the owner's words the turn is for), `taken?` (KOS has those words, said at once; ones said elsewhere are drawn on their way), `story?` (the turn told from its start: its steps so far, `› ` before each, ` (done)` after one that finished and ` (failed)` after one that failed, and what KOS says between them, from its first words; empty before it has said or done anything; null when done, sent after the `chat.show` that holds its reply), `keep?` and `more?` (the same story in pieces, to a device whose hello says `story`: it keeps the first `keep` characters, Unicode code points, of the one it has and puts `more` after them), `error?`, `frame? { id, image, mediaType, site? }` (what a step just saw, with `said`, sent on its own to every device of the kind; a device never draws one whose `site` is on its hidden list) | `{}` |
+| `chat.show` | `chat` and `conversation` (the chat shown, or null), `title`, `messages [{ role, text?, files?, quote? { text, from }, at?, steps? [{ summary, failed?, frame? }] }]`, `mode { mode, until?, sessions? }` (the chat's mode; `auto`, true in Auto, for a device from before modes), `notice? { text, from?, said?, waiting? }`, `pictures? { <frame id>: <base64 JPEG> }` (the newest four steps' pictures), `sites? { <frame id>: <host> }` (the page each shows) | `{}` |
+| `chat.status` | `chat` and `conversation` (the chat the turn runs in, learned when it starts, never the one the panel moved to), `since?` (with `taken`: when the turn began, epoch ms, so a panel opened mid-turn keeps its clock), `waiting?` (`consent`: a device asks the owner for this chat's session; `approval`: an approval waits), `held` (the owner has control of its session), `said?` (the owner's words the turn is for), `taken?` (KOS has those words, said at once; ones said elsewhere are drawn on their way), `story?` (the turn told from its start: its steps so far, `› ` before each, ` (done)` after one that finished and ` (failed)` after one that failed, and what KOS says between them, from its first words; empty before it has said or done anything; null when done, sent after the `chat.show` that holds its reply), `from?` (whose words the story is, when not KOS's own: a blob asked by name), `keep?` and `more?` (the same story in pieces, to a device whose hello says `story`: it keeps the first `keep` characters, Unicode code points, of the one it has and puts `more` after them), `error?`, `frame? { id, image, mediaType, site? }` (what a step just saw, with `said`, sent on its own to every device of the kind; a device never draws one whose `site` is on its hidden list) | `{}` |
 | `chat.ask` | `chat`, `approval { id, tool, summary?, args?, mechanics?, why?, reason?, always?, expiresAt? }` (`summary`: the action in words with its ids named, as the Inbox titles it; `expiresAt`: when it lapses unanswered, epoch ms) | `{}` |
 | `chat.settled` | `approval`, `outcome` (`approved`, `denied`, `expired`) | `{}` |
 | `chat.chats` | `chats [{ id, title, updatedAt }]`, `current`; sent for `chat.list`, and unasked when one of the panel's chats gets a new title (with a `chat.show` too when it is the chat shown) | `{}` |
@@ -586,7 +586,9 @@ sent whenever it changes. A device draws no status or ask whose `chat` is
 not the chat it shows.
 
 A reply is told as it is said, to the device that asked and every other of
-its kind, first words at once. A device whose hello says `"story": 1` is sent
+its kind, from its first words: only an end that may be the start of a stored
+secret waits for what follows it, a few characters of ordinary words
+([secrets.md](secrets.md)). A device whose hello says `"story": 1` is sent
 `keep` and `more`, at most five times a second and a step without waiting:
 a long reply costs its own words once, and arrives whole. The first piece of
 a turn is a `story`, and so is the next after a `chat.show`, a `chat.open` or
@@ -594,7 +596,19 @@ a call that failed, since KOS no longer knows what the device has; a `more`
 for a story the device does not have, or with less of it than `keep`, is left
 out. A device that says no `story` is sent the whole story each time, every
 1.2 seconds at most, and after 16,000 characters only its end, after a "…".
-A KOS from before sends `story` alone, which every device reads.
+A KOS from before sends `story` alone, which every device reads. A piece
+that the line's own scrubbing would change alone is sent as the whole.
+
+A blob asked by name ("@scout what is new") answers from its own thread: its
+story carries `from`, its name, drawn over it, and goes when the `notice`
+with the same `said` brings the finished answer. A device that says no
+`story` is told none of it, since it would draw it as KOS's own words, and
+waits for the notice.
+
+On a chat engine that streams, the Anthropic API included, Discord's story
+and the thread mirrors too show the words between a turn's steps, and the
+answer as it comes, once the turn has taken a step; trimmed to its steps when
+the answer lands. A reply with no step is one message there, as before.
 
 A turn that carries on in a fresh query (its pictures full) tells
 `› Looking again` as a step, done at its next one. A device's foot says the

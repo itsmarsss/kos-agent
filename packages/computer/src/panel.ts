@@ -198,7 +198,7 @@ export class DevicePanel implements ChannelAdapter {
   /** The turn running in each of the panel's chats: one goes on while the panel shows another, and is told to it on the way back. */
   private readonly runs = new Map<string, Running>();
   /** The running turns' stories, to each device. */
-  private readonly teller = new StoryTeller((device) => this.hub?.takesStoryPieces(device) === true);
+  private readonly teller = new StoryTeller((device) => this.hub?.takesStoryPieces(device) === true, (text) => this.hub?.scrubbed(text) ?? text);
   /** The owner's words each device sent and no turn has begun on yet, oldest first: whose turn it is when one does. */
   private readonly sent: { device: string; said: string }[] = [];
   /**
@@ -438,10 +438,15 @@ export class DevicePanel implements ChannelAdapter {
     };
     return {
       live: true,
-      update: async (story, extra) => this.teller.tell(device, msg.text, () => story, (told) => this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...told })), extra?.now === true),
+      update: async (story, extra) => {
+        const from = extra?.from ? { from: extra.from } : {};
+        // A device from before stories had names would draw another's words as KOS's: it waits for the answer, which is named.
+        if (extra?.from && !this.hub?.takesStoryPieces(device)) return;
+        this.teller.tell(device, sent, () => story, (told) => this.tell(device, "chat.status", this.statusOf(chatOf(), { said: msg.text, ...from, ...told })), extra?.now === true);
+      },
       close: () => {
         over();
-        this.teller.end(device, msg.text);
+        this.teller.end(device, sent);
       },
       // A wait on the owner, or words the running turn took in: true until the chat moves on.
       complete: async (reply, how) => {
@@ -532,7 +537,7 @@ export class DevicePanel implements ChannelAdapter {
     this.runs.delete(id);
     if (!this.busy()) for (const l of [...this.settled]) l();
     if (!running) return;
-    for (const d of this.devices()) this.teller.end(d.id, running.said);
+    for (const d of this.devices()) this.teller.end(d.id, running);
     // The chat first, so the finished reply is there as the live one goes, and to the speaker too: a turn that waited
     // on a decision made elsewhere was never answered there. Then the end of the story, to all but the speaker.
     if (id === this.deps.current()?.id) void this.everyDevice("chat.show", this.drawn());
@@ -552,7 +557,7 @@ export class DevicePanel implements ChannelAdapter {
 
   private tellStory(device: string, running: Running, now: boolean): void {
     const send = (told: StoryParams): Promise<boolean> => this.tell(device, "chat.status", this.statusOf(running.conversation, { ...this.about(running), ...told }));
-    this.teller.tell(device, running.said, () => running.narrator.render(Infinity), send, now);
+    this.teller.tell(device, running, () => running.narrator.render(Infinity), send, now);
   }
 
   /** Which of the owner's messages a turn's status is about, when it has any. */
@@ -614,8 +619,10 @@ export class DevicePanel implements ChannelAdapter {
     const messages = chat ? panelLines(this.untold(chat.id)) : [];
     const last = messages.at(-1);
     const text = said?.text?.trim();
+    // The chat's own last words are not said again beside it; another's answer may read the same, to words the chat does not hold.
+    const inWords = last?.role === "kos" && last.text === text && (!said?.from || about === undefined || messages.some((l) => l.role === "you" && l.text === about));
     const notice =
-      text && !(last?.role === "kos" && last.text === text)
+      text && !inWords
         ? { text, ...(said?.from ? { from: said.from.name } : {}), ...(waiting ? { waiting: true } : {}), ...(about ? { said: about } : {}) }
         : undefined;
     const shown = this.picturesOf(messages);

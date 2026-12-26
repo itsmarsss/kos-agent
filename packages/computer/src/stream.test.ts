@@ -25,6 +25,7 @@ interface Reply {
   think(text: string): void;
   use(name: string, input: Record<string, unknown>): void;
   done(): void;
+  fail(why: string): void;
 }
 
 interface Rig {
@@ -72,7 +73,7 @@ function drawing(fake: FakeDevice): Drawn {
   };
 }
 
-async function rig(): Promise<Rig> {
+async function rig(secrets = new SecretsRegistry()): Promise<Rig> {
   const root = mkdtempSync(join(tmpdir(), "kos-stream-"));
   const replies: Reply[] = [];
   const inference: Inference = {
@@ -93,13 +94,14 @@ async function rig(): Promise<Rig> {
           think: (t) => onDelta({ kind: "reasoning", text: t }),
           use: (name, input) => end([{ type: "tool_use", id: `t${replies.length}`, name, input }], "tool_use"),
           done: () => end([], "end_turn"),
+          fail: (why) => reject(new Error(why)),
         });
       });
     },
   };
-  const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets: new SecretsRegistry(), inference, profileOverrides: { name: "Kenny", timezone: "UTC" } });
+  const kernel = await Kernel.boot({ rootDir: join(root, "ws"), secrets, inference, profileOverrides: { name: "Kenny", timezone: "UTC" } });
   const hostKey = generateKeyPairSync("ed25519").privateKey;
-  const hub = new DeviceHub({ store: new DeviceStore(openDatabase(":memory:")), hostKey: { privateKey: hostKey, publicKey: rawPublicKey(hostKey) }, halted: () => false, callTimeoutMs: 2_000, log: () => undefined });
+  const hub = new DeviceHub({ store: new DeviceStore(openDatabase(":memory:")), hostKey: { privateKey: hostKey, publicKey: rawPublicKey(hostKey) }, halted: () => false, callTimeoutMs: 2_000, log: () => undefined, scrub: (text) => secrets.scrub(text) });
   const owner = kernel.profile.ownerId;
   const current = () => {
     const c = kernel.conversationFor("mac", owner);
@@ -274,5 +276,108 @@ describe("a reply with no step in it, on the owner's devices", () => {
     await until(() => expect(second.stories.get("and a shorter one")).toBe("Brief."));
     await until(() => expect(first.stories.get("and a shorter one")).toBe("Brief."));
     next.done();
+  });
+
+  /** Everything a device was sent, as it went over the line. */
+  const line = (d: Drawn): string => JSON.stringify(d.fake.calls);
+  /** Made up: a long key, as an API's is, a short password and a value whose hex runs past any one piece. */
+  const KEY = `sk-made-up-${"aB3_x".repeat(20)}`;
+  const LONG = "0123456789abcdef".repeat(10);
+
+  it("flows from the first words with long secrets stored, and never shows one, split however it comes", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const secrets = new SecretsRegistry({ api: KEY, wifi: "tr0ub4dor", long: LONG });
+    const r = await rig(secrets);
+    const asking = await r.device(1);
+    const other = await r.device(1);
+    const old = await r.device();
+    asking.fake.event("chat.send", { text: TELL });
+    const reply = await r.asked(1);
+    reply.say("Yes. ");
+    for (const d of [asking, other, old]) await until(() => expect(d.stories.get(TELL)?.trim()).toBe("Yes."));
+    const hex = Buffer.from(LONG).toString("hex");
+    let whole = "Yes. ";
+    for (const [value, name] of [[KEY, "api"], [hex, "long"], ["tr0ub4dor", "wifi"]] as const) {
+      reply.say(`Here: ${value.slice(0, value.length / 2)}`);
+      // KOS names the chat, and a job of its own ends, between the two halves.
+      r.kernel.progress.emit({ kind: "renamed", conversationId: r.chat(), title: "Keys" });
+      r.kernel.progress.emit({ kind: "note", conversationId: r.chat(), text: "The backup is done." });
+      await pause(250);
+      reply.say(`${value.slice(value.length / 2)}. `);
+      whole += `Here: [secret ${name}]. `;
+      for (const d of [asking, other]) await until(() => expect(d.stories.get(TELL)).toBe(whole.trim()));
+      for (const d of [asking, other, old]) for (const start of [value.slice(0, value.length / 2), value.slice(value.length / 2)]) expect(line(d)).not.toContain(start);
+    }
+    reply.done();
+    await until(() => expect(asking.shown().at(-1)).toBe(`kos: ${whole.trim()}`));
+  });
+
+  it("streams a blob's answer under its name, and once only", async () => {
+    const r = await rig();
+    r.kernel.roles.write({ name: "scout", description: "Looks around", brief: "You look around.", memory: "own" });
+    const asking = await r.device(1);
+    const old = await r.device();
+    const said = "@scout what is new";
+    asking.fake.event("chat.send", { text: said });
+    const reply = await r.asked(1);
+    reply.say("Two things");
+    await until(() => expect(asking.stories.get(said)).toBe("Two things"));
+    const told = (): Record<string, unknown>[] => asking.fake.calls.filter((c) => c.method === "chat.status" && ("story" in c.params || "more" in c.params)).map((c) => c.params);
+    expect(told().every((p) => p["from"] === "Scout")).toBe(true);
+    reply.say(" are.");
+    reply.done();
+    await until(() => expect(asking.fake.calls.filter((c) => c.method === "chat.show").at(-1)?.params["notice"]).toEqual({ text: "Two things are.", from: "Scout", said }));
+    // An app from before names is told no story of another's as KOS's.
+    old.fake.event("chat.send", { text: said });
+    const again = await r.asked(2);
+    again.say("Still two.");
+    await pause(200);
+    expect(old.stories.size).toBe(0);
+    again.done();
+    await until(() => expect(old.fake.calls.filter((c) => c.method === "chat.show").at(-1)?.params["notice"]).toMatchObject({ from: "Scout" }));
+  });
+
+  it("keeps the same words said in two chats apart", async () => {
+    const r = await rig();
+    const asking = await r.device(1);
+    const other = await r.device(1);
+    const first = r.chat();
+    asking.fake.event("chat.send", { text: "continue" });
+    const one = await r.asked(1);
+    one.say("The first");
+    await until(() => expect(other.stories.get("continue")).toBe("The first"));
+    const second = r.kernel.conversations.create({ userId: r.kernel.profile.ownerId, title: "Trip", channel: "mac" }).id;
+    asking.fake.event("chat.switch", { conversation: second });
+    for (const d of [asking, other]) d.stories.clear();
+    asking.fake.event("chat.send", { text: "continue" });
+    const two = await r.asked(2);
+    two.say("The second");
+    for (const d of [asking, other]) await until(() => expect(d.stories.get("continue")).toBe("The second"));
+    // The first ends in its own chat: the second goes on, piece by piece, on its own story.
+    one.say(" is done.");
+    one.done();
+    await until(() => expect(r.kernel.laneDepth(first)).toBe(0));
+    two.say(" goes on.");
+    const about = (d: Drawn): string => d.fake.calls.filter((c) => c.method === "chat.status" && c.params["chat"] === second && ("story" in c.params || "more" in c.params)).reduce((has, c) => (typeof c.params["more"] === "string" ? [...has].slice(0, c.params["keep"] as number).join("") + c.params["more"] : String(c.params["story"] ?? "")), "");
+    for (const d of [asking, other]) await until(() => expect(about(d)).toBe("The second goes on."));
+    two.done();
+  });
+
+  it("ends and says so when the provider fails in mid reply", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const r = await rig();
+    const asking = await r.device(1);
+    const other = await r.device(1);
+    asking.fake.event("chat.send", { text: TELL });
+    const reply = await r.asked(1);
+    reply.say("Once upon");
+    await until(() => expect(other.stories.get(TELL)).toBe("Once upon"));
+    reply.fail("400 the model is gone");
+    await until(() => expect(asking.fake.calls.some((c) => c.method === "chat.status" && typeof c.params["error"] === "string")).toBe(true));
+    for (const d of [asking, other]) await until(() => expect(d.stories.size).toBe(0));
+    const ended = [asking, other].map((d) => d.fake.calls.length);
+    await pause(300);
+    // Nothing of the story after its end.
+    for (const [i, d] of [asking, other].entries()) expect(d.fake.calls.slice(ended[i]).filter((c) => "more" in c.params || typeof c.params["story"] === "string")).toEqual([]);
   });
 });
