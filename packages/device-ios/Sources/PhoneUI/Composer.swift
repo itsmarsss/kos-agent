@@ -20,6 +20,8 @@ struct Composer: View {
   /// Counts the times words were put in an empty box, as those given back are. The field counts its lines by the
   /// width it last stood at, which was the row's, and so would keep a line too many: a new one is drawn for them.
   @State private var given = 0
+  /// When the cross was last pressed: the microphone takes its place, and the second tap of two is not for it.
+  @State private var cancelled = Date.distantPast
   @Environment(\.accessibilityReduceMotion) private var still
   @Environment(\.verticalSizeClass) private var height
 
@@ -85,7 +87,7 @@ struct Composer: View {
           .padding(.horizontal, Self.inset)
           .transition(.opacity)
       }
-      ComposerLayout(open: open, inset: Self.inset, line: KOSType.body.scaled) {
+      ComposerLayout(open: open, inset: Self.inset, line: KOSType.body.scaled, end: RoundFace.reach * CGFloat(controls.thumb.count)) {
         words
         HStack(spacing: 0) {
           attach
@@ -94,7 +96,7 @@ struct Composer: View {
             size: .thumb, caret: false, cycle: { chat.cycleMode() }, menu: { modeSheet = true })
         }
         HStack(spacing: 0) {
-          ForEach(controls.thumb) { place in
+          ForEach(controls.thumb.compactMap { $0 }) { place in
             control(place).disabled(!place.enabled).transition(Self.swap)
           }
         }
@@ -199,9 +201,12 @@ struct Composer: View {
   private func control(_ place: ComposerControls.Place) -> some View {
     switch place.control {
     case .cancel:
-      RoundButton(symbol: "xmark", label: "Cancel", kind: .bare, size: Self.drawn) { voice.cancel() }
+      RoundButton(symbol: "xmark", label: "Cancel", kind: .bare, size: Self.drawn) {
+        voice.cancel()
+        cancelled = Date()
+      }
     case .stop:
-      SettledButton(action: chat.stop) { RoundFace(symbol: "stop.fill", kind: .danger, size: Self.drawn) }
+      Button(action: chat.stop) { RoundFace(symbol: "stop.fill", kind: .danger, size: Self.drawn) }
         .buttonStyle(RoundButton.Pressed())
         .accessibilityLabel(chat.stopDown ? "Stopping KOS" : "Stop KOS")
         .accessibilityHint("Ends what KOS is doing for this chat")
@@ -213,6 +218,7 @@ struct Composer: View {
     case .handsFree, .mute: EmptyView()
     case .talk:
       RoundButton(symbol: "mic.fill", label: "Talk to KOS", kind: place.leads ? .primary : .bare, size: Self.drawn) {
+        guard Settle.counts(since: cancelled, now: Date()) else { return }
         typing = false
         voice.press()
       }
@@ -235,6 +241,8 @@ struct ComposerLayout: Layout {
   let inset: CGFloat
   /// The words' size: the room the hint needs, and the air under the last line, go by it.
   let line: CGFloat
+  /// The width of every place at the end of the row, Stop's too while it is empty: the lead never comes into it.
+  let end: CGFloat
 
   /// From the lead's last chip to the hint in the row.
   private static let gap: CGFloat = 10
@@ -251,7 +259,7 @@ struct ComposerLayout: Layout {
 
   private func parts(_ width: CGFloat, _ views: Subviews) -> Parts {
     let end = views[2].sizeThatFits(.unspecified)
-    let lead = views[1].sizeThatFits(ProposedViewSize(width: max(0, width - end.width), height: nil))
+    let lead = views[1].sizeThatFits(ProposedViewSize(width: max(0, width - self.end), height: nil))
     let whole = views[1].sizeThatFits(.unspecified).width
     let inRow = !open && width - whole - RoundFace.reach - Self.gap >= line * 6.5
     let left = max(0, width - lead.width - end.width - Self.gap)
@@ -272,7 +280,7 @@ struct ComposerLayout: Layout {
       ? CGPoint(x: bounds.minX + parts.lead.width + Self.gap, y: middle - parts.words.height / 2)
       : CGPoint(x: bounds.minX + inset, y: bounds.minY + Self.top)
     subviews[0].place(at: words, proposal: ProposedViewSize(parts.words))
-    subviews[1].place(at: CGPoint(x: bounds.minX, y: middle), anchor: .leading, proposal: ProposedViewSize(width: bounds.width - parts.end.width, height: nil))
+    subviews[1].place(at: CGPoint(x: bounds.minX, y: middle), anchor: .leading, proposal: ProposedViewSize(width: bounds.width - end, height: nil))
     subviews[2].place(at: CGPoint(x: bounds.maxX, y: middle), anchor: .trailing, proposal: .unspecified)
   }
 }

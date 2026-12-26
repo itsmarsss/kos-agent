@@ -232,8 +232,8 @@ public struct ChatView: View {
                   .allowsHitTesting(false)
               }
             }
-          }
-          .opacity(voice.hearing ? 0 : 1)
+        }
+        .opacity(voice.hearing ? 0 : 1)
         if voice.hearing {
           Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening)
         }
@@ -241,8 +241,13 @@ public struct ChatView: View {
       HStack(spacing: 6) {
         chips.frame(maxWidth: .infinity, alignment: .leading)
         HStack(spacing: 6) {
-          ForEach(ComposerControls(chat: model, voice: voice).desk) { place in
-            control(place.control).disabled(!place.enabled).transition(.opacity)
+          ForEach(ComposerControls(chat: model, voice: voice).desk, id: \.?.id) { place in
+            if let place {
+              control(place.control).disabled(!place.enabled).transition(.opacity)
+            } else {
+              // Stop's place, as wide as it is, so nothing slides into it and the chips stay out of it.
+              Color.clear.frame(width: Self.round, height: 1)
+            }
           }
         }
         .fixedSize()
@@ -291,10 +296,10 @@ public struct ChatView: View {
         voice.setHandsFree(!voice.handsFree)
       }
     case .stop:
-      SettledButton(action: model.stop) {
+      Button(action: model.stop) {
         Image(systemName: "stop.fill").font(.kos(.small, .bold))
       }
-      .buttonStyle(KOSButtonStyle(.danger, round: 30))
+      .buttonStyle(KOSButtonStyle(.danger, round: Self.round))
       .keyboardShortcut(.return, modifiers: .command)
       .accessibilityLabel(model.stopDown ? "Stopping" : "Stop")
       .help("Stop KOS: the turn, and its session on this Mac (⌘Return)")
@@ -334,7 +339,9 @@ public struct ChatView: View {
     }
   }
 
-  /// How wide the mode's menu is: its four spans on one row.
+  /// Stop's and Send's size.
+  private static let round: CGFloat = 30
+  /// How wide the mode's menu is: its four spans on one row, where the window has the width.
   static let modeMenuWidth: CGFloat = 336
 
   /// What the empty box says while hands-free waits for a word.
@@ -378,14 +385,6 @@ public struct ChatView: View {
   }
 }
 
-/// What is heard, in the box's place: the bars, and the words as they firm up.
-private struct Heard: View {
-  let words: String
-  let asking: Bool
-  let live: Bool
-
-  var body: some View {
-    HStack(alignment: .top, spacing: 8) {
 /// A field as tall as the lines it draws. AppKit counts them in a little less than the width it draws them in, so words
 /// that just fill a line were given a blank one under them: it is asked at the width that makes the two agree.
 struct FieldLines: Layout {
@@ -403,6 +402,14 @@ struct FieldLines: Layout {
   }
 }
 
+/// What is heard, in the box's place: the bars, and the words as they firm up.
+private struct Heard: View {
+  let words: String
+  let asking: Bool
+  let live: Bool
+
+  var body: some View {
+    HStack(alignment: .top, spacing: 8) {
       ListeningBars(on: live, compact: true)
       Text(words.isEmpty ? (asking ? "Asking…" : "Listening…") : words)
         .foregroundStyle(words.isEmpty ? Theme.muted : Theme.text)

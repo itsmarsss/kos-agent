@@ -11,46 +11,58 @@ import Testing
 struct ComposerControlsTests {
   private typealias C = ComposerControls
 
-  private func names(_ places: [C.Place]) -> [String] {
-    places.map { ($0.leads ? "*" : "") + "\($0.control)" + ($0.enabled ? "" : " off") }
+  /// Stop's place kept empty is a dash.
+  private func names(_ row: C.Row) -> [String] {
+    row.map { place in place.map { ($0.leads ? "*" : "") + "\($0.control)" + ($0.enabled ? "" : " off") } ?? "-" }
   }
 
   @Test func theTable() {
     let table: [(String, C, desk: [String], thumb: [String])] = [
-      ("idle", C(), ["handsFree", "talk", "send off"], ["*talk"]),
-      ("typed", C(draft: true), ["handsFree", "talk", "send"], ["talk", "send"]),
-      ("asked to listen", C(hearing: true, micOn: true), ["cancel", "handsFree", "talk", "send off"], ["cancel", "send off"]),
-      ("listening", C(hearing: true, listening: true, micOn: true), ["cancel", "handsFree", "talk", "send"], ["cancel", "send"]),
-      ("working", C(stoppable: true), ["handsFree", "stop", "talk", "send off"], ["stop", "talk", "send off"]),
-      ("working, typed", C(stoppable: true, draft: true), ["handsFree", "stop", "talk", "send"], ["stop", "talk", "send"]),
-      ("working, listening", C(stoppable: true, hearing: true, listening: true, micOn: true), ["cancel", "handsFree", "stop", "talk", "send"], ["stop", "cancel", "send"]),
-      ("stopping", C(stoppable: true, stopDown: true, draft: true), ["handsFree", "stop off", "talk", "send"], ["stop off", "talk", "send"]),
-      ("offline", C(usable: false, draft: true), ["handsFree off", "talk off", "send off"], ["talk off", "send off"]),
-      ("offline, empty", C(usable: false), ["handsFree off", "talk off", "send off"], ["*talk off"]),
+      ("idle", C(), ["-", "handsFree", "talk", "send off"], ["-", "-", "*talk"]),
+      ("typed", C(draft: true), ["-", "handsFree", "talk", "send"], ["-", "talk", "send"]),
+      ("asked to listen", C(hearing: true, micOn: true), ["cancel", "-", "handsFree", "talk", "send off"], ["-", "cancel", "send off"]),
+      ("listening", C(hearing: true, listening: true, micOn: true), ["cancel", "-", "handsFree", "talk", "send"], ["-", "cancel", "send"]),
+      ("working", C(stoppable: true), ["stop", "handsFree", "talk", "send off"], ["stop", "talk", "send off"]),
+      ("working, typed", C(stoppable: true, draft: true), ["stop", "handsFree", "talk", "send"], ["stop", "talk", "send"]),
+      ("working, listening", C(stoppable: true, hearing: true, listening: true, micOn: true), ["cancel", "stop", "handsFree", "talk", "send"], ["stop", "cancel", "send"]),
+      ("stopping", C(stoppable: true, stopDown: true, draft: true), ["stop off", "handsFree", "talk", "send"], ["stop off", "talk", "send"]),
+      ("offline", C(usable: false, draft: true), ["-", "handsFree off", "talk off", "send off"], ["-", "talk off", "send off"]),
+      ("offline, empty", C(usable: false), ["-", "handsFree off", "talk off", "send off"], ["-", "-", "*talk off"]),
     ]
     for (state, controls, desk, thumb) in table {
       #expect(names(controls.desk) == desk, "\(state), Mac")
       #expect(names(controls.thumb) == thumb, "\(state), phone")
     }
     // The Mac's own: hands-free waiting for a word leaves the box's words to send, and a mute works offline.
-    #expect(names(C(draft: true, listening: true, micOn: true, handsFree: true).desk) == ["cancel", "handsFree", "mute", "send"])
-    #expect(names(C(stoppable: true, micOn: true, handsFree: true, muted: true).desk) == ["cancel", "handsFree", "stop", "mute", "send off"])
-    #expect(names(C(usable: false, micOn: true, muted: true).desk) == ["cancel", "handsFree off", "mute", "send off"])
+    #expect(names(C(draft: true, listening: true, micOn: true, handsFree: true).desk) == ["cancel", "-", "handsFree", "mute", "send"])
+    #expect(names(C(stoppable: true, micOn: true, handsFree: true, muted: true).desk) == ["cancel", "stop", "handsFree", "mute", "send off"])
+    #expect(names(C(usable: false, micOn: true, muted: true).desk) == ["cancel", "-", "handsFree off", "mute", "send off"])
   }
 
-  /// In every state there is, Stop is third from the end, and neither Send nor the microphone ever is.
-  @Test func stopsPlaceIsItsOwn() {
-    for bits in 0..<256 {
+  /// From any state to any other, whatever comes or goes: where Stop stood in the first, the second has Stop or
+  /// nothing. By place, counted from the end the row is held by, and with no control excused.
+  @Test func nothingEverStandsWhereStopWas() {
+    let states = (0..<512).map { bits in
       func on(_ i: Int) -> Bool { bits >> i & 1 == 1 }
-      let controls = C(
-        stoppable: on(0), stopDown: on(1), usable: on(2), draft: on(3), hearing: on(4), listening: on(5), micOn: on(6), handsFree: on(7), muted: on(7) && on(5))
-      for places in [controls.desk, controls.thumb] {
-        #expect(places.contains { $0.control == .stop } == controls.stoppable)
-        let third = places.count >= 3 ? places[places.count - 3].control : nil
-        if controls.stoppable { #expect(third == .stop) }
-        #expect(![.send, .talk, .mute].contains(third))
-        #expect(Set(places.map(\.id)).count == places.count)
+      return C(
+        stoppable: on(0), stopDown: on(1), usable: on(2), draft: on(3), hearing: on(4), listening: on(5), micOn: on(6), handsFree: on(7), muted: on(8))
+    }
+    for (surface, rows) in [("Mac", states.map(\.desk)), ("phone", states.map(\.thumb))] {
+      // Every pair of states is every Stop's place against everything that ever stands in it.
+      var stops: Set<Int> = [], stands: [Int: Set<ComposerControl>] = [:]
+      for (state, row) in zip(states, rows) {
+        #expect(row.contains { $0?.control == .stop } == state.stoppable)
+        #expect(Set(row.map { $0?.id }).filter { $0 != nil }.count == row.compactMap { $0 }.count)
+        for (place, control) in row.reversed().enumerated() {
+          guard let control = control?.control else { continue }
+          stands[place, default: []].insert(control)
+          if control == .stop { stops.insert(place) }
+        }
       }
+      #expect(stops.count == 1, "\(surface): Stop has one place, not \(stops)")
+      for place in stops { #expect(stands[place] == [.stop], "\(surface): \(stands[place] ?? [])") }
+      // The place is kept empty while Stop is away, so the chips have never the room to come into it.
+      #expect(rows.allSatisfy { row in stops.allSatisfy { row.count > $0 } })
     }
   }
 
@@ -63,7 +75,7 @@ struct ComposerControlsTests {
     chat.status(taken: false, story: nil, error: nil, said: nil, conversation: "phone:owner", held: true)
     #expect(chat.heldByOwner && !chat.busy)
     let voice = VoiceModel(recognizer: NoWords())
-    #expect(ComposerControls(chat: chat, voice: voice).thumb.map(\.control) == [.stop, .talk, .send])
+    #expect(ComposerControls(chat: chat, voice: voice).thumb.map { $0?.control } == [.stop, .talk, .send])
     chat.stopTold()
     #expect(chat.stopDown)
     chat.status(taken: false, story: nil, error: nil, said: nil, conversation: "phone:owner", held: false)
@@ -83,7 +95,7 @@ struct ComposerControlsTests {
     let now = Date()
     let modes = [ChatMode.ask, ChatMode(.auto, until: .at(now.addingTimeInterval(27_630))), ChatMode(.auto, until: .at(now.addingTimeInterval(40)))]
     let marks: [ComposerChips.Mark] = [.heard, .listening(on: false)]
-    let states = [C(draft: true), C(stoppable: true), C(stoppable: true, draft: true, micOn: true, handsFree: true)]
+    let states = [C(draft: true), C(stoppable: true, draft: true, micOn: true, handsFree: true)]
     for mode in modes {
       for mark in marks {
         for state in states {
@@ -91,7 +103,7 @@ struct ComposerControlsTests {
           await Task.yield()
           for window in [320.0, 380.0] {
             // The box's gutters and padding, then each control and its gap.
-            let room = window - 24 - 18 - state.desk.reduce(0) { $0 + ([.stop, .send].contains($1.control) ? 30 : 26) + 6 }
+            let room = window - 24 - 18 - state.desk.reduce(0) { $0 + ([nil, .stop, .send].contains($1?.control) ? 30 : 26) + 6 }
             for name in ["Default: Opus 5.5 with 1M context", "some-provider/a-very-long-model-name-20260801"] {
               let chips = ComposerChips(model: .init(name: ModelName.plain(name), open: false, help: "") {}, mode: mode, modeOpen: false, mark: mark, cycle: {}, menu: {})
               let wide = width(chips, in: room)
