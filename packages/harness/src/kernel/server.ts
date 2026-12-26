@@ -222,6 +222,8 @@ export interface DashboardServerOptions {
   version?: () => (KosVersion & { available?: { sha: string; count: number | null; held: string[] } }) | null;
   /** Which Claude Code the SDK engine and builds run, its version, and why not when it cannot run (builds/claudecode.ts), for /api/status. */
   claudeCode?: () => ClaudeCodeStatus | undefined;
+  /** The command that turns KOS's launchd agent back on, when something turned it off, for /api/status. */
+  serviceTurnedOff?: () => string | undefined;
   /**
    * The dotenv file this host reads, so the settings page can write it. Must
    * be outside the workspace; writing is refused otherwise.
@@ -465,7 +467,7 @@ function pendingView(kernel: Kernel, a: PendingAction): PendingCard {
   const detached = detachedAs(a, kernel.registry.detached(a.tool));
   const barred = barredFor(kernel, a);
   const againAt = a.againOf !== null ? kernel.approvals.firstAskedAt(a.id) : undefined;
-  const view = askView({ ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
+  const view = askView({ ...(againAt !== undefined ? { againAt, timeZone: kernel.profile.timezone } : {}), tool: a.tool, args: a.args, reason: a.reason, rule: a.rule, ...(a.yours ? { yours: true } : {}), asksAlways, ...(a.beyondAuto ? { beyondAuto: true } : {}), ...(a.fullAccess ? { fullAccess: true } : {}), ...(detached ? { detached } : {}), taint: a.taint, heldByTaint: a.heldByTaint, targets: a.targets, secret, names, where, platform: HOST_KEYS });
   return {
     ...action,
     // It places a secret: asked about every time, never remembered.
@@ -1019,6 +1021,7 @@ export async function handleApiRequest(
   if (method === "GET" && path === "/api/status") {
     const version = options.version?.();
     const claudeCode = options.claudeCode?.();
+    const serviceTurnedOff = options.serviceTurnedOff?.();
     return ok({
       halted: kernel.killSwitch.halted,
       queueDepth: kernel.queue.depth,
@@ -1058,6 +1061,7 @@ export async function handleApiRequest(
       host: hostFacts(options.opener ?? hostOpener(), options.contained),
       ...(version ? { version } : {}),
       ...(claudeCode ? { claudeCode } : {}),
+      ...(serviceTurnedOff ? { serviceTurnedOff } : {}),
     });
   }
 

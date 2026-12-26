@@ -80,7 +80,7 @@ export { decidedWords, typedVia, type DecidedFacts, type DecidedVia, type LapseV
 
 export { hasSecretRef, usesSecret } from "./secretref.js";
 export { isPublicSuffix, registrableDomain } from "./domain.js";
-export { cleanWhere, keptSources, readSources, readWords, sameSource, taintLine, TAINT_SOURCES_MAX, type TaintKind, type TaintSource } from "./taint.js";
+export { cleanWhere, inQuotes, keptSources, readSources, readWords, sameSource, taintLine, TAINT_SOURCES_MAX, type TaintKind, type TaintSource } from "./taint.js";
 export {
   SECRET_FIELDS,
   SECRET_KINDS,
@@ -122,6 +122,8 @@ export {
   askRisk,
   folded,
   askView,
+  FULL_ACCESS,
+  fullAccessElsewhere,
   CLIPBOARD_PREVIEW_MAX,
   CLIPBOARD_READ,
   DETACHED_WORDS,

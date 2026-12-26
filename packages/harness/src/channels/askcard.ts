@@ -68,6 +68,7 @@ function viewOf(req: ApprovalRequest & { tool: string }): AskView {
     ...(req.asksAlways !== undefined ? { asksAlways: req.asksAlways } : {}),
     ...(req.secret ? { secret: req.secret } : {}),
     ...(req.beyondAuto ? { beyondAuto: true } : {}),
+    ...(req.fullAccess ? { fullAccess: true } : {}),
     ...(req.detached ? { detached: req.detached } : {}),
     ...(req.againAt !== undefined ? { againAt: req.againAt, ...(req.timeZone ? { timeZone: req.timeZone } : {}) } : {}),
     ...(req.taint ? { taint: req.taint } : {}),

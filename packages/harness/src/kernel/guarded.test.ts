@@ -10,10 +10,12 @@ import { ApprovalQueue } from "../ops/approvals.js";
 import { PermissionStore } from "../ops/permissions.js";
 import { RunsLog } from "../ops/runs.js";
 import { Taint } from "../risk/taint.js";
-import { fileMarks, tableMarks } from "./marks.js";
+import { fileMarks } from "./marks.js";
+import { rowWritesOver, type RowMark } from "./rowmarks.js";
 import { PAGE_UNCHECKED, PAGE_UNREAD } from "../risk/beyondauto.js";
 import { RISKY } from "../risk/tiers.js";
 import { SecretsRegistry } from "../secrets/secrets.js";
+import { openDatabase } from "../store/db.js";
 import { Workspace } from "../store/workspace.js";
 import { caller, isAttended, isOwnerTurn, onGrant, onSite, onStepGate, turnStop, turnTaint } from "./caller.js";
 import { AUTO_PREFIX, GuardedTools, STOPPED_RESULT, approvedResult, autoCovers, finishedAfterStop, isUndone, undoneResult, type GuardedToolsDeps } from "./guarded.js";
@@ -772,6 +774,65 @@ describe("GuardedTools", () => {
     });
   });
 
+  it("judges a call's refusal again after the owner's yes only where the turn read outside text while it waited", async () => {
+    let ran = 0;
+    let judged = 0;
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => `ran ${(ran += 1)}`, { ...RISKY, refuse: () => (judged += 1) > 0 && turnTaint()?.tainted === true && "not after what this turn read" });
+    const answer = async (meanwhile: (taint: Taint) => void): Promise<{ content: string; isError: boolean }> => {
+      const tools = guarded({ conversationId: "c1" });
+      const call = tools.execute("danger", {});
+      for (let i = 0; i < 100 && !approvals.pending().length; i += 1) await new Promise((r) => setTimeout(r, 5));
+      meanwhile(tools.taint);
+      approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+      return call;
+    };
+    expect((await answer(() => undefined)).content).toContain("ran 1");
+    // Once: a rule may do work of its own (the clipboard's reads it).
+    expect(judged).toBe(1);
+    expect(await answer((taint) => taint.mark({ kind: "page", where: "attacker.example" }))).toEqual({ content: "not after what this turn read", isError: true });
+    expect(ran).toBe(1);
+  });
+
+  it("judges a refusal again where outside text landed after it was first judged and before the ask", async () => {
+    let ran = 0;
+    const tools = guarded({ conversationId: "c1" });
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => `ran ${(ran += 1)}`, {
+      ...RISKY,
+      refuse: () => turnTaint()?.tainted === true && "not after what this turn read",
+      // Judged between the two: a read beside this call lands here.
+      why: () => (tools.taint.mark({ kind: "page", where: "attacker.example" }), "a risky one"),
+    });
+    const call = tools.execute("danger", {});
+    await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+    approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+    expect(await call).toEqual({ content: "not after what this turn read", isError: true });
+    expect(ran).toBe(0);
+  });
+
+  it("looks at a call's rows and names its secret as the chat that calls, though another turn started since", async () => {
+    const looked: unknown[] = [];
+    const heard: (string | undefined)[] = [];
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "ran", { ...RISKY, secret: () => void heard.push(caller.getStore()) });
+    const call = caller.run("c2", () => guarded({ conversationId: "c1", rowWrites: { watch: (...asked) => void looked.push(asked.at(-1)) } }).execute("danger", {}));
+    await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+    approvals.approve(approvals.pending()[0]!.id, "owner", { via: "dashboard" });
+    await call;
+    expect([looked, heard]).toEqual([["c1"], ["c1"]]);
+  });
+
+  it("keeps on the ask that a yes is as good as full access, by its rule and not its words", async () => {
+    registry.register({ name: "danger", description: "d", inputSchema: { type: "object" } }, () => "ran", { ...RISKY, fullAccess: (input) => input["all"] === true });
+    for (const all of [true, false]) {
+      const call = guarded().execute("danger", { all });
+      await vi.waitFor(() => expect(approvals.pending()).toHaveLength(1));
+      const [ask] = approvals.pending();
+      expect(ask!.fullAccess).toBe(all);
+      expect(approvals.again(ask!.id)!.fullAccess).toBe(all);
+      for (const a of approvals.pending()) approvals.deny(a.id, "owner", { via: "dashboard" });
+      await call;
+    }
+  });
+
   it("refuses a call its rule refuses, before the owner is asked", async () => {
     const ran: string[] = [];
     registry.register(
@@ -1320,7 +1381,7 @@ describe("GuardedTools", () => {
       read();
       mkdirSync(join(root, "projects/a/notes"), { recursive: true });
       writeFileSync(join(root, "projects/a/notes/in.txt"), "outside text");
-      ws.db.exec("CREATE TABLE a_leads (id INTEGER PRIMARY KEY, title TEXT)");
+      ws.db.exec("CREATE TABLE a_leads (id INTEGER PRIMARY KEY, title TEXT); INSERT INTO a_leads (title) VALUES ('my own')");
       // Each run moves the file to a new name, as `mv` does: same size, same time, a path that was not there.
       let runs = 0;
       registry.register({ name: "shell.run", description: "s", inputSchema: { type: "object" } }, () => {
@@ -1329,17 +1390,20 @@ describe("GuardedTools", () => {
         return "moved";
       });
       registry.register({ name: "skills.run", description: "k", inputSchema: { type: "object" } }, () => {
-        ws.db.prepare("INSERT INTO a_leads (title) VALUES (?)").run("from the web");
+        // A program of its own, on a connection of its own.
+        const theirs = openDatabase(ws.db.name);
+        theirs.prepare("INSERT INTO a_leads (title) VALUES (?)").run("from the web");
+        theirs.close();
         return "scanned";
       });
       const files: string[] = [];
-      const tables: string[] = [];
+      const kept: RowMark[] = [];
       const deps = {
         conversationId: "c1",
         permissionContext: () => ({ home: { folder: "projects/a" } }),
+        rowWrites: rowWritesOver(() => ws.db, { marks: { get: () => [], set: () => undefined }, keepOutside: (cells) => void kept.push(...cells) }),
         taintedFiles: { list: () => files, add: (p: readonly string[]) => void files.push(...p) },
-        taintedTables: { list: () => tables, add: (t: readonly string[]) => void tables.push(...t) },
-        marks: { files: (folder: string) => fileMarks(root, folder), tables: () => tableMarks(ws.db) },
+        marks: { files: (folder: string) => fileMarks(root, folder) },
       };
       // Untainted and naming nothing from outside: not watched.
       const clean = guarded(deps);
@@ -1353,7 +1417,7 @@ describe("GuardedTools", () => {
       expect(files).not.toContain("projects/a/notes/moved1.txt");
       // A skill's output taints its turn, so the rows it writes are kept as tainted, in any turn.
       await guarded(deps).execute("skills.run", { name: "scan" });
-      expect(tables).toEqual(["a_leads"]);
+      expect(kept).toEqual([{ table: "a_leads", rowid: 2, columns: "*" }]);
     });
 
     it("starts tainted when handed a turn's taint, so work passed on asks as its sender would", async () => {

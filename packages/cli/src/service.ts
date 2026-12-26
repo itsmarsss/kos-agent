@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -147,6 +147,44 @@ async function launchctl(...args: string[]): Promise<{ ok: boolean; out: string 
 export function parsePrint(out: string): { pid?: number } {
   const m = /^\s*pid = (\d+)/m.exec(out);
   return m ? { pid: Number(m[1]) } : {};
+}
+
+/** Whether `launchctl print-disabled` lists the agent as turned off: launchd then starts it neither at login nor when asked. */
+export function parseDisabled(out: string, label: string): boolean {
+  return out.split("\n").some((line) => /^"(.*)" => (?:disabled|true)$/.exec(line.trim())?.[1] === label);
+}
+
+/** The command that turns the agent back on. */
+export function enableCommand(label: string): string {
+  return `launchctl enable ${domain()}/${label}`;
+}
+
+/** Where a path really is, or as typed where nothing is there. */
+function realOf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
+/** Whether an agent's file serves this workspace, by whichever link either is named through: the host knows its real path, the file what was typed. */
+export function servesWorkspace(plist: string, workspace: string): boolean {
+  const served = workspaceOfPlist(plist);
+  return served !== undefined && realOf(served) === realOf(workspace);
+}
+
+/**
+ * The command to run when the agent that serves this workspace is turned
+ * off in launchd, by whoever did it: the host runs on, and does not come
+ * back at the next login. Nothing where it is on, or serves another.
+ */
+export async function serviceTurnedOff(workspace: string, label = SERVICE_LABEL): Promise<string | undefined> {
+  if (process.platform !== "darwin") return undefined;
+  const file = plistPath(label);
+  if (!existsSync(file) || !servesWorkspace(readFileSync(file, "utf8"), workspace)) return undefined;
+  const { ok, out } = await launchctl("print-disabled", domain());
+  return ok && parseDisabled(out, label) ? enableCommand(label) : undefined;
 }
 
 export async function serviceState(label: string): Promise<ServiceState> {

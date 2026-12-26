@@ -1,6 +1,7 @@
 import { MAINTENANCE } from "../kernel/caretaker.js";
 import type { GuestOrigin } from "../kernel/caller.js";
 import type { Db } from "../store/db.js";
+import { OWN_WRITE_FUNCTION } from "../store/ownwrites.js";
 
 /**
  * Which tables the sql tool may touch.
@@ -52,6 +53,7 @@ export const KERNEL_TABLES = new Set([
   "chat_sessions",
   "chat_session_earlier",
   "chat_taint",
+  "outside_cells",
   "conversation_active",
   "conversations",
   "crons",
@@ -89,7 +91,7 @@ export const KERNEL_TABLE_PREFIXES = ["memory_", "sqlite_"];
  * its own history; `secret_uses` is the record of every secret used;
  * `browse_grants` what a chat may browse unasked.
  */
-export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses"]);
+export const TRUST_TABLES = new Set(["artifact_notes", "artifact_note_replies", "pending_actions", "pending_messages", "chat_taint", "outside_cells", "browse_grants", "permission_rules", "kill_switch", "devices", "device_settings", "settings", "crons", "audit_log", "runs_log", "secret_tries", "secret_uses"]);
 
 /** The one project that reaches everything, by its slug, for the tools that judge reach. */
 export const MAINTENANCE_SLUG = MAINTENANCE.slug;
@@ -350,6 +352,8 @@ export function fence(db: Db, sql: string, reach: Reach, params: readonly unknow
     return refuse(reach.guest && !reachable(reach).length ? GUEST_ELSEWHERE : "the schema is Maintenance's to read, not yours: your project's tables and their columns are listed in your prompt.");
   }
   const code = codeOf(sql);
+  // KOS's own word on which rows it wrote (store/ownwrites.ts): nobody's to say, Maintenance's neither.
+  if (code.toLowerCase().includes(OWN_WRITE_FUNCTION)) return refuse(`${OWN_WRITE_FUNCTION} is KOS's own function, never called through sql.`);
   if (/^\s*explain\b/i.test(code)) {
     if (!maintains(reach)) return refuse("EXPLAIN is Maintenance's: send the statement itself.");
     // An EXPLAIN compiles what it explains, so a PRAGMA under one takes effect all the same: only a statement a plan is read for is explained.

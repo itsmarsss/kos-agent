@@ -1,3 +1,4 @@
+import { fullAccessElsewhere } from "@kos/shared";
 import Database from "better-sqlite3";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -275,6 +276,24 @@ describe("the iMessage adapter", () => {
     expect(seen.map((m) => m.text)).toEqual(["what is on today"]);
     // "old news" predates the start and is never answered.
     expect(seen.map((m) => m.text)).not.toContain("old news");
+  });
+
+  it("takes no yes to an ask as good as full access, says where to open it, does not read that back, and takes a no", async () => {
+    const seen: InboundMessage[] = [];
+    const decided: unknown[] = [];
+    adapter.onMessage((m) => void seen.push(m));
+    adapter.onApproval(async (d) => void decided.push(d));
+    await adapter.start();
+    await adapter.requestApproval(OWNER, { id: "9", text: "Approve shell.run?", tool: "shell.run", args: { command: "docker ps" }, fullAccess: true });
+    addMessage(2, "yes 9");
+    await adapter.poll();
+    expect(sent.at(-1)).toBe(fullAccessElsewhere(9));
+    addMessage(3, sent.at(-1)!);
+    await adapter.poll();
+    expect([seen, decided]).toEqual([[], []]);
+    addMessage(4, "deny 9");
+    await adapter.poll();
+    expect([seen, decided]).toEqual([[], [{ id: "9", approved: false, deciderId: OWNER }]]);
   });
 
   it("does not read its own reply back as a new message", async () => {

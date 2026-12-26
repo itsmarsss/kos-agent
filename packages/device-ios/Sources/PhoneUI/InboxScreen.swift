@@ -75,29 +75,25 @@ struct InboxScreen: View {
         .disabled(inbox.deciding.contains(ask.id))
         .accessibilityHint("Opens it to approve or deny")
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-          // A one-time code is typed on its card: the swipe opens it rather than approving.
-          if ask.asksCode {
-            Button { open = ask } label: { Label("Type code", systemImage: "key") }.tint(Theme.ok)
-          } else {
-            Button { decide(ask, true) } label: { Label("Approve", systemImage: "checkmark") }.tint(Theme.ok)
-          }
+          yes(ask).tint(Theme.ok)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
           Button(role: .destructive) { decide(ask, false) } label: { Label("Deny", systemImage: "xmark") }.tint(Theme.danger)
         }
         .contextMenu {
-          if ask.asksCode {
-            Button { open = ask } label: { Label("Type code", systemImage: "key") }
-          } else {
-            Button { decide(ask, true) } label: { Label("Approve", systemImage: "checkmark") }
-          }
-          if let always = ask.always {
+          yes(ask)
+          if let always = ask.always, !ask.rowYes.opens {
             Button { decide(ask, true, remember: true) } label: { Label(always, systemImage: "checkmark.seal") }
           }
           Button(role: .destructive) { decide(ask, false) } label: { Label("Deny", systemImage: "xmark") }
         }
         .pageRow()
     }
+  }
+
+  /// A row's yes: where the card has a code to type or a reason to read first, it opens the card rather than approving.
+  private func yes(_ ask: Routes.Pending) -> some View {
+    Button { if ask.rowYes.opens { open = ask } else { decide(ask, true) } } label: { Label(ask.rowYes.label, systemImage: ask.rowYes.symbol) }
   }
 
   private func decide(_ ask: Routes.Pending, _ approved: Bool, remember: Bool = false) {
@@ -216,6 +212,6 @@ extension Routes.Pending {
     .init(
       id: String(id), tool: tool, summary: summary, title: title, args: args, mechanics: mechanics, steps: steps, said: said, place: place,
       risk: risk, why: why, reason: reason, notice: notice, warns: warns ?? false, detail: detail, always: always, alwaysTip: alwaysTip, alwaysNote: alwaysNote, asker: asker, expires: expiresAt?.at, chat: conversationId,
-      secret: secret, detached: detached, after: after)
+      secret: secret, detached: detached, after: after, openFirst: openFirst ?? false)
   }
 }

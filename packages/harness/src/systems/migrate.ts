@@ -1,4 +1,5 @@
 import type { Db } from "../store/db.js";
+import { endOwnWatches } from "../store/ownwrites.js";
 import { assertIdentifier, ownerOf, projectTable } from "./identifiers.js";
 import { registeredTables } from "./registered.js";
 import type { ProjectManifest } from "./manifest.js";
@@ -376,6 +377,7 @@ function toRecord(row: MigrationRow): MigrationRecord {
 
 export class Migrator {
   private readonly appliedListeners: ((slug: string, spec: ChangeSpec) => void)[] = [];
+  private readonly droppedListeners: ((tables: readonly string[]) => void)[] = [];
 
   constructor(
     private readonly db: Db,
@@ -388,6 +390,11 @@ export class Migrator {
   /** Told after a change is applied, so what is kept of a table by name (its rows' marks) follows it. */
   onApplied(listener: (slug: string, spec: ChangeSpec) => void): void {
     this.appliedListeners.push(listener);
+  }
+
+  /** Told which tables a deleted project took with it. */
+  onDropped(listener: (tables: readonly string[]) => void): void {
+    this.droppedListeners.push(listener);
   }
 
   /** Apply a schema change to a project: validate, run DDL, record, touch. */
@@ -411,6 +418,7 @@ export class Migrator {
       }
     }
 
+    if (spec.op === "drop_column") endOwnWatches(this.db);
     const run = this.db.transaction(() => {
       this.db.exec(sql);
       const version =
@@ -544,6 +552,7 @@ export class Migrator {
         .run(slug);
     });
     run();
+    for (const told of this.droppedListeners) told(tables);
     return tables;
   }
 }

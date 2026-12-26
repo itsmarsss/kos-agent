@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { OWN_PROCESSES_ONLY } from "../sandbox/processes.js";
 import type { ImageType } from "./headers.js";
 import type { Converter, ModelImageType, OpenPicture } from "./images.js";
 import { pixels } from "./pixels.js";
@@ -48,7 +49,7 @@ function userTempDir(): string {
 
 const regexOf = (path: string): string => path.replace(/[.*+?^${}()|[\]\\"]/g, "\\$&");
 
-/** A sandbox profile that lets sips write only to `dir` and files at the top of the user's temp folder, and reach no network. */
+/** A sandbox profile that lets sips write only to `dir` and files at the top of the user's temp folder, reach no network, and look into no other process. */
 export function sipsProfile(dir: string): string {
   return [
     "(version 1)",
@@ -56,6 +57,7 @@ export function sipsProfile(dir: string): string {
     "(deny network*)",
     "(deny file-write*)",
     `(allow file-write* (subpath "${realpathSync(dir)}") (literal "/dev/null") (regex #"^${regexOf(userTempDir())}/[^/]+$"))`,
+    ...OWN_PROCESSES_ONLY,
   ].join("");
 }
 

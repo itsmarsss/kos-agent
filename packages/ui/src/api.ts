@@ -104,6 +104,8 @@ export interface Status {
   engine?: string;
   /** Which Claude Code the chat engine and builds run, its version, and why not when it cannot run; absent from an older host. */
   claudeCode?: ClaudeCodeStatus;
+  /** launchd no longer starts KOS at login; the command that turns it back on. */
+  serviceTurnedOff?: string;
   /** The commit KOS runs, and a newer one whose checks passed when the VM's updater saw one; absent when unknown. */
   version?: KosVersion & { available?: { sha: string; count: number | null; held: string[] } };
   /** Which model answers each task class, when the router can say. */
@@ -161,6 +163,8 @@ export interface PendingAction {
   asksAlways?: boolean;
   /** It asks even in a chat set to act on its own. */
   beyondAuto?: boolean;
+  /** A yes is as good as full access: its card warns. */
+  fullAccess?: boolean;
   /** The remembered yes in the host's words, its destination named, and exactly what it keeps. */
   always?: string;
   alwaysTip?: string;
