@@ -727,7 +727,7 @@ export function summarizeAction(
     // The risky ones most often waiting on an approval. Each says the
     // thing it would do, so "risky tool" is never the whole card.
     case "shell.run":
-      return `Run: ${fmtVal(a.command)}${a.cwd || (where && where.home.folder !== "") ? ` (in ${at(a.cwd, "change")})` : ""}${a.writes === "workspace" ? ", writing anywhere in the workspace" : ""}`;
+      return `Run: ${fmtVal(a.command)}${a.cwd || (where && where.home.folder !== "") ? ` (in ${at(a.cwd, "change")})` : ""}${a.writes === "workspace" ? ", writing anywhere in the workspace" : ""}${a.sockets === "outside" ? ", reaching programs outside the sandbox" : ""}`;
     case "cron.run":
       return `Run the schedule ${named("schedule", a.id, `#${fmtVal(a.id)}`)} now`;
     case "builds.run":

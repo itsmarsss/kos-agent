@@ -398,6 +398,7 @@ describe("each account's jail", () => {
     const run = jailedServer(own, { program, install: "node", args: ["server.js"], accounts: dir, what: "the test server", platform: "darwin", contained: false });
     expect(run.jail).toBe("kos");
     const lines = run.args[1]!.split("\n");
+    expect(lines).toContain("(deny network-outbound (remote unix-socket))");
     // Every account's folder unreadable, its own read back after; writes only in its own server folders; no rule lets another account's in.
     const denyAll = lines.indexOf(`(deny file-read* (subpath "${dir}"))`);
     const allowOwn = lines.findIndex((l) => l.startsWith("(allow file-read*") && l.includes(`(subpath "${own.root}")`));

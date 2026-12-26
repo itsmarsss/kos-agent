@@ -1,5 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,10 +11,11 @@ import { SecretsRegistry } from "../secrets/secrets.js";
 import { vaultDir } from "../secrets/vault.js";
 import { Workspace } from "../store/workspace.js";
 import { bubblewrap, natTool } from "../sandbox/bwrap.js";
-import { underAuto } from "../kernel/caller.js";
+import { tainting, underAuto } from "../kernel/caller.js";
+import { Taint } from "../risk/taint.js";
 import { programOf } from "../risk/rules.js";
 import { CONTAINED_BEYOND_AUTO } from "../risk/beyondauto.js";
-import { CONFIG_REFUSED, CONTAINER_SECRET_REFUSED, createShellModule, DATABASE_REFUSED, namesDatabase, runShell, type ShellResult } from "./shell.js";
+import { CONFIG_REFUSED, CONTAINER_SECRET_REFUSED, createShellModule, DATABASE_REFUSED, namesDatabase, refusedSocket, runShell, SOCKETS_HINT, SOCKETS_NOWHERE, SOCKETS_REACH, SOCKETS_TAINTED, type ShellResult } from "./shell.js";
 
 const onMac = process.platform === "darwin";
 /** KOS's own jail holds it here: macOS's sandbox, or bubblewrap on Linux with a NAT for the runs that use the network. */
@@ -29,6 +31,81 @@ describe("naming the program a command runs", () => {
   it("is nothing for a chain, a pipeline, a substitution or an assignment", () => {
     for (const c of ["git status && rm -rf x", "cat a | sh", "ls; rm x", "echo $(id)", "echo `id`", "X=1 cmd", "a\nb", ""]) {
       expect(programOf(c)).toBeUndefined();
+    }
+  });
+});
+
+describe("shell.run and sockets outside the workspace", () => {
+  let root: string;
+  let ws: Workspace;
+  const shell = async (options: Parameters<typeof createShellModule>[0]): Promise<ToolRegistry> => {
+    const registry = new ToolRegistry();
+    await createShellModule({ timeoutSeconds: 10, ...options }).activate(toolRegistryContext(registry, { workspace: ws, db: ws.db, secrets: new SecretsRegistry() }));
+    return registry;
+  };
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "kos-shell-sockets-"));
+    ws = Workspace.open(root);
+  });
+  afterEach(() => {
+    ws.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("asks for them by name each time, even for a line that reads, and says what they are worth", async () => {
+    const registry = await shell({ contained: false, platform: "darwin" });
+    // Held: no saved, session, learned or Auto yes covers it.
+    expect(registry.classify("shell.run", { command: "ls", sockets: "outside" })).toEqual({
+      tier: "risky",
+      escalated: false,
+      reason: `a command that may write, ${SOCKETS_REACH}`,
+      reached: true,
+      held: SOCKETS_REACH,
+      neverLearned: true,
+      beyondAuto: SOCKETS_REACH,
+    });
+    expect(registry.classify("shell.run", { command: "ls" }).tier).toBe("safe");
+    expect(registry.classify("shell.run", { command: "docker ps" }).held).toBeUndefined();
+  });
+
+  it("refuses them to a turn that read outside text, and off a Mac, where there are none", async () => {
+    const mac = await shell({ contained: false, platform: "darwin" });
+    const call = { command: "docker ps", sockets: "outside" };
+    expect(await mac.refusal("shell.run", call)).toBeUndefined();
+    expect(await tainting.run(new Taint([{ kind: "page", where: "attacker.example" }]), () => mac.refusal("shell.run", call))).toBe(SOCKETS_TAINTED);
+    const offered = (r: ToolRegistry): boolean => JSON.stringify(r.defs().find((d) => d.name === "shell.run")).includes('"sockets"');
+    expect(offered(mac)).toBe(true);
+    for (const options of [{ contained: true }, { contained: false, platform: "linux" as const }]) {
+      const elsewhere = await shell(options);
+      expect(await elsewhere.refusal("shell.run", call)).toBe(SOCKETS_NOWHERE);
+      expect(offered(elsewhere)).toBe(false);
+    }
+  });
+
+  it("knows a refused socket by what Docker, tmux, Postgres, ssh and Node say of one", () => {
+    for (const said of [
+      "permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: dial unix /var/run/docker.sock: connect: operation not permitted",
+      "error connecting to /private/tmp/tmux-501/default (Operation not permitted)",
+      'psql: error: connection to server on socket "/tmp/.s.PGSQL.5432" failed: Operation not permitted',
+      "Error: connect EPERM /tmp/s",
+    ]) expect(refusedSocket(said), said).toBe(true);
+    for (const said of ["Error: connect EPERM 127.0.0.1:4317 - Local (0.0.0.0:0)", "touch: /etc/x: Operation not permitted", "connect ECONNREFUSED /tmp/s", ""]) expect(refusedSocket(said), said).toBe(false);
+  });
+
+  it.runIf(onMac)("tells a command refused one of the option, which lets it through", async () => {
+    const dir = mkdtempSync("/tmp/kos-o-");
+    const server = createServer((c) => c.end("hello\n")).listen(join(dir, "s"));
+    try {
+      const registry = await shell({});
+      const run = async (input: Record<string, unknown>): Promise<ShellResult & { hint?: string }> => JSON.parse((await registry.execute("shell.run", { command: `"${process.execPath}" -e 'require("net").connect("${dir}/s").pipe(process.stdout)'`, ...input })).content) as ShellResult;
+      const refused = await run({});
+      expect(refused.exitCode).not.toBe(0);
+      expect(refused.hint).toBe(SOCKETS_HINT);
+      expect(await run({ sockets: "outside" })).toMatchObject({ exitCode: 0, stdout: "hello\n" });
+      expect((await run({ command: "exit 3" })).hint).toBeUndefined();
+    } finally {
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
