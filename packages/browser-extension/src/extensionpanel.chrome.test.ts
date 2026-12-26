@@ -818,7 +818,7 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await clear();
     // Given back by a chat that is there still, while another is shown: back in its own box, not in this one's.
     expect(await call("chat.status", { chat: "chrome:owner", conversation: "chrome:owner", said: "water the plants", error: "Not sent: Stop was pressed before KOS read this.", unread: "water the plants" })).toMatchObject({ ok: true });
-    await reads("document.body.innerText.includes('Not sent: kept in the other chat.')", true);
+    await reads("document.body.innerText.includes('Not sent: kept in chrome:owner.')", true);
     await reads(BOX, "");
     await show("chrome:owner");
     await reads(BOX, "water the plants");
@@ -849,6 +849,126 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await show("c2", false);
     await reads(BOX, "mow the lawn");
   }, 60_000);
+
+  it("keeps the owner's words in one place, whichever way they go", async () => {
+    const panel = await chatting();
+    await slowed(panel);
+    await toFront(panel);
+    const read = (expression: string): Promise<unknown> => devtools.evaluate(panel, expression);
+    const settles = async (expression: string, wanted: unknown, what: string): Promise<void> => {
+      for (let i = 0; i < 300 && (await read(expression)) !== wanted; i++) await until(() => false, 50);
+      expect(await read(expression), `${what}: ${expression}`).toEqual(wanted);
+    };
+    const BOX = "document.querySelector('textarea').value";
+    const TITLE = "document.querySelector('.chat-head').innerText";
+    const show = async (conversation: string | null, title = conversation ?? "none", more: Record<string, unknown> = {}): Promise<void> => {
+      expect(await call("chat.show", { conversation, title, messages: [], takesChat: true, ...more })).toMatchObject({ ok: true });
+      await settles(`${TITLE}.includes(${JSON.stringify(title)})`, true, title);
+    };
+    const status = (data: Record<string, unknown>): Promise<Record<string, unknown>> => call("chat.status", { conversation: data["chat"] ?? null, ...data });
+    const typed = async (text: string): Promise<void> => {
+      await read("document.querySelector('textarea').focus()");
+      await devtools.send("Input.insertText", { text }, panel);
+      await settles(BOX, text, text);
+    };
+    const count = (): number => events.filter((e) => e.name === "chat.send").length;
+    const enter = async (): Promise<void> => {
+      const from = count();
+      await read("void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+      await until(() => count() > from);
+    };
+    /** What a chat's box holds once shown, then left empty for the next way. */
+    const inBox = async (chat: string): Promise<unknown> => {
+      await show(chat);
+      await until(() => false, 100);
+      const held = await read(BOX);
+      await read("document.querySelector('textarea').select()");
+      await read("document.execCommand('delete')");
+      await settles(BOX, "", chat);
+      return held;
+    };
+    const unread = { error: "Not sent: Stop was pressed before KOS read this." };
+    const gone = { error: "Not sent: that chat is gone.", gone: true };
+    // Each way out: what KOS does once the words went from Garden, what is said of it, and where they are then.
+    const ways: { name: string; walk: (words: string) => Promise<unknown>; says?: string; garden?: string; kitchen?: string }[] = [
+      { name: "sent, the chat left", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen")) },
+      { name: "refused in sight", walk: async (said) => status({ chat: "garden", said, unread: said, ...unread }), says: unread.error, garden: "all" },
+      { name: "refused, the chat left", walk: async (said) => (await show("kitchen"), await status({ chat: "garden", said, unread: said, ...unread })), says: "Not sent: kept in garden.", garden: "all" },
+      { name: "failed, the chat left and come back to", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await show("kitchen"), await show("garden"), await status({ chat: "garden", said, error: "The model failed." })), says: "The model failed.", garden: "all" },
+      // Shown and refused in one breath, as KOS says it.
+      { name: "the chat gone", walk: async (said) => Promise.all([call("chat.show", { conversation: "kitchen", title: "kitchen", messages: [], takesChat: true }), status({ chat: "garden", said, ...gone })]), says: gone.error, kitchen: "all" },
+      { name: "the chat gone after KOS took them", walk: async (said) => (await status({ chat: "garden", said, taken: true }), await Promise.all([call("chat.show", { conversation: "kitchen", title: "kitchen", messages: [], takesChat: true }), status({ chat: "garden", said, ...gone })])), says: gone.error, kitchen: "all" },
+      { name: "never taken, the chat left", walk: async () => show("kitchen"), says: "Not sent: kept in garden.", garden: "all" },
+      { name: "never taken, though KOS says something else meanwhile", walk: async () => status({ chat: "garden", story: "› Looking", said: "Summarize this page" }), says: "KOS did not take that", garden: "all" },
+    ];
+    const found: unknown[] = [];
+    const wanted: unknown[] = [];
+    for (const [i, { name, walk, says, garden, kitchen }] of ways.entries()) {
+      const words = `water plant ${i}`;
+      await show("garden");
+      await typed(words);
+      await enter();
+      await walk(words);
+      const said = `document.body.innerText.includes(${JSON.stringify(says ?? "")})`;
+      for (let j = 0; j < 300 && !(await read(said)); j++) await until(() => false, 50);
+      const told = await read(said);
+      found.push({ name, told, garden: await inBox("garden"), kitchen: await inBox("kitchen") });
+      wanted.push({ name, told: true, garden: garden ? words : "", kitchen: kitchen ? words : "" });
+    }
+    expect(found).toEqual(wanted);
+
+    // Typed on in the chat that is gone: that draft comes along with the words that went.
+    await show("garden");
+    await typed("water the plants");
+    await enter();
+    await typed("and the lawn");
+    await Promise.all([call("chat.show", { conversation: "kitchen", title: "kitchen", messages: [], takesChat: true }), status({ chat: "garden", said: "water the plants", ...gone })]);
+    await settles(BOX, "water the plants\nand the lawn", "the draft of a chat that is gone");
+    expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["water the plants\nand the lawn", ""]);
+
+    // A New chat KOS never made: what is said next is for the chat in sight, once that is known.
+    const last = (): unknown[] => [events.filter((e) => e.name === "chat.send").at(-1)?.data["text"], events.filter((e) => e.name === "chat.send").at(-1)?.data["chat"]];
+    await show("garden");
+    await read(`document.querySelector('.chat-head button[aria-label="New chat"]').click()`);
+    await settles("document.body.innerText.includes('KOS did not take that')", true, "/new lost");
+    expect(await inBox("garden")).toBe("");
+    await typed("feed the cat");
+    await enter();
+    expect(last()).toEqual(["feed the cat", "garden"]);
+    await status({ chat: "garden", said: "feed the cat", taken: true });
+
+    // Send pressed on a recording, and the chat left while KOS turns it to words: to the chat they were said in.
+    await read(
+      `(() => {
+        navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [] });
+        window.MediaRecorder = class extends EventTarget { state = "recording"; mimeType = "audio/webm"; start() {} stop() { this.state = "inactive"; const e = new Event("dataavailable"); e.data = new Blob(["words ".repeat(4000)]); this.dispatchEvent(e); this.ondataavailable?.(e); const end = new Event("stop"); this.dispatchEvent(end); this.onstop?.(end); } };
+      })()`,
+    );
+    expect(await devtools.evaluate(popup, `chrome.runtime.sendMessage({ type: "settings", patch: { chromeSpeech: false } })`)).toMatchObject({ ok: true });
+    expect(await call("chat.voice", { transcribe: true })).toMatchObject({ ok: true });
+    await settles(`!!${MIC}`, true, "the microphone");
+    const turned = (): typeof events => events.filter((e) => e.name === "voice.transcribe");
+    for (const answer of [{ text: "prune the roses" }, { error: "The model is busy." }]) {
+      await show("garden");
+      const from = count();
+      const asked = turned().length;
+      await read(`${MIC}.click()`);
+      await settles("!!document.querySelector('.composer-heard')", true, "recording");
+      await read(`${MIC}.click()`);
+      await until(() => turned().length > asked);
+      await show("kitchen");
+      expect(await call("chat.heard", { call: turned().at(-1)!.data["call"], ...answer })).toMatchObject({ ok: true });
+      if (answer.text !== undefined) {
+        await until(() => count() > from);
+        expect(last()).toEqual([answer.text, "garden"]);
+        expect(events.filter((e) => e.name === "chat.send").at(-1)?.data).toMatchObject({ voice: true });
+      } else {
+        await settles("document.querySelector('.voice-note')?.innerText.includes('The model is busy.') ?? false", true, "a recording that came to nothing");
+        expect(count()).toBe(from);
+      }
+      expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["", ""]);
+    }
+  }, 180_000);
 
   it("goes on only once KOS has the owner's words, however slow Chrome is to say which tab they were said beside", async () => {
     const panel = await chatting();

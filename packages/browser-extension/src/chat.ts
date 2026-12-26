@@ -315,7 +315,8 @@ function storied(c: Chat, message: Record<string, unknown>): Chat {
       const { chat, own } = without(c, said);
       return { ...chat, working: false, stories: [], live: [], ...(own ? { unsent: [...(c.unsent ?? []), own] } : {}) };
     }
-    return givenBack(c);
+    // Of a message this chat is not waiting for: what it does wait for is still on its way.
+    return said === undefined ? givenBack(c) : { ...c, working: c.sending.length > 0, stories: c.stories.filter((x) => x.said !== said) };
   }
   // That turn is done; one still going, or words still waiting, keep the foot. One that names no words ends them all.
   if (story === null) {
@@ -343,6 +344,12 @@ function framed(c: Chat, message: Record<string, unknown>): Chat {
   const entry = at >= 0 ? c.live[at]! : { ...(said !== undefined ? { said } : {}), frames: [] };
   const next = { ...entry, frames: [...entry.frames.filter((id) => id !== frame[0]), frame[0]] };
   return { ...c, pictures: keep(c.pictures, [frame]), live: at >= 0 ? c.live.map((x, i) => (i === at ? next : x)) : [...c.live, next] };
+}
+
+/** The chat with these words of the owner's no longer on their way, and nothing working on them. */
+export function notSent(c: Chat, said: string): Chat {
+  const { chat } = without(c, said);
+  return { ...chat, working: chat.sending.length > 0 || chat.stories.length > 0 };
 }
 
 /** Words that went from this panel and were never taken, back in the box for the owner to send again; nothing works on them. Another device's are that device's to give back. */

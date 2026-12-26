@@ -2275,7 +2275,7 @@ chrome.runtime.onConnect.addListener((port) => {
   port.onMessage.addListener((message: Record<string, unknown>) => {
     const done = ready.then(() => fromPanel(panel, message));
     if (message["type"] === "send") panel.sending = done.catch(() => undefined);
-    void done.catch((err: unknown) => port.postMessage({ type: "error", message: err instanceof Error ? err.message : String(err) }));
+    void done.catch((err: unknown) => port.postMessage({ type: "error", message: err instanceof Error ? err.message : String(err), ...(message["type"] === "send" ? { said: message["text"], chat: message["chat"] } : {}) }));
   });
   port.onDisconnect.addListener(() => {
     panels.delete(panel);
