@@ -104,17 +104,23 @@ public final class ChatModel: ObservableObject {
     public let detached: String?
     /// What the asking turn read that the owner did not write, as the host words it: warned of before any yes.
     public let after: String?
+    /// A yes is as good as full access: given only on the opened card.
+    public let openFirst: Bool
+
+    /// Its card is opened before a yes: there is a code to type on it, or a reason to read under it.
+    public var opensToApprove: Bool { openFirst || secret?.asksCode == true }
 
     public init(
       id: String, tool: String, summary: String? = nil, title: String? = nil, args: String? = nil, mechanics: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, tooLong: Bool = false, risk: String? = nil, why: String? = nil, reason: String? = nil,
       notice: String? = nil, warns: Bool = false, detail: String? = nil, always: String? = nil, alwaysTip: String? = nil, alwaysNote: String? = nil, asker: String? = nil, expires: Date? = nil,
-      chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil
+      chat: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, openFirst: Bool = false
     ) {
       self.id = id
       self.secret = secret
       self.detached = detached
       self.after = after
+      self.openFirst = openFirst
       self.summary = summary
       self.title = title
       self.chat = chat

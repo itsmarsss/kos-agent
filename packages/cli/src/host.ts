@@ -86,7 +86,7 @@ import { PortTakenError, portTakenMessage } from "./porttaken.js";
 import { bindRefusal } from "./bind.js";
 import { BootBox, backoffMs, portClaim, restartArgs, restartContained, retryableLogin, startSurface, stopWithin, whenUp } from "./lifecycle.js";
 import { rotateOwnLog } from "./logrotate.js";
-import { logPath } from "./service.js";
+import { logPath, serviceTurnedOff } from "./service.js";
 
 export interface HostOptions {
   rootDir: string;
@@ -1017,6 +1017,14 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   claudeCode();
   setInterval(claudeCode, 5 * 60_000).unref();
 
+  // Whether launchd still starts this KOS at login: any program of the owner's may turn that off. Read now and every five minutes.
+  let turnedOff: string | undefined;
+  const readService = (): void => void serviceTurnedOff(kernel.workspace.root).then((enable) => (turnedOff = enable), () => undefined);
+  if (!contained) {
+    readService();
+    setInterval(readService, 5 * 60_000).unref();
+  }
+
   /** The dashboard as the server answers it, but for the token, which a phone's asks of it go without. */
   const dashboard: DashboardServerOptions = {
     ...(staticDir ? { staticDir } : {}),
@@ -1033,6 +1041,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
       return kosVersion ? { ...kosVersion, ...(available ? { available } : {}) } : null;
     },
     claudeCode,
+    serviceTurnedOff: () => turnedOff,
     extensions: [
       computer.routes,
       webPush.routes,

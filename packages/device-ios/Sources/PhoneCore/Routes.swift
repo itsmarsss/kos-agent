@@ -51,17 +51,20 @@ public enum Routes {
     public let detached: String?
     /// What the asking turn read that the owner did not write, warned of before any yes.
     public let after: String?
+    /// A yes is as good as full access: given only on the opened card.
+    public let openFirst: Bool?
 
     public init(
       id: Int, tool: String, args: String? = nil, reason: String? = nil, summary: String? = nil, mechanics: String? = nil, title: String? = nil,
       steps: [StepLine]? = nil, said: String? = nil, place: String? = nil, risk: String? = nil, why: String? = nil,
       notice: String? = nil, detail: String? = nil, warns: Bool? = nil, conversationId: String? = nil, asker: String? = nil, requestedAt: Double, expiresAt: Double? = nil, always: String? = nil,
-      alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil
+      alwaysTip: String? = nil, alwaysNote: String? = nil, secret: ChatSecret? = nil, detached: String? = nil, after: String? = nil, openFirst: Bool? = nil
     ) {
       self.id = id
       self.secret = secret
       self.detached = detached
       self.after = after
+      self.openFirst = openFirst
       self.tool = tool
       self.args = args
       self.reason = reason
@@ -87,6 +90,11 @@ public enum Routes {
 
     /// An ask for a one-time code: decided only on its card, with the code typed there.
     public var asksCode: Bool { secret?.asksCode == true }
+    /// How its row offers a yes: by itself, or by opening the card that has a code to type or a reason to read first.
+    public var rowYes: (label: String, symbol: String, opens: Bool) {
+      if asksCode { return ("Type code", "key", true) }
+      return openFirst == true ? ("Open to approve", "doc.text", true) : ("Approve", "checkmark", false)
+    }
   }
 
   /// One already decided (`/api/approvals/history`), said in words.

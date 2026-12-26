@@ -222,6 +222,8 @@ export interface DashboardServerOptions {
   version?: () => (KosVersion & { available?: { sha: string; count: number | null; held: string[] } }) | null;
   /** Which Claude Code the SDK engine and builds run, its version, and why not when it cannot run (builds/claudecode.ts), for /api/status. */
   claudeCode?: () => ClaudeCodeStatus | undefined;
+  /** The command that turns KOS's launchd agent back on, when something turned it off, for /api/status. */
+  serviceTurnedOff?: () => string | undefined;
   /**
    * The dotenv file this host reads, so the settings page can write it. Must
    * be outside the workspace; writing is refused otherwise.
@@ -1001,6 +1003,7 @@ export async function handleApiRequest(
   if (method === "GET" && path === "/api/status") {
     const version = options.version?.();
     const claudeCode = options.claudeCode?.();
+    const serviceTurnedOff = options.serviceTurnedOff?.();
     return ok({
       halted: kernel.killSwitch.halted,
       queueDepth: kernel.queue.depth,
@@ -1038,6 +1041,7 @@ export async function handleApiRequest(
       host: hostFacts(options.opener ?? hostOpener(), options.contained),
       ...(version ? { version } : {}),
       ...(claudeCode ? { claudeCode } : {}),
+      ...(serviceTurnedOff ? { serviceTurnedOff } : {}),
     });
   }
 

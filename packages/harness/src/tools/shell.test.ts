@@ -15,7 +15,7 @@ import { tainting, underAuto } from "../kernel/caller.js";
 import { Taint } from "../risk/taint.js";
 import { programOf } from "../risk/rules.js";
 import { CONTAINED_BEYOND_AUTO } from "../risk/beyondauto.js";
-import { CONFIG_REFUSED, CONTAINER_SECRET_REFUSED, createShellModule, DATABASE_REFUSED, namesDatabase, refusedSocket, runShell, SOCKETS_HINT, SOCKETS_NOWHERE, SOCKETS_REACH, SOCKETS_TAINTED, type ShellResult } from "./shell.js";
+import { CONFIG_REFUSED, CONTAINER_SECRET_REFUSED, createShellModule, DATABASE_REFUSED, namesDatabase, refusedSocket, runShell, SOCKETS_HINT, SOCKETS_SHUT, SOCKETS_NOWHERE, SOCKETS_REACH, SOCKETS_TAINTED, type ShellResult } from "./shell.js";
 
 const onMac = process.platform === "darwin";
 /** KOS's own jail holds it here: macOS's sandbox, or bubblewrap on Linux with a NAT for the runs that use the network. */
@@ -64,6 +64,9 @@ describe("shell.run and sockets outside the workspace", () => {
       neverLearned: true,
       beyondAuto: SOCKETS_REACH,
     });
+    // A line that destroys says that too, in Auto as well.
+    const both = registry.classify("shell.run", { command: "rm -rf projects/books && docker ps", sockets: "outside" });
+    expect(both.beyondAuto).toBe(`${registry.classify("shell.run", { command: "rm -rf projects/books && docker ps" }).beyondAuto}, ${SOCKETS_REACH}`);
     expect(registry.classify("shell.run", { command: "ls" }).tier).toBe("safe");
     expect(registry.classify("shell.run", { command: "docker ps" }).held).toBeUndefined();
   });
@@ -101,6 +104,10 @@ describe("shell.run and sockets outside the workspace", () => {
       const refused = await run({});
       expect(refused.exitCode).not.toBe(0);
       expect(refused.hint).toBe(SOCKETS_HINT);
+      expect(SOCKETS_HINT).toContain("PGHOST=127.0.0.1");
+      // Where the option would be refused, it is not offered.
+      expect((await tainting.run(new Taint([{ kind: "page", where: "attacker.example" }]), () => run({}))).hint).toBe(SOCKETS_SHUT);
+      expect(SOCKETS_SHUT).not.toContain("sockets:");
       expect(await run({ sockets: "outside" })).toMatchObject({ exitCode: 0, stdout: "hello\n" });
       expect((await run({ command: "exit 3" })).hint).toBeUndefined();
     } finally {

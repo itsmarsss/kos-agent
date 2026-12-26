@@ -1,6 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import { FULL_ACCESS } from "@kos/shared";
+
 import { guestOrigin, turnStop, turnTaint, underAuto } from "../kernel/caller.js";
 import { MAINTENANCE } from "../kernel/caretaker.js";
 import { foldName, RESERVED } from "../kernel/files.js";
@@ -115,10 +117,12 @@ function wide(input: Record<string, unknown>): boolean {
 /** Asked for by name to let a command reach unix sockets outside the workspace. */
 export const OUTSIDE_SOCKETS = "outside";
 /** What the owner is told such a command can do. */
-export const SOCKETS_REACH = "can reach Docker and other programs outside the sandbox, as good as full access to this Mac";
+export const SOCKETS_REACH = `can reach Docker and other programs outside the sandbox, ${FULL_ACCESS} to this Mac`;
 export const SOCKETS_TAINTED = `sockets: "${OUTSIDE_SOCKETS}" is refused in a turn that has read text the owner did not write: ask the owner to run it in a terminal, or in a new message of theirs that reads nothing from outside`;
 export const SOCKETS_NOWHERE = `sockets: "${OUTSIDE_SOCKETS}" is only for KOS on a Mac: here no program outside is in a command's reach`;
-export const SOCKETS_HINT = `The sandbox refused a unix socket outside the workspace (Docker's, tmux's, ssh-agent's). If the task needs it, call again with sockets: "${OUTSIDE_SOCKETS}"; the owner is asked, as it is as good as full access.`;
+/** What a command refused such a socket is told; the option only where it would not be refused. */
+export const SOCKETS_SHUT = "The sandbox refused a unix socket outside the workspace (Docker's, tmux's, ssh-agent's, Postgres's in /tmp). A local Postgres answers without it: set PGHOST=127.0.0.1.";
+export const SOCKETS_HINT = `${SOCKETS_SHUT} For the rest, if the task needs it, call again with sockets: "${OUTSIDE_SOCKETS}"; the owner is asked, as it is ${FULL_ACCESS}.`;
 
 /** True when the call asks for sockets outside the workspace. */
 function outside(input: Record<string, unknown>): boolean {
@@ -316,7 +320,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           // A line judged read-only ran unasked, so it runs where the judgement cannot matter, as the line that judgement gives.
           const line = outside(input) ? undefined : readOnly(command);
           const result = await runShell(line ?? command, { workspaceRoot: ws.root, cwd, timeoutMs: seconds * 1000, maxOutput, readOnlyRun: line !== undefined, ...stopOf(turnStop.getStore()), ...(line === undefined && underAuto.getStore() ? { auto: true } : {}), ...(writes ? { writes } : {}), ...(outside(input) ? { outsideSockets: true } : {}), ...(hidden ? { hidden } : {}), ...(dirs ? { dirs } : {}) });
-          const hint = onMac && !outside(input) && result.exitCode !== 0 && refusedSocket(`${result.stderr}\n${result.stdout}`) ? { hint: SOCKETS_HINT } : {};
+          const hint = onMac && !outside(input) && result.exitCode !== 0 && refusedSocket(`${result.stderr}\n${result.stdout}`) ? { hint: turnTaint()?.tainted ? SOCKETS_SHUT : SOCKETS_HINT } : {};
           return JSON.stringify({ ...result, ...hint });
         },
         // Risky by floor, as the spec says; a line that provably only reads
@@ -342,7 +346,6 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           // What a chat's Auto runs unasked: only a line of reading and building programs (risk/shellauto.ts).
           // A line that destroys work says so first, as the reason the owner reads.
           beyondAuto: (input) => {
-            if (outside(input)) return SOCKETS_REACH;
             if (contained) return CONTAINED_BEYOND_AUTO;
             const command = typeof input["command"] === "string" ? input["command"] : "";
             const asked = typeof input["cwd"] === "string" && input["cwd"].trim() ? input["cwd"].trim() : ".";
@@ -351,7 +354,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
             try {
               cwd = placeFor(ws, ctx, asked).rel || ".";
             } catch {
-              return "runs in a folder the jail refuses";
+              return outside(input) ? SOCKETS_REACH : "runs in a folder the jail refuses";
             }
             // A file (not a folder) that is there outside scratch, by its path from the root: one the jail would not let the line reach is not there for it.
             const exists = (path: string): boolean => {
@@ -366,7 +369,9 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
               const home = /^(?:~|\$HOME|\$\{HOME\})(?:\/(.*))?$/.exec(path);
               return home ? home[1] || "." : join(cwd, path);
             };
-            return destructiveCommand(command, (path) => exists(fromRoot(path)), (path) => !outsideScratch(fromRoot(path))) || shellBeyondAuto(command, exists, cwd);
+            const own = destructiveCommand(command, (path) => exists(fromRoot(path)), (path) => !outsideScratch(fromRoot(path))) || shellBeyondAuto(command, exists, cwd);
+            // Both are said: what it destroys, and what it reaches.
+            return outside(input) ? [own, SOCKETS_REACH].filter(Boolean).join(", ") : own;
           },
           refuse: (input) => {
             if (outside(input) && !onMac) return SOCKETS_NOWHERE;

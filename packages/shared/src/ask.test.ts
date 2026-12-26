@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { alwaysTip, alwaysWords, askNotice, askPlace, askRisk, askView, BEYOND_AUTO_NOTE } from "./ask.js";
+import { alwaysTip, alwaysWords, askNotice, askPlace, askRisk, askView, BEYOND_AUTO_NOTE, FULL_ACCESS } from "./ask.js";
 import { actionSteps, stepText, summarizeAction, type StepLine } from "./format-action.js";
 
 const text = (lines: StepLine[] | undefined): string[] | undefined => lines?.map(stepText);
@@ -296,6 +296,18 @@ describe("why an ask asks, as the card says it", () => {
     expect(view.warns).toBeUndefined();
     expect(view.detail).toBeUndefined();
     expect(view.after).toBe("After reading: a page on platform.claude.com");
+  });
+
+  it("warns, and is opened before a yes, where the reason is as good as full access, whatever the tool", () => {
+    const reason = `a command that may write, can reach Docker, ${FULL_ACCESS} to this Mac`;
+    for (const tool of ["shell.run", "mcp.any.thing"]) {
+      const view = askView({ tool, args: { command: "docker ps" }, reason: `asked though the chat is in Auto: ${reason}` });
+      expect(view).toMatchObject({ openFirst: true, warns: true });
+      expect(view.notice).toContain(FULL_ACCESS);
+    }
+    const plain = askView({ tool: "shell.run", args: { command: "make" }, reason: "a command that may write" });
+    expect(plain.openFirst).toBeUndefined();
+    expect(plain.warns).toBeUndefined();
   });
 
   it("says a harmless-sounding name is the page's own, and warns", () => {

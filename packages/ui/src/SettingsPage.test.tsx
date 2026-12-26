@@ -406,6 +406,17 @@ describe("one save model", () => {
     expect(row.previousElementSibling?.getAttribute("data-field")).toBe("Engine");
   });
 
+  it("says on System when launchd no longer starts KOS, with the command that turns it back on, and nothing otherwise", async () => {
+    page("system");
+    await screen.findByText("Runs on");
+    expect(screen.queryByText("Start at login")).toBeNull();
+    cleanup();
+    vi.spyOn(api, "status").mockResolvedValue({ halted: false, queueDepth: 0, crons: 0, pendingApprovals: 0, serviceTurnedOff: "launchctl enable gui/501/dev.kos.host" });
+    page("system");
+    expect(await screen.findByText("Start at login")).toBeTruthy();
+    expect(screen.getByText("launchctl enable gui/501/dev.kos.host")).toBeTruthy();
+  });
+
   it("says before the choice what each engine bills: the subscription, or the API key once one is in the host's environment", async () => {
     page("models");
     expect(await screen.findByRole("button", { name: "Engine One, your subscription" })).toBeTruthy();

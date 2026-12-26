@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { launchdPlist, logPath, parsePrint, plistPath, workspaceOfPlist } from "./service.js";
+import { enableCommand, launchdPlist, logPath, parseDisabled, parsePrint, plistPath, workspaceOfPlist } from "./service.js";
 
 const spec = {
   label: "dev.kos.host",
@@ -66,6 +66,16 @@ describe("the launchd agent", () => {
     expect(workspaceOfPlist(launchdPlist(spec))).toBe("/Users/me/kos-workspace");
     expect(workspaceOfPlist(launchdPlist({ ...spec, workspace: "/Users/me/a&b <ws>" }))).toBe("/Users/me/a&b <ws>");
     expect(workspaceOfPlist("<plist/>")).toBeUndefined();
+  });
+
+  it("reads whether it is turned off out of launchctl print-disabled, for its own label alone", () => {
+    const said = (word: string): string => `disabled services = {\n\t\t"dev.kos.host.other" => disabled\n\t\t"dev.kos.host" => ${word}\n}\nlogin item associations = {\n}\n`;
+    expect(parseDisabled(said("disabled"), "dev.kos.host")).toBe(true);
+    // As older systems say it.
+    expect(parseDisabled(said("true"), "dev.kos.host")).toBe(true);
+    expect(parseDisabled(said("enabled"), "dev.kos.host")).toBe(false);
+    expect(parseDisabled("disabled services = {\n}\n", "dev.kos.host")).toBe(false);
+    expect(enableCommand("dev.kos.host")).toMatch(/^launchctl enable gui\/\d+\/dev\.kos\.host$/);
   });
 
   it("reads the pid out of launchctl print", () => {

@@ -1,8 +1,8 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -405,6 +405,51 @@ for (const path of process.argv.slice(2)) await new Promise((done) => connect(pa
     }
   });
 
+  it.runIf(process.platform === "darwin")("lets no link, rename or other spelling bring in an outside socket or a file it may not read or write", async () => {
+    const dir = realpathSync(mkdtempSync("/tmp/kos-l-"));
+    const ws = join(dir, "ws");
+    for (const name of ["ws", "ws/a", "ws/b", "out", "home"]) mkdirSync(join(dir, name));
+    writeFileSync(join(dir, "home/secret"), "made-up-secret");
+    writeFileSync(join(ws, "kos.sqlite"), "made-up-secret");
+    for (const path of ["out/f", "ws/b/f"]) writeFileSync(join(dir, path), "as it was");
+    writeFileSync(join(ws, "a/ask.mjs"), `import { connect } from "node:net";\nconnect(process.argv[2]).on("connect", () => { console.log("reached"); process.exit(); }).on("error", (e) => { console.log(e.code); process.exit(); });`);
+    const server = createServer((_q, r) => r.end("up")).listen(join(dir, "out/s"));
+    const wide = { workspaceRoot: ws, homes: [join(dir, "home")], hidden: [join(ws, "kos.sqlite")], readOnly: [join(ws, "kos.sqlite")], kosPorts: [], secretFiles: [] };
+    try {
+      if (!server.listening) await once(server, "listening");
+      for (const jail of [wide, { ...wide, writes: [join(ws, "a")] }]) {
+        const said = async (command: string): Promise<string> => {
+          const ran = await runCaptured(jailedCommand(command, jail), { cwd: join(ws, "a"), env: { PATH: "/usr/bin:/bin", HOME: ws }, timeoutMs: CHILD_MS, maxOutput: 10_000 });
+          return `${ran.stdout}${ran.stderr}`;
+        };
+        const ask = (path: string): string => `"${process.execPath}" ask.mjs ${path}`;
+        for (const command of [
+          `ln ${dir}/out/s hard; ${ask("hard")}`,
+          `ln -s ${dir}/out/s soft; ${ask("soft")}`,
+          `ln -s ${dir}/out folder; ${ask("folder/s")}`,
+          `mv ${dir}/out/s moved; ${ask("moved")}`,
+          ask(`/System/Volumes/Data${dir}/out/s`),
+        ]) {
+          expect(await said(command), command).not.toContain("reached");
+        }
+        for (const path of [`${dir}/home/secret`, `${ws}/kos.sqlite`]) {
+          expect(await said(`ln ${path} l; cat l; ln -s ${path} y; cat y; cp -c ${path} c; cat c; mv ${path} m; cat m; cat /System/Volumes/Data${path}; rm -f l y c`)).not.toContain("made-up-secret");
+        }
+        await said(`ln ${dir}/out/f w; echo changed > w; rm -f w`);
+        expect(readFileSync(join(dir, "out/f"), "utf8")).toBe("as it was");
+        // Its own files link as ever, which git clone and pnpm do.
+        expect(await said("echo mine > own; ln own own2 && cat own2; rm -f own own2 hard soft folder")).toContain("mine");
+      }
+      await runCaptured(jailedCommand(`ln ${ws}/b/f w; echo changed > w`, { ...wide, writes: [join(ws, "a")] }), { cwd: join(ws, "a"), env: { PATH: "/usr/bin:/bin" }, timeoutMs: CHILD_MS, maxOutput: 1000 });
+      expect(readFileSync(join(ws, "b/f"), "utf8")).toBe("as it was");
+      // The same question outside a jail is answered: the checks above can fail.
+      expect(spawnSync(process.execPath, [join(ws, "a/ask.mjs"), join(dir, "out/s")], { encoding: "utf8", timeout: CHILD_MS }).stdout).toContain("reached");
+    } finally {
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.runIf(process.platform === "darwin")("leaves a server that asks after its parent an answer it can tell from a dead one", async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "kos-jail-parent-")));
     writeFileSync(join(dir, "ask.mjs"), "let said = 'alive'; try { process.kill(process.ppid, 0); } catch (e) { said = e.code; } console.log(said, process.ppid === 1 ? 'orphan' : 'child');");
@@ -465,7 +510,7 @@ int main(int c, char **v) {
         expect(await outside(`launchctl print ${domain}/${label}`)).toContain("state = running");
         const pid = async (): Promise<string | undefined> => /\tpid = (\d+)/.exec(await outside(`launchctl print ${domain}/${label}`))?.[1];
         const before = await pid();
-        // Not `disable`: launchd does that for anyone, and no rule open to KOS stops it (docs/security.md).
+        // Not `disable`: launchd does that for anyone, a sealed run included, and no rule open to KOS stops it (docs/security.md).
         await jailed(`./ctl kickstart -k ${domain}/${label}; ./ctl setenv KOS_MADE_UP ${value}`);
         expect(before).toBeDefined();
         expect(await pid()).toBe(before);
