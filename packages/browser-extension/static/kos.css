@@ -319,7 +319,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 /* The kit's message box (docs/components.md) round the panel's field. */
 .composer { position: relative; margin: 8px 12px 12px; }
 /* The selection going with the next words: the kit's QuoteLine. */
-.composer-quote { margin: 0 0 4px -4px; }
+.composer-quote { margin: 0 0 4px -6px; }
 
 /* The / and @ menu, over the box: what the owner can type next. */
 .ac-menu { position: absolute; z-index: 4; left: 0; right: 0; bottom: calc(100% + 6px); margin: 0; padding: 3px; list-style: none; max-height: 260px; overflow-y: auto; border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--panel); box-shadow: var(--float); }
@@ -328,7 +328,7 @@ body.side { width: auto; height: 100vh; padding: 0; overflow: hidden; }
 .ac-label { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 500; }
 .ac-hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
 
-.composer textarea { display: block; width: 100%; box-sizing: border-box; max-height: 40vh; padding: 0.3rem 0; resize: none; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: var(--text-lg); line-height: 1.5; }
+.composer textarea { display: block; width: 100%; box-sizing: border-box; max-height: 40vh; padding: calc(0.3rem + 1px) calc(0.1rem + 1px); resize: none; border: 0; outline: none; background: none; color: var(--text); font: inherit; font-size: var(--text-lg); line-height: 1.5; }
 .composer textarea::placeholder { color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .panel-error { margin: 0 14px; }
 

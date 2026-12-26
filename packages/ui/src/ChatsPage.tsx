@@ -15,7 +15,7 @@ import { createPortal } from "react-dom";
 
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { fileRef, runningTail, timeWords, stepMechanics, summarizeAction, timeMarks, type UndoTurn } from "@kos/shared";
-import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, Menu, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, type Drafts, useHeardBox, useHeldMenu, VoiceNote, useSheetMode, useStopping, Waiting } from "@kos/kit";
+import { announce, backIn, BrowserRecognizer, dictated, browserSpeech, ChatFlags, COMPOSER_ROWS, type Crumb, GrowMore, heldItems, HEARD_MARK_ID, type HeardMark, HoldMore, Menu, type MenuItem, MessageBox, micAccess, NavIcon, NotFound, PageBar, rise, showAt, stoppingWords, toast, TranscriptLoading, Unconfirmed, type Recognizer, useAutoGrow, useBoxVoice, useGrowing, useHeardBox, wordsIn, type Drafts, useHeldMenu, VoiceNote, useSheetMode, useStopping, Waiting } from "@kos/kit";
 import { keep, peek } from "./resource.js";
 import { voiceConsent } from "./voiceconsent.js";
 import { ArchiveIcon, type BlockActions, Chips, Field, MessageTime, SearchField, SheetFoot, When, Timed, TimeLine, card, ChevronLeft, CloseIcon, ComposeIcon, CopyIcon, Count, ease, EditIcon, EmptyState, Face, faceLookOf, ForkIcon, HashIcon, IconButton, KOS_SEED, listItem, Markdown, MentionNames, moodOf, MoreIcon, PanelIcon, RefChip, spring, stagger, StatusDot, useFocusTrap, useKosLook, useOverlayScroll, WorkingDots, WrenchIcon } from "@kos/kit";
@@ -202,15 +202,8 @@ export interface ChatsPageProps {
   onComposed?: () => void;
 }
 
-
 /** Each chat's unsent words, kept while another page of the dashboard is open. In memory alone: a draft may hold a secret. */
 export const chatDrafts: Drafts = new Map();
-
-/** A title cut to a length, with an ellipsis: the composer's placeholder names the chat however long it is. */
-
-function clipped(title: string, max: number): string {
-  return title.length > max ? `${title.slice(0, max - 1).trimEnd()}…` : title;
-}
 
 /** What a message is besides what the composer holds: a block's Send, one that did not reach KOS sent again, or words just heard. */
 interface Given {
@@ -1516,6 +1509,7 @@ export function ChatsPage({
     // Read again once a turn lands.
     refreshKey: sendingIn === null ? 1 : 0,
     anchor: plusRef,
+    back: inputRef,
     compact: draft.trim() === "" ? () => typeIn("/compact ") : undefined,
   });
 
@@ -2935,7 +2929,7 @@ export function ChatsPage({
                       <VoiceNote view={mic.view} onAllow={mic.allow} />
                     </>
                   }
-                  words={draft.trim() === "" && attachments.files.length === 0 ? "none" : box.draft.mark ? "heard" : "typed"}
+                  words={wordsIn(box.draft, attachments.files.length > 0)}
                   sendable={!reach.down && (draft.trim() !== "" || attachments.files.length > 0)}
                   oneLine={phoneRows}
                   usable={!reach.down}
@@ -2956,7 +2950,9 @@ export function ChatsPage({
                   plusNote={memory.note}
                   plusRef={plusRef}
                   voice={mic.voice}
+                  hints={reach.down ? ["KOS is not answering, retrying", "Not connected"] : mic.hint ? [mic.hint] : [...(narrow ? [] : [`Message ${active.title}, / for commands, @ to name things`]), `Message ${active.title}`, "Message"]}
                 >
+                  {(hint) => (
                     <HighlightedInput value={draft} textareaRef={inputRef} channels={channelNames}>
                     <textarea
                       className="hl-area"
@@ -2967,18 +2963,7 @@ export function ChatsPage({
                       aria-describedby={box.draft.mark ? HEARD_MARK_ID : undefined}
                       rows={1}
                       value={draft}
-                      // On a narrow window the hints ran out of the box: who it goes to is the part to keep.
-                      placeholder={
-                        reach.down
-                          ? phoneRows
-                            ? "Not connected"
-                            : "KOS is not answering, retrying"
-                          : mic.hint
-                            ? mic.hint
-                            : narrow
-                            ? `Message ${clipped(active.title, 20)}`
-                            : `Message ${clipped(active.title, 32)}, / for commands, @ to name things`
-                      }
+                      placeholder={hint}
                       onChange={(e) => {
                         mic.machine?.clearNote();
                         setDraft(e.target.value);
@@ -3028,6 +3013,7 @@ export function ChatsPage({
                       }}
                     />
                     </HighlightedInput>
+                  )}
                 </MessageBox>
                 {picker.field}
                 {memory.panel}

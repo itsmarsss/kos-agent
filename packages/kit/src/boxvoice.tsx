@@ -145,6 +145,14 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
     },
   });
   machineNow.current = mic?.machine;
+  // The box was emptied: what was said of the words that were in it goes with them.
+  const filled = box.draft.text.trim() !== "";
+  const had = useRef({ filled, seat: box.seat });
+  useEffect(() => {
+    const was = had.current;
+    had.current = { filled, seat: box.seat };
+    if (was.filled && !filled && was.seat === box.seat) machineNow.current?.clearNote();
+  }, [filled, box.seat]);
   // Dictating more ended with nothing more heard: what the box holds goes alone, if Send was pressed.
   const active = mic?.view.active === true;
   useEffect(() => {
@@ -157,6 +165,13 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
   const { machine, view } = mic;
   // Hands-free with words of the owner's in the box, the field is theirs: what is heard is said over it.
   const beside = adding.current ? adding.current.beside === true : view.handsFree && box.draft.text.trim() !== "";
+  /** A recording has no words yet: it is turned to them, and they join what the box holds by then. */
+  const transcribe = (): boolean => {
+    if (view.live || view.state.kind !== "listening") return false;
+    adding.current = { send: false, beside: true };
+    machine.press();
+    return true;
+  };
   const finish = (): void => {
     if (!adding.current) return machine.press();
     // Not listening yet, there is nothing more to wait for.
@@ -181,12 +196,14 @@ export function useBoxVoice({ recognizer, go, ...use }: BoxVoiceUse): BoxVoiceSt
       },
       finish,
       ends,
+      end: () => {
+        if (transcribe()) return;
+        adding.current = undefined;
+        const kept = machine.end();
+        if (kept) box.put(dictated(box.now(), kept.words, kept.duringSession));
+      },
       take: () => {
-        // A recording has no words yet: it is turned to them, and they join what is typed meanwhile.
-        if (!view.live && view.state.kind === "listening") {
-          adding.current = { send: false, beside: true };
-          return machine.press();
-        }
+        if (transcribe()) return;
         adding.current = undefined;
         const taken = machine.yield();
         if (!taken) return;
@@ -240,11 +257,11 @@ export function VoiceNote({ view, onAllow }: { view: VoiceView | undefined; onAl
  * The machine as the message box's microphone. `adding`, the words heard
  * join the box's and wait there; otherwise a press or a pause sends them.
  * `text` is the box's, `start` its microphone, `finish` its Send while
- * listening, `ends` before anything else that ends it, and `take` what was
- * heard so far put in the box for the owner to type on. `beside`, the field
+ * listening, `ends` before anything else that ends it, `end` that keeps what
+ * was heard, and `take` the same for the owner to type on. `beside`, the field
  * is the owner's meanwhile.
  */
-function boxVoice({ machine, view }: Voice, box: { adding: boolean; beside: boolean; text: string; start: () => void; finish: () => void; ends: () => void; take: () => void; more: (held: boolean) => void }): BoxVoice {
+function boxVoice({ machine, view }: Voice, box: { adding: boolean; beside: boolean; text: string; start: () => void; finish: () => void; ends: () => void; end: () => void; take: () => void; more: (held: boolean) => void }): BoxVoice {
   const waiting = view.state.kind === "asking" ? "Asking…" : view.state.kind === "finishing" && !view.live ? "Transcribing…" : "Listening…";
   return {
     mic: view.muted ? "muted" : view.handsFree ? "handsfree" : view.active ? "dictating" : "off",
@@ -259,6 +276,7 @@ function boxVoice({ machine, view }: Voice, box: { adding: boolean; beside: bool
       box.ends();
       machine.cancel();
     },
+    end: box.end,
     take: box.take,
     ...(view.live ? { handsFree: { on: () => machine.setHandsFree(true), mute: () => (box.ends(), machine.mute()), unmute: () => machine.unmute() } } : {}),
     hold: { began: () => machine.hold(), ended: () => machine.release() },

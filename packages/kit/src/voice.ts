@@ -410,9 +410,8 @@ export class VoiceMachine {
    * has no words to keep, which is said. Hands-free stays on and listens afresh.
    */
   drop(why: "stopped" | "offline" = "stopped"): void {
-    // Muted, a Stop ends the listening rather than open the microphone again or leave a mute behind; the line going changes nothing.
-    if (this.muted) return why === "stopped" ? this.cancel() : undefined;
-    if (!this.active) return;
+    // Muted, there is nothing being heard: the mute is the owner's, and stays.
+    if (this.muted || !this.active) return;
     if (!this.handsFree) {
       const said = plain(this.words);
       const recorded = !this.recognizer.live && this.state.kind !== "asking";
@@ -451,6 +450,22 @@ export class VoiceMachine {
     this.cancel();
     if (said) this.keep(said, "stopped");
     return recorded ? RECORDING_DROPPED : undefined;
+  }
+
+  /**
+   * The owner ends it and keeps the words: what was heard so far is theirs, for the box, and nothing listens,
+   * hands-free too. Where hands-free took only Stop, what it heard is kept as it would be at any other end.
+   */
+  end(): { words: string; duringSession: boolean } | undefined {
+    const words = plain(this.words);
+    const { during: duringSession } = this;
+    const only = this.onlyStop();
+    this.cancel();
+    if (!words) return undefined;
+    if (!only) return { words, duringSession };
+    this.keep(words, "working");
+    this.hooks.changed();
+    return undefined;
   }
 
   /**

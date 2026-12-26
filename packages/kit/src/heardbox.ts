@@ -7,6 +7,7 @@
  * undo or a paste, after the box was emptied.
  */
 
+import type { BoxWords } from "@kos/shared";
 import { useMemo, useRef, useState } from "react";
 
 import type { Unsent } from "./voice.js";
@@ -29,6 +30,8 @@ export interface Draft {
   text: string;
   /** Heard words are in the box. */
   mark?: HeardMark;
+  /** Beside heard words the owner's own hand is in it. */
+  byHand?: true;
   /** Heard phrases of two words or more that were in it, the latest last. */
   phrases: { words: string; mark: HeardMark }[];
 }
@@ -40,12 +43,24 @@ const joinedMarks = (a: HeardMark, b: HeardMark | undefined): HeardMark => (b ? 
 
 /** The box changed, by any hand. Typed a letter at a time, words heard before are the owner's own. */
 export function changed(d: Draft, text: string): Draft {
-  const { mark: _was, ...rest } = d;
+  const { mark: _was, byHand: _hand, ...rest } = d;
   if (!text.trim()) return { ...rest, text };
   const next = { ...d, text };
   if (text.length === d.text.length + 1) return next;
   const back = d.phrases.filter((p) => text.includes(p.words) && !d.text.includes(p.words));
   return back.length ? { ...next, mark: back.reduce((mark, p) => joinedMarks(p.mark, mark), d.mark)! } : next;
+}
+
+/** The box as the owner's own hand changed it. */
+function typedOn(d: Draft, text: string): Draft {
+  const next = changed(d, text);
+  return next.mark ? { ...next, byHand: true } : next;
+}
+
+/** What the box holds, for the row of controls under it (packages/shared's table): a file is the owner's own hand. */
+export function wordsIn({ text, mark, byHand }: Draft, files = false): Exclude<BoxWords, "hearing"> {
+  if (!text.trim()) return files ? "typed" : "none";
+  return !mark ? "typed" : byHand || files ? "edited" : "heard";
 }
 
 /** Words after what is in the box, a space between. */
@@ -58,7 +73,7 @@ function put(d: Draft, text: string, added: Words[]): Draft {
   return added.reduce<Draft>((now, { words, mark }) => {
     if (!mark) return now;
     const phrases = words.trim().split(/\s+/).length > 1 ? [...now.phrases, { words, mark }].slice(-REMEMBERED) : now.phrases;
-    return { ...now, mark: joinedMarks(mark, now.mark), phrases };
+    return { ...now, mark: joinedMarks(mark, now.mark), ...(d.text.trim() && !d.mark ? { byHand: true as const } : {}), phrases };
   }, changed(d, text));
 }
 
@@ -126,7 +141,7 @@ export function useHeardBox(chat = "", seat = chat, kept?: Drafts): HeardBox {
       drafts.current.set(of(named), next);
       draw((n) => n + 1);
     };
-    return { now, put, setText: (next: string | ((was: string) => string)) => put(changed(now(), typeof next === "string" ? next : next(now().text))) };
+    return { now, put, setText: (next: string | ((was: string) => string)) => put(typedOn(now(), typeof next === "string" ? next : next(now().text))) };
   }, []);
   return { chat, seat, draft: ways.now(chat), ...ways };
 }

@@ -643,6 +643,18 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     // Cut off by the change, what was being heard waits there too, unsent.
     await reads(BOX, "water the red? the television");
 
+    // What answers, by its name: the engine's default named for what it runs, or the provider's own word for an id.
+    const chip = "document.querySelector('.composer-left > .composer-chip').innerText.trim()";
+    expect(await call("chat.models", { current: "", choices: ["", "large"], labels: { "": "Default: Large 5", large: "Large 5" } })).toMatchObject({ ok: true });
+    await reads(chip, "Large 5 · Ask");
+    await devtools.evaluate(panel, "document.querySelector('.composer-left > .composer-chip').click()");
+    await reads("document.querySelector('.box-menu-rows button')?.innerText", "Default Large 5");
+    await devtools.evaluate(panel, "document.querySelector('.composer-left > .composer-chip').click()");
+    await reads("!!document.querySelector('.box-menu')", false);
+    expect(await call("chat.models", { current: "vendor/large-5", choices: ["vendor/large-5"], names: { "vendor/large-5": "Large 5" } })).toMatchObject({ ok: true });
+    await reads(chip, "Large 5 · Ask");
+    expect(await devtools.evaluate(panel, "document.querySelector('textarea').placeholder")).toBe("Message KOS");
+
     // The evals' own way into Auto, through the box as it is.
     const evals = join(import.meta.dirname, "../../../scripts/evals/lib/panel.mjs");
     const { autoOn } = (await import(evals)) as { autoOn: (q: (expression: string) => Promise<unknown>) => Promise<boolean> };

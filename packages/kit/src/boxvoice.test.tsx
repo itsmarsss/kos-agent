@@ -257,4 +257,37 @@ describe("the message box's microphone", () => {
     await then(() => ear.heard("the outline", true));
     expect(boxed).toEqual(["heard: Tomorrow: the outline"]);
   });
+
+  it("ends on Escape with what was heard kept in the box, hands-free too, and sends nothing", async () => {
+    for (const way of ["pressed", "hands-free"] as const) {
+      const s = surface();
+      await s.then(() => (way === "pressed" ? s.now().voice!.start() : s.now().voice!.handsFree!.on()));
+      await s.then(() => s.ear.heard("book the lab", false));
+      await s.then(() => s.now().voice!.end());
+      expect(s.now(), way).toMatchObject({ covers: false, open: false, voice: { mic: "off" }, box: { draft: { text: "book the lab", mark: { duringSession: false } } } });
+      expect(s.sent, way).toEqual([]);
+      s.unmount();
+    }
+    // Its own Send pressed first is taken back, the words with it.
+    const s = surface();
+    act(() => s.now().box.setText("Tomorrow:"));
+    await s.then(() => s.now().voice!.more(false));
+    await s.then(() => s.ear.heard("the outline", false));
+    await s.then(() => s.now().voice!.send());
+    await s.then(() => s.now().voice!.end());
+    expect([s.boxed, s.sent, s.now().box.draft.text]).toEqual([[], [], "Tomorrow: the outline"]);
+  });
+
+  it("stays muted through a Stop, and says why words were kept only while they are there", async () => {
+    const { ear, now, then } = surface({ stoppable: true });
+    await then(() => now().voice!.handsFree!.on());
+    await then(() => ear.heard("and the legend", false));
+    await then(() => now().voice!.handsFree!.mute());
+    expect(now()).toMatchObject({ view: { note: "Not sent: muted." }, box: { draft: { text: "and the legend" } } });
+    await then(() => now().drop());
+    expect(now().voice).toMatchObject({ mic: "muted" });
+    act(() => now().box.setText(""));
+    expect(now().view!.note).toBeUndefined();
+    expect(now().voice).toMatchObject({ mic: "muted" });
+  });
 });

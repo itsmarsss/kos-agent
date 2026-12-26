@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactElement, type RefObject } from "react";
 import type { MenuItem, MessageBoxProps } from "@kos/kit";
 
 import { api, type ContextUse } from "./api.js";
+import { isCoarse } from "./touch.js";
 import { RecallPanel, recallCounts } from "./TurnRecall.js";
 
 /**
@@ -56,7 +57,7 @@ export interface ChatMemory {
 }
 
 /** `refreshKey` is bumped when a turn finishes, so the figures keep up; `compact` puts /compact in the box, or is absent while the box holds something. */
-export function useChatMemory({ conversationId, refreshKey, anchor, compact }: { conversationId: string | undefined; refreshKey: number; anchor: RefObject<HTMLElement | null>; compact?: (() => void) | undefined }): ChatMemory {
+export function useChatMemory({ conversationId, refreshKey, anchor, back, compact }: { conversationId: string | undefined; refreshKey: number; anchor: RefObject<HTMLElement | null>; /** Where the focus goes once it is shut; under a finger, where it would bring the keyboard up, what it hangs from. */ back: RefObject<HTMLElement | null>; compact?: (() => void) | undefined }): ChatMemory {
   const [use, setUse] = useState<ContextUse | null>(null);
   // Open for the recall it was opened on: the next turn's, or none, shuts it.
   const [openAt, setOpenAt] = useState<number | null>(null);
@@ -102,7 +103,7 @@ export function useChatMemory({ conversationId, refreshKey, anchor, compact }: {
           onLeave={() => setOpenAt(null)}
           onClose={() => {
             setOpenAt(null);
-            anchor.current?.focus();
+            (isCoarse() ? anchor : back).current?.focus();
           }}
         />
       ) : null,

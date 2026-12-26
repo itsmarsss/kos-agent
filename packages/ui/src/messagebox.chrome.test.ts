@@ -1,0 +1,404 @@
+import { existsSync, readFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import type { Plugin } from "esbuild";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { launchChrome, type TestChrome } from "./chrometest.js";
+
+/**
+ * The message box where the owner uses it: the dashboard's own page in a
+ * real Chrome, with made-up answers and a recognizer played in the page. Real
+ * keys, a real mouse and a finger: where the focus is after each control,
+ * what the field says at each width, what is drawn on the way from one line
+ * to two, where the menus stand, and the thread behind it. Skipped without
+ * Chrome.
+ */
+
+const CHROME = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((p) => existsSync(p));
+const BOUND_MS = 20_000;
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+const ENTRY = `
+import { createElement as h } from "react";
+import { createRoot } from "react-dom/client";
+import { LazyMotion, domMax } from "motion/react";
+import { App } from "./App.js";
+import { startHistory } from "./navhistory.js";
+import kitCss from "@kos/kit/kit.css";
+import barsCss from "@kos/kit/scrollbars.css";
+import appCss from "./styles.css";
+import touchCss from "./touch.css";
+const style = document.createElement("style");
+style.textContent = kitCss + barsCss + appCss + touchCss;
+document.head.append(style);
+document.documentElement.dataset.theme = new URLSearchParams(location.search).get("theme") ?? "light";
+const answers = window.ANSWERS;
+const byPath = {};
+for (const [key, value] of Object.entries(answers)) byPath[key.split("?")[0]] ??= value;
+window.posted = [];
+window.fetch = async (input, init) => {
+  const url = new URL(String(input instanceof Request ? input.url : input), location.href);
+  const key = url.pathname + url.search;
+  if (init?.method === "POST") window.posted.push([url.pathname, JSON.parse(init.body ?? "{}")]);
+  while (window.HOLD && url.pathname === window.HOLD) await new Promise((r) => setTimeout(r, 30));
+  const body = key in answers ? answers[key] : url.pathname === "/api/message" ? { reply: "Yes." } : byPath[url.pathname];
+  if (body === undefined && (init?.method ?? "GET") === "GET") return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify(body ?? {}), { headers: { "content-type": "application/json" } });
+};
+window.EventSource = class { close() {} addEventListener() {} };
+window.WebSocket = class { close() {} addEventListener() {} send() {} };
+// A recognizer and a microphone played here: the test says what it hears.
+window.speech = [];
+window.webkitSpeechRecognition = class { constructor() { window.speech.push(this); } start() {} stop() { this.onend?.(); } abort() {} };
+window.hears = (words) => window.speech.at(-1).onresult({ results: [[{ transcript: words }]] });
+navigator.mediaDevices.getUserMedia = async () => ({ getTracks: () => [] });
+const query = navigator.permissions.query.bind(navigator.permissions);
+navigator.permissions.query = (d) => (d.name === "microphone" ? Promise.resolve({ state: "granted" }) : query(d));
+localStorage.setItem("kos.voice.leaves", "yes");
+startHistory();
+createRoot(document.getElementById("root")).render(h(LazyMotion, { features: domMax, strict: true }, h(App)));
+`;
+
+const rawText: Plugin = {
+  name: "raw",
+  setup(b) {
+    b.onResolve({ filter: /\?raw$/ }, async (a) => {
+      const found = await b.resolve(a.path.replace(/\?raw$/, ""), { resolveDir: a.resolveDir, kind: a.kind });
+      return { path: found.path, namespace: "raw" };
+    });
+    b.onLoad({ filter: /.*/, namespace: "raw" }, (a) => ({ contents: readFileSync(a.path, "utf8"), loader: "text" }));
+  },
+};
+
+const HOUR = 3_600_000;
+
+/** Phonetaps' answers with one long chat, in Auto for as long as asked. */
+function answers(auto: string | null): Record<string, unknown> {
+  const base = JSON.parse(readFileSync(join(import.meta.dirname, "phonetaps.fixture.json"), "utf8")) as Record<string, unknown>;
+  const chats = base["/api/conversations"] as Array<Record<string, unknown>>;
+  const at = Date.now();
+  const events = Array.from({ length: 24 }, (_, i) => ({ kind: "message", role: i % 2 ? "kos" : "you", text: i % 2 ? "The two outlines agree on the order and differ in the third part. ".repeat(4) : `Question ${i}`, at: at - (24 - i) * 60_000 }));
+  const mode = auto === null ? {} : { mode: { mode: "auto", ...(auto === "task" ? { until: "task" } : auto ? { until: at + Number(auto) * HOUR } : {}) } };
+  return {
+    ...base,
+    "/api/conversations": chats.map((c) => (c["id"] === "primary:owner" ? { ...c, title: "Outlines", ...mode } : c)),
+    "/api/conversations/primary%3Aowner/messages?last=200": { id: "primary:owner", messages: [], events, earlier: 0, ownerAbove: 0, pending: [] },
+  };
+}
+
+const FIELD = "document.querySelector('.chats-composer textarea')";
+const MAIN = ".composer-right > .send[data-main]";
+const CHIP = ".composer-left > .composer-chip";
+const SHELL = "document.querySelector('.composer-shell').getBoundingClientRect()";
+
+describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chrome", () => {
+  let host: Server;
+  let chrome: TestChrome;
+  let base = "";
+  let ws: WebSocket;
+  let n = 0;
+  let session = "";
+  const wait = new Map<number, (m: { result?: Record<string, unknown>; error?: { message: string } }) => void>();
+  const raw = (method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> =>
+    new Promise((resolve, reject) => {
+      const id = ++n;
+      const timer = setTimeout(() => (wait.delete(id), reject(new Error(`Chrome did not answer ${method}`))), BOUND_MS);
+      wait.set(id, (m) => (clearTimeout(timer), wait.delete(id), m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result ?? {})));
+      ws.send(JSON.stringify({ id, method, params, sessionId: session }));
+    });
+  const value = async <T>(expression: string): Promise<T> => {
+    const out = (await raw("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as { result: { value: T }; exceptionDetails?: { exception?: { description?: string } } };
+    if (out.exceptionDetails) throw new Error(out.exceptionDetails.exception?.description ?? "the page threw");
+    return out.result.value;
+  };
+  const until = async (expression: string): Promise<void> => {
+    for (const end = Date.now() + BOUND_MS; Date.now() < end; await pause(50)) if (await value<boolean>(expression).catch(() => false)) return;
+    throw new Error(`never: ${expression} (box: ${await value<string>("document.querySelector('.composer-shell')?.innerText + ' | ' + document.activeElement?.outerHTML.slice(0, 160)").catch(() => "")})`);
+  };
+  let finger = false;
+  const open = async (width: number, { auto, height = 720, text = 100, touch = width <= 640 }: { auto?: string; height?: number; text?: number; touch?: boolean } = {}): Promise<void> => {
+    finger = touch;
+    await raw("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch });
+    await raw("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: touch ? 5 : 1 });
+    await raw("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: touch ? "coarse" : "fine" }, { name: "hover", value: touch ? "none" : "hover" }] });
+    await raw("Page.navigate", { url: `${base}/?n=${++n}${auto === undefined ? "" : `&auto=${auto}`}&text=${text}#/chats/primary%3Aowner` });
+    await until(`!!document.querySelector('.chats-thread .turn') && !!${FIELD} && !!document.querySelector('${MAIN}')`);
+    // A control that has just come takes no press for half a second.
+    await pause(700);
+  };
+  /** A press on the middle of what the selector finds, by the mouse or the finger. */
+  const press = async (selector: string): Promise<void> => {
+    const at = await value<{ x: number; y: number } | null>(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+    if (!at) throw new Error(`nothing to press: ${selector}`);
+    if (finger) {
+      await raw("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+      await raw("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, ...at, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 });
+  };
+  const named = (label: string): string => `.composer-shell button[aria-label="${label}"]`;
+  const key = async (k: string, { code = k, vk = 0, meta = false }: { code?: string; vk?: number; meta?: boolean } = {}): Promise<void> => {
+    const text = k.length === 1 && !meta ? { text: k } : {};
+    await raw("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers: meta ? (process.platform === "darwin" ? 4 : 2) : 0, ...text });
+    await raw("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk });
+  };
+  const types = async (words: string): Promise<void> => {
+    for (const letter of words) await key(letter);
+  };
+  const focused = (): Promise<string> => value(`document.activeElement === ${FIELD} ? "field" : document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName`);
+  const text = (): Promise<string> => value(`${FIELD}.value`);
+  const main = (): Promise<string> => value(`document.querySelector('${MAIN}').dataset.main`);
+  const hears = (words: string): Promise<unknown> => value(`(hears(${JSON.stringify(words)}), true)`);
+
+  beforeAll(async () => {
+    const { build } = await import("esbuild");
+    const app = (await build({ stdin: { contents: ENTRY, resolveDir: import.meta.dirname, loader: "ts" }, bundle: true, write: false, format: "esm", target: "chrome120", logLevel: "silent", jsx: "automatic", loader: { ".css": "text", ".svg": "text", ".woff2": "empty", ".woff": "empty", ".ttf": "empty" }, define: { "process.env.NODE_ENV": '"production"' }, plugins: [rawText] })).outputFiles[0]!.text;
+    host = createServer((req, res) => {
+      const at = new URL(req.url ?? "/", "http://box");
+      if (at.pathname === "/app.js") return void res.writeHead(200, { "content-type": "text/javascript" }).end(app);
+      res.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><html style="font-size:${at.searchParams.get("text") ?? "100"}%"><head><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><script>window.ANSWERS = ${JSON.stringify(answers(at.searchParams.get("auto")))};</script></head><body><div id="root" data-phone=""></div><script type="module" src="/app.js"></script></body></html>`);
+    });
+    await new Promise<void>((r) => host.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(host.address() as { port: number }).port}`;
+    chrome = await launchChrome(CHROME!, { prefix: "kos-messagebox-chrome-", args: ["--hide-scrollbars"] });
+    ws = new WebSocket(chrome.wsUrl);
+    await new Promise((r) => (ws.onopen = r));
+    ws.onmessage = (e) => {
+      const m = JSON.parse(String(e.data)) as { id?: number };
+      if (m.id) wait.get(m.id)?.(m as never);
+    };
+    const { targetId } = (await raw("Target.createTarget", { url: "about:blank" })) as { targetId: string };
+    session = ((await raw("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }).sessionId;
+    await raw("Page.enable");
+    await raw("Emulation.setFocusEmulationEnabled", { enabled: true });
+  }, 90_000);
+
+  afterAll(async () => {
+    ws?.close();
+    host?.close();
+    await chrome?.close();
+  });
+
+  it("gives the keyboard back to the field once any control has done its work", async () => {
+    await open(1280);
+    const after = async (what: string, act: () => Promise<unknown>): Promise<void> => {
+      await act();
+      await pause(550);
+      expect(await focused(), what).toBe("field");
+    };
+    await press(".chats-composer textarea");
+    await types("one");
+    await pause(550);
+    await after("Send", () => press(MAIN));
+    expect(await main()).toBe("mic");
+    // Typed on at once, a Space is a space: it starts no microphone.
+    await types(" two");
+    expect([await text(), await main()]).toEqual([" two", "send"]);
+    await value(`(${FIELD}.select(), document.execCommand("delete"), true)`);
+    await pause(550);
+    await after("the microphone", () => press(MAIN));
+    await after("Hands-free", () => press(named("Hands-free")));
+    await after("Mute", () => press(MAIN));
+    await after("Unmute", () => press(MAIN));
+    await after("the cross", () => press(named("Stop listening")));
+    await after("the plus, shut", async () => (await press(named("Add")), await pause(250), await key("Escape")));
+    await after("the chip, shut", async () => (await press(CHIP), await pause(250), await key("Escape")));
+    await after("a mode picked", async () => (await press(CHIP), await pause(250), await press(".box-menu [role=menuitemradio]")));
+    await value("(document.activeElement.blur(), true)");
+    await after("the keyboard's own press", () => value(`(document.querySelector('${MAIN}').focus(), document.activeElement.click(), true)`));
+    await key("Escape");
+  }, 60_000);
+
+  it("dictates from an empty box with its keys, keeps the words on Escape, and adds to them by the wave", async () => {
+    await open(1280);
+    await press(".chats-composer textarea");
+    await key("d", { code: "KeyD", vk: 68, meta: true });
+    await until("window.speech.length === 1");
+    await hears("water the plants");
+    await until("document.querySelector('.composer-heard')?.innerText === 'water the plants'");
+    await key("Escape");
+    expect([await text(), await focused()]).toEqual(["water the plants", "field"]);
+    expect(await value("window.posted.some(([path]) => path === '/api/message')")).toBe(false);
+    await pause(550);
+    await press("#composer-mark");
+    await until("!!document.querySelector('.composer-heard')");
+    expect(await focused()).toBe("field");
+    await hears("in the hall");
+    await types("!");
+    expect(await text()).toBe("water the plants in the hall !");
+    // Hands-free is on no longer than Escape, either.
+    await value(`(${FIELD}.select(), document.execCommand("delete"), true)`);
+    await pause(550);
+    await press(MAIN);
+    await until("!!document.querySelector('.composer-heard')");
+    await pause(550);
+    await press(named("Hands-free"));
+    await until(`document.querySelector('${MAIN}').dataset.main === "mute"`);
+    await hears("and the ferns");
+    await key("Escape");
+    expect([await text(), await main()]).toEqual(["and the ferns", "send"]);
+  }, 60_000);
+
+  it("stays muted, and the button the microphone's, over words it heard and through a Stop, until the owner types", async () => {
+    await open(1280);
+    await value("(window.HOLD = '/api/message', true)");
+    await press(".chats-composer textarea");
+    await types("compare them");
+    await key("Enter", { vk: 13 });
+    await until("!!document.querySelector('.send--stop')");
+    await pause(550);
+    await press(MAIN);
+    await until("!!document.querySelector('.composer-heard')");
+    await pause(550);
+    await press(named("Hands-free"));
+    await until(`document.querySelector('${MAIN}').dataset.main === "mute"`);
+    await hears("and the legend");
+    await pause(550);
+    await press(MAIN);
+    await until("document.querySelector('.voice-note')?.innerText === 'Not sent: muted.'");
+    expect([await text(), await main()]).toEqual(["and the legend", "unmute"]);
+    // One red, the Stop's.
+    const colours = await value<string[]>(`[...document.querySelectorAll('.composer-right > .send')].map((b) => getComputedStyle(b).color)`);
+    expect(new Set(colours).size).toBe(2);
+    expect(await value(`getComputedStyle(document.querySelector('${MAIN}')).color === getComputedStyle(${FIELD}.closest('.hl').querySelector('.hl-mirror')).color`)).toBe(true);
+    await press(".send--stop");
+    await pause(300);
+    expect(await main()).toBe("unmute");
+    // Emptied, what was said of the words goes with them.
+    await value(`(${FIELD}.select(), document.execCommand("delete"), true)`);
+    await until("!document.querySelector('.voice-note')");
+    expect(await main()).toBe("unmute");
+    await types("a");
+    expect(await main()).toBe("send");
+  }, 60_000);
+
+  it("on a phone is one line while it is empty and says only what fits, whole, at every width and in Auto", async () => {
+    for (const [width, auto, zoom] of [[320, undefined, 100], [320, "task", 100], [320, "8", 100], [320, "", 100], [380, "task", 100], [380, "8", 100], [380, undefined, 100], [380, "8", 150], [320, "8", 200]] as const) {
+      const what = `${width}, Auto ${auto}, ${zoom}%`;
+      await open(width, { ...(auto !== undefined ? { auto } : {}), text: zoom });
+      const box = await value<{ lines: string; hint: string; wide: number; room: number; chip: string | null }>(`(() => {
+        const own = ${FIELD}, look = getComputedStyle(own), pen = document.createElement("canvas").getContext("2d");
+        pen.font = look.font;
+        return { lines: document.querySelector(".composer-in").dataset.lines, hint: own.placeholder, wide: pen.measureText(own.placeholder).width, room: own.clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight), chip: document.querySelector('${CHIP}')?.innerText ?? null };
+      })()`);
+      expect(box.lines, what).toBe("1");
+      expect(["Message Outlines", "Message", ""], what).toContain(box.hint);
+      expect(box.wide, what).toBeLessThanOrEqual(box.room + 0.5);
+      if (auto === undefined) expect(box.chip, what).toBeNull();
+      // The bolt alone on the smallest; the time just set, as it was set.
+      else expect(box.chip, what).toBe(width === 320 || zoom > 100 ? "" : auto === "8" ? "8h" : "this task");
+      if (zoom === 100) expect(box.hint, what).not.toBe("");
+    }
+  }, 90_000);
+
+  it("on a phone goes from one line to two and back with the letter, the button and the corners in sight in every frame", async () => {
+    await open(380);
+    await press(".chats-composer textarea");
+    await pause(400);
+    /** Every frame of a change, as it was painted: the box's height and corners, the field's place in it, and the button's strength. */
+    const frames = (change: string): Promise<{ height: number; radius: number; above: number; below: number; button: number; foot: number }[]> =>
+      value(`(async () => {
+        const seen = [];
+        const look = () => { const box = document.querySelector(".composer-shell"), r = box.getBoundingClientRect(), f = ${FIELD}.getBoundingClientRect(), b = document.querySelector('${MAIN}');
+          seen.push({ height: r.height, radius: Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius), r.height / 2), above: f.top - r.top, below: r.bottom - f.top - 30, button: Number(getComputedStyle(b).opacity) * Number(getComputedStyle(b.firstElementChild).opacity), foot: r.bottom }); };
+        look();
+        ${change};
+        for (const end = performance.now() + 420; performance.now() < end;) { await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); look(); }
+        return seen;
+      })()`);
+    for (const [what, change] of [["the first letter", `document.execCommand("insertText", false, "S")`], ["Send", `document.querySelector('${MAIN}').click()`]] as const) {
+      const seen = await frames(change);
+      const moved = seen.map((f) => f.height);
+      expect(new Set(moved.map(Math.round)).size, `${what}: ${moved.map(Math.round).join()}`).toBeGreaterThan(3);
+      for (const f of seen) {
+        expect(f.above, `${what}: the words' line under the box's top`).toBeGreaterThanOrEqual(0);
+        expect(f.below, `${what}: and over its foot`).toBeGreaterThanOrEqual(0);
+        expect(f.button, `${what}: the button`).toBe(1);
+        expect(f.foot, `${what}: the box's foot`).toBeCloseTo(seen[0]!.foot, 0);
+        // As round as the line's capsule at most, never an oval on the way.
+        expect(f.radius, `${what}: ${f.height} tall`).toBeLessThanOrEqual(25.5);
+      }
+      const turns = seen.map((f) => f.radius).filter((r, i, all) => i === 0 || Math.abs(r - all[i - 1]!) > 0.01);
+      expect(turns.length, `${what}: its corners go with it`).toBeGreaterThan(3);
+      await pause(550);
+    }
+  }, 60_000);
+
+  it("on a phone stands where it stood when it is tapped, until a keyboard is really up", async () => {
+    await open(380);
+    const was = await value<number>(`${SHELL}.bottom`);
+    await press(".chats-composer textarea");
+    await pause(400);
+    expect(await focused()).toBe("field");
+    expect(await value<number>(`${SHELL}.bottom`)).toBeCloseTo(was, 0);
+  }, 30_000);
+
+  it("stands its menus over the whole box, as far off as the / list, inside the window however large the text", async () => {
+    for (const [width, zoom] of [[1280, 100], [380, 100], [320, 100], [380, 200]] as const) {
+      const what = `${width} at ${zoom}%`;
+      await open(width, { text: zoom, auto: "8" });
+      await press(".chats-composer textarea");
+      await types("/");
+      await until("!!document.querySelector('.ac')");
+      await pause(300);
+      const gap = await value<number>(`${SHELL}.top - document.querySelector(".ac").getBoundingClientRect().bottom`);
+      expect(gap, what).toBeCloseTo(6, 0);
+      await key("Escape");
+      await until("!document.querySelector('.ac')");
+      for (const [button, menu] of [[named("Add"), ".kos-menu"], [CHIP, ".box-menu"]] as const) {
+        await pause(550);
+        await press(button);
+        await until(`!!document.querySelector("${menu}")`);
+        await pause(300);
+        const at = await value<{ gap: number; left: number; right: number; top: number }>(`(() => { const r = document.querySelector("${menu}").getBoundingClientRect(); return { gap: ${SHELL}.top - r.bottom, left: r.left, right: innerWidth - r.right, top: r.top }; })()`);
+        expect(at.gap, `${what}: ${menu}`).toBeCloseTo(gap, 0);
+        expect(Math.min(at.left, at.right, at.top), `${what}: ${menu} inside`).toBeGreaterThanOrEqual(0);
+        await key("Escape");
+        await until(`!document.querySelector("${menu}")`);
+      }
+    }
+  }, 90_000);
+
+  it("shuts the / and @ lists on Escape, and they stay shut until more is typed", async () => {
+    await open(1280);
+    await press(".chats-composer textarea");
+    for (const letter of ["/", "@"]) {
+      await types(letter);
+      await until("!!document.querySelector('.ac')");
+      await key("Escape", { vk: 27 });
+      await pause(400);
+      expect(await value("!!document.querySelector('.ac')"), letter).toBe(false);
+      await key("ArrowLeft", { vk: 37 });
+      await pause(200);
+      expect(await value("!!document.querySelector('.ac')"), `${letter}, the caret moved`).toBe(false);
+      await value(`(${FIELD}.select(), document.execCommand("delete"), true)`);
+    }
+    await types("/n");
+    await until("!!document.querySelector('.ac')");
+  }, 30_000);
+
+  it("keeps the thread at its end while the box grows a line at a time", async () => {
+    await open(1280, { height: 620 });
+    const below = (): Promise<number> => value(`(() => { const t = document.querySelector(".chats-thread"); return Math.round(t.scrollHeight - t.scrollTop - t.clientHeight); })()`);
+    await until("(() => { const t = document.querySelector('.chats-thread'); return t.scrollHeight > t.clientHeight + 200; })()");
+    expect(await below()).toBeLessThanOrEqual(1);
+    await press(".chats-composer textarea");
+    for (let i = 0; i < 6; i++) {
+      await value(`(document.execCommand("insertText", false, "line\\n"), true)`);
+      await pause(300);
+      expect(await below(), `line ${i + 1}`).toBeLessThanOrEqual(1);
+    }
+  }, 30_000);
+
+  it("answers a tap on the chip as soon as the box is emptied", async () => {
+    await open(380, { auto: "8" });
+    await press(".chats-composer textarea");
+    await types("a");
+    await pause(600);
+    await key("Backspace", { vk: 8 });
+    await until("document.querySelector('.composer-in').dataset.lines === '1'");
+    await pause(200);
+    await press(CHIP);
+    await until("!!document.querySelector('.box-menu')");
+  }, 30_000);
+});

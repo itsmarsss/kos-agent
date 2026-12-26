@@ -132,7 +132,7 @@ function useEngineModel(on: boolean, chat: Conversation | undefined, onChanged: 
     label: `This chat's model on ${choice.name}`,
     value: pick.model ?? "",
     options: [
-      { value: "", label: `Default: ${pickLabel(choice, choice.fallback.model)}`, tip: choice.fallback.model ? "From Settings, Models" : `${choice.name}'s own` },
+      { value: "", label: "Default", note: pickLabel(choice, choice.fallback.model), tip: choice.fallback.model ? "From Settings, Models" : `${choice.name}'s own` },
       ...choice.models.map((m) => ({ value: m.value, label: m.label, ...(m.description ? { tip: m.description } : {}) })),
       ...(pick.model && !engineModel(choice, pick.model) ? [{ value: pick.model, label: pick.model, tip: "No longer listed" }] : []),
     ],
@@ -142,7 +142,7 @@ function useEngineModel(on: boolean, chat: Conversation | undefined, onChanged: 
     label: "Thinking",
     short: true,
     value: pick.effort && efforts.includes(pick.effort) ? pick.effort : "",
-    options: [{ value: "", label: fallbackEffort ? `Default: ${EFFORT_WORDS[fallbackEffort]}` : "Usual", tip: fallbackEffort ? "From Settings, Models" : "The model's own" }, ...efforts.map((e) => ({ value: e, label: EFFORT_WORDS[e] }))],
+    options: [{ value: "", label: "Default", ...(fallbackEffort ? { note: EFFORT_WORDS[fallbackEffort] } : {}), tip: fallbackEffort ? "From Settings, Models" : "The model's own" }, ...efforts.map((e) => ({ value: e, label: EFFORT_WORDS[e] }))],
     onChange: (effort) => set({ ...(pick.model ? { model: pick.model } : {}), ...(effort ? { effort: effort as ModelPick["effort"] } : {}) }),
   };
   return {

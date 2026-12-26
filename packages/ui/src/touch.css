@@ -502,7 +502,8 @@
   .ops-page--full:has(.chats-composer textarea:focus) {
     padding-bottom: 0;
   }
-  .chats:has(.chats-composer textarea:focus) .chats-composer {
+  /* Once a keyboard is up, not at the tap: the box does not move under the finger. */
+  :root[data-keyboard] .chats:has(.chats-composer textarea:focus) .chats-composer {
     padding-block: 0.35rem;
   }
   /* Typing, the chat's head keeps only its title: the menu, the list, the panel and ⋯ are back when the keyboard goes. */

@@ -20,7 +20,7 @@ const use = (history: Partial<NonNullable<ContextUse["history"]>>, more: Partial
 let memory: ChatMemory;
 function Chat({ turn, compact }: { turn: number; compact?: () => void }): ReactElement {
   const anchor = useRef<HTMLButtonElement>(null);
-  memory = useChatMemory({ conversationId: "c1", refreshKey: turn, anchor, compact });
+  memory = useChatMemory({ conversationId: "c1", refreshKey: turn, anchor, back: anchor, compact });
   return (
     <>
       <button type="button" ref={anchor}>

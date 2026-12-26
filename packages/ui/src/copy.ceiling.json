@@ -22,7 +22,7 @@
   "packages/ui/src/BrowserWindow.tsx": [51, 0],
   "packages/ui/src/BuildsPage.tsx": [21, 0],
   "packages/ui/src/ChatConfig.tsx": [5, 0],
-  "packages/ui/src/ChatsPage.tsx": [114, 0],
+  "packages/ui/src/ChatsPage.tsx": [100, 0],
   "packages/ui/src/CommandPalette.tsx": [52, 0],
   "packages/ui/src/ConnectionsPanel.tsx": [207, 203],
   "packages/ui/src/CronEditor.tsx": [122, 0],

@@ -81,7 +81,7 @@ html, body { overscroll-behavior-y: none; }
    line-strong border and the floating shadow. Every menu draws on these:
    the kit's Menu, and the Select, the message box's menu and the artifact menu,
    which hold more than rows. */
-.kos-menu, .sel-menu, .box-menu, .artifact-view-menu { position: fixed; z-index: 130; display: flex; flex-direction: column; gap: 1px; min-width: 12rem; max-width: min(20rem, calc(100vw - 16px)); padding: 3px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--float); color: var(--text); font-size: var(--text-base); text-align: left; outline: none; }
+.kos-menu, .sel-menu, .box-menu, .artifact-view-menu { position: fixed; z-index: 130; display: flex; flex-direction: column; gap: 1px; min-width: min(12rem, calc(100vw - 16px)); max-width: min(20rem, calc(100vw - 16px)); padding: 3px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--float); color: var(--text); font-size: var(--text-base); text-align: left; outline: none; }
 .kos-menu-row { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 5px 9px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .kos-menu-row:hover, .kos-menu-row:focus-visible:not([data-focus-quiet]) { background: var(--panel-2); outline: none; }
 .kos-menu-row:disabled { opacity: 0.45; cursor: default; background: none; }
@@ -976,16 +976,15 @@ p.list-loading { padding: 4px 0; }
 .composer-shell:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 .composer-in { flex: none; display: grid; grid-template: "over over" "field field" "left right" / minmax(0, 1fr) auto; align-items: center; column-gap: var(--box-gap); padding: 8px 9px 8px 12px; }
 .composer-in[data-lines="1"] { grid-template: "over over over" "left field right" / auto minmax(0, 1fr) auto; }
-/* A hint with no room for all of it fades at the end: Chrome gives a textarea's no ellipsis. */
-.composer-in[data-lines="1"] textarea:placeholder-shown { mask-image: linear-gradient(to left, transparent, #000 1.25rem); }
-.composer-over { grid-area: over; min-width: 0; }
+/* What stands over the words, and what is heard in their place, starts where the words typed do. */
+.composer-over { grid-area: over; min-width: 0; padding-left: calc(0.1rem + 1px); }
 .composer-field { grid-area: field; position: relative; min-width: 0; }
 .composer-in[data-lines="2"] > .composer-field { margin-bottom: 8px; }
 .composer-field[data-mark] > div { padding-right: 32px; }
 /* What is heard stands in its place; the field is under it, unseen, with the focus it had. */
 .composer-field > [data-covered] { position: absolute; inset: 0; opacity: 0; overflow: hidden; pointer-events: none; }
 .composer-aside { margin: 0 0 4px; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }
-.composer-heard { margin: 0; padding: 0.3rem 0; font-size: var(--text-lg); line-height: 1.5; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.composer-heard { margin: 0; padding: calc(0.3rem + 1px) calc(0.1rem + 1px); font-size: var(--text-lg); line-height: 1.5; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .composer-waiting { color: var(--faint); }
 /* What became of what was heard, over the field until the owner types. */
 .voice-note { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; color: var(--muted); font-size: var(--text-sm); }
@@ -993,7 +992,7 @@ p.list-loading { padding: 4px 0; }
 .composer-mark { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: var(--box-h); height: calc(var(--text-lg) * 1.5 + 0.6rem); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent); cursor: pointer; animation: box-arrive 160ms ease-out; }
 .composer-mark[aria-disabled="true"] { cursor: default; }
 .composer-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.composer-left { grid-area: left; position: relative; display: flex; align-items: center; gap: var(--box-gap); min-width: 0; height: var(--box-h); }
+.composer-left { grid-area: left; position: relative; z-index: 2; display: flex; align-items: center; gap: var(--box-gap); min-width: 0; height: var(--box-h); }
 .composer-right { grid-area: right; display: flex; align-items: center; gap: var(--box-gap); height: var(--box-h); }
 .composer-right > span { display: flex; }
 /* The left end's glyph stands over the words' first letter, its box round it. */
@@ -1002,18 +1001,22 @@ p.list-loading { padding: 4px 0; }
 .composer-box :is(.composer-left > button, .composer-right button)::after { content: ""; position: absolute; top: -3px; bottom: -9px; left: calc(var(--box-gap) / -2); right: calc(var(--box-gap) / -2); width: auto; height: auto; transform: none; }
 .composer-box .composer-left > .composer-chip::after { top: -6px; bottom: -10px; }
 .composer-box .icon-btn::after { margin: -1px; }
-/* The bolt is a small one, and only the bars stand after it. */
+/* The bolt is a small one, and no control stands after it: the bars, or the field. */
 .composer-box .composer-left > .composer-bolt::after { right: -14px; }
 /* What has just come fades in where it stands; what leaves is gone at once, never over it. */
-.composer-left > :not(.composer-probe), .composer-right > *, .send > span { animation: box-arrive 160ms ease-out; }
+.composer-left > :not(.composer-probe), .composer-right > * { animation: box-arrive 160ms ease-out; }
+/* The main button is never gone from sight: its sign turns into the next where it stands, on its colour at once. */
+.composer-right > .send[data-main] { transition: transform var(--press); }
+.composer-right > .send[data-main] > span { animation: box-turn 160ms ease-out; }
 .send > span { display: grid; place-items: center; }
 @keyframes box-arrive { from { opacity: 0; } }
-/* The main button as the microphone: bare, lit while it hears hands-free, in danger's tint while muted. */
+@keyframes box-turn { from { transform: scale(0.75); } }
+/* The main button as the microphone: bare, lit while it hears hands-free, crossed out and neutral while muted: danger's tint is Stop's. */
 .send[data-main="mic"], .send[data-main="mic"][aria-disabled="true"] { background: none; color: var(--muted); }
 .send[data-main="mic"][aria-disabled="true"] { opacity: 0.4; }
 .send[data-main="mic"]:hover:not([aria-disabled="true"]) { background: var(--panel-2); color: var(--text); }
 .send[data-main="mute"], .send[data-main="mute"]:hover:not([aria-disabled="true"]) { background: var(--accent-dim); color: var(--accent); }
-.send[data-main="unmute"], .send[data-main="unmute"]:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--danger) 17%, transparent); color: var(--danger); }
+.send[data-main="unmute"], .send[data-main="unmute"]:hover:not([aria-disabled="true"]) { background: var(--panel-2); color: var(--text); }
 /* A dot on the plus: something in it is worth a look. */
 .composer-plus[data-note]::before { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
 .composer-plus[data-note="warn"]::before { background: var(--warn); }
@@ -1022,14 +1025,15 @@ p.list-loading { padding: 4px 0; }
 .composer-chip { appearance: none; position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: min(1.75rem, 44px); margin: 0; padding: 0 10px; border: 0; border-radius: 999px; background: var(--panel-2); color: var(--muted); font: inherit; font-size: var(--text-sm); line-height: 1; white-space: nowrap; cursor: pointer; transition: color var(--hover), background var(--hover); }
 .composer-chip:hover:not(:disabled) { color: var(--text); background: var(--line); }
 .composer-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.composer-chip:disabled { cursor: default; opacity: 0.6; }
+.composer-chip:disabled { cursor: default; opacity: 0.7; }
 .composer-chip > svg { flex: none; }
 .composer-chip[data-mode="auto"], .composer-chip[data-mode="auto"]:hover:not(:disabled) { color: var(--accent); background: var(--accent-dim); }
 .composer-chip[data-mode="auto"] > svg:first-child { fill: currentColor; }
 .composer-chip[data-running] > svg:first-child { animation: box-beat 1.2s ease-in-out infinite; }
 .composer-bolt { justify-content: center; width: min(1.75rem, 40px); padding: 0; }
-@keyframes box-beat { 50% { opacity: 0.35; } }
+@keyframes box-beat { 50% { opacity: 0.7; } }
 .composer-probe { position: absolute; visibility: hidden; pointer-events: none; display: flex; width: 0; height: 0; overflow: hidden; }
+.composer-probe > * { flex: none; white-space: nowrap; }
 .composer-muted { color: var(--muted); font-size: var(--text-sm); pointer-events: none; }
 
 /* A phone: larger circles, 8 apart, so each one's 44 meets the next one's; one line is a capsule. */
@@ -1040,6 +1044,8 @@ p.list-loading { padding: 4px 0; }
   .composer-in[data-lines="2"] > .composer-field { margin: 2px 6px 6px; }
   .composer-mark { right: -6px; }
   .composer-shell:has(> [data-lines="1"]) { border-radius: 999px; }
+  /* The chip comes once the field has left its place. */
+  .composer-in[data-lines="2"] > .composer-left > .composer-chip { animation-delay: 90ms; animation-fill-mode: backwards; }
   .composer-left > .icon-btn:first-of-type { margin-left: 0; }
   .composer-box :is(.composer-left > button, .composer-right button)::after { top: -2px; bottom: -6px; }
 }
@@ -1048,12 +1054,12 @@ p.list-loading { padding: 4px 0; }
   .composer-box { --box-gap: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .composer-mark, .composer-left > *, .composer-right > *, .send > span, .composer-chip[data-running] > svg:first-child { animation: none; }
+  .composer-mark, .composer-left > *, .composer-right > *, .composer-right > .send[data-main] > span, .composer-chip[data-running] > svg:first-child { animation: none; }
 }
 
 /* The one menu, on the kit's menu geometry (above) and over everything the box stands in: the mode's chips, a hairline, then what answers. */
 .box-menu { z-index: 1000; gap: 2px; width: min(20.5rem, calc(100vw - 16px)); max-width: none; padding: 0; overflow: hidden; font-size: var(--text-sm); }
-.box-menu-body { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 12px; overflow-y: auto; overscroll-behavior: contain; }
+.box-menu-body { container-type: inline-size; display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 12px; overflow-y: auto; overscroll-behavior: contain; }
 :where(.box-menu) button { appearance: none; margin: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .box-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .box-menu-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
@@ -1068,6 +1074,10 @@ p.list-loading { padding: 4px 0; }
 .box-menu-rows button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 30px; padding: 5px 8px; border: 0; border-radius: var(--r-sm); font-size: inherit; overflow-wrap: anywhere; }
 .box-menu-rows button:hover { background: var(--panel-2); }
 .box-menu-rows button[aria-checked="true"] { background: var(--panel-2); }
+/* The name a default has now, beside it. */
+.box-menu small { font-size: inherit; color: var(--faint); }
+/* Four in a row or two and two, never one left over. */
+@container (max-width: 17.5rem) { .box-menu-chips[data-four] { display: grid; grid-template-columns: 1fr 1fr; } }
 .box-menu-rows svg { flex: none; color: var(--accent); }
 .box-menu-short { margin-top: 8px; }
 .box-menu-short > span { display: block; margin-bottom: 6px; color: var(--muted); font-size: var(--text-sm); }
