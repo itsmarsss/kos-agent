@@ -373,11 +373,11 @@ struct VoiceModelTests {
   }
 
   /// A Stop or a mute under hands-free while KOS works says whose words they may be: the box then takes them only
-  /// empty. Under the owner's own press or key, and with no session, it takes them after what is there.
+  /// empty, or after heard words. Under the owner's own press or key, and with no session, it takes them after what is there.
   @Test func wordsCutOffSayWhetherTheRoomMayHaveSaidThem() async throws {
     let cut: [@MainActor (VoiceModel) -> Void] = [{ $0.drop() }, { $0.mute() }]
     for end in cut {
-      for (session, over, box) in [(true, false, HeardBox.ifEmpty), (true, true, .ifEmpty), (false, false, .append)] {
+      for (session, over, box) in [(true, false, HeardBox.afterHeard), (true, true, .afterHeard), (false, false, .append)] {
         let (model, speech, _, heard) = voice()
         model.setSession(session)
         model.startHandsFree()

@@ -112,7 +112,7 @@ struct ListeningChatTests {
     // Typed on, the box is the owner's, and what is heard goes alone.
     chat.join("make the chart", duringSession: false)
     chat.box(with: voice).wrappedValue += " blue"
-    #expect(!voice.follows && controls().row.right == [.send])
+    #expect(!voice.follows && controls().row.right == [.stop, .send])
     try await until("listening again") { voice.state == .listening }
     speech.say("open the report", final: true)
     #expect(sent.last?.0 == "open the report" && chat.draft == "make the chart blue")
