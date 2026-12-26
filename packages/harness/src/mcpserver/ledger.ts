@@ -207,12 +207,12 @@ export class CallerLedger {
     this.calls.delete(callerId);
   }
 
-  /** Count `n` calls against a key's rate: false, and none counted, once they would pass its minute's worth. */
-  withinRate(callerId: number, perMinute: number, n = 1): boolean {
+  /** Count a request against a key's rate: false, and not counted, past its minute's worth. */
+  withinRate(callerId: number, perMinute: number): boolean {
     const now = this.now();
     const recent = (this.calls.get(callerId) ?? []).filter((at) => at > now - MINUTE_MS && at <= now);
-    const ok = recent.length + n <= perMinute;
-    if (ok) for (let i = 0; i < n; i += 1) recent.push(now);
+    const ok = recent.length < perMinute;
+    if (ok) recent.push(now);
     this.calls.set(callerId, recent);
     return ok;
   }
