@@ -65,6 +65,7 @@ describe("parseChatCommand", () => {
     expect(parseChatCommand("/switch")).toEqual({ kind: "help" });
     expect(parseChatCommand("/rename")).toEqual({ kind: "help" });
     expect(parseChatCommand("/project")).toEqual({ kind: "help" });
+    expect(["/trust", "/trust project", "/trust project yes", "/trust project no", "/trust yes"].map((text) => parseChatCommand(text))).toEqual([{ kind: "trust" }, { kind: "trust", project: "ask" }, { kind: "trust", project: "yes" }, { kind: "help" }, { kind: "help" }]);
     expect(parseChatCommand("/btw")).toEqual({ kind: "help" });
     // A dispatch needs both halves, either side of the colon.
     expect(parseChatCommand("/dispatch Receipts")).toEqual({ kind: "help" });

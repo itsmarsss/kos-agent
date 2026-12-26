@@ -5,7 +5,7 @@ import { runAgent, type AgentResult, type Inference } from "../agent/loop.js";
 import type { LiveScreens } from "../live/screens.js";
 import { errorLine } from "../live/loop.js";
 import { afterLive, CHAT_LIVE_KEY, LIVE_SETTINGS_KEY, liveAgentResult, parseLiveSettings, runLiveTurn, stepwiseLine, stepwiseNote, withReply, type LiveTurnOutcome } from "./liveturn.js";
-import { literal } from "../channels/mentions.js";
+import { literal, outsideCode } from "../channels/mentions.js";
 import { PressRoutes } from "../channels/presses.js";
 import { BindingGoneError, StoppedUnreadError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
 import { DaemonStore } from "../daemons/store.js";
@@ -4408,8 +4408,8 @@ export class Kernel {
         if (command.project) {
           const slug = this.conversations.get(conversationId)?.projectSlug;
           if (!slug) return { reply: "Only a project's chat does that: what it opens to apps is that project's." };
-          const opened = this.openToApps(slug);
-          return { reply: opened ? `Apps you gave a key may now read ${opened} ${opened === 1 ? "thing" : "things"} in ${slug} that KOS kept from them for holding a connected account's text. Its chats stay kept from them, and so does what is written from one later.` : `Nothing in ${slug} is kept from apps.` };
+          const reply = this.trustProject(slug, conversationId, command.project === "yes");
+          return { reply: channel === "cli" ? reply : outsideCode(reply, literal) };
         }
         const read = taintLine(this.chatTaints.of(conversationId));
         if (!this.chatTaints.clear(conversationId)) return { reply: "This chat has read nothing you did not write; there is nothing to trust again." };
@@ -5446,18 +5446,52 @@ export class Kernel {
     return this.accountText.keptFrom(at, { id: callerId, covers: (account) => this.grantCovers(callerId, account) });
   }
 
-  /** The owner lets every app read what a project holds of their accounts' text: its files, tables, artifacts and description, as they are now. Its chats keep their marks, and what is written from one later is marked anew. */
-  private openToApps(slug: string): number {
+  /**
+   * The owner lets every app that reads read what a project holds of their
+   * accounts' text, for good. Said first, with the apps by name; done on a
+   * yes in that chat to what was said, and said again when it is no longer
+   * so. Its chats keep their marks, and what is written from one later is
+   * marked anew.
+   */
+  private trustProject(slug: string, chat: string, yes: boolean): string {
+    const held = this.keptInProject(slug);
+    if (!held.length) return `Nothing in ${slug} is kept from apps.`;
+    const kinds = ([["file", "file"], ["table", "table"], ["artifact", "artifact"]] as const).flatMap(([kind, word]) => {
+      const n = held.filter((at) => at.kind === kind).length;
+      return n ? [`${n} ${word}${n === 1 ? "" : "s"}`] : [];
+    });
+    const what = [...kinds, ...(held.some((at) => at.kind === "project") ? ["its description"] : [])].join(", ");
+    const apps = this.callers.list().filter((c) => c.grant !== null);
+    const said = JSON.stringify([slug, held, apps.map((c) => c.id)]);
+    const shown = this.shownToTrust.get(chat);
+    if (yes && shown === said) {
+      this.shownToTrust.delete(chat);
+      this.workspace.db.transaction(() => held.forEach((at) => this.accountText.clear(at)))();
+      this.audit.record({ tool: "caller.opened", args: { project: slug, apps: apps.map((c) => c.name) }, result: `opened to every app that reads: ${what}`, isError: false, riskTier: "risky", userId: this.profile.ownerId });
+      return `Opened ${what} in ${slug} to every app with read access.`;
+    }
+    this.shownToTrust.set(chat, said);
+    return [
+      ...(yes && shown !== undefined ? ["This has changed since you were asked."] : []),
+      `${slug} holds text from your connected accounts: ${what}.`,
+      `A yes lets every app with read access read it: ${apps.length ? `${apps.map((c) => c.name).join(", ")}, and any you add later` : "none now, and any you add later"}. Its chats stay closed.`,
+      "This cannot be undone. To do it, send `/trust project yes`.",
+    ].join("\n");
+  }
+
+  /** What `/trust project` last said it would open, by the chat it was asked in: the yes is to that and no more. */
+  private readonly shownToTrust = new Map<string, string>();
+
+  /** What a project holds that is kept from apps for an account's text. */
+  private keptInProject(slug: string): Holder[] {
     const text = this.accountText;
     const slugs = this.manifest.list().map((p) => p.slug);
-    const held = [
+    return [
       ...text.filesIn(`projects/${slug}`).map((ref): Holder => ({ kind: "file", ref })),
       ...text.markedTables().filter((table) => ownerOf(table, slugs) === slug).map((ref): Holder => ({ kind: "table", ref })),
       ...this.pages.list(slug).map(({ id }): Holder => ({ kind: "artifact", ref: id })),
       { kind: "project", ref: slug } as const,
     ].filter((at) => text.holds(at));
-    this.workspace.db.transaction(() => held.forEach((at) => text.clear(at)))();
-    return held.length;
   }
 
   /** Whether an app's live grant covers an account; one not named takes a grant of them all. */

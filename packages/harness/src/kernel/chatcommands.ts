@@ -36,7 +36,7 @@ export type ChatCommand =
   | { kind: "status" }
   | { kind: "compact" }
   | { kind: "clear" }
-  | { kind: "trust"; project?: true }
+  | { kind: "trust"; project?: "ask" | "yes" }
   | { kind: "browsing"; end?: true }
   | { kind: "tools" }
   | { kind: "btw"; question: string }
@@ -166,7 +166,7 @@ export function parseChatCommand(text: string): ChatCommand | null {
       return what === "end" || what === "stop" ? { kind: "browsing", end: true } : { kind: "help" };
     }
     case "trust":
-      return arg === "" ? { kind: "trust" } : arg.toLowerCase() === "project" ? { kind: "trust", project: true } : { kind: "help" };
+      return arg === "" ? { kind: "trust" } : /^project( yes)?$/i.test(arg) ? { kind: "trust", project: / yes$/i.test(arg) ? "yes" : "ask" } : { kind: "help" };
     case "approve":
     case "deny": {
       const id = actionNumber(arg);
