@@ -66,10 +66,10 @@ const HEARD_BACK_MS = 30_000;
 /** The box of a chat, by its KOS and the chat; one not made yet has a box too. */
 const NO_CHAT = "new";
 const boxOf = (kos: string | null, chat: string | null): string => `${kos ?? ""}/${chat ?? NO_CHAT}`;
-/** Words given back for the box of a chat, that may not be the one shown. */
+/** What goes in the box of a chat, that may not be the one shown: words given back, a gone chat's draft, or both. */
 interface Stray {
   box: string;
-  words: Words;
+  words?: Words;
   /** The box of their chat, which is gone: what it holds comes along. */
   gone?: string;
 }
@@ -272,6 +272,8 @@ function useChat(windowId: number | undefined, online: boolean): {
           if (conversation !== null) titles.current.set(conversation, title);
           // The chat asked for, or the answer to a /new that showed no other: none is being made.
           if (conversation !== was || NEW.test(String((message["notice"] as { said?: string } | undefined)?.said ?? ""))) setMaking(false);
+          const { gone } = message;
+          if (typeof gone === "string" && gone !== conversation) setStrays((s) => [...s, { box: boxOf(chosen.current, conversation), gone: boxOf(chosen.current, gone) }]);
           went.shown(conversation, yourWords({ lines, sending: [] }));
           if (!names.current.taken && !sending.length) went.allTaken();
           return waitOn();
@@ -1371,9 +1373,9 @@ function Composer({
     for (const { box, words: back, gone } of strays) {
       const { text, mark, byHand } = gone === undefined ? EMPTY_DRAFT : words.now(gone);
       const since: Words[] = text.trim() ? [{ words: text, ...(mark ? { mark } : {}), ...(byHand ? { byHand } : {}) }] : [];
-      words.put(backIn(words.now(box), [back, ...since]), box);
+      words.put(backIn(words.now(box), [...(back ? [back] : []), ...since]), box);
       if (since.length) words.put(EMPTY_DRAFT, gone);
-      setReturned(`Back in the box: ${back.words}`);
+      if (back) setReturned(`Back in the box: ${back.words}`);
     }
     strayed();
   }, [strays]);

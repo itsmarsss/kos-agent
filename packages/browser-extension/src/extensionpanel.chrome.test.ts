@@ -926,6 +926,17 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     await settles(BOX, "water the plants\nand the lawn", "the draft of a chat that is gone");
     expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["water the plants\nand the lawn", ""]);
 
+    // The chat gone with nothing on its way: what was typed there comes along all the same; from a chat only left, it stays.
+    await show("garden");
+    await typed("mow the lawn");
+    await show("kitchen");
+    await settles(BOX, "", "a chat only left");
+    await show("garden");
+    await settles(BOX, "mow the lawn", "come back to");
+    await show("kitchen", "kitchen", { gone: "garden" });
+    await settles(BOX, "mow the lawn", "a chat deleted in sight");
+    expect([await inBox("kitchen"), await inBox("garden")]).toEqual(["mow the lawn", ""]);
+
     // A New chat KOS never made: what is said next is for the chat in sight, once that is known.
     const last = (): unknown[] => [events.filter((e) => e.name === "chat.send").at(-1)?.data["text"], events.filter((e) => e.name === "chat.send").at(-1)?.data["chat"]];
     await show("garden");
