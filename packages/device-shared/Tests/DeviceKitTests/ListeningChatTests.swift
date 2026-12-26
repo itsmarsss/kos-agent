@@ -105,6 +105,7 @@ struct ListeningChatTests {
     voice.setSession(false)
     speech.say("to nine")
     #expect(voice.follows && controls().row.right == [.mute])
+    voice.finish()
     speech.say("to nine", final: true)
     #expect(sent.map(\.0) == ["move the service to nine"] && chat.draft.isEmpty && chat.error == nil && voice.handsFree)
     let said = try #require(sent.first?.1)
@@ -114,6 +115,7 @@ struct ListeningChatTests {
     chat.box(with: voice).wrappedValue += " blue"
     #expect(!voice.follows && controls().row.right == [.stop, .send])
     try await until("listening again") { voice.state == .listening }
+    voice.finish()
     speech.say("open the report", final: true)
     #expect(sent.last?.0 == "open the report" && chat.draft == "make the chart blue")
   }
@@ -122,11 +124,13 @@ struct ListeningChatTests {
   /// later sound is a message of its own and sends nothing old.
   @Test func aLaterSoundSendsNothingOld() async throws {
     typealias Way = (name: String, set: @MainActor (ChatModel, VoiceModel) -> Void)
+    let cut = "a listening cut off"
     let mute: @MainActor (ChatModel, VoiceModel) -> Void = { chat, voice in
       voice.mute()
       voice.unmute()
     }
     let ways: [Way] = [
+      (cut, { _, _ in }),
       ("a Stop", { _, voice in voice.drop() }),
       ("KOS working", { chat, _ in chat.keep("old words", duringSession: true, box: .ifEmpty, why: "why") }),
       ("not connected", { chat, _ in chat.keep("old words", duringSession: false, box: .afterHeard, why: "why") }),
@@ -153,7 +157,7 @@ struct ListeningChatTests {
       ("a send that failed", { chat, voice in chat.sayHeard("old words"); chat.giveBack("why") }),
     ]
     for (name, set) in ways {
-      let chat = ChatModel(), speech = FakeSpeech(), voice = VoiceModel(recognizer: speech, sleep: FakeSleeps().sleep)
+      let chat = ChatModel(), speech = FakeSpeech(), voice = VoiceModel(recognizer: speech, sleep: { _ in await Task.yield() })
       var sent: [String] = []
       chat.link = .connected
       chat.hears(by: voice)
@@ -163,14 +167,25 @@ struct ListeningChatTests {
       voice.startHandsFree()
       try await until("listening") { voice.state == .listening }
       if name != "KOS working", name != "not connected", name != "a mute after a Stop", name != "a send that failed" { speech.say("old words") }
+      if name == cut { speech.failed?("Interrupted") }
       set(chat, voice)
       let left = chat.draft
       #expect(left.hasPrefix("old words") && !chat.carries, "\(name)")
       chat.send = { words, _, _ in sent.append(words) }
       try await until("listening again") { voice.state == .listening }
+      voice.finish()
       speech.say("a door", final: true)
       #expect(sent == ["a door"] && chat.draft == left, "\(name)")
     }
+  }
+
+  /// A Stop said after a mute goes alone, for KOS to know it for one; what the mute held waits, and goes on no more.
+  @Test func aStopHeardGoesAlone() {
+    var sent: [String] = []
+    chat.send = { words, _, _ in sent.append(words) }
+    chat.keep("move the service", duringSession: false, box: .append, why: "why", byMute: true)
+    chat.sayHeard("Stop.")
+    #expect(sent == ["Stop."] && chat.draft == "move the service" && !chat.carries)
   }
 
   /// Heard while only Stop is, what a mute cut off may be the room's: it waits.
@@ -249,6 +264,8 @@ struct ListeningChatTests {
     #expect(model.draft.isEmpty)
     model.reset()
     model.source = "one"
+    // In sight again before any chat is, and with the first one.
+    #expect(model.draft == "a secret")
     model.show(conversation: "a", title: "a", lines: [])
     #expect(model.draft == "a secret")
   }

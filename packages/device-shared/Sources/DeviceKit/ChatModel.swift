@@ -55,7 +55,10 @@ public final class ChatModel: ObservableObject {
   }
 
   /// The KOS this chat's pictures come from, by its pairing's device id: their frame ids are that KOS's.
-  public var source = ""
+  public var source = "" {
+    // What was typed to this KOS with no chat shown is in sight again with it.
+    didSet { if source != oldValue, conversation == nil { takeOut() } }
+  }
 
   /// How many step pictures the window keeps; the oldest go first.
   public static let picturesKept = 40
@@ -474,7 +477,10 @@ public final class ChatModel: ObservableObject {
   /// `byHand`: the owner's hand was on the button or the key for them. `ownPause`: the pause on the session is the
   /// voice's own (Said).
   public func sayHeard(_ words: String, duringSession: Bool = false, byHand: Bool = false, ownPause: Bool = false) {
-    guard !byHand, carries, let left = heardInBox.mark else {
+    let stop = VoiceCommand.isStop(words)
+    // A Stop goes alone, and what waited goes on waiting.
+    if stop { letGo() }
+    guard !byHand, !stop, carries, let left = heardInBox.mark else {
       return say(words, files: [], said: .heard(duringSession: duringSession, byHand: byHand, ownPause: ownPause))
     }
     let whole = HeardBox.append.draft(draft, adding: words)
