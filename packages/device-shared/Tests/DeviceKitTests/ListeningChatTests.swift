@@ -142,6 +142,7 @@ struct ListeningChatTests {
       ("a file beside and taken away", { chat, voice in mute(chat, voice); chat.letGo() }),
       ("a quote put aside", { chat, voice in mute(chat, voice); chat.selected(.init(text: "a", from: "b")); chat.putQuoteAside() }),
       ("a Stop on what went on", { chat, voice in mute(chat, voice); voice.drop() }),
+      ("a Stop while muted", { _, voice in voice.mute(); voice.drop(); voice.unmute() }),
       ("hands-free ended and on again", { chat, voice in mute(chat, voice); voice.cancel(); voice.startHandsFree() }),
       ("another chat and back", { chat, voice in
         mute(chat, voice)
