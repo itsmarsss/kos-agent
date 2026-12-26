@@ -53,7 +53,7 @@ struct VoiceRulesTests {
     // Only what hands-free heard hands back by voice alone: a press of the microphone is a press, with a pointer leaving it.
     #expect(!Said.typed.byVoice && !Said.heard(duringSession: true, byHand: true).byVoice)
     #expect(Said.heard(duringSession: true, byHand: false, ownPause: true).byVoice)
-    for drop in [VoiceDrop.working, .stopped, .tookOver] { #expect(VoiceWords.desk.reason(drop).isEmpty == false) }
+    for drop in [VoiceDrop.working, .stopped, .muted, .away, .tookOver] { #expect(VoiceWords.desk.reason(drop).isEmpty == false) }
   }
 
   @Test func stopSaidWholeIsTheDevicesStop() {
@@ -209,7 +209,7 @@ struct VoiceRulesTests {
     #expect(HeardBox.ifEmpty.draft("mine", adding: "the room") == "mine")
     #expect(HeardBox.leave.draft("", adding: "earlier") == "")
     func box(_ why: VoiceDrop, during: Bool, byHand: Bool) -> HeardBox { Unsent(words: "w", why: why, duringSession: during, byHand: byHand).box }
-    for why in [VoiceDrop.stopped, .muted] {
+    for why in [VoiceDrop.stopped, .muted, .away] {
       #expect(box(why, during: true, byHand: false) == .ifEmpty, "\(why)")
       #expect(box(why, during: true, byHand: true) == .append && box(why, during: false, byHand: false) == .append, "\(why)")
     }

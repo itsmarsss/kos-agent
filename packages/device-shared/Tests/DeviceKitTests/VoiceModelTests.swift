@@ -704,6 +704,51 @@ struct VoiceModelTests {
     #expect(model.handsFree)
   }
 
+  /// Out of the owner's eyes hands-free opens nothing. Once may be a display switched over; twice in a row it is off,
+  /// and seeing the device again does not bring it back.
+  @Test func handsFreeOpensNothingUnseenAndIsOffAfterTwoLooks() async throws {
+    let (model, speech, sleeps, _) = voice()
+    var away = false
+    model.unseen = { away }
+    model.setHandsFree(true)
+    try await until("listening") { model.state == .listening }
+    away = true
+    speech.failed?("No input.")
+    try await until("the retry") { sleeps.pending == [.seconds(1)] }
+    sleeps.fire()
+    try await until("looked once") { sleeps.pending == [.seconds(2)] }
+    #expect(model.handsFree && speech.starts == 1)
+    away = false
+    sleeps.fire()
+    try await until("listening again") { model.state == .listening && speech.starts == 2 }
+    away = true
+    speech.failed?("No input.")
+    try await until("the retry") { sleeps.pending == [.seconds(5)] }
+    sleeps.fire()
+    try await until("looked once more") { sleeps.pending == [.seconds(10)] }
+    sleeps.fire()
+    try await until("off") { !model.handsFree }
+    #expect(model.mic == .off && speech.starts == 2)
+    away = false
+    await settle()
+    #expect(model.mic == .off && speech.starts == 2)
+  }
+
+  /// A key held past its recognizer's end, the device gone out of sight meanwhile: what it heard is kept, not sent.
+  @Test func aHeldKeyIsNotListenedToUnseen() async throws {
+    let (model, speech, sleeps, heard) = voice()
+    var away = false
+    model.unseen = { away }
+    model.hold()
+    try await until("listening") { model.state == .listening }
+    away = true
+    speech.say("open the report", final: true)
+    try await until("the restart") { sleeps.pending == [VoiceModel.again] }
+    sleeps.fire()
+    try await until("off") { model.state == .idle }
+    #expect(speech.starts == 1 && heard.sent.isEmpty && heard.dropped == ["open the report"] && heard.reasons == [.away])
+  }
+
   @Test func aRecognizerThatWillNotStartIsTriedAgainOnceHandsFreeHasListened() async throws {
     let (model, speech, sleeps, _) = voice()
     model.setHandsFree(true)
