@@ -86,26 +86,44 @@ export function backIn(d: Draft, back: Words[]): Draft {
   return put(d, d.text.trim() ? `${words}\n${d.text}` : words, back);
 }
 
-/** A box's draft, and the ways its surface changes it. */
+/** The box of each chat, the one shown now by default, and the ways its surface changes it. */
 export interface HeardBox {
+  /** The chat shown, and what makes it the same one: a new chat keeps its seat when it gets its name. */
+  chat: string;
+  seat: string;
   draft: Draft;
-  /** The box as it stands, for what is heard or given back between two renders. */
-  now: () => Draft;
-  put: (next: Draft) => void;
+  /** A box as it stands, for what is heard or given back between two renders, or for a chat left since. */
+  now: (chat?: string) => Draft;
+  put: (next: Draft, chat?: string) => void;
   /** Words by the owner's hand, or the surface's, in place of what is there. */
   setText: (next: string | ((was: string) => string)) => void;
 }
 
-export function useHeardBox(): HeardBox {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
-  const held = useRef(draft);
+/**
+ * A draft for each chat, so what was typed or heard in one never stands in
+ * another's box. With no chat shown yet ("") it is the next one's.
+ */
+export function useHeardBox(chat = "", seat = chat): HeardBox {
+  const drafts = useRef(new Map<string, Draft>());
+  const at = useRef({ chat, seat });
+  const [, draw] = useState(0);
+  const was = at.current;
+  if (was.chat !== chat) {
+    const kept = drafts.current.get(was.chat);
+    if (kept && (was.chat === "" || was.seat === seat)) {
+      drafts.current.delete(was.chat);
+      drafts.current.set(chat, kept.text ? backIn(drafts.current.get(chat) ?? EMPTY_DRAFT, [{ words: kept.text, ...(kept.mark ? { mark: kept.mark } : {}) }]) : kept);
+    }
+  }
+  at.current = { chat, seat };
   const ways = useMemo(() => {
-    const now = (): Draft => held.current;
-    const put = (next: Draft): void => {
-      held.current = next;
-      setDraft(next);
+    const of = (named: string | undefined): string => named || at.current.chat;
+    const now = (named?: string): Draft => drafts.current.get(of(named)) ?? EMPTY_DRAFT;
+    const put = (next: Draft, named?: string): void => {
+      drafts.current.set(of(named), next);
+      draw((n) => n + 1);
     };
     return { now, put, setText: (next: string | ((was: string) => string)) => put(changed(now(), typeof next === "string" ? next : next(now().text))) };
   }, []);
-  return { draft, ...ways };
+  return { chat, seat, draft: ways.now(chat), ...ways };
 }

@@ -1,5 +1,6 @@
 import { boxChipWords, boxRow, liveMode, modeLabel, modeTip, type BoxControl, type BoxMic, type BoxWords, type ChatMode } from "@kos/shared";
 import { m } from "motion/react";
+import { flushSync } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 
 import { BoxMenu, type BoxModel } from "./BoxMenu.js";
@@ -15,14 +16,16 @@ export interface BoxVoice {
   mic: BoxMic;
   /** It is open and hears: the bars move. */
   on: boolean;
-  /** What is being heard now, where it stands in the field's place: the words of the box it will join, those heard so far, and what is said before there are any. */
-  hearing?: { before: string; words: string; waiting: string };
+  /** What is being heard now: the words of the box it will join, those heard so far, and what is said before there are any. In the field's place, or `beside`, over it, while the owner types. */
+  hearing?: { before: string; words: string; waiting: string; beside?: boolean };
   /** Send has something to take of what is being heard. */
   sendable: boolean;
   start: () => void;
   /** Sends what is being heard. */
   send: () => void;
   cancel: () => void;
+  /** The owner types: what was heard so far goes into the box, for them to type on. */
+  take: () => void;
   /** Hands-free, where the surface can offer it. */
   handsFree?: { on: () => void; mute: () => void; unmute: () => void };
   /** The microphone's button held, and let go: what was said meanwhile goes. */
@@ -68,6 +71,9 @@ export interface MessageBoxProps {
 /** The heard mark, for the field to be described by while the box holds heard words. */
 export const HEARD_MARK_ID = "composer-mark";
 
+/** Keys that change the field without being a letter: an erasure, and a letter an input method or a phone's keyboard has yet to name. */
+const TYPES = new Set(["Backspace", "Delete", "Process", "Unidentified", "Dead"]);
+
 /** How long the main button is down before it is held rather than pressed. */
 const HOLD_MS = 350;
 const MAC = typeof navigator !== "undefined" && /Mac|iP(hone|ad|od)/.test(navigator.platform);
@@ -100,11 +106,15 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
   const [fit, setFit] = useState(0);
   /** The one line has no room for words between its controls (large text, Auto and Stop on a small phone): two rows then. */
   const [tight, setTight] = useState(false);
-  const mic = voice?.mic ?? "off";
-  const holds: BoxWords = voice?.hearing ? "hearing" : words;
-  const table = boxRow({ words: holds, working, mic, auto, width: oneLine && !tight && holds === "none" && mic === "off" ? "phone" : forms[fit]?.named === false ? "narrow" : "wide" });
+  const mic = voice?.mic ?? "none";
+  const closed = mic === "off" || mic === "none";
+  /** What is heard while the owner types stands over the field; else it stands in its place. */
+  const aside = voice?.hearing?.beside ? voice.hearing : undefined;
+  const hearing = aside ? undefined : voice?.hearing;
+  const holds: BoxWords = hearing ? "hearing" : words;
+  const table = boxRow({ words: holds, working, mic, auto, width: oneLine && holds === "none" && closed ? (tight ? "tight" : "phone") : forms[fit]?.named === false ? "narrow" : "wide" });
   // What the surface cannot do at all is left out, and nothing else moves.
-  const row = { ...table, right: table.right.filter((c) => c !== "repeat" || voice?.handsFree).map((c) => (c === "mic" && !voice ? ("send" as const) : c)) };
+  const row = { ...table, right: table.right.filter((c) => c !== "repeat" || voice?.handsFree) };
   const counts = useBoxSettle(row);
 
   const outer = useRef<HTMLDivElement>(null);
@@ -143,18 +153,52 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
     const watch = new ResizeObserver(measure);
     for (const el of [left.current, chips.current]) if (el) watch.observe(el);
     return () => watch.disconnect();
-  }, []);
+  }, [row.lines]);
 
-  // What is heard stands in the field's place, and the keyboard is the field's again after it.
-  const hearing = voice?.hearing;
-  const typing = useRef<HTMLElement | null>(null);
+  // The keyboard's place is kept: a control that goes with it, pressed or not, leaves it to the main button.
+  const within = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const held = within.current;
+    if (held && !held.isConnected && document.activeElement === document.body) main.current?.focus({ preventScroll: true });
+  });
+
+  // While the microphone is open the keyboard is the box's, wherever in it or on the page the focus stands: Stop is
+  // Stop, Return sends what is heard, and a letter brings the field back with the words so far in it, the letter after them.
   const covered = hearing !== undefined;
-  const wasCovered = useRef(covered);
-  if (covered && !wasCovered.current) typing.current = field.current?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+  const typed = (at: Element | null): void => {
+    flushSync(() => voice?.take());
+    const own = field.current?.querySelector("textarea");
+    if (!own) return;
+    if (at !== own) own.focus({ preventScroll: true });
+    own.setSelectionRange(own.value.length, own.value.length);
+  };
+  const heardKey = (e: globalThis.KeyboardEvent): void => {
+    const at = document.activeElement;
+    const own = outer.current?.contains(at) === true;
+    if (e.isComposing || !(own || (at === document.body && !closed))) return;
+    const button = at?.tagName === "BUTTON";
+    const mod = e.metaKey || e.ctrlKey;
+    const done = (): void => (e.preventDefault(), e.stopPropagation());
+    if (mod && e.key === "Enter") {
+      done();
+      if (working && !stopDown && !stopOff && !e.repeat) onStop();
+    } else if (!covered || mod || e.altKey) return;
+    else if (e.key === "Enter" && !e.shiftKey && !button) {
+      done();
+      if (voice?.sendable && !e.repeat) voice.send();
+    } else if (TYPES.has(e.key) || ([...e.key].length === 1 && !(button && e.key === " "))) {
+      // The letter goes on to the field by itself; the page has no use of its own for it.
+      if (!field.current?.contains(at)) e.stopPropagation();
+      typed(at);
+    }
+  };
+  const latestKey = useRef(heardKey);
+  latestKey.current = heardKey;
   useEffect(() => {
-    if (!covered && wasCovered.current && document.activeElement === document.body) typing.current?.focus({ preventScroll: true });
-    wasCovered.current = covered;
-  }, [covered]);
+    const down = (e: globalThis.KeyboardEvent): void => latestKey.current(e);
+    document.addEventListener("keydown", down, true);
+    return () => document.removeEventListener("keydown", down, true);
+  }, []);
 
   const canAdd = voice !== undefined && mic === "off" && words !== "none" && usable;
   const more: MenuItem = { label: "Dictate more", keys: MAC ? "⌘D" : "Ctrl+D", act: () => voice?.more(false) };
@@ -224,21 +268,83 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
   const opens = { "aria-haspopup": "menu", "aria-expanded": menu === "model", disabled: !usable, title: modeTip(live, now) } as const;
   const last = forms.at(-1)!.words;
   // On the phone's line what the field says of KOS being out of reach has the room the time had.
-  const chipWords = !row.left.includes("time") ? forms[fit]?.words : usable ? last : undefined;
+  const chipWords = row.left.includes("time") ? (usable ? last : undefined) : (row.left.includes("mode") ? forms.slice(fit).find((f) => !f.named) : forms[fit])?.words;
   const items: MenuItem[] = [
     ...plus,
     ...(row.lines === 1 && !auto ? [{ label: "Model and mode", hint: said, act: () => setMenu("model") }] : []),
     ...(canAdd ? [{ ...more, divided: true }] : []),
   ];
 
+  const options = (
+    <div className="composer-left" ref={left} role="group" aria-label="Message options">
+      {/* Every form of the chip, unseen, for the row to measure. */}
+      <span className="composer-probe" ref={chips} aria-hidden="true">
+        {forms.map((form) => (
+          <span key={form.words} className="composer-chip">
+            {auto && <BoltIcon size={12} />}
+            {form.words}
+            <ChevronDown size={10} title="" />
+          </span>
+        ))}
+      </span>
+      {row.left.includes("plus") && (
+        <IconButton ref={plusButton} className="composer-plus" label={plusNote ? `Add. ${plusNote.words}` : "Add"} aria-haspopup="menu" aria-expanded={menu === "add"} data-note={plusNote?.tone} onClick={pressed("plus", () => setMenu((was) => (was === "add" ? null : "add")))}>
+          <PlusIcon size={17} title="" />
+        </IconButton>
+      )}
+      {row.left.includes("cross") && (
+        <IconButton label="Stop listening" onClick={pressed("cross", () => voice?.cancel())}>
+          <CloseIcon size={15} title="" />
+        </IconButton>
+      )}
+      {row.left.some((c) => c === "chip" || c === "mode" || c === "time") && (
+        <button type="button" ref={chip} className="composer-chip" data-mode={live.mode} data-running={(working && auto) || undefined} aria-label={`Model and mode: ${said}`} {...opens} onClick={pressed(row.left[1]!, toggleModel)}>
+          {auto && <BoltIcon size={12} />}
+          {chipWords && <span>{chipWords}</span>}
+          <ChevronDown size={10} title="" />
+        </button>
+      )}
+      {row.left.includes("bolt") && (
+        <button type="button" ref={chip} className="composer-chip composer-bolt" data-mode="auto" data-running={working || undefined} aria-label={`Model and mode: ${said}`} {...opens} onClick={pressed("bolt", toggleModel)}>
+          <BoltIcon size={12} />
+        </button>
+      )}
+      {row.left.includes("bars") && <ListeningBars on={voice?.on === true} count={20} />}
+      {row.left.includes("muted") && (
+        <span className="composer-muted" role="status">
+          Muted
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <div className="composer-box">
       {list}
       <div className="composer-shell" ref={outer}>
-        <div className="composer-in" ref={inner} data-lines={row.lines}>
-          {over && <div className="composer-over">{over}</div>}
+        <div
+          className="composer-in"
+          ref={inner}
+          data-lines={row.lines}
+          onFocusCapture={(e) => (within.current = e.target)}
+          onBlurCapture={(e) => e.relatedTarget && (within.current = null)}
+          onPasteCapture={() => covered && typed(document.activeElement)}
+        >
+          {(over || aside) && (
+            <div className="composer-over">
+              {over}
+              {aside && (
+                <p className="composer-aside" role="status">
+                  {aside.words || aside.waiting}
+                </p>
+              )}
+            </div>
+          )}
+          {/* On one line it stands before the field, and is read so. */}
+          {row.lines === 1 && options}
           <div className="composer-field" ref={field} data-mark={(row.mark && !hearing) || undefined} onKeyDown={keys}>
-            <div hidden={covered}>{children}</div>
+            {/* Covered, it is there still, unseen: it keeps the focus, so what is typed is never lost. */}
+            <div data-covered={covered || undefined}>{children}</div>
             {hearing && (
               <p className="composer-heard" role="status">
                 {hearing.before && <span>{hearing.before} </span>}
@@ -251,46 +357,7 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
               </button>
             )}
           </div>
-          <div className="composer-left" ref={left} role="group" aria-label="Message options">
-            {/* Every form of the chip, unseen, for the row to measure. */}
-            <span className="composer-probe" ref={chips} aria-hidden="true">
-              {forms.map((form) => (
-                <span key={form.words} className="composer-chip">
-                  {auto && <BoltIcon size={12} />}
-                  {form.words}
-                  <ChevronDown size={10} title="" />
-                </span>
-              ))}
-            </span>
-            {row.left.includes("plus") && (
-              <IconButton ref={plusButton} className="composer-plus" label={plusNote ? `Add. ${plusNote.words}` : "Add"} aria-haspopup="menu" aria-expanded={menu === "add"} data-note={plusNote?.tone} onClick={pressed("plus", () => setMenu((was) => (was === "add" ? null : "add")))}>
-                <PlusIcon size={17} title="" />
-              </IconButton>
-            )}
-            {row.left.includes("cross") && (
-              <IconButton label="Stop listening" onClick={pressed("cross", () => voice?.cancel())}>
-                <CloseIcon size={15} title="" />
-              </IconButton>
-            )}
-            {row.left.some((c) => c === "chip" || c === "mode" || c === "time") && (
-              <button type="button" ref={chip} className="composer-chip" data-mode={live.mode} data-running={(working && auto) || undefined} aria-label={`Model and mode: ${said}`} {...opens} onClick={pressed(row.left[1]!, toggleModel)}>
-                {auto && <BoltIcon size={12} />}
-                {chipWords && <span>{chipWords}</span>}
-                <ChevronDown size={10} title="" />
-              </button>
-            )}
-            {row.left.includes("bolt") && (
-              <button type="button" ref={chip} className="composer-chip composer-bolt" data-mode="auto" data-running={working || undefined} aria-label={`Model and mode: ${said}`} {...opens} onClick={pressed("bolt", toggleModel)}>
-                <BoltIcon size={12} />
-              </button>
-            )}
-            {row.left.includes("bars") && <ListeningBars on={voice?.on === true} count={20} />}
-            {row.left.includes("muted") && (
-              <span className="composer-muted" role="status">
-                Muted
-              </span>
-            )}
-          </div>
+          {row.lines === 2 && options}
           <div className="composer-right" role="group" aria-label="Send">
             {row.right.includes("repeat") && (
               <m.span key="repeat" layout="position" transition={ease}>
@@ -313,6 +380,8 @@ export function MessageBox({ children, over, list, words, sendable, usable = tru
               aria-label={MAIN}
               title={control === "send" ? `${MAIN} (Enter)` : MAIN}
               aria-disabled={off || undefined}
+              // Held down, Return presses once: what comes next in its place is not pressed too.
+              onKeyDown={(e) => e.repeat && e.key === "Enter" && e.preventDefault()}
               onPointerDown={down}
               onPointerUp={lift}
               onPointerCancel={lift}

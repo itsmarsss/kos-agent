@@ -12,7 +12,7 @@ describe("a send that failed", () => {
   const photo = { name: "cart.png", mediaType: "image/png", data: "iVBORw0KGgo=" };
 
   it("puts its files back, unless new ones were attached since", () => {
-    const { result } = renderHook(() => useAttachments());
+    const { result } = renderHook(() => useAttachments("c1"));
     act(() => result.current.restore([photo]));
     expect(result.current.files).toEqual([photo]);
     act(() => result.current.restore([{ ...photo, name: "other.png" }]));

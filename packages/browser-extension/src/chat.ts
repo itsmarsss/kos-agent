@@ -66,6 +66,8 @@ export interface Extra {
 
 export interface Chat {
   conversation: string | null;
+  /** Counts the times another chat was shown in this one's place: the first, given its name, is the same one. */
+  seat: number;
   title: string;
   lines: Line[];
   /** The owner's words on their way, until the chat has them. */
@@ -98,7 +100,7 @@ export interface Chat {
   held: boolean;
 }
 
-export const EMPTY: Chat = { conversation: null, title: "Chrome", lines: [], sending: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false };
+export const EMPTY: Chat = { conversation: null, seat: 0, title: "Chrome", lines: [], sending: [], own: [], working: false, extras: [], stories: [], asks: [], mode: ASK, pictures: new Map(), live: [], held: false };
 export const STEP = "› ";
 /** How a story's step line ends once it finished, or failed (TurnNarrator's marks). */
 export const DONE = " (done)";
@@ -225,6 +227,7 @@ export function shown(c: Chat, message: Record<string, unknown>): Chat {
     // Shown none again, the words still wait for the first chat.
     ...(conversation !== null ? { upcoming: undefined, unshown: undefined } : {}),
     conversation,
+    seat: c.seat + (elsewhere ? 1 : 0),
     title: String(message["title"] ?? "Chrome"),
     // A KOS from before modes says only whether the chat acts alone.
     mode: parseChatMode(message["mode"]) ?? (message["auto"] === true ? { mode: "auto" } : ASK),

@@ -441,6 +441,33 @@ export class VoiceMachine {
     this.hooks.changed();
   }
 
+  /**
+   * The chat it listened for was left: what was being heard is kept for that chat, and nothing listens, hands-free too.
+   * What to say of it where the owner is now: a recording has no words to keep.
+   */
+  leave(): string | undefined {
+    const said = plain(this.words);
+    const recorded = !this.recognizer.live && this.listening;
+    this.cancel();
+    if (said) this.keep(said, "stopped");
+    return recorded ? RECORDING_DROPPED : undefined;
+  }
+
+  /**
+   * The owner types: what was heard so far is theirs to type on, so it is not sent. Hands-free listens on, afresh; a
+   * press ends. Where hands-free takes only Stop, what it heard is not for the box.
+   */
+  yield(): { words: string; duringSession: boolean } | undefined {
+    if (!this.active) return undefined;
+    if (this.onlyStop()) return void this.takeOver("open", "working");
+    const words = plain(this.words);
+    const duringSession = this.during;
+    this.words = "";
+    if (this.handsFree) this.takeOver("open", "stopped");
+    else this.cancel();
+    return words ? { words, duringSession } : undefined;
+  }
+
   /** Said under the box from outside the machine: what became of words that went. It stays as its own notes do. */
   tell(note: string): void {
     this.note = note;

@@ -10,9 +10,6 @@
 
 export type ChatModeName = "ask" | "auto";
 
-/** The order a press on the chip goes through. */
-export const CHAT_MODES: readonly ChatModeName[] = ["ask", "auto"];
-
 export interface ChatMode {
   mode: ChatModeName;
   /** When Auto ends of itself: an epoch ms, or "task" for when the chat's next turn finishes. None lasts until turned off. */

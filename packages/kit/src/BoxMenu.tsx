@@ -1,6 +1,6 @@
-import { AUTO_NEVER_DOC, AUTO_SESSIONS, AUTO_SPANS, MODE_WORDS, spanOf, untilOf, type AutoSpan, type ChatMode } from "@kos/shared";
+import { BOX_SETTLE_MS, AUTO_NEVER_DOC, AUTO_SESSIONS, AUTO_SPANS, MODE_WORDS, spanOf, untilOf, type AutoSpan, type ChatMode } from "@kos/shared";
 import { AnimatePresence, m } from "motion/react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { CheckIcon } from "./icons.js";
@@ -102,6 +102,22 @@ export function BoxMenu({ open, onClose, anchor, mode, onMode, model }: { open: 
     stops[(at + step + stops.length) % stops.length]?.focus();
   };
   const inAuto = mode.mode === "auto";
+  // What Auto adds moves the rows under the finger, so the second press of two is no press of the menu's: not its
+  // sessions switch, not another span. A key names what it presses.
+  const grew = useRef({ inAuto, at: -Infinity });
+  useLayoutEffect(() => {
+    if (open && grew.current.inAuto !== inAuto) grew.current.at = performance.now();
+    grew.current.inAuto = inAuto;
+  }, [open, inAuto]);
+  const early = useRef(false);
+  const settling = (): boolean => performance.now() - grew.current.at < BOX_SETTLE_MS;
+  const unmeant = (e: MouseEvent): void => {
+    const swallowed = early.current || (e.detail > 0 && settling());
+    early.current = false;
+    if (!swallowed || e.detail === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   const span = picked.get(mode.until) ?? spanOf(mode, Date.now());
   const sessions = mode.sessions ? { sessions: true } : {};
   const pick = (act: () => void): void => {
@@ -117,7 +133,7 @@ export function BoxMenu({ open, onClose, anchor, mode, onMode, model }: { open: 
   return createPortal(
     <AnimatePresence>
       {open && (
-        <m.div ref={menu} className="box-menu kos-pop" role="menu" aria-label="Model and mode" style={spot ? { ...spot, transformOrigin: "bottom left" } : { visibility: "hidden" }} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={walk}>
+        <m.div ref={menu} className="box-menu kos-pop" role="menu" aria-label="Model and mode" style={spot ? { ...spot, transformOrigin: "bottom left" } : { visibility: "hidden" }} variants={float} initial="hidden" animate="show" exit="hidden" transition={ease} onKeyDown={walk} onPointerDownCapture={() => (early.current = settling())} onClickCapture={unmeant}>
           <div className="box-menu-body" ref={scroll}>
             <div className="box-menu-chips" role="group" aria-label="Mode">
               {(["ask", "auto"] as const).map((name) => (

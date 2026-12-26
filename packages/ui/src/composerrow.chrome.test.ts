@@ -265,6 +265,15 @@ describe.skipIf(!CHROME)("the message box in a real Chrome", () => {
     }
   });
 
+  it("on a phone with no room for words on one line is two, with the mode alone, as the shared table's tight row", async () => {
+    await show("dash", 320, true, "dark", 200);
+    const m = await drawn({ dash: true, oneLine: true, auto: true, working: true, model: "O5" });
+    expect(m.chip).toMatch(/^Auto|^7h/);
+    expect(m.chip).not.toContain("O5");
+    expect(m.names.slice(-2)).toEqual(["Stop", "Talk to KOS"]);
+    expect(await value(`document.querySelector(".composer-in").dataset.lines`)).toBe("2");
+  });
+
   it("opens the one menu inside the window and over the row, its words on one edge and of one size, and scrolls past the room", async () => {
     for (const [surface, width, height, models] of [["dash", 380, 660, 12], ["dash", 380, 660, 2], ["dash", 1280, 720, 30], ["chrome", 380, 660, 30]] as const) {
       const what = `${surface} at ${width} by ${height}, ${models} models`;

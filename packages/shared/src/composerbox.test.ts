@@ -34,10 +34,13 @@ describe("the message box's controls", () => {
       // Stop only while there is something to stop, and always straight left of the main button.
       expect(stop, said).toBe(row.working ? row.right.length - 2 : -1);
       expect(row.right.includes("repeat"), said).toBe(row.mic === "dictating");
-      expect(row.left[0], said).toBe(row.mic === "off" ? "plus" : "cross");
+      expect(row.left[0], said).toBe(row.mic === "off" || row.mic === "none" ? "plus" : "cross");
+      // No microphone, and none of its controls.
+      if (row.mic === "none") expect([row.right.at(-1), row.left.length], said).toEqual(["send", row.lines === 1 && !row.auto ? 1 : 2]);
+      if (row.width === "tight") expect([row.lines, row.left.includes("chip")], said).toEqual([2, false]);
       // Auto is never on without a sign.
       if (row.auto) expect(row.left.some((c) => ["chip", "mode", "time", "bolt"].includes(c)), said).toBe(true);
-      expect(row.lines === 1, said).toBe(row.width === "phone" && row.words === "none" && row.mic === "off");
+      expect(row.lines === 1, said).toBe(row.width === "phone" && row.words === "none" && (row.mic === "off" || row.mic === "none"));
     }
   });
 

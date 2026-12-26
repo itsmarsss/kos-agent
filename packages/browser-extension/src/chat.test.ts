@@ -76,6 +76,12 @@ describe("the side panel's chat", () => {
     expect(sent(EMPTY, "/new", mark).sending).toEqual(["/new"]);
   });
 
+  it("counts another chat shown in its place, and not a new one given its name", () => {
+    const show = (c: Chat, conversation: string): Chat => shown(c, { conversation, title: "Chat", messages: [] });
+    const named = show(statused(sent(EMPTY, "hello"), taken("hello", "c1")), "c1");
+    expect([named.seat, show(named, "c1").seat, show(named, "c2").seat]).toEqual([0, 0, 1]);
+  });
+
   it("starts a chat from none with /new, then is ready for the next words", () => {
     let c = sent(EMPTY, "/new");
     c = statused(c, taken("/new", null));

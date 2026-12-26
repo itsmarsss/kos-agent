@@ -4,7 +4,7 @@
   "packages/kit/src/PlacePicker.tsx": [4, 0],
   "packages/kit/src/Secrets.tsx": [8, 0],
   "packages/kit/src/boxvoice.tsx": [10, 0],
-  "packages/kit/src/voice.ts": [8, 0],
+  "packages/kit/src/voice.ts": [14, 0],
   "packages/kit/src/wait.tsx": [8, 0],
   "packages/shared/src/words.ts": [57, 0],
   "packages/ui/src/AgentEditor.tsx": [44, 0],

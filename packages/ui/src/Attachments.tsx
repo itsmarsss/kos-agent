@@ -29,17 +29,19 @@ export function readFile(file: File): Promise<Attachment> {
   });
 }
 
-export function useAttachments(): {
+/** The files in the open chat's box: each chat keeps its own, so one attached here is never sent there. */
+export function useAttachments(chat: string): {
   files: Attachment[];
   add: (list: FileList | null) => Promise<void>;
   remove: (index: number) => void;
   clear: () => void;
-  /** Put back what a send that failed carried, unless something new is in the composer by then. */
-  restore: (sent: Attachment[]) => void;
+  /** Put back what a send that failed carried, in the chat it was for, unless something new is in its box by then. */
+  restore: (sent: Attachment[], to?: string) => void;
 } {
-  const [files, setFiles] = useState<Attachment[]>([]);
+  const [all, setAll] = useState<Record<string, Attachment[]>>({});
+  const setFiles = (next: (was: Attachment[]) => Attachment[], of = chat): void => setAll((was) => ({ ...was, [of]: next(was[of] ?? []) }));
   return {
-    files,
+    files: all[chat] ?? [],
     add: async (list) => {
       if (!list?.length) return;
       const read = await Promise.all(Array.from(list).map(readFile));
@@ -48,8 +50,8 @@ export function useAttachments(): {
       setFiles((f) => [...f, ...read].slice(0, MAX_ATTACHMENTS));
     },
     remove: (index) => setFiles((f) => f.filter((_, i) => i !== index)),
-    clear: () => setFiles([]),
-    restore: (sent) => setFiles((f) => (f.length ? f : sent)),
+    clear: () => setFiles(() => []),
+    restore: (sent, to) => setFiles((f) => (f.length ? f : sent), to),
   };
 }
 

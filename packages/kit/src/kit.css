@@ -982,6 +982,9 @@ p.list-loading { padding: 4px 0; }
 .composer-field { grid-area: field; position: relative; min-width: 0; }
 .composer-in[data-lines="2"] > .composer-field { margin-bottom: 8px; }
 .composer-field[data-mark] > div { padding-right: 32px; }
+/* What is heard stands in its place; the field is under it, unseen, with the focus it had. */
+.composer-field > [data-covered] { position: absolute; inset: 0; opacity: 0; overflow: hidden; pointer-events: none; }
+.composer-aside { margin: 0 0 4px; color: var(--muted); font-size: var(--text-sm); overflow-wrap: anywhere; max-height: 4.5em; overflow-y: auto; }
 .composer-heard { margin: 0; padding: 0.3rem 0; font-size: var(--text-lg); line-height: 1.5; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .composer-waiting { color: var(--faint); }
 /* What became of what was heard, over the field until the owner types. */
