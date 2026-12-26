@@ -52,7 +52,7 @@ window.fetch = async (input, init) => {
     said("kos", "The first outline opens with the question and then answers it, so a reader knows where they are going. ".repeat(2));
     chat.activity = "idle";
   }
-  const body = key in answers ? answers[key] : url.pathname === "/api/message" ? { reply: "Yes." } : byPath[url.pathname];
+  const body = key in answers ? answers[key] : url.pathname === "/api/message" ? { reply: "Yes." } : url.pathname === "/api/conversations/stop" ? { stopping: true } : byPath[url.pathname];
   if (body === undefined && (init?.method ?? "GET") === "GET") return new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json" } });
   return new Response(JSON.stringify(body ?? {}), { headers: { "content-type": "application/json" } });
 };
@@ -504,7 +504,11 @@ describe.skipIf(!CHROME)("the message box in the dashboard's page, in a real Chr
     await until("!!document.querySelector('.send--stop')");
     await pause(550);
     const stop = await value<{ x: number; y: number }>(`(() => { const r = document.querySelector(".send--stop").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, ...stop, button: "left", clickCount });
+    for (const clickCount of [1, 2]) {
+      for (const type of ["mousePressed", "mouseReleased"]) await raw("Input.dispatchMouseEvent", { type, ...stop, button: "left", clickCount });
+      await pause(120);
+    }
+    expect(await value("document.querySelector('.send--stop').getAttribute('aria-label')")).toBe("Stopping");
     expect(await focused()).toBe("field");
     await value("(window.HOLD = undefined, true)");
     await pause(700);
