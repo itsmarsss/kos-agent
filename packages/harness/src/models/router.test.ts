@@ -161,14 +161,14 @@ describe("describeRoutes", () => {
 
 /** A provider that fails with the given errors first, then answers; it can say a word before failing. */
 class FlakyProvider extends MockProvider {
-  constructor(private readonly failures: string[], private readonly speakFirst = false) {
+  constructor(private readonly failures: string[], private readonly speakFirst: "text" | "reasoning" | false = false) {
     super("openai", "openai");
   }
   override async generate(req: GenerateRequest, spec: ModelSpec, apiKey: string): Promise<ModelResponse> {
     const failure = this.failures.shift();
     if (failure !== undefined) {
       this.calls.push({ spec, apiKey });
-      if (this.speakFirst) req.onDelta?.({ kind: "text", text: "Half" });
+      if (this.speakFirst) req.onDelta?.({ kind: this.speakFirst, text: "Half" });
       throw new Error(failure);
     }
     return super.generate(req, spec, apiKey);
@@ -212,7 +212,7 @@ describe("asking a model again", () => {
   });
 
   it("does not ask again once part of the answer has gone out, or when the turn was stopped", async () => {
-    const spoke = new FlakyProvider(["terminated"], true);
+    const spoke = new FlakyProvider(["terminated"], "text");
     const said: string[] = [];
     await expect(routerFor(spoke).router.generate("reasoning", { ...req, onDelta: (d) => said.push(d.text) })).rejects.toThrow(/terminated/);
     expect(spoke.calls).toHaveLength(1);
@@ -222,6 +222,15 @@ describe("asking a model again", () => {
     const flaky = new FlakyProvider([RATE]);
     await expect(routerFor(flaky).router.generate("reasoning", { ...req, signal: stopped.signal })).rejects.toThrow(/Rate limit/);
     expect(flaky.calls).toHaveLength(1);
+  });
+
+  it("asks again when the call was lost while the model only thought", async () => {
+    for (const lost of ['{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', "terminated", "stream ended without producing a Message with role=assistant"]) {
+      const thought = new FlakyProvider([lost], "reasoning");
+      const res = await routerFor(thought).router.generate("reasoning", { ...req, onDelta: () => undefined });
+      expect(res.model, lost).toBe("gpt-x");
+      expect(thought.calls).toHaveLength(2);
+    }
   });
 
   it("reads how long the provider asked to be left", () => {
