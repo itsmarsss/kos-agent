@@ -6,12 +6,16 @@ import SwiftUI
 /// opens `ModeMenu`, as the chevron does: going into Auto is a choice made in the menu, never one press or a key. The words count down each half minute, and an Auto whose time ran out reads as Ask.
 ///
 /// A thumb's chip (`size`) is pressed over 44 points, more than it is drawn. Where the row is narrow (`caret` false)
-/// it has no chevron in Ask, whose press opens the same menu.
+/// it has no chevron in Ask, whose press opens the same menu; narrower still (`words`) Auto is its time alone, then
+/// either is its symbol, whose press opens the menu.
 public struct ModeChip: View {
+  public enum Words: Sendable { case all, time, none }
+
   private let mode: ChatMode
   private let open: Bool
   private let size: ChipSize
   private let caret: Bool
+  private let words: Words
   private let cycle: () -> Void
   private let menu: () -> Void
   @State private var hovering = false
@@ -19,11 +23,12 @@ public struct ModeChip: View {
   /// The height a thumb's press takes.
   private static let reach: CGFloat = 44
 
-  public init(mode: ChatMode, open: Bool = false, size: ChipSize = .desk, caret: Bool = true, cycle: @escaping () -> Void, menu: @escaping () -> Void) {
+  public init(mode: ChatMode, open: Bool = false, size: ChipSize = .desk, caret: Bool = true, words: Words = .all, cycle: @escaping () -> Void, menu: @escaping () -> Void) {
     self.mode = mode
     self.open = open
     self.size = size
     self.caret = caret
+    self.words = words
     self.cycle = cycle
     self.menu = menu
   }
@@ -34,21 +39,22 @@ public struct ModeChip: View {
     TimelineView(.periodic(from: .now, by: 30)) { context in
       let live = mode.live(now: context.date)
       let lit = live.mode == .auto
-      let chevron = lit || caret
+      let chevron = words != .none && (lit || caret)
+      let cycles = chevron && lit
       HStack(spacing: 0) {
-        Button(action: lit ? cycle : menu) {
+        Button(action: cycles ? cycle : menu) {
           HStack(spacing: 4) {
             Image(systemName: lit ? "bolt.fill" : "hand.raised").font(.system(size: size.symbol, weight: .semibold))
-            Text(live.label(now: context.date)).lineLimit(1).fixedSize()
+            if words != .none { Text(words == .all ? live.label(now: context.date) : live.brief(now: context.date)).lineLimit(1).fixedSize() }
           }
           .padding(.leading, size.ends)
           .padding(.trailing, chevron ? 5 : size.ends)
-          .frame(maxHeight: .infinity)
+          .frame(minWidth: thumb ? Self.reach : nil, maxHeight: .infinity)
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Mode: \(live.label(now: context.date))")
-        .accessibilityHint(lit ? "Goes back to Ask" : "Opens the modes to choose from")
+        .accessibilityHint(cycles ? "Goes back to Ask" : "Opens the modes to choose from")
         if chevron {
           Button(action: menu) {
             Image(systemName: "chevron.down").font(.system(size: size.chevron, weight: .bold))

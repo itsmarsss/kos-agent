@@ -384,18 +384,23 @@ private struct ChipLook: ViewModifier {
 }
 
 /// The box holds words the microphone heard: what is sent from it goes as heard. A quiet chip in the box's control
-/// row, after the mode; the waveform alone where the row has no room for the word.
+/// row, after the mode; the waveform alone (`word` false) where the row has no room for the word.
 public struct HeardChip: View {
   private let size: ChipSize
+  private let word: Bool
 
-  public init(size: ChipSize = .desk) {
+  public init(size: ChipSize = .desk, word: Bool = true) {
     self.size = size
+    self.word = word
   }
 
   public var body: some View {
-    ViewThatFits(in: .horizontal) {
-      Chip("Heard", symbol: "waveform", pressable: false, size: size).fixedSize()
-      Image(systemName: "waveform").font(.system(size: size.symbol, weight: .semibold)).chip(pressable: false, size: size)
+    Group {
+      if word {
+        Chip("Heard", symbol: "waveform", pressable: false, size: size).fixedSize()
+      } else {
+        Image(systemName: "waveform").font(.system(size: size.symbol, weight: .semibold)).chip(pressable: false, size: size)
+      }
     }
     .help("Heard, not typed")
     .accessibilityElement(children: .ignore)
@@ -403,7 +408,7 @@ public struct HeardChip: View {
   }
 }
 
-/// A chip of a symbol and a word or two, cut at its end when there is no room.
+/// A chip of a symbol and a word or two, cut at its end (`cut`) when there is no room.
 /// `opens` adds the chevron of one that opens something: nil for none, true turned while it is open.
 public struct Chip: View {
   private let symbol: String?
@@ -412,20 +417,25 @@ public struct Chip: View {
   private let pressable: Bool
   private let opens: Bool?
   private let size: ChipSize
+  private let cut: Text.TruncationMode
 
-  public init(_ text: String, symbol: String? = nil, lit: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk) {
+  public init(
+    _ text: String, symbol: String? = nil, lit: Bool = false, pressable: Bool = true, opens: Bool? = nil, size: ChipSize = .desk,
+    cut: Text.TruncationMode = .tail
+  ) {
     self.text = text
     self.symbol = symbol
     self.lit = lit
     self.pressable = pressable
     self.opens = opens
     self.size = size
+    self.cut = cut
   }
 
   public var body: some View {
     HStack(spacing: 4) {
       if let symbol { Image(systemName: symbol).font(.system(size: size.symbol, weight: .semibold)) }
-      Text(text).lineLimit(1).truncationMode(.tail)
+      Text(text).lineLimit(1).truncationMode(cut)
       if let opens {
         Image(systemName: "chevron.down").font(.system(size: size.chevron, weight: .bold)).rotationEffect(.degrees(opens ? 180 : 0))
       }
