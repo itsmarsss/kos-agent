@@ -6,7 +6,6 @@ import { api, UnreadError, type AgentInfo, type ChatEvent, type Conversation } f
 import { chatDrafts, chatFiles, chatRowWords, chatSecrets, ChatsPage, chatUnsent } from "./ChatsPage.js";
 import { clearToasts, ToastHost } from "@kos/kit";
 import { clearProgress, seedProgress } from "./progress.js";
-import { resetReach } from "./reach.js";
 import { secretsApi } from "./secrets.js";
 
 /**
@@ -38,6 +37,8 @@ function serve(pages: (last: number | undefined) => { events: ChatEvent[]; earli
 }
 
 beforeEach(() => {
+  // KOS is there, with nothing for the reads no test is about: unanswered for 1.5 s it would count as gone, which ends a listening and holds a send.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 404 }));
   // Whatever else the page asks for on its way up answers empty.
   for (const key of ["tools", "chatMode", "channels", "discordInfo", "artifacts", "models"] as const) {
     if (key in api) vi.spyOn(api as never, key as never).mockResolvedValue([] as never);
@@ -52,8 +53,6 @@ afterEach(() => {
   chatSecrets.clear();
   chatUnsent.clear();
   vi.restoreAllMocks();
-  // A long test's unanswered side reads add up to "KOS is not answering", which would hold the next test's send.
-  resetReach();
 });
 
 function pageOf(activeId: string | null = "c1", conversations: Conversation[] = [chat]): React.ReactElement {
