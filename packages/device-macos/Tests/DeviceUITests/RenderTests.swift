@@ -452,6 +452,7 @@ struct RenderTests {
     let chat = ChatModel()
     chat.paired = true
     chat.link = .connected
+    chat.show(conversation: "mac:owner", title: "Tidy", lines: [.kos("Done.")])
     let host = NSHostingView(rootView: ChatView(model: chat, voice: VoiceModel(recognizer: RenderSpeech())))
     host.frame = CGRect(origin: .zero, size: ChatView.size)
     let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
