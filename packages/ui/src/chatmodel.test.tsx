@@ -70,6 +70,17 @@ describe("the box's model on the API loop", () => {
     expect(save).toHaveBeenCalledWith("vendor/small-3");
   });
 
+  it("is said to be for every chat, where the engine's is this chat's own", async () => {
+    mockModels("api", "stub", ["stub"]);
+    expect((await read()).now().model.choices[0]).toMatchObject({ label: "The model for every chat", every: true });
+    cleanup();
+    mockModels("sdk", "", []);
+    mockEngine();
+    const engine = (await read()).now().model.choices;
+    expect(engine.length).toBeGreaterThan(0);
+    for (const choices of engine) expect(choices.every).toBeUndefined();
+  });
+
   it("is the way into Settings, Models", async () => {
     mockModels("api", "stub", []);
     const { now } = await read();

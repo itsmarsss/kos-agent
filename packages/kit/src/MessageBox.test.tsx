@@ -246,6 +246,19 @@ describe("the chip and the one menu", () => {
     expect(all).toHaveBeenCalled();
   });
 
+  it("says over the models when a pick is for every chat, and nothing over this chat's own", () => {
+    const models = (every: boolean) => ({ name: "Opus 5.5", choices: [{ label: every ? "The model for every chat" : "This chat's model", ...(every ? { every } : {}), value: "o", onChange: vi.fn(), options: [{ value: "o", label: "Opus 5.5" }] }] });
+    const { unmount } = render(<Box model={models(true)} />);
+    fireEvent.click(chip());
+    expect(screen.getByText("The model for every chat")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "The model for every chat" })).toBeTruthy();
+    unmount();
+    render(<Box model={models(false)} />);
+    fireEvent.click(chip());
+    expect(screen.queryByText("This chat's model")).toBeNull();
+    expect(screen.getByRole("group", { name: "This chat's model" })).toBeTruthy();
+  });
+
   it("is in the plus on a phone's one line in Ask, where there is no chip", () => {
     render(<Box oneLine voice={voiceOf(does())} model={{ name: "Opus 5.5", choices: [] }} />);
     expect(screen.queryByRole("button", { name: /^Model and mode:/ })).toBeNull();

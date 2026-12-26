@@ -11,13 +11,15 @@ import { useDismiss } from "./useDismiss.js";
 
 /** One set of choices in the menu: the models, or how hard the model thinks. */
 export interface BoxChoices {
-  /** Its name, for a screen reader, and over it where `short` draws it as chips. */
+  /** Its name, for a screen reader, and over it where `short` draws it as chips or `every` says it. */
   label: string;
   value: string;
   options: { value: string; label: string; /** Said beside the name, muted, or on a chip in its tooltip and to a reader alone: what a default is now, or a short name in full. `tip` is what stands behind it (a model's id), in its tooltip. */ note?: string; tip?: string }[];
   onChange: (value: string) => void;
   /** Words of one or two, side by side rather than a row each. */
   short?: boolean;
+  /** A pick here is for every chat, beside a mode that is this chat's alone: its label is drawn over the rows. */
+  every?: boolean;
 }
 
 /** What a chat runs on, as its surface can choose it. */
@@ -195,6 +197,7 @@ export function BoxMenu({ open, onClose, anchor, box, mode, onMode, model }: { o
                 </div>
               ) : (
                 <div key={choices.label} className="box-menu-rows" role="group" aria-label={choices.label}>
+                  {choices.every && <span aria-hidden="true">{choices.label}</span>}
                   {choices.options.map((option) => row(choices, option))}
                 </div>
               ),

@@ -80,7 +80,8 @@ function useRouteModel(on: boolean): ChatModel | undefined {
       brief: briefModel(name),
       choices: [
         {
-          label: "The model for thinking",
+          label: "The model for every chat",
+          every: true,
           value: current,
           // The id behind the provider's name: the name is the provider's words, the id what runs.
           options: (models.includes(current) ? models : [current, ...models]).map((m) => ({ value: m, label: names[m] ?? m, ...(names[m] ? { tip: m } : {}) })),
