@@ -1321,11 +1321,14 @@ KOS ignores `auto` and keeps asking each step.
 ### Whole screen
 
 One permission the owner gives beforehand, on the Mac, for KOS to use the
-whole screen without asking. Not reachable yet: the rules below are in,
-and no switch turns it on.
+whole screen without asking. Not offered yet (`WholeScreen.offered`): what
+is below is in, but no window shows its switch and nothing turns it on
+until KOS refuses a yes of its own to what waits on the owner meanwhile.
 
-- **On** takes the owner's own switch on the Mac and their hand proven
-  there (Touch ID, or the Mac's password), for one KOS and 30 minutes.
+- **On** takes the owner's own switch on the Mac (the menu bar's panel or
+  the window) and their hand proven there (Touch ID, or the Mac's
+  password), for one KOS, picked when several are connected, and 30
+  minutes, or the limit set in Settings.
   The Mac must be unlocked, its permissions granted, KOS not paused there
   and its line up, read again after the proof. It is held in KOS for
   Mac's memory alone, never written down, and no call sets it: what KOS
@@ -1349,7 +1352,8 @@ and no switch turns it on.
   launchers and automation, and other Macs' screens; System Settings,
   Activity Monitor, the login window and its sheets; password apps, which
   are not seen either; KOS for Mac, iPhone Mirroring and Notification
-  Center, where KOS could answer its own asks. An app not listed is
+  Center, where KOS could answer its own asks; and what the owner added in
+  Settings, Never touch, kept in the Keychain with their other rules. An app not listed is
   refused when its Info.plist says it runs shells (it opens executables as
   one, or answers `ssh`, `telnet`, `vnc` or `x-man-page` links), and one
   with no bundle id always, macOS's own programs aside. By click, drag,
@@ -1373,6 +1377,12 @@ and no switch turns it on.
   an app a moment after they are posted, so the run or the click under way
   as something appears may land in it; the keyboard may move within one
   app; and a drag stopped part way lets go where the pointer is.
+- **Seen** for as long as it is on, a session or none: a violet border on
+  every display, the bar (its time, +15 min, Take over or Hand back, Stop,
+  and the last step refused) and the menu bar's mark, amber while paused.
+  Control-Option-Command-Period stops it when the owner set no stop key.
+  At its end a note says how many steps it did, would have asked and
+  refused, the second as KOS counts them (`session.status` `skipped`).
 - **Paused** by the owner's hand, Take over or their voice; On again only
   by Hand back or their words typed on the Mac. Nothing starts meanwhile,
   and the time runs. Pause and more time act on it with no session too.
