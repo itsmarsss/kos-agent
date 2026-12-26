@@ -206,7 +206,7 @@ export function approvalLines(req: ApprovalRequest): string[] {
 /** What a text may do with an ask it was sent: approve it only when it was shown whole, keep it only when that was offered. */
 export interface TextAsk {
   approvable: boolean;
-  /** Neither a yes nor a no is taken by text: a yes is as good as full access. */
+  /** No yes is taken by text, as it is as good as full access; a no is. */
   elsewhere: boolean;
   remembers: boolean;
 }
@@ -218,7 +218,7 @@ export function textAsk(req: ApprovalRequest): TextAsk {
 
 /** What a reply to an ask comes to: the decision to pass on, or why there is none. */
 export function textDecision(reply: { id: string; approved: boolean; remember?: boolean }, ask: TextAsk): { id: string; approved: boolean; remember?: true } | "too long" | "elsewhere" {
-  if (ask.elsewhere) return "elsewhere";
+  if (reply.approved && ask.elsewhere) return "elsewhere";
   if (reply.approved && !ask.approvable) return "too long";
   return { id: reply.id, approved: reply.approved, ...(reply.approved && reply.remember && ask.remembers ? { remember: true as const } : {}) };
 }
@@ -226,7 +226,7 @@ export function textDecision(reply: { id: string; approved: boolean; remember?: 
 /** Said back to an approve for an ask too long to have been shown whole. */
 const TOO_LONG_REPLY = "That one is too long to approve here. Open the dashboard Inbox to see it whole.";
 
-/** What is said back to an answer that was not taken. */
+/** What is said back to a yes that was not taken. */
 export function notTaken(why: "too long" | "elsewhere", id: string): string {
   return why === "elsewhere" ? fullAccessElsewhere(id) : TOO_LONG_REPLY;
 }

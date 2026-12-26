@@ -278,7 +278,7 @@ describe("the iMessage adapter", () => {
     expect(seen.map((m) => m.text)).not.toContain("old news");
   });
 
-  it("takes no answer to an ask as good as full access, says where to open it, and does not read that back", async () => {
+  it("takes no yes to an ask as good as full access, says where to open it, does not read that back, and takes a no", async () => {
     const seen: InboundMessage[] = [];
     const decided: unknown[] = [];
     adapter.onMessage((m) => void seen.push(m));
@@ -291,6 +291,9 @@ describe("the iMessage adapter", () => {
     addMessage(3, sent.at(-1)!);
     await adapter.poll();
     expect([seen, decided]).toEqual([[], []]);
+    addMessage(4, "deny 9");
+    await adapter.poll();
+    expect([seen, decided]).toEqual([[], [{ id: "9", approved: false, deciderId: OWNER }]]);
   });
 
   it("does not read its own reply back as a new message", async () => {

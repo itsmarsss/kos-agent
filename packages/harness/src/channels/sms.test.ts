@@ -65,7 +65,7 @@ describe("SMS", () => {
     expect(decisions.at(-1)).toEqual({ id: "8", approved: true, deciderId: "+15559998888" });
   });
 
-  it("takes no answer to an ask as good as full access, and says where to open it", async () => {
+  it("takes no yes to an ask as good as full access, says where to open it, and takes a no", async () => {
     const sent: { to: string; body: string }[] = [];
     const a = adapter(sent);
     const decisions: ApprovalDecision[] = [];
@@ -74,11 +74,13 @@ describe("SMS", () => {
     expect(sent[0]!.body).toContain("command: docker ps");
     expect(sent[0]!.body).toContain(fullAccessElsewhere(9));
     expect(sent[0]!.body).not.toContain("Reply");
-    for (const answer of ["yes 9", "always 9", "deny 9"]) {
+    for (const answer of ["yes 9", "always 9"]) {
       await a.receive({ From: "+15559998888", Body: answer });
       expect(sent.at(-1)!.body).toBe(fullAccessElsewhere(9));
     }
     expect(decisions).toEqual([]);
+    await a.receive({ From: "+15559998888", Body: "deny 9" });
+    expect(decisions).toEqual([{ id: "9", approved: false, deciderId: "+15559998888" }]);
   });
 
   it("checks Twilio's signature the way Twilio computes it", () => {

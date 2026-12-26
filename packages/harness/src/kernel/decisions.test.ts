@@ -429,14 +429,14 @@ describe("an ask as good as full access", () => {
     expect(denied.log).toContain("deny:5:owner");
   });
 
-  it("is answered neither way by a text message, whatever its form", async () => {
+  it("takes no yes from a text message, whatever its form, and always a no", async () => {
     for (const surface of ["sms", "imessage", "telegram"]) {
       for (const typed of [false, true]) {
         const { d, log } = deps(pending({ tool: "shell.run", args: "{}", fullAccess: true }), true);
-        const said = { ok: false, message: fullAccessElsewhere(5) };
-        expect(await new Decisions(d).approve(5, "owner", { surface, typed })).toEqual(said);
-        expect(await new Decisions(d).deny(5, "owner", { surface, typed })).toEqual(said);
+        expect(await new Decisions(d).approve(5, "owner", { surface, typed })).toEqual({ ok: false, message: fullAccessElsewhere(5) });
         expect(log).toEqual([]);
+        expect((await new Decisions(d).deny(5, "owner", { surface, typed })).ok).toBe(true);
+        expect(log).toEqual(["deny:5:owner"]);
       }
     }
   });

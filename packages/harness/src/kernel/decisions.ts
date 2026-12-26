@@ -360,7 +360,7 @@ export class Decisions {
     if (options.typed && placing) {
       return { ok: false, message: `#${id} ${PRIVATE_TOOLS.includes(action.tool) ? "shows something private of yours" : "uses a secret"}, which is decided with its card's buttons on the dashboard or a paired device, never a typed /approve.` };
     }
-    // Such a yes is given on the opened card, its reason read: a typed one says the reason only after.
+    // Such a yes is given on the opened card, its reason read: a typed one says the reason only after, and a text message is the easiest to pass off as the owner's. A no is taken anywhere.
     if (action.fullAccess && (options.typed || !CONTROL_SURFACES.has(options.surface))) return { ok: false, message: fullAccessElsewhere(id) };
     // Nor from where KOS's own pointer may be: the ask stays, for the owner to decide where KOS is not.
     const handsOn = placing ? d.handsOn?.(options.device, action.conversationId) : undefined;
@@ -474,8 +474,6 @@ export class Decisions {
     const asked = d.approvals.get(id);
     const late = asked?.status === "pending" ? this.lapsedNow(asked) : undefined;
     if (late) return late;
-    // A text message is the easiest to pass off as the owner's, so it answers such an ask neither way.
-    if (asked?.status === "pending" && asked.fullAccess && !CONTROL_SURFACES.has(place.surface)) return { ok: false, message: fullAccessElsewhere(id) };
     const awaited = d.approvals.isAwaited(id);
     const denied = d.approvals.deny(id, decidedBy ?? d.ownerId, decidedHow(place));
     if (!denied) return { ok: false, message: `no pending action #${id}` };

@@ -23,7 +23,7 @@ dashboard's own (`/btw`, `/export`, `/files`) stay there. A command that
 picks something offers it as you type: `/switch` your chats and projects
 by name, `/run` your jobs, `/approve` and `/deny` what waits on you
 (an ask as good as full access is approved on its opened card alone,
-and SMS and iMessage neither approve nor deny it);
+and SMS and iMessage can deny it, never approve it);
 `/mode` takes `ask` or `auto`. They are yours alone: anyone else is told
 so and nothing runs. `/mode` shows the chat's mode, and sets it as the
 dashboard's chip does, for you only and never Auto while halted;
