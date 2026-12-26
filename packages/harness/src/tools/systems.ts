@@ -2,6 +2,7 @@ import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { migrationEscalation } from "../risk/rules.js";
 import { parseChangeSpec } from "../systems/migrate.js";
+import type { Project } from "../systems/manifest.js";
 import { deleteProject } from "../systems/remove.js";
 import type { CreateProjectInput } from "../systems/manifest.js";
 import { artifactGuide } from "../systems/artifactguide.js";
@@ -296,6 +297,7 @@ function defineSystemsTools(ctx: ModuleContext): void {
     { tags: ["systems"] },
   );
 
+  const listed = (input: Record<string, unknown>): Project[] => (typeof input.module === "string" && input.module ? manifest.listByModule(input.module) : manifest.list());
   ctx.registerTool(
     {
       name: "systems.project_list",
@@ -308,16 +310,14 @@ function defineSystemsTools(ctx: ModuleContext): void {
       },
     },
     (input) => {
-      if (typeof input.module === "string" && input.module) {
-        return JSON.stringify(manifest.listByModule(input.module));
-      }
-      return JSON.stringify(manifest.list());
+      return JSON.stringify(listed(input));
     },
     {
       floor: "safe",
-      untrusted: () => {
-        const by = manifest.list().find((p) => p.by !== undefined && p.by !== outsideCaller()?.name)?.by;
-        return by === undefined ? undefined : { kind: "agent", where: by };
+      // Judged by the projects shown, so the owner clears one by writing its description anew.
+      untrusted: (input) => {
+        const first = listed(input).find((p) => p.by !== undefined && p.by !== outsideCaller()?.name);
+        return first && { kind: "stored", where: `${first.by!}'s project "${first.name}"` };
       },
     },
     { tags: ["systems"] },

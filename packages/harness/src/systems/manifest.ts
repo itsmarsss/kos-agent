@@ -28,6 +28,8 @@ export interface Project {
   lastTouchedAt: number;
   /** The outside app whose work made it: its name and description are that app's words. */
   by?: string;
+  /** Why the description is not given, when it is kept from the app whose work asks. */
+  withheld?: string;
 }
 
 export interface CreateProjectInput {
@@ -42,6 +44,8 @@ export interface CreateProjectInput {
   /** The chat that made it, kept as history only: it gives no reach. */
   madeIn?: string;
 }
+
+const WITHHELD = "it may hold the text of a connected account this app was not granted";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS manifest (
@@ -149,7 +153,7 @@ export class ProjectManifest {
 
   private told(row: Row): Project {
     const project = toProject(row);
-    return project.description !== null && this.follow?.withheld(row.slug) ? { ...project, description: null } : project;
+    return project.description !== null && this.follow?.withheld(row.slug) ? { ...project, description: null, withheld: WITHHELD } : project;
   }
 
   /** Every project's name, for the name check. */

@@ -237,14 +237,14 @@ function defineTasksTools(ctx: ModuleContext): void {
       // Only the rows it shows count: a task written after reading outside text, until the owner words it anew.
       untrusted: (input, result, context) => {
         if (result.isError) return undefined;
-        const by = /"made_by":"([\w-]+)/.exec(result.content)?.[1];
-        if (by !== undefined) return { kind: "agent", where: by };
         const table = itemsTable(str(input, "instance"));
         const outside = context.outsideRows?.(table) ?? [];
         const kept = new Set(outside === "all" ? [] : outside);
-        const shown = (JSON.parse(result.content) as { id: number; title: string }[]).filter((row) => outside === "all" || kept.has(row.id));
-        // By its title, which an ask names, so the owner knows which task to tick off or reword.
-        return shown[0] && { kind: "stored", where: shown.length > 1 ? `${shown.length} tasks, one "${shown[0].title}"` : `the task "${shown[0].title}"` };
+        const rows = JSON.parse(result.content) as { id: number; title: string; made_by?: string }[];
+        const shown = rows.filter((row) => outside === "all" || kept.has(row.id));
+        const first = shown[0];
+        // By its title, and the app that made it, which an ask names: so the owner knows which task to tick off or reword.
+        return first && { kind: "stored", where: shown.length > 1 ? `${shown.length} tasks, one "${first.title}"` : `${first.made_by ? `${first.made_by.split(",")[0]!}'s` : "the"} task "${first.title}"` };
       },
     },
     { tags: ["tasks"] },
