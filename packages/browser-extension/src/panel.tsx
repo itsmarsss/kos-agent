@@ -135,8 +135,11 @@ function useChat(windowId: number | undefined, online: boolean): {
   const [quotes, setQuotes] = useState<Map<string, Quote>>(() => new Map());
   /** The chat shown, for what is said outside a render: the quote kept with words, the hello after the worker woke. */
   const shownChat = useRef<string | null>(null);
+  /** What was sent from here and is on its way. */
+  const own = useRef<string[]>([]);
   useEffect(() => {
     shownChat.current = chat.conversation;
+    own.current = chat.own.map((o) => o.words);
   }, [chat.conversation]);
   const port = useRef<chrome.runtime.Port | null>(null);
   /** What the owner did while the worker was away (a Stop, an approval, words), with when, sent in order once it is back. */
@@ -180,7 +183,8 @@ function useChat(windowId: number | undefined, online: boolean): {
         if (!stopped) retry = setTimeout(open, 600);
       });
       // The KOS and the chat it showed, so a Stop said meanwhile still names its chat; then what waited for the worker.
-      p.postMessage({ type: "hello", window: windowId, kos: chosen.current, conversation: shownChat.current });
+      const waiting = outbox.current.map((x) => x.message["text"]);
+      p.postMessage({ type: "hello", window: windowId, kos: chosen.current, conversation: shownChat.current, sent: own.current.filter((words) => !waiting.includes(words)) });
       port.current = p;
       const now = Date.now();
       for (const { message, at } of outbox.current.splice(0)) if (!lapsed(message["type"] === "stop", at, now)) post(message);
@@ -1174,7 +1178,7 @@ function Composer({
   };
   const text = draft.text;
   const setText = (next: string): void => put(changed(held.current, next));
-  /** What KOS last gave back, for a screen reader, until the owner types. */
+  /** What KOS last gave back, for a screen reader, until the owner types or sends. */
   const [returned, setReturned] = useState("");
   const [caret, setCaret] = useState(0);
   const [picked, setPicked] = useState(0);
@@ -1206,6 +1210,7 @@ function Composer({
     // A command is about the chat, not the page: it goes without the selection.
     const about = quoting && (mark || !isCommand(text)) ? quoting : undefined;
     send(text, about, mark && { ...mark, byHand: true });
+    setReturned("");
     if (about) setSetAside(about.text);
     setText("");
     setCaret(0);

@@ -485,10 +485,34 @@ describe.skipIf(!READY)("the extension in a real Chrome", () => {
     expect(await devtools.evaluate(panel, "!!document.querySelector('.composer-heard')")).toBe(false);
     expect(await devtools.evaluate(panel, "document.querySelector('.composer .sr-only[role=status]').textContent")).toBe("Back in the box: use the Visa");
     expect(await devtools.evaluate(other, BOX)).toBe("");
-    // Sent again, the panel closed since: the one still open takes them, marked, for it cannot say how they were said.
-    await devtools.evaluate(panel, "void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
-    await until(() => events.filter((e) => e.name === "chat.send" && e.data["text"] === "use the Visa").length === 2);
-    expect(await taken("use the Visa")).toMatchObject({ ok: true });
+    // Sent, the note of what came back goes with the box: given back once more, it is new to a screen reader.
+    const said = (): number => events.filter((e) => e.name === "chat.send" && e.data["text"] === "use the Visa").length;
+    const enter = async (page: string): Promise<void> => {
+      const before = said();
+      await devtools.evaluate(page, "void document.querySelector('textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))");
+      await until(() => said() > before);
+      expect(await taken("use the Visa")).toMatchObject({ ok: true });
+    };
+    await enter(panel);
+    await reads(panel, "document.querySelector('.composer .sr-only[role=status]').textContent", "");
+    // Answered since; then the same words from the other panel, given back: they are that one's, though this one said them first.
+    const answered = (times: number): Promise<unknown> => call("chat.show", { conversation: "chrome:owner", title: "Chrome", messages: [{ role: "you", text: "Summarize this page" }, { role: "kos", text: "It is a **shop**." }, ...Array.from({ length: times }, () => [{ role: "you", text: "use the Visa" }, { role: "kos", text: "Done." }]).flat()] });
+    expect(await answered(1)).toMatchObject({ ok: true });
+    await toFront(other);
+    await devtools.evaluate(other, "document.querySelector('textarea').focus()");
+    await devtools.send("Input.insertText", { text: "use the Visa" }, other);
+    await enter(other);
+    expect(await back("use the Visa")).toMatchObject({ ok: true });
+    await reads(other, BOX, "use the Visa");
+    expect(await devtools.evaluate(other, "!!document.querySelector('.composer-heard')")).toBe(false);
+    expect(await devtools.evaluate(panel, BOX)).toBe("");
+    await enter(other);
+    expect(await answered(2)).toMatchObject({ ok: true });
+    // Sent from the first, closed since: the one still open takes them, marked, for it cannot say how they were said.
+    await toFront(panel);
+    await devtools.evaluate(panel, "document.querySelector('textarea').focus()");
+    await devtools.send("Input.insertText", { text: "use the Visa" }, panel);
+    await enter(panel);
     await devtools.send("Page.close", {}, panel).catch(() => undefined);
     await until(() => false, 300);
     expect(await back("use the Visa")).toMatchObject({ ok: true });

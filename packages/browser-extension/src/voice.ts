@@ -88,7 +88,6 @@ export const OFFLINE_NOTE = "Not sent: KOS is not connected.";
 /** A Stop, or the line going, ended a recording KOS had not turned to words. */
 export const RECORDING_DROPPED = "Recording dropped.";
 
-
 /** After why words were not sent, where the box had words of the owner's own and did not take them (Voice.swift's notKept). */
 export const NOT_KEPT = "Not kept: the box has text.";
 

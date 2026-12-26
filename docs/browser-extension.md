@@ -288,17 +288,18 @@ What was heard goes to KOS marked as heard (`chat.send` with
 heard, under a press too: the words go in the box with "Not sent: stopped."
 What hands-free heard while KOS worked this Chrome may be the room's, so it
 takes only an empty box, and where there is text the panel adds "Not kept:
-the box has text." KOS's line going does the same,
-into an empty box only: "Not sent: KOS is not connected." A recording cut
-off has no words yet, and the note says so ("Recording dropped."). From the moment heard words are in the box until it is empty, what
-is sent from it goes as heard, whatever you added or corrected, and a small
-wave in the box says so ("Heard, not typed"): no command, no Stop lifted,
-and `heardAgo` says how long ago each thing was heard. Emptied, the box is
-yours again, unless two or more of the words come back whole in one step
-(an undo, a paste). Words KOS did not take come back to one panel, the
-one they were sent from; that one closed or on another chat, an open one
-showing theirs takes them, marked. A failed turn's come back only where they
-were sent from. The rules are KOS for Mac's (`draft.ts`, Voice.swift).
+the box has text." KOS's line going does the same, into an empty box only:
+"Not sent: KOS is not connected." A recording cut off has no words yet, and
+the note says so ("Recording dropped."). From the moment heard words are in
+the box until it is empty, what is sent from it goes as heard, whatever you
+added or corrected, and a small wave in the box says so ("Heard, not
+typed"): no command, no Stop lifted, and `heardAgo` says how long ago each
+thing was heard. Emptied, the box is yours again, unless two or more of the
+words come back whole in one step (an undo, a paste). Words KOS did not take
+come back to one panel, the last they were sent from; that one closed or on
+another chat, an open one showing theirs takes them, marked. A failed turn's
+come back only where they were sent from. The rules are KOS for Mac's
+(`draft.ts`, Voice.swift).
 
 Two shortcuts, yours to change at `chrome://extensions/shortcuts` (Settings,
 Voice shows them): **Open the side panel** (suggested Alt+Shift+K) and

@@ -53,6 +53,18 @@ describe("the side panel's chat", () => {
     expect(unknown.unsent).toMatchObject([{ words: "use the Visa", mark: { duringSession: true } }]);
   });
 
+  it("keeps the same words on their way from here when another panel's are given back, and gives them back once, as typed", () => {
+    const unread = { chat: "c1", conversation: "c1", said: "go on", error: "Not sent", unread: "go on" };
+    const c = sent({ ...EMPTY, conversation: "c1" }, "go on");
+    const other = statused(c, { ...unread, elsewhere: true });
+    expect(other).toMatchObject({ sending: ["go on"], own: [{ words: "go on" }] });
+    expect(other.unsent).toBeUndefined();
+    const back = statused(other, unread);
+    expect(back).toMatchObject({ sending: [], own: [], unsent: [{ words: "go on" }] });
+    expect(back.unsent![0]!.mark).toBeUndefined();
+    expect(givenBack(back).unsent).toHaveLength(1);
+  });
+
   it("gives heard words back as heard, in KOS's words too, and a heard one before a typed one", () => {
     const mark = { duringSession: true, at: [100] };
     let c = sent(sent({ ...EMPTY, conversation: "c1" }, "go on", mark), "go on");
