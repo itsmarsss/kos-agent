@@ -112,5 +112,5 @@ public struct StepWatch: Sendable {
     }
   }
 
-  private static let appleMenuOpen = DeviceError(.target, "The Apple menu is this Mac's own, and KOS does nothing in it. If it is open, press Escape first.")
+  static let appleMenuOpen = DeviceError(.target, "The Apple menu is this Mac's own, and KOS does nothing in it. If it is open, press Escape first.")
 }

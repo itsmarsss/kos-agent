@@ -173,7 +173,7 @@ public struct GrantEntry: Identifiable, Equatable {
   public let kos: String
   public let kosName: String?
   public let target: GrantTarget
-  /// "Whole screen", or the app's name.
+  /// "Any app", or the app's name.
   public let name: String
   public let icon: NSImage?
 
@@ -215,6 +215,7 @@ public struct HomeActions {
   /// The KOS Whole screen is for, by its id, when several are connected.
   public var chooseWhole: (String) -> Void = { _ in }
   public var setWholeMinutes: (Int) -> Void = { _ in }
+  public var setPaymentsAsk: (Bool) -> Void = { _ in }
   /// An app added to those Whole screen refuses, or taken off again, by bundle id.
   public var refuse: (String) -> Void = { _ in }
   public var unrefuse: (String) -> Void = { _ in }
@@ -282,6 +283,7 @@ public final class HomeModel: ObservableObject {
   /// Whole screen's switch, where it is offered.
   @Published public var whole: WholeState?
   @Published public var wholeMinutes = WholeScreen.defaultMinutes
+  @Published public var paymentsAsk = false
   /// The apps the owner added to those Whole screen refuses, and those that could be.
   @Published public var refused: [AppEntry] = []
   @Published public var refusable: [AppEntry] = []

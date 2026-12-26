@@ -46,7 +46,7 @@ enum WindowCatalog {
     return await picture(SCContentFilter(desktopIndependentWindow: window), size: window.frame.size, width: width)
   }
 
-  /// A small picture of a display, without this app's own windows, for the picker's "Entire screen".
+  /// A small picture of a display, without this app's own windows, for the picker's "Any app".
   static func thumbnail(display id: CGDirectDisplayID, width: Int = 320) async -> NSImage? {
     guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
           let display = content.displays.first(where: { $0.displayID == id }) else { return nil }

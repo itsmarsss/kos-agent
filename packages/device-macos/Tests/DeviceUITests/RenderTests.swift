@@ -510,7 +510,7 @@ struct RenderTests {
   @Test func consentWithAWindowPicker() throws {
     let model = ConsentModel(task: "Export the cover frame", requester: "Design", offered: [5, 15], longest: 60, timeout: 60)
     model.targets = [
-      TargetChoice(id: TargetChoice.screen, title: "Entire screen", app: nil, icon: nil),
+      TargetChoice(id: TargetChoice.screen, title: TargetChoice.anyApp, app: nil, icon: nil),
       TargetChoice(id: "11", title: "Cover", app: "Figma", icon: nil),
       TargetChoice(id: "12", title: "Inbox", app: "Mail", icon: nil),
     ]
@@ -710,6 +710,7 @@ struct RenderTests {
       ("paused", WholeState(phase: .paused, left: "27 min")),
       ("choosing", WholeState(choices: [.init(id: "1", name: "home.local:4417"), .init(id: "2", name: "work.tailnet.example:4417")])),
       ("lacking", WholeState(problem: "Needs Screen Recording and Accessibility")),
+      ("taken", WholeState(problem: "⌃⌥⌘. is taken: pick another stop key")),
     ]
     for (name, whole) in states {
       var state = StatusPanelState()
@@ -734,6 +735,11 @@ struct RenderTests {
       $0.page = .settings
       $0.whole = WholeState()
       $0.refused = [AppEntry(id: "com.example.bank", name: "Bank", icon: nil)]
+      $0.paymentsAsk = true
+      $0.grants = [
+        GrantEntry(kos: "1", kosName: nil, target: .screen, name: TargetChoice.anyApp, icon: nil),
+        GrantEntry(kos: "1", kosName: nil, target: .app(bundle: "com.example.figma", team: "A"), name: "Figma", icon: nil),
+      ]
     }
     _ = try render("whole-settings", HomeView(model: model), height: 1500)
   }

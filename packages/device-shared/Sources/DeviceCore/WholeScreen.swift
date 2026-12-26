@@ -203,24 +203,27 @@ public struct WholeScreen: Equatable, Sendable {
 
   /// How a session asked for while it stands begins.
   public enum Start: Equatable, Sendable {
-    /// It has no say: off, for another KOS, or asked by a KOS from before it, which asks as it always did.
+    /// It is off, and has no say.
     case asEver
     case allowed(until: Date)
     case refused(DeviceError)
   }
 
+  /// On, only its own KOS's own chats start: anything else would work on this Mac behind a border that says otherwise.
+  /// Paused, nothing starts, whatever it stands on.
   public func start(for kos: String, turn: TurnKind?, now: Moment) -> Start {
-    guard phase != .off, kos == self.kos, let turn, !isOut(now), let until = until(now) else { return .asEver }
-    guard turn == .owner else {
-      return .refused(DeviceError(.refused, "Whole screen is on for the owner's own turns. Work they did not start uses nothing on this Mac until it is off."))
-    }
+    guard phase != .off, let until = until(now) else { return .asEver }
     guard phase == .on else { return .refused(DeviceError(.refused, "The owner has control of this Mac. KOS starts again once they press Hand back there.")) }
+    guard !isOut(now) else { return .refused(DeviceError(.refused, "Whole screen's time is up. Ask again.")) }
+    guard kos == self.kos, turn == .owner else {
+      return .refused(DeviceError(.refused, "Whole screen is on for the owner's own turns with one KOS. Nothing else uses this Mac until it is off."))
+    }
     return .allowed(until: until)
   }
 }
 
 /// Whose turn a session is asked in, as KOS says it: the owner's own, at the time, or any other (a schedule, a guest,
-/// another program's job). Neither is said by a KOS from before Whole screen, or of a dispatch, which is no part of it.
+/// a dispatch, another program's job). A KOS from before Whole screen says neither, which is not the owner's.
 public enum TurnKind: String, Decodable, Equatable, Sendable {
   case owner, other
 

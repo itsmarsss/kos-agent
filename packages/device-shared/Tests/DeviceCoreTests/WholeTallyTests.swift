@@ -20,6 +20,21 @@ struct WholeTallyTests {
     #expect(tally.words == "41 steps · 6 would have asked · 1 refused")
   }
 
+  @Test("a step on KOS's own window or the Apple menu, and a start in a refused app, are refusals too")
+  func refusals() {
+    var tally = WholeTally()
+    tally.failed(.pointerClick, Landing.ownRefusal)
+    tally.failed(.elementAct, MenuPath.appleMenuRefusal)
+    tally.failed(.keysPress, StepWatch.appleMenuOpen)
+    #expect(tally.refused == 3)
+    tally.failed(.sessionBegin, DeviceError(.refused, "Terminal is refused.", app: "Terminal"))
+    #expect(tally.refused == 4 && tally.refusal == "Refused: Terminal")
+    // Not refused, only not now.
+    tally.failed(.sessionBegin, DeviceError(.refused, "The owner has control of this Mac."))
+    tally.failed(.keysType, DeviceError(.target, "The owner is typing on this Mac."))
+    #expect(tally.refused == 4)
+  }
+
   @Test("a number KOS sends cannot run it away or back")
   func bounded() {
     var tally = WholeTally()
@@ -64,10 +79,12 @@ struct WholeRulesTests {
   func kept() {
     var rules = OwnerRules()
     rules.wholeMinutes = 60
+    rules.paymentsAsk = true
     rules.refuse("com.example.Bank")
     rules.refuse("com.example.bank")
     #expect(rules.neverTouch == ["com.example.Bank"])
     #expect(OwnerRules.read(rules.kept()) == rules)
+    #expect(OwnerRules().paymentsAsk == nil)
     rules.unrefuse("COM.EXAMPLE.BANK")
     #expect(rules.neverTouch == [])
   }

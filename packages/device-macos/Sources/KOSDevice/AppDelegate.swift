@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     chat.model.ownerBusy = { [unowned self] spoken in controller.ownerBusy(spoken: spoken) }
     chat.model.stop = { [unowned self] in ownerStop.chat() }
     chat.pause = { [unowned self] in controller.pause() }
-    chat.going = { [unowned self] in controller.live != nil || controller.asking != nil || chat.model.busy }
+    chat.going = { [unowned self] in ownerStop.going }
     chat.stopSaid = { [unowned self] in ownerStop.everything() }
     chat.pausedHere = { [unowned self] in settings.pausedHere }
     chat.voice.allow = { Self.openVoiceSettings() }
@@ -526,6 +526,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       pairings.filter { lines[$0.deviceId]?.isProven == true }.map { .init(id: $0.deviceId, name: Self.name($0)) }
     }
     wholeSwitch.lacks = { [unowned self] kos in controller.ready(for: kos).lacks }
+    wholeSwitch.stopKeyTaken = { [unowned self] in stopKeyTaken() }
     wholeSwitch.turnOn = { [unowned self] kos in try await controller.turnOnWhole(for: kos) }
     wholeSwitch.turnOff = { [unowned self] in ownerStop.everything() }
     wholeSwitch.stands = { [unowned self] in (controller.whole.phase, controller.whole.until(.now)) }
@@ -534,6 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     home.model.actions.setWhole = { [unowned self] on in wholeSwitch.press(on: on) }
     home.model.actions.chooseWhole = { [unowned self] kos in wholeSwitch.choose(kos) }
     home.model.actions.setWholeMinutes = { [unowned self] in settings.wholeMinutes = $0 }
+    home.model.actions.setPaymentsAsk = { [unowned self] in controller.setPaymentsAsk($0) }
   }
 
   /// The calendar reads the KOS the chat talks to. Another KOS forgets the last one's; a line gone lets go of what
@@ -654,6 +656,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     stopKey = nil
     stopKey = HotKey.stop(key) { [unowned self] in ownerStop.everything() }
     if stopKey == nil, key != .none { Log.app.error("the stop key is taken by another app; Stop is in the menu and on the bar") }
+  }
+
+  /// The stop key Whole screen would have, when another app or a shortcut of the Mac's holds it: asked of macOS, and
+  /// given straight back unless it is held here already.
+  private func stopKeyTaken() -> StopKey? {
+    let key = settings.stopKey.held(wholeOn: true)
+    if let combo = key.combo, HotKey.takenBySystem(combo) { return key }
+    if stopKey != nil, key == heldStopKey { return nil }
+    return HotKey.stop(key, pressed: {}) == nil ? key : nil
   }
 
   private func snapshot() -> StatusMenu.Snapshot {

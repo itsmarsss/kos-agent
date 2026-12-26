@@ -185,6 +185,12 @@ final class Settings {
     }
   }
 
+  /// Whether a step that pays still asks while Whole screen is on. KOS judges which those are, by what they act on.
+  var paymentsAsk: Bool {
+    get { rules.paymentsAsk ?? false }
+    set { change { $0.paymentsAsk = newValue } }
+  }
+
   /// The apps the owner added to those Whole screen refuses, by bundle id.
   var neverTouch: [String] { rules.neverTouch ?? [] }
 

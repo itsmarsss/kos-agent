@@ -89,11 +89,24 @@ public final class InputInjector: SecretKeyboard {
     try await wait(0.05)
     try await move(to: end, holding: .left)
     try await wait(0.05)
+    // Asked once more before it drops: past here what it carries is where the step meant it to be.
+    try check(.pressing)
+    release()
   }
 
-  /// Lets go of the button a drag is holding, at once: a session that ends as the Mac sleeps cannot wait for the
-  /// drag's next step to notice. The one thing held from one step to the next; keys go down and up in one.
+  /// Lets go of a drag cut short, at once: a session that ends as the Mac sleeps cannot wait for the drag's next step
+  /// to notice. Escape goes first, which puts back what a drag carries, so it is not dropped on whatever the pointer
+  /// happens to be over. The one thing held from one step to the next; keys go down and up in one.
   public func letGo() {
+    guard holdsLeft else { return }
+    postKey(Self.escape, down: true, flags: [])
+    postKey(Self.escape, down: false, flags: [])
+    release()
+  }
+
+  private static let escape: UInt16 = 53
+
+  private func release() {
     guard holdsLeft else { return }
     holdsLeft = false
     post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: outlet.cursor(), mouseButton: .left))

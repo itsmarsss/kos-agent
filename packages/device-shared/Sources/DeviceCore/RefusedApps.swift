@@ -44,14 +44,19 @@ public enum RefusedApps {
           "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp", "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "org.alacritty",
           "io.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby", "com.raphaelamorim.rio", "dev.commandline.waveterm",
           "com.termius", "com.termius-dmg", "org.xquartz.X11", "com.panic.prompt",
-          "com.apple.ScriptEditor2", "com.apple.Automator", "com.apple.shortcuts", "com.latenightsw.ScriptDebugger7",
+          // `com.apple.ScriptEditor` is where a script saved as an app begins its id.
+          "com.apple.ScriptEditor2", "com.apple.ScriptEditor", "com.apple.Automator", "com.apple.shortcuts", "com.latenightsw.ScriptDebugger7",
           "com.latenightsw.ScriptDebugger8", "com.stairways.keyboardmaestro", "com.apple.FolderActionsSetup",
           // Launchers and automation: a line typed in one runs a script. And another Mac's screen, with its own shells.
           "org.hammerspoon.Hammerspoon", "com.raycast.macos", "com.runningwithcrayons.Alfred", "at.obdev.LaunchBar",
           "com.hegenberg.BetterTouchTool", "com.apple.ScreenSharing", "com.apple.RemoteDesktop",
         ]
       case .system:
-        return ["com.apple.systempreferences", "com.apple.UserNotificationCenter", "com.apple.loginwindow", "com.apple.ActivityMonitor"]
+        return [
+          "com.apple.systempreferences", "com.apple.UserNotificationCenter", "com.apple.loginwindow", "com.apple.ActivityMonitor",
+          // The sheet that lets a downloaded program open, and the one that installs a package.
+          "com.apple.coreservices.uiagent", "com.apple.installer",
+        ]
       }
     }
   }
@@ -67,8 +72,9 @@ public enum RefusedApps {
       ? DeviceError(.refused, "Those keys are the Mac's own (log out, lock, force quit), which KOS does not press while Whole screen is on.") : nil
   }
 
-  /// Whether an app says of itself, in its Info.plist, that it runs shells: it opens executables as a shell, or answers
-  /// the addresses of remote ones (ssh, telnet, vnc) and of the manual's pages, as Terminal does.
+  /// Whether an app says of itself, in its Info.plist, that it runs shells: it opens executables as a shell, answers
+  /// the addresses of remote ones (ssh, telnet, vnc) and of the manual's pages, as Terminal does, or is a script itself,
+  /// saved as an app by Script Editor or Automator under whatever name and id it was given.
   public static func declaresShell(_ info: [String: Any]) -> Bool {
     let documents = info["CFBundleDocumentTypes"] as? [[String: Any]] ?? []
     let opens = documents.contains { type in
@@ -76,10 +82,13 @@ public enum RefusedApps {
       return type["CFBundleTypeRole"] as? String == "Shell" && !shellTypes.isDisjoint(with: types)
     }
     let addresses = (info["CFBundleURLTypes"] as? [[String: Any]] ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+    if let program = info["CFBundleExecutable"] as? String, scriptPrograms.contains(program) { return true }
     return opens || !shellSchemes.isDisjoint(with: addresses.map { $0.lowercased() })
   }
 
   private static let shellTypes: Set = ["public.unix-executable", "public.shell-script", "com.apple.terminal.shell-script"]
+  /// The programs Script Editor and Automator put in every app they save.
+  private static let scriptPrograms: Set = ["applet", "droplet", "Application Stub", "Automator Application Stub"]
   private static let shellSchemes: Set = ["ssh", "telnet", "vnc", "x-man-page"]
 
   public static func kind(of bundle: String?) -> Kind? {

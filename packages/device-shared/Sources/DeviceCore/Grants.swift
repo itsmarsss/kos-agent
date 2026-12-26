@@ -6,7 +6,7 @@ public enum GrantVersion {
   public static let current = 2
 }
 
-/// What a standing grant is for: the whole screen, or one app. An app is its bundle id together with who signed it:
+/// What a standing grant is for: any app (the whole screen), or one app. An app is its bundle id together with who signed it:
 /// a developer's team, or Apple itself for the apps that come with the Mac (`appleSigner`). A different app that
 /// takes the same name, or the same bundle id from another signer, is not the app the owner allowed. An app nobody
 /// signed (`team` nil) has only a bundle id anyone can claim: it is a target for this time, never for Always.
@@ -252,6 +252,8 @@ public struct OwnerRules: Codable, Equatable, Sendable {
   /// never kept.
   public var wholeMinutes: Int?
   public var neverTouch: [String]?
+  /// In Whole screen a step that pays, by what it acts on, still asks.
+  public var paymentsAsk: Bool?
 
   public init() {}
 
@@ -368,16 +370,19 @@ public struct SessionAuto: Encodable, Equatable, Sendable {
   public let app: String?
   /// The session is in Whole screen: no step of it asks. A KOS from before it reads the screen alone, and asks as it did.
   public let whole: Bool?
+  /// With `whole`: a step that pays, by what it acts on, still asks.
+  public let paymentsAsk: Bool?
 
   /// What Whole screen gives.
-  public static let wholeScreen = SessionAuto(.screen, whole: true)
+  public static func wholeScreen(paymentsAsk: Bool) -> SessionAuto { SessionAuto(.screen, whole: true, paymentsAsk: paymentsAsk) }
 
   public init(_ target: GrantTarget) {
-    self.init(target, whole: nil)
+    self.init(target, whole: nil, paymentsAsk: nil)
   }
 
-  private init(_ target: GrantTarget, whole: Bool?) {
+  private init(_ target: GrantTarget, whole: Bool?, paymentsAsk: Bool?) {
     self.whole = whole
+    self.paymentsAsk = paymentsAsk
     switch target {
     case .screen:
       screen = true

@@ -96,13 +96,18 @@ struct StepGuardTests {
     }
   }
 
-  @Test("a drag stopped part way lets go of the button")
+  @Test("a drag stopped part way is put back with Escape, then let go of; one that finishes only drops")
   func dragging() async {
     let eyes = FakeEyes()
     let (injector, posted) = hands(eyes)
     injector.arrived = { eyes.turnsAt = eyes.looks + 3 }
     #expect(await code { try await injector.drag(from: .zero, to: CGPoint(x: 300, y: 300)) } == .refused)
     #expect(posted.count(.leftMouseDown) == 1 && posted.count(.leftMouseUp) == 1)
+    #expect(posted.events.suffix(3) == [.keyDown, .keyUp, .leftMouseUp])
+
+    let (whole, dropped) = hands(FakeEyes())
+    #expect(await code { try await whole.drag(from: .zero, to: CGPoint(x: 300, y: 300)) } == nil)
+    #expect(dropped.count(.leftMouseUp) == 1 && dropped.count(.keyDown) == 0)
   }
 
   @Test("with nothing changed a click goes through")

@@ -26,6 +26,10 @@ public final class OwnerStop {
 
   public init() {}
 
+  /// Whether there is anything for a Stop said aloud to stop. Whole screen is, with no session and no turn: the word is
+  /// this Mac's own Stop then too, and never a message to KOS.
+  public var going: Bool { session() != nil || wholeOn() || chatBusy() }
+
   /// The menu's Stop, the stop key and Stop said aloud. Whatever is live or asked for ends, an idle session of the
   /// window's own chat too; a turn of that chat which the end did not reach is told as well (ShutOff.stop).
   public func everything() {

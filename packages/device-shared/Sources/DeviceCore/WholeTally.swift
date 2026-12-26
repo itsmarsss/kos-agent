@@ -16,11 +16,15 @@ public struct WholeTally: Equatable, Sendable {
     refusal = nil
   }
 
-  /// A step that failed: counted when this Mac refused it, not when it only missed.
+  /// A step that failed, or a start: counted when this Mac refused it, not when it only missed.
   public mutating func failed(_ method: CallMethod, _ error: DeviceError) {
-    guard method.isStep, [.refused, .hiddenApp, .secureInput].contains(error.code) else { return }
+    guard method == .sessionBegin ? error.app != nil : method.isStep && Self.isRefusal(error) else { return }
     refused += 1
     refusal = error.app.map { "Refused: \($0)" } ?? "Refused a step"
+  }
+
+  private static func isRefusal(_ error: DeviceError) -> Bool {
+    [.refused, .hiddenApp, .secureInput].contains(error.code) || [Landing.ownRefusal, MenuPath.appleMenuRefusal, StepWatch.appleMenuOpen].contains(error)
   }
 
   /// KOS's own count, so no more than a run of steps holds is taken from one call.

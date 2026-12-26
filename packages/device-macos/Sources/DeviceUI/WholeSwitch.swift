@@ -43,6 +43,8 @@ public final class WholeSwitch {
   public var connected: () -> [WholeState.Choice] = { [] }
   /// The first thing that does not hold for turning it on.
   public var lacks: (_ kos: String) -> WholeScreen.End? = { _ in nil }
+  /// The stop key it would have, where another app holds that: the owner would lean on a key that does nothing.
+  public var stopKeyTaken: () -> StopKey? = { nil }
   /// Asks for the owner's hand and turns it on (DeviceController.turnOnWhole).
   public var turnOn: (_ kos: String) async throws -> Void = { _ in }
   /// The owner's Stop.
@@ -100,6 +102,7 @@ public final class WholeSwitch {
 
   private func start(_ kos: String) {
     if let lacks = lacks(kos) { return problem = Self.words(lacks) }
+    if let key = stopKeyTaken() { return problem = "\(key.label) is taken: pick another stop key" }
     asking = true
     Task {
       do {

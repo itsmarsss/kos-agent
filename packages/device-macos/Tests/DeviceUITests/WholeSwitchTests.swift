@@ -13,6 +13,7 @@ struct WholeSwitchTests {
     let whole: WholeSwitch
     var connected = [WholeState.Choice(id: "home", name: "home.local")]
     var lacks: WholeScreen.End?
+    var taken: StopKey?
     var refusal: WholeScreen.Refusal?
     var phase = WholeScreen.Phase.off
     var did: [String] = []
@@ -21,6 +22,7 @@ struct WholeSwitchTests {
       whole = WholeSwitch(offered: offered)
       whole.connected = { [unowned self] in connected }
       whole.lacks = { [unowned self] _ in lacks }
+      whole.stopKeyTaken = { [unowned self] in taken }
       whole.turnOn = { [unowned self] kos in
         did.append("ask \(kos)")
         if let refusal { throw refusal }
@@ -87,6 +89,19 @@ struct WholeSwitchTests {
     #expect(mac.state?.problem == "KOS is not connected" && mac.did.isEmpty)
     mac.whole.putAway()
     #expect(mac.state?.problem == nil)
+  }
+
+  @Test("a stop key another app holds is said first, and the mode stays off until there is one that works")
+  func stopKey() async {
+    let mac = Mac()
+    mac.taken = .period
+    mac.whole.press(on: true)
+    #expect(!mac.whole.asking && mac.did.isEmpty)
+    #expect(mac.state?.problem == "⌃⌥⌘. is taken: pick another stop key")
+    mac.taken = nil
+    mac.whole.press(on: true)
+    await mac.settle()
+    #expect(mac.did == ["ask home"])
   }
 
   @Test("a refusal after the hand was given is said too")

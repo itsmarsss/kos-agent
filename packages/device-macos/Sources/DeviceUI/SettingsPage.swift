@@ -149,7 +149,7 @@ struct SettingsPage: View {
     }
   }
 
-  /// Whole screen's limit, and the apps it never touches: the built-in ones, which nothing takes off, then the owner's.
+  /// Whole screen's limit, whether payments still ask in it, and the apps it never touches: the built-in ones, which nothing takes off, then the owner's.
   private var wholeSection: some View {
     KOSSection("Whole screen") {
       Card {
@@ -157,6 +157,8 @@ struct SettingsPage: View {
           RowText("Limit", setting: true)
           KOSChoices(model.wholeChoices.map { ($0, minutesWords($0)) }, selected: model.wholeMinutes, choose: model.actions.setWholeMinutes)
         }
+        Hairline()
+        SwitchRow("Payments still ask", isOn: model.paymentsAsk, set: model.actions.setPaymentsAsk)
         Hairline()
         VStack(alignment: .leading, spacing: 8) {
           RowText("Never touch", setting: true)

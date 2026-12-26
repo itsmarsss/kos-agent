@@ -1,3 +1,4 @@
+import DeviceCore
 import DeviceKit
 import Testing
 
@@ -45,6 +46,19 @@ struct OwnerStopTests {
       for _ in 0..<40 { await Task.yield() }
       if let words { speech.heard?(words, false) }
     }
+  }
+
+  /// Stop said aloud is the Mac's own while anything of KOS's is on, Whole screen with no session and no turn included.
+  @Test func aSpokenStopHasSomethingToStop() {
+    for (session, busy, going) in [(nil, false, false), (nil, true, true), (false, false, true)] as [(Bool?, Bool, Bool)] {
+      let app = App(session: session, busy: busy)
+      #expect(app.stop.going == going)
+    }
+    let whole = App(session: nil, busy: false)
+    whole.stop.wholeOn = { true }
+    #expect(VoiceCommand.take("stop", going: whole.stop.going, pausedHere: false, connected: true) == .stop)
+    whole.stop.everything()
+    #expect(whole.did.contains("end") && !whole.did.contains("tell"))
   }
 
   /// Each Stop drops what was heard once, ends the session there is, and tells the chat at most once.

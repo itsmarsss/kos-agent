@@ -113,6 +113,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     model.promptWaitSeconds = settings.promptWaitSeconds
     model.idleMinutes = settings.idleMinutes
     model.wholeMinutes = settings.wholeMinutes
+    model.paymentsAsk = settings.paymentsAsk
     model.connectWhenOpened = settings.connectWhenOpened
     model.takeover = settings.takeover
     model.pace = settings.pace
@@ -126,7 +127,7 @@ final class HomeWindow: NSObject, NSWindowDelegate {
     let several = model.kos.count > 1
     let grants = settings.grants.grants.map { grant -> GrantEntry in
       let whose = several ? (model.kos.first { $0.id == grant.kos }?.host ?? "a KOS") : nil
-      guard let bundle = grant.target.bundle else { return GrantEntry(kos: grant.kos, kosName: whose, target: grant.target, name: "Whole screen", icon: nil) }
+      guard let bundle = grant.target.bundle else { return GrantEntry(kos: grant.kos, kosName: whose, target: grant.target, name: TargetChoice.anyApp, icon: nil) }
       let known = entry(bundle, running: false)
       return GrantEntry(kos: grant.kos, kosName: whose, target: grant.target, name: grant.name.isEmpty ? known.name : grant.name, icon: known.icon)
     }

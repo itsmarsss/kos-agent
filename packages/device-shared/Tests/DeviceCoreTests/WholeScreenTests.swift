@@ -144,7 +144,7 @@ struct WholeScreenTests {
     var whole = try await on()
     let setBack = later(30 * 60, wall: -86_400)
     #expect(whole.isOut(setBack) && whole.over(setBack, ready: ready) == .limit)
-    #expect(whole.start(for: home, turn: .owner, now: setBack) == .asEver)
+    guard case .refused = whole.start(for: home, turn: .owner, now: setBack) else { return #expect(Bool(false), "started past its end") }
     // Its time is up, so there is none to add to.
     let more = whole.extend(now: setBack)
     #expect(more == nil)
@@ -221,11 +221,14 @@ struct WholeScreenTests {
     #expect(whole.covers(home, turn: .owner))
     #expect(!whole.covers("dev_work", turn: .owner) && !whole.covers(nil, turn: .owner))
     #expect(!whole.covers(home, turn: .other) && !whole.covers(home, turn: nil))
-    // Another KOS, and one from before the mode, start as they always did.
-    #expect(whole.start(for: "dev_work", turn: .owner, now: now) == .asEver)
-    #expect(whole.start(for: home, turn: nil, now: now) == .asEver)
-    guard case .refused(let error) = whole.start(for: home, turn: .other, now: now) else { return #expect(Bool(false), "a schedule started in the mode") }
-    #expect(error.code == .refused)
+    // Nothing else starts while it is on: another KOS, a schedule or a dispatch, or a KOS that does not say whose turn it is.
+    let paused = try await paused()
+    for (kos, turn) in [("dev_work", TurnKind.owner), ("dev_work", nil), (home, .other), (home, nil)] {
+      for mode in [whole, paused] {
+        guard case .refused(let error) = mode.start(for: kos, turn: turn, now: now) else { return #expect(Bool(false), "\(kos) started in the mode") }
+        #expect(error.code == .refused)
+      }
+    }
   }
 
   @Test("starts a session unasked over the ask, a Stop and KOS's own approvals; never over the pause")
@@ -237,12 +240,14 @@ struct WholeScreenTests {
       #expect(SessionGate.decide(paused: false, whole: start, askFirst: askFirst, afterStop: true, startsApp: true, target: app, kos: home, grants: GrantTable(), hidden: { _ in false }) == .whole(until: whole.until(now)!))
       #expect(SessionGate.decide(paused: true, whole: start, askFirst: askFirst, target: .screen, kos: home, grants: GrantTable(), hidden: { _ in false }) == .refused)
     }
-    guard case .notInWhole = SessionGate.decide(paused: false, whole: whole.start(for: home, turn: .other, now: now), askFirst: true, target: .screen, kos: home, grants: GrantTable(), hidden: { _ in false }) else {
-      return #expect(Bool(false), "work that is not the owner's turn was let through")
-    }
+    // What is not the owner's turn does not start on a standing grant either, nor on KOS's own approvals.
     var grants = GrantTable()
     grants.allow(.screen, for: home, name: "", now: now.date, hidden: { _ in false })
-    #expect(SessionGate.decide(paused: false, whole: whole.start(for: home, turn: nil, now: now), askFirst: true, target: .screen, kos: home, grants: grants, hidden: { _ in false }) == .granted(by: .screen))
+    for askFirst in [true, false] {
+      guard case .notInWhole = SessionGate.decide(paused: false, whole: whole.start(for: home, turn: .other, now: now), askFirst: askFirst, target: .screen, kos: home, grants: grants, hidden: { _ in false }) else {
+        return #expect(Bool(false), "work that is not the owner's turn was let through")
+      }
+    }
   }
 
   // MARK: The wire
@@ -266,14 +271,15 @@ struct WholeScreenTests {
 
   @Test("is said with the session as the screen and the mode, so a KOS from before it reads the screen alone")
   func said() throws {
-    let auto = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SessionAuto.wholeScreen)) as? [String: Any]
-    #expect(auto?["screen"] as? Bool == true && auto?["whole"] as? Bool == true)
+    let auto = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SessionAuto.wholeScreen(paymentsAsk: true))) as? [String: Any]
+    #expect(auto?["screen"] as? Bool == true && auto?["whole"] as? Bool == true && auto?["paymentsAsk"] as? Bool == true)
     let plain = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SessionAuto(.screen))) as? [String: Any]
-    #expect(plain?["whole"] == nil)
+    #expect(plain?["whole"] == nil && plain?["paymentsAsk"] == nil)
     #expect(GrantVersion.current == 2)
-    let event = try JSONSerialization.jsonObject(with: Outbound.event(.sessionWhole, data: SessionWholeEvent(session: "s1", on: true))) as? [String: Any]
+    let event = try JSONSerialization.jsonObject(with: Outbound.event(.sessionWhole, data: SessionWholeEvent(session: "s1", on: true, until: now.date, paymentsAsk: false))) as? [String: Any]
     #expect(event?["name"] as? String == "session.whole")
-    #expect((event?["data"] as? [String: Any])?["on"] as? Bool == true)
+    let data = event?["data"] as? [String: Any]
+    #expect(data?["on"] as? Bool == true && data?["paymentsAsk"] as? Bool == false && data?["until"] as? Int == 1_700_000_000_000)
   }
 }
 
@@ -281,7 +287,8 @@ struct WholeScreenTests {
 struct RefusedAppsTests {
   /// One app of each kind the owner knows by name, and some that only begin like one.
   static let refused: [(String, RefusedApps.Kind)] = [
-    ("com.apple.Terminal", .shell), ("com.googlecode.iterm2", .shell), ("dev.warp.Warp-Stable", .shell), ("com.apple.ScriptEditor2", .shell),
+    ("com.apple.Terminal", .shell), ("com.googlecode.iterm2", .shell), ("dev.warp.Warp-Stable", .shell), ("com.apple.ScriptEditor2", .shell), ("com.apple.ScriptEditor.id.Tidy-Up", .shell), ("com.apple.automator.Tidy-Up", .shell),
+    ("com.apple.coreservices.uiagent", .system), ("com.apple.installer", .system),
     ("com.apple.Automator", .shell), ("com.apple.shortcuts", .shell), ("com.apple.systempreferences", .system), ("com.apple.loginwindow", .system),
     ("com.apple.keychainaccess", .password), ("com.apple.Passwords", .password), ("com.1password.1password", .password),
     ("com.apple.SecurityAgent", .password), ("com.apple.LocalAuthentication.UIAgent", .password),
@@ -336,6 +343,9 @@ struct RefusedAppsTests {
     #expect(!RefusedApps.declaresShell(info(role: "Shell", types: ["com.example.token"])))
     #expect(!RefusedApps.declaresShell(info(schemes: ["sftp", "https"])))
     #expect(!RefusedApps.declaresShell([:]))
+    // A script saved as an app keeps the program that runs it, whatever id it is given.
+    for program in ["applet", "droplet", "Application Stub", "Automator Application Stub"] { #expect(RefusedApps.declaresShell(["CFBundleExecutable": program])) }
+    #expect(!RefusedApps.declaresShell(["CFBundleExecutable": "Safari"]))
     #expect(AppReach(hidden: [], whole: true).refusal(app("dev.unlisted.term", shell: true))?.code == .refused)
   }
 

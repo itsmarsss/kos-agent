@@ -158,11 +158,11 @@ public struct RowText: View {
 /// A setting that is on or off: what it is, what it does now, and its switch.
 public struct SwitchRow: View {
   private let title: String
-  private let detail: String
+  private let detail: String?
   private let isOn: Bool
   private let set: (Bool) -> Void
 
-  public init(_ title: String, _ detail: String, isOn: Bool, set: @escaping (Bool) -> Void) {
+  public init(_ title: String, _ detail: String? = nil, isOn: Bool, set: @escaping (Bool) -> Void) {
     self.title = title
     self.detail = detail
     self.isOn = isOn

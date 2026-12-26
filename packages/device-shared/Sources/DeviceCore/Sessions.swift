@@ -285,6 +285,14 @@ public struct Sessions: Sendable {
     return session.until
   }
 
+  /// The live session ends at `until`: Whole screen came on over it, or was given more time.
+  mutating func run(until: Date, now: Date) {
+    guard case .live(var session) = phase else { return }
+    session.until = until
+    session.lastActivity = now
+    phase = .live(session)
+  }
+
   /// The window the session works in moved or was resized: the same coordinates, over its new frame.
   public mutating func follow(_ frame: Rect) {
     guard case .live(var session) = phase, session.space.display != frame else { return }

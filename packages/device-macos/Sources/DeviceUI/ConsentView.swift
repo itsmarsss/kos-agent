@@ -4,9 +4,12 @@ import SwiftUI
 /// One thing the owner can hand KOS: the whole screen, or a window of one app.
 public struct TargetChoice: Identifiable, Equatable {
   public static let screen = "screen"
+  /// What the whole screen is called where the owner gives it, and among what they always allow: beside it are apps,
+  /// by name. "Whole screen" is the mode's name alone.
+  public static let anyApp = "Any app"
 
   public let id: String
-  /// The window's title, or "Entire screen".
+  /// The window's title, or `anyApp`.
   public let title: String
   /// The app the window is of; nothing for the screen.
   public let app: String?
@@ -223,7 +226,7 @@ extension ConsentView {
   /// What Always keeps, said on the button: the app by name, or the screen.
   var alwaysLabel: String {
     if let app = model.chosen?.app { return "Always allow \(app)" }
-    return "Always allow the screen"
+    return "Always allow any app"
   }
 }
 

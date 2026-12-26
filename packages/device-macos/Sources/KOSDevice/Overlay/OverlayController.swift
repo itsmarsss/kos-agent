@@ -6,7 +6,8 @@ import DeviceUI
 /// Up for the whole session and gone when it ends.
 ///
 /// Whole screen has its own, there for as long as it is on: a border on every
-/// display, in place of the session's, and the bar, a session or none.
+/// display, in place of the session's, and the bar, a session or none. A
+/// session that is none of it is shown as itself (`ScreenUse.shown`).
 @MainActor
 final class OverlayController {
   /// Whole screen as the overlay shows it.
@@ -14,8 +15,6 @@ final class OverlayController {
     let until: Date
     let paused: Bool
     let face: FaceLook
-    /// The session there is, if there is one, is in it: another KOS's has the bar to itself.
-    let covers: Bool
   }
 
   var onPause: (() -> Void)?
@@ -79,7 +78,7 @@ final class OverlayController {
 
   // MARK: Whole screen
 
-  /// Whole screen came on, went off, or stands otherwise than it did.
+  /// Whole screen is what shows, or stands otherwise than it did; none when it is off, or what is live is none of it.
   func setWhole(_ now: Whole?) {
     whole = now
     screen?.framed = now == nil
@@ -103,11 +102,11 @@ final class OverlayController {
     hud?.bar.refused = refused
   }
 
-  /// The bar says Whole screen, its time and whether the owner has the Mac, unless the session is not of it.
+  /// The bar says Whole screen, its time and whether the owner has the Mac.
   private func dress() {
     guard let bar = hud?.bar else { return }
-    bar.whole = whole.map { $0.covers || screen == nil } ?? false
-    guard bar.whole, let whole else { return bar.refused = nil }
+    bar.whole = whole != nil
+    guard let whole else { return bar.refused = nil }
     bar.until = whole.until
     bar.paused = whole.paused
   }

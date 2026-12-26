@@ -353,10 +353,16 @@ public struct SessionExtendedEvent: Encodable, Sendable {
 public struct SessionWholeEvent: Encodable, Sendable {
   public let session: String
   public let on: Bool
+  /// The session's end now: the mode's own.
+  public let until: Int64
+  /// A step that pays, by what it acts on, still asks.
+  public let paymentsAsk: Bool
 
-  public init(session: String, on: Bool) {
+  public init(session: String, on: Bool, until: Date, paymentsAsk: Bool) {
     self.session = session
     self.on = on
+    self.until = Int64(until.timeIntervalSince1970 * 1000)
+    self.paymentsAsk = paymentsAsk
   }
 }
 
