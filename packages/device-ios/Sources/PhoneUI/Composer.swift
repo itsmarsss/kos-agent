@@ -261,7 +261,7 @@ struct ComposerLayout: Layout {
 
   /// From the lead's last chip to the hint in the row.
   static let gap: CGFloat = 10
-  private static let top: CGFloat = 16
+  private static let top: CGFloat = 15
   /// Under the row, past its reach.
   private static let foot: CGFloat = 1
   private var between: CGFloat { 8 + line * 0.2 }
