@@ -1,5 +1,6 @@
 import DeviceCore
 import Foundation
+import SwiftUI
 import DeviceCore
 
 /// The chat in KOS for Mac's window, as it stands and as it goes: what KOS
@@ -54,7 +55,10 @@ public final class ChatModel: ObservableObject {
   }
 
   /// The KOS this chat's pictures come from, by its pairing's device id: their frame ids are that KOS's.
-  public var source = ""
+  public var source = "" {
+    // What was typed to this KOS with no chat shown is in sight again with it.
+    didSet { if source != oldValue, conversation == nil { takeOut() } }
+  }
 
   /// How many step pictures the window keeps; the oldest go first.
   public static let picturesKept = 40
@@ -185,18 +189,24 @@ public final class ChatModel: ObservableObject {
     public let choices: [String]
     /// What to call each choice, where the engine names its models apart from their ids ("" is its default).
     public let labels: [String: String]?
+    /// The names of models known by their ids, where one answers every chat.
+    public let names: [String: String]?
 
-    public init(current: String, choices: [String], labels: [String: String]? = nil) {
+    public init(current: String, choices: [String], labels: [String: String]? = nil, names: [String: String]? = nil) {
       self.current = current
       self.choices = choices
       self.labels = labels
+      self.names = names
     }
 
     /// A choice as the owner reads it.
-    public func label(_ choice: String) -> String { labels?[choice] ?? choice }
+    public func label(_ choice: String) -> String { labels?[choice] ?? names?[choice] ?? choice }
 
     /// What answers, by its name alone: the list says which is the default.
     public var name: String { ModelName.plain(label(current)) }
+
+    /// One model answers every chat, and a pick is for them all.
+    public var everyChat: Bool { labels == nil }
 
     /// Something to pick from, and something chosen to show.
     public var offered: Bool { !choices.isEmpty && (labels != nil || !current.isEmpty) }
@@ -279,7 +289,40 @@ public final class ChatModel: ObservableObject {
     var mine = false
     /// Heard: given back, they are heard words still.
     var mark: HeardMark?
+    /// The owner had typed on what was heard.
+    var edited = false
+    /// How many a /new was still to make as they were said: they are for the last of those chats.
+    var ahead = 0
+    /// KOS said it has them.
+    var taken = false
+    /// Its place among the messages that went, for those given back to stand in the order they were sent.
+    var n = 0
   }
+  /// One of the owner's messages as a chat shows it, and when it was said; nil for a line kept before lines kept that.
+  private struct HadLine {
+    let words: String
+    let at: Date?
+  }
+  /// The owner's messages in each chat shown, as it was last, by place, and the latest any was said, whether it still
+  /// stands there or not: what a chat had before a message went is not that message, though the words are the same.
+  private var had: [String: (said: [HadLine], newest: Date)] = [:]
+  private var went = 0
+  /// The place of the next message that goes, or of one given back that is not known here.
+  private func nextPlace() -> Int {
+    went += 1
+    return went
+  }
+  /// Given back as KOS never said it took them, which it may say yet, by the place of the chat they were for.
+  private var lapsed: [(place: String, sent: OnWay)] = []
+  /// Why they were given back, while it is said.
+  private var lapsedWhy: String?
+  /// Words sent from here to a chat since left, by its place, the newest few: KOS may still give them back.
+  private var left: [(place: String, sent: OnWay)] = []
+  private static let leftKept = 20
+  /// Words KOS may still refuse: on their way here, or to a chat since left.
+  public var unsettled: [String] { sending + left.filter { !$0.sent.taken }.map(\.sent.words) }
+  /// Words sent to chats since left, taken or not.
+  public var sentElsewhere: [String] { left.map(\.sent.words) }
   @Published private var onWay: [OnWay] = [] {
     didSet { sendingFiles = sendingFiles.filter { sending.contains($0.key) } }
   }
@@ -292,8 +335,53 @@ public final class ChatModel: ObservableObject {
     }
     return owed
   }
-  /// Any of the words on their way were sent from here.
-  public var sentFromHere: Bool { onWay.contains(where: \.mine) }
+  /// Any of the words on their way were sent from here, and KOS has not said it has them.
+  public var sentFromHere: Bool { onWay.contains { $0.mine && !$0.taken } }
+  /// What becomes of the boxes, by the place each belongs to: what lies beside the words, a phone's files, does the same.
+  public enum BoxMove: Equatable, Sendable {
+    /// The box in sight waits at this place.
+    case putAway(String)
+    /// What waited at this place is in sight, before what is there.
+    case takenOut(String)
+    /// What waited at the first place waits at the second.
+    case moved(String, String)
+    /// Words sent from here, as they were sent, are back: in the box in sight, or, given one, at a place.
+    case wentBack(String, String?)
+    /// KOS had these words after all: what came back with them is out of the box they came back to.
+    case tookAfterAll(String)
+  }
+  public var boxMoved: (BoxMove) -> Void = { _ in }
+  /// This KOS runs words in the chat they name (`ChatShow.takesChat`), so the last of them may go as that one is left.
+  private var takesChat = false
+  /// Each /new said here, until the chat it makes is shown or KOS says it made none. Each has a box of its own from
+  /// the press, which is that chat's once it is shown.
+  private var begun: [(words: String, box: Int)] = []
+  private var newBoxes = 0
+  /// The chat what the owner says or sets now is for, as KOS is told it: nil names none, before a KOS that takes names
+  /// has shown a chat.
+  public var target: ChatTarget? {
+    guard takesChat else { return nil }
+    return begun.isEmpty ? conversation.map(ChatTarget.chat) ?? .new : .new
+  }
+  /// Told as this chat is about to be left for another, by the owner here or by KOS: what is being heard is its own.
+  public var leaving: () -> Void = {}
+  private var settle: () -> Void = {}
+  /// Whether files wait beside the box's words, which are the owner's own hand in it.
+  public var withFiles: () -> Bool = { false }
+  /// What was given back into the box in sight.
+  private var givenBack = GivenBack()
+  /// The boxes of the chats not shown, by chat.
+  private var boxes: [String: Box] = [:]
+  /// The titles of the chats shown so far, by place.
+  private var titles: [String: String] = [:]
+  /// Why the words heard and kept in the box were not sent, while it is said.
+  private var kept: String?
+  /// The owner's own hand has been in the box since it was empty.
+  public private(set) var draftTyped = false
+  /// All that is in the box is what a mute cut off, hands-free on since.
+  private var heldByMute = false
+  /// Heard words are being put in the box: no hand of the owner's.
+  private var putting = false
   /// Whether heard words are in the box, for how what is sent from it is marked.
   @Published private var heardInBox = HeardInBox()
   /// The box holds heard words: sent, they go as heard, and are no command.
@@ -338,13 +426,24 @@ public final class ChatModel: ObservableObject {
   @Published public private(set) var chats: [Pick] = []
   @Published public private(set) var models: Models?
   /// The chat's mode as KOS last showed it; `live(now:)` reads an Auto whose time ran out as Ask.
-  @Published public private(set) var mode = ChatMode.ask
+  @Published public private(set) var mode = ChatMode.ask {
+    didSet { if mode != oldValue { watchMode() } }
+  }
+  private var modeEnd: Task<Void, Never>?
   @Published public var error: String?
   /// What the box holds: typed, or words KOS never took, given back.
   @Published public var draft = "" {
     didSet {
       guard draft != oldValue else { return }
       heardInBox.changed(from: oldValue, to: draft)
+      draftTyped = !draft.allSatisfy(\.isWhitespace) && (draftTyped || !putting)
+      heldByMute = heldByMute && putting && !draft.isEmpty
+      if draft.isEmpty { givenBack = GivenBack() }
+      // Why words wait in the box goes when they do.
+      if draft.isEmpty, let why = kept {
+        kept = nil
+        if error == why { error = nil }
+      }
       typed()
     }
   }
@@ -355,7 +454,9 @@ public final class ChatModel: ObservableObject {
   @Published public private(set) var menuClosedAt: String?
   private var mentionAsk: Task<Void, Never>?
   /// What the owner has selected in the app in front, to go once with their next words unless they put it aside.
-  @Published public private(set) var quote: Quote?
+  @Published public private(set) var quote: Quote? {
+    didSet { if quote != nil, quote != oldValue { letGo() } }
+  }
   /// The selection put aside or sent: not offered again until the owner selects something else.
   private var quoteSetAside: String?
   /// Said once over the box when a selection cannot be read, as when Accessibility is not allowed.
@@ -429,33 +530,54 @@ public final class ChatModel: ObservableObject {
     setMode(mode)
   }
 
-  /// A press on the chip: Auto (or one whose time ran out) back round; the chip calls it only in Auto.
-  public func cycleMode(now: Date = Date()) {
-    choose(mode.live(now: now).cycled)
-  }
-
   /// The owner's words. A command (/new) is never in the chat's words, so it waits for nothing but its answer.
   public func say(_ text: String) {
     say(text, files: [])
   }
 
   /// Words the microphone heard: the owner's, and never a command, whatever they begin with.
+  /// Hands-free, they go with the heard words a mute or a Stop left in the box, after them.
   /// `byHand`: the owner's hand was on the button or the key for them. `ownPause`: the pause on the session is the
   /// voice's own (Said).
   public func sayHeard(_ words: String, duringSession: Bool = false, byHand: Bool = false, ownPause: Bool = false) {
-    say(words, files: [], said: .heard(duringSession: duringSession, byHand: byHand, ownPause: ownPause))
+    let stop = VoiceCommand.isStop(words)
+    // A Stop goes alone, and what waited goes on waiting.
+    if stop { letGo() }
+    guard !byHand, !stop, carries, let left = heardInBox.mark else {
+      return say(words, files: [], said: .heard(duringSession: duringSession, byHand: byHand, ownPause: ownPause))
+    }
+    let whole = HeardBox.append.draft(draft, adding: words)
+    draft = ""
+    say(whole, files: [], said: .carried(HeardMark(duringSession: duringSession).joined(left), ownPause: ownPause))
+  }
+
+  /// Auto whose time runs out is Ask here at that moment, with nothing from KOS: every sign of it goes at once.
+  private func watchMode() {
+    modeEnd?.cancel()
+    guard case .at(let end) = mode.until, end > Date() else { return }
+    modeEnd = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+      guard !Task.isCancelled else { return }
+      self?.mode = .ask
+    }
+  }
+
+  /// Words heard for the box (`VoiceModel.add`): after what is in it, marked as heard, for the owner to send.
+  public func join(_ words: String, duringSession: Bool, at: Date = Date()) {
+    guard !words.isEmpty else { return }
+    putting = true
+    draft = HeardBox.append.draft(draft, adding: words)
+    putting = false
+    heldByMute = false
+    heardInBox.add(words, HeardMark(duringSession: duringSession, at: [at]))
   }
 
   /// Words heard and not sent: why is said, and they wait in the box as it takes them (HeardBox), for the owner to
-  /// send by hand. What the box does not take is said too, never lost without a word.
-  public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String, at: Date = Date()) {
-    let next = box.draft(draft, adding: words)
-    let taken = next != draft
-    if taken {
-      draft = next
-      heardInBox.add(words, HeardMark(duringSession: duringSession, at: [at]))
-    }
-    error = taken || box == .leave ? why : "\(why) \(VoiceWords.notKept)"
+  /// send by hand, or, `byMute`, for hands-free to go on from. What the box does not take is said too, never lost without a word.
+  public func keep(_ words: String, duringSession: Bool, box: HeardBox, why: String, byMute: Bool = false, at: Date = Date()) {
+    let taken = put(words, HeardMark(duringSession: duringSession, at: [at]), as: box, byMute: byMute)
+    error = taken || box == .leave ? why : "\(why)\(why.hasSuffix(".") ? "" : ".") \(VoiceWords.notKept)"
+    kept = taken ? why : nil
   }
 
   /// What is in the box, sent by the owner's hand with the names of the files that go with it, the box empty after.
@@ -463,25 +585,27 @@ public final class ChatModel: ObservableObject {
   public func sendDraft(files: [String] = []) {
     let words = draft
     guard !files.isEmpty || !words.allSatisfy(\.isWhitespace) else { return }
-    let mark = heardInBox.mark
+    let mark = heardInBox.mark, edited = draftTyped
     draft = ""
-    say(words, files: files, said: mark.map(Said.kept) ?? .typed)
+    say(words, files: files, said: mark.map(Said.kept) ?? .typed, edited: edited)
   }
 
   /// The owner's words and the names of the files that go with them, which may be all there is. `quoting` false
   /// sends them without the selection, which waits for the next words: what the owner sent from their clipboard.
-  public func say(_ text: String, files: [String], quoting: Bool = true, said how: Said = .typed) {
+  public func say(_ text: String, files: [String], quoting: Bool = true, said how: Said = .typed, edited: Bool = false) {
     let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !said.isEmpty || !files.isEmpty else { return }
     error = nil
     hint = nil
     // A command is about the chat, not the app: it goes without the selection, which waits for the next words.
     let command = !how.spoken && ChatMenus.isCommand(said)
+    let another = command && said.split(separator: " ").first == "/new"
+    if another { leaveForAnother() }
     let quoted = command || !quoting ? nil : quote
     if !command {
       if !files.isEmpty { sendingFiles[said] = files }
-      let mark: HeardMark? = if case .kept(let mark) = how { mark } else { how.spoken ? HeardMark(duringSession: how.duringSession) : nil }
-      onWay.append(OnWay(words: said, mine: true, mark: mark))
+      let mark = how.mark ?? (how.spoken ? HeardMark(duringSession: how.duringSession) : nil)
+      onWay.append(OnWay(words: said, mine: true, mark: mark, edited: edited, ahead: begun.count, n: nextPlace()))
       unshown = true
     }
     if let quoted {
@@ -490,6 +614,11 @@ public final class ChatModel: ObservableObject {
     }
     working = true
     send(said, quoted, how)
+    if another {
+      putAway()
+      newBoxes += 1
+      begun.append((said, newBoxes))
+    }
     // Words to a chat whose session the owner holds hand it back with them, when their hand sent them: typed, or
     // heard under their press or their key (or the pause was only the voice's own). KOS takes them at its next
     // step, and nobody has to press Hand back first. Not from under their hands: mid-drag or mid-word elsewhere,
@@ -529,21 +658,54 @@ public final class ChatModel: ObservableObject {
   /// to the first: the chat a status named them in, or, before any did, the first one shown. An ask made in the chat now
   /// shown stays, though it came
   /// before it was: the first chat's first turn can ask while the window still shows none.
-  public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, mode: ChatMode = .ask, pictures: [Int: String] = [:]) {
+  public func show(conversation: String?, title: String, lines: [Line], times: [Date?] = [], notice: (text: String, from: String?, waiting: Bool)? = nil, answering: String? = nil, mode: ChatMode = .ask, takesChat: Bool = false, pictures: [Int: String] = [:]) {
     let fresh = conversation != self.conversation
+    // The box in sight since a New chat was asked for, and a listening in it, are the chat's now shown.
+    let made = answering.flatMap { said in begun.firstIndex { $0.words == said } }
+    if fresh, made == nil, self.conversation != nil || !begun.isEmpty {
+      leaving()
+      if begun.isEmpty { putAway() }
+    }
     // Words sent while no chat was shown are on their way to the chat they went in, what their turn saw with them.
     let theirs = self.conversation == nil && (upcoming.map { $0 == conversation } ?? unshown)
+    if fresh && !theirs {
+      let last = place(of: self.conversation)
+      left += onWay.filter { $0.mine && $0.ahead == 0 }.map { (place: last, sent: $0) }
+      left = left.suffix(Self.leftKept)
+      // Said after a /new, they are on their way to the chat it made.
+      onWay = onWay.filter { $0.ahead > 0 }
+    }
+    var opened: [Int] = []
+    if let made {
+      opened = [begun.remove(at: made).box]
+      for at in onWay.indices where onWay[at].ahead > 0 { onWay[at].ahead -= 1 }
+    } else if fresh {
+      opened = begun.map(\.box)
+      begun = []
+      for at in onWay.indices { onWay[at].ahead = 0 }
+    }
+    self.takesChat = takesChat
     if fresh && !theirs {
       self.pictures = [:]
       pictureOrder = []
     }
     for (id, image) in pictures.sorted(by: { $0.key < $1.key }) { keepPicture(id, image) }
-    let said = lines.compactMap { line -> String? in
-      if case .you(let text, _, _) = line { return text }
+    let messages = lines.enumerated().compactMap { at, line -> HadLine? in
+      if case .you(let text, _, _) = line { return HadLine(words: text, at: times.indices.contains(at) ? times[at] : nil) }
       return nil
     }
+    let said = messages.map(\.words)
+    let there = place(of: conversation)
+    // Back in a chat left with words not taken yet: they are on their way here again.
+    if fresh { onItsWayAgain { $0.place == there && !$0.sent.taken } }
     // Still waiting until the chat has them.
-    onWay = fresh && !theirs ? [] : onWay.filter { !said.contains($0.words) }
+    // One KOS made for the words said here had none before them.
+    let new = made != nil || (conversation != nil && upcoming == conversation)
+    let before = had[there] ?? (new ? ([], .distantPast) : nil)
+    arrived(at: there, messages, since: before)
+    had[there] = (messages, ([before?.newest ?? .distantPast] + messages.compactMap(\.at)).max() ?? .distantPast)
+    // Words said elsewhere are told again to a device back mid-turn, their line here already. They are never given back.
+    onWay.removeAll { !$0.mine && said.contains($0.words) }
     var kept = fresh ? [] : notices.filter { !$0.waiting }
     if let notice { kept.append(Notice(after: said.count, text: notice.text, from: notice.from, waiting: notice.waiting, said: answering)) }
     notices = kept
@@ -579,17 +741,190 @@ public final class ChatModel: ObservableObject {
     self.lines = lines
     self.times = lines.indices.map { times.indices.contains($0) ? times[$0] : nil }
     self.mode = mode
+    if conversation != nil { titles[place(of: conversation)] = title }
+    if begun.isEmpty {
+      if fresh || made != nil { takeOut(opened) }
+    } else if let box = opened.first {
+      // Another New chat was asked for since: the box in sight is that one's.
+      move(place(ofNew: box), to: place(of: conversation))
+    }
+  }
+
+  /// The box holds heard words alone, nobody's hand in it.
+  private var onlyHeard: Bool { draftHeard && !draftTyped && !withFiles() }
+
+  /// What hands-free hears next goes on from what is in the box: what a mute cut off in this chat, nothing added since.
+  /// Anything else heard and kept there (KOS was working, a Stop, a send that failed) waits for a press of Send, so no
+  /// later sound sends it.
+  public var carries: Bool { heldByMute && onlyHeard }
+
+  /// Something was put beside the words, or hands-free ended, or was stopped: they wait for a press of Send from here on,
+  /// what was beside them taken away again or not.
+  public func letGo() { heldByMute = false }
+
+  /// Ties the microphone to the chat: `voice` listens for the one shown, and what it was hearing as that is left stays
+  /// in its box.
+  public func hears(by voice: VoiceModel) {
+    voice.carries = { [weak self] in self?.carries ?? false }
+    voice.letGo = { [weak self] in self?.letGo() }
+    settle = { [weak voice] in voice?.settleNow() }
+    leaving = { [weak self, weak voice] in
+      guard let self, let heard = voice?.leaveChat(begun.isEmpty && conversation != nil ? title : nil) else { return }
+      if !put(heard) { error = VoiceWords.notKept }
+    }
+  }
+
+  /// The owner asks for another chat: what they had finished saying goes to this one before KOS is asked, and the rest
+  /// stays in its box, as all of it does with a KOS that would run it in the other chat. A chat KOS shows by itself is
+  /// another matter: what was said would come after it.
+  public func leaveForAnother() {
+    if takesChat { settle() }
+    leaving()
+  }
+
+  /// Whose the box in sight is, on its KOS: the chat shown's, or that of the New chat last asked for.
+  private var place: String { begun.last.map { place(ofNew: $0.box) } ?? place(of: conversation) }
+  private func place(of chat: String?) -> String { "\(source) \(chat ?? "")" }
+  private func place(ofNew box: Int) -> String { "\(source) new \(box)" }
+  private func title(of chat: String) -> String? { titles[place(of: chat)] ?? chats.first { $0.id == chat }?.title }
+
+  /// The box in sight waits for its chat.
+  private func putAway() {
+    boxMoved(.putAway(place))
+    if !draft.isEmpty { boxes[place] = joined(boxes[place], Box(draft: draft, mark: heardInBox.mark, typed: draftTyped, given: givenBack)) }
+    draft = ""
+  }
+
+  /// The box of the chat now shown, before what was typed while none was, here or before another KOS was looked at, and
+  /// after what waited for New chats that are not coming, or are this one.
+  private func takeOut(_ news: [Int] = []) {
+    for key in news.reversed().map({ place(ofNew: $0) }) + ["\(source) ", place] { takeOut(at: key) }
+  }
+
+  private func takeOut(at key: String) {
+    boxMoved(.takenOut(key))
+    guard let box = boxes.removeValue(forKey: key) else { return }
+    var given = box.given
+    putting = !box.typed
+    draft = given.join(box.draft, givenBack, draft)
+    putting = false
+    givenBack = given
+    if let mark = box.mark { heardInBox.add(box.draft, mark) }
+  }
+
+  private func move(_ from: String, to: String) {
+    boxMoved(.moved(from, to))
+    if let box = boxes.removeValue(forKey: from) { boxes[to] = joined(boxes[to], box) }
+  }
+
+  private struct Box {
+    var draft = ""
+    var mark: HeardMark?
+    var typed = false
+    var given = GivenBack()
+  }
+
+  private func joined(_ box: Box?, _ next: Box) -> Box {
+    guard var box else { return next }
+    box.draft = box.given.join(box.draft, next.given, next.draft)
+    box.mark = next.mark?.joined(box.mark) ?? box.mark
+    box.typed = box.typed || next.typed
+    return box
+  }
+
+  private func put(_ heard: Unsent) -> Bool { put(heard.words, HeardMark(duringSession: heard.duringSession), as: heard.box, byMute: heard.why == .muted) }
+
+  /// Heard words into the box, marked, where it takes them.
+  private func put(_ words: String, _ mark: HeardMark, as box: HeardBox, byMute: Bool) -> Bool {
+    let next = (box == .afterHeard ? onlyHeard ? .append : .ifEmpty : box).draft(draft, adding: words)
+    guard next != draft else { return false }
+    let alone = heldByMute || draft.allSatisfy(\.isWhitespace)
+    putting = true
+    draft = next
+    putting = false
+    heldByMute = byMute && alone
+    heardInBox.add(words, mark)
+    return true
+  }
+
+  /// The box for the owner to type in, whatever the microphone is doing: typed over what is being heard, that joins the
+  /// box first and what they typed comes after it.
+  public func box(with voice: VoiceModel) -> Binding<String> {
+    Binding(get: { self.draft }, set: {
+      guard $0 != self.draft else { return }
+      voice.dismiss()
+      self.typed($0, over: voice.takeWords())
+    })
+  }
+
+  /// What is being heard, into the box now, for the owner to go on from by hand.
+  public func takeHeard(from voice: VoiceModel) { typed(draft, over: voice.takeWords()) }
+
+  /// Escape: the microphone closes, hands-free and a mute with it, and what was being heard is in the box. Closed, what
+  /// it had to say for itself goes. Whether there was either.
+  public func endHearing(by voice: VoiceModel) -> Bool {
+    guard voice.mic != .off else { return voice.dismiss() }
+    typed(draft, over: voice.takeWords(ending: true))
+    voice.cancel()
+    return true
+  }
+
+  /// Never lost: what the box does not take is said.
+  func typed(_ text: String, over heard: Unsent?) {
+    guard let heard else { return draft = text }
+    let after = text.hasPrefix(draft) ? String(text.dropFirst(draft.count)) : nil
+    if after == nil { draft = text }
+    if !put(heard) { error = VoiceWords.notKept }
+    if let after { draft += after }
+  }
+
+  /// Every chat's box is emptied: their KOS is forgotten.
+  public func forgetBoxes() {
+    boxes = [:]
+    titles = [:]
+    left = []
+    lapsed = []
+    had = [:]
+    draft = ""
   }
 
   /// A turn as it goes, for the owner's words `said` in `conversation`. `story` is `.some(nil)` when KOS said the turn is done.
   /// Another chat's turn is not this one's: nothing of it is drawn. `command` says KOS took the words as a command; a KOS
   /// from before it said so (nil) took any words starting with "/" as one. `unread`, with `error`: a Stop took the
-  /// words `said` before KOS read them, and these are the words as they stood.
+  /// words `said` before KOS read them, and these are the words as they stood. `since`, with `taken`: when the turn on
+  /// them began.
   public func status(
     taken: Bool, story: String??, from: String? = nil, error: String?, said: String? = nil, conversation: String? = nil, waiting: Wait? = nil, held: Bool = false,
-    command: Bool? = nil, unread: String? = nil
+    command: Bool? = nil, unread: String? = nil, gone: Bool = false, since: Date? = nil
   ) {
+    // The running turn's words, told again as the line is back, and in the chat already: no other message with the same
+    // words, on its way or given back, is KOS's for it.
+    let again = taken && since.map { since in had[place(of: conversation ?? self.conversation)]?.said.contains { $0.words == said && ($0.at ?? .distantPast) >= since } ?? false } ?? false
+    if error != nil, let at = begun.firstIndex(where: { $0.words == said }) {
+      let box = begun.remove(at: at).box
+      for i in onWay.indices where onWay[i].ahead > at + 1 { onWay[i].ahead -= 1 }
+      takeOut([box])
+    }
+    // Of the same words twice, KOS is taken to mean the ones still on their way.
+    let waited = (onWay.filter(\.mine) + left.map(\.sent)).contains { $0.words == said && (error != nil || !$0.taken) }
+    if !waited, !again, let said, taken || error != nil, let sent = noLonger(lapsedWhere: { ofChat($0, conversation) && $1.words == said }, atMost: 1).first {
+      if let error {
+        // Not taken after all, and in the box already.
+        if gone, let conversation { bringBack(from: conversation) }
+        return self.error = error
+      }
+      // On its way again, as one KOS has: it may yet give it back. In the owner's hand, it is theirs.
+      if !giveUp(sent) {
+        if let conversation, self.conversation != nil, conversation != self.conversation { left.append((place(of: conversation), sent)) } else { onWay.append(sent) }
+      }
+    }
+    if gone, let error { return ofGone(conversation, why: error, said: said, unread: unread) }
+    if let conversation, self.conversation != nil, conversation != self.conversation { return ofLeft(conversation, taken: taken, error: error, said: said, unread: unread) }
     guard isAbout(conversation, said: said, taken: taken) else { return }
+    // Refused once this chat is back in sight, having been left with them.
+    if error != nil, let said, !sending.contains(said), let sent = left.last(where: { $0.place == place(of: self.conversation) && $0.sent.words == said })?.sent {
+      onItsWayAgain { $0.sent.n == sent.n }
+    }
     if let error, let unread {
       // One message given back. The turn that was stopped is still ending, and ends by its own status: its words are
       // not given back (sent again, they would run the stopped task again), and Stop stays down until it has ended.
@@ -597,7 +932,7 @@ public final class ChatModel: ObservableObject {
       // KOS gives back only to the device they came from. Not known here any more, as after a relaunch, how they
       // were said is not known either: they are taken for heard.
       let sent = noLongerSending(said)
-      backInBox([OnWay(words: unread, mark: sent?.mine == true ? sent?.mark : HeardMark(duringSession: true))])
+      comeBack([OnWay(words: unread, mark: sent?.mine == true ? sent?.mark : HeardMark(duringSession: true), edited: sent?.edited == true, ahead: sent?.ahead ?? 0, n: sent?.n ?? nextPlace())], sentAs: said)
       return
     }
     self.waiting = error == nil && story != .some(nil) ? waiting : nil
@@ -610,14 +945,15 @@ public final class ChatModel: ObservableObject {
       // The words the failed turn was on go back to the owner; what waits behind it is still KOS's to run. A KOS
       // that names none gives back all that was on its way.
       if let said, sending.contains(said) {
-        backInBox([noLongerSending(said)].compactMap { $0 }.filter(\.mine))
+        comeBack([noLongerSending(said)].compactMap { $0 }.filter(\.mine))
       } else {
-        backInBox(onWay.filter(\.mine))
+        comeBack(onWay.filter(\.mine))
         onWay = []
       }
       return
     }
     if taken {
+      if !again, let at = onWay.firstIndex(where: { $0.words == said && $0.mine && !$0.taken }) { onWay[at].taken = true }
       // Words said somewhere else (on the dashboard, in a Chrome) show here on their way, as if typed here.
       // What KOS took as a command (/stop) is never in the chat's words, so it is never on its way to them.
       if let said, command ?? said.hasPrefix("/") {
@@ -625,7 +961,7 @@ public final class ChatModel: ObservableObject {
         return
       }
       guard let said, conversation != nil else { return }
-      if !sending.contains(said) && !awaiting(said) { onWay.append(OnWay(words: said)) }
+      if !again && !sending.contains(said) && !awaiting(said) { onWay.append(OnWay(words: said, taken: true, n: nextPlace())) }
       working = true
       if said != takenWords {
         takenWords = said
@@ -649,6 +985,133 @@ public final class ChatModel: ObservableObject {
     case .none:
       break
     }
+  }
+
+  /// The chat words named is not there, nil one that was never made: they come back to the box in sight, taken or not,
+  /// and so does what waited in that chat's own, which nobody can open again.
+  private func ofGone(_ chat: String?, why: String, said: String?, unread: String?) {
+    let at = left.lastIndex { $0.sent.words == said && (chat == nil || $0.place == place(of: chat)) }
+    let sent = at.map { left.remove(at: $0).sent } ?? noLongerSending(said)
+    if chat == nil, begun.count == 1 { takeOut([begun.removeLast().box]) }
+    if let chat { bringBack(from: chat) }
+    // As they stood: changed on the dashboard while they waited, or not.
+    if let sent, sent.mine {
+      backInBox([OnWay(words: unread ?? sent.words, mark: sent.mark, edited: sent.edited || unread != nil, n: sent.n)], sentAs: said)
+    } else if let said, !ChatMenus.isCommand(said) {
+      backInBox([OnWay(words: unread ?? said, mark: HeardMark(duringSession: true), n: nextPlace())])
+    }
+    working = !stories.isEmpty || !owed.isEmpty
+    error = why
+  }
+
+  /// That chat is not there any more: what waited in its box is in the one in sight.
+  public func bringBack(from chat: String) {
+    if chat != conversation { takeOut(at: place(of: chat)) }
+  }
+
+  /// What KOS says of words sent to a chat since left. Given back, they wait in its box; ones KOS had begun on are in
+  /// the chat already.
+  private func ofLeft(_ chat: String, taken: Bool, error: String?, said: String?, unread: String?) {
+    if taken, let at = left.firstIndex(where: { $0.place == place(of: chat) && $0.sent.words == said && !$0.sent.taken }) { left[at].sent.taken = true }
+    guard error != nil else { return }
+    let at = left.lastIndex { $0.place == place(of: chat) && $0.sent.words == said }
+    let sent = at.map { left.remove(at: $0).sent }
+    guard unread != nil || sent?.taken == false else { return }
+    // How words not known here any more were said is not known either: they are taken for heard.
+    let back = OnWay(words: unread ?? sent?.words ?? "", mark: sent == nil ? HeardMark(duringSession: true) : sent?.mark, edited: sent?.edited == true, n: sent?.n ?? nextPlace())
+    self.error = VoiceWords.moved(title(of: chat))
+    keep(back, in: place(of: chat), sentAs: said)
+  }
+
+  /// Words given back to the box of a chat not in sight, ahead of what was typed there.
+  private func keep(_ back: OnWay, in place: String, sentAs: String? = nil) {
+    boxMoved(.wentBack(sentAs ?? back.words, place))
+    guard !back.words.isEmpty else { return }
+    var box = boxes[place] ?? Box()
+    box.draft = box.given.put(back.words, back.n, in: box.draft)
+    box.mark = back.mark?.joined(box.mark) ?? box.mark
+    box.typed = box.typed || back.mark == nil || back.edited
+    boxes[place] = box
+  }
+
+  private func ofChat(_ place: String, _ chat: String?) -> Bool { place == self.place(of: chat) || place == self.place(of: nil) }
+
+  /// Those of the words given back unanswered that KOS has answered now, the oldest first.
+  private func noLonger(lapsedWhere answered: (_ place: String, _ sent: OnWay) -> Bool, atMost most: Int = .max) -> [OnWay] {
+    let those = lapsed.indices.filter { answered(lapsed[$0].place, lapsed[$0].sent) }.prefix(most)
+    let sent = those.map { at in
+      var sent = lapsed[at].sent
+      sent.taken = true
+      sent.ahead = 0
+      return sent
+    }
+    for at in those.reversed() { lapsed.remove(at: at) }
+    return sent
+  }
+
+  /// KOS had these words after all: out of the box they came back to, unless the owner has touched that since. Whether
+  /// they are in the owner's hand.
+  @discardableResult
+  private func giveUp(_ sent: OnWay) -> Bool {
+    if givenBack.holds(sent.n) {
+      var given = givenBack
+      switch given.take(sent.n, from: draft) {
+      case .inHand:
+        error = Self.tookAfterAll
+        return true
+      case .out(let rest):
+        putting = true
+        draft = rest
+        putting = false
+        givenBack = given
+      case .notThere: break
+      }
+    } else if let key = boxes.first(where: { $0.value.given.holds(sent.n) })?.key, var box = boxes[key] {
+      switch box.given.take(sent.n, from: box.draft) {
+      case .inHand:
+        error = Self.tookAfterAll
+        return true
+      case .out(let rest):
+        box.draft = rest
+        boxes[key] = rest.isEmpty ? nil : box
+      case .notThere: break
+      }
+    }
+    boxMoved(.tookAfterAll(sent.words))
+    if error == lapsedWhy { error = nil }
+    return false
+  }
+
+  private static let tookAfterAll = "KOS took that after all."
+
+  private func onItsWayAgain(_ these: ((place: String, sent: OnWay)) -> Bool) {
+    let back = left.filter(these).map(\.sent)
+    guard !back.isEmpty else { return }
+    left.removeAll(where: these)
+    onWay = (onWay + back).sorted { $0.n < $1.n }
+  }
+
+  /// The chat at `there` shows the owner's messages `now`, and showed `before` last. Each said later than any it had is
+  /// one that got there, the first sent first: known by its time, as an older line with the same words may go while the
+  /// new one lands. Lines with no time are counted. Where what it had is not known, only those KOS said it has count, and
+  /// only as the chat's latest.
+  private func arrived(at there: String, _ now: [HadLine], since before: (said: [HadLine], newest: Date)?) {
+    let elsewhere = (left + lapsed).filter { $0.place == there }.map(\.sent)
+    let waiting = (onWay.filter { $0.ahead == 0 } + elsewhere).sorted { $0.n < $1.n }
+    var arrived: Set<Int> = []
+    if let before {
+      for words in Set(waiting.map(\.words)) {
+        let later = now.filter { $0.words == words && ($0.at ?? .distantPast) > before.newest }.count
+        let untimed = [now, before.said].map { said in said.filter { $0.words == words && $0.at == nil }.count }
+        arrived.formUnion(waiting.filter { $0.words == words }.prefix(later + max(0, untimed[0] - untimed[1])).map(\.n))
+      }
+    } else if let latest = waiting.first(where: { $0.taken && $0.words == now.last?.words }) {
+      arrived.insert(latest.n)
+    }
+    guard !arrived.isEmpty else { return }
+    onWay.removeAll { arrived.contains($0.n) }
+    left.removeAll { arrived.contains($0.sent.n) }
+    for sent in noLonger(lapsedWhere: { arrived.contains($1.n) }) { giveUp(sent) }
   }
 
   /// Whether a turn in `chat` is this window's: the chat shown, or, while none is, the one about to be, as KOS took the
@@ -808,6 +1271,11 @@ public final class ChatModel: ObservableObject {
 
   /// Another KOS: nothing of the last one's chat stays, its pictures included.
   public func reset() {
+    if conversation != nil { leaving() }
+    // What it never said it has waits for its owner in the box it was sent from, as when the line drops.
+    giveBack("")
+    putAway()
+    takesChat = false
     Thumbnails.shared.clear()
     silent = false
     conversation = nil
@@ -817,6 +1285,7 @@ public final class ChatModel: ObservableObject {
     lines = []
     times = []
     onWay = []
+    left = []
     notices = []
     working = false
     stories = []
@@ -832,24 +1301,46 @@ public final class ChatModel: ObservableObject {
     error = nil
   }
 
-  /// Nothing heard back: the words sent from here go back in the box, and the window says why. Another device's are
-  /// that device's to give back.
+  /// Nothing heard back: the words sent from here go back in the box, and the window says why. Those KOS said it has
+  /// are its own to run, and another device's are that device's to give back.
   public func giveBack(_ why: String) {
     error = why
-    working = false
-    stories = []
-    live = []
-    backInBox(onWay.filter(\.mine))
-    onWay = []
+    lapsedWhy = why
+    let news = begun.map(\.box)
+    begun = []
+    if !news.isEmpty { takeOut(news) }
+    let back = onWay.filter { $0.mine && !$0.taken }
+    onWay.removeAll { !$0.mine || !$0.taken }
+    working = !onWay.isEmpty
+    if !working {
+      stories = []
+      live = []
+    }
+    backInBox(back)
+    let gone = left.filter { !$0.sent.taken }
+    for (place, sent) in gone { keep(sent, in: place) }
+    left.removeAll { !$0.sent.taken }
+    lapsed = (lapsed + gone + back.map { (place(of: $0.ahead == 0 ? conversation : nil), $0) }).suffix(Self.leftKept)
   }
 
-  /// Words KOS did not run, back in the box: ahead of what the owner has typed since, never in place of it.
-  private func backInBox(_ sent: [OnWay]) {
-    let back = sent.filter { !$0.words.isEmpty }
-    guard !back.isEmpty else { return }
-    let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [draft]
-    draft = (back.map(\.words) + typed).joined(separator: "\n")
-    for sent in back {
+  /// Words KOS did not run, back in the box of the chat shown, or, said since a New chat was asked for, in that one's.
+  private func comeBack(_ sent: [OnWay], sentAs: String? = nil) {
+    let own = begun.isEmpty ? [] : sent.filter { $0.ahead == 0 }
+    for sent in own { keep(sent, in: place(of: conversation), sentAs: sentAs) }
+    if !own.isEmpty { error = VoiceWords.moved(conversation.flatMap { title(of: $0) }) }
+    backInBox(begun.isEmpty ? sent : sent.filter { $0.ahead > 0 }, sentAs: sentAs)
+  }
+
+  /// Words KOS did not run, back in the box in sight: ahead of what the owner has typed since, never in place of it.
+  private func backInBox(_ sent: [OnWay], sentAs: String? = nil) {
+    for sent in sent.reversed() { boxMoved(.wentBack(sentAs ?? sent.words, nil)) }
+    for sent in sent where !sent.words.isEmpty {
+      var given = givenBack
+      putting = sent.mark != nil && !sent.edited
+      draft = given.put(sent.words, sent.n, in: draft)
+      putting = false
+      givenBack = given
+      heldByMute = false
       if let mark = sent.mark { heardInBox.add(sent.words, mark) }
     }
   }

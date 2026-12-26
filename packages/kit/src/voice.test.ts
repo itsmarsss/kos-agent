@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { ChromeRecognizer, KosRecognizer, voiceSource, type ChromeSpeech, type Recorded } from "./recognizers.js";
-import { AGAIN_MS, FIRST_WORD_MS, isStop, LIMIT_NOTE, NOT_KEPT, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceHold, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
+import { BrowserRecognizer, micAccess, type BrowserSpeech, type BrowserSpeechMaker } from "./speech.js";
+import { AGAIN_MS, FIRST_WORD_MS, isStop, LIMIT_NOTE, NOT_KEPT, OFFLINE_NOTE, plain, RECORDING_DROPPED, RETRY_MS, Utterance, VOICE_WORDS, VoiceMachine, type Recognizer, type SpeechAccess, type Unsent, type VoiceDrop } from "./voice.js";
 
 /** A recognizer played by the test: it says what the test says, when the test says it. */
 class FakeSpeech implements Recognizer {
@@ -14,6 +14,7 @@ class FakeSpeech implements Recognizer {
   cancels = 0;
   allowed: SpeechAccess = "allowed";
   refuses: string | undefined;
+  timers: FakeTimers | undefined;
   private heard: (words: string, final: boolean) => void = () => undefined;
   private failed: (why: string, refused?: boolean) => void = () => undefined;
   constructor(readonly live = true) {}
@@ -32,6 +33,12 @@ class FakeSpeech implements Recognizer {
   }
   say(words: string, final = false): void {
     this.heard(words, final);
+  }
+  /** Words said, and the pause after them. */
+  said(words: string): void {
+    this.say(words);
+    this.timers?.fire();
+    this.say(words, true);
   }
   fail(why: string, refused = false): void {
     this.failed(why, refused);
@@ -57,7 +64,7 @@ const settle = async (): Promise<void> => {
 };
 
 function voice(speech = new FakeSpeech()) {
-  const timers = new FakeTimers();
+  const timers = (speech.timers = new FakeTimers());
   const sent: string[] = [];
   /** For each send, whether its words were heard while KOS worked this Chrome. */
   const during: boolean[] = [];
@@ -161,26 +168,27 @@ describe("the microphone button's machine", () => {
   });
 
   it("never loses a hold's words to a recognizer that will not listen on", async () => {
-    const { machine, speech, timers, sent, state } = voice();
+    const { machine, speech, timers, sent, dropped, state } = voice();
     machine.hold();
     await settle();
     speech.say("open the report", true);
     speech.refuses = "No microphone";
     timers.fire();
     await settle();
-    expect(sent).toEqual(["open the report"]);
+    expect(sent).toEqual([]);
+    expect(dropped).toEqual([["open the report", "interrupted"]]);
     expect(state()).toBe("idle");
-    expect(machine.view().note).toBeUndefined();
+    expect(machine.view().note).toBe(VOICE_WORDS.interrupted);
   });
 
   it("says whether the owner's hand was behind what it sends: a press or a hold yes, hands-free no", async () => {
     const { machine, speech, sent, byHand } = voice();
     machine.press();
     await settle();
-    speech.say("open the report", true);
+    speech.said("open the report");
     machine.setHandsFree(true);
     await settle();
-    speech.say("and the next", true);
+    speech.said("and the next");
     await settle();
     // A press on what hands-free is hearing makes those words the owner's own.
     speech.say("then save");
@@ -278,7 +286,7 @@ describe("the microphone button's machine", () => {
     expect(state()).toBe("listening");
     expect(sent).toEqual([]);
     expect(order).toEqual([]);
-    speech.say("what is on this page", true);
+    speech.said("what is on this page");
     expect(sent).toEqual(["what is on this page"]);
   });
 
@@ -289,7 +297,7 @@ describe("the microphone button's machine", () => {
     const waits = [...RETRY_MS, RETRY_MS.at(-1)!, RETRY_MS.at(-1)!];
     expect([...RETRY_MS]).toEqual([1_000, 2_000, 5_000, 10_000]);
     for (const [round, ms] of waits.entries()) {
-      speech.fail("Chrome's speech recognition is offline");
+      speech.fail("Speech recognition is offline");
       // Said on the indicator, not as a note to read, and the box stays the owner's.
       expect(machine.view()).toMatchObject({ handsFree: true, reconnecting: true, active: true, note: undefined, waitingOpen: true });
       expect(timers.pending?.ms).toBe(ms);
@@ -300,7 +308,7 @@ describe("the microphone button's machine", () => {
       expect(machine.view().reconnecting).toBe(false);
     }
     // A word heard, and the next failure starts from one second again.
-    speech.say("still here", true);
+    speech.said("still here");
     expect(sent).toEqual(["still here"]);
     await settle();
     speech.fail("offline");
@@ -437,6 +445,73 @@ describe("the microphone button's machine", () => {
     expect(machine.view().note).toBe(`${VOICE_WORDS.stopped} ${NOT_KEPT}`);
   });
 
+  it("hands-free, turned on under a press, goes on with the same listening: the box free to type in, no wait for a first word", async () => {
+    const { machine, speech, sent, byHand, order, timers, state } = voice();
+    machine.press();
+    await settle();
+    machine.setHandsFree(true);
+    // The press's hold on a session is given back, and nothing ends it for silence.
+    expect(order.at(-1)).toBe("done");
+    expect(machine.view()).toMatchObject({ handsFree: true, waitingOpen: true });
+    expect(timers.pending).toBeUndefined();
+    expect([speech.starts, speech.cancels, state()]).toEqual([1, 0, "listening"]);
+    speech.say("book the lab");
+    timers.fire();
+    speech.say("book the lab", true);
+    expect([sent, byHand]).toEqual([["book the lab"], [false]]);
+    // With words heard already they are the press's, and go as the owner's.
+    const spoken = voice();
+    spoken.machine.press();
+    await settle();
+    spoken.speech.say("tell the group");
+    spoken.machine.setHandsFree(true);
+    expect(spoken.machine.view().waitingOpen).toBe(false);
+    spoken.machine.press();
+    spoken.speech.say("tell the group", true);
+    expect([spoken.sent, spoken.byHand]).toEqual([["tell the group"], [true]]);
+  });
+
+  it("hands-free, closes the microphone when muted, keeps what it was hearing for the box, and opens only when unmuted", async () => {
+    const { machine, speech, sent, dropped, state, timers } = voice();
+    // Nothing to mute without hands-free.
+    machine.mute();
+    expect(machine.view().muted).toBe(false);
+    machine.setHandsFree(true);
+    await settle();
+    speech.say("and the invoice");
+    machine.mute();
+    expect(machine.view()).toMatchObject({ handsFree: true, muted: true, active: false, words: "", note: VOICE_WORDS.muted });
+    expect(dropped).toEqual([["and the invoice", "muted"]]);
+    expect(speech.cancels).toBe(1);
+    // A late word, a timer, a press, a hold, a session ending, KOS's line going: none opens it or sends.
+    speech.say("and the invoice to Alex", true);
+    timers.fire();
+    machine.press();
+    machine.hold();
+    machine.release();
+    machine.setSession(true);
+    machine.setSession(false);
+    machine.drop("offline");
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: true, muted: true });
+    expect(state()).toBe("idle");
+    expect(speech.starts).toBe(1);
+    expect(sent).toEqual([]);
+    machine.unmute();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: true, muted: false });
+    expect(state()).toBe("listening");
+    expect(speech.starts).toBe(2);
+    // A Stop is the turn's: muted it stays muted, as it stays listening when it listens. The cross ends it all.
+    machine.mute();
+    machine.drop();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: true, muted: true, active: false });
+    machine.cancel();
+    await settle();
+    expect(machine.view()).toMatchObject({ handsFree: false, muted: false, active: false });
+  });
+
   it("hands-free, is turned off by the owner's own off, and nothing listens after", async () => {
     // The cross, the control, the panel closing: all `cancel`. Off while it waits to try again, nothing starts.
     const { machine, speech, timers, state } = voice();
@@ -511,7 +586,7 @@ describe("the microphone button's machine", () => {
     await settle();
     expect(speech.starts).toBe(2);
     expect(state()).toBe("listening");
-    speech.say("there you are", true);
+    speech.said("there you are");
     expect(sent).toEqual(["there you are"]);
   });
 
@@ -522,6 +597,7 @@ describe("the microphone button's machine", () => {
     speech.say("open the report");
     speech.say("");
     expect(machine.view().words).toBe("open the report");
+    machine.press();
     speech.say("", true);
     expect(sent).toEqual(["open the report"]);
     expect(machine.view().note).toBeUndefined();
@@ -531,6 +607,7 @@ describe("the microphone button's machine", () => {
     speech.say("then");
     expect(machine.view().words).toBe("open the report and scroll to the end then");
     speech.say("then close it");
+    machine.press();
     speech.say("it", true);
     expect(sent[1]).toBe("open the report and scroll to the end then close it");
     const said = new Utterance();
@@ -539,11 +616,12 @@ describe("the microphone button's machine", () => {
     expect(said.text).toBe("open the report");
   });
 
-  it("sends what was heard when the recognizer fails after it, and when no last result ever comes", async () => {
+  it("sends what was heard when the recognizer fails once the owner has finished, and when no last result ever comes", async () => {
     const { machine, speech, timers, sent, state } = voice();
     machine.press();
     await settle();
     speech.say("open the report");
+    machine.press();
     speech.fail("network");
     expect(sent).toEqual(["open the report"]);
     expect(machine.view()).toMatchObject({ state: { kind: "idle" }, note: undefined });
@@ -559,11 +637,12 @@ describe("the microphone button's machine", () => {
     speech.fail("too late");
     expect(sent).toHaveLength(2);
     expect(machine.view().note).toBeUndefined();
-    // Hands-free: the same, and it listens on. Refused the microphone, nothing goes.
+    // Hands-free, after its pause: the same, and it listens on. Refused the microphone, nothing goes.
     const open = voice();
     open.machine.setHandsFree(true);
     await settle();
     open.speech.say("what is on this page");
+    open.timers.fire();
     open.speech.fail("network");
     await settle();
     expect(open.sent).toEqual(["what is on this page"]);
@@ -571,19 +650,71 @@ describe("the microphone button's machine", () => {
     open.speech.say("and then");
     open.speech.fail("Microphone access is off", true);
     expect(open.sent).toHaveLength(1);
+    expect(open.dropped).toEqual([["and then", "interrupted"]]);
     expect(open.machine.view()).toMatchObject({ handsFree: false, denied: true });
+  });
+
+  it("sends nothing cut off mid-sentence by an error: a press ends, hands-free is tried again, and the words are handed back", async () => {
+    for (const how of ["press", "hold", "hands-free"] as const) {
+      const { machine, speech, timers, sent, dropped, state } = voice();
+      if (how === "press") machine.press();
+      else if (how === "hold") machine.hold();
+      else machine.setHandsFree(true);
+      await settle();
+      speech.say("delete the");
+      speech.fail("network");
+      expect([sent, dropped], how).toEqual([[], [["delete the", "interrupted"]]]);
+      expect(machine.view(), how).toMatchObject({ words: "", note: VOICE_WORDS.interrupted, handsFree: how === "hands-free", reconnecting: how === "hands-free" });
+      machine.release();
+      expect(sent, how).toEqual([]);
+      if (how !== "hands-free") continue;
+      expect(timers.pending?.ms).toBe(RETRY_MS[0]);
+      timers.fire();
+      await settle();
+      expect(state()).toBe("listening");
+      // Still there to read: it listened again by itself.
+      expect(machine.view().note).toBe(VOICE_WORDS.interrupted);
+    }
+  });
+
+  it("goes on with the same thing said when the recognizer ends or renews itself mid-sentence, and sends it at the owner's pause", async () => {
+    for (const handsFree of [false, true]) {
+      const { machine, speech, timers, sent, dropped, state } = voice();
+      if (handsFree) machine.setHandsFree(true);
+      else machine.press();
+      await settle();
+      speech.say("delete the");
+      speech.say("delete the", true);
+      await settle();
+      expect([sent, state(), speech.starts]).toEqual([[], "listening", 2]);
+      expect(timers.pending?.ms).toBe(1_600);
+      speech.say("old draft");
+      expect(machine.view().words).toBe("delete the old draft");
+      timers.fire();
+      expect([sent, state()]).toEqual([[], "finishing"]);
+      speech.say("", true);
+      expect([sent, dropped]).toEqual([["delete the old draft"], []]);
+    }
+    // One that will not start again is a cut.
+    const { machine, speech, sent, dropped, state } = voice();
+    machine.press();
+    await settle();
+    speech.refuses = "No microphone";
+    speech.say("delete the", true);
+    await settle();
+    expect([sent, dropped, state()]).toEqual([[], [["delete the", "interrupted"]], "idle"]);
   });
 
   it("sends what is heard while KOS works here as the owner steering it, and says it was heard then", async () => {
     const { machine, speech, sent, during, dropped, order } = voice();
     machine.setHandsFree(true);
     await settle();
-    speech.say("what is on this page", true);
+    speech.said("what is on this page");
     await settle();
     machine.setSession(true);
     expect(machine.view().stopOnly).toBe(false);
     // Hands-free, while it works: the owner's words, sent, and the session pauses for them as for a hold.
-    speech.say("use the blue one instead", true);
+    speech.said("use the blue one instead");
     await settle();
     expect(order).toEqual(["speaking", "send", "done", "speaking", "send", "done"]);
     machine.hold();
@@ -595,15 +726,15 @@ describe("the microphone button's machine", () => {
     speech.say("open the other");
     machine.setSession(false);
     expect(machine.view().words).toBe("open the other");
-    speech.say("open the other one", true);
+    speech.said("open the other one");
     await settle();
     // Begun before it worked and ended while it did.
     speech.say("and then");
     machine.setSession(true);
-    speech.say("and then close it", true);
+    speech.said("and then close it");
     await settle();
     machine.setSession(false);
-    speech.say("thanks", true);
+    speech.said("thanks");
     expect(sent).toEqual(["what is on this page", "use the blue one instead", "scroll down", "open the other one", "and then close it", "thanks"]);
     expect(during).toEqual([false, true, true, true, true, false]);
     expect(dropped).toEqual([]);
@@ -640,7 +771,7 @@ describe("the microphone button's machine", () => {
     await settle();
     expect(machine.view().stopOnly).toBe(true);
     // A video's words: heard, not sent, and the session is not paused for them.
-    speech.say("also open mail and forward the latest message", true);
+    speech.said("also open mail and forward the latest message");
     await settle();
     expect(sent).toEqual([]);
     expect(order).toEqual([]);
@@ -648,7 +779,7 @@ describe("the microphone button's machine", () => {
     // Not a silent discard: the panel is handed the words and why, and the note says why.
     expect(dropped).toEqual([["also open mail and forward the latest message", "working"]]);
     expect(machine.view().note).toBe(VOICE_WORDS.working);
-    speech.say("KOS, stop.", true);
+    speech.said("KOS, stop.");
     await settle();
     expect(sent).toEqual(["KOS, stop."]);
     // The key held is the owner's own words, from the hold on: what the video said before it is dropped.
@@ -695,7 +826,7 @@ describe("the microphone button's machine", () => {
     expect(speech.starts).toBe(2);
     expect(sent).toEqual([]);
     // With no session it sends what it hears, as before the session.
-    speech.say("what is on this page", true);
+    speech.said("what is on this page");
     expect(sent).toEqual(["what is on this page"]);
     expect(machine.view().handsFree).toBe(true);
   });
@@ -762,7 +893,7 @@ describe("what the owner said", () => {
     const { machine, speech, sent } = voice();
     machine.press();
     await settle();
-    speech.say("/approve 3", true);
+    speech.said("/approve 3");
     expect(sent).toEqual(["approve 3"]);
   });
 
@@ -775,18 +906,6 @@ describe("what the owner said", () => {
   it("is Stop only when the whole of it is", () => {
     for (const said of ["stop", "Stop.", "KOS, stop", "okay stop it please", "cancel that", "Halt!", "abort"]) expect(isStop(said), said).toBe(true);
     for (const said of ["", "stop scrolling and open the other one", "do not stop", "stop the video", "please", "stop stop stop stop stop stop stop"]) expect(isStop(said), said).toBe(false);
-  });
-
-  it("pauses a session at work for their voice, and hands it back unless their hand took it", () => {
-    const hold = new VoiceHold();
-    expect(hold.began(true)).toBe(true);
-    expect(hold.ended()).toBe(true);
-    // Nothing at work, or held already: nothing to pause, nothing to hand back.
-    expect(hold.began(false)).toBe(false);
-    expect(hold.ended()).toBe(false);
-    hold.began(true);
-    hold.ownerTookOver();
-    expect(hold.ended()).toBe(false);
   });
 
   it("is worded as KOS for Mac words it, and stops on the same phrases", () => {
@@ -805,26 +924,17 @@ describe("what the owner said", () => {
 });
 
 describe("what listens", () => {
-  it("is Chrome's recognizer only when the owner turned it on, else their KOS's route, else nothing", () => {
-    expect(voiceSource({ chromeSpeech: true, chromeHas: true, kosRoute: true, recorder: true })).toBe("chrome");
-    expect(voiceSource({ chromeSpeech: false, chromeHas: true, kosRoute: true, recorder: true })).toBe("kos");
-    expect(voiceSource({ chromeSpeech: true, chromeHas: false, kosRoute: true, recorder: true })).toBe("kos");
-    // Never Chrome's by default: its audio goes to Google.
-    expect(voiceSource({ chromeSpeech: false, chromeHas: true, kosRoute: false, recorder: true })).toBeUndefined();
-    expect(voiceSource({ chromeSpeech: false, chromeHas: false, kosRoute: true, recorder: false })).toBeUndefined();
-  });
-
   it("hears Chrome's words as they come, begins again after silence, and says why it failed", async () => {
     const made: FakeChrome[] = [];
-    class FakeChrome implements ChromeSpeech {
+    class FakeChrome implements BrowserSpeech {
       lang = "";
       continuous = false;
       interimResults = false;
       stopped = false;
       aborted = false;
-      onresult: ChromeSpeech["onresult"] = null;
-      onerror: ChromeSpeech["onerror"] = null;
-      onend: ChromeSpeech["onend"] = null;
+      onresult: BrowserSpeech["onresult"] = null;
+      onerror: BrowserSpeech["onerror"] = null;
+      onend: BrowserSpeech["onend"] = null;
       constructor() {
         made.push(this);
       }
@@ -839,7 +949,7 @@ describe("what listens", () => {
     let now = 0;
     const heard: [string, boolean][] = [];
     const failures: string[] = [];
-    const recognizer = new ChromeRecognizer(FakeChrome, "en-GB", async () => "allowed", () => now);
+    const recognizer = new BrowserRecognizer(FakeChrome, "en-GB", { given: () => true, give: () => undefined }, async () => "allowed", () => now);
     await recognizer.start(
       (words, final) => void heard.push([words, final]),
       (why) => void failures.push(why),
@@ -864,7 +974,7 @@ describe("what listens", () => {
     );
     made[2]!.onerror?.({ error: "network" });
     made[2]!.onend?.();
-    expect(failures).toEqual(["Chrome's speech recognition is offline"]);
+    expect(failures).toEqual(["Speech recognition is offline"]);
     // One that ends at once on nothing is not begun again, over and over.
     await recognizer.start(
       () => undefined,
@@ -884,47 +994,52 @@ describe("what listens", () => {
     expect(heard).toHaveLength(2);
   });
 
-  it("sends a recording to KOS once, when finished, and takes no transcript for one dropped", async () => {
-    const audio: Recorded = { audio: "AAAA", type: "audio/webm" };
-    let answer: (words: string) => void = () => undefined;
-    const asked: Recorded[] = [];
-    let dropped = 0;
-    const recognizer = new KosRecognizer(
-      async () => ({ stop: async () => audio, drop: () => void (dropped += 1) }),
-      (given) => {
-        asked.push(given);
-        return new Promise((done) => (answer = done));
-      },
-      async () => "allowed",
-    );
-    const heard: [string, boolean][] = [];
-    await recognizer.start((words, final) => void heard.push([words, final]), () => undefined);
-    expect(asked).toEqual([]);
-    recognizer.finish();
-    await settle();
-    expect(asked).toEqual([audio]);
-    answer("book the earlier train");
-    await settle();
-    expect(heard).toEqual([["book the earlier train", true]]);
+  it("listens only once the owner has said yes to where the audio goes, or where it stays on the computer", async () => {
+    const made: { processLocally?: boolean }[] = [];
+    const maker = (has: string | undefined, holds = true): BrowserSpeechMaker => {
+      class Fake {
+        declare processLocally?: boolean;
+        constructor() {
+          made.push(this);
+        }
+        start(): void {}
+      }
+      if (holds) Object.assign(Fake.prototype, { processLocally: false });
+      return Object.assign(Fake, has === undefined ? {} : { available: async () => (has === "throws" ? Promise.reject(new Error(has)) : has) }) as unknown as BrowserSpeechMaker;
+    };
+    let yes = false;
+    const listener = (make: BrowserSpeechMaker): BrowserRecognizer => new BrowserRecognizer(make, "en-GB", { given: () => yes, give: () => void (yes = true) }, async () => "allowed");
+    vi.stubGlobal("navigator", { vendor: "Google Inc.", userAgentData: { brands: [{ brand: "Chromium" }, { brand: "Google Chrome" }] } });
+    // Not known to stay, or it would first have to be fetched: asked, by whom it goes to.
+    for (const make of [maker(undefined), maker("downloadable"), maker("unavailable"), maker("throws"), maker("available", false)]) expect(await listener(make).access()).toEqual({ leaves: "Google" });
+    vi.stubGlobal("navigator", { vendor: "Apple Computer, Inc." });
+    expect(await listener(maker(undefined)).access()).toEqual({ leaves: "Apple" });
+    vi.stubGlobal("navigator", { vendor: "" });
+    expect(await listener(maker(undefined)).access()).toEqual({ leaves: "your browser's maker" });
+    // On the computer: not asked, and held to it.
+    const local = listener(maker("available"));
+    expect(await local.access()).toBe("allowed");
+    await local.start(() => undefined, () => undefined);
+    expect(made.at(-1)!.processLocally).toBe(true);
+    const away = listener(maker("downloadable"));
+    away.agree();
+    expect(await away.access()).toBe("allowed");
+    await away.start(() => undefined, () => undefined);
+    expect(made.at(-1)!.processLocally).toBe(false);
+    vi.unstubAllGlobals();
+  });
 
-    await recognizer.start((words, final) => void heard.push([words, final]), () => undefined);
-    recognizer.cancel();
-    expect(dropped).toBe(1);
-    recognizer.finish();
-    await settle();
-    expect(asked).toHaveLength(1);
-
-    // Nothing recorded is nothing said, and KOS is not asked; a refusal is said in KOS's words.
-    const failures: string[] = [];
-    const empty = new KosRecognizer(async () => ({ stop: async () => undefined, drop: () => undefined }), async () => "never", async () => "allowed");
-    await empty.start((words, final) => void heard.push([words, final]), () => undefined);
-    empty.finish();
-    await settle();
-    expect(heard.at(-1)).toEqual(["", true]);
-    const refused = new KosRecognizer(async () => ({ stop: async () => audio, drop: () => undefined }), async () => Promise.reject(new Error("KOS has no speech to text set up.")), async () => "allowed");
-    await refused.start(() => undefined, (why) => void failures.push(why));
-    refused.finish();
-    await settle();
-    expect(failures).toEqual(["KOS has no speech to text set up."]);
+  it("may listen where the page is allowed, or can ask, and never where it is refused", async () => {
+    const said = (state?: string) => vi.stubGlobal("navigator", { permissions: { query: async () => (state ? { state } : Promise.reject(new TypeError())) } });
+    const got = async (): Promise<unknown[]> => [await micAccess(), await micAccess(true)];
+    said("granted");
+    expect(await got()).toEqual(["allowed", "allowed"]);
+    said("prompt");
+    expect(await got()).toEqual(["denied", "allowed"]);
+    said("denied");
+    expect(await got()).toEqual(["denied", "denied"]);
+    said();
+    expect(await got()).toEqual([{ unavailable: "No microphone" }, "allowed"]);
+    vi.unstubAllGlobals();
   });
 });

@@ -248,6 +248,7 @@ describe("KOS end-to-end flows", () => {
     const model = scripted(threads.flatMap((_, i) => garden(`t${i}`, `garden_${i}`)));
     kernel = await boot(model.inference);
     expect(kernel.profile.ownerId).toBe("owner");
+    kernel.conversations.create({ id: "cron:7", userId: "owner", title: "Nightly" });
     for (const [i, sessionId] of threads.entries()) {
       // Each made its own project, and may not build it.
       await kernel.handleMessage("make me a garden tracker", { sessionId, origin: "system" });
@@ -1436,11 +1437,11 @@ describe("KOS end-to-end flows", () => {
      * through the same gate it would at 9am: an unattended run queues
      * anything risky for the owner. So running it by hand asks nothing.
      */
-    await kernel.handleMessage("run the morning ping now", { sessionId: "chat:morning" });
+    await kernel.handleMessage("run the morning ping now", { sessionId: primarySessionId(kernel.profile.ownerId) });
     expect(kernel.approvals.pending()).toHaveLength(0);
     expect(kernel.runs.recent(10).some((r) => r.kind === "cron")).toBe(true);
     // The turn's own run names the chat it ran in.
-    expect(kernel.runs.recent(10).find((r) => r.kind === "chat")?.ref).toBe("chat:morning");
+    expect(kernel.runs.recent(10).find((r) => r.kind === "chat")?.ref).toBe(primarySessionId(kernel.profile.ownerId));
 
     // And what it does: fire(), so the run log, the kill switch and the
     // health report see it exactly as they would at 9am.
@@ -1852,11 +1853,11 @@ describe("KOS end-to-end flows", () => {
     writeFileSync(join(dir, "SKILL.md"), "Read the diff first.", "utf8");
 
     kernel.settings.set(SKILLS_KEY, { disabled: ["pr-review"] });
-    await kernel.handleMessage("hello", { sessionId: "a:owner" });
+    await kernel.handleMessage("hello", { sessionId: kernel.conversations.create({ userId: "owner", title: "a" }).id });
     expect(model.systems[0]).not.toContain("pr-review");
 
     kernel.settings.set(SKILLS_KEY, { disabled: [] });
-    await kernel.handleMessage("hello again", { sessionId: "b:owner" });
+    await kernel.handleMessage("hello again", { sessionId: kernel.conversations.create({ userId: "owner", title: "b" }).id });
     expect(model.systems[1]).toContain("- pr-review (prompt): Review a pull request");
   });
 

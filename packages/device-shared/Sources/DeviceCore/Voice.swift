@@ -3,7 +3,7 @@ import Foundation
 /// What the microphone button says when it cannot listen or heard nothing it
 /// could send. Each device has its own, since what the owner can do about it
 /// differs: a phone points at Settings and the keyboard, a Mac or a browser
-/// says it in a few words (`desk`, which KOS for Chrome's voice.ts repeats).
+/// says it in a few words (`desk`, which the kit's voice.ts repeats).
 public struct VoiceWords: Equatable, Sendable {
   /// Heard hands-free while KOS worked the device, and not Stop: not sent, and why.
   public let working: String
@@ -13,6 +13,8 @@ public struct VoiceWords: Equatable, Sendable {
   public let muted: String
   /// Kept, unsent, as the device locked or slept.
   public let away: String
+  /// Kept, unsent, as something other than the owner cut the listening off.
+  public let interrupted: String
   /// Dropped because the button or the key took the listening over, to hear the owner afresh.
   public let tookOver: String
   /// Heard hands-free and sent, to a session the owner's hand holds: it stays theirs, and this says what ends that.
@@ -31,13 +33,14 @@ public struct VoiceWords: Equatable, Sendable {
   public init(
     denied: String, noStart: String, missed: String, empty: String, silence: String,
     working: String = "Not sent: KOS is working. Hold to talk.", stopped: String = "Not sent: stopped.", muted: String = "Not sent: muted.",
-    away: String = "Not sent: locked or asleep.",
+    away: String = "Not sent: locked or asleep.", interrupted: String = "Interrupted",
     tookOver: String = "Earlier words dropped.", heardHeld: String = "Heard. Hand back to continue."
   ) {
     self.working = working
     self.stopped = stopped
     self.muted = muted
     self.away = away
+    self.interrupted = interrupted
     self.tookOver = tookOver
     self.heardHeld = heardHeld
     self.denied = denied
@@ -63,6 +66,8 @@ public enum VoiceDrop: String, Equatable, Sendable {
   case muted
   /// The device left the owner's eyes: locked, asleep, its screen saver up.
   case away
+  /// A call or an alarm took the sound, or the recognizer failed: the owner had not finished.
+  case interrupted
   /// The button or the key took the listening over.
   case tookOver
 }
@@ -73,6 +78,8 @@ public enum HeardBox: Equatable, Sendable {
   case leave
   /// Only in an empty box: what may be the room's never joins the owner's own words, nor piles up under them.
   case ifEmpty
+  /// In an empty box, or after heard words nobody has typed on.
+  case afterHeard
   /// After what is there: one press of theirs, and never lost.
   case append
 
@@ -100,11 +107,17 @@ public struct Unsent: Equatable, Sendable {
     self.byHand = byHand
   }
 
-  /// Under their press or their key the owner was speaking on purpose, so a Stop, a mute or a lock leaves the words after
+  /// Stop, said whole and cut off by an error or an interruption: with something `going` it is obeyed, as stopping is
+  /// always safe.
+  public func stops(going: Bool) -> Bool { going && (why == .interrupted || why == .working) && VoiceCommand.isStop(words) }
+
+  /// Under their press or their key the owner was speaking on purpose, so what cuts them off leaves the words after
   /// what is in the box. Hands-free, what is heard while KOS works may be the room's or the computer's own sound.
   public var box: HeardBox {
     switch why {
-    case .stopped, .muted, .away: return byHand || !duringSession ? .append : .ifEmpty
+    case .stopped, .muted, .away: return byHand || !duringSession ? .append : .afterHeard
+    // No act of the owner's: what was not asked for never joins a draft they typed in.
+    case .interrupted: return byHand ? .append : .afterHeard
     case .working: return .ifEmpty
     case .tookOver: return .leave
     }
@@ -123,7 +136,7 @@ public struct HeardMark: Equatable, Sendable {
     self.at = at
   }
 
-  func joined(_ other: HeardMark?) -> HeardMark {
+  public func joined(_ other: HeardMark?) -> HeardMark {
     guard let other else { return self }
     return HeardMark(duringSession: duringSession || other.duringSession, at: at + other.at.filter { !at.contains($0) })
   }
@@ -151,9 +164,14 @@ public struct HeardInBox: Equatable, Sendable {
     self.mark = mark.joined(self.mark)
   }
 
+  /// One letter in place of all there was is a message begun anew.
+  public static func anew(from old: String, to new: String) -> Bool {
+    old.count > 2 && new.trimmingCharacters(in: .whitespacesAndNewlines).count == 1
+  }
+
   /// The box changed, by any hand. Typed a letter at a time the same words are the owner's own.
   public mutating func changed(from old: String, to new: String) {
-    if new.allSatisfy(\.isWhitespace) { return mark = nil }
+    if new.allSatisfy(\.isWhitespace) || Self.anew(from: old, to: new) { return mark = nil }
     guard new.count != old.count + 1 else { return }
     for phrase in phrases where new.contains(phrase.words) && !old.contains(phrase.words) { mark = phrase.mark.joined(mark) }
   }
@@ -162,6 +180,8 @@ public struct HeardInBox: Equatable, Sendable {
 extension VoiceWords {
   /// After why words were not sent, where the box had words of the owner's own and did not take them.
   public static let notKept = "Not kept: the box has text."
+  /// Words kept in the box of a chat not in sight, by its title.
+  public static func moved(_ title: String?) -> String { "Not sent: kept in \(title.flatMap { $0.isEmpty ? nil : $0 } ?? "its chat")." }
 
   public func reason(_ drop: VoiceDrop) -> String {
     switch drop {
@@ -169,6 +189,7 @@ extension VoiceWords {
     case .stopped: return stopped
     case .muted: return muted
     case .away: return away
+    case .interrupted: return interrupted
     case .tookOver: return tookOver
     }
   }
@@ -231,41 +252,56 @@ public enum Said: Equatable, Sendable {
   case heard(duringSession: Bool, byHand: Bool, ownPause: Bool = false)
   /// Sent by the owner's hand from a box that heard words were put in: marked as heard words are.
   case kept(HeardMark)
+  /// Heard hands-free after words a mute or a Stop had left in the box, and sent with them by no hand.
+  case carried(HeardMark, ownPause: Bool)
 
   public var spoken: Bool { self != .typed }
 
   /// How long before `now` each thing in a message sent from the box was heard, in milliseconds.
   func heardAgo(_ now: Date) -> [Int]? {
-    guard case .kept(let mark) = self else { return nil }
-    return mark.at.map { max(0, Int(now.timeIntervalSince($0) * 1000)) }
+    mark?.at.map { max(0, Int(now.timeIntervalSince($0) * 1000)) }
+  }
+
+  /// The box's mark, for words that were in it.
+  public var mark: HeardMark? {
+    switch self {
+    case .kept(let mark), .carried(let mark, _): return mark
+    case .typed, .heard: return nil
+    }
   }
 
   public var duringSession: Bool {
     switch self {
     case .typed: return false
     case .heard(let duringSession, _, _): return duringSession
-    case .kept(let mark): return mark.duringSession
+    case .kept(let mark), .carried(let mark, _): return mark.duringSession
     }
   }
 
   /// Sent by the voice and no key: typed and kept words end with a press of Return of their own.
   public var aloud: Bool {
-    if case .heard = self { return true }
-    return false
+    switch self {
+    case .heard, .carried: return true
+    case .typed, .kept: return false
+    }
   }
 
   /// Whether these words may hand back a paused device: typed, sent from the box, heard with the owner's hand on the
   /// button or the key (`byHand`), or heard over a pause that is only the voice's own (`ownPause`).
   public var handsBack: Bool {
-    if case .heard(_, false, false) = self { return false }
-    return true
+    switch self {
+    case .heard(_, false, false), .carried(_, false): return false
+    default: return true
+    }
   }
 
   /// Whether a hand-back these words make is the voice's alone: no hand was on a button for them, so there is no
   /// pointer leaving one to wait out.
   public var byVoice: Bool {
-    if case .heard(_, false, _) = self { return true }
-    return false
+    switch self {
+    case .heard(_, false, _), .carried: return true
+    default: return false
+    }
   }
 }
 

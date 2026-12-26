@@ -204,6 +204,7 @@ export interface ComputerModule extends KosModule {
 
 const SETTLE_MS = 450;
 /** What the rest of a turn the owner stopped on a device is told when it would ask for a session again. */
+const DELETED_TEXT = "The owner deleted this chat. Do not start a session again.";
 const STOPPED_TEXT = "The owner pressed Stop. Do not start a session again unless they say so; tell them where you stopped.";
 /** The actions that only look or wait, which ask nobody even in a chat set to Ask. */
 const LOOKS = new Set(["screenshot", "zoom", "wait", "read"]);
@@ -1583,15 +1584,20 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
     hub.end(chat, true);
   };
 
-  /** The owner's Stop on a device: everything the chat holds or asks for there ends, and the turn with it. */
-  const stopped = (chat: string): void => {
-    denied.set(chat, STOPPED_TEXT);
+  /** Everything the chat holds or asks for on a device ends, and what is left of its turn asks for none, told `why`. */
+  const over = (chat: string, why: string): void => {
+    denied.set(chat, why);
     refusedThisTurn.add(chat);
     hub.withdraw(chat);
     passing.delete(chat);
     settling.delete(chat);
     gone(chat);
     hub.end(chat);
+  };
+
+  /** The owner's Stop on a device: everything the chat holds or asks for there ends, and the turn with it. */
+  const stopped = (chat: string): void => {
+    over(chat, STOPPED_TEXT);
     // No turn to stop: nothing is left to remember it for, and the next turn may ask.
     if (!deps.stopTurn?.(chat)) {
       denied.delete(chat);
@@ -1636,6 +1642,8 @@ export function computerModule(deps: ComputerToolsDeps): ComputerModule {
       unsubscribe = [
         () => offSecretType?.(),
         hub.onChange(sync),
+        // Deleted anywhere, whoever shows it: nobody is left to drive its session.
+        ...(ctx.events ? [ctx.events.on("chat:deleted", (e) => over(e.conversationId, DELETED_TEXT))] : []),
         ...(deps.onHalt ? [deps.onHalt(() => hub.endAll("host"))] : []),
         ...(deps.onStop ? [deps.onStop(stopHeard)] : []),
         // A new turn or query has not seen the last picture, so the next one is sent whole.

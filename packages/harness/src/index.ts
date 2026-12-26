@@ -66,7 +66,7 @@ export { SettingsStore } from "./store/settings.js";
 // runs and post the incoming message and reply around it.
 export { TurnNarrator, STEP_MARK, storyTail } from "./channels/narrate.js";
 export type { ProgressEvent, ProgressListener } from "./kernel/progress.js";
-export type { Sender } from "./channels/types.js";
+export { StoppedUnreadError, type Sender } from "./channels/types.js";
 export type { MessageFrom, MessageOrigin, MessageRoom, Quote } from "./models/types.js";
 export { FILE_MAX_BYTES, isReadable, type Attachment } from "./kernel/attachments.js";
 export { imageTypeOf } from "./files/images.js";

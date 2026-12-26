@@ -8,6 +8,7 @@ import Testing
 struct ModelNameTests {
   @Test func theDefaultByItsNameAlone() {
     #expect(ModelName.plain("Default: Opus 5.5 with 1M context") == "Opus 5.5 with 1M context")
+    #expect(ModelName.standing("Default: Opus 5.5")?.line == "Default" && ModelName.standing("Default: Opus 5.5")?.now == "Opus 5.5" && ModelName.standing("Opus 5.5") == nil)
     #expect(ModelName.plain("Sonnet 5") == "Sonnet 5")
   }
 

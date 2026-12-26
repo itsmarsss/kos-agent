@@ -32,8 +32,8 @@ function Composer() {
   const [draft, setDraft] = useState("");
   const ref = useRef(null);
   useAutoGrow(ref, draft, 12);
-  return h("div", { className: "composer-box" },
-    h("div", { className: "composer-input" },
+  return h("div", { className: "composer chats-composer" },
+    h("div", { className: "composer-field" },
       h(HighlightedInput, { value: draft, textareaRef: ref },
         h("textarea", { className: "hl-area", ref, rows: 1, value: draft, onChange: (e) => setDraft(e.target.value) }))));
 }

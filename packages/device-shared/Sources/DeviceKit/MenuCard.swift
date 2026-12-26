@@ -165,15 +165,21 @@ struct MenuCardPlace: Layout {
 public struct MenuOption<Value: Hashable>: Equatable {
   public let value: Value
   public let label: String
+  /// Beside the label, quieter.
+  public let note: String?
+  /// What types it, at the line's end.
+  public let keys: String?
 
-  public init(_ value: Value, _ label: String) {
+  public init(_ value: Value, _ label: String, note: String? = nil, keys: String? = nil) {
+    self.keys = keys
     self.value = value
     self.label = label
+    self.note = note
   }
 }
 
 /// How tall a line of a menu is.
-private enum MenuLine {
+enum MenuLine {
   #if os(macOS)
     static let height: CGFloat = 30
   #else
@@ -181,35 +187,41 @@ private enum MenuLine {
   #endif
 }
 
-/// The lines of a menu, a check on the chosen one. It has the keyboard while it is up: `MenuWalk`.
-struct MenuList<Value: Hashable>: View {
+/// The lines of a menu, a check on the chosen one, under a `head` of its own where it has one. It has the keyboard
+/// while it is up: `MenuWalk`. It scrolls itself unless what holds it does.
+struct MenuList<Value: Hashable, Head: View>: View {
   let options: [MenuOption<Value>]
   let selected: Value?
   /// The one chosen, or nil to close with none.
   let done: (Value?) -> Void
+  private let scrolls: Bool
+  private let head: Head
+  /// What the lines choose, to VoiceOver, where the head has choices of its own.
+  private let named: String?
+  private let height: CGFloat
   @State private var walk: MenuWalk
   /// When a key last moved the light: the lines scroll under a still pointer then, which is no pointing.
   @State private var keyed = Date.distantPast
   @FocusState private var focused: Bool
   @AccessibilityFocusState private var spoken: Int?
 
-  init(options: [MenuOption<Value>], selected: Value?, done: @escaping (Value?) -> Void) {
+  init(options: [MenuOption<Value>], selected: Value?, named: String? = nil, height: CGFloat = MenuLine.height, scrolls: Bool = true, done: @escaping (Value?) -> Void, @ViewBuilder head: () -> Head) {
     self.options = options
     self.selected = selected
     self.done = done
+    self.named = named
+    self.height = height
+    self.scrolls = scrolls
+    self.head = head()
     _walk = State(initialValue: MenuWalk(labels: options.map(\.label), lit: options.firstIndex { $0.value == selected }))
   }
 
   var body: some View {
     ScrollViewReader { reader in
-      MoreBelow(menu: Self.inset) {
-        VStack(alignment: .leading, spacing: 1) {
-          ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
-        }
-        .padding(.vertical, Self.inset)
-      }
+      Group { if scrolls { MoreBelow(menu: Self.inset) { lines } } else { lines } }
       .padding(.horizontal, Self.inset)
-      .onAppear { if let lit = walk.lit { reader.scrollTo(Self.id(lit), anchor: .center) } }
+      // Under a head, the head is what it opens on.
+      .onAppear { if let lit = walk.lit, Head.self == EmptyView.self { reader.scrollTo(Self.id(lit), anchor: .center) } }
       .onChange(of: walk.lit) { _, lit in
         if let lit { reader.scrollTo(Self.id(lit)) }
       }
@@ -234,6 +246,20 @@ struct MenuList<Value: Hashable>: View {
     }
   }
 
+  private var lines: some View {
+    VStack(alignment: .leading, spacing: 1) {
+      head
+      if let named { choices.accessibilityElement(children: .contain).accessibilityLabel(named) } else { choices }
+    }
+    .padding(.vertical, Self.inset)
+  }
+
+  private var choices: some View {
+    VStack(alignment: .leading, spacing: 1) {
+      ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
+    }
+  }
+
   /// The air round the lines.
   private static var inset: CGFloat { 5 }
 
@@ -241,23 +267,37 @@ struct MenuList<Value: Hashable>: View {
   private static func id(_ line: Int) -> String { "line \(line)" }
 
   private func line(_ i: Int, _ option: MenuOption<Value>) -> some View {
-    MenuRow(lit: .clear, height: MenuLine.height, action: { done(option.value) }) { _ in
+    MenuRow(lit: .clear, height: height, action: { done(option.value) }) { _ in
       HStack(spacing: 12) {
-        Text(option.label).font(.kos(.control)).lineLimit(1).truncationMode(.middle)
+        HStack(spacing: 6) {
+          Text(option.label).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+          if let note = option.note { Text(note).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle) }
+        }
+        .font(.kos(.control))
         Spacer(minLength: 0)
-        Image(systemName: "checkmark").font(.kos(.tiny, .semibold)).foregroundStyle(Theme.accent).opacity(option.value == selected ? 1 : 0)
-          .accessibilityHidden(true)
+        if let keys = option.keys {
+          Text(keys).font(.kos(.control)).foregroundStyle(Theme.muted).accessibilityHidden(true)
+        } else {
+          Image(systemName: "checkmark").font(.kos(.tiny, .semibold)).foregroundStyle(Theme.accent).opacity(option.value == selected ? 1 : 0)
+            .accessibilityHidden(true)
+        }
       }
     }
     .background(walk.lit == i ? Theme.panel2 : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusSm, style: .continuous))
     .onHover { over in if over, Date().timeIntervalSince(keyed) > 0.25 { walk.lit = i } }
     #if os(macOS)
       // Two long names cut in the middle can look the same.
-      .help(option.label)
+      .help([option.label, option.note].compactMap { $0 }.joined(separator: " "))
     #endif
     .accessibilityAddTraits(option.value == selected ? .isSelected : [])
     .accessibilityFocused($spoken, equals: i)
     .id(Self.id(i))
+  }
+}
+
+extension MenuList where Head == EmptyView {
+  init(options: [MenuOption<Value>], selected: Value?, done: @escaping (Value?) -> Void) {
+    self.init(options: options, selected: selected, done: done, head: { EmptyView() })
   }
 }
 

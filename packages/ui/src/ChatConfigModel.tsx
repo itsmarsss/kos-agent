@@ -1,5 +1,5 @@
 import { SettingRow, Skeleton } from "@kos/kit";
-import { effectivePick, engineModel, pickLabel, type EngineChoice, type ModelPick } from "@kos/shared";
+import { EFFORT_WORDS, effectivePick, engineModel, pickLabel, type EngineChoice, type ModelPick } from "@kos/shared";
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 
 import { api } from "./api.js";
@@ -54,13 +54,13 @@ export function modelWords(read: ModelsRead, pick: ModelPick): string {
   if (read.kind === "route") return read.name || "None picked";
   const runs = effectivePick(pick, read.choice.fallback, read.choice);
   const name = pickLabel(read.choice, runs.model);
-  return runs.effort ? `${name} · ${runs.effort}` : name;
+  return runs.effort ? `${name} · ${EFFORT_WORDS[runs.effort]}` : name;
 }
 
 /** A pick as a change to it is said: what it runs on, or, where a chat takes no pick, that its own was cleared. */
 export function pickChangeWords(read: ModelsRead, pick: ModelPick): string {
   if (read.kind === "engine") return modelWords(read, pick);
-  return hasPick(pick) ? (pick.model ?? pick.effort ?? "") : "own pick cleared";
+  return hasPick(pick) ? (pick.model ?? (pick.effort ? EFFORT_WORDS[pick.effort] : "")) : "own pick cleared";
 }
 
 export interface ModelFieldsProps {
@@ -96,7 +96,7 @@ export function ModelFields({ read, pick, onChange, onSettings }: ModelFieldsPro
         </SettingRow>
         {hasPick(pick) && (
           <SettingRow label="Its own pick, not used" field="Own pick">
-            <span className="setting-value">{[pick.model, pick.effort].filter(Boolean).join(" · ")}</span>
+            <span className="setting-value">{[pick.model, pick.effort && EFFORT_WORDS[pick.effort]].filter(Boolean).join(" · ")}</span>
             <button type="button" className="btn btn--sm" onClick={() => onChange({})}>
               Clear
             </button>
@@ -137,7 +137,7 @@ export function ModelFields({ read, pick, onChange, onSettings }: ModelFieldsPro
           <Select
             label="How hard it thinks"
             value={pick.effort && efforts.includes(pick.effort) ? pick.effort : ""}
-            options={[{ value: "", label: usual ? `Default: ${usual}` : "Default" }, ...efforts.map((e) => ({ value: e, label: e }))]}
+            options={[{ value: "", label: usual ? `Default: ${EFFORT_WORDS[usual]}` : "Default" }, ...efforts.map((e) => ({ value: e, label: EFFORT_WORDS[e] }))]}
             onChange={(effort) => onChange({ ...(pick.model ? { model: pick.model } : {}), ...(effort ? { effort: effort as NonNullable<ModelPick["effort"]> } : {}) })}
           />
         </SettingRow>

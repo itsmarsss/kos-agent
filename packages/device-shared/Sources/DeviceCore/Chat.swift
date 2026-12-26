@@ -80,6 +80,10 @@ public struct ChatShow: Decodable, Equatable, Sendable {
   public let mode: ChatMode?
   /// Whether this chat is in Auto, from a KOS before modes.
   public let auto: Bool?
+  /// Words and a mode may name the chat they are for (`ChatTarget`); nil from a KOS that runs them in the one open then.
+  public let takesChat: Bool?
+  /// The chat this device showed until now, which is not there any more: what waits in its box comes to this one's.
+  public let gone: String?
   /// The newest steps' pictures, base64 JPEG by frame id.
   public let pictures: [String: String]?
 
@@ -102,12 +106,16 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   /// Which of the owner's messages the turn is for.
   public let said: String?
   public let taken: Bool?
+  /// With `taken`: when the turn on the words began, epoch milliseconds; none where KOS only says it has them.
+  public let since: Double?
   /// KOS took the words as a command, never in the chat's words.
   public let command: Bool?
   public let error: String?
   /// With `error`: a Stop took the owner's words `said` before KOS read them, and these are the words as they stood
   /// (edited while they waited, or not). One message given back; the turn that was stopped ends by its own status.
   public let unread: String?
+  /// With `error`: the chat the words named is not there, so they go back to the box in sight.
+  public let gone: Bool?
   /// The turn's steps so far; `.some(nil)` when KOS said null, the turn done; nil when it said nothing of them.
   public let story: String??
   /// The story in pieces: how many of its characters (Unicode code points) this device keeps, and what follows them.
@@ -122,7 +130,7 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
   /// The owner took the Mac over, and the turn waits for it back.
   public let held: Bool?
 
-  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, command, error, unread, story, keep, more, from, frame, waiting, held }
+  enum CodingKeys: String, CodingKey { case conversation, chat, said, taken, since, command, error, unread, gone, story, keep, more, from, frame, waiting, held }
 
   public init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -130,9 +138,11 @@ public struct ChatStatus: Decodable, Equatable, Sendable {
     chat = try c.decodeIfPresent(String.self, forKey: .chat)
     said = try c.decodeIfPresent(String.self, forKey: .said)
     taken = try c.decodeIfPresent(Bool.self, forKey: .taken)
+    since = try c.decodeIfPresent(Double.self, forKey: .since)
     command = try c.decodeIfPresent(Bool.self, forKey: .command)
     error = try c.decodeIfPresent(String.self, forKey: .error)
     unread = try c.decodeIfPresent(String.self, forKey: .unread)
+    gone = try c.decodeIfPresent(Bool.self, forKey: .gone)
     story = c.contains(.story) ? .some(try c.decodeIfPresent(String.self, forKey: .story)) : nil
     keep = try c.decodeIfPresent(Int.self, forKey: .keep)
     more = try c.decodeIfPresent(String.self, forKey: .more)
@@ -370,6 +380,8 @@ public struct ChatModels: Decodable, Equatable, Sendable {
   public let current: String
   public let choices: [String]
   public let labels: [String: String]?
+  /// Their display names, where one model answers every chat.
+  public let names: [String: String]?
   public let error: String?
 }
 
@@ -409,18 +421,33 @@ public struct Quote: Codable, Equatable, Sendable {
   }
 }
 
+/// The chat the owner's words or a mode are for, named so that KOS never runs them in one opened since: by its id, or
+/// one there is no id of yet, which is what a /new said here makes, or the first.
+public enum ChatTarget: Encodable, Equatable, Sendable {
+  case chat(String), new
+
+  public func encode(to encoder: Encoder) throws {
+    var c = encoder.singleValueContainer()
+    switch self {
+    case .chat(let id): try c.encode(id)
+    case .new: try c.encodeNil()
+    }
+  }
+}
+
 /// What the window tells KOS: it opened, the owner's words, a decision, and what to show next.
 public enum ChatEvent: Sendable {
   case open
   /// The owner's words, with the ids of the files sent ahead of them (`attach`). `said` marks words the microphone
   /// heard (`voice`): KOS reads no command in them, and keeps the mark with the message. Heard while KOS worked the
   /// device (`duringSession`), the turn that takes them is tainted as by text off the screen. Sent later from the
-  /// box, they say how long ago they were heard (`heardAgo`), for KOS to look back at its sessions then.
-  case send(text: String, beside: Beside, quote: Quote? = nil, files: [String] = [], said: Said = .typed)
+  /// box, they say how long ago they were heard (`heardAgo`), for KOS to look back at its sessions then. `to` nil names
+  /// no chat, for a KOS that has said of none that it may be named.
+  case send(text: String, to: ChatTarget?, beside: Beside, quote: Quote? = nil, files: [String] = [], said: Said = .typed)
   /// One part of a file, ahead of the words it goes with.
   case attach(AttachmentPart)
-  /// Stop the chat's turn, its sessions on this Mac and any ask for one.
-  case stop
+  /// Stop the chat's turn, its sessions on this Mac and any ask for one; nil, the one KOS has open.
+  case stop(chat: String?)
   /// What an @ may name, by the start of it.
   case mentions(String)
   /// `code` is the one-time code typed on the card of an ask for one; it goes only with a yes.
@@ -430,7 +457,7 @@ public enum ChatEvent: Sendable {
   case models
   case model(String)
   /// The chat's mode, set by the owner here.
-  case mode(ChatMode)
+  case mode(ChatMode, for: ChatTarget?)
   /// What is running, failing and next across KOS, asked by a phone (docs/computer.md, Glance).
   case glance
   /// The owner's artifacts to pick from, and one drawn in this theme, asked by a phone (docs/computer.md, Artifacts).
@@ -447,13 +474,13 @@ public enum ChatEvent: Sendable {
   public func frame(now: Date = Date()) throws -> Data {
     switch self {
     case .open: return try Outbound.chatEvent("chat.open", data: Empty())
-    case .send(let text, let beside, let quote, let files, let said):
+    case .send(let text, let chat, let beside, let quote, let files, let said):
       return try Outbound.chatEvent(
         "chat.send",
-        data: Send(text: text, beside: beside, quote: quote, files: files.isEmpty ? nil : files, voice: said.spoken ? true : nil, duringSession: said.duringSession ? true : nil,
+        data: Send(text: text, chat: chat, beside: beside, quote: quote, files: files.isEmpty ? nil : files, voice: said.spoken ? true : nil, duringSession: said.duringSession ? true : nil,
           heardAgo: said.heardAgo(now)))
     case .attach(let part): return try Outbound.chatEvent("chat.attach", data: part)
-    case .stop: return try Outbound.chatEvent("chat.stop", data: Empty())
+    case .stop(let chat): return try Outbound.chatEvent("chat.stop", data: Stop(chat: chat))
     case .mentions(let q): return try Outbound.chatEvent("chat.mentions", data: Mentions(q: q))
     case .decide(let approval, let approved, let remember, let code):
       return try Outbound.chatEvent("chat.decide", data: Decide(approval: approval, approved: approved, remember: remember ? true : nil, code: approved ? code : nil))
@@ -461,7 +488,7 @@ public enum ChatEvent: Sendable {
     case .switchTo(let conversation): return try Outbound.chatEvent("chat.switch", data: Switch(conversation: conversation))
     case .models: return try Outbound.chatEvent("chat.models", data: Empty())
     case .model(let model): return try Outbound.chatEvent("chat.model", data: Model(model: model))
-    case .mode(let mode): return try Outbound.chatEvent("chat.mode", data: mode)
+    case .mode(let mode, let chat): return try Outbound.chatEvent("chat.mode", data: Mode(mode: mode, chat: chat))
     case .glance: return try Outbound.chatEvent("chat.glance", data: Empty())
     case .artifacts: return try Outbound.chatEvent("chat.artifacts", data: Empty())
     case .artifact(let id, let theme): return try Outbound.chatEvent("chat.artifact", data: Open(id: id, theme: theme))
@@ -473,8 +500,23 @@ public enum ChatEvent: Sendable {
   }
 
   private struct Empty: Encodable {}
+  private struct Stop: Encodable { let chat: String? }
+  /// The mode's own fields, and the chat beside them.
+  private struct Mode: Encodable {
+    let mode: ChatMode
+    let chat: ChatTarget?
+
+    enum CodingKeys: CodingKey { case chat }
+
+    func encode(to encoder: Encoder) throws {
+      try mode.encode(to: encoder)
+      var c = encoder.container(keyedBy: CodingKeys.self)
+      try c.encodeIfPresent(chat, forKey: .chat)
+    }
+  }
   private struct Send: Encodable {
     let text: String
+    let chat: ChatTarget?
     let beside: Beside
     let quote: Quote?
     let files: [String]?

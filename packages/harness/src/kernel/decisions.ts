@@ -153,6 +153,8 @@ export interface DecisionsDeps {
     approve: (id: number, by: string, how: DecidedHow) => unknown;
     deny: (id: number, by: string, how: DecidedHow) => PendingAction | undefined;
     lapse: (id: number, via: LapseVia) => PendingAction | undefined;
+    /** Takes back a yes whose call never ran, its chat deleted since. */
+    lapseUnrun?: (id: number) => unknown;
     /** A yes that may only create: the write refuses a file that is there (a key's yes). */
     markCreateOnly?: (id: number) => void;
     /** Everything still waiting, so a decision can see its siblings. */
@@ -189,7 +191,9 @@ export interface DecisionsDeps {
   now?: () => number;
   secrets: SecretsRegistry;
   queue: { enqueue: <T>(work: () => Promise<T>, lane: string) => Promise<T> };
-  /** Run work with a conversation as the current one, so tools attribute to it. */
+  /** Whether the chat that asked is deleted: nothing runs for it, and no turn takes an answer up. */
+  chatGone?: (conversationId: string) => boolean;
+  /** Run work with a conversation as the current one, so tools attribute to it; the chat deleted, the work is stopped. */
   inConversation: <T>(conversationId: string | null, work: () => Promise<T>) => Promise<T>;
   /** Something a tool did that the kernel must notice, e.g. a schedule changed. */
   onToolRan: (tool: string) => void;
@@ -416,6 +420,7 @@ export class Decisions {
 
     const sessionId = action.conversationId ?? primarySessionId(d.ownerId);
     const taint = this.taintOf(sessionId, action);
+    const gone = (): boolean => action.conversationId !== null && d.chatGone?.(action.conversationId) === true;
     const result = await d.queue.enqueue(async () => {
       // Secrets only in the slots the tool declared, as GuardedTools places them.
       const placed = placeSecrets(action.tool, stored, d.registry.secretSlots(action.tool), d.secrets, { conversationId: action.conversationId, attended: action.attended, guest: action.guest !== null && action.guest !== undefined });
@@ -435,6 +440,8 @@ export class Decisions {
             // Judged again now, as the guarded path judges a call: what the tool refuses is not run on an old yes.
             const refused = await d.registry.refusal?.(action.tool, stored);
             if (refused) return { content: refused, isError: true };
+            // Deleted while this waited its turn. Nothing is waited on from here to the run.
+            if (gone()) return undefined;
             const journaled = d.undo?.(action, stored);
             try {
               const ran = createOnly ? { ...placed.input, createOnly: true } : placed.input;
@@ -448,6 +455,7 @@ export class Decisions {
               keepSafely(`${action.tool} ran, and its undo was not kept`, () => journaled?.());
             }
           });
+      if (!ran) return undefined;
       // What it answered is scrubbed before the audit and the resumed turn read it.
       const r = { ...ran, content: d.secrets.scrub(ran.content) };
       const kept = d.registry.audited?.(action.tool, stored, r) ?? { args: stored, result: r.content };
@@ -456,6 +464,11 @@ export class Decisions {
       if (!r.isError) keepSafely(`${action.tool} ran, and KOS did not take it up`, () => d.onToolRan(action.tool));
       return r;
     }, action.conversationId ?? SHARED_LANE);
+    if (!result) {
+      d.approvals.lapseUnrun?.(id);
+      return { ok: false, lapsed: true, message: `#${id} lapsed: its chat was deleted, so nothing was done.` };
+    }
+    if (gone()) return done({ ok: true, message: result.content, isError: result.isError });
 
     const outcome = decidedLine(id, action.tool, action.args, { approved: true, isError: result.isError, result: result.content }, this.whereOf(action.conversationId));
     const waiting = this.siblingsWaiting(action.conversationId, id);

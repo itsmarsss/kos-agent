@@ -104,9 +104,15 @@ final class ChatController {
     voice = VoiceModel(recognizer: recognizer)
     unseen = ListeningGuard(voice: voice)
     voice.send = { [weak self] words, duringSession, byHand in self?.heard(words, duringSession: duringSession, byHand: byHand) }
+    voice.join = { [weak self] words, duringSession, thenSend in self?.joined(words, duringSession: duringSession, thenSend: thenSend) }
     voice.speaking = { [weak self] on in self?.speaking(on) }
     voice.dropped = { [weak self] unsent in
-      self?.keep(unsent.words, duringSession: unsent.duringSession, why: VoiceWords.desk.reason(unsent.why), box: unsent.box)
+      guard let self else { return }
+      if unsent.stops(going: self.going()) {
+        self.voice.note = nil
+        return self.stopSaid()
+      }
+      self.keep(unsent.words, duringSession: unsent.duringSession, why: VoiceWords.desk.reason(unsent.why), box: unsent.box, byMute: unsent.why == .muted && self.voice.mutesToGoOn)
     }
     // Counts and reasons only: the model never hands a heard word to its log.
     voice.log = { Log.voice.notice("\($0, privacy: .public)") }
@@ -123,9 +129,13 @@ final class ChatController {
     model.sendClipboard = { [weak self] in self?.sendClipboard() }
     model.decide = { [weak self] id, approved, remember, code in self?.tell(.decide(approval: id, approved: approved, remember: remember, code: code)) }
     model.list = { [weak self] in self?.tell(.list) }
-    model.switchTo = { [weak self] id in self?.tell(.switchTo(conversation: id)) }
+    model.hears(by: voice)
+    model.switchTo = { [weak self] id in
+      if id != self?.model.conversation { self?.model.leaveForAnother() }
+      self?.tell(.switchTo(conversation: id))
+    }
     model.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }
-    model.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
+    model.setMode = { [weak self] mode in self?.tell(.mode(mode, for: self?.model.target)) }
     model.askMentions = { [weak self] q in self?.tell(.mentions(q)) }
     model.close = { [weak self] in self?.close() }
     watchFront()
@@ -172,6 +182,7 @@ final class ChatController {
     model.link = now?.link
     if let id = now?.id { model.face = faceOf(id) }
     let cameOn = model.online && (!wasOnline || other)
+    if !model.online, voice.lostKOS() { model.error = VoiceCommand.offlineWords }
     wasOnline = model.online
     if isOpen, model.online, asking || cameOn {
       tell(.open)
@@ -200,7 +211,7 @@ final class ChatController {
         showing?.invalidate()
         showing = nil
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
-        if model.sending.isEmpty { heardBack() }
+        if model.unsettled.isEmpty { heardBack() }
         scope()
       case .status:
         heardBack()
@@ -239,7 +250,7 @@ final class ChatController {
     for file in files {
       for part in AttachmentPart.parts(id: file.id, name: Self.pictureName, mediaType: "image/png", bytes: file.png) { tell(.attach(part)) }
     }
-    tell(.send(text: text, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), said: said))
+    tell(.send(text: text, to: model.target, beside: beside(), quote: quote.map { Quote(text: $0.text, from: $0.from) }, files: files.map(\.id), said: said))
     // KOS says it has the words at once; nothing back in a while is a KOS that cannot talk here.
     taking?.invalidate()
     taking = Timer.scheduledTimer(withTimeInterval: Self.takeWithin, repeats: false) { [weak self] _ in
@@ -270,16 +281,29 @@ final class ChatController {
   private func heard(_ words: String, duringSession: Bool, byHand: Bool) {
     switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere(), connected: model.usable) {
     case .stop: stopSaid()
-    case .refused(let why): keep(words, duringSession: duringSession, why: why, box: .ifEmpty)
+    case .refused(let why): keep(words, duringSession: duringSession, why: why, box: byHand ? .append : .afterHeard)
     case .send: model.sayHeard(words, duringSession: duringSession, byHand: byHand, ownPause: hold.holding)
+    }
+  }
+
+  /// What the owner dictated on to the box: Stop said whole still stops, and anything else waits after their words, or
+  /// goes with them when Send ended it, where words heard may go at all.
+  private func joined(_ words: String, duringSession: Bool, thenSend: Bool) {
+    switch VoiceCommand.take(words, going: going(), pausedHere: pausedHere() && !words.isEmpty, connected: model.usable) {
+    case .stop: stopSaid()
+    case .refused(let why):
+      if words.isEmpty { model.error = why } else { keep(words, duringSession: duringSession, why: why, box: .append) }
+    case .send:
+      model.join(words, duringSession: duringSession)
+      if thenSend { model.sendDraft() }
     }
   }
 
   /// Words the owner watched being heard that are not sent: never a silent discard. Why is said in the chat, and
   /// the words wait in the box, unsent, for them to send by hand (HeardBox).
-  private func keep(_ words: String, duringSession: Bool, why: String, box: HeardBox) {
+  private func keep(_ words: String, duringSession: Bool, why: String, box: HeardBox, byMute: Bool = false) {
     let before = model.draft
-    model.keep(words, duringSession: duringSession, box: box, why: why)
+    model.keep(words, duringSession: duringSession, box: box, why: why, byMute: byMute)
     Log.voice.notice("kept chars=\(words.count, privacy: .public) inBox=\(before != self.model.draft, privacy: .public)")
     // Said once, in the chat.
     voice.note = nil
@@ -415,7 +439,7 @@ final class ChatController {
   /// KOS stops the chat's turn, ends its sessions here and withdraws any ask for one.
   func tellStop() {
     model.stopTold()
-    tell(.stop)
+    tell(.stop(chat: model.conversation))
   }
 
   private func heardBack() {

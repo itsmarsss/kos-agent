@@ -210,7 +210,7 @@ struct VoiceRulesTests {
     #expect(HeardBox.leave.draft("", adding: "earlier") == "")
     func box(_ why: VoiceDrop, during: Bool, byHand: Bool) -> HeardBox { Unsent(words: "w", why: why, duringSession: during, byHand: byHand).box }
     for why in [VoiceDrop.stopped, .muted, .away] {
-      #expect(box(why, during: true, byHand: false) == .ifEmpty, "\(why)")
+      #expect(box(why, during: true, byHand: false) == .afterHeard, "\(why)")
       #expect(box(why, during: true, byHand: true) == .append && box(why, during: false, byHand: false) == .append, "\(why)")
     }
     #expect(box(.working, during: true, byHand: false) == .ifEmpty && box(.tookOver, during: true, byHand: false) == .leave)
@@ -284,6 +284,16 @@ struct VoiceRulesTests {
     let kept = Said.kept(during)
     #expect(kept.spoken && kept.duringSession && kept.handsBack && !kept.byVoice && !kept.aloud && !VoiceCommand.liftsStop(spoken: kept.spoken))
     #expect(!Said.typed.aloud && Said.heard(duringSession: false, byHand: true).aloud)
+  }
+
+  /// A bare "stop" an error or an interruption cut off is obeyed while anything goes; else it waits as any words do.
+  @Test func aStopCutOffIsStillAStop() {
+    func cut(_ words: String, _ why: VoiceDrop, going: Bool = true) -> Bool {
+      Unsent(words: words, why: why, duringSession: false, byHand: false).stops(going: going)
+    }
+    #expect(cut("KOS, stop.", .interrupted) && cut("stop", .working))
+    #expect(!cut("stop", .interrupted, going: false) && !cut("stop the music and", .interrupted))
+    for why in [VoiceDrop.muted, .away, .tookOver] { #expect(!cut("stop", why)) }
   }
 
   @Test func heardWordsStopFirstThenMeetThePauseAndTheLine() {

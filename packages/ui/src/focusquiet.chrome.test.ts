@@ -32,7 +32,6 @@ document.documentElement.dataset.theme = "light";
 const FIRST = {
   select: () => h(Select, { value: "a", label: "Kind", onChange: () => undefined, options: [{ value: "a", label: "One" }, { value: "b", label: "Two" }] }),
   menu: () => h("button", { type: "button", className: "kos-menu-row" }, "Rename"),
-  mode: () => h("button", { type: "button", className: "mode-menu-row" }, "Ask"),
 };
 function Shell() {
   const [open, setOpen] = useState(false);
@@ -139,14 +138,12 @@ describe.skipIf(!CHROME)("a sheet's first control, in a real Chrome", () => {
     expect(await marked()).toMatchObject({ focused: true, outline: "none", shadow: "none", edge: pressed.edge });
   }, 60_000);
 
-  for (const row of ["menu", "mode"]) {
-    it(`fills no ${row} row opened by a press, and fills it when opened by the keys`, async () => {
-      const pressed = await opened(row, "press");
-      expect(pressed).toMatchObject({ quiet: true, outline: "none", fill: "rgba(0, 0, 0, 0)" });
-      const keyed = await opened(row, "keys");
-      expect(keyed).toMatchObject({ focused: true, quiet: false });
-      expect(keyed.fill).not.toBe("rgba(0, 0, 0, 0)");
-      expect(await marked()).toMatchObject({ focused: true, outline: "none", fill: "rgba(0, 0, 0, 0)" });
-    }, 60_000);
-  }
+  it("fills no menu row opened by a press, and fills it when opened by the keys", async () => {
+    const pressed = await opened("menu", "press");
+    expect(pressed).toMatchObject({ quiet: true, outline: "none", fill: "rgba(0, 0, 0, 0)" });
+    const keyed = await opened("menu", "keys");
+    expect(keyed).toMatchObject({ focused: true, quiet: false });
+    expect(keyed.fill).not.toBe("rgba(0, 0, 0, 0)");
+    expect(await marked()).toMatchObject({ focused: true, outline: "none", fill: "rgba(0, 0, 0, 0)" });
+  }, 60_000);
 });

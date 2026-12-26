@@ -12,6 +12,7 @@ struct ChatModelTests {
     let model = ChatModel()
     var sent: [String] = []
     model.send = { text, _, _ in sent.append(text) }
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.say("  what is this?  ")
     model.say("/new")
     #expect(sent == ["what is this?", "/new"])
@@ -33,6 +34,7 @@ struct ChatModelTests {
     let model = ChatModel()
     var sent: [String] = []
     model.send = { text, _, _ in sent.append(text) }
+    model.show(conversation: "phone:owner", title: "iPhone", lines: [])
     model.say("   ")
     model.say("", files: ["receipt.jpg"])
     model.say("and this", files: ["plan.pdf", "b.png"])
@@ -165,7 +167,7 @@ struct ChatModelTests {
     }
   }
 
-  /// Words that start with a slash but name no command are a message: on their way, told as they go, and given back if never taken.
+  /// Words that start with a slash but name no command are a message: on their way, told as they go, KOS's once it has them, and given back by a turn that failed.
   @Test func wordsThatNameNoCommandAreAMessage() {
     let said = "/etc/hosts is broken"
     let model = ChatModel()
@@ -177,6 +179,8 @@ struct ChatModelTests {
     model.status(taken: false, story: .some("› Read the file"), error: nil, said: said, conversation: "mac:owner")
     #expect(model.story == "› Read the file")
     model.giveBack("KOS did not take that.")
+    #expect(model.sending == [said] && model.working && model.draft.isEmpty)
+    model.status(taken: false, story: .some(nil), error: "It failed.", said: said, conversation: "mac:owner")
     #expect(model.sending.isEmpty)
     #expect(model.draft == said)
     // A command KOS knows by another name goes once KOS says it is one.
@@ -593,6 +597,22 @@ struct ChatModelTests {
     #expect(marks(sent) == [nil, true])
   }
 
+  /// Why heard words wait in the box is said while they do.
+  @Test func whyWordsWaitGoesWithThem() {
+    let model = ChatModel()
+    model.keep("open the rep", duringSession: false, box: .ifEmpty, why: "Not sent: muted.")
+    #expect(model.error == "Not sent: muted.")
+    model.draft = "open the report"
+    #expect(model.error == "Not sent: muted.")
+    model.draft = ""
+    #expect(model.error == nil)
+    // Another's word is not theirs to take away.
+    model.keep("open the rep", duringSession: false, box: .ifEmpty, why: "Not sent: muted.")
+    model.error = "KOS is not answering."
+    model.draft = ""
+    #expect(model.error == "KOS is not answering.")
+  }
+
   /// The clipboard, a suggestion and New chat are not the box: its mark is not theirs, and it keeps both words and mark.
   @Test func whatIsNotSentFromTheBoxIsNotJudgedByIt() {
     let model = ChatModel()
@@ -602,9 +622,8 @@ struct ChatModelTests {
     model.say("/new")
     model.say("New on the clipboard", files: [], quoting: false)
     #expect(marks(sent) == [nil, nil] && model.sending == ["New on the clipboard"])
-    // A switch of chat or of KOS leaves what is in the box, so it leaves its mark.
+    // The first chat shown takes the box as it stands, mark and all.
     model.show(conversation: "mac:2", title: "Other", lines: [])
-    model.reset()
     #expect(model.draft == "New" && model.draftHeard)
     // Heard words are never a command, so none is offered over them.
     model.draft = "/ne"
@@ -759,19 +778,17 @@ struct ChatModelTests {
     #expect(secondsLeft(until: now.addingTimeInterval(-3), now: now) == "0s")
   }
 
-  /// The chip sets the mode at once and tells KOS; KOS's showing of it is what stands, and an Auto run out cycles as Ask.
-  @Test func theModeIsSetHereAndShownBackByKOS() {
+  /// The chip sets the mode at once and tells KOS; KOS's showing of it is what stands, until an Auto's time runs out.
+  @Test func theModeIsSetHereAndShownBackByKOS() async throws {
     let model = ChatModel()
     var told: [ChatMode] = []
     model.setMode = { told.append($0) }
-    model.cycleMode()
-    #expect(model.mode == ChatMode(.auto))
-    model.cycleMode()
-    #expect(model.mode == .ask)
-    let now = Date()
-    model.show(conversation: "mac:owner", title: "Mac", lines: [], mode: ChatMode(.auto, until: .at(now.addingTimeInterval(-60))))
-    model.cycleMode(now: now)
-    #expect(told == [ChatMode(.auto), .ask, ChatMode(.auto)])
+    model.choose(ChatMode(.auto))
+    #expect(model.mode == ChatMode(.auto) && told == [ChatMode(.auto)])
+    model.show(conversation: "mac:owner", title: "Mac", lines: [], mode: ChatMode(.auto, until: .at(Date().addingTimeInterval(0.2))))
+    #expect(model.mode.mode == .auto)
+    for _ in 0..<300 where model.mode != .ask { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.mode == .ask && told.count == 1)
     model.show(conversation: "mac:owner", title: "Mac", lines: [], mode: ChatMode(.auto, until: .task, sessions: true))
     #expect(model.mode == ChatMode(.auto, until: .task, sessions: true))
   }

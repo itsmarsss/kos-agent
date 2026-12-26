@@ -10,6 +10,7 @@ import Testing
 struct ChatStopTests {
   @Test func aPressIsSaidAtOnceAndUntilTheTurnEnds() {
     let model = ChatModel()
+    model.show(conversation: "mac:owner", title: "Mac", lines: [])
     model.say("go", files: [])
     #expect(model.foot == "Thinking")
     #expect(model.footLive)

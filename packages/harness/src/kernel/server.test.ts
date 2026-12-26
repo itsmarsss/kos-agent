@@ -2804,6 +2804,16 @@ describe("handleApiRequest", () => {
     expect(kernel.classifier.name).toBe("llm");
   });
 
+  it("changes the model for thinking and nothing else, picked in a chat's box", async () => {
+    const saved = { reasoning: { provider: "openai", model: "gpt-5.5", effort: "high" }, cheap: { provider: "openai", model: "gpt-5.4-mini" }, screen: { model: "gpt-5.5" } };
+    await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models", body: saved });
+    const set = await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/thinking", body: { model: "gpt-5.6" } });
+    expect(set.status).toBe(200);
+    const read = await handleApiRequest(kernel, { method: "GET", path: "/api/settings/models" });
+    expect((read.body as { saved: unknown }).saved).toEqual({ ...saved, reasoning: { ...saved.reasoning, model: "gpt-5.6" } });
+    expect((await handleApiRequest(kernel, { method: "POST", path: "/api/settings/models/thinking", body: {} })).status).toBe(400);
+  });
+
   it("keeps the owner's speech to text route, and none until they set one", async () => {
     const before = await handleApiRequest(kernel, { method: "GET", path: "/api/settings/models" });
     expect(before.body).toMatchObject({ transcribe: null, transcribeReady: false });

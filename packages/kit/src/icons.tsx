@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useId, type ReactElement, type ReactNode } from "react";
 
 /**
  * The glyphs the dashboard and KOS for Chrome draw, one set for both.
@@ -220,10 +220,17 @@ function Glyph({ children, size }: { children: ReactNode; size: number }): React
   );
 }
 
+/** That the message box's chip opens something: sized and weighed by its row. */
+export const ChipChevron = (): ReactElement => (
+  <svg className="composer-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+);
+
 /** Send, on the composer's round button, as in the side panel. */
 export const SendIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>
-    <path d="M5 12h14M13 6l6 6-6 6" />
+    <path d="M12 19V5M6 11l6-6 6 6" />
   </Glyph>
 );
 
@@ -365,12 +372,31 @@ export const PlusIcon = ({ size = 14, title = "Add" }: IconProps = {}): ReactEle
   </Icon>
 );
 
-export const MicIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
+/** The microphone: `filled` while it listens. */
+export const MicIcon = ({ size = 15, filled = false }: IconProps & { filled?: boolean } = {}): ReactElement => (
   <Glyph size={size}>
-    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <rect x="9" y="3" width="6" height="11" rx="3" fill={filled ? "currentColor" : "none"} />
     <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
   </Glyph>
 );
+
+/** The microphone, filled, with a stroke through it that stands clear of it: open to nothing until it is pressed again. */
+export const MicOffIcon = ({ size = 15 }: IconProps = {}): ReactElement => {
+  const clear = useId();
+  return (
+    <Glyph size={size}>
+      <mask id={clear} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+        <path d="M0 0h24v24H0z" fill="#fff" stroke="none" />
+        <path d="m4 4 16 16" stroke="#000" strokeWidth="4.6" />
+      </mask>
+      <g mask={`url(#${clear})`}>
+        <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+      </g>
+      <path d="m4 4 16 16" />
+    </Glyph>
+  );
+};
 
 /** A sound wave: words the microphone heard, not typed. */
 export const HeardIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
@@ -383,12 +409,6 @@ export const HeardIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
 export const RepeatIcon = ({ size = 15 }: IconProps = {}): ReactElement => (
   <Glyph size={size}>
     <path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" />
-  </Glyph>
-);
-
-export const PaperclipIcon = ({ size = 17 }: IconProps = {}): ReactElement => (
-  <Glyph size={size}>
-    <path d="M21.44 11.05 12.25 20.24a6 6 0 0 1-8.49-8.49l9.2-9.19a4 4 0 0 1 5.65 5.66l-9.2 9.19a2 2 0 0 1-2.82-2.83l8.49-8.48" />
   </Glyph>
 );
 

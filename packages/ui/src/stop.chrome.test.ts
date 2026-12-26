@@ -116,9 +116,9 @@ const rawText: Plugin = {
 const SEEN = `(() => {
   const stop = document.querySelector("button.send--stop");
   const foot = document.querySelector(".bubble.live .live-head");
-  const box = document.querySelector(".sheet-composer textarea, .composer-box textarea, textarea.hl-area");
+  const box = document.querySelector(".composer-box textarea");
   return {
-    button: stop ? (stop.disabled ? "down" : "up") : document.querySelector('button.send[aria-label="Send"]') ? "send" : "none",
+    button: stop ? (stop.getAttribute("aria-disabled") === "true" ? "down" : "up") : document.querySelector("button.send[data-main]") ? "none" : "no box",
     label: stop?.getAttribute("aria-label") ?? null,
     foot: foot ? foot.textContent.trim() : null,
     dots: foot ? foot.children.length > 1 : false,
@@ -129,7 +129,7 @@ const SEEN = `(() => {
 })()`;
 
 interface Seen {
-  button: "down" | "up" | "send" | "none";
+  button: "down" | "up" | "no box" | "none";
   label: string | null;
   foot: string | null;
   dots: boolean;
@@ -167,12 +167,12 @@ describe.skipIf(!CHROME)("Stop on the dashboard's chat, in a real Chrome", () =>
   /** A turn begun from the box, running: the Stop button is up and words are arriving. */
   const running = async (endsOnStop: boolean): Promise<void> => {
     await raw("Page.navigate", { url: `${base}/?n=${Math.random()}#/chats/${encodeURIComponent(CHAT)}` });
-    await until(`document.readyState === "complete" && !!document.querySelector('button.send[aria-label="Send"]')`);
+    await until(`document.readyState === "complete" && !!document.querySelector("button.send[data-main]")`);
     await value(`window.kos.endsOnStop = ${endsOnStop}`);
-    await value(`document.querySelector(".sheet-composer textarea, .composer-box textarea, textarea.hl-area").focus()`);
+    await value(`document.querySelector(".composer-box textarea").focus()`);
     await raw("Input.insertText", { text: "write me a long essay" });
-    await until(`!document.querySelector('button.send[aria-label="Send"]').disabled`);
-    await value(`document.querySelector('button.send[aria-label="Send"]').click()`);
+    await until(`!!document.querySelector("button.send[data-main=send]:not([aria-disabled])")`);
+    await value(`document.querySelector("button.send[data-main=send]").click()`);
     await until(`!!document.querySelector("button.send--stop") && window.kos.words > 3 && !!document.querySelector(".bubble.live .live-head")`);
   };
 
@@ -218,7 +218,7 @@ describe.skipIf(!CHROME)("Stop on the dashboard's chat, in a real Chrome", () =>
     await chrome?.close();
   });
 
-  it("says the press within two frames, before KOS answers, and puts Send back when the turn's end is pushed", async () => {
+  it("says the press within two frames, before KOS answers, and takes Stop away when the turn's end is pushed", async () => {
     await running(true);
     const before = await value<Seen>(SEEN);
     expect(before).toMatchObject({ button: "up", label: "Stop", dots: true });
@@ -226,11 +226,11 @@ describe.skipIf(!CHROME)("Stop on the dashboard's chat, in a real Chrome", () =>
     // Said by the page itself: KOS has been asked, and has not answered yet.
     expect(after).toMatchObject({ button: "down", label: "Stopping", foot: "Stopping", dots: false, boxUsable: true, stopAnswered: false, stopAsked: 1 });
     expect(after.ms).toBeLessThan(STOP_ANSWER_MS);
-    // The turn's end arrives over the socket as KOS answers: Send is back within the answer's time and a moment.
+    // The turn's end arrives over the socket as KOS answers: Stop is gone within the answer's time and a moment.
     const pressedAt = Date.now() - after.ms;
-    await until(`(${SEEN}).button === "send" && !document.querySelector(".bubble.live .live-head")`);
+    await until(`(${SEEN}).button === "none" && !document.querySelector(".bubble.live .live-head")`);
     const ended = Date.now() - pressedAt;
-    if (process.env["STOP_TIMES"]) console.log(`[stop] dashboard: said ${after.ms.toFixed(0)} ms after the press (two frames), Send back ${ended.toFixed(0)} ms after it, KOS answering in ${STOP_ANSWER_MS} ms`);
+    if (process.env["STOP_TIMES"]) console.log(`[stop] dashboard: said ${after.ms.toFixed(0)} ms after the press (two frames), Stop gone ${ended.toFixed(0)} ms after it, KOS answering in ${STOP_ANSWER_MS} ms`);
     expect(ended).toBeLessThan(STOP_ANSWER_MS + 1_500);
     expect(await value<Seen>(SEEN)).toMatchObject({ foot: null, stopAnswered: true });
   }, 60_000);
@@ -246,12 +246,12 @@ describe.skipIf(!CHROME)("Stop on the dashboard's chat, in a real Chrome", () =>
     const again = await pressed(2);
     expect(again).toMatchObject({ button: "down", foot: "Stopping", stopAsked: 2 });
     await value(`window.endTurn()`);
-    await until(`(${SEEN}).button === "send"`);
+    await until(`(${SEEN}).button === "none"`);
   }, 60_000);
 
   it("gives words queued behind the turn back to the box at Stop, ahead of what is half typed, and runs nothing", async () => {
     await running(true);
-    const box = `document.querySelector(".sheet-composer textarea, .composer-box textarea, textarea.hl-area")`;
+    const box = `document.querySelector(".composer-box textarea")`;
     await value(`${box}.focus()`);
     await raw("Input.insertText", { text: "use the Visa" });
     await until(`${box}.value === "use the Visa"`);

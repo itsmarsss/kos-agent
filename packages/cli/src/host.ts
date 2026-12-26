@@ -25,12 +25,10 @@ import {
   activeOwnChat,
   approvalExpiry,
   connectChannel,
-  MODEL_SETTINGS_KEY,
   conversationEvents,
   conversationKind,
   mentionsOf,
   withFrames,
-  parseModelSettings,
   createDashboardServer,
   BrowserSessions,
   browserSessionOf,
@@ -626,8 +624,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
     const engine = await kernel.chatModels(chat);
     if (engine) return enginePanelModels(engine);
     const current = kernel.routes()?.["reasoning"]?.model ?? "";
-    const choices = await kernel.availableModels().then((listed) => listed.map((m) => m.id)).catch((): string[] => []);
-    return { current, choices: current && !choices.includes(current) ? [current, ...choices] : choices };
+    const listed = await kernel.availableModels().catch((): Awaited<ReturnType<typeof kernel.availableModels>> => []);
+    const choices = listed.map((m) => m.id);
+    const names = Object.fromEntries(listed.flatMap((m) => (m.name ? [[m.id, m.name]] : [])));
+    return { current, choices: current && !choices.includes(current) ? [current, ...choices] : choices, ...(Object.keys(names).length ? { names } : {}) };
   };
   /** The chat a device panel shows (a Chrome's side panel, a Mac's window): its surface's current one, made only when the owner first speaks there. */
   const surfaceChat = (channel: PanelSurface) => (): { id: string; title: string } | undefined => {
@@ -710,9 +710,10 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, 40)
         .map((c) => ({ id: c.id, title: kernel.titleOf(c.id), updatedAt: c.updatedAt, place: placeOf(c) })),
+    titleOf: (id) => (kernel.conversations.get(id) ? kernel.titleOf(id) : undefined),
+    chat: (id) => (kernel.conversations.get(id)?.channel === channel ? { id, title: kernel.titleOf(id) } : undefined),
     switchTo: (id) => {
-      const c = kernel.conversations.get(id);
-      if (c?.channel !== channel) return false;
+      if (kernel.conversations.get(id)?.channel !== channel) return false;
       kernel.conversations.setActive(channel, kernel.profile.ownerId, id);
       return true;
     },
@@ -724,24 +725,21 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
         return [];
       }
     },
-    models: () => panelModels(current()?.id),
+    models: (id) => panelModels(id ?? current()?.id),
     mode: (id) => kernel.chatMode(id),
     setMode: (id, mode) => kernel.setChatMode(id, mode),
     // On the chat engine, the chat's own pick ("" its default); else the dashboard's picker, merged rather than replacing: the route's effort and the cheap route stay as they were.
-    setModel: async (model) => {
+    setModel: async (model, id = current()?.id) => {
       if (kernel.behaviour().engine === "sdk") {
         const refused = kernel.modelPickRefusal({ model });
         if (refused) throw new Error(refused);
-        const chat = current()?.id ?? kernel.conversationFor(channel, kernel.profile.ownerId).id;
+        const chat = id ?? kernel.conversationFor(channel, kernel.profile.ownerId).id;
         kernel.setChatModel(chat, { ...kernel.modelPicks.of(chat), model });
         return panelModels(chat);
       }
-      if (!model) return panelModels(current()?.id);
-      const saved = parseModelSettings(kernel.settings.get(MODEL_SETTINGS_KEY));
-      const next = { ...saved, reasoning: { ...saved.reasoning, model } };
-      kernel.settings.set(MODEL_SETTINGS_KEY, next);
-      kernel.applyModelSettings(next);
-      return panelModels(current()?.id);
+      if (!model) return panelModels(id);
+      kernel.setThinkingModel(model);
+      return panelModels(id);
     },
   });
   /** The dashboard's options, made after boot; a phone's ask of the dashboard waits for them as for the kernel. */
@@ -1082,6 +1080,7 @@ export async function runHost(options: HostOptions): Promise<RunningHost> {
   kernel.setPaired(() => computer.paired());
   // A yes on a secret's ask is never taken from where KOS's own hand is.
   kernel.setHandsOn((device, conversation) => computer.handsOn(device, conversation));
+  kernel.setHeardOverWork((ago) => computer.heardOverWork(ago));
 
   // The two upgrades the dashboard server takes: the dashboard's own socket, and a paired device's.
   const live = createDashboardSocket(kernel, { ...owner, ...(writeKey ? { writeKey } : {}), hostNames });

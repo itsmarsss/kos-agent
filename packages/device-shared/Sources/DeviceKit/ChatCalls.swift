@@ -22,9 +22,10 @@ public enum ChatCalls {
       let kept = p.messages.compactMap { m in line(m).map { ($0, m.said) } }
       model.show(
         conversation: p.chat ?? p.conversation, title: p.title, lines: kept.map(\.0), times: kept.map(\.1),
-        notice: p.notice.map { ($0.text, $0.from, $0.waiting ?? false) }, answering: p.notice?.said, mode: p.chatMode,
+        notice: p.notice.map { ($0.text, $0.from, $0.waiting ?? false) }, answering: p.notice?.said, mode: p.chatMode, takesChat: p.takesChat ?? false,
         // Keys that read as the same number ("7" and "07") keep the last: never a trap on a duplicate.
         pictures: Dictionary((p.pictures ?? [:]).compactMap { k, v in Int(k).map { ($0, v) } }, uniquingKeysWith: { _, last in last }))
+      if let gone = p.gone { model.bringBack(from: gone) }
       return .shown
     case .status:
       let p = try call.params(ChatStatus.self)
@@ -41,7 +42,8 @@ public enum ChatCalls {
       }
       model.status(
         taken: p.taken ?? false, story: story, from: p.from, error: p.error, said: p.said, conversation: p.turnChat,
-        waiting: p.waiting.flatMap { ChatModel.Wait(rawValue: $0.rawValue) }, held: p.held ?? false, command: p.command, unread: p.unread)
+        waiting: p.waiting.flatMap { ChatModel.Wait(rawValue: $0.rawValue) }, held: p.held ?? false, command: p.command, unread: p.unread, gone: p.gone ?? false,
+        since: p.since.map { Date(timeIntervalSince1970: $0 / 1000) })
       return .status
     case .ask:
       let p = try call.params(ChatAsk.self)
@@ -53,7 +55,7 @@ public enum ChatCalls {
       model.chats(p.chats.map { .init(id: $0.id, title: $0.title, updated: Date(timeIntervalSince1970: $0.updatedAt / 1000), place: $0.place.map(place)) })
     case .models:
       let p = try call.params(ChatModels.self)
-      model.models(.init(current: p.current, choices: p.choices, labels: p.labels), error: p.error)
+      model.models(.init(current: p.current, choices: p.choices, labels: p.labels, names: p.names), error: p.error)
     case .mentions:
       let p = try call.params(ChatMentions.self)
       model.mentions(p.mentions.map { .init(kind: $0.kind, id: $0.id, label: $0.label, hint: $0.hint) }, for: p.q)

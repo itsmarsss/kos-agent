@@ -168,7 +168,7 @@ export function connectChannel(
       // The surface is named, so a secret's ask is refused here and said where to decide it.
       // A paired device's own panel names the device too, so a yes from where KOS's hand is can be refused. Any other
       // surface (Discord's buttons among them) names none, and is judged as the dashboard is.
-      const device = DEVICE_PANELS.has(ctx.channel) ? { device: ctx.deciderId } : {};
+      const device: { device?: string } = DEVICE_PANELS.has(ctx.channel) ? { device: ctx.deciderId } : {};
       const run = ctx.approved ? kernel.approve(id, undefined, { remember: ctx.remember === true, surface: ctx.channel, ...device, ...(ctx.code !== undefined ? { code: ctx.code } : {}) }) : kernel.deny(id, undefined, { surface: ctx.channel, ...device });
       const recorded = kernel.approvals.get(id)?.status;
       const done = run
@@ -181,7 +181,7 @@ export function connectChannel(
           else if (!res.ok) text = res.message;
           // The answer a decision resumes is the asking chat's: without previews while that chat is tainted.
           const quiet = chat && kernel.chatTaint(chat).length ? { noPreviews: true } : {};
-          if (text) await adapter.send(options.ownerRecipientId, { text, ...quiet });
+          if (text) await adapter.send(device.device ?? options.ownerRecipientId, { text, ...quiet, ...(chat ? { conversationId: chat } : {}) });
         })
         .catch((err: unknown) => console.error(`[channels] approval #${id} failed after it was recorded: ${err instanceof Error ? err.message : String(err)}`));
       // Nothing was decided: no outcome to label, only what went wrong to say.

@@ -78,6 +78,8 @@ export interface ComputerUse {
   paired(): string | undefined;
   /** Why a yes on a secret's ask from this device, or from the dashboard, may be KOS's own hand (DeviceHub.handsOn). */
   handsOn(device: string | undefined, conversation: string | null): string | undefined;
+  /** Whether what a microphone heard was heard over KOS's work on a device of the owner's (DeviceHub.heardOverWork). */
+  heardOverWork(ago?: unknown): boolean;
   /** The side panel of each paired Chrome, as a channel. */
   panel: DevicePanel;
   /** The chat window of each paired Mac, as a channel. */
@@ -351,6 +353,7 @@ export function createComputerUse(options: ComputerUseOptions): ComputerUse {
     live,
     paired: () => active?.paired(),
     handsOn: (device, conversation) => hub?.handsOn(device, conversation),
+    heardOverWork: (ago) => hub?.heardOverWork(ago) === true,
     panel,
     mac,
     phone,

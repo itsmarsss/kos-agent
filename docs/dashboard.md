@@ -144,12 +144,12 @@ In a chat:
   are a plain Save, which Enter in the name makes too. A change KOS refuses (a model its engine cannot run) writes
   nothing and says which part.
   The settings have a version, moved by every write to them from any
-  surface (the composer's chips, `/mode`, a rename, a schedule), and by
+  surface (the message box's menu, `/mode`, a rename, a schedule), and by
   every end of Auto: with its task, by the clock, by Halt KOS, whichever
   process threw it and whether or not it was released before anything
   read it (the switch counts its flips). A save is held against the
   settings as they are when it arrives, the mode read first. While KOS is
-  halted Auto is refused, here and on the composer's chip ("KOS is halted.
+  halted Auto is refused, here and in the message box's menu ("KOS is halted.
   Resume it, then set Auto."), rather than saved and then cleared. Written
   elsewhere while the sheet is open, they come in under the draft: what
   was not touched here follows them, what was stays, and the foot says so
@@ -160,7 +160,7 @@ In a chat:
   are held and the sheet stays. A changed draft is asked about before it
   is left (the ×, Cancel, Escape, Back, another chat opened under it), and
   on a phone a pull does not shut it. The name is also the page bar's
-  Rename, and the model and mode the composer's chips, which set theirs
+  Rename, and the model and mode the message box's menu, which sets theirs
   at once.
 - `@` references a project, page, file, schedule, chat, site or blob.
 - `#` names a channel on your Discord server, written as Discord writes
@@ -197,9 +197,31 @@ In a chat:
   file itself, a PDF in the browser's viewer, an Office file as its text,
   with Open in Files and Download, and File | Raw to see the words KOS
   reads out of a document instead of the document.
-- Beside the composer: the model, how full the conversation is, and a chip
-  that says what memory the last turn was given. Open it to see each claim
-  with its scope and the log moments that came along.
+- Under the message box's plus: files, commands, mentions, how full the
+  conversation is, and what memory the last turn was given. Open that to
+  see each claim with its scope and the log moments that came along. The
+  chip beside the plus is the model and the mode, in one menu.
+- Where your browser has speech recognition the box has a microphone: a
+  press, or a hold, sends what you say; hands-free listens again after
+  each thing said until you mute it, press the cross or Escape (which
+  keeps the words), or go to another chat, whose box is its own: what you
+  had typed, attached or said stays in the chat it was for, other pages
+  opened meanwhile or not, until the page is reloaded. A Stop leaves hands-free as it was, muted or not. Unmuted,
+  hands-free carries on from the words the mute held: what is heard next
+  follows them, and all of it goes at the pause. With anything of yours added,
+  and for whatever else is in the box, a Stop's words too, only Send takes it,
+  and what is heard next is a message of its own. The tab's
+  title says when a tab out of sight is listening. It is the browser's own recognition. Where that cannot stay on the
+  computer, the first press hears nothing and says where your voice goes
+  ("Sends your voice to Google."), with Allow: Escape, typing or the
+  microphone again puts that away until the next press. Asked once in each browser,
+  and forgotten with the site's data. What it hears is sent as heard, as from KOS for
+  Chrome ([browser-extension.md](browser-extension.md)): never a command,
+  held for your yes where it was heard while KOS worked a device of yours,
+  and what a Stop, a mute or a lost line cut off waits in the box, marked.
+- What looks like a card number, a key or a password is not sent the first
+  time, typed or said: the box says so and, with the vault open, offers to
+  keep it as a secret. Send again sends it.
 - A tool call that needs a yes shows who is asking (the blob, the project's
   chat, or KOS itself), then Approve, Always and Deny in place. The same
   name heads the prompt on Discord, iMessage and SMS.
@@ -340,8 +362,8 @@ a doubled Enter never approves the next ask unread. Each card arrives and
 leaves with a fade and an 8 px rise; the toast after says how it went, a
 no in the quiet tone, never the green check.
 
-A chat's mode chip goes back to Ask in one press; going into Auto is a
-choice in its menu, which says what Auto does.
+A chat's mode is chosen in its message box's menu, Ask and Auto alike; in
+Auto the chip is lit and says how much of it is left.
 
 An approval is a reference like anything else: `@approval:290` in a chat
 is a chip that opens it here, and the Inbox keeps every approval after it

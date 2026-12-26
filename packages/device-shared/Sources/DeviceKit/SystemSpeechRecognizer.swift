@@ -11,8 +11,13 @@ public struct SpeechWords: Equatable, Sendable {
   public let offDevice: String
   /// The microphone changed under the listening: another was plugged in, or took over.
   public let changed: String
+  /// A call, Siri or an alarm took the sound from the listening.
+  public let interrupted: String
 
-  public init(unavailable: String, restricted: String, busy: String, offDevice: String, changed: String = "The microphone changed") {
+  public init(
+    unavailable: String, restricted: String, busy: String, offDevice: String, changed: String = "The microphone changed", interrupted: String = "Interrupted"
+  ) {
+    self.interrupted = interrupted
     self.changed = changed
     self.unavailable = unavailable
     self.restricted = restricted
@@ -84,8 +89,9 @@ public enum SpeechLocale {
 /// still holds the old input's format, and hears nothing); a new request
 /// and task; and a number (`run`), so that a late word from one that was
 /// cancelled, which Apple delivers after the next has begun, ends nothing
-/// of the new one's. The microphone changing mid-listening is told as a
-/// failure, and what was heard up to then is the model's to send.
+/// of the new one's. The microphone changing mid-listening, or a call taking
+/// the sound, is told as a failure, and what was heard up to then is the
+/// model's to keep.
 @MainActor
 public final class SystemSpeechRecognizer: SpeechRecognizer {
   /// Made at the first listen, in the owner's language.
@@ -101,13 +107,43 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   private var task: SFSpeechRecognitionTask?
   /// This listening's number: what a callback must still hold to be heard.
   private var run = 0
-  private var changeWatch: NSObjectProtocol?
+  private var watches: [NSObjectProtocol] = []
+  /// Ends this listening as something takes it from under it: the way for the log, and why.
+  private var lose: ((_ route: String, _ why: String) -> Void)?
+  /// An interruption began, and its end has not come.
+  private var interrupted = false
+  private var freed: () -> Void = {}
 
   public init(words: SpeechWords = .desk, servers: @escaping () -> Bool = { false }, log: @escaping (String) -> Void = { _ in }) {
     self.words = words
     self.servers = servers
     self.log = log
+    #if os(iOS)
+    // iOS stops the engine for a call, Siri or an alarm and tells nobody else: unsaid, the box would show a microphone
+    // that hears nothing. Watched for as long as the app runs: the end comes after the listening is over.
+    NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), queue: .main) { [weak self] note in
+      guard let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init) else { return }
+      MainActor.assumeIsolated { self?.interruption(type) }
+    }
+    #endif
   }
+
+  #if os(iOS)
+  private func interruption(_ type: AVAudioSession.InterruptionType) {
+    log("interruption \(type == .began ? "began" : "ended")")
+    interrupted = type == .began
+    if interrupted { lose?("interrupted", words.interrupted) } else { freed() }
+  }
+  #endif
+
+  public var hold: SoundHold {
+    #if os(iOS)
+    if interrupted { return AVAudioSession.sharedInstance().isOtherAudioPlaying ? .playing : .taken }
+    #endif
+    return .none
+  }
+
+  public func onFree(_ free: @escaping () -> Void) { freed = free }
 
   private static func make(_ log: (String) -> Void) -> SFSpeechRecognizer? {
     let supported = SFSpeechRecognizer.supportedLocales().map(\.identifier)
@@ -167,16 +203,20 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     run += 1
     let mine = run
     // Another microphone plugged in, or the input taken over: the engine has stopped, and this listening with it.
-    let changed = words.changed
-    changeWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated {
-        guard let self, self.run == mine else { return }
-        self.log("recognizer ended route=microphoneChanged")
-        self.task?.cancel()
-        self.release()
-        failed(changed)
-      }
+    let lost = { [weak self] (route: String, why: String) -> Void in
+      guard let self, self.run == mine else { return }
+      self.log("recognizer ended route=\(route)")
+      self.task?.cancel()
+      self.release()
+      failed(why)
     }
+    lose = lost
+    interrupted = false
+    let changed = words.changed
+    watches.append(
+      NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { _ in
+        MainActor.assumeIsolated { lost("microphoneChanged", changed) }
+      })
     task = Self.recognize(recognizer, request) { [weak self] result in
       // One that was cancelled says so after the next has begun: nothing of this one is its to end.
       guard let self, self.run == mine else { return }
@@ -211,8 +251,10 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
     request = nil
     task = nil
     engine = nil
+    lose = nil
     #if os(iOS)
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    // Interrupted, the session is down already, and one put down by hand may not be told of the end.
+    if !interrupted { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     #endif
   }
 
@@ -222,8 +264,8 @@ public final class SystemSpeechRecognizer: SpeechRecognizer {
   }
 
   private func stopEngine() {
-    if let changeWatch { NotificationCenter.default.removeObserver(changeWatch) }
-    changeWatch = nil
+    watches.forEach(NotificationCenter.default.removeObserver)
+    watches = []
     guard let engine else { return }
     if engine.isRunning { engine.stop() }
     engine.inputNode.removeTap(onBus: 0)

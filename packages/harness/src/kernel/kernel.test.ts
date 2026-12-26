@@ -1859,8 +1859,8 @@ describe("Kernel", () => {
     const owner = kernel.profile.ownerId;
     kernel.facts.upsert(owner, { key: "name", value: "Sam", kind: "fact", pinned: true }, "test");
     kernel.facts.upsert(owner, { key: "favorite_tea", value: "oolong", kind: "preference" }, "test");
-    await kernel.handleMessage("which tea do I like, and is oolong a favorite tea?", { sessionId: "s1" });
-    const got = kernel.recalled("s1");
+    await kernel.handleMessage("which tea do I like, and is oolong a favorite tea?", { sessionId: primarySessionId(kernel.profile.ownerId) });
+    const got = kernel.recalled(primarySessionId(kernel.profile.ownerId));
     expect(got?.facts.map((f) => f.key)).toContain("name");
     expect(got?.facts.map((f) => f.key)).toContain("favorite_tea");
     expect(kernel.recalled("nothing")).toBeUndefined();

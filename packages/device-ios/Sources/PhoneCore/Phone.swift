@@ -87,7 +87,7 @@ public final class Phone: ObservableObject {
   /// Asked to listen (Ask KOS) before KOS was on the line to hear: it listens once the chat is shown.
   private var listenWhenShown = false
   /// The app is on screen: a line opened to decide from a notification while it is not is closed again after.
-  private var onScreen = false
+  var onScreen = false
   private var loaded = false
   /// Asks KOS said were settled since the line came up, for a decision from a notification to hear its own.
   private var settledByKOS: Set<String> = []
@@ -145,17 +145,28 @@ public final class Phone: ObservableObject {
     guard paired != nil else { return }
     Task { await push.refresh() }
     if chat.online {
+      if listenWhenShown, chat.usable { beginListening() }
       opened()
     } else {
       line?.redialNow()
     }
   }
 
-  /// Off screen: nothing is read aloud to a phone in a pocket. The line is left to the system.
+  /// Off screen: nothing is read aloud to a phone in a pocket, nothing listens, and what was being heard waits in the
+  /// box. The line is left to the system.
   public func background() {
     onScreen = false
+    listenWhenShown = false
     reader.stop()
-    voice.cancel()
+    voice.leave("background")
+  }
+
+  /// Another tab is shown: that is leaving the chat. Listening ends, and what was being heard is its draft; what the
+  /// owner had finished saying goes.
+  public func leaveChat() {
+    listenWhenShown = false
+    voice.settleNow()
+    _ = chat.endHearing(by: voice)
   }
 
   /// Ask KOS, from outside the app's screens: listening starts now, or once KOS has shown the chat. Not paired, the
@@ -164,7 +175,8 @@ public final class Phone: ObservableObject {
     guard paired != nil else { return }
     // Never behind an open artifact: the chat it is said in shows.
     artifacts.close()
-    if chat.usable {
+    // Asked for on the way to the screen, it waits for it: nothing listens behind another app.
+    if chat.usable, onScreen {
       beginListening()
     } else {
       listenWhenShown = true
@@ -210,13 +222,15 @@ public final class Phone: ObservableObject {
       wasOnline = online
       waits.check()
     }
-    if !online { settledByKOS = [] }
+    if !online {
+      settledByKOS = []
+      if voice.lostKOS() { chat.error = VoiceCommand.offlineWords }
+    }
     if online && !wasOnline { opened() }
     // Words on their way when the line dropped were never taken: they go back to the owner.
     if !online && wasOnline { board.dashboard.reset() }
-    if !online && wasOnline && !chat.sending.isEmpty {
+    if !online && wasOnline && !chat.unsettled.isEmpty {
       chat.giveBack(chat.sentFromHere ? "The line to KOS dropped. Your words are back in the box." : "The line to KOS dropped.")
-      tray.giveBack()
     }
   }
 
@@ -261,23 +275,13 @@ public final class Phone: ObservableObject {
         showing?.cancel()
         showing = nil
         // Words the chat does not have yet are still KOS's to take: the wait on them goes on.
-        if chat.sending.isEmpty { heardBack() }
-        tray.shown(sending: chat.sending)
-        let landed = reader.shown(conversation: chat.conversation, lines: chat.lines, stopped: stopped)
+        if chat.unsettled.isEmpty { heardBack() }
+        tray.shown(onWay: chat.sending + chat.sentElsewhere)
+        let landed = reader.shown(conversation: chat.conversation, lines: chat.lines, quiet: stopped || voice.active)
         if stopped && landed { hushed = pressed }
         if listenWhenShown && chat.usable { beginListening() }
       case .status:
         heardBack()
-        // Refused with the words (a file that did not arrive whole), they are back in the box, and so are the files.
-        // Taken by a Stop before KOS read them, the words are back in the box too, with what went with them.
-        let status = try? call.params(ChatStatus.self)
-        if let status, status.unread != nil {
-          tray.giveBack(unread: status.said ?? "")
-        } else if chat.error != nil {
-          tray.giveBack()
-        } else if status?.taken == true {
-          tray.kept()
-        }
       case .other:
         if chat.asks.count > asks { haptics.attention() }
         // Decided elsewhere: the glance's row and the Inbox's go as the chat's card does.
@@ -348,6 +352,7 @@ public final class Phone: ObservableObject {
     reader.stop()
     voice.cancel()
     chat.reset()
+    chat.forgetBoxes()
     chat.link = nil
     chat.face = .kos
     glance.reset()
@@ -391,28 +396,46 @@ public final class Phone: ObservableObject {
       return true
     }
     chat.list = { [weak self] in self?.tell(.list) }
-    chat.switchTo = { [weak self] id in self?.tell(.switchTo(conversation: id)) }
+    chat.hears(by: voice)
+    chat.withFiles = { [weak self] in self?.tray.files.isEmpty == false }
+    chat.boxMoved = { [weak self] move in self?.tray.follow(move) }
+    tray.added = { [weak self] in self?.chat.letGo() }
+    chat.switchTo = { [weak self] id in
+      if id != self?.chat.conversation { self?.chat.leaveForAnother() }
+      self?.tell(.switchTo(conversation: id))
+    }
     chat.askMentions = { [weak self] q in self?.tell(.mentions(q)) }
-    chat.setMode = { [weak self] mode in self?.tell(.mode(mode)) }
+    chat.setMode = { [weak self] mode in self?.tell(.mode(mode, for: self?.chat.target)) }
+    chat.chooseModel = { [weak self] choice in self?.tell(.model(choice)) }
     chat.stop = { [weak self] in
       self?.reader.stop()
       // What is being said is not sent after it, to start KOS again.
       self?.voice.drop()
       // Said in the thread's foot now, before KOS answers.
       self?.chat.stopTold()
-      self?.tell(.stop)
+      self?.tell(.stop(chat: self?.chat.conversation))
     }
     glance.askKOS = { [weak self] in self?.tell(.glance) }
     artifacts.tell = { [weak self] event in self?.tell(event) }
     // Spoken words go alone: a question asked hands-free (Ask KOS) takes no file the owner did not see go with it.
-    voice.send = { [weak self] words, _, _ in self?.chat.sayHeard(words) }
+    voice.send = { [weak self] words, duringSession, byHand in
+      guard let chat = self?.chat else { return }
+      if chat.usable { chat.sayHeard(words) } else { chat.keep(words, duringSession: duringSession, box: byHand ? .append : .afterHeard, why: VoiceCommand.offlineWords) }
+    }
+    // Dictated on to the box: they wait there, or go with it when Send ended them.
+    voice.join = { [weak self] words, duringSession, thenSend in
+      guard let self else { return }
+      self.chat.join(words, duringSession: duringSession)
+      if thenSend, self.chat.usable { self.chat.sendDraft(files: self.tray.files.map(\.name)) }
+    }
     // Not sent, as by a Stop in the middle of them: they wait in the box, marked, and why is said once, over it.
     voice.dropped = { [weak self] unsent in
       guard let self else { return }
-      self.chat.keep(unsent.words, duringSession: unsent.duringSession, box: unsent.box, why: VoiceWords.phone.reason(unsent.why))
+      self.chat.keep(unsent.words, duringSession: unsent.duringSession, box: unsent.box, why: VoiceWords.phone.reason(unsent.why), byMute: unsent.why == .muted && self.voice.mutesToGoOn)
       self.voice.note = nil
     }
     // The owner's voice wins: a reply being read stops for it.
+    voice.unseen = { [weak self] in self?.onScreen != true }
     voice.willListen = { [weak self] in self?.reader.stop() }
     // A turn ending changes what is running: the glance is asked again.
     watch = Task { [weak self] in
@@ -519,7 +542,7 @@ public final class Phone: ObservableObject {
     taking?.cancel()
     // KOS says it has the words at once, once they are all sent: the wait starts when the last of them has gone, so
     // a slow upload is not taken for a KOS that cannot talk here.
-    tell(.send(text: text, beside: .none, files: files.map(\.id), said: said)) { [weak self] in self?.waitToBeTaken() }
+    tell(.send(text: text, to: chat.target, beside: .none, files: files.map(\.id), said: said)) { [weak self] in self?.waitToBeTaken() }
   }
 
   private func waitToBeTaken() {
@@ -529,7 +552,6 @@ public final class Phone: ObservableObject {
       await sleep(within)
       guard !Task.isCancelled else { return }
       self?.chat.giveBack("KOS did not take that. It may not be reachable now; your words are back in the box.")
-      self?.tray.giveBack()
     }
   }
 
