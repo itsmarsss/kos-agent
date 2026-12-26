@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { seccompFilter } from "./seccomp.js";
+import { offlineFilter, seccompFilter } from "./seccomp.js";
 
 const ALLOW = 0x7fff0000;
 const KILL = 0x80000000;
@@ -59,5 +59,22 @@ describe("the bubblewrap seccomp filter", () => {
     expect(verdict(program, 0x40000001)).toBe(EPERM);
     expect(seccompFilter("arm64")).toBeDefined();
     expect(seccompFilter("ia32")).toBeUndefined();
+  });
+});
+
+describe("an offline run's seccomp filter", () => {
+  it.each([["x64", X64, 41, 53, 42], ["arm64", 0xc00000b7, 198, 199, 203]] as const)("on %s refuses every socket but a unix one, and io_uring, which makes them unseen", (arch, audit, socket, socketpair, connect) => {
+    const program = offlineFilter(arch)!;
+    // Unix; IPv4, IPv6, netlink, packet, vsock.
+    expect(verdict(program, socket, [1], audit)).toBe(ALLOW);
+    for (const family of [2, 10, 16, 17, 40]) expect(verdict(program, socket, [family], audit), String(family)).toBe(EPERM);
+    expect(verdict(program, 425, [], audit)).toBe(EPERM);
+    for (const nr of [socketpair, connect, 0]) expect(verdict(program, nr, [2], audit)).toBe(ALLOW);
+    expect(verdict(program, socket, [1], 0x40000003)).toBe(KILL);
+  });
+
+  it("refuses the x32 ABI, and is not there for an unknown machine", () => {
+    expect(verdict(offlineFilter("x64")!, 0x40000029, [2])).toBe(EPERM);
+    expect(offlineFilter("riscv64")).toBeUndefined();
   });
 });

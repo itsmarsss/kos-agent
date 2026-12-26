@@ -1,4 +1,5 @@
-import { isContained } from "../sandbox/jail.js";
+import { containerWall, isContained } from "../sandbox/jail.js";
+import type { CommandWall } from "../sandbox/landlock.js";
 import { canReveal, type Opener } from "./reveal.js";
 
 /**
@@ -15,8 +16,10 @@ export interface HostFacts {
   finder: boolean;
   /** iMessage: only a Mac host outside a container can read Messages. */
   imessage: boolean;
+  /** How far a command is held in the container; absent outside it, where every command has a jail or does not run. */
+  commands?: CommandWall;
 }
 
-export function hostFacts(opener: Opener, contained: boolean = isContained(), platform: NodeJS.Platform = process.platform): HostFacts {
-  return { contained, platform, finder: canReveal(opener) && !contained, imessage: platform === "darwin" && !contained };
+export function hostFacts(opener: Opener, contained: boolean = isContained(), platform: NodeJS.Platform = process.platform, commands: CommandWall | undefined = containerWall(contained)): HostFacts {
+  return { contained, platform, finder: canReveal(opener) && !contained, imessage: platform === "darwin" && !contained, ...(commands ? { commands } : {}) };
 }

@@ -12,7 +12,7 @@ import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
 import { childEnv, findProgram } from "../sandbox/env.js";
-import { isContained, jailedProgram, ownJail } from "../sandbox/jail.js";
+import { containerWall, isContained, jailedProgram, ownJail } from "../sandbox/jail.js";
 import { homeDirs, placeFor } from "./home.js";
 
 /**
@@ -24,8 +24,8 @@ import { homeDirs, placeFor } from "./home.js";
  * runs at once because of what it cannot do. On macOS, and on Linux with
  * bubblewrap, the jail gives it no network, the workspace to read but not
  * to write, a fresh folder of its own to write in, and neither the owner's
- * home nor KOS's own files to see. In the container nothing narrower than
- * the container holds it, so there it asks, as the shell does.
+ * home nor KOS's own files to see. In the container Landlock holds it as
+ * far as the kernel's can, and it asks there, as the shell does.
  */
 
 export interface PythonModuleOptions {
@@ -140,6 +140,7 @@ export function createPythonModule(options: PythonModuleOptions = {}): KosModule
   const timeoutSeconds = options.timeoutSeconds ?? PYTHON_TIMEOUT_SECONDS;
   const maxOutput = options.maxOutput ?? PYTHON_MAX_OUTPUT;
   const contained = options.contained ?? isContained();
+  const wall = containerWall(contained)?.holds;
   const confined = !contained && ownJail(options.platform, options.bubblewrap);
   let interpreter: Interpreter | undefined;
   return {
@@ -204,6 +205,7 @@ export function createPythonModule(options: PythonModuleOptions = {}): KosModule
               // It runs unasked, so nothing it starts may act for it outside the sandbox: no app opened, no Apple Event, no daemon.
               sealed: true,
               contained,
+              landlock: true,
               ...(options.platform ? { platform: options.platform } : {}),
               ...(options.bubblewrap !== undefined ? { bubblewrap: options.bubblewrap } : {}),
             });
@@ -236,7 +238,7 @@ export function createPythonModule(options: PythonModuleOptions = {}): KosModule
             rmSync(tmp, { recursive: true, force: true });
           }
         },
-        confined ? { floor: "safe" } : { floor: "risky", why: "Python with nothing narrower than the host to hold it", beyondAuto: () => CONTAINED_BEYOND_AUTO },
+        confined ? { floor: "safe" } : { floor: "risky", why: wall === "all" || wall === "part" ? "Python in the container" : "Python with nothing narrower than the host to hold it", beyondAuto: () => CONTAINED_BEYOND_AUTO },
       );
     },
   };

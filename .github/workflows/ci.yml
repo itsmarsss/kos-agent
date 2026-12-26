@@ -271,6 +271,7 @@ jobs:
         run: pnpm exec vitest run packages/harness/src/sandbox packages/harness/src/tools
         env:
           KOS_EXPECT_BWRAP: "1"
+          KOS_EXPECT_LANDLOCK: "6"
 
   docker:
     needs: plan
@@ -344,6 +345,15 @@ jobs:
           jq -e '.claudeCode == {source: "shared", path: "/opt/claude-code/claude", version: "2.1.999"}' status.json
           test "$(docker exec kos-ci claude --version)" = "2.1.999 (Claude Code)"
           if docker exec kos-ci touch /opt/claude-code/x; then echo "the mount is writable" >&2; exit 1; fi
+          docker rm -f kos-ci
+
+      # Beside a running KOS held as Compose holds it, with made-up secrets: what a
+      # command and a Python run reach under Landlock, and what still works.
+      - name: Verify what a command in the container reaches
+        run: |
+          docker run -d --name kos-ci --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:size=1g,mode=1777,exec -e KOS_DASHBOARD_TOKEN=madeup-token kos:ci
+          docker exec kos-ci sh -c 'mkdir -p ~/.claude && for f in ~/.kos/vault.json ~/.claude.json ~/.claude/.credentials.json /tmp/kos.env; do echo madeup-secret >"$f"; done'
+          docker exec -i kos-ci node --input-type=module - 6 <scripts/ci/containerwall.mjs
           docker rm -f kos-ci
 
       - name: Check the compose file

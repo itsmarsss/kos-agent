@@ -64,6 +64,8 @@ export interface HostFacts {
   platform: string;
   finder: boolean;
   imessage: boolean;
+  /** How far a command is held in the container; absent outside it and from an older host. */
+  commands?: { holds: "all" | "part" | "none"; detail?: string };
 }
 
 export interface Status {

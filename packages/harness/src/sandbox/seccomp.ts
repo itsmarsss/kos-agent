@@ -20,6 +20,7 @@ interface Arch {
   clone3: number;
   ioctl: number;
   personality: number;
+  socket: number;
 }
 
 const ARCHES: Partial<Record<NodeJS.Architecture, Arch>> = {
@@ -34,6 +35,7 @@ const ARCHES: Partial<Record<NodeJS.Architecture, Arch>> = {
     clone3: 435,
     ioctl: 16,
     personality: 135,
+    socket: 41,
   },
   arm64: {
     audit: 0xc00000b7,
@@ -42,9 +44,13 @@ const ARCHES: Partial<Record<NodeJS.Architecture, Arch>> = {
     clone3: 435,
     ioctl: 29,
     personality: 92,
+    socket: 198,
   },
 };
 
+/** The same number everywhere; a socket made through it is seen by no filter. */
+const IO_URING_SETUP = 425;
+const AF_UNIX = 1;
 const CLONE_NEWUSER = 0x10000000;
 const TIOCSTI = 0x5412;
 const TIOCLINUX = 0x541c;
@@ -69,17 +75,54 @@ const arg = (i: number): number => 16 + 8 * i;
 
 type Insn = [code: number, jt: number, jf: number, k: number];
 
-/** The filter for this machine, as bwrap reads it; undefined for an architecture without one. */
-export function seccompFilter(arch: NodeJS.Architecture = process.arch): Buffer | undefined {
-  const a = ARCHES[arch];
-  if (!a) return undefined;
-  const p: Insn[] = [
+/** How every filter starts: another architecture's call ends the program, and the call's number is loaded. */
+function opening(a: Arch): Insn[] {
+  return [
     [LD_ABS, 0, 0, ARCH],
     [JEQ, 1, 0, a.audit],
     [RET, 0, 0, KILL],
     [LD_ABS, 0, 0, NR],
+    ...(a.abiBit ? ([[JGE, 0, 1, a.abiBit], [RET, 0, 0, errno(EPERM)]] as Insn[]) : []),
   ];
-  if (a.abiBit) p.push([JGE, 0, 1, a.abiBit], [RET, 0, 0, errno(EPERM)]);
+}
+
+/** A filter as the kernel reads it. */
+function encoded(p: Insn[]): Buffer {
+  const out = Buffer.alloc(p.length * 8);
+  p.forEach(([code, jt, jf, k], i) => {
+    out.writeUInt16LE(code, i * 8);
+    out.writeUInt8(jt, i * 8 + 2);
+    out.writeUInt8(jf, i * 8 + 3);
+    out.writeUInt32LE(k >>> 0, i * 8 + 4);
+  });
+  return out;
+}
+
+/**
+ * The filter of a run meant to be offline under Landlock, whose own refusal
+ * covers plain TCP alone: no socket but a unix one, so no MPTCP, no fast
+ * open and no UDP either. Undefined for an architecture without one.
+ */
+export function offlineFilter(arch: NodeJS.Architecture = process.arch): Buffer | undefined {
+  const a = ARCHES[arch];
+  if (!a) return undefined;
+  return encoded([
+    ...opening(a),
+    [JEQ, 0, 1, IO_URING_SETUP],
+    [RET, 0, 0, errno(EPERM)],
+    [JEQ, 0, 3, a.socket],
+    [LD_ABS, 0, 0, arg(0)],
+    [JEQ, 1, 0, AF_UNIX],
+    [RET, 0, 0, errno(EPERM)],
+    [RET, 0, 0, ALLOW],
+  ]);
+}
+
+/** The filter for this machine, as bwrap reads it; undefined for an architecture without one. */
+export function seccompFilter(arch: NodeJS.Architecture = process.arch): Buffer | undefined {
+  const a = ARCHES[arch];
+  if (!a) return undefined;
+  const p = opening(a);
   for (const nr of a.refused) p.push([JEQ, 0, 1, nr], [RET, 0, 0, errno(EPERM)]);
   // clone3's flags are behind a pointer: refused as missing, so the C library falls back to clone.
   p.push([JEQ, 0, 1, a.clone3], [RET, 0, 0, errno(ENOSYS)]);
@@ -90,12 +133,5 @@ export function seccompFilter(arch: NodeJS.Architecture = process.arch): Buffer 
   PERSONALITIES.forEach((value, i) => p.push([JEQ, PERSONALITIES.length - i, 0, value]));
   p.push([RET, 0, 0, errno(EPERM)], [RET, 0, 0, ALLOW]);
   p.push([RET, 0, 0, ALLOW]);
-  const out = Buffer.alloc(p.length * 8);
-  p.forEach(([code, jt, jf, k], i) => {
-    out.writeUInt16LE(code, i * 8);
-    out.writeUInt8(jt, i * 8 + 2);
-    out.writeUInt8(jf, i * 8 + 3);
-    out.writeUInt32LE(k >>> 0, i * 8 + 4);
-  });
-  return out;
+  return encoded(p);
 }

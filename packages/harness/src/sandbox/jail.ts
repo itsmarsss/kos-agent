@@ -6,6 +6,7 @@ import { envFilePath } from "../secrets/envpath.js";
 import { realOf, vaultDir } from "../secrets/vault.js";
 import { bubblewrap, bwrapCommand } from "./bwrap.js";
 import type { JailNat } from "./jailrun.js";
+import { commandWall, landlock, landlockCommand, type CommandWall } from "./landlock.js";
 import { OWN_PROCESSES_ONLY } from "./processes.js";
 import { backupFile, connectionsDir, registryFile } from "../connections/registry.js";
 import { googleDir, googlePort } from "../google/account.js";
@@ -51,6 +52,12 @@ export interface JailOptions {
   platform?: NodeJS.Platform;
   /** True when the host itself runs in the container, which is the jail. */
   contained?: boolean;
+  /**
+   * True for a program the container alone does not hold: Landlock narrows it
+   * there, as far as the kernel's can (landlock.ts). The shell's and
+   * Python's runs so far; the rest run as the container lets them.
+   */
+  landlock?: boolean;
   /** The bwrap that jails on Linux, or false for none: found and tried once when not given. */
   bubblewrap?: string | false;
   /** The NAT that gives a networked bwrap run its own network, or false for none: found when not given. */
@@ -301,14 +308,22 @@ export function ownJailHolds(platform: NodeJS.Platform = process.platform, bwrap
   return ownJail(platform, bwrap) && (platform === "linux" || !contained);
 }
 
+/** How far the shell's and Python's runs are held in the container; nothing to say outside it. */
+export function containerWall(contained: boolean = isContained()): CommandWall | undefined {
+  if (!contained) return undefined;
+  return ownJailHolds(process.platform, undefined, true) ? { holds: "all" } : commandWall(landlock());
+}
+
 /** A program and its arguments, jailed for this platform. */
 export function jailedProgram(file: string, args: string[], options: JailOptions): JailedCommand {
   const platform = options.platform ?? process.platform;
   // Bubblewrap where it works, the container included: it narrows what the container allows.
   const bwrap = platform === "linux" ? (options.bubblewrap ?? bubblewrap()) : undefined;
   if (bwrap) return bwrapCommand(bwrap, file, args, { ...options, secretFiles: options.secretFiles ?? kosSecretFiles() });
-  // The container is the jail: network, kosPorts and the rest hold nothing here, so shell.run is never Auto's in it.
+  // The container is the jail. Landlock narrows a run in it, but not off KOS's ports or the network, so shell.run is never Auto's in it.
   if (options.contained ?? isContained()) {
+    const wall = options.landlock && platform === "linux" ? landlock() : undefined;
+    if (wall && "abi" in wall) return landlockCommand(wall, file, args, { ...options, homes: options.homes ?? shutHomes(), secretFiles: options.secretFiles ?? kosSecretFiles() });
     return { file, args };
   }
   if (platform === "darwin") {

@@ -15,7 +15,7 @@ import { shellBeyondAuto } from "../risk/shellauto.js";
 import { runCaptured, stopOf, type CapturedRun } from "../sandbox/capture.js";
 import { childEnv } from "../sandbox/env.js";
 import { GIT_CONTROL_WRITES, GIT_INFO_ATTRIBUTES, gitGlobalConfig, gitHeldOn, gitHoldEnv } from "../sandbox/githold.js";
-import { isContained, jailedCommand, kosSecretFiles, ownJailHolds, shutHomes, type JailOptions } from "../sandbox/jail.js";
+import { containerWall, isContained, jailedCommand, kosSecretFiles, ownJailHolds, shutHomes, type JailOptions } from "../sandbox/jail.js";
 import { outsideScratch } from "./files.js";
 import { homeDirs, INTO_ANOTHER, placeFor, reachOutside, writeScope } from "./home.js";
 
@@ -231,7 +231,7 @@ export async function runShell(
   const shared = opts.dirs?.tmp ?? join(opts.workspaceRoot, ".kos", "tmp");
   for (const dir of [shared, ...(opts.dirs ? [opts.dirs.cache] : [])]) mkdirSync(dir, { recursive: true });
   const tmp = opts.readOnlyRun ? mkdtempSync(join(shared, "read-")) : shared;
-  const jail = opts.readOnlyRun
+  const jail: JailOptions = opts.readOnlyRun
     ? {
         workspaceRoot: opts.workspaceRoot,
         writes: [tmp],
@@ -252,7 +252,7 @@ export async function runShell(
   // A read-only run writes no cache; an approved one keeps its home's own.
   const extra: Record<string, string> = opts.readOnlyRun ? { NPM_CONFIG_UPDATE_NOTIFIER: "false" } : opts.dirs ? cacheEnv(opts.dirs.cache) : {};
   try {
-    return await runCaptured(jailedCommand(command, jail), {
+    return await runCaptured(jailedCommand(command, { ...jail, landlock: true }), {
       cwd: opts.cwd,
       // Git's program-naming settings pinned (fsmonitor, pager, editors, gpg,
       // attributes); hooks and transport too for a run nobody approved, read-only or Auto's.
@@ -270,6 +270,7 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
   const timeoutSeconds = options.timeoutSeconds ?? SHELL_TIMEOUT_SECONDS;
   const maxOutput = options.maxOutput ?? SHELL_MAX_OUTPUT;
   const contained = options.contained ?? isContained();
+  const wall = containerWall(contained)?.holds;
   const onMac = !contained && (options.platform ?? process.platform) === "darwin";
   return {
     manifest: {
@@ -289,10 +290,11 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
           description:
             "Run a shell command inside the workspace: git, pnpm, a build, a program. It cannot see the owner's home directory or write outside the workspace. Prefer the files, search and sql tools when one does the job, and python.run for a calculation or a short Python script, which runs at once without asking; use this for programs. " +
             (contained
-              ? "Every command asks the owner first, even one that only reads: nothing narrower than the container holds it. "
+              ? "Every command asks the owner first, even one that only reads. "
               : "A command line that only reads (ls, cat, grep, find, git status/log/diff, and the like, joined by pipes or &&) runs without asking, offline and unable to write; anything that writes, runs code or reaches the network asks the owner first. ") +
             "To see a project's packages, read package.json with files.read; pnpm and yarn ask. Output is capped; long runs time out. " +
-            (contained ? "" : "A program an earlier command left running is out of reach: the owner stops it, in a terminal. ") +
+            (wall === "all" || wall === "part" ? "It has no /tmp here: write temporary files in $TMPDIR. " : "") +
+            (contained && wall !== "all" ? "" : "A program an earlier command left running is out of reach: the owner stops it, in a terminal. ") +
             `In a project's or a blob's chat it writes only in your own folder and scratch/; writes: "${WIDE_WRITES}" lets it write anywhere in the workspace, which the owner is asked for by name. ` +
             (onMac ? `It reaches no unix socket outside the workspace, so no docker, tmux or ssh-agent, but with sockets: "${OUTSIDE_SOCKETS}", which the owner is asked for every time. ` : "") +
             "kos.sqlite, KOS's own database, is refused here, not asked about: jobs, chats, tasks, blobs and memory are read through cron.list, chats.list, tasks.list, blobs.list and memory.recall.",
@@ -343,9 +345,9 @@ export function createShellModule(options: ShellModuleOptions = {}): KosModule {
         // command that writes, unless a guest's words started the work.
         {
           floor: "risky",
-          // In the container nothing narrower than the container holds a project's command to its folder, and the card says so.
-          why: () => (isContained() && writeScope(ws, ctx) ? "a command that may write anywhere in the workspace: only the container holds it" : "a command that may write"),
-          // In the container a read-only line has no jail narrower than the container, so it asks as any line does.
+          // In a container whose kernel has no Landlock a project's command is not held to its folder, and the card says so.
+          why: () => (wall === "none" && writeScope(ws, ctx) ? "a command that may write anywhere in the workspace: only the container holds it" : "a command that may write"),
+          // In the container a read-only line asks as any line does, whatever Landlock holds there.
           relax: (input) => !contained && !outside(input) && typeof input["command"] === "string" && readOnly(input["command"]) !== undefined,
           // Writing the whole workspace is its own ask, beyond Auto; run somewhere outside the turn's own folder, the card says where.
           reach: (input) => {

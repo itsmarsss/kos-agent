@@ -9,6 +9,9 @@ import { onMacHost } from "./scope.js";
 import { ScreenCard } from "./ScreenCard.js";
 import { UpdatesCard } from "./Updates.js";
 
+/** What a command in the container is kept from, in a word. */
+const WALLS = { all: "Walled off", part: "Partly walled off", none: "Not walled off" };
+
 /** Where KOS runs, its version and updates, what this device measures of its screen, restarting it, and halting it. */
 export function SystemTab(): ReactElement {
   const s = useSettings();
@@ -46,6 +49,7 @@ export function SystemTab(): ReactElement {
             ? { label: "KOS", value: "Checking" }
             : { label: "KOS", value: payload.halted ? "Halted" : "Running", ...(payload.halted ? { detail: "Nothing runs until you resume it" } : {}), tone: payload.halted ? "warn" : "ok" },
           { label: "Runs on", value: where },
+          ...(host.commands ? [{ label: "Commands", value: WALLS[host.commands.holds], ...(host.commands.detail ? { detail: host.commands.detail, tone: "warn" as const } : {}) }] : []),
           ...(turnedOff ? [{ label: "Start at login", value: "Turned off", detail: turnedOff, tone: "warn" as const }] : []),
           { label: "Restart", value: restart?.pending ? "Waiting" : "None asked for", ...(restart?.pending ? { detail: restart.busy.length ? `On ${restart.busy.join(", ")}` : "Restarting now" } : {}) },
         ]}

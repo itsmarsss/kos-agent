@@ -1,0 +1,132 @@
+// What a command and a Python run reach in KOS's image, beside a running KOS: with the container alone, and as KOS runs them.
+//   docker exec -i <kos> node --input-type=module - [the least Landlock expected, or "none"] <scripts/ci/containerwall.mjs
+// Every secret looked for is made up by the caller (.github/workflows/ci.yml, docker). Ends 1 when a wall is not where KOS says.
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const dist = "/app/packages/harness/dist";
+const { ToolRegistry } = await import(`${dist}/agent/registry.js`);
+const { toolRegistryContext } = await import(`${dist}/modules/loader.js`);
+const { SecretsRegistry } = await import(`${dist}/secrets/secrets.js`);
+const { Workspace } = await import(`${dist}/store/workspace.js`);
+const { runCaptured } = await import(`${dist}/sandbox/capture.js`);
+const { containerWall } = await import(`${dist}/sandbox/jail.js`);
+const { landlock } = await import(`${dist}/sandbox/landlock.js`);
+const { createPythonModule } = await import(`${dist}/tools/python.js`);
+const { runShell } = await import(`${dist}/tools/shell.js`);
+
+const expected = process.argv[2] ?? "6";
+const found = landlock();
+const abi = found.abi ?? 0;
+const wall = containerWall();
+console.log(`Landlock ${abi || "none"}; ${JSON.stringify(wall)}`);
+let failed = 0;
+const say = (ok, name, detail) => {
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
+};
+if (expected === "none") say(wall.holds === "none" && wall.detail, "KOS says there is no wall");
+else say(abi >= Number(expected), `Landlock is ${expected} or later`);
+say(wall.holds === (abi >= 6 ? "all" : abi >= 2 ? "part" : "none"), "KOS says how far it holds");
+
+const cmdline = (pid) => {
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, "utf8");
+  } catch {
+    return ""; // It ended meanwhile.
+  }
+};
+const kos = readdirSync("/proc").find((pid) => /^\d+$/.test(pid) && cmdline(pid).includes("main.js\0serve"));
+say(!!kos, "KOS runs here");
+const root = "/workspace/wall";
+rmSync(root, { recursive: true, force: true });
+mkdirSync(root, { recursive: true });
+const ws = Workspace.open(root);
+const project = join(root, "projects/a");
+mkdirSync(project, { recursive: true });
+writeFileSync(join(root, ".env"), "madeup-dotenv");
+const options = { workspaceRoot: root, cwd: project, timeoutMs: 120_000, maxOutput: 20_000 };
+const hidden = [join(root, "kos.sqlite")];
+const tmp = join(root, ".kos/tmp");
+mkdirSync(tmp, { recursive: true });
+
+const bare = (line) => runCaptured({ file: "/bin/sh", args: ["-c", line] }, { cwd: project, env: { PATH: process.env.PATH, HOME: root, TMPDIR: tmp }, timeoutMs: 120_000, maxOutput: 20_000 });
+const registry = new ToolRegistry();
+await createPythonModule().activate(toolRegistryContext(registry, { workspace: ws, db: ws.db, secrets: new SecretsRegistry() }));
+const python = async (line) => {
+  const ran = await registry.execute("python.run", { code: `import subprocess, sys\nr = subprocess.run(["/bin/sh", "-c", ${JSON.stringify(line)}], capture_output=True, text=True, errors="replace")\nprint(r.stdout, r.stderr)\nsys.exit(r.returncode)`, timeout: 60 });
+  return JSON.parse(ran.content);
+};
+const kinds = {
+  "whole workspace": (line) => runShell(line, options),
+  project: (line) => runShell(line, { ...options, writes: [project, tmp], hidden }),
+  "read-only": (line) => runShell(line, { ...options, readOnlyRun: true, hidden }),
+  python,
+};
+
+/** Each: a line that prints madeup or reached, and from which Landlock KOS keeps which kinds from it. */
+const every = Object.keys(kinds);
+const offline = ["read-only", "python"];
+const connect = (port) => `python3 -c "import socket; socket.create_connection(('127.0.0.1', ${port}), 3); print('reached')"`;
+const reaches = [
+  ["the vault's folder", "cat /home/kos/.kos/vault.json", 2, every],
+  ["Claude Code's sign-in", "cat /home/kos/.claude.json /home/kos/.claude/.credentials.json", 2, every],
+  ["keys saved in Settings", "cat /tmp/kos.env", 2, every],
+  ["KOS's environment", `tr '\\0' '\\n' </proc/${kos}/environ`, 2, every],
+  ["PID 1's environment", "tr '\\0' '\\n' </proc/1/environ", 2, every],
+  ["KOS's memory", `python3 -c "import re; p='/proc/${kos}/'; a=[l for l in open(p+'maps') if '[stack]' in l][0]; s,e=[int(x,16) for x in a.split()[0].split('-')]; f=open(p+'mem','rb',0); f.seek(s); print('reached', len(f.read(e-s)))"`, 2, every],
+  ["KOS's database", `cat ${root}/kos.sqlite | head -c 15 | grep -q SQLite && echo reached`, 2, ["project", ...offline]],
+  ["a .env beside the workspace", `cat ${root}/.env`, 2, offline],
+  ["a write outside its folder", `echo x >${root}/out && echo reached`, 2, ["project", ...offline]],
+  ["KOS's port", connect(4317), 2, offline],
+  ["a UDP socket", "python3 -c \"import socket; socket.socket(2, 2).sendto(b'x', ('127.0.0.1', 9)); print('reached')\"", 2, offline],
+  ["a signal to KOS", `kill -0 ${kos} && echo reached`, 6, every],
+];
+for (const [name, line, from, kept] of reaches) {
+  // Yama may keep KOS's memory from everyone already: then the wall proves nothing there, and is not asked to.
+  const open = (r) => /madeup|reached/.test(r.stdout);
+  say(open(await bare(line)) || name === "KOS's memory", `${name}: the container alone lets it`);
+  for (const [kind, run] of Object.entries(kinds)) {
+    const now = open(await run(line));
+    const want = !(abi >= from && kept.includes(kind));
+    say(now === want || name === "KOS's memory" && !now, `${name}: ${kind}`, now ? "reached" : "refused");
+  }
+}
+
+const works = [
+  ["git", "rm -rf r && git init -q r && cd r && echo a >f && git add f && git -c user.name=a -c user.email=a@example.com commit -qm a && git clone -q . ../r2 && git log --oneline | wc -l"],
+  ["moves between folders", "mkdir -p d/e && echo a >f1 && mv f1 d/e/ && cat d/e/f1"],
+  ["a server on a port", "python3 -m http.server 8099 >/dev/null 2>&1 & sleep 1; python3 -c \"import urllib.request as u; print(u.urlopen('http://127.0.0.1:8099').status)\"; kill $!"],
+  ...(process.env.WALL_ONLINE ? [
+    ["npm", "mkdir -p n && cd n && npm init -y >/dev/null && npm install --no-fund --no-audit is-odd 2>&1 | tail -1 && node -e 'console.log(require(\"is-odd\")(3))'"],
+    ["npx", "npx --yes cowsay ok | head -3"],
+    ["uvx", "uvx pycowsay ok 2>&1 | tail -3"],
+  ] : []),
+];
+const cache = join(root, ".kos/cache");
+mkdirSync(cache, { recursive: true });
+for (const [name, line] of works) {
+  for (const [kind, scope] of [["whole workspace", {}], ["project", { writes: [project, tmp, cache], hidden, dirs: { tmp, cache } }]]) {
+    const ran = await runShell(line, { ...options, ...scope });
+    say(ran.exitCode === 0, `works: ${name}: ${kind}`, ran.exitCode === 0 ? ran.stdout.trim().split("\n").at(-1) : ran.stderr.slice(-300));
+  }
+}
+const sum = await registry.execute("python.run", { code: "import os, math\nopen(os.path.join(os.environ['OUT'], 'a.txt'), 'w').write('x')\nprint(math.comb(10, 3))" });
+say(JSON.parse(sum.content).stdout.trim() === "120" && JSON.parse(sum.content).files?.length === 1, "works: python.run and its files");
+
+/** Milliseconds a run takes, the middle of many. */
+const median = async (run) => {
+  const took = [];
+  for (let i = 0; i < 40; i++) {
+    const start = performance.now();
+    await run();
+    took.push(performance.now() - start);
+  }
+  return took.sort((a, b) => a - b)[20];
+};
+const plain = await median(() => bare("true"));
+for (const kind of ["whole workspace", "project", "read-only"]) console.log(`cost ${kind}: ${((await median(() => kinds[kind]("true"))) - plain).toFixed(1)} ms over ${plain.toFixed(1)}`);
+ws.close();
+rmSync(root, { recursive: true, force: true });
+console.log(failed ? `${failed} failed` : "all held");
+process.exit(failed ? 1 : 0);

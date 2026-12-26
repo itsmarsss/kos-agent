@@ -1,0 +1,243 @@
+import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { constants } from "node:os";
+import { isAbsolute, join, relative, resolve } from "node:path";
+
+import { watchGit } from "./gitwatch.js";
+import type { JailedCommand, JailOptions } from "./jail.js";
+import { offlineFilter } from "./seccomp.js";
+import { findTrusted } from "./trusted.js";
+
+/**
+ * The jail inside KOS's container: Landlock, the kernel's own sandbox a
+ * program puts on itself, which needs no privilege and nothing of the host.
+ *
+ * Landlock only allows: what no rule names is refused, and nothing can be
+ * carved out of a folder once it is allowed. So a hidden path is left out by
+ * allowing its neighbours one by one, and a run that may write the whole
+ * workspace has all of it, KOS's database included. Node cannot make the
+ * calls, so a short Python program (the image has it) does: it closes what
+ * it inherited, holds itself to the rules, and becomes the program.
+ *
+ * What the kernel can hold is asked of it, never guessed from its version:
+ * files from ABI 2, a file's length from 3, signals from 6. A run meant to
+ * be offline is so on any of them, by a seccomp filter with Landlock's own
+ * refusal of TCP (ABI 4) beside it.
+ */
+
+/** Readable by every run, and its programs runnable: the image's own, none of it KOS's or the owner's. */
+const SYSTEM = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/opt", "/proc", "/sys/fs/cgroup", "/sys/devices/system"];
+
+/** Written by every run. /tmp is not here: keys saved in Settings are kept there. */
+const DEVICES = ["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/ptmx", "/dev/pts", "/dev/shm"];
+
+/** The oldest Landlock used: the first lets nothing be moved from one folder to another. */
+const OLDEST_ABI = 2;
+
+/** What the launcher is told, as JSON. Paths are real ones: one that turns out to be reached through a link is not allowed. */
+export interface LandlockPlan {
+  read: string[];
+  write: string[];
+  devices: string[];
+  /** Never readable, though inside what is. */
+  hidden: string[];
+  /** The seccomp filter that refuses every socket but a unix one, in base64: for a run meant to be offline. */
+  offline?: string;
+}
+
+/** Run by `python3 -IS -c`, which reads neither the environment's settings nor the user's packages. */
+export const LAUNCHER = `
+import ctypes, json, os, signal, stat, struct, sys
+
+CREATE, ADD, RESTRICT = 444, 445, 446
+EXECUTE, WRITE_FILE, READ_FILE, READ_DIR = 1, 2, 4, 8
+MAKE_CHAR, MAKE_BLOCK, TRUNCATE, IOCTL = 1 << 6, 1 << 11, 1 << 14, 1 << 15
+FILE = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | IOCTL
+libc = ctypes.CDLL(None, use_errno=True)
+
+def call(function, *args):
+    done = function(*[ctypes.c_long(a) if isinstance(a, int) else a for a in args])
+    if done < 0:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+    return done
+
+def under(path, root):
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+def allow(path, rights):
+    try:
+        fd = os.open(path, os.O_PATH | os.O_CLOEXEC | os.O_NOFOLLOW)
+    except OSError:
+        return
+    try:
+        # What was opened, not what was named: a link put in the way leads nowhere.
+        if os.readlink("/proc/self/fd/%d" % fd) != path:
+            return
+        mode = os.fstat(fd).st_mode
+        if stat.S_ISLNK(mode):
+            return
+        rights &= handled if stat.S_ISDIR(mode) else handled & FILE
+        if rights:
+            call(libc.syscall, ADD, rules, 1, struct.pack("<Qi", rights, fd), 0)
+    finally:
+        os.close(fd)
+
+def readable(path):
+    if any(under(path, h) for h in hidden):
+        return
+    if not any(under(h, path) for h in hidden):
+        return allow(path, EXECUTE | READ_FILE | READ_DIR)
+    # Something in here is hidden: the names are listed, and all the rest is allowed one by one.
+    allow(path, READ_DIR)
+    try:
+        inside = [entry.path for entry in os.scandir(path)]
+    except OSError:
+        return
+    for child in inside:
+        readable(child)
+
+plan = json.loads(sys.argv[1])
+probe = len(sys.argv) == 2
+try:
+    try:
+        abi = call(libc.syscall, CREATE, None, 0, 1)
+    except OSError as err:
+        if not probe:
+            raise
+        print(json.dumps({"abi": 0, "errno": err.errno}))
+        sys.exit(0)
+    if abi < ${OLDEST_ABI}:
+        if probe:
+            print(json.dumps({"abi": abi}))
+            sys.exit(0)
+        raise OSError("Landlock %d is too old" % abi)
+    handled = (1 << 14) - 1 | (TRUNCATE if abi >= 3 else 0) | (IOCTL if abi >= 5 else 0)
+    # Files; TCP, bind and connect, with no port allowed; abstract sockets and signals.
+    attributes = struct.pack("<QQQ", handled, 3 if "offline" in plan else 0, 3)[: 24 if abi >= 6 else 16 if abi >= 4 else 8]
+    rules = call(libc.syscall, CREATE, attributes, len(attributes), 0)
+    hidden = plan["hidden"]
+    for path in plan["read"]:
+        readable(path)
+    for path in plan["write"]:
+        allow(path, handled & ~(MAKE_CHAR | MAKE_BLOCK))
+    for path in plan["devices"]:
+        allow(path, WRITE_FILE | READ_FILE | READ_DIR | TRUNCATE | IOCTL | (1 << 5 | 1 << 8 if path == "/dev/shm" else 0))
+    call(libc.prctl, 38, 1, 0, 0, 0)
+    call(libc.syscall, RESTRICT, rules, 0)
+    if "offline" in plan:
+        import base64
+        program = ctypes.create_string_buffer(base64.b64decode(plan["offline"]))
+        call(libc.prctl, 22, 2, struct.pack("@HP", (len(program) - 1) // 8, ctypes.addressof(program)), 0, 0)
+    if probe:
+        print(json.dumps({"abi": abi}))
+        sys.exit(0)
+    # An open file is past the rules: none but the three a program is started with.
+    os.closerange(3, os.sysconf("SC_OPEN_MAX"))
+    # Python ignores these, and what it becomes would too.
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+    os.execv(sys.argv[2], sys.argv[2:])
+except Exception as err:
+    print("KOS: not run, as its sandbox could not be set up: %s" % err, file=sys.stderr)
+    sys.exit(126)
+`;
+
+/** The launcher to run a program with, and the Landlock it found. */
+export interface Landlock {
+  python: string;
+  abi: number;
+}
+
+/** Why there is none here, as the owner reads it. */
+export interface NoLandlock {
+  why: string;
+}
+
+const launch = (python: string, plan: LandlockPlan, command: string[]): JailedCommand => ({ file: python, args: ["-IS", "-c", LAUNCHER, JSON.stringify(plan), ...command] });
+
+/** What an answer to the probe means: the Landlock, or why there is none. */
+export function readProbe(python: string, ran: { status: number | null; stdout: string; stderr: string }): Landlock | NoLandlock {
+  let said: { abi?: number; errno?: number } = {};
+  try {
+    said = JSON.parse(ran.stdout) as typeof said;
+  } catch {
+    // Said below, in the launcher's own words.
+  }
+  if (ran.status !== 0 || typeof said.abi !== "number") return { why: `Landlock could not be tried: ${ran.stderr.trim().split("\n").at(-1) || "no answer"}` };
+  if (said.abi >= OLDEST_ABI) return { python, abi: said.abi };
+  if (said.abi === 1) return { why: "this kernel's Landlock is its first, too old to use" };
+  if (said.errno === constants.errno.EPERM) return { why: "Docker refuses Landlock's calls: update Docker on the host" };
+  if (said.errno === constants.errno.EOPNOTSUPP) return { why: "Landlock is turned off in this kernel (its lsm= setting)" };
+  return { why: "this kernel has no Landlock, or Docker is too old to know it" };
+}
+
+let found: Landlock | NoLandlock | undefined;
+
+/** The Landlock of this machine, tried once with every step a run takes; or why there is none. */
+export function landlock(): Landlock | NoLandlock {
+  found ??= ((): Landlock | NoLandlock => {
+    if (process.platform !== "linux") return { why: "only Linux has Landlock" };
+    const python = findTrusted("python3");
+    if (!python) return { why: "python3 is not in the image" };
+    const filter = offlineFilter();
+    if (!filter) return { why: `no sandbox is made for ${process.arch}` };
+    const { file, args } = launch(python, landlockPlan({ workspaceRoot: "/", writes: [], network: false, secretFiles: [], homes: [] }), []);
+    const ran = spawnSync(file, args, { encoding: "utf8", timeout: 10_000, env: {} });
+    return readProbe(python, { status: ran.status, stdout: ran.stdout ?? "", stderr: ran.stderr || (ran.error?.message ?? "") });
+  })();
+  return found;
+}
+
+function under(path: string, root: string): boolean {
+  const rel = relative(root, path);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/** Where a path really is; itself where it is not there. */
+function real(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+/** The options as what is allowed. `homes` and `secretFiles` are as for the other jails. */
+export function landlockPlan(options: JailOptions & { homes: string[]; secretFiles: string[] }): LandlockPlan {
+  const given = resolve(options.workspaceRoot);
+  const ws = real(given);
+  // Spoken of as the workspace really is, but not looked through: a link below it was the agent's to aim.
+  const rebase = (path: string): string => (under(resolve(path), given) ? join(ws, relative(given, resolve(path))) : resolve(path));
+  const both = (paths: string[]): string[] => paths.flatMap((path) => [rebase(path), real(path)]);
+  const homes = both(options.homes);
+  const filter = options.network === false ? offlineFilter() : undefined;
+  return {
+    // An interpreter's own libraries may be in a home, but a whole home is not a library.
+    read: [...new Set([...SYSTEM.map(real), ws, ...(options.reads ?? []).map(real).filter((path) => !homes.some((home) => under(home, path)))])],
+    write: options.writes ? options.writes.map(rebase) : [ws],
+    devices: [...new Set(DEVICES.map(real))],
+    hidden: [...new Set([...both(options.hidden ?? []), ...both(options.secretFiles), ...homes.filter((home) => home !== ws && under(home, ws))])],
+    ...(filter ? { offline: filter.toString("base64") } : {}),
+  };
+}
+
+/** A program held by Landlock as far as it can hold the options; docs/security.md says what it cannot. */
+export function landlockCommand(wall: Landlock, file: string, args: string[], options: JailOptions & { homes: string[]; secretFiles: string[] }): JailedCommand {
+  const plan = landlockPlan(options);
+  // A run nobody approved has git's control watched: Landlock cannot hold a config or a hook by its name.
+  const release = options.unwritable?.length ? watchGit(real(options.workspaceRoot), [...plan.write, ...(options.writableWithin ?? []).map(real)]) : undefined;
+  return { ...launch(wall.python, plan, [file, ...args]), ...(release ? { release } : {}) };
+}
+
+/** How far a command run in the container is held, and what the owner should know of it. */
+export interface CommandWall {
+  holds: "all" | "part" | "none";
+  detail?: string;
+}
+
+/** The wall this Landlock makes, for doctor and Settings. */
+export function commandWall(wall: Landlock | NoLandlock): CommandWall {
+  if ("why" in wall) return { holds: "none", detail: `Commands can read KOS's keys: ${wall.why}` };
+  if (wall.abi >= 6) return { holds: "all" };
+  return { holds: "part", detail: `Commands can still stop KOS${wall.abi < 3 ? " and empty its files" : ""}: this kernel's Landlock is ${wall.abi}, and 6 is needed` };
+}
