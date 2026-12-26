@@ -582,8 +582,30 @@ could have triggered.
 | Dec 25 | phone redesign, re-audit R9, closed | L, latent | The phone's rule hid a line whose only child element was an `Explain`, and `:only-child` does not count bare text, so "0 is off." written beside one would have been hidden too. No line was written so. | Gone with its cause: the terse copy change removed `Explain` and the rule that hid it. `phonelayout.test.ts` fails if `.kos-explain`, or any rule hiding those slots, comes back to a stylesheet. |
 | Dec 25 | phone redesign, re-audit R10, residual accepted, restated | L | What goes behind an info mark (`about`) or a `HowTo` is a convention, now at every width: a consent, a cost or a warning put there, or cut, is not seen before the owner decides. A strip fact marked `listed` with no card under it that says the same would not show on a phone. | design.md, Copy: a mark is never the only place a warning or consent is said. `copy.test.ts` holds each file's words behind marks to a ceiling raised only by hand, but it counts words and cannot tell consent from explanation; `SAID` checks only the lines it lists. `listed` is used once, over General's Needs you card. Each cut or moved consent line is read by an auditor. |
 | Dec 25 | phone redesign, re-audit R11, accepted | L | On a phone an account's row shows its name and standing; whether it is the primary, its Work or Personal tag and what KOS reads of it (mail, calendar, files) are ticks in the row's menu, one tap away, not on the row. | Accepted: the row's one line cannot hold them, nothing is granted from the row, and the menu that changes what is read is where it is shown. Accounts stay read-only (Connected accounts). |
+| Dec 25 | CI does less, design | M | The updater refused a commit with a skipped check, so CI could not leave out a job that had nothing to test. Taking any skipped check would let a job skipped because one before it failed, or skipped by another App, pass as tested. | A skipped job of GitHub Actions is taken only when Actions' own `check`, by the App's id, passed on that exact commit every time it ran; none, a failed or a pending one refuses or waits, as does any failed, cancelled or timed-out job. Residual, accepted: for a skipped job the VM trusts the repository's own workflow that it had nothing to test, the word it already took for the jobs that ran; whoever can push to `main` could always make both pass. |
+| Dec 25 | CI does less, audit 1 | M | The plan and the verdict that decide what a passed `check` means are in `scripts/ci/`, which the updater did not hold: a commit that made the plan name no job would pass and be built on the VM unattended. | `scripts/ci/` is held like `.github/workflows/`: such a commit waits for the owner's hand. Tested. |
+| Dec 25 | CI does less, audit 2 | M | A commit the nightly full run failed on still counted as passed by its own push run, so the next commit left the broken jobs out and passed. | The plan reads the newest full run of main: until one passes, or a push to main has run and passed every job, every run is full and nothing is taken by reference (docs/ci.md). Tested. |
+| Dec 25 | CI does less, audit 4, accepted | M | A push to main takes its pull request's result for the same tree. Someone who can push a branch here can forge that result with a pull request stacked on another workflow. Before, main ran the jobs itself after the merge and its red stopped the VM; now the VM would take the commit. | Accepted: it takes push access, which only the owner has; a fork's run is never taken; the VM holds no GitHub write credential; the nightly run tests everything with main's own workflow. |
+| Dec 25 | CI does less, audit 3 | M | The updater kept a commit's first `success` for good, so a nightly run that failed later on the same commit did not stop the update. A commit it had moved to on an earlier tick was built without asking again. | A passed answer is asked again after five minutes, and always right before a commit is taken or built. Tested. |
+| Dec 25 | CI does less, audit 8 | M | A commit pushed while the nightly run was going could leave jobs out on the word of commits that run then failed on. | The updater takes a commit with a skipped job only while the newest finished full run succeeded; none said, it waits. Tested. |
+| Dec 25 | CI does less, audit 7, accepted | L | A fork's pull request whose head is main's own tip can attach a failing check to it, and the updater refuses that commit. | Accepted: it can only delay an update, until the next commit; it can never make one pass. |
 | Dec 25 | calendar window, audit B3 | M, never merged | In KOS for Mac's session prompt a button kept its whole width whatever its row had, so an app with a long name (its maker's to choose) drew "Always allow <app>" over "No": a press on No could have left a standing grant. | The name is cut in its middle and the words before it never are (`NamedLabel`), all of it in the tooltip and to VoiceOver; a row says how wide it came out, so nothing in it lies over what is beside it (`ChipFlow`), and No and the yeses stack where they do not fit (`AnswerRow`). Tested by pressing across the whole of No at 20, 35 and 80 characters, in other scripts and at twice the text size (`AnswerTests`). The chat's name and the task, cut before at one line and five, can be read whole: see the next line. |
 | Dec 25 | calendar window, delta D1 | M, never merged | The session prompt's task is the model's words, of any length. Longer than its box it scrolled with only a cut sixth line to say so, and blank lines at the cut made it look finished: a steered model could put what it wanted allowed under them, and Return allowed it. | "More below", a button that scrolls, stands under the task from its first drawing until its end has been in sight, at every text size, and VoiceOver reads it (`MoreBelow`). The words are folded first (`AskText`): every kind of line break is one, no line is blank, runs of spaces are one, zero-width, filler and direction marks are gone; a task of only those is refused as empty. The chat's name is folded onto one line and cut at four, the whole in its tooltip. Tested with blanks at the cut, one endless word and twice the text size (`AnswerTests`, `AskTextTests`). Residual: a yes is not held back until the end is read. |
+| Dec 25 | approved calls | M, injection | A call approved after its turn had gone on left fewer marks than one its turn ran: the files and rows it wrote after outside text read back clean, the resumed turn did not know it had read the owner's data, and what one approved call read was lost when another ask of the chat was decided last. | One function keeps what every call that ran leaves (`kernel/aftercall.ts`), and the resumed turn is handed the taint itself, with that of every outcome held for its chat. |
+| Dec 25 | approved calls | M | A step after a call that ran (its marks, its undo, the audit row, a schedule's reload) could throw, so the call was told as failed and its marks were lost in silence. | Never told as the call's failure. Where the marking fails the turn counts as tainted and so does all the call could have written; marks the disk will not take are held in memory and tried again; health shows it until then. |
+| Dec 25 | approved calls, D1 | M, injection | The list of files from outside dropped its oldest past 5,000, so one build in a tainted turn wiped the marks of earlier ones. | Nothing is dropped: past the cap the fullest folder is marked whole. An inbound folder is one entry. |
+| Dec 25 | approved calls, D2 | M, injection | `tasks.list` never tainted, so a task written after reading outside text read back clean; `sql` tainted by the whole table, for good, after one such row. | By row: a task counts while it still says what the tainted turn left (`outside_cells`), and `sql` while its table holds such a row. Worded anew by the owner, it is clean. |
+| Dec 25 | approved calls, audit T1 | M | One `sql` call worked out every marked table once for each word in its statement: with 4,000 marked rows, up to 80,000 rows read while the host waited. | Asked once a call, of the tables the statement names, and no further than the first row that counts. Tested by the number of rows read. |
+| Dec 25 | approved calls, audit T2 and T3 | M, injection | `tasks.list` passed over a table marked whole (a skill's, a failed marking, one from before marks by row), and nothing the owner did cleared such a table. | It counts every row of one. A table is marked whole only where its rows cannot be compared; else the rows it holds are, at the next start for older marks, and clear as any other. |
+| Dec 25 | approved calls, audit T4 | M | A call that ran and could not be put on the record left only a line in the log. | Health shows it (`record`), told once the disk takes it where that failed too. |
+| Dec 25 | approved calls, audit T5 | L | At the cap, one unpacked archive cost a round of the whole list for each folder, and each new file could fold a project, or `projects/`, whole. | One pass. Files fold to their own folder or to the one that call wrote in, never above; the log names it. |
+| Dec 25 | approved calls, audit T6 and T7 | L, injection | A trim or a new id washed a row's mark; a deleted project's table left its mark to a new one of that name. | Letters and digits alone are compared, a write to a key counts as a copy, and marks go with their table. |
+| Dec 25 | approved calls, delta DA1 | M | One task a skill added marked every task beside it, and the first start after the upgrade marked whole lists. A list then asked for as long as it had tasks. | A skill's writes are judged by the cells they changed. Older table marks count for `sql` alone; the rows known are kept by row. |
+| Dec 25 | approved calls, delta DA2 | M | A table past 5000 rows was marked whole by any task tool or program a tainted turn ran, touched or not, and a whole mark never cleared, whatever the docs said. | A large table is compared by a digest of what it holds, and a task tool looks at its own list. A whole mark becomes row marks at the next start once the table is small enough. Residual: past 16 MB the digest stops, so a program that rewrites a later row in place, adding none, goes unseen; an `sql` write that names the table counts. |
+| Dec 25 | approved calls, delta DA3 | L, injection | Renaming a table left an older whole mark behind. | The mark goes with it. |
+| Dec 25 | approved calls, delta DA4 | M, injection | A task's title, outside words, stood in the ask between quotes it could close, so it could go on as KOS's own sentence; the `/trust` reply drew it as markdown. | Every quote mark in it is taken out, it is cut before it is quoted, and the reply escapes its markup. |
+| Dec 25 | approved calls, delta DA5 | L, accepted | A changed letter or an added word makes a cell clean, so a turn asked to tidy a list can wash a mark. | Accepted: a turn that reads the row first is tainted, and what it writes is kept again. Left: a clean `sql` write that rewords a row it never read. |
+| Dec 25 | approved calls, delta DA6 | L | Past the cap, files spread over projects could mark `projects/` or `blobs/` whole. | Neither is ever marked whole, as the root is not. |
 | Dec 25 | supervised run, K1 | M | On a Mac the jail shut the home HOME named. A host started with another HOME left the account's real one (keys, `~/.kos`, the workspace) open to every program KOS runs, a read-only shell line that asks nobody included. | Both are shut: HOME's, and the account's as the system lists it (`shutHomes`), with `~/.kos` in each. Tested by a jailed read of a made-up file, on a Mac and on Linux. |
 | Dec 25 | supervised run, K2 | M | An env file kept outside the home (`KOS_ENV_FILE`) could be read by any jailed program, a read-only shell line included: it holds KOS's keys. | It is among the files no jailed program reads, wherever it is (`kosSecretFiles`). The `secrets` folder beside it is not: a connected account's server reads its own credentials there. |
 | Dec 25 | account home, audit J1 | L | On a Mac other people's homes, `/Users/Shared` and mounted disks were left to file permissions; a host started as root shut only root's home. | `/Users` and `/Volumes` are shut whole, the workspace and the folders a run is given carved back out (`shutFolders`). |
@@ -800,7 +822,7 @@ in the review before the move:
   GitHub would pass a bad commit. So Compose never reads the checkout
   (kosc runs a root-owned copy in `/srv/kos/deploy` that only a hand run
   of setup.sh writes); a change to an image, a Compose file, the updater, a
-  workflow or a symlink is never taken unattended; the resolved project
+  workflow or its scripts, or a symlink is never taken unattended; the resolved project
   must equal the sealed one before every build and restart; git as root
   runs only on a sealed `.git` with hooks, fsmonitor and filters off; the
   VM holds no GitHub write credential; and the nightly update can be
@@ -1244,7 +1266,10 @@ tool's name; `ToolRisk.untrusted` for what only the tool knows):
 - A file under an `uploads/` or `downloads/` folder however it is spelled
   (`workspace:`, any case), or one kept as from outside (`taint.files`: sent
   with the owner's message, moved or copied from such a file, or written by
-  a tainted turn), read, found by a search, or named by a shell or Python
+  a tainted turn; past 5,000 entries the fullest folders are marked whole,
+  or the folder one call's files are all in, never one above it, and the
+  log says which: no mark is dropped, and a list with nothing left to fold
+  grows past the cap), read, found by a search, or named by a shell or Python
   run; any shell or Python run in a folder holding one; an artifact
   (`artifacts.get`, `artifacts.files`).
 - Memory: a claim kept from outside text recalled into the turn, and a
@@ -1254,11 +1279,35 @@ tool's name; `ToolRisk.untrusted` for what only the tool knows):
   (`skills.commit`, pinned by hash as a script skill is).
 - Discord reads, a guest's own turn, room talk, a reply quoting someone
   else's message, the Chrome panel's tab and the Mac window's title.
-- `sql` reading a table of a project with a place opened to guests, or a
-  table a tainted turn wrote (kept in `taint.tables`).
+- `sql` reading a table of a project with a place opened to guests, or one
+  that holds a row a tainted turn wrote, for as long as the row still says
+  what that turn left in it (`outside_cells`, by a digest of each cell's
+  letters and digits, so a trim or new punctuation is no rewrite; numbers
+  and dates are not kept; a changed id takes the mark along). `tasks.list`
+  when a task it shows is such a row, and the ask names the task. Where
+  the cells written are not known (a marking that failed) every row the
+  table then holds is kept so. What a skill wrote is outside text whatever
+  its turn read, by the cells it changed: a task it added marks none of the
+  owner's beside it. A table past 5000 rows or 8 MB, or without rowids, is
+  compared as one thing, and kept whole only if it changed.
 - `chats.read`, `chats.search`, `kos.log`, `daemons.logs`, `skills.run` and
   `skills.test` output, a quoted page, and a kept result brought back with
   `context.recall` (as tainted as the read that kept it).
+
+How the owner clears such a row: tick the task off (`tasks.list` shows
+open ones; `sql` and the calendar read ticked ones too), word it anew, or
+delete it. An open task added from a mail or a page makes each chat or job
+that lists it ask, in Auto too, until then. Trusting the chat again clears
+that chat, not the row. Deleting the project drops its tables' marks. A
+table kept whole clears only once it is small enough, at the next start,
+and its rows are then cleared as above.
+
+Marks from before they were kept by row (`taint.tables`, added to no more):
+the rows KOS knows of (`taint.rows`) are kept as above from the first start.
+The table's own mark names no row, so `tasks.list` does not count it, and
+the owner's lists stay clean; `sql` reading the table does, until the table
+is dropped, since a row a skill left in it before may be from outside. A
+renamed table keeps its marks.
 
 A turn also notes when it read the owner's own data (memory, their files,
 tables, chats, the secrets list, artifacts): with that and outside text in
@@ -1268,7 +1317,11 @@ The taint is one object for the turn, handed to whatever it dispatches or
 hands off (carried as reach is, `caller.ts`, `tainting`), so a read there
 taints the turn waiting on the reply. An ask keeps its sources
 (`pending_actions.taint`), and the turn a decision resumes starts tainted
-with them and with what the approved call itself read. A suggestion keeps
+with them and with what the approved call itself read, the owner's own data
+included. A call approved after its turn had gone on is marked by the same
+function as one a turn ran (`kernel/aftercall.ts`). Where that marking fails,
+the turn and all the call could have written count as tainted, the call is
+not told as failed, and health says so. A suggestion keeps
 them too, and the turn its "Do it" opens starts with them.
 
 While tainted, Auto, a burst, a saved Always, a job's consent, a session's
@@ -1414,8 +1467,9 @@ through the write cursor alone), or a program while anything is kept, and
 approved calls resumed later too. A promoted skill whose files are as
 approved, in a clean turn, is the owner's code: its writes are not kept,
 except a changed cell in a table a fixed post reads whose new value holds
-a kept cell's text (eight characters or more) whole, which is. The tables whose cells changed are what `taint.tables`
-keeps, as SQLite reports them. A clean write never clears a mark.
+a kept cell's text (eight characters or more) whole, which is. A write whose
+values are all given in it (literals and parameters) copies nothing, so it
+keeps nothing. A clean write never clears a mark.
 
 A template's query must be one SELECT of one table read row by row (no
 subquery, join, WITH, GROUP BY, DISTINCT, aggregate call or compound), so
@@ -1763,8 +1817,9 @@ outside text. Now:
   A clean run's rows (a skill's, before anything outside was read) are
   trusted as the owner's.
 - Kept cells last until the owner's yes to a post of the row, or the
-  panel, clears them. A table past 5000 rows or 8 MB is kept whole, so a
-  tainted program run holds every post that reads a large table, and a
+  panel, clears them. A table past 5000 rows or 8 MB is kept whole once it
+  changes, so a tainted program run that adds to a large table holds every
+  post that reads it, and a
   clean program run while anything is kept marks what it changes. A
   promoted skill's copy is found only when it holds a kept value whole,
   eight characters or more; a whole-table mark has no value to look for. Which
@@ -1779,6 +1834,10 @@ outside text. Now:
   file from outside, has the files it changed in its folder kept as
   tainted (looked at before and after, up to 20,000 files, skipping
   dependencies and history).
+- Marks that could not be written down are held in memory: a restart before
+  the disk takes them loses them, though health and the log said so.
+- A folder of files moved by a tool is marked only where its own path was:
+  the marked files in it are not followed to the new name.
 - `memory.thread` of a job's thread reads only its latest run: an earlier
   run's history, set aside, is not read and so not judged.
 - Shell and Python output is a source only when the command names

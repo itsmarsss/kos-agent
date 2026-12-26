@@ -340,10 +340,10 @@ fetch_head() {
     git_src rev-parse -q --verify "refs/remotes/origin/$BRANCH^{commit}"
 }
 
-# github_get path out: an answer of GitHub's public API, without a token; its HTTP status on stdout.
+# github_get path out: an answer of GitHub's public API about this repository, without a token; its HTTP status on stdout.
 github_get() {
   curl -sS -m 20 -o "$2" -w '%{http_code}' -H 'Accept: application/vnd.github+json' -H 'User-Agent: kos-update' \
-    "$GITHUB_API/repos/$REPO_SLUG/commits/$1" 2>/dev/null || true
+    "$GITHUB_API/repos/$REPO_SLUG/$1" 2>/dev/null || true
 }
 
 # github_all sha kind out: every page of a commit's check runs or check
@@ -353,7 +353,7 @@ github_all() {
   local sha="$1" kind="$2" out="$3" page=1 dir total=-1
   dir="$(mktemp -d)"
   while [[ "$page" -le "$GITHUB_PAGES" ]]; do
-    [[ "$(github_get "$sha/$kind?per_page=100&page=$page" "$dir/$page.json")" == 200 ]] || { rm -rf "$dir"; return 1; }
+    [[ "$(github_get "commits/$sha/$kind?per_page=100&page=$page" "$dir/$page.json")" == 200 ]] || { rm -rf "$dir"; return 1; }
     total="$(jq -r '.total_count | if type == "number" then . else -1 end' "$dir/$page.json" 2>/dev/null || echo -1)"
     [[ "$total" =~ ^[0-9]+$ ]] || { rm -rf "$dir"; return 1; }
     [[ $((page * 100)) -lt "$total" ]] || break
@@ -363,16 +363,37 @@ github_all() {
   rm -rf "$dir"
 }
 
-# ci_state sha: success, pending, failure, none (no checks), or unreachable
+# full_run: how the newest finished full run of CI on the branch went (nightly,
+# or started by hand): success, failure or unreachable. None yet is success.
+full_run() {
+  local dir event answer=unreachable
+  dir="$(mktemp -d)"
+  for event in schedule workflow_dispatch; do
+    [[ "$(github_get "actions/workflows/ci.yml/runs?branch=$BRANCH&event=$event&status=completed&per_page=1" "$dir/$event.json")" == 200 ]] || { rm -rf "$dir"; printf unreachable; return; }
+  done
+  answer="$(jq -rs 'if all(.[]; .workflow_runs | type == "array") then
+      [.[].workflow_runs[]] | max_by(.created_at) | if . == null or .conclusion == "success" then "success" else "failure" end
+    else "unreachable" end' "$dir"/*.json 2>/dev/null || echo unreachable)"
+  rm -rf "$dir"
+  printf '%s' "$answer"
+}
+
+# ci_state sha [now]: success, pending, failure, none (no checks), or unreachable
 # (GitHub not answering, or its rate limit). Every check run and every check
-# suite on the commit must have finished in success. A passed or failed
-# answer is kept, the rest asked again later.
+# suite on the commit must have finished in success. A skipped job of GitHub
+# Actions counts as passed only when Actions' own `check` succeeded on this
+# commit, every time it ran, and the newest full run passed: what a run leaves
+# out rests on those. Every answer is asked again after CI_RECHECK, as a later
+# run can fail on the same commit; with `now`, a success is always asked again,
+# unless this same tick asked.
 ci_state() {
-  local sha="$1" kept at runs suites state
+  local sha="$1" now="${2:-}" kept at age runs suites state
   if [[ "$(state_get ci_sha)" == "$sha" ]]; then
     kept="$(state_get ci_state)"
     at="$(state_get ci_at)"
-    if [[ "$kept" == success ]] || [[ "$at" =~ ^[0-9]+$ && $((NOW - at)) -lt $CI_RECHECK ]]; then
+    [[ "$at" =~ ^[0-9]+$ ]] || at=0
+    age=$((NOW - at))
+    if [[ "$age" -eq 0 || ( "$age" -gt 0 && "$age" -lt "$CI_RECHECK" && ! ( -n "$now" && "$kept" == success ) ) ]]; then
       printf '%s' "$kept"
       return
     fi
@@ -380,7 +401,8 @@ ci_state() {
   runs="$(mktemp)"
   suites="$(mktemp)"
   state=unreachable
-  if github_all "$sha" check-runs "$runs" && github_all "$sha" check-suites "$suites"; then
+  # The suites first: when they had ended, the check runs read after them are all there and done.
+  if github_all "$sha" check-suites "$suites" && github_all "$sha" check-runs "$runs"; then
     # A suite with no check runs is an App installed on the repository that ran nothing on this commit.
     state="$(jq -rn --slurpfile r "$runs" --slurpfile s "$suites" '
       def judge:
@@ -389,12 +411,26 @@ ci_state() {
         elif any(.items[]; .status != "completed") then "pending"
         elif all(.items[]; .conclusion == "success") then "success"
         else "failure" end;
-      [($r[0] | judge), ($s[0] | .items |= map(select((.latest_check_runs_count // 1) > 0)) | .total = (.items | length) | judge)] as $both
+      # By the id of the App (15368, GitHub Actions): any App can name a check run "check".
+      def actions: .app.id == 15368;
+      def ran: .items |= map(select((.latest_check_runs_count // 1) > 0)) | .total = (.items | length);
+      # Jobs are skipped before `check` begins: until the suites end, one skipped without it is unfinished.
+      def skips($open):
+        [.items[] | select(actions and .name == "check")] as $check
+        | .items |= map(if (actions and .conclusion == "skipped") | not then .
+            elif ($check | length) == 0 then (if $open then .status = "queued" else . end)
+            elif all($check[]; .conclusion == "success") then .conclusion = "success"
+            else . end);
+      ($s[0] | ran) as $suites
+      | [($r[0] | skips(any($suites.items[]; .status != "completed")) | judge), ($suites | judge)] as $both
       | if ($both | index("failure")) then "failure"
         elif ($both | index("unreachable")) then "unreachable"
         elif ($both | index("pending")) then "pending"
         elif ($both | index("none")) then "none"
         else "success" end' 2>/dev/null || echo unreachable)"
+    if [[ "$state" == success ]] && jq -e 'any(.items[]; .conclusion == "skipped")' "$runs" >/dev/null 2>&1; then
+      state="$(full_run)"
+    fi
   fi
   rm -f "$runs" "$suites"
   state_set ci_sha "$sha"
@@ -406,10 +442,10 @@ ci_state() {
 # What an update must never take unattended: what builds the images and
 # what runs as root on this machine (any Dockerfile or Compose file, the
 # images' folder and ignore list, the updater and setup), and the workflows
-# whose passing is the gate. A Compose file is never read from the checkout
+# and scripts/ci, whose passing is the gate and which decide what it takes. A Compose file is never read from the checkout
 # (kosc runs /srv/kos/deploy's), but a new one is held too, for the owner
 # to deploy by hand. Matched on every path a commit touches, renames split.
-HELD_FILES='(^|/)[^/]*Dockerfile[^/]*$|(^|/)[^/]*compose[^/]*\.ya?ml$|^docker/|(^|/)\.dockerignore$|^scripts/vm/|^\.github/workflows/'
+HELD_FILES='(^|/)[^/]*Dockerfile[^/]*$|(^|/)[^/]*compose[^/]*\.ya?ml$|^docker/|(^|/)\.dockerignore$|^scripts/(vm|ci)/|^\.github/workflows/'
 
 # HELD: the files between two commits an update must not take, and every
 # symlink added, changed or removed (git mode 120000). NUL-separated, so a
@@ -788,6 +824,18 @@ set_available() {
   state_set avail_held "$(held_json "$(git_src rev-parse HEAD)" "$target")"
 }
 
+# ci_passed sha: GitHub says now that the commit passed; else the update waits or stops there.
+ci_passed() {
+  case "$(ci_state "$1" now)" in
+    success) return 0 ;;
+    pending) wait_for "the checks on $(short "$1") are still running" ;;
+    none) wait_for "no checks have run on $(short "$1") yet" ;;
+    unreachable) wait_for "GitHub did not say how the checks on $(short "$1") went (unreachable or rate limited)" ;;
+    *) finish refused "$1" "the checks on $(short "$1"), or the last full run they rest on, did not all pass" ;;
+  esac
+  return 1
+}
+
 # compose_ok sha: kosc runs the Compose project setup.sh deployed, as it was; else the update stops there.
 compose_ok() {
   local problem
@@ -934,7 +982,7 @@ kos_ready() {
 }
 
 update() {
-  local target head built running ci before old_previous used ran local_rev was_image was_rev why checked
+  local target head built running before old_previous used ran local_rev was_image was_rev why checked
   STARTED_AT="$NOW"
   inspect_checkout
   if [[ -n "$PROBLEM" ]]; then
@@ -964,14 +1012,7 @@ update() {
       finish refused "$target" "$BRANCH on origin is not ahead of $KOS_DIR/src (it was rewritten, or the checkout has commits of its own)"
       return
     fi
-    ci="$(ci_state "$target")"
-    case "$ci" in
-      success) ;;
-      pending) wait_for "the checks on $(short "$target") are still running"; return ;;
-      none) wait_for "no checks have run on $(short "$target") yet"; return ;;
-      unreachable) wait_for "GitHub did not say how the checks on $(short "$target") went (unreachable or rate limited)"; return ;;
-      *) finish refused "$target" "the checks on $(short "$target") did not all pass"; return ;;
-    esac
+    ci_passed "$target" || return 0
     # Compose, the images, the updater and the workflows are never taken unattended: CI runs the
     # commit's own workflows, so it is no defence against whoever pushed them.
     held_between "$head" "$target"
@@ -1006,6 +1047,8 @@ update() {
     if stuck || ! compose_ok "$head"; then
       return
     fi
+    # Moved to on an earlier tick, a commit may have failed since.
+    ci_passed "$head" || return 0
     STATE_NOW=building
     DETAIL="building $(short "$head")"
     write_status

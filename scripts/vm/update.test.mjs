@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { GOOD_COMPOSE, NEW, OLD, REPO, STORES, STUBS, TOKEN, busy, calls, checks, config, fakeMachine, head, hostState, idle, modeOf, passed, put, request, requestFile, root, runnable, status, store, stub, stubDir, tagged, thisHour, tick, updateDir } from "./updatetest.mjs";
+import { GOOD_COMPOSE, NEW, OLD, REPO, STORES, STUBS, TOKEN, busy, calls, checks, config, fakeMachine, fullRun, head, hostState, idle, modeOf, passed, put, request, requestFile, root, runnable, status, store, stub, stubDir, tagged, thisHour, tick, updateDir } from "./updatetest.mjs";
 
 describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
   fakeMachine();
@@ -229,6 +229,7 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     ["the build context's ignore list", ".dockerignore"],
     ["the updater", "scripts/vm/update.sh"],
     ["a workflow", ".github/workflows/ci.yml"],
+    ["what CI leaves out", "scripts/ci/plan.mjs"],
   ])("never takes a change to %s unattended, and says so", (_what, file) => {
     put("changed", `packages/ui/src/App.tsx\n${file}\n`);
     passed(NEW);
@@ -294,6 +295,152 @@ describe.skipIf(!runnable)("scripts/vm/update.sh", { timeout: 60_000 }, () => {
     expect(readFileSync(stub("github"), "utf8")).toContain("check-runs?per_page=100&page=2");
     expect(head()).toBe(OLD);
     expect(status().last.error).toContain("did not all pass");
+  });
+
+  describe("a job the run left out", () => {
+    const skipped = ["completed", "skipped", "device-ios"];
+    const passedCheck = ["completed", "success", "check"];
+    const ask = (runs, suites) => {
+      checks(NEW, runs, 200, suites);
+      idle();
+      request();
+      tick();
+    };
+
+    it("is taken when Actions' own `check` passed on the commit", () => {
+      ask([["completed", "success", "unit (1)"], skipped, passedCheck]);
+      expect(head()).toBe(NEW);
+    });
+
+    it.each([
+      ["there is no `check`", [["completed", "success", "plan"], skipped]],
+      ["every job was skipped and there is no `check`", [skipped, ["completed", "skipped", "unit"]]],
+      ["`check` itself was skipped", [skipped, ["completed", "skipped", "check"]]],
+      ["`check` failed", [skipped, ["completed", "failure", "check"]]],
+      ["`check` ran twice and failed once", [skipped, passedCheck, ["completed", "failure", "check"]]],
+      ["`check` is another App's", [skipped, ["completed", "success", "check", 7]]],
+      ["another App's run was skipped", [["completed", "skipped", "scan", 7], passedCheck]],
+      ["another job failed", [skipped, passedCheck, ["completed", "failure"]]],
+      ["another job was cancelled", [skipped, passedCheck, ["completed", "cancelled"]]],
+      ["another job timed out", [skipped, passedCheck, ["completed", "timed_out"]]],
+    ])("is refused when %s", (_, runs) => {
+      ask(runs);
+      expect(head()).toBe(OLD);
+      expect(status().last.error).toContain("did not all pass");
+    });
+
+    it.each([
+      ["has not begun", [["completed", "success", "plan"], skipped]],
+      ["is running", [skipped, ["in_progress", null, "check"]]],
+      ["runs again", [skipped, passedCheck, ["queued", null, "check"]]],
+    ])("waits while `check` %s", (_, runs) => {
+      ask(runs, [["in_progress", null]]);
+      expect(head()).toBe(OLD);
+      expect(status().requested).not.toBeNull();
+      expect(status().detail).toContain("still running");
+    });
+  });
+
+  describe("the newest full run of CI", () => {
+    const skipping = [["completed", "skipped", "device-ios"], ["completed", "success", "check"]];
+    const ask = (runs) => {
+      checks(NEW, runs);
+      idle();
+      request();
+      tick();
+    };
+
+    it.each(["failure", "cancelled", "timed_out"])("refuses a commit that left a job out when it ended in %s", (conclusion) => {
+      fullRun(conclusion);
+      ask(skipping);
+      expect(head()).toBe(OLD);
+      expect(status().last.error).toContain("the last full run they rest on, did not all pass");
+    });
+
+    it("does not matter to a commit that ran every job", () => {
+      fullRun("failure");
+      ask([["completed", "success", "check"]]);
+      expect(head()).toBe(NEW);
+    });
+
+    it("is the later of the night's and the one by hand", () => {
+      fullRun("failure", "schedule", "2026-12-20T06:17:00Z");
+      fullRun("success", "workflow_dispatch", "2026-12-20T09:00:00Z");
+      ask(skipping);
+      expect(head()).toBe(NEW);
+    });
+
+    it("is waited for when GitHub does not say", () => {
+      mkdirSync(stub("ci"), { recursive: true });
+      put("ci/full.code", "403");
+      ask(skipping);
+      expect(head()).toBe(OLD);
+      expect(status().detail).toContain("GitHub did not say");
+    });
+  });
+
+  /** Puts times the updater keeps this many seconds back. */
+  const ago = (times) => {
+    const path = join(root, "var/lib/kos-update/state");
+    let kept = readFileSync(path, "utf8");
+    for (const [name, seconds] of Object.entries(times)) kept = kept.replace(new RegExp(`^${name}=.*$`, "m"), `${name}=${Math.floor(Date.now() / 1000) - seconds}`);
+    writeFileSync(path, kept);
+  };
+  /** As if the updater's last question to GitHub was a minute ago. */
+  const aMinuteOn = () => ago({ ci_at: 60 });
+
+  it("asks GitHub again before it takes a commit that had passed, and sees a run that failed since", () => {
+    passed(NEW);
+    idle();
+    tick();
+    expect(status().available).toMatchObject({ sha: NEW, ci: "success" });
+    checks(NEW, [["completed", "success"], ["completed", "failure"]]);
+    aMinuteOn();
+    request();
+    tick();
+    expect(head()).toBe(OLD);
+    expect(status().last.error).toContain("did not all pass");
+  });
+
+  it("sees at the hourly look that a commit which had passed has failed since", () => {
+    passed(NEW);
+    idle();
+    tick();
+    checks(NEW, [["completed", "success"], ["completed", "failure"]]);
+    ago({ ci_at: 3700, checked_at: 3700 });
+    tick();
+    expect(status().available).toMatchObject({ sha: NEW, ci: "failure" });
+  });
+
+  it("asks GitHub once a tick, and for the finished full runs of its own branch", () => {
+    checks(NEW, [["completed", "skipped", "device-ios"], ["completed", "success", "check"]]);
+    idle();
+    request();
+    tick();
+    expect(head()).toBe(NEW);
+    const asked = readFileSync(stub("github"), "utf8").trim().split("\n").map((url) => url.replace(/^.*\/kos-agent\//, ""));
+    const full = (event) => `actions/workflows/ci.yml/runs?branch=main&event=${event}&status=completed&per_page=1`;
+    expect(asked).toEqual([`commits/${NEW}/check-suites?per_page=100&page=1`, `commits/${NEW}/check-runs?per_page=100&page=1`, full("schedule"), full("workflow_dispatch")]);
+  });
+
+  it("does not build a commit it moved to before, once a run on it failed", () => {
+    put("head", NEW);
+    checks(NEW, [["completed", "success"], ["completed", "failure"]]);
+    idle();
+    request();
+    tick();
+    expect(calls()).not.toContain("kosc build");
+    expect(status().last.error).toContain("did not all pass");
+  });
+
+  it("reads the suites before the check runs, so runs of a suite that ended are all there", () => {
+    passed(NEW);
+    idle();
+    request();
+    tick();
+    const asked = readFileSync(stub("github"), "utf8");
+    expect(asked.indexOf("/check-suites?")).toBeGreaterThan(-1);
+    expect(asked.indexOf("/check-suites?")).toBeLessThan(asked.indexOf("/check-runs?"));
   });
 
   it("leaves out a check suite of an App that ran nothing", () => {

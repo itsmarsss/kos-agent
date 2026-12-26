@@ -1,3 +1,5 @@
+import { inQuotes } from "@kos/shared";
+
 import type { KosModule, ModuleContext } from "../modules/loader.js";
 import { requireServices } from "../modules/loader.js";
 import { projectTable, slugify } from "../systems/identifiers.js";
@@ -223,7 +225,19 @@ function defineTasksTools(ctx: ModuleContext): void {
             .all();
       return JSON.stringify(rows);
     },
-    { floor: "safe" },
+    {
+      floor: "safe",
+      // Only the rows it shows count: a task written after reading outside text, until the owner words it anew.
+      untrusted: (input, result, context) => {
+        if (result.isError) return undefined;
+        const table = itemsTable(str(input, "instance"));
+        const outside = context.outsideRows?.(table) ?? [];
+        const kept = new Set(outside === "all" ? [] : outside);
+        const shown = (JSON.parse(result.content) as { id: number; title: string }[]).filter((row) => outside === "all" || kept.has(row.id));
+        // By its title, which an ask names, so the owner knows which task to tick off or reword.
+        return shown[0] && { kind: "stored", where: `${shown.length > 1 ? "tasks, one of them" : "the task"} ${inQuotes(shown[0].title)}` };
+      },
+    },
     { tags: ["tasks"] },
   );
 

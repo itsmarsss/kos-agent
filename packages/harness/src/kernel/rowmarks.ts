@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
+
 import { isSqlWrite } from "../risk/rules.js";
 import type { Db } from "../store/db.js";
 import { ROWID_NAMES } from "../systems/identifiers.js";
-import { isKernelTable, planOf, tableNames } from "../tools/fence.js";
+import { codeOf, isKernelTable, planOf, tableNames } from "../tools/fence.js";
 
 /**
  * What a write made in a tainted turn changed, cell by cell, so a job's
@@ -9,7 +11,7 @@ import { isKernelTable, planOf, tableNames } from "../tools/fence.js";
  * wrote (kernel/jobposts.ts). Told by SQLite itself: each table a write can
  * touch is read before and after it runs, and compared by rowid and column,
  * never guessed from the statement's words. A table past ROWS_MAX rows, or
- * one without rowids, is too big to compare and is marked whole.
+ * one without rowids, is compared as one thing, and marked whole if it changed.
  */
 
 /** A change kept: a row's columns, or a whole table ("*" for both). */
@@ -39,16 +41,18 @@ export interface RowWrites {
   watch(tool: string, input: Record<string, unknown>, tainted: boolean, job?: number): (() => string[]) | undefined;
 }
 
-/** The most rows a table is compared by; past it, a write marks the table whole. */
+/** The most rows a table is compared by; past it, a write to it marks it whole. */
 export const ROWS_MAX = 5000;
-/** The most bytes of cells a table is compared by; past it, a write marks the table whole. */
+/** The most bytes of cells a table is compared by; past it, a write to it marks it whole. */
 export const BYTES_MAX = 8 * 1024 * 1024;
 /** The most marks kept; past it, a table's rows collapse into one whole-table mark. */
 const MARKS_MAX = 5000;
 const ROWID = "__kos_rowid";
+/** The most bytes of a large table read to tell whether it changed; past it, its count of rows and last rowid tell for the rest. */
+const PRINT_MAX = 16 * 1024 * 1024;
 
-/** A table's rows by rowid, each cell as comparable text; "large" past either cap or without rowids. */
-export type TableRows = Map<number, Map<string, string>> | "large";
+/** A table's rows by rowid, each cell as comparable text; past either cap or without rowids, one print of all it holds, `cut` when not all was read. */
+export type TableRows = Map<number, Map<string, string>> | { print: string; cut: boolean };
 export type Snapshot = Map<string, TableRows>;
 
 /** A cell as text two reads of it compare equal by. */
@@ -63,53 +67,67 @@ export function projectTables(db: Db): string[] {
   return tableNames(db).filter((t) => !isKernelTable(t));
 }
 
-/** Read these tables as they are now, each by rowid, or as "large". */
+/** One print of a table too big to keep by row: the same for as long as nothing in it changed. */
+function printOf(db: Db, quoted: string, rowids: boolean): { print: string; cut: boolean } {
+  const hash = createHash("sha256");
+  const { n, last } = db.prepare(`SELECT count(*) AS n, ${rowids ? "max(rowid)" : "NULL"} AS last FROM ${quoted}`).get() as { n: number; last: number | null };
+  let bytes = 0;
+  for (const row of db.prepare(`SELECT * FROM ${quoted}`).raw().iterate() as IterableIterator<unknown[]>) {
+    const text = row.map((value) => { const at = cell(value); return `${at.length}:${at}`; }).join("");
+    hash.update(text);
+    bytes += text.length;
+    if (bytes > PRINT_MAX) break;
+  }
+  return { print: `${n}:${last}:${hash.digest("hex")}`, cut: bytes > PRINT_MAX };
+}
+
+/** Read these tables as they are now, each by rowid or as one print; one not there is left out. */
 export function snapshot(db: Db, tables: readonly string[]): Snapshot {
   const out: Snapshot = new Map();
   for (const table of new Set(tables.map((t) => t.toLowerCase()))) {
     if (isKernelTable(table)) continue;
-    const quoted = `"${table.replace(/"/g, '""')}"`;
-    try {
-      const { n } = db.prepare(`SELECT count(*) AS n FROM ${quoted}`).get() as { n: number };
-      // A column named for the rowid hides it: such a table is marked whole.
-      const hides = (db.prepare(`SELECT name FROM pragma_table_xinfo(?)`).all(table) as { name: string }[]).some((c) => ROWID_NAMES.has(c.name.toLowerCase()));
-      if (n > ROWS_MAX || hides) {
-        out.set(table, "large");
-        continue;
-      }
-      const rows = new Map<number, Map<string, string>>();
-      let bytes = 0;
-      for (const row of db.prepare(`SELECT rowid AS ${ROWID}, * FROM ${quoted}`).iterate() as IterableIterator<Record<string, unknown>>) {
-        const cells = new Map<string, string>();
-        for (const [column, value] of Object.entries(row)) {
-          if (column === ROWID) continue;
-          const text = cell(value);
-          bytes += column.length + text.length;
-          cells.set(column.toLowerCase(), text);
-        }
-        rows.set(Number(row[ROWID]), cells);
-        if (bytes > BYTES_MAX) break;
-      }
-      out.set(table, bytes > BYTES_MAX ? "large" : rows);
-    } catch {
-      // No such table yet, or no rowids: one made by this write is read after it, whole.
-      out.set(table, "large");
-    }
+    const kind = db.prepare(`SELECT wr FROM pragma_table_list(?) WHERE schema = 'main'`).get(table) as { wr: number } | undefined;
+    if (kind) out.set(table, look(db, table, kind.wr === 0));
   }
   return out;
 }
 
+function look(db: Db, table: string, rowids: boolean): TableRows {
+  const quoted = `"${table.replace(/"/g, '""')}"`;
+  // A column named for the rowid hides it: such a table is told as one thing.
+  const byRow = rowids && !(db.prepare(`SELECT name FROM pragma_table_xinfo(?)`).all(table) as { name: string }[]).some((c) => ROWID_NAMES.has(c.name.toLowerCase()));
+  const { n } = db.prepare(`SELECT count(*) AS n FROM ${quoted}`).get() as { n: number };
+  if (!byRow || n > ROWS_MAX) return printOf(db, quoted, byRow);
+  const rows = new Map<number, Map<string, string>>();
+  let bytes = 0;
+  for (const row of db.prepare(`SELECT rowid AS ${ROWID}, * FROM ${quoted}`).iterate() as IterableIterator<Record<string, unknown>>) {
+    const cells = new Map<string, string>();
+    for (const [column, value] of Object.entries(row)) {
+      if (column === ROWID) continue;
+      const text = cell(value);
+      bytes += column.length + text.length;
+      cells.set(column.toLowerCase(), text);
+    }
+    rows.set(Number(row[ROWID]), cells);
+    if (bytes > BYTES_MAX) break;
+  }
+  return bytes > BYTES_MAX ? printOf(db, quoted, true) : rows;
+}
+
 /**
  * What changed between two reads: each row added or changed, by the columns
- * that differ (all of them for a new row), and each large table whole. A
- * row removed is not kept: what is left was there before the write.
+ * that differ (all of them for a new row), and each large table that
+ * changed, whole. A row removed is not kept: what is left was there before
+ * the write. A table `written` names, too big to read to its end, counts as
+ * changed.
  */
-export function changes(before: Snapshot, after: Snapshot): RowMark[] {
+export function changes(before: Snapshot, after: Snapshot, written: readonly string[] = []): RowMark[] {
   const out: RowMark[] = [];
   for (const [table, now] of after) {
     const was = before.get(table);
-    if (now === "large" || was === "large") {
-      out.push({ table, rowid: "*", columns: "*" });
+    if ("print" in now || (was && "print" in was)) {
+      const same = "print" in now && was && "print" in was && now.print === was.print && !(now.cut && written.includes(table));
+      if (!same) out.push({ table, rowid: "*", columns: "*" });
       continue;
     }
     for (const [rowid, cells] of now) {
@@ -203,6 +221,14 @@ const TASK_WRITERS = new Set(["tasks.add", "tasks.complete", "tasks.create_list"
 /** Programs: they can read and write any table. */
 const PROGRAMS = new Set(["skills.run", "skills.test", "shell.run", "python.run"]);
 
+/** The project tables a call other than sql could write: a task tool's own list, any of them for a program. */
+export function couldWrite(db: Db, tool: string, input: Record<string, unknown>): string[] {
+  if (PROGRAMS.has(tool)) return projectTables(db);
+  if (!TASK_WRITERS.has(tool) || typeof input["instance"] !== "string") return [];
+  const list = input["instance"].toLowerCase();
+  return projectTables(db).filter((t) => t.toLowerCase() === `${list}_items`);
+}
+
 /** What a row watcher is told by the kernel. */
 export interface RowWatchDeps {
   marks: { get(): RowMark[]; set(marks: RowMark[]): void };
@@ -214,6 +240,28 @@ export interface RowWatchDeps {
   postTables?: () => string[];
   /** The text of every kept cell now, for spotting a copy of one. */
   markedValues?: () => string[];
+  /** Keeps the cells whose words came from outside, for whoever reads them back (outsiderows.ts). */
+  keepOutside?: (cells: readonly RowMark[]) => void;
+}
+
+/** A value given outright: a literal (each string already a `?`), a parameter or NULL. */
+const GIVEN = String.raw`(?:\?\d*|[:@$]\w+|[+-]?\d+(?:\.\d+)?|null)`;
+const LITERAL_UPDATE = new RegExp(String.raw`^\s*update\s+(?:main\.)?\w+\s+set\s+\w+\s*=\s*${GIVEN}(?:\s*,\s*\w+\s*=\s*${GIVEN})*\s*(?:where\b(?!.*\breturning\b)[^;]*)?;?\s*$`, "is");
+const LITERAL_INSERT = new RegExp(String.raw`^\s*insert\s+into\s+(?:main\.)?\w+\s*(?:\([\w\s,]*\)\s*)?values\s*\(\s*${GIVEN}(?:\s*,\s*${GIVEN})*\s*\)(?:\s*,\s*\(\s*${GIVEN}(?:\s*,\s*${GIVEN})*\s*\))*\s*;?\s*$`, "i");
+
+/** Whether a write puts only values given in it: it copies no cell, whatever its table holds. A quoted name is not judged. */
+export function givesItsValues(sql: string): boolean {
+  const code = codeOf(sql, "keep").replace(/'(?:[^']|'')*'/g, "?");
+  return !/["`[]/.test(code) && (LITERAL_UPDATE.test(code) || LITERAL_INSERT.test(code));
+}
+
+/** Whether an update sets its rows' key: the row moves away from its marks, all it holds copied to another. */
+function movesRows(db: Db, sql: string, tables: readonly string[]): boolean {
+  const set = /\bset\b(.*?)(?:\bwhere\b|$)/is.exec(codeOf(sql, "keep").replace(/'(?:[^']|'')*'/g, "?"))?.[1];
+  if (set === undefined) return false;
+  const columns = [...set.matchAll(/(\w+)\s*=/g)].map((m) => m[1]!.toLowerCase());
+  const keys = tables.flatMap((t) => (db.prepare(`SELECT name FROM pragma_table_xinfo(?) WHERE pk > 0`).all(t) as { name: string }[]).map((c) => c.name.toLowerCase()));
+  return columns.some((c) => ROWID_NAMES.has(c) || keys.includes(c));
 }
 
 /** The shortest kept value a copy of is looked for: shorter ones turn up in ordinary text. */
@@ -235,9 +283,9 @@ export function copiedCells(before: Snapshot, after: Snapshot, values: readonly 
   const out: RowMark[] = [];
   for (const [table, now] of after) {
     const was = before.get(table);
-    if (now === "large") continue;
+    if ("print" in now) continue;
     for (const [rowid, cells] of now) {
-      const old = was === "large" ? undefined : was?.get(rowid);
+      const old = was && !("print" in was) ? was.get(rowid) : undefined;
       const columns = [...cells]
         .filter(([column, text]) => old?.get(column) !== text && kept.some((v) => valueOf(text).includes(v)))
         .map(([column]) => column);
@@ -268,28 +316,37 @@ export function reachesFurther(db: Db, tables: readonly string[]): boolean {
  * Its changes are kept when the turn read outside text before it, or when
  * the call can read a kept or tainted table and so could copy one: a sql
  * write whose plan reads one, or a program while anything is kept (a
- * promoted skill as approved, in a clean turn, aside). A clean write never
- * clears a mark; only the owner's yes to a post of the row, or the
+ * promoted skill as approved, in a clean turn, aside), not when all it puts
+ * is given in the statement. A clean write never clears a mark; only the owner's yes to a post of the row, or the
  * schedule's panel, does. A write to a table with a trigger, or one another
  * table's foreign key points at, is compared over every project table.
  */
 export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
   const { marks } = deps;
+  /** The kept values the owner's promoted code copied into a table a fixed post reads, marked where they landed. */
+  const markCopies = (before: Snapshot, after: Snapshot): void => {
+    const posts = new Set((deps.postTables?.() ?? []).map((t) => t.toLowerCase()));
+    if (!posts.size) return;
+    const copied = copiedCells(before, after, deps.markedValues?.() ?? []).filter((m) => posts.has(m.table));
+    if (copied.length) marks.set(addMarks(marks.get(), copied));
+  };
   /**
-   * The owner's promoted code in a clean turn while anything is kept: its
-   * writes are its own, but a kept value it copied into a table a fixed
-   * post reads is marked where it landed.
+   * A skill may have fetched what it writes, whatever its turn read, so
+   * every cell it changed is outside text; the rows beside them are not. To
+   * a fixed post, the owner's promoted code in a clean turn is the owner's:
+   * its writes are its own, and only a kept value it copied is marked.
    */
-  const ownersCopies = (db: Db): (() => string[]) | undefined => {
-    const present = new Set(projectTables(db).map((t) => t.toLowerCase()));
-    const tables = (deps.postTables?.() ?? []).filter((t) => present.has(t.toLowerCase()));
-    const values = deps.markedValues?.() ?? [];
-    if (!tables.length || !values.some((v) => v.length >= COPY_MIN)) return undefined;
-    const before = snapshot(db, tables);
+  const skillWrites = (db: Db, input: Record<string, unknown>, tainted: boolean, job: number | undefined): (() => string[]) => {
+    const kept = marks.get().length > 0;
+    const owners = !tainted && deps.ownerCode?.("skills.run", input) === true;
+    const before = snapshot(db, projectTables(db));
     return () => {
-      const copied = copiedCells(before, snapshot(db, tables), values);
-      if (copied.length) marks.set(addMarks(marks.get(), copied));
-      return [...new Set(copied.map((m) => m.table))];
+      const after = snapshot(db, projectTables(db));
+      const changed = changes(before, after).map((m) => writtenBy(m, job));
+      if (changed.length) deps.keepOutside?.(changed);
+      if (owners && kept) markCopies(before, after);
+      else if (changed.length && (tainted || (kept && !owners))) marks.set(addMarks(marks.get(), changed));
+      return [...new Set(changed.map((m) => m.table))];
     };
   };
   const tainting = (table: string): boolean => marks.get().some((m) => m.table === table.toLowerCase()) || deps.taintedTable?.(table) === true;
@@ -297,23 +354,27 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
     watch: (tool, input, tainted, job) => {
       const db = dbOf();
       let tables: string[];
+      let written: string[] = [];
       let copies: boolean;
+      // A clean program's changes are outside text only where they hold a kept value; a statement's, where it read a table that does.
+      let copiesOutside = false;
       if (tool === "sql") {
         const sql = typeof input["sql"] === "string" ? input["sql"] : "";
         if (!sql || !isSqlWrite(sql)) return undefined;
         const params = Array.isArray(input["params"]) ? (input["params"] as unknown[]) : [];
         const plan = planOf(db, sql, params);
         tables = plan?.writes ?? projectTables(db);
+        written = tables.map((t) => t.toLowerCase());
         // A write's own table counts: UPDATE t SET a = b copies within the row, through the write cursor alone.
-        copies = plan ? [...plan.reads, ...plan.writes].some(tainting) : marks.get().length > 0;
-      } else if (TASK_WRITERS.has(tool)) {
-        tables = projectTables(db);
-        copies = false;
-      } else if (PROGRAMS.has(tool)) {
-        const owners = !tainted && marks.get().length > 0 && deps.ownerCode?.(tool, input) === true;
-        if (owners) return ownersCopies(db);
-        tables = projectTables(db);
-        copies = marks.get().length > 0;
+        const reached = plan ? [...plan.reads, ...plan.writes] : undefined;
+        const given = plan !== undefined && givesItsValues(sql) && !movesRows(db, sql, plan.writes) && !reachesFurther(db, plan.writes);
+        copies = !given && (reached ? reached.some(tainting) : marks.get().length > 0);
+        copiesOutside = copies && (reached?.some((table) => deps.taintedTable?.(table) === true) ?? true);
+      } else if (tool === "skills.run") {
+        return skillWrites(db, input, tainted, job);
+      } else if (TASK_WRITERS.has(tool) || PROGRAMS.has(tool)) {
+        tables = couldWrite(db, tool, input);
+        copies = PROGRAMS.has(tool) && marks.get().length > 0;
       } else {
         return undefined;
       }
@@ -322,9 +383,12 @@ export function rowWritesOver(dbOf: () => Db, deps: RowWatchDeps): RowWrites {
       if (!tables.length) return undefined;
       const before = snapshot(db, tables);
       return () => {
+        const after = snapshot(db, tables);
         // Which job's own run wrote them, so the owner's trust in that job's rows (PostTemplate.trustRows) covers its writes alone.
-        const changed = changes(before, snapshot(db, tables)).map((m) => writtenBy(m, job));
+        const changed = changes(before, after, written).map((m) => writtenBy(m, job));
+        const outside = tainted || copiesOutside ? changed : copiedCells(before, after, changed.length ? (deps.markedValues?.() ?? []) : []);
         if (changed.length) marks.set(addMarks(marks.get(), changed));
+        if (outside.length) deps.keepOutside?.(outside);
         return [...new Set(changed.map((m) => m.table))];
       };
     },
