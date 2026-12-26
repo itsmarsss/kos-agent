@@ -79,7 +79,7 @@ struct ComposerControlsTests {
 
   /// The chips never pass the room the row leaves them: the Mac's at its default and narrowest window, the phone's on
   /// the narrowest screens and at the largest text, in every mode, with the words heard or not, beside every control.
-  @MainActor @Test func theChipsFitTheirRoom() {
+  @MainActor @Test func theChipsFitTheirRoom() async {
     let now = Date()
     let modes = [ChatMode.ask, ChatMode(.auto, until: .at(now.addingTimeInterval(27_630))), ChatMode(.auto, until: .at(now.addingTimeInterval(40)))]
     let marks: [ComposerChips.Mark] = [.heard, .listening(on: false)]
@@ -87,6 +87,8 @@ struct ComposerControlsTests {
     for mode in modes {
       for mark in marks {
         for state in states {
+          // The main actor is every test's: the measuring lets the others in.
+          await Task.yield()
           for window in [320.0, 380.0] {
             // The box's gutters and padding, then each control and its gap.
             let room = window - 24 - 18 - state.desk.reduce(0) { $0 + ([.stop, .send].contains($1.control) ? 30 : 26) + 6 }

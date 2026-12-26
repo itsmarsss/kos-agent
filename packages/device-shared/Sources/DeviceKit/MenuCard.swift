@@ -69,11 +69,12 @@ private struct MenuCardHost: ViewModifier {
           ForEach(cards) { card in
             let anchor = box[card.anchor]
             MenuCardPlace(anchor: anchor, above: card.above, width: card.width) { Self.chrome(card) }
-              .transition(still ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: Self.hinge(anchor, above: card.above, in: box.size))))
+              .transition(.asymmetric(
+                insertion: still ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: Self.hinge(anchor, above: card.above, in: box.size))),
+                // Gone at once: still on its way out, it would be the one a quick press brings back, without the keyboard.
+                removal: .identity))
           }
         }
-        // Fading out, it is no longer in the way of a press.
-        .allowsHitTesting(!cards.isEmpty)
       }
       .animation(Theme.hover, value: cards.map(\.id))
       #if os(macOS)
