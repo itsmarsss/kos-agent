@@ -108,6 +108,9 @@ public final class VoiceModel: ObservableObject {
   /// One line at each change of state, for the device's log: what happened and counts, never a word that was heard.
   public var log: (String) -> Void = { _ in }
 
+  /// Whether the box holds heard words that what hands-free hears next goes on from.
+  public var carries: () -> Bool = { false }
+
   private let recognizer: SpeechRecognizer
   private let wording: VoiceWords
   /// How long a pause in speaking sends what was heard.
@@ -123,6 +126,8 @@ public final class VoiceModel: ObservableObject {
   private var way = Way.pressed
   /// What this listening hears is for the box.
   private var adds = false
+  /// Pressed over its word that the owner refused it.
+  private var again = false
   /// Send ended it: what is in the box goes once the last words are in.
   private var thenSend = false
   /// Muted, how it listens again when unmuted.
@@ -185,6 +190,23 @@ public final class VoiceModel: ObservableObject {
   /// What is being heard joins the words in the box.
   public var adding: Bool { adds && active }
 
+  /// What is heard is shown after the box's words, and goes with them: more dictated on to them, or, hands-free, the rest
+  /// of what a mute or a Stop cut off (`carries`).
+  public var follows: Bool { adding || (active && way == .open && carries()) }
+
+  /// What it had to say for itself, why it could not listen among it, is read: it goes. Whether there was any.
+  @discardableResult
+  public func dismiss() -> Bool {
+    var said = note != nil
+    note = nil
+    if case .unavailable = state {
+      state = .idle
+      denied = false
+      said = true
+    }
+    return said
+  }
+
   /// Listens for more to put after what is in the box, as a press does. Not while the microphone is on already.
   public func add() {
     guard mic == .off else { return }
@@ -196,7 +218,11 @@ public final class VoiceModel: ObservableObject {
   public func press() {
     guard !muted else { return }
     switch state {
-    case .idle, .unavailable: begin(.pressed)
+    case .idle: begin(.pressed)
+    case .unavailable:
+      let refused = denied
+      begin(.pressed)
+      again = refused
     case .listening:
       // What hands-free heard while KOS worked is not the owner's to send with a press: the press listens afresh.
       if onlyStop { return takeOver(.pressed, dropping: .tookOver) }
@@ -243,30 +269,26 @@ public final class VoiceModel: ObservableObject {
     }
   }
 
-  /// Hands-free on: it listens now and after each thing said. What a press has already heard stays the press's. Off: it stops once what is being said has gone.
-  public func setHandsFree(_ on: Bool) {
-    guard on != handsFree else { return }
-    if muted, !on { return cancel() }
-    handsFree = on
-    log("handsFree \(on ? "on" : "off") reason=owner")
-    if on {
-      failures = 0
-      listened = false
-      if muted {
-        resume = .open
-      } else if !active {
-        begin(.open)
-      } else if way == .pressed, words.isEmpty, state != .finishing {
-        // Turned on under a press before a word: the same listening is hands-free's from here, so the box is the
-        // owner's to type in, no first word is waited for, and what the press paused goes on.
-        way = .open
-        adds = false
-        listened = state == .listening
-        timer?.cancel()
-        rest()
-      }
-    } else if way == .open, state == .asking || (state == .listening && words.isEmpty) {
-      cancel()
+  /// Hands-free on: it listens now and after each thing said, until the cross. What a press has already heard stays the
+  /// press's.
+  public func startHandsFree() {
+    guard !handsFree else { return }
+    handsFree = true
+    log("handsFree on reason=owner")
+    failures = 0
+    listened = false
+    if muted {
+      resume = .open
+    } else if !active {
+      begin(.open)
+    } else if way == .pressed, words.isEmpty, state != .finishing {
+      // Turned on under a press before a word: the same listening is hands-free's from here, so the box is the
+      // owner's to type in, no first word is waited for, and what the press paused goes on.
+      way = .open
+      adds = false
+      listened = state == .listening
+      timer?.cancel()
+      rest()
     }
   }
 
@@ -398,6 +420,7 @@ public final class VoiceModel: ObservableObject {
     if !quietly { note = nil }
     pending = false
     denied = false
+    again = false
     state = .asking
     self.way = way
     during = false
@@ -420,6 +443,8 @@ public final class VoiceModel: ObservableObject {
       log("ended route=denied\(handsFree ? "; handsFree off reason=denied" : "")")
       handsFree = false
       reconnecting = false
+      // Said already, and pressed again: the press puts it away.
+      if again { return state = .idle }
       denied = true
       state = .unavailable(wording.denied)
       return

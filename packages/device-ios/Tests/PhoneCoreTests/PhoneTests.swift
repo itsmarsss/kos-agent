@@ -166,7 +166,7 @@ struct PhoneTests {
     let rig = try await Rig.online()
     rig.phone.reader.on = true
     _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."}]}"#)
-    rig.phone.voice.setHandsFree(true)
+    rig.phone.voice.startHandsFree()
     try await until("listening") { rig.phone.voice.state == .listening }
     _ = try await rig.line.call("chat.show", #"{"chat":"phone:owner","title":"KOS","messages":[{"role":"kos","text":"Hello."},{"role":"kos","text":"Sunny."}]}"#)
     #expect(rig.speaker.said.isEmpty)

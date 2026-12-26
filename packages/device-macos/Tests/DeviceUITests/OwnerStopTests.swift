@@ -41,7 +41,7 @@ struct OwnerStopTests {
     }
 
     func listen(saying words: String? = nil) async {
-      voice.setHandsFree(true)
+      voice.startHandsFree()
       for _ in 0..<40 { await Task.yield() }
       if let words { speech.heard?(words, false) }
     }

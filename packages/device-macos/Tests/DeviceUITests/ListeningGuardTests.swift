@@ -13,7 +13,7 @@ import Testing
 struct ListeningGuardTests {
   private func handsFree() async -> VoiceModel {
     let voice = VoiceModel(recognizer: RenderSpeech())
-    voice.setHandsFree(true)
+    voice.startHandsFree()
     for _ in 0..<40 { await Task.yield() }
     return voice
   }
@@ -82,7 +82,7 @@ struct ListeningGuardTests {
 
   /// No notice came: whatever would open the microphone finds the Mac out of sight, and does not.
   @Test func nothingOpensTheMicrophoneOutOfTheOwnersEyes() async {
-    let opens: [(VoiceModel) -> Void] = [{ $0.press() }, { $0.hold() }, { $0.setHandsFree(true) }]
+    let opens: [(VoiceModel) -> Void] = [{ $0.press() }, { $0.hold() }, { $0.startHandsFree() }]
     for (index, open) in opens.enumerated() {
       let mac = Seen()
       let speech = RenderSpeech()
@@ -119,7 +119,7 @@ struct ListeningGuardTests {
       var sent = 0
       voice.send = { _, _, _ in sent += 1 }
       _ = ListeningGuard(voice: voice, away: mac.watch)
-      voice.setHandsFree(true)
+      voice.startHandsFree()
       await settle()
       speech.heard?("open the rep", false)
       if muted { voice.mute() }
