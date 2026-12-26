@@ -1950,7 +1950,8 @@ ends it, hands-free and a mute with it. What was being heard waits, unsent,
 in that chat's box ("Not sent: kept in the other chat."; `ChatModel.hears`).
 Words typed while no chat is shown are kept for the KOS they were typed to.
 On the iPhone another tab, or an artifact opened, is another place: it ends the listening too, and
-what was heard waits in the chat's box.
+what was heard waits in the chat's box; what the owner had finished saying,
+its last words still on their way, goes at once (`Phone.leaveChat`).
 A Send still waiting for the last words is called off by a Stop, the cross,
 a mute, a key or another chat, and by the line to KOS dropping.
 
@@ -1959,8 +1960,14 @@ also loses it: a last result that is empty or holds only the tail, a
 partial that starts over after a breath. What is shown and sent is never
 less than was heard (`Utterance`): an empty result changes nothing, a much
 shorter last one is ignored, a partial that starts over follows what came
-before it. When the thing said ends, by the last result, by an error, by
-the wait for a last result running out, what was heard is sent. "Heard
+before it. Words go only at the owner's own pause or press: after one, what
+was heard is sent by the last result, by an error, or by the wait for a
+last result running out. A recognizer that ends by itself before that (its
+time limit, in a long sentence) is started again and the sentence goes on.
+A listening cut off by anything else, a call, Siri, an alarm, another
+microphone or a recognizer's error, sends nothing: what was heard waits in
+the box with "Interrupted", hands-free does not go on from it, and a press
+is over (`VoiceModel.cutShort`). "Heard
 nothing" is said only when no word ever was. Words not sent on purpose are
 never dropped silently: the chat says why ("Not sent: KOS is working. Hold
 to talk.", "Not sent: stopped.", "Not sent: muted.", "KOS is paused on
@@ -2081,8 +2088,11 @@ asleep or under its screen saver nothing opens it, a key, a retry or a
 session's end included; hands-free that finds it so twice in a row is off.
 On the iPhone another app over KOS, or the lock, ends it the same way, and
 nothing opens it until KOS is on screen (`Phone.background`). A call, Siri
-or an alarm that takes the sound is a failure like any other: a press ends
-with "Interrupted", hands-free shows "Reconnecting…" and tries again.
+or an alarm that takes the sound cuts it off, as above: a press ends with
+"Interrupted", and hands-free shows "Reconnecting…" until iOS says the sound
+is given back. iOS does not always say, so after ten seconds it tries, and
+every ten after that, but not while another app is playing. A press of the
+owner's tries at once.
 Replies are not read aloud into an open microphone: with **Speak replies**
 on, the chat's head shows the speaker struck through meanwhile.
 
@@ -2192,7 +2202,8 @@ stops everything, as before.
 
 A key held sends on release and not before: a recognizer that ends by
 itself under the key (a long pause, its own time limit) is started again,
-and what it had heard is kept and sent with the rest.
+and what it had heard is kept and sent with the rest. One that will not
+start again cuts the listening off, and the words wait in the box.
 
 **The bar.** The bar at the top of the screen is as wide as what it says
 and never wider than the screen's free part, under the menu bar and the
