@@ -344,7 +344,9 @@ among them, and the pause stays yours (`talkchord.ts`).
   the computer alone it is held to that and nothing is asked. Elsewhere it
   sends your voice to Google, so the first press hears nothing and says so
   over the box, with **Allow**: that turns the setting on, listens, and is
-  not asked again until you turn it off. It shows the words as you say them and offers hands-free (the
+  not asked again until you turn it off. Allow also
+  picks Chrome's recognition over your KOS's: a route set in KOS later is
+  used once the setting is off again. It shows the words as you say them and offers hands-free (the
   repeat button: it listens again after each thing said, until you turn
   it off or close the panel).
 
