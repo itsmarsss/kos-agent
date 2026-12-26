@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { promisify } from "node:util";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -134,8 +135,8 @@ describe("the shell jail", { timeout: 30_000 }, () => {
     expect(p).toContain('(deny network-outbound (remote ip "*:4318"))');
     expect(p).toContain('(deny network-bind (local ip "*:4317"))');
     expect(p).toContain('(allow file-write* (subpath "/w")');
-    expect(kosPorts({ KOS_PORT: "4420" })).toEqual([4420, 4421, 4422, 9225, 4327]);
-    expect(kosPorts({ KOS_DEVICE_LAN_PORT: "4500", KOS_BROWSER_PORT: "9300", KOS_GOOGLE_PORT: "4400" })).toEqual([4317, 4318, 4500, 9300, 4400]);
+    expect(kosPorts({ KOS_PORT: "4420" })).toEqual([4420, 4421, 4422, 9225, 4327, 9229]);
+    expect(kosPorts({ KOS_DEVICE_LAN_PORT: "4500", KOS_BROWSER_PORT: "9300", KOS_GOOGLE_PORT: "4400" })).toEqual([4317, 4318, 4500, 9300, 4400, 9229]);
   });
 
   it("denies reading this boot's write key and KOS's keys, after every allow", () => {
@@ -237,6 +238,8 @@ own.close();`,
       expect(p).toContain("(deny appleevent-send)");
       expect(p.includes("(deny signal (target others))")).toBe(sealed);
       expect(p).toContain("(deny user-preference-write)");
+      expect(p).toContain("(deny job-creation)");
+      expect(p).toContain("(deny signal)\n(allow signal (target same-sandbox))");
       for (const program of HANDOFF_PROGRAMS) expect(p).toContain(`(literal "${program}")`);
       expect(p.includes("(deny mach-lookup)")).toBe(sealed);
     }
@@ -259,11 +262,11 @@ own.close();`,
     return { code: ran.exitCode, out: `${ran.stdout}${ran.stderr}`.trim() };
   };
 
-  it.runIf(process.platform === "darwin")("refuses an approved run open, osascript, automator, shortcuts and defaults", async () => {
+  it.runIf(process.platform === "darwin")("refuses an approved run open, osascript, automator, shortcuts, defaults and launchctl", async () => {
     const dir = mkdtempSync(join(tmpdir(), "kos-jail-handoff-"));
     try {
       // Only harmless forms: were the deny missing, none of these would launch an app or ask the owner anything.
-      for (const command of ["/usr/bin/open -h", "/usr/bin/osascript -e 'return 1'", "/usr/bin/automator -h", "/usr/bin/shortcuts --help", "/usr/bin/defaults help", "open -h"]) {
+      for (const command of ["/usr/bin/open -h", "/usr/bin/osascript -e 'return 1'", "/usr/bin/automator -h", "/usr/bin/shortcuts --help", "/usr/bin/defaults help", "/bin/launchctl help", "open -h"]) {
         // 126: the shell found the program and was not let run it.
         const ran = await approved(dir, `${command} >/dev/null 2>&1; echo $?`);
         expect(ran.out, command).toBe("126");
@@ -303,7 +306,160 @@ try { process.kill(-child.pid, "SIGTERM"); console.log("stopped"); } catch (e) {
     }
   });
 
-  it.runIf(process.platform === "darwin")("still lets an approved run use git, npm and a node test server", async () => {
+  /**
+   * Looks into a process as `ps eww` does, by the kernel's own calls, and
+   * says only what it could reach: never a process's text. `task` is a
+   * debugger's way in, asked for its harmless name port.
+   */
+  const LOOK = `import ctypes, subprocess, sys
+pid, value = int(sys.argv[1]), sys.argv[2].encode()
+c = ctypes.CDLL(None, use_errno=True)
+seen = []
+for how, name in ((49, "procargs2"), (38, "procargs")):
+    mib, size, buf = (ctypes.c_int * 3)(1, how, pid), ctypes.c_size_t(1 << 20), ctypes.create_string_buffer(1 << 20)
+    if c.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) == 0 and value in buf.raw[:size.value]: seen.append(name)
+if value in subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True).stdout: seen.append("folder")
+if c.proc_pidpath(pid, ctypes.create_string_buffer(4096), 4096) > 0: seen.append("path")
+port = ctypes.c_uint(0)
+if c.task_name_for_pid(ctypes.c_uint.in_dll(c, "mach_task_self_"), pid, ctypes.byref(port)) == 0: seen.append("task")
+print(" ".join(seen) or "nothing")`;
+  const EVERYTHING = "procargs2 procargs folder path task";
+
+  it.runIf(process.platform === "darwin")("shows a jailed program its own processes' environment, and nobody else's", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "kos-jail-processes-")));
+    writeFileSync(join(dir, "look.py"), LOOK);
+    writeFileSync(join(dir, "wait.mjs"), "console.log('up'); setTimeout(() => {}, 30_000);");
+    const value = `made-up-${process.pid}-${Date.now()}`;
+    const inside = join(dir, value);
+    mkdirSync(inside);
+    const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, TMPDIR: dir };
+    const wait = [join(dir, "wait.mjs"), `arg-${value}`];
+    const jail = { workspaceRoot: dir, homes: [], kosPorts: [], secretFiles: [] };
+    const other = jailedProgram(process.execPath, wait, jail);
+    // One outside any jail, as KOS's engine is, and one in another run's jail of the very same profile.
+    const processes = [spawn(process.execPath, wait, { cwd: inside, env: { ...env, MADE_UP: value } }), spawn(other.file, other.args, { cwd: inside, env: { ...env, MADE_UP: value } })];
+    try {
+      await Promise.all(processes.map((p) => once(p.stdout, "data")));
+      for (const { pid } of processes) {
+        const look = `python3 look.py ${pid} ${value}`;
+        // Unjailed it is all there to see, so what the jail shows is the jail's doing.
+        expect((await promisify(execFile)("/bin/sh", ["-c", look], { cwd: dir, env })).stdout.trim()).toBe(EVERYTHING);
+        const jailed = async (command: string, sealed: boolean): Promise<string> => {
+          const ran = await runCaptured(jailedCommand(command, { ...jail, sealed }), { cwd: dir, env, timeoutMs: CHILD_MS, maxOutput: 10_000 });
+          return `${ran.stdout}${ran.stderr}`.trim();
+        };
+        for (const sealed of [false, true]) expect(await jailed(look, sealed), `sealed ${sealed}`).toBe("nothing");
+        // pgrep asks a system daemon, which tells arguments to an approved run (docs/security.md) but an environment to none.
+        expect(await jailed(`pgrep -f arg-${value} 2>/dev/null | grep -cx ${pid}`, true)).toBe("0");
+        expect(await jailed(`pgrep -f MADE_UP=${value} | grep -cx ${pid}`, false)).toBe("0");
+      }
+      const own = await approved(dir, `cd ${value}; MADE_UP=${value} "${process.execPath}" ../wait.mjs own-${value} >/dev/null & sleep 1; python3 ../look.py $! ${value}; pgrep -f own-${value} | grep -cx $!; pkill -f own-${value} && echo stopped`);
+      expect(own.out.split("\n").slice(0, 3)).toEqual([EVERYTHING, "1", "stopped"]);
+    } finally {
+      for (const p of processes) p.kill("SIGKILL");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === "darwin")("lets no run signal a process outside it, nor so open a Node program's debugger", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "kos-jail-signals-")));
+    const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: dir, TMPDIR: dir };
+    // As KOS stands to a run: a Node program outside, in the run's own process group (a daemon's, an MCP server's) and in another.
+    writeFileSync(join(dir, "host.mjs"), `import { spawn } from "node:child_process";
+const [file, args, detached] = JSON.parse(process.argv[2]);
+const run = spawn(file, [...args, String(process.pid)], { detached, stdio: ["ignore", "inherit", "ignore"] });
+run.on("close", () => setTimeout(() => process.exit(0), 300));`);
+    try {
+      for (const [sealed, detached] of [[false, false], [false, true], [true, false], [true, true]]) {
+        const jailed = jailedProgram("/bin/sh", ["-c", 'kill -USR1 "$0" 2>/dev/null && echo signalled || echo refused; /bin/sleep 9 & kill $! && echo own'], { workspaceRoot: dir, homes: [], kosPorts: [], secretFiles: [], ...(sealed ? { sealed } : {}) });
+        const host = await promisify(execFile)(process.execPath, ["--inspect-port=0", "host.mjs", JSON.stringify([jailed.file, jailed.args, detached])], { cwd: dir, env });
+        expect(`${host.stdout}${host.stderr}`.trim(), `sealed ${sealed}, detached ${detached}`).toBe("refused\nown");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === "darwin")("keeps a sealed run with the network to the workspace's unix sockets", async () => {
+    // Short, as a socket's path must be.
+    const dir = realpathSync(mkdtempSync("/tmp/kos-s-"));
+    const servers = ["ws", "out"].map((name) => {
+      mkdirSync(join(dir, name));
+      return createServer((_q, r) => r.end("up")).listen(join(dir, name, "s"));
+    });
+    writeFileSync(join(dir, "ws", "ask.mjs"), `import { connect } from "node:net";
+for (const path of process.argv.slice(2)) await new Promise((done) => connect(path).on("connect", function () { console.log("reached"); this.destroy(); done(); }).on("error", (e) => { console.log(e.code); done(); }));`);
+    try {
+      await Promise.all(servers.map((s) => s.listening || once(s, "listening")));
+      const jailed = jailedProgram(process.execPath, [join(dir, "ws", "ask.mjs"), join(dir, "ws", "s"), join(dir, "out", "s")], { workspaceRoot: join(dir, "ws"), homes: [], kosPorts: [], secretFiles: [], sealed: true });
+      const ran = await runCaptured(jailed, { cwd: join(dir, "ws"), env: { PATH: "/usr/bin:/bin" }, timeoutMs: CHILD_MS, maxOutput: 10_000 });
+      expect(`${ran.stdout}${ran.stderr}`.trim().split("\n")).toEqual(["reached", "EPERM"]);
+    } finally {
+      for (const s of servers) s.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // On GitHub's Macs only: a launchd job and a signed debugger are things the owner's Mac may ask them about.
+  it.runIf(process.platform === "darwin" && process.env.GITHUB_ACTIONS === "true")("lets no run start, stop or read a launchd job, nor hold another process's task", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "kos-jail-launchd-")));
+    const env = { PATH: "/usr/bin:/bin", HOME: dir, TMPDIR: dir };
+    const value = `made-up-${process.pid}-${Date.now()}`;
+    const domain = `gui/${process.getuid!()}`;
+    const label = `com.example.${value}`;
+    const plist = (name: string): string => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Label</key><string>${name}</string><key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>touch ${dir}/${name}.ran; exec sleep 60</string></array><key>EnvironmentVariables</key><dict><key>MADE_UP</key><string>${value}</string></dict><key>RunAtLoad</key><true/></dict></plist>`;
+    const outside = async (command: string): Promise<string> => (await promisify(execFile)("/bin/sh", ["-c", `${command} 2>&1; true`], { cwd: dir, env })).stdout.trim();
+    const jails = [false, true].map((sealed) => async (command: string): Promise<string> => {
+      const ran = await runCaptured(jailedCommand(`${command} 2>&1`, { workspaceRoot: dir, homes: [], kosPorts: [], secretFiles: [], sealed }), { cwd: dir, env, timeoutMs: CHILD_MS, maxOutput: 100_000 });
+      return ran.stdout.trim();
+    });
+    // A copy, so what is tested is the rules and not the list of programs refused by path.
+    await outside("cp /bin/launchctl ctl && codesign -f -s - ctl");
+    writeFileSync(join(dir, "job.plist"), plist(label));
+    // A debugger's three ways to a process: its control, read and name ports. Signed as one, so the sandbox is what refuses it.
+    writeFileSync(join(dir, "task.c"), `#include <stdio.h>
+#include <stdlib.h>
+#include <mach/mach.h>
+kern_return_t task_read_for_pid(mach_port_name_t, int, mach_port_name_t *);
+kern_return_t task_name_for_pid(mach_port_name_t, int, mach_port_name_t *);
+int main(int c, char **v) {
+  int pid = atoi(v[1]);
+  mach_port_t t;
+  printf("%d%d%d", task_for_pid(mach_task_self(), pid, &t) == 0, task_read_for_pid(mach_task_self(), pid, &t) == 0, task_name_for_pid(mach_task_self(), pid, &t) == 0);
+}`);
+    writeFileSync(join(dir, "debugger.plist"), '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.cs.debugger</key><true/><key>com.apple.security.get-task-allow</key><true/></dict></plist>');
+    writeFileSync(join(dir, "wait.c"), "#include <unistd.h>\nint main(void) { sleep(60); return 0; }");
+    await outside("for p in task wait; do clang -o $p $p.c && codesign -f -s - --entitlements debugger.plist $p; done");
+    const target = spawn(join(dir, "wait"), { stdio: "ignore" });
+    try {
+      await outside(`launchctl bootstrap ${domain} job.plist`);
+      expect(await outside(`./ctl print ${domain}/${label}`)).toContain(value);
+      expect(await outside(`./task ${target.pid}`)).toBe("111");
+      for (const [i, jailed] of jails.entries()) {
+        expect(await jailed(`./ctl print ${domain}/${label}`)).not.toContain(value);
+        await jailed(`./ctl kill SIGTERM ${domain}/${label}; ./ctl bootout ${domain}/${label}`);
+        expect(await outside(`launchctl print ${domain}/${label}`)).toContain("state = running");
+        const made = `${label}.${i}`;
+        writeFileSync(join(dir, "made.plist"), plist(made));
+        await jailed(`./ctl bootstrap ${domain} made.plist; ./ctl load made.plist; ./ctl submit -l ${made}.s -- /usr/bin/touch ${dir}/${made}.ran`);
+        await new Promise((r) => setTimeout(r, 1500));
+        expect(existsSync(join(dir, `${made}.ran`))).toBe(false);
+        await outside(`launchctl remove ${made}; launchctl remove ${made}.s`);
+        expect(await jailed(`./task ${target.pid}`)).toBe("000");
+      }
+      // The same launchctl, unjailed, starts one: the check above can fail.
+      await outside(`./ctl submit -l ${label}.s -- /usr/bin/touch ${dir}/control.ran`);
+      await expect.poll(() => existsSync(join(dir, "control.ran")), { timeout: 5000 }).toBe(true);
+    } finally {
+      target.kill("SIGKILL");
+      await outside(`launchctl remove ${label}.s; launchctl bootout ${domain}/${label}`);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === "darwin")("still lets an approved run use git, npm, a node test server, python and Xcode's tools", async () => {
     const dir = mkdtempSync(join(tmpdir(), "kos-jail-tools-"));
     writeFileSync(join(dir, "server.mjs"), `import { createServer } from "node:http";
 const s = createServer((_q, r) => r.end("up"));
@@ -315,6 +471,11 @@ s.listen(0, "127.0.0.1", async () => { console.log(await (await fetch("http://12
       expect(npm).toEqual({ code: 0, out: "ok" });
       const node = await approved(dir, `"${process.execPath}" server.mjs`);
       expect(node).toEqual({ code: 0, out: "up" });
+      writeFileSync(join(dir, "hi.c"), '#include <stdio.h>\nint main(void) { puts("built"); return 0; }\n');
+      // Xcode may grumble that its cache in the user's temp folder is not the run's to write.
+      expect(await approved(dir, "xcrun --find clang >/dev/null 2>&1 && clang -o hi hi.c 2>/dev/null && ./hi")).toEqual({ code: 0, out: "built" });
+      expect(await approved(dir, `python3 -c 'import subprocess; print(subprocess.check_output(["echo", "up"], text=True).strip())'`)).toEqual({ code: 0, out: "up" });
+      expect(await approved(dir, "killall -0 no-such-program 2>/dev/null; echo $?")).toEqual({ code: 0, out: "1" });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
