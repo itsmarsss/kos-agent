@@ -1905,10 +1905,12 @@ The chat window's microphone turns what the owner says into their next
 message. It is one machine on every device (`VoiceModel` in device-shared;
 `voice.ts` in KOS for Chrome, held to it by a test): idle, asking leave to
 listen, listening with the words so far in the field, finishing, or
-unavailable, with why. Three ways in:
+unavailable, with why. The row under the field says which it is: the
+microphone at its end, and while it is open the cross and sound bars at
+its start ([components.md](components.md), `MessageBox`). Three ways in:
 
 - **a press** of the button listens until the owner stops talking: a
-  pause after their words, or a second press, sends. It waits twenty
+  pause after their words, or Send, sends. It waits twenty
   seconds for a first word, through the recognizer's own shorter waits
   (it is started again under the press), and only then stops by itself,
   with "Heard nothing";
@@ -1921,8 +1923,15 @@ unavailable, with why. Three ways in:
   pressed, it is the owner's hand like any key. A shortcut every app uses
   (⌘C, ⌘V, ⌘Q, ⌘Tab, the screenshot keys) cannot be chosen. KOS never
   presses the talk key itself: `keys.press` refuses it, as it does ⌥⌘K;
-- **hands-free** (the repeat button beside the microphone, there before
-  any press) listens again after each thing said. There is no wake word.
+- **hands-free** (the repeat button, there while a press is heard) listens
+  again after each thing said, a pause sending each. There is no wake word.
+
+**Dictating on to words in the box.** With words there the button is Send,
+and Send held listens for more ("Dictate more": also in its menu, ⌘D, a
+VoiceOver action, and a press of the wave at the end of the first line).
+What is heard joins the words in the box, marked as heard, and waits
+there, on a pause too: only Send sends, all of it together. The cross
+drops only what was being heard (`VoiceModel.add`, `ChatModel.join`).
 
 **Words heard are never lost.** A recognizer revises what it heard and
 also loses it: a last result that is empty or holds only the tail, a
@@ -1950,9 +1959,9 @@ listening over drops what came before it, and says "Earlier words dropped."
 the moment heard words enter the box, kept there or given back by KOS, until
 it is empty, whatever is sent from it goes as heard: `"voice": true`,
 `"duringSession": true` where any of it was, and `heardAgo` (below). What the
-owner adds, corrects or types over does not lift the mark, and a small
-chip among the box's controls shows it (`HeardChip`; `HeardIcon` in KOS for
-Chrome; "Heard, not typed"). Emptying the box lifts it: deleted, cleared or sent. After that, two or more heard words
+owner adds, corrects or types over does not lift the mark, and a small wave
+at the end of the first line shows it ("Heard, not typed"; pressed, it
+dictates more and lifts nothing). Emptying the box lifts it: deleted, cleared or sent. After that, two or more heard words
 coming back whole in one step, as by an undo or a paste, mark it again. Not
 caught, and so typed: the same words typed again, a phrase corrected before
 it was cut or cleared, part of one, and one word alone (a phrase in a
@@ -1971,7 +1980,7 @@ chat already shows the same words from before. KOS for Chrome does the same
 ([browser-extension.md](browser-extension.md)).
 
 **Hands-free is the owner's switch.** Once on, it stays on until the owner
-turns it off (the repeat button, the cross, **Stop listening** in the menu
+turns it off (the cross, **Stop listening** in the menu
 bar's panel), or one of exactly these happens: the display or the Mac
 sleeps, the screen locks or its saver starts, another user is switched to
 (`ListeningGuard`, on the watch computer sessions end on, `OwnerAway`); **Pause KOS on this Mac** is turned on; or macOS
@@ -1995,14 +2004,14 @@ owner took it back. Nothing else turns it off:
   being hidden changes nothing.
 
 **Mute.** While the microphone is on, one button mutes it and unmutes it:
-on the session's bar, in the chat window (where hands-free is on, the
-microphone is that button) and as a row of the menu bar's panel; ⌃⌥⌘M does
+on the session's bar, in the chat window and on the iPhone (where
+hands-free is on, the lit microphone is that button) and as a row of the menu bar's panel; ⌃⌥⌘M does
 the same in any app. The key is KOS for Mac's only while it really has it
 (`OwnKeys.bindMute`, asked at launch and each time KOS for Mac comes to
 the front): with a macOS shortcut or another app on it, it is not shown
 beside Mute, and pressed it is the owner's hand like any key. It is a
 place on the keyboard, the M of a US one: on AZERTY that is the key marked
-with a comma. Only KOS for Mac has a mute.
+with a comma.
 
 - Muted, nothing is captured: the audio engine is stopped, its tap taken
   off and the engine let go, the recognizer's task cancelled, and a buffer
