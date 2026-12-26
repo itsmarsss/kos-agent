@@ -299,8 +299,8 @@ public final class HomeModel: ObservableObject {
   @Published public var takeover: Takeover = .standard
   /// The key held to talk, as a Mac writes it; none when there is none.
   @Published public var talkKey: String?
-  /// Another app has that key, so it does nothing here.
-  @Published public var talkKeyTaken = false
+  /// Why that key does nothing here, when it cannot be had.
+  @Published public var talkKeyProblem: String?
   /// Apple's servers may turn the owner's voice to words where this Mac cannot itself.
   @Published public var speechServers = false
   /// While KOS works this Mac, hands-free takes Stop and nothing else.

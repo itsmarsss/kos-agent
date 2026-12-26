@@ -2,7 +2,8 @@ import Carbon
 import DeviceCore
 
 /// One key combination that works whichever app is in front: the chat
-/// window's, ⌥⌘K, and the one held to talk. Carbon's hot key, which macOS
+/// window's, ⌥⌘K, the microphone's mute, ⌃⌥⌘M, the owner's stop key and the
+/// one held to talk. Carbon's hot key, which macOS
 /// gives without a permission, where watching every key would need Input
 /// Monitoring; it says when the key comes up too, which is what holding one needs.
 @MainActor

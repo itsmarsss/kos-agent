@@ -198,32 +198,36 @@ public struct ChatView: View {
         Text(hint).font(.kos(.tiny)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 2)
       }
       // Listening, what is heard stands where what is typed does; the draft waits under it, as it was.
-      ZStack(alignment: .topLeading) {
-        TextField("", text: $model.draft, axis: .vertical)
-          .textFieldStyle(.plain)
-          .lineLimit(1...12)
-          .focused($typing)
-          // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
-          .disabled(!model.usable || hearing)
-          .onSubmit(sendDraft)
-          .onChange(of: model.menu?.token.raw) { picked = 0 }
-          .onChange(of: typing) { if typing { model.readSelection() } }
-          .onChange(of: model.draft) { voice.note = nil }
-          .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape]) { press in menuKey(press) }
-          // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
-          .overlay(alignment: .topLeading) {
-            if model.draft.isEmpty && !hearing {
-              Text(voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
-                .foregroundStyle(Theme.faint)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .allowsHitTesting(false)
+      HStack(alignment: .top, spacing: 6) {
+        ZStack(alignment: .topLeading) {
+          TextField("", text: $model.draft, axis: .vertical)
+            .textFieldStyle(.plain)
+            .lineLimit(1...12)
+            .focused($typing)
+            // Hands-free with nothing heard yet leaves the box the owner's: they may type while it listens.
+            .disabled(!model.usable || hearing)
+            .onSubmit(sendDraft)
+            .onChange(of: model.menu?.token.raw) { picked = 0 }
+            .onChange(of: typing) { if typing { model.readSelection() } }
+            .onChange(of: model.draft) { voice.note = nil }
+            .onKeyPress(keys: [.upArrow, .downArrow, .tab, .escape]) { press in menuKey(press) }
+            // The hint drawn here, not as the field's own: in the faint grey, on one line, cut at its end, as the dashboard's.
+            .overlay(alignment: .topLeading) {
+              if model.draft.isEmpty && !hearing {
+                Text(voice.muted ? "Muted" : voice.waitingOpen ? openHint : model.quote == nil ? "Message KOS, / for commands, @ to name things" : "Ask about the selection")
+                  .foregroundStyle(Theme.faint)
+                  .lineLimit(1)
+                  .truncationMode(.tail)
+                  .allowsHitTesting(false)
+              }
             }
+            .opacity(hearing ? 0 : 1)
+          if hearing {
+            Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening)
           }
-          .opacity(hearing ? 0 : 1)
-        if hearing {
-          Heard(words: voice.words, asking: voice.state == .asking, live: voice.state == .listening)
         }
+        // On the first line, over the round buttons' column.
+        if model.draftHeard && !hearing { HeardIcon().frame(width: 30, height: 19) }
       }
       HStack(spacing: 6) {
         if let models = model.models, models.offered {
@@ -249,14 +253,19 @@ public struct ChatView: View {
           voice.setHandsFree(!voice.handsFree)
         }
         .disabled(!model.usable)
-        if voice.active || voice.handsFree {
+        if voice.mic != .off {
           IconButton(symbol: "xmark", label: "Stop listening") { voice.cancel() }
         }
-        IconButton(
-          symbol: voice.active ? "mic.fill" : "mic", label: voice.listening ? "Send what I said" : "Talk once: listens until you stop talking, then sends",
-          lit: voice.active
-        ) { voice.press() }
-          .disabled(!model.usable)
+        // Hands-free sends by itself, so the microphone there is its mute, which works whatever the line is at.
+        if voice.handsFree || voice.muted {
+          MicButton(mic: voice.mic, key: voice.muteKey, toggle: voice.toggleMute)
+        } else {
+          IconButton(
+            symbol: voice.active ? "mic.fill" : "mic", label: voice.listening ? "Send what I said" : "Talk once: listens until you stop talking, then sends",
+            lit: voice.active
+          ) { voice.press() }
+            .disabled(!model.usable)
+        }
         // While this chat has something going, the button stops it; words typed meanwhile still go with Return.
         if model.busy {
           Button(action: model.stop) {
@@ -357,10 +366,7 @@ public struct ChatView: View {
       model.take(options[min(picked, options.count - 1)])
       return
     }
-    guard canSend else { return }
-    let words = model.draft
-    model.draft = ""
-    model.say(words)
+    if canSend { model.sendDraft() }
   }
 }
 

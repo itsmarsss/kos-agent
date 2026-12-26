@@ -168,6 +168,124 @@ struct VoiceRulesTests {
     #expect(!TalkKey.isCommon(KeyCombo(code: 47, modifiers: [.control, .option])))
   }
 
+  /// The key that mutes also unmutes: KOS never presses it, and it cannot be the one held to talk, or one that stops.
+  @Test func theMuteKeyIsTheOwnersAlone() throws {
+    #expect(OwnKeys.mute.label == "⌃⌥⌘M")
+    #expect(OwnKeys.refusal(OwnKeys.mute) != nil)
+    #expect(TalkKey.isCommon(OwnKeys.mute))
+    #expect(TalkKey.resolve(kept: try #require(OwnKeys.mute.text), standardFree: true) == nil)
+    #expect(!StopKey.allCases.contains { $0.combo == OwnKeys.mute } && OwnKeys.mute != OwnKeys.chat)
+    #expect(OwnKeys.refusal(try KeyCombo.parse("cmd+m")) == nil)
+  }
+
+  /// Shown, and let past the watch for the owner's hand, only while KOS for Mac really has it.
+  @Test func theMuteKeyIsKOSsOnlyWhileItHoldsIt() {
+    var asked: [KeyCombo] = []
+    let register: (Bool) -> (KeyCombo) -> Bool = { gives in { asked.append($0); return gives } }
+    #expect(OwnKeys.bindMute(systemHas: { _ in false }, register: register(true)) == OwnKeys.mute && asked == [OwnKeys.mute])
+    #expect(OwnKeys.bindMute(systemHas: { _ in false }, register: register(false)) == nil)
+    // A macOS shortcut has it: registering would succeed and never fire, so it is not asked for.
+    asked = []
+    #expect(OwnKeys.bindMute(systemHas: { $0 == OwnKeys.mute }, register: register(true)) == nil && asked.isEmpty)
+  }
+
+  /// One kept from before it was the mute key is not registered, and is not dropped without a word.
+  @Test func aTalkKeyKeptAsTheMuteKeySaysSo() throws {
+    var asked = 0
+    let bound = TalkKey.bind(kept: try #require(OwnKeys.mute.text), systemHas: { _ in false }, register: { _ in asked += 1; return true })
+    #expect(bound.combo == OwnKeys.mute && bound.taken && bound.exempt == nil && asked == 0)
+    #expect(bound.problem == "It mutes the microphone. Pick another.")
+    let other = TalkKey.bind(kept: "alt+cmd+j", systemHas: { _ in false }, register: { _ in false })
+    #expect(other.problem == "macOS or another app has it. Pick another.")
+    #expect(TalkKey.Binding(combo: TalkKey.standard, held: true).problem == nil && TalkKey.Binding.none.problem == nil)
+  }
+
+  /// The owner's own go after what is in the box; what may be the room's takes an empty box alone.
+  @Test func wordsKeptNeverReplaceWhatIsInTheBox() {
+    #expect(HeardBox.append.draft("", adding: "open the rep") == "open the rep")
+    #expect(HeardBox.append.draft("open the rep", adding: "and then") == "open the rep and then")
+    #expect(HeardBox.append.draft("Notes:\n", adding: "and then") == "Notes:\nand then")
+    #expect(HeardBox.ifEmpty.draft(" ", adding: "the room") == "the room")
+    #expect(HeardBox.ifEmpty.draft("mine", adding: "the room") == "mine")
+    #expect(HeardBox.leave.draft("", adding: "earlier") == "")
+    func box(_ why: VoiceDrop, during: Bool, byHand: Bool) -> HeardBox { Unsent(words: "w", why: why, duringSession: during, byHand: byHand).box }
+    for why in [VoiceDrop.stopped, .muted] {
+      #expect(box(why, during: true, byHand: false) == .ifEmpty, "\(why)")
+      #expect(box(why, during: true, byHand: true) == .append && box(why, during: false, byHand: false) == .append, "\(why)")
+    }
+    #expect(box(.working, during: true, byHand: false) == .ifEmpty && box(.tookOver, during: true, byHand: false) == .leave)
+  }
+
+  private let during = HeardMark(duringSession: true, at: [Date(timeIntervalSince1970: 100)])
+
+  /// Marked from the moment heard words enter it until it is empty, whatever is done to them meanwhile.
+  @Test func aBoxWithHeardWordsIsMarkedUntilItIsEmpty() {
+    for (heard, edited) in [("invoice Alex", "invoice to Alex"), ("it's ready", "tidy the slide"), ("把发票转给他", "请把发票寄给他")] {
+      var box = HeardInBox()
+      box.changed(from: "", to: heard)
+      #expect(box.mark == nil)
+      box.add(heard, during)
+      box.changed(from: heard, to: edited)
+      #expect(box.mark == during, "\(edited)")
+      for blank in ["", " \n"] {
+        var emptied = box
+        emptied.changed(from: edited, to: blank)
+        #expect(emptied.mark == nil)
+      }
+    }
+  }
+
+  /// Emptied, the same words typed are the owner's own, and so are others that share some of them. An undo or a
+  /// paste brings the heard ones back whole, and the mark with them.
+  @Test func anEmptiedBoxIsMarkedAgainOnlyByTheHeardWordsComingBackWhole() {
+    var box = HeardInBox()
+    box.add("we will send it in the morning, it's late", during)
+    box.changed(from: "we will send it in the morning, it's late", to: "")
+    for pasted in ["Put the chart in the second slide", "it's fine"] {
+      box.changed(from: "", to: pasted)
+      #expect(box.mark == nil, "\(pasted)")
+    }
+    let words = "we will send it in the morning, it's late"
+    for end in words.indices { box.changed(from: String(words[..<end]), to: String(words[...end])) }
+    #expect(box.mark == nil)
+    box.changed(from: "", to: words)
+    #expect(box.mark == during)
+    box.changed(from: words, to: "")
+    box.changed(from: "say: ", to: "say: \(words)")
+    #expect(box.mark == during)
+    // Over a longer draft of the owner's, too.
+    box.changed(from: words, to: "")
+    let longer = String(repeating: "my own words ", count: 9)
+    box.changed(from: longer, to: words)
+    #expect(box.mark == during)
+  }
+
+  /// One heard word is in too much of what the owner writes: emptied, the box is not marked by it again.
+  @Test func oneHeardWordNeverMarksAnEmptiedBoxAgain() {
+    for word in ["I", "Continue"] {
+      var box = HeardInBox()
+      box.add(word, during)
+      #expect(box.mark == during)
+      box.changed(from: word, to: "")
+      for pasted in [word, "\(word) wrote this, and If you Continue it stays mine"] {
+        box.changed(from: "", to: pasted)
+        #expect(box.mark == nil, "\(pasted)")
+      }
+    }
+  }
+
+  @Test func severalHeardThingsInTheBoxShareOneMark() {
+    var box = HeardInBox()
+    let alone = HeardMark(duringSession: false, at: [Date(timeIntervalSince1970: 50)])
+    box.add("Continue", alone)
+    #expect(box.mark == alone)
+    box.add("open it", during)
+    #expect(box.mark?.duringSession == true && Set(box.mark?.at ?? []) == Set(alone.at + during.at))
+    let kept = Said.kept(during)
+    #expect(kept.spoken && kept.duringSession && kept.handsBack && !kept.byVoice && !kept.aloud && !VoiceCommand.liftsStop(spoken: kept.spoken))
+    #expect(!Said.typed.aloud && Said.heard(duringSession: false, byHand: true).aloud)
+  }
+
   @Test func heardWordsStopFirstThenMeetThePauseAndTheLine() {
     // Stop, said whole, is Stop whenever something is going: paused or offline, it still only stops.
     #expect(VoiceCommand.take("KOS, stop.", going: true, pausedHere: false, connected: true) == .stop)
