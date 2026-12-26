@@ -60,8 +60,8 @@ struct ComposerTests {
     }
 
     /// Lets the window draw and the main actor's tasks run by turns, until `done` or a machine's worst.
-    func until(_ done: () -> Bool) async {
-      let deadline = Date().addingTimeInterval(20)
+    func until(within: TimeInterval = 20, _ done: () -> Bool) async {
+      let deadline = Date().addingTimeInterval(within)
       while !done(), Date() < deadline {
         wait(0.02)
         try? await Task.sleep(for: .milliseconds(20))
@@ -102,9 +102,9 @@ struct ComposerTests {
     #expect(box.voice.mic == .off && box.drawn.element("Add") != nil)
     box.click(cross)
     #expect(box.drawn.element("Send clipboard") == nil && box.modes.isEmpty && box.chat.mode.mode == .auto)
-    await box.until {
+    for _ in 0..<10 where box.drawn.element("Send clipboard") == nil {
       box.click(cross)
-      return box.drawn.element("Send clipboard") != nil
+      await box.until(within: 2) { box.drawn.element("Send clipboard") != nil }
     }
     #expect(box.drawn.element("Send clipboard") != nil && box.chat.mode.mode == .auto)
   }
