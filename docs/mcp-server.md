@@ -199,7 +199,8 @@ one of the project's chats (not from a text message), says what it would
 open and to which apps: the files, tables, artifacts and description
 held back now, to every app with read access, later ones too, for good.
 `/trust project yes`, in the same chat, does it. If what is held back or
-who reads has changed since, it says so and asks again. The project's
+who reads has changed since, it says so and asks again, as it does after
+ten minutes. The project's
 chats stay kept from apps, and what is written from one later is marked
 anew, so go on in a new chat. If a mark cannot be written (a
 full disk), the thing is held back from every key without all accounts

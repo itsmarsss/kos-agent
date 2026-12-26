@@ -423,6 +423,14 @@ describe("what the fourth audit found open", () => {
       // Another app since, then another file: the yes was to neither.
       const late = w.app("late_one", { mode: "read" });
       expect(await yes()).toContain("has changed since");
+      // A second account's text in a file already said, and a yes long after.
+      w.kernel.accountText.mark({ kind: "file", ref: `projects/${slug}/digest.md` }, ["another"]);
+      expect(await yes()).toContain("has changed since");
+      const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+      expect(await yes()).toContain("cannot be undone");
+      later.mockRestore();
+      expect(await read(`projects/${slug}/digest.md`)).toBe(false);
+      await say(mailed);
       expect(await yes("cli")).toBe(`Opened 1 file, 1 table in ${slug} to every app with read access.`);
       expect(w.kernel.audit.recent(20).find((r) => r.tool === "caller.opened")!.args).toContain(late.name);
       expect(await read(`projects/${slug}/digest.md`)).toBe(true);

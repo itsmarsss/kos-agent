@@ -373,6 +373,10 @@ const GONE_CHATS_KEY = "discord.gone";
 const GONE_CHATS_MAX = 500;
 /** Chats with a turn running, kept so a restart can say which it cut short. */
 const OPEN_TURNS_KEY = "turns.open";
+/** That claims kept by an app's name were given to the app by its id (FactsStore.keyByApp). */
+const CLAIMS_BY_APP_KEY = "memory.claimsByApp";
+/** How long what `/trust project` said it would open stands for a yes. */
+const TRUST_SAID_MS = 10 * 60_000;
 /** Lines held for a chat while a turn there writes its transcript, kept so a restart or a crash does not lose them. */
 const HELD_NOTES_KEY = "notes.held";
 /** Handed-over tasks whose answer has not landed, by a key of their own, so a restart can tell the chat that asked. */
@@ -1144,7 +1148,12 @@ export class Kernel {
     this.crons.onRemoved((id) => this.permissions.forgetJob(id));
     this.suggestions = args.suggestions;
     this.callers = args.callers;
-    this.facts.keyByApp(this.callers.list());
+    // Once: a claim the owner edits under a bare name later is theirs, not the app's that has the name now.
+    args.workspace.db.transaction(() => {
+      if (args.settings.get(CLAIMS_BY_APP_KEY) === true) return;
+      this.facts.keyByApp(this.callers.list());
+      args.settings.set(CLAIMS_BY_APP_KEY, true);
+    })();
     this.callerLedger = args.callerLedger;
     args.workspace.foldersFor = ({ id }) => this.callers.get(id)?.grant?.folders ?? [];
     // An artifact written by a turn that read a connected account may hold what it read.
@@ -5479,15 +5488,16 @@ export class Kernel {
     });
     const what = [...kinds, ...(held.some((at) => at.kind === "project") ? ["its description"] : [])].join(", ");
     const apps = this.callers.list().filter((c) => c.grant !== null);
-    const said = JSON.stringify([slug, held, apps.map((c) => c.id)]);
-    const shown = this.shownToTrust.get(chat);
+    const said = JSON.stringify([slug, held.map((at) => [at, this.accountText.accountsOf(at)]), apps.map((c) => c.id)]);
+    const last = this.shownToTrust.get(chat);
+    const shown = last && Date.now() - last.at < TRUST_SAID_MS ? last.said : undefined;
     if (yes && shown === said) {
       this.shownToTrust.delete(chat);
       this.workspace.db.transaction(() => held.forEach((at) => this.accountText.clear(at)))();
       this.audit.record({ tool: "caller.opened", args: { project: slug, apps: apps.map((c) => c.name) }, result: `opened to every app that reads: ${what}`, isError: false, riskTier: "risky", userId: this.profile.ownerId });
       return `Opened ${what} in ${slug} to every app with read access.`;
     }
-    this.shownToTrust.set(chat, said);
+    this.shownToTrust.set(chat, { said, at: Date.now() });
     return [
       ...(yes && shown !== undefined ? ["This has changed since you were asked."] : []),
       `${slug} holds text from your connected accounts: ${what}.`,
@@ -5497,7 +5507,7 @@ export class Kernel {
   }
 
   /** What `/trust project` last said it would open, by the chat it was asked in: the yes is to that and no more. */
-  private readonly shownToTrust = new Map<string, string>();
+  private readonly shownToTrust = new Map<string, { said: string; at: number }>();
 
   /** What a project holds that is kept from apps for an account's text. */
   private keptInProject(slug: string): Holder[] {

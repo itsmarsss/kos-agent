@@ -133,6 +133,11 @@ export class AccountText {
     return this.marks(at).length > 0;
   }
 
+  /** Whose text it may hold, by account. */
+  accountsOf(at: Holder): string[] {
+    return [...new Set(this.marks(at).map((mark) => mark.account))].sort();
+  }
+
   /** Whether a thing is kept from an app: it may hold text of an account the app's grant does not cover, and which was not lent to it. */
   keptFrom(at: Holder, app: { id: number; covers: (account: string) => boolean }): boolean {
     this.readLog();
