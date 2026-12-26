@@ -771,7 +771,7 @@ public struct KOSButtonStyle: ButtonStyle {
           .animation(Theme.hover, value: lit)
           .animation(Theme.press, value: configuration.isPressed)
       } else {
-        configuration.label
+        whole
           .font(.kos(small ? .detail : large ? .body : .control, .semibold))
           .foregroundStyle(foreground(lit))
           .padding(.horizontal, small ? 8 : large ? 16 : 12)
@@ -787,6 +787,13 @@ public struct KOSButtonStyle: ButtonStyle {
           .animation(Theme.hover, value: lit)
           .animation(Theme.press, value: configuration.isPressed)
       }
+    }
+
+    /// Its words on one line at their own width, whatever the row is given: a row with no room for it moves it, never
+    /// squeezes it. A `large` one is as wide as it is given.
+    @ViewBuilder
+    private var whole: some View {
+      if large { configuration.label } else { configuration.label.lineLimit(1).fixedSize() }
     }
 
     private func foreground(_ lit: Bool) -> Color {
@@ -837,7 +844,7 @@ public struct KOSLink: View {
       open(url)
     } label: {
       HStack(spacing: 3) {
-        Text(title).underline(hovering)
+        Text(title).underline(hovering).lineLimit(1)
         Image(systemName: "arrow.up.right")
           .font(.system(size: size * 0.72, weight: .bold))
           .offset(x: hovering ? 1.5 : 0, y: hovering ? -1.5 : 0)
@@ -913,11 +920,14 @@ public struct KOSChoices<Value: Hashable>: View {
 }
 
 /// Chips left to right, on to the next line when the next one does not fit, as flex-wrap lays them.
+/// `trailing` for a dialog's buttons, each line at the right.
 public struct ChipFlow: Layout {
   let spacing: CGFloat
+  let trailing: Bool
 
-  public init(spacing: CGFloat) {
+  public init(spacing: CGFloat, trailing: Bool = false) {
     self.spacing = spacing
+    self.trailing = trailing
   }
 
   public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -931,7 +941,7 @@ public struct ChipFlow: Layout {
   public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     var y = bounds.minY
     for row in rows(subviews, width: bounds.width) {
-      var x = bounds.minX
+      var x = trailing ? bounds.maxX - row.width : bounds.minX
       for i in row.items {
         let size = subviews[i].sizeThatFits(.unspecified)
         subviews[i].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
@@ -985,6 +995,8 @@ public struct ChipStyle: ButtonStyle {
 
     var body: some View {
       configuration.label
+        .lineLimit(1)
+        .fixedSize()
         .font(.kos(.detail, selected ? .semibold : .medium))
         .foregroundStyle(selected ? Theme.accent : hovering ? Theme.text : Theme.muted)
         // The kit's .chips button: 0.3rem by 0.65rem around a line of 1.4, 28 high.

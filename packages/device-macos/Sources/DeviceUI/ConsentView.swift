@@ -163,24 +163,26 @@ public struct ConsentView: View {
       }
 
       VStack(alignment: .leading, spacing: 12) {
-        HStack(spacing: 8) {
+        HStack(alignment: .bottom, spacing: 8) {
           Button("No", action: model.deny)
             .buttonStyle(KOSButtonStyle(.secondary))
             .keyboardShortcut(.cancelAction)
-          Spacer()
-          if model.chosen?.keepable ?? true {
-            Button(alwaysLabel) { model.always(model.minutes, model.target) }
-              .buttonStyle(KOSButtonStyle(.secondary))
+          // An app with a long name puts Always on a line of its own.
+          ChipFlow(spacing: 8, trailing: true) {
+            if model.chosen?.keepable ?? true {
+              Button(alwaysLabel) { model.always(model.minutes, model.target) }
+                .buttonStyle(KOSButtonStyle(.secondary))
+            }
+            Button(allowLabel) { model.allow(model.minutes, model.target) }
+              .buttonStyle(KOSButtonStyle(.primary))
+              .keyboardShortcut(.defaultAction)
           }
-          Button(allowLabel) { model.allow(model.minutes, model.target) }
-            .buttonStyle(KOSButtonStyle(.primary))
-            .keyboardShortcut(.defaultAction)
         }
         Countdown(remaining: model.remaining, timeout: model.timeout)
       }
     }
     .padding(Theme.gutter)
-    .frame(width: model.targets.count > 1 ? 420 : 380)
+    .frame(width: 420)
     .background(Theme.bg)
   }
 }
