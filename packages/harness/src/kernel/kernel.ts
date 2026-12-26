@@ -5,6 +5,7 @@ import { runAgent, type AgentResult, type Inference } from "../agent/loop.js";
 import type { LiveScreens } from "../live/screens.js";
 import { errorLine } from "../live/loop.js";
 import { afterLive, CHAT_LIVE_KEY, LIVE_SETTINGS_KEY, liveAgentResult, parseLiveSettings, runLiveTurn, stepwiseLine, stepwiseNote, withReply, type LiveTurnOutcome } from "./liveturn.js";
+import { literal } from "../channels/mentions.js";
 import { PressRoutes } from "../channels/presses.js";
 import { BindingGoneError, StoppedUnreadError, LATE_RUN_MS, OWNER_THREAD_PREFIX, channelName, roomConversationId, roomPlaceOf, type Asker, type ConversationSeed, type Guest, type OutboundMessage, type RoomSeed, type Sender } from "../channels/types.js";
 import { DaemonStore } from "../daemons/store.js";
@@ -70,7 +71,7 @@ import {
 import { hostOf } from "../risk/rules.js";
 import { BrowseGrants } from "./browsegrants.js";
 import { ChatTaints } from "./chattaint.js";
-import { fileMarks, tableMarks } from "./marks.js";
+import { fileMarks } from "./marks.js";
 import { Taint } from "../risk/taint.js";
 import { privateMatcher } from "../risk/exposes.js";
 import { fileTainted, readsPrivate } from "../risk/untrusted.js";
@@ -98,7 +99,7 @@ import { bootKernel, callerBlobOf } from "./boot.js";
 import { fileHomeOf, homeNote } from "./home.js";
 import { artifactFileRefusal, whyNot } from "../tools/systems.js";
 import { isKosState } from "../tools/files.js";
-import { fence, isKernelTable, tableNames, type Reach } from "../tools/fence.js";
+import { fence, isKernelTable, type Reach } from "../tools/fence.js";
 import { ORCHESTRATOR_BRIEF } from "./orchestration.js";
 export { ORCHESTRATOR_BRIEF } from "./orchestration.js";
 import { CronService, type CronFireResult } from "./cronservice.js";
@@ -120,7 +121,7 @@ import { environmentTranscribeRoute, readTranscribeRoute, transcribeRouteOf, TRA
 import { HttpClassifier, LlmClassifier, type Classifier } from "../models/classify.js";
 import type { CreateCronInput, CronJob } from "../cron/types.js";
 import { carried, checkJobPost, columnsRead, fillJobPost, judgeRow, marksRead, type JobPostDeps } from "./jobposts.js";
-import { addMarks, clearMarks, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
+import { addMarks, clearMarks, couldWrite, isRowMark, migrateMarks, rowWritesOver, type RowMark, type RowWrites } from "./rowmarks.js";
 import { projectTable } from "../systems/identifiers.js";
 import { openUndoStore, TurnUndo, UndoRecorder, type UndoStore } from "../undo/index.js";
 import type { JobPosts, PostRow } from "../tools/notify.js";
@@ -967,6 +968,8 @@ export class Kernel {
         : spec.op === "drop_column" ? { table: projectTable(slug, spec.table), column: spec.column }
         : undefined;
       if (change) this.outsideRows.renamed(change);
+      const to = change && "renameTo" in change ? change.renameTo : undefined;
+      if (to && this.wholeTables().includes(change!.table.toLowerCase())) this.keepMarks(TAINTED_TABLES_KEY, this.wholeTables().map((t) => (t === change!.table.toLowerCase() ? to.toLowerCase() : t)));
       if (change && this.rowMarks().some((m) => m.table === change.table.toLowerCase())) this.setRowMarks(migrateMarks(this.rowMarks(), change));
     });
     this.migrator.onDropped((tables) => {
@@ -1198,8 +1201,8 @@ export class Kernel {
       if (this.modelPicks.of(id)) this.modelPicks.set(id, undefined);
     });
     this.chatTaints = new ChatTaints(args.workspace.db);
-    this.outsideRows = new OutsideRows(args.workspace.db, (err) => this.marksUnsaved(err));
-    keepSafely("tables marked whole stay so", () => this.wholeToRows());
+    this.outsideRows = new OutsideRows(args.workspace.db, (err) => this.marksUnsaved(err), () => this.rowMarks());
+    keepSafely("tables marked whole stay so", () => this.outsideRows.wholeToRows());
     this.browseGrants = new BrowseGrants(args.workspace.db);
     // Told once, in the Inbox: the chats whose Chrome steps ran unasked are back in Ask, and Auto is turned on per chat.
     if (this.modes.migrated.length) {
@@ -4224,7 +4227,9 @@ export class Kernel {
         if (!CONTROL_SURFACES.has(channel)) return { reply: controlElsewhere("Trusting a chat again") };
         const read = taintLine(this.chatTaints.of(conversationId));
         if (!this.chatTaints.clear(conversationId)) return { reply: "This chat has read nothing you did not write; there is nothing to trust again." };
-        return { reply: `Trusted again: ${read ? read.replace(/^After reading: /, "what it read (") + ") " : ""}no longer holds back what your saved yeses and Auto cover here. Anything it reads from now on does again.` };
+        // What it read may be named in outside words, and every surface but the terminal draws markdown.
+        const plain = read?.replace(/^After reading: /, "what it read (") ?? "";
+        return { reply: `Trusted again: ${plain ? `${channel === "cli" ? plain : literal(plain)}) ` : ""}no longer holds back what your saved yeses and Auto cover here. Anything it reads from now on does again.` };
       }
 
       case "browsing": {
@@ -4944,7 +4949,7 @@ export class Kernel {
     return names.find((name) => whole.has(name) || this.outsideRows.has(name));
   }
 
-  /** Tables kept whole, for good: too big to keep by row, or without rowids. */
+  /** Tables marked whole before marks were kept by row, which of their rows not said: sql reading one is tainted, and a list of tasks only by the rows known (outsideRows). */
   private wholeTables(): string[] {
     const kept = this.readMarks(TAINTED_TABLES_KEY);
     return Array.isArray(kept) ? kept.filter((t): t is string => typeof t === "string") : [];
@@ -5081,10 +5086,11 @@ export class Kernel {
     guestTables: () => this.guestTablePrefixes(),
     taintedTables: { among: (names) => this.taintedAmong(names), add: (tables) => this.keepTaintedTables(tables) },
     taintedFiles: { list: () => this.taintedFiles(), add: (paths) => this.keepTaintedFiles(paths) },
-    outsideRows: (table) => (this.wholeTables().includes(table.toLowerCase()) ? "all" : this.outsideRows.of(table)),
+    outsideRows: (table) => this.outsideRows.of(table),
     rowWrites: { watch: (...call) => this.rowWrites.watch(...call) },
+    couldWrite: (tool, input) => couldWrite(this.workspace.db, tool, input),
     chatTainted: (id) => this.chatTaints.of(id).length > 0,
-    marks: { files: (folder) => fileMarks(this.workspace.root, folder), tables: () => tableMarks(this.workspace.db) },
+    marks: { files: (folder) => fileMarks(this.workspace.root, folder) },
     settled: (failure) => this.marksSettled(failure),
     recorded: (failure) => this.recorded(failure),
   };
@@ -5100,19 +5106,7 @@ export class Kernel {
 
   /** Keep all these tables hold now as from outside: by row, so each is clean once worded anew, and whole only where that cannot be told. */
   private keepTaintedTables(tables: readonly string[]): void {
-    const kept = this.wholeTables();
-    const fresh = [...new Set(tables.map((t) => t.toLowerCase()))].filter((t) => !isKernelTable(t) && !kept.includes(t));
-    const whole = this.outsideRows.keepTables(fresh);
-    if (whole.length) this.keepMarks(TAINTED_TABLES_KEY, [...kept, ...whole]);
-  }
-
-  /** Tables marked whole before marks were kept by row, kept by the rows they hold now, so the owner can clear them. */
-  private wholeToRows(): void {
-    const present = new Set(tableNames(this.workspace.db).map((t) => t.toLowerCase()));
-    const kept = this.wholeTables();
-    const whole = this.outsideRows.keepTables(kept.filter((t) => present.has(t.toLowerCase())));
-    // Dropped as whole only once the rows are written down.
-    if (whole.length !== kept.length && this.outsideRows.save()) this.keepMarks(TAINTED_TABLES_KEY, whole);
+    this.outsideRows.keepTables(tables);
   }
 
   /** Whether a table holds outside text's rows: a tainted turn wrote one, or guests may. */
