@@ -180,12 +180,12 @@ struct MenuList<Value: Hashable>: View {
 
   var body: some View {
     ScrollViewReader { reader in
-      MoreBelow(focusable: false) {
+      MoreBelow(menu: Self.inset) {
         VStack(alignment: .leading, spacing: 1) {
           ForEach(Array(options.enumerated()), id: \.offset) { i, option in line(i, option) }
         }
       }
-      .padding(5)
+      .padding(.horizontal, Self.inset)
       .onAppear { if let lit = walk.lit { reader.scrollTo(Self.id(lit), anchor: .center) } }
       .onChange(of: walk.lit) { _, lit in
         if let lit { reader.scrollTo(Self.id(lit)) }
@@ -206,6 +206,7 @@ struct MenuList<Value: Hashable>: View {
       case .chose(let i): done(options[i].value)
       case .closed: done(nil)
       case .ignored: return .ignored
+        .padding(.vertical, Self.inset)
       }
       return .handled
     }
@@ -233,6 +234,9 @@ struct MenuList<Value: Hashable>: View {
     .accessibilityFocused($spoken, equals: i)
     .id(Self.id(i))
   }
+  /// The air round the lines.
+  private static var inset: CGFloat { 5 }
+
 }
 
 /// How the keys move through a menu: the arrows, Home and End, letters to the line they start, Return or Space to

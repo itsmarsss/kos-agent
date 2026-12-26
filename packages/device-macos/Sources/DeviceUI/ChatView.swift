@@ -260,7 +260,9 @@ public struct ChatView: View {
     .animation(still ? nil : Theme.hover, value: model.stoppable)
     .animation(still ? nil : Theme.hover, value: voice.mic)
     // Both menus stand on the box's top edge.
-    .menuCard("Mode", isOpen: isOpen(.mode), above: true, width: Self.modeMenuWidth) { MoreBelow { modeMenu }.padding(14) }
+    .menuCard("Mode", isOpen: isOpen(.mode), above: true, width: Self.modeMenuWidth) {
+      MoreBelow(menu: 14) { modeMenu.padding(.vertical, 14) }.padding(.horizontal, 14)
+    }
     .menu(
       "Model", isOpen: isOpen(.model), above: true, options: (model.models?.choices ?? []).map { MenuOption($0, model.models?.label($0) ?? $0) },
       selected: model.models?.current, choose: model.chooseModel)

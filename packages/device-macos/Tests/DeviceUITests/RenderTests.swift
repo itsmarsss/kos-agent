@@ -15,7 +15,7 @@ import Testing
 @Suite("Windows render")
 struct RenderTests {
   /// `height`: drawn in a window that tall, as the home window is drawn at its one height.
-  private func render<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 460) throws -> CGSize {
+  private func render<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 460, settle: Bool = false) throws -> CGSize {
     var sizes: [CGSize] = []
     for (theme, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
       let host = NSHostingView(rootView: view)
@@ -25,6 +25,13 @@ struct RenderTests {
       window.appearance = NSAppearance(named: appearance)
       window.contentView = host
       host.layoutSubtreeIfNeeded()
+      // A menu goes to its choice, and says where the rest is, a pass or two after it opens.
+      if settle {
+        for _ in 0..<5 {
+          RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+          host.layoutSubtreeIfNeeded()
+        }
+      }
       if let dir = ProcessInfo.processInfo.environment["KOS_SNAPSHOT_DIR"] {
         let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
@@ -394,7 +401,7 @@ struct RenderTests {
           // Every state in Ask at the window's own size and in Auto at its narrowest; else the row at its fullest.
           guard (name == "ask") == at.isEmpty || ["idle", "working-words", "everything"].contains(state) else { return }
           let voice = voice ?? VoiceModel(recognizer: RenderSpeech())
-          #expect(try render("box-\(state)-\(name)\(at)", ChatView(model: model, voice: voice, opened: opened), height: size.height, width: size.width) == size)
+          #expect(try render("box-\(state)-\(name)\(at)", ChatView(model: model, voice: voice, opened: opened), height: size.height, width: size.width, settle: opened != nil) == size)
         }
         let model = chat(mode)
         try draw("idle", model)
