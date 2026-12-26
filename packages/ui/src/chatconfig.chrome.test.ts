@@ -238,8 +238,11 @@ describe.skipIf(!CHROME)("a chat's Configure sheet, in a real Chrome", () => {
     await key("Escape");
     await until(`!!document.querySelector(".modal")`, "the question");
     expect(await value<string>(`document.querySelector(".modal .sheet-title").textContent`)).toBe("Discard changes?");
+    const asked = await value<number>(`history.state.kosLayer`);
     await key("Escape");
     await until(`!document.querySelector(".modal")`, "the question going");
+    // Its entry in the tab's history goes a task after it: a Back before then only takes that entry off.
+    await until(`history.state.kosLayer !== ${asked}`, "the question's entry going");
     expect(await value<string>(`document.getElementById("state").textContent`)).toBe("open");
     // Back does the same, a layer at a time.
     await value(`(history.back(), true)`);

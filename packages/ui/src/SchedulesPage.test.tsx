@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CronJob, Project } from "./api.js";
 import { momentInLine } from "./runview.js";
@@ -11,9 +11,15 @@ beforeAll(() => {
   Element.prototype.scrollIntoView ??= () => undefined;
   vi.stubGlobal("ResizeObserver", class { observe(): void {} unobserve(): void {} disconnect(): void {} });
 });
-afterEach(cleanup);
 
-const now = Date.now();
+/** Midday on a fixed day, by the local clock: a day earlier is yesterday whenever the tests run, the day after the clocks change too. */
+const now = new Date(2026, 11, 3, 12).getTime();
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now }));
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
 const DAY = 86_400_000;
 const run = (status: string, ago: number, error: string | null = null) => ({ id: ago, kind: "cron", status, error, startedAt: now - ago * DAY });
 const crons = [
